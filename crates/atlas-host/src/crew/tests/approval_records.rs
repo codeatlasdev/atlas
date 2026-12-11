@@ -210,6 +210,8 @@ async fn the_time_to_live_is_set_in_the_crew_policy_file_and_a_rules_write_keeps
 /// would; the reply body once somebody answers.
 async fn ask_hook(dir: &std::path::Path, pane: &str, command: &str) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    // The call is made by a running turn (no agent is behind this task).
+    super::fixture::register_turn(dir, pane.rsplit(':').next().unwrap());
     let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let get = |k: &str| {
         env.lines()

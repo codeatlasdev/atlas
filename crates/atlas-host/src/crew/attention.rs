@@ -106,6 +106,14 @@ fn card(action: &TaskAction) -> (&'static str, Value) {
         TaskAction::Budget { .. } => ("budget", act(&["raise", "stop"])),
         // Another crewmate asked this one to work (#694): `allow` queues the task, `deny` cancels it.
         TaskAction::Delegation { .. } => ("delegation", act(&["allow", "deny"])),
+        // A suspended call is listed once, as the held call it is (`held_calls`), and answered with `agent_approve`.
+        TaskAction::Approval(c) => (
+            "approval",
+            answer_via(
+                "agent_approve",
+                json!({ "req": c.req, "values": ["allow", "deny"] }),
+            ),
+        ),
     }
 }
 
@@ -204,9 +212,11 @@ fn held_calls(c: &Crewmate, pending: &[Value], items: &mut Vec<Item>) {
             ),
         );
         // It waits until `expires_at`, 30 minutes after it was held: that is when it was held.
-        let began_ms = ev["expires_at"]
-            .as_u64()
-            .map(|e| e.saturating_sub(CREWMATE_DECISION_WAIT.as_secs()) * 1000);
+        let began_ms = ev["created_at"].as_u64().map(|c| c * 1000).or_else(|| {
+            ev["expires_at"]
+                .as_u64()
+                .map(|e| e.saturating_sub(CREWMATE_DECISION_WAIT.as_secs()) * 1000)
+        });
         items.push(Item {
             id: format!("approval:{req}"),
             began_ms,
@@ -228,6 +238,8 @@ fn base(kind: &str, c: &Crewmate, task_id: &str) -> Map<String, Value> {
 fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
     for (i, t) in hub.crew.store.read_tasks(&c.id, SCAN).iter().enumerate() {
         match (&t.state, &t.action) {
+            // Listed with the held calls, once.
+            (TaskState::WaitingAction, Some(TaskAction::Approval(_))) => {}
             (TaskState::WaitingAction, Some(action)) => {
                 let (action_kind, answer) = card(action);
                 let kind = if matches!(action, TaskAction::Budget { .. }) {

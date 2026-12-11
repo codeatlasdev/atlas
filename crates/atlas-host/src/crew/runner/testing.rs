@@ -27,6 +27,15 @@ pub(crate) fn set_test_agent_bin(bin: Option<&str>) {
 pub(crate) static TEST_PAUSE_AFTER_SPAWN: parking_lot::Mutex<Option<Duration>> =
     parking_lot::Mutex::new(None);
 
+/// Runs right after a turn's session was saved to the crewmate's `session.json`, before the runner looks at how the turn
+/// ended: the window in which another task of the crewmate can save its own session over the file. It may block.
+#[cfg(test)]
+pub(crate) type SessionSavedHook =
+    std::sync::Arc<dyn Fn(&crate::crew::store::CrewmateSession) + Send + Sync>;
+#[cfg(test)]
+pub(crate) static TEST_AFTER_SESSION_SAVED: parking_lot::Mutex<Option<SessionSavedHook>> =
+    parking_lot::Mutex::new(None);
+
 /// A pause after the task is stored `running` and before its agent is spawned (after the store check that
 /// precedes the spawn), the window in which a cancel finds no session to kill.
 /// Belongs to the hostd of the test that set it (`test_scope`).

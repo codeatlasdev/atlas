@@ -275,6 +275,12 @@ impl PolicyStore {
         }
     }
 
+    /// Whether the rules of `task`'s repository are in force.
+    #[cfg(all(test, unix))]
+    pub(crate) fn has_repo_rules(&self, task: &str) -> bool {
+        self.repo.lock().contains_key(task)
+    }
+
     /// `task` ended: its repository's rules go with it.
     pub(crate) fn forget_repo_rules(&self, task: &str) {
         self.repo.lock().remove(task);
@@ -484,6 +490,49 @@ impl PolicyStore {
         }
         .unwrap_or(crate::crew::approval_records::TTL_DEFAULT_MIN);
         std::time::Duration::from_secs(u64::from(minutes) * 60)
+    }
+
+    fn approvals_path(&self) -> PathBuf {
+        self.root.join("approvals.json")
+    }
+
+    /// The owner's `approvals.json` (how a held call waits): `None` when there is none or it cannot be read. It is a file of
+    /// its own, not a section of `crew.json`: a hostd from before it refuses a policy file with a key it does not know (every
+    /// call would wait for the owner, whatever the mode) and never opens this one.
+    pub(crate) fn load_approvals(&self) -> Option<rule::Approvals> {
+        let bytes = std::fs::read(self.approvals_path()).ok()?;
+        let a: rule::Approvals = serde_json::from_slice(&bytes).ok()?;
+        a.check().ok()?;
+        Some(a)
+    }
+
+    /// Replace `approvals.json` (already checked); the defaults remove the file.
+    pub(crate) fn save_approvals(&self, a: &rule::Approvals) -> std::io::Result<()> {
+        let path = self.approvals_path();
+        if *a == rule::Approvals::default() {
+            return match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        private_dir(&self.root)?;
+        let data = serde_json::to_vec_pretty(a)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        crate::paths::write_private(&path, &data)
+    }
+
+    /// How a held call waits, from `approvals.json`: the defaults when it says nothing or cannot be read.
+    pub(crate) fn approvals(&self) -> rule::ApprovalsCfg {
+        let a = self.load_approvals().unwrap_or_default();
+        rule::ApprovalsCfg {
+            suspend: a.hold != Some(rule::Hold::Live),
+            after: std::time::Duration::from_secs(u64::from(
+                a.suspend_after_s.unwrap_or(rule::SUSPEND_AFTER_DEFAULT),
+            )),
+            expires: std::time::Duration::from_secs(
+                u64::from(a.expires_hours.unwrap_or(rule::EXPIRES_DEFAULT)) * 3600,
+            ),
+        }
     }
 
     /// The files that apply to `who`, and what is wrong with the ones that cannot be used.

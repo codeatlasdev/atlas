@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
+use super::{TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("opencode"));
@@ -87,6 +87,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         if let Some(sink) = ctx.tools {
             tool_call(line, sink);
         }
+        // A `text` part arrives whole: no deltas to stream, only an earlier arrival than the end of the turn.
+        if let Some(sink) = ctx.text
+            && let Some(text) = text_part(line)
+        {
+            sink(TextEvent::Delta(&text));
+            sink(TextEvent::End);
+        }
+        true
     };
     let out =
         launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await?;
@@ -188,4 +196,13 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
         output: output.unwrap_or_default(),
         failed,
     });
+}
+
+/// The text of a `text` event line.
+fn text_part(line: &str) -> Option<String> {
+    if !line.starts_with(r#"{"type":"text""#) {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    ev["part"]["text"].as_str().map(str::to_string)
 }

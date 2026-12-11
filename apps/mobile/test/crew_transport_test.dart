@@ -61,6 +61,23 @@ void main() {
     expect((await reply)['error'], 'forbidden: act');
   });
 
+  test('a crew_resync the Mac sends for this server reaches it, one for another does not', () async {
+    final got = <Map<String, dynamic>>[];
+    crewmate.pushEvents.listen(got.add);
+    for (final server in ['atlas-crew@server', 'atlas-crew@other']) {
+      wire.injectLine(
+        jsonEncode({
+          'ev': 'crew_resync',
+          'reason': 'relay_reconnected',
+          'server': server,
+        }),
+      );
+    }
+    await pumpEventQueue();
+    expect(got.map((e) => e['server']), ['atlas-crew@server']);
+    expect(got.single['ev'], 'crew_resync');
+  });
+
   test("only this server's relayed pushes arrive, unwrapped", () async {
     final got = <Map<String, dynamic>>[];
     crewmate.pushEvents.listen(got.add);

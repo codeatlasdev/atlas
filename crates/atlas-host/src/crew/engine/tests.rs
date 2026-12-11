@@ -160,6 +160,7 @@ async fn run_kind_edited(
         extra_env: &extra_env,
         work_dir: work.to_str().unwrap(),
         tools: None,
+        text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
         agui_dir: None,
@@ -466,6 +467,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 extra_env: &env,
                 work_dir: &work,
                 tools: None,
+                text: None,
                 cancel: &cancel,
                 exec: &exec,
                 agui_dir: None,
@@ -604,6 +606,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         extra_env: &env,
         work_dir: &work.to_string_lossy(),
         tools: None,
+        text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
         agui_dir: None,
@@ -672,6 +675,7 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        text: None,
         agui_dir: None,
     })
     .await
@@ -728,6 +732,14 @@ fn replay_cli(dir: &Path, kind: &str, stream: &str) -> std::path::PathBuf {
 type Call = (String, serde_json::Value, String, bool);
 
 async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
+    replay_with(kind, stream, None).await
+}
+
+async fn replay_with(
+    kind: &str,
+    stream: &str,
+    text: Option<&super::TextSink<'_>>,
+) -> (super::TurnResult, Vec<Call>) {
     let tmp = tempfile::tempdir().unwrap();
     let bin = replay_cli(tmp.path(), kind, stream);
     let _lock = crate::crew::runner::TEST_BIN_LOCK
@@ -771,6 +783,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         extra_env: &BTreeMap::new(),
         work_dir: work.to_str().unwrap(),
         tools: Some(&sink),
+        text,
         cancel: &TurnCancel::new(),
         exec: &Exec::local(),
         agui_dir: None,
@@ -999,6 +1012,133 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
     );
 }
 
+// ─── The reply as it is written (R12, #709) ──────────────────────────────────────────────────────────────
+//
+// `testdata/claude-partial.jsonl` is RECORDED: `claude -p --output-format stream-json --verbose
+// --include-partial-messages` 2.1.332 for a reply of 491 characters (40 `text_delta` lines of about 12 characters, each
+// in a 290-byte envelope; the init and hook lines trimmed). `testdata/omp-stream.jsonl` is RECORDED: `omp --mode rpc`
+// message events of a 40-line reply (24 `text_delta`), the user's injected context removed.
+
+const CLAUDE_PARTIAL: &str = include_str!("testdata/claude-partial.jsonl");
+const OMP_STREAM_TEXT: &str = include_str!("testdata/omp-stream.jsonl");
+
+/// What a sink was told of the text, in order: a delta is its text, the end of a message is `None`.
+type Said = parking_lot::Mutex<Vec<Option<String>>>;
+
+fn said_by(said: &Said) -> impl Fn(super::TextEvent<'_>) + Send + Sync + '_ {
+    move |ev| {
+        said.lock().push(match ev {
+            super::TextEvent::Delta(t) => Some(t.to_string()),
+            super::TextEvent::End => None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn claude_says_its_reply_as_the_partial_messages_arrive_and_the_turn_is_unchanged() {
+    let said = Said::default();
+    let sink = said_by(&said);
+    let (out, _) = replay_with("claude", CLAUDE_PARTIAL, Some(&sink)).await;
+    let said = said.lock().clone();
+    let deltas: Vec<&String> = said.iter().flatten().collect();
+    assert_eq!(deltas.len(), 40, "one per `text_delta` line");
+    assert_eq!(
+        deltas.iter().map(|d| d.as_str()).collect::<String>(),
+        out.reply,
+        "the pieces spell the reply"
+    );
+    assert_eq!(
+        said.iter().filter(|s| s.is_none()).count(),
+        1,
+        "one message, ended once"
+    );
+    assert!(said.last().unwrap().is_none());
+
+    // Nobody listening: the same reply, session and usage, from the same stream.
+    let (plain, _) = replay("claude", CLAUDE_PARTIAL).await;
+    assert_eq!(plain.reply, out.reply);
+    assert_eq!(plain.session.session_id, out.session.session_id);
+    assert!(plain.usage.is_some_and(|u| u.output_tokens.is_some()));
+}
+
+#[test]
+fn only_the_crewmates_own_words_are_said_never_thinking_a_calls_input_or_a_sub_agent() {
+    let delta = |ty: &str, key: &str, value: &str, parent: &str| {
+        format!(
+            r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"{ty}","{key}":"{value}"}}}},"session_id":"s","parent_tool_use_id":{parent},"uuid":"u"}}"#
+        )
+    };
+    let said = super::claude::partial_text_for_test;
+    // The one that is said.
+    assert_eq!(
+        said(&delta("text_delta", "text", "hello", "null")),
+        Some(Some("hello".to_string()))
+    );
+    // Dropped from the output the turn parses, and never said.
+    for line in [
+        delta("thinking_delta", "thinking", "the user wants", "null"),
+        delta("input_json_delta", "partial_json", "xyz", "null"),
+        delta("signature_delta", "signature", "abc", "null"),
+        delta("text_delta", "text", "a sub-agent speaking", "\"toolu_01\""),
+    ] {
+        assert_eq!(said(&line), Some(None), "{line}");
+    }
+    // Not a partial message: left in the output.
+    assert_eq!(said(r#"{"type":"assistant","message":{}}"#), None);
+    assert_eq!(said(r#"{"type":"result","result":"x"}"#), None);
+}
+
+#[tokio::test]
+async fn omp_says_its_reply_from_the_assistant_messages_text_deltas() {
+    let said = Said::default();
+    let sink = said_by(&said);
+    let mut stdin = tokio::io::sink();
+    super::omp::drive_rpc_for_test(&mut stdin, OMP_STREAM_TEXT.as_bytes(), &sink)
+        .await
+        .unwrap();
+    let said = said.lock().clone();
+    let spoken: String = said.iter().flatten().map(String::as_str).collect();
+    let lines: Vec<&str> = spoken.lines().collect();
+    assert_eq!(lines.len(), 40, "{spoken}");
+    assert_eq!(lines[0], "one");
+    assert!(
+        said.iter().flatten().count() >= 24,
+        "a piece per text_delta"
+    );
+    assert_eq!(
+        said.iter().filter(|s| s.is_none()).count(),
+        1,
+        "the user's and the custom message end are not the reply's"
+    );
+}
+
+#[tokio::test]
+async fn codex_and_opencode_say_a_message_whole_when_it_is_complete() {
+    for (kind, stream, expect) in [
+        ("codex", CODEX_STREAM, "Files: a.txt, b.rs"),
+        ("opencode", OPENCODE_STREAM, ""),
+    ] {
+        let said = Said::default();
+        let sink = said_by(&said);
+        let _ = replay_with(kind, stream, Some(&sink)).await;
+        let said = said.lock().clone();
+        let pieces: Vec<&String> = said.iter().flatten().collect();
+        assert!(!pieces.is_empty(), "{kind} said nothing");
+        assert!(pieces.iter().all(|p| !p.is_empty()), "{kind}: {said:?}");
+        assert_eq!(
+            said.iter().filter(|s| s.is_none()).count(),
+            pieces.len(),
+            "{kind}: every message is ended"
+        );
+        if !expect.is_empty() {
+            assert!(
+                pieces.iter().any(|p| p.contains(expect)),
+                "{kind}: {said:?}"
+            );
+        }
+    }
+}
+
 // An engine that reads its stdin to the end before it starts (`opencode run` does, when stdin is not a terminal) must not wait
 // for ever through the helper: the child's stdin is a socket, and hostd closes its end of it.
 #[tokio::test]
@@ -1078,6 +1218,7 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             tools: None,
             cancel: &cancel,
             exec: &exec,
+            text: None,
             agui_dir: None,
         })
         .await;

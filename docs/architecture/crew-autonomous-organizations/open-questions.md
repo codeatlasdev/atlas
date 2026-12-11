@@ -107,3 +107,15 @@ These need a run on a real crew server and are part of E1's checklist:
 - Do headless-engine crewmates in production have hooks that report tool calls? Code says it depends on each engine's config; nothing in `atlas crew install` sets it (research/audit-surfaces-ax.md §7).
 - Does a terminal claude crewmate stay in its own ask mode when hostd is unreachable (`atlas hook` never fails, research/audit-runtime-authority.md §7)?
 - Are ports isolated between two worktrees of the same repository on one crew server when `atlas dev` runs for both?
+
+## Streaming and revisioned sync (R12)
+
+Raised by [streaming-sync.md](streaming-sync.md) (#709, 2026-12-09). Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q80 | Is the revision log kept on disk, so a phone's cursor survives a restart of hostd? | No. In memory under an epoch: a restart or a cursor older than the 8192-object ring is a snapshot, which is what clients do today. Revisit if `hostd.log` shows restarts more than daily. | R12 |
+| Q81 | Does a crewmate's claude turn always ask for partial messages, or only while a client wants the stream? | Always, for every crewmate whose claude has the flag: the cost is the engine's own stdout (about 67 times the reply, dropped line by line as it is read), and hostd cannot know at spawn whether a phone will open the thread an hour later. A crew policy switch can come with a measured cost. | R12 |
+| Q82 | May a client that asks for `crew_sync` be pushed a slim `crewmate_task` (id, state, result, error) instead of the whole task? | Yes, opt-in only; everyone else keeps the whole task. It cuts the 50 pushes of a 50-step run from about 175 KiB to 5 KiB per client and ends the refetch they cause. | R12 |
+| Q83 | Is streamed text ever stored, so a client that opens the thread after a restart of hostd sees the part already written? | No. Text is a live view of what the task's `reply` becomes; a restart resumes the task as a new turn, and the settled reply is on the task. | R12 |
+| Q84 | May a client see a model's thinking or the partial input of a tool call (`thinking_delta`, `input_json_delta`)? | Never. Dropped at the engine's line, before the sink. Revisit only with a named consumer and the `approve` scope. | R12, R10 |

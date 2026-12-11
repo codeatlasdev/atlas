@@ -608,6 +608,7 @@ impl Run {
             tools: None,
             cancel: &TurnCancel::new(),
             exec,
+            text: None,
             agui_dir: None,
         })
         .await;

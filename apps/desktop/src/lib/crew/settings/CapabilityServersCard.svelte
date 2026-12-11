@@ -3,7 +3,8 @@
   of its tools does (reads, or acts outside the work tree) and whether its answers can be trusted, and gives it to every
   crewmate. A crewmate's own page (Tools) switches it for that crewmate. Only the owner writes these, on the computer:
   hostd refuses an agent's connection and a phone. A server runs as the crewmate's own user, through that crewmate's
-  network rules; a secret for a server comes with the secrets broker, not from here.
+  network rules. A server that needs a secret names it (never its value): the secrets broker leases it when the server
+  starts, and it is in no config file and not in the agent's environment.
 -->
 <script lang="ts">
 	import { Button, Switch, TextField, toast } from "@codeatlasdev/ui";
@@ -96,6 +97,11 @@
 				{/if}
 				<Button size="sm" variant="ghost" onclick={() => void remove(def)}>{m.common_action_remove()}</Button>
 			</Row>
+			{#if def.secrets.length > 0}
+				<p class="warn" role="note">
+					{m.crew_capabilities_server_needs({ secrets: def.secrets.join(", ") })}
+				</p>
+			{/if}
 			{#each def.warnings as w (w)}
 				{#if w === "unpinned_version"}
 					<p class="warn" role="note">{m.crew_capabilities_warning_unpinned({ server: def.label })}</p>
@@ -127,6 +133,11 @@
 					<span>{m.crew_capabilities_form_env()}</span>
 					<textarea class="input" rows="2" bind:value={form.env}></textarea>
 					<small>{m.crew_capabilities_form_env_hint()}</small>
+				</label>
+				<label class="area">
+					<span>{m.crew_capabilities_form_secrets()}</span>
+					<textarea class="input" rows="2" bind:value={form.secrets}></textarea>
+					<small>{m.crew_capabilities_form_secrets_hint()}</small>
 				</label>
 				<label class="area">
 					<span>{m.crew_capabilities_form_tools()}</span>

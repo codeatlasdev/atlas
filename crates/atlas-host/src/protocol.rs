@@ -1866,6 +1866,7 @@ impl From<Failure> for String {
 /// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
 /// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
 /// | `crew.capability.limit` | `max` | more grants in a file, or more servers, than hostd keeps |
+/// | `crew.capability.secret` | `server`, `name` | a server that needs a secret was granted to a crewmate that cannot lease it (none of that name, or revoked) |
 /// | `crew.secret.unknown` | `name` | `crew_secret_revoke`, `crew_secret_restore` or `crew_secret_mode_set` named a secret the owner does not hold |
 /// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
 /// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
@@ -1920,6 +1921,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::handlers::capability::INVALID,
     crate::crew::handlers::capability::CORE_TOOL,
     crate::crew::handlers::capability::LIMIT,
+    crate::crew::handlers::capability::SECRET,
     crate::crew::secrets::UNKNOWN,
     crate::crew::dry_run::INVALID,
     crate::crew::dry_run::script::NEWER,
@@ -2215,6 +2217,7 @@ mod tests {
             ),
             crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
             crate::crew::handlers::capability::limit_coded(64),
+            crate::crew::handlers::capability::secret_coded("linear", "LINEAR_API_KEY"),
             crate::crew::secrets::unknown("NPM_TOKEN"),
             crate::crew::dry_run::invalid(
                 "events",

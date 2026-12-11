@@ -604,10 +604,10 @@ async fn a_definition_is_checked_and_a_name_omp_could_not_tell_apart_is_refused(
         (
             {
                 let mut d = server("ok", json!({}), false);
-                d["secrets"] = json!(["K"]);
+                d["secrets"] = json!(["ATLAS_HOOK_TOKEN"]);
                 d
             },
-            "secrets",
+            "secret",
         ),
     ] {
         let err = rig
@@ -804,12 +804,20 @@ async fn capability_fixtures_are_real_payloads() {
     )
     .await;
     add_server(&rig, "docs", json!({}), true).await;
+    // A server that needs a secret this crewmate does not have (#991): granted by the crew, not started.
+    let mut linear = server("linear", json!({"get_issue": {"class": "read"}}), true);
+    linear["secrets"] = json!(["LINEAR_API_KEY"]);
+    rig.client
+        .call("capability_server_set", json!({"definition": linear}))
+        .await
+        .unwrap();
     rig.client
         .call(
             "capability_set",
             json!({"scope": "crew", "set": [
                 {"id": "no-ui", "effect": "deny", "tools": ["set_ui"], "reason": "no UI work here"},
-                {"id": "docs-for-all", "effect": "allow", "server": "docs"}]}),
+                {"id": "docs-for-all", "effect": "allow", "server": "docs"},
+                {"id": "linear-for-all", "effect": "allow", "server": "linear"}]}),
         )
         .await
         .unwrap();

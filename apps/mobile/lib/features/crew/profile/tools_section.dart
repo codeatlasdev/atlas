@@ -133,6 +133,10 @@ class ToolsSection extends ConsumerWidget {
       'unreadable' => l.mobile_crew_capabilities_unreadable,
       'definition' => l.mobile_crew_capabilities_definition,
       'engine' => l.mobile_crew_capabilities_engine(caps.engine),
+      'secret' => l.mobile_crew_capabilities_secret(
+        crewmateName,
+        s.missingSecrets.join(', '),
+      ),
       _ =>
         s.granted
             ? s.tools

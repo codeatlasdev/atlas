@@ -202,6 +202,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const max = typeof args.max === "number" ? String(args.max) : undefined;
 			return max === undefined ? undefined : m.hostd_wire_capability_limit({ max });
 		}
+		case "crew.capability.secret": {
+			const name = typeof args.name === "string" ? args.name : undefined;
+			return name === undefined ? undefined : m.hostd_wire_capability_secret({ name });
+		}
 		case "crew.audit.forbidden":
 			return m.hostd_wire_audit_forbidden();
 		case "crew.audit.key_unavailable":

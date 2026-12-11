@@ -227,6 +227,46 @@ fn unreadable(aside: &std::path::Path) -> GroupError {
     ))
 }
 
+/// Read the three files of an owner's directory. A file that cannot be parsed is set aside; `strict` makes that an
+/// error (a write must not start from `{}`), otherwise the owner reads as having none of it (the run goes on without
+/// them).
+fn read_files(dir: &std::path::Path, owner_id: &str, strict: bool) -> Result<Files, GroupError> {
+    let mut files = Files::default();
+    macro_rules! read {
+        ($file:expr, $into:expr) => {
+            match paths::read_json_or_aside(&dir.join($file)) {
+                Ok(Loaded::Ok(m)) => $into = m,
+                Ok(Loaded::Missing) => {}
+                Ok(Loaded::Corrupt(aside)) if strict => return Err(unreadable(&aside)),
+                Ok(Loaded::Corrupt(_)) => {}
+                Err(e) if strict => return Err(e.into()),
+                Err(e) => {
+                    // i18n-ignore: log
+                    eprintln!("atlas crew: cannot read {} of {owner_id}: {e}", $file);
+                }
+            }
+        };
+    }
+    read!(ENV_FILE, files.env);
+    read!(VAULT_FILE, files.vault);
+    read!(META_FILE, files.meta);
+    Ok(files)
+}
+
+/// The value of the crewmate's own secret `name`, from its folder `dir` (`<store>/crew/<id>/`): the credential hostd
+/// itself sends for an engine with no process (the `agui` engine's `auth.secret`). Never its group's, and not a revoked
+/// one; either delivery, since hostd is the reader and no agent gets it.
+pub(crate) fn own_secret_in(dir: &std::path::Path, name: &str) -> Option<String> {
+    let files = read_files(dir, "", false).ok()?;
+    if files.meta.get(name).is_some_and(|m| m.revoked) {
+        return None;
+    }
+    files
+        .entry(name)
+        .map(|(_, v)| v.to_string())
+        .filter(|v| !v.is_empty())
+}
+
 impl CrewStore {
     fn secrets_dir(&self, owner: &Owner) -> Result<PathBuf, GroupError> {
         match owner {
@@ -253,27 +293,7 @@ impl CrewStore {
     /// Read the three files. A file that cannot be parsed is set aside; `strict` makes that an error (a write must not
     /// start from `{}`), otherwise the owner reads as having none of it (the run goes on without them).
     fn load_secrets(&self, owner: &Owner, strict: bool) -> Result<Files, GroupError> {
-        let dir = self.secrets_dir(owner)?;
-        let mut files = Files::default();
-        macro_rules! read {
-            ($file:expr, $into:expr) => {
-                match paths::read_json_or_aside(&dir.join($file)) {
-                    Ok(Loaded::Ok(m)) => $into = m,
-                    Ok(Loaded::Missing) => {}
-                    Ok(Loaded::Corrupt(aside)) if strict => return Err(unreadable(&aside)),
-                    Ok(Loaded::Corrupt(_)) => {}
-                    Err(e) if strict => return Err(e.into()),
-                    Err(e) => {
-                        // i18n-ignore: log
-                        eprintln!("atlas crew: cannot read {} of {}: {e}", $file, owner.id());
-                    }
-                }
-            };
-        }
-        read!(ENV_FILE, files.env);
-        read!(VAULT_FILE, files.vault);
-        read!(META_FILE, files.meta);
-        Ok(files)
+        read_files(&self.secrets_dir(owner)?, owner.id(), strict)
     }
 
     fn lenient(&self, owner: &Owner) -> Files {

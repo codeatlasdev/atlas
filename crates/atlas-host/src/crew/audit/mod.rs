@@ -195,7 +195,10 @@ impl Audit {
             .filter(|x| x.crewmate == crewmate && x.until > now)
             .map(|x| (x.name.clone(), x.value.clone()))
             .collect();
-        redact::secrets_of(&self.store, crewmate, minted)
+        let mut v = redact::secrets_of(&self.store, crewmate, minted);
+        v.extend(redact::agent_env_secrets(&self.base));
+        v.sort_by_key(|(_, val)| std::cmp::Reverse(val.len()));
+        v
     }
 
     /// [`Audit::record`] that says whether the line is on disk: for what must not happen without a record (a secret
@@ -322,7 +325,10 @@ impl Audit {
             entry.extend(f);
         }
         let mut entry = Value::Object(entry);
-        let secrets = crewmate.map(|id| self.secrets(id)).unwrap_or_default();
+        let secrets = match crewmate {
+            Some(id) => self.secrets(id),
+            None => redact::agent_env_secrets(&self.base),
+        };
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
         // What decides who may do what is on disk before the decision takes effect.
         let durable = kind.starts_with("approval_")

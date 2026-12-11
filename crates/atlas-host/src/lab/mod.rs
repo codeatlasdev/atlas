@@ -142,6 +142,12 @@ pub fn route(cmd: &HostCmd) -> Route {
         C::CrewmateList {}
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewAguiEngineGet { .. }
+        | C::CrewAguiEngineSet { .. }
+        | C::CrewAguiGet {}
+        | C::CrewAguiSet { .. }
+        | C::CrewAguiTokenCreate { .. }
+        | C::CrewAguiTokenRevoke { .. }
         | C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

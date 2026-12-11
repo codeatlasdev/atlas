@@ -330,7 +330,11 @@ pub(super) fn persist(hub: &Hub, crewmate_id: &str, task: &Task) -> Result<(), S
                 task.id, task.state
             );
             msg
-        })
+        })?;
+    // The review was built while a gate still ran, and that run may have ended before this record: its own update found no
+    // review to fill. The result goes on the record now.
+    crate::crew::devenv::gate::reconcile(hub, crewmate_id, task);
+    Ok(())
 }
 
 /// Record that `task` is now running. When that cannot be stored the task fails with the error
@@ -365,7 +369,9 @@ fn cancelled_in_store(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<Tas
 }
 
 pub(super) fn broadcast_task(hub: &Hub, crewmate_id: &str, task: &Task) {
-    hub.broadcast_task(crewmate_id, task);
+    // The review of a task that ended while its gate ran says so; a gate that ended since is what clients hear.
+    let fixed = crate::crew::devenv::gate::reconciled(hub, task);
+    hub.broadcast_task(crewmate_id, fixed.as_ref().unwrap_or(task));
 }
 
 pub(super) fn update_task(

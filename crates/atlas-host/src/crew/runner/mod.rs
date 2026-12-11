@@ -406,6 +406,8 @@ pub(crate) fn kill_running(hub: &Hub, crewmate_id: &str, task_id: &str) {
     if let Some(cancel) = hub.crew.turn_cancels.lock().get(task_id) {
         cancel.fire();
     }
+    // The gate runs hostd started for this task end with it (a cancel, a pause, the wall limit): they are not the turn's.
+    hub.crew.gates.cancel_task(task_id);
     let pane_key = pane::key(crewmate_id, task_id);
     let sessions: Vec<Arc<Session>> = hub.sessions.lock().values().cloned().collect();
     if let Some(s) = sessions
@@ -509,6 +511,9 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     run_one(&hub, &crewmate, task).await;
                     // The rules the task's repository added end with it.
                     hub.crew.policy.forget_repo_rules(&task_id);
+                    // A gate the agent left running outlives its turn (hostd records it, `devenv::gate`): the tree it checks
+                    // stays as it is, and the crewmate's next task waits, until it ends.
+                    crate::crew::devenv::gate::settle(&hub, &task_id).await;
                     // What it started in its work tree stops first (any end), then the tree itself goes.
                     crate::crew::devenv::release(&hub, &task_id).await;
                     // The worktree a task of its own had goes with it, before the next one may take its place.

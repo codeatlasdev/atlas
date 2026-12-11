@@ -162,6 +162,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // A crewmate whose engine is `agui` (a remote AG-UI agent): `crew_agui_engine_get` and `crew_agui_engine_set`
+        // (#706).
+        v.push("agui");
         // `crew_dry_run`, `crew_replays` and `crewmate_recording_set` (R11, #708): what hostd would decide for a recorded task or
         // a timeline of events, rehearsed in a scratch hub that starts no process and reaches nothing.
         v.push("crew_dry_run");
@@ -714,6 +717,11 @@ pub enum HostCmd {
         /// (permission mode, engine and model, automation authors) comes from the group's defaults (#805).
         #[serde(default)]
         group: Option<String>,
+        /// Where its remote AG-UI agent is, for `engine {kind: "agui"}` (cap `agui`, #706): `{url, auth?: {header,
+        /// scheme?, secret}, tools?}`, the same as `crew_agui_engine_set`, checked before the crewmate is made.
+        /// Refused without that engine kind and from a crewmate's own agent.
+        #[serde(default)]
+        agui: Option<Value>,
     },
     CrewmateUpdate {
         id: String,
@@ -1396,6 +1404,73 @@ pub enum HostCmd {
         #[serde(default)]
         limit: Option<usize>,
     },
+    /// The remote AG-UI agent of a crewmate whose engine is `agui` (cap `agui`, #706): `{configured, url?, host?, auth?,
+    /// tools?, max_history_bytes?, state_bytes?, idle_secs?, status?: {at, ok, code, message?}, error?}`. Never the
+    /// credential: `auth` names the crewmate secret it is read from.
+    #[serde(rename = "crew_agui_engine_get")]
+    CrewAguiEngineGet {
+        id: String,
+    },
+    /// Set where a crewmate's AG-UI agent is (cap `agui`, #706): `url` (https, or http for a loopback host), `auth`
+    /// (`{header, scheme?, secret}`: the name of a crewmate secret, never its value; `null` takes it off), `tools`
+    /// (`atlas` or `none`) and the bounds. Left out, a field stays as it is. The owner's computer only: a phone
+    /// cannot choose where a crewmate's prompts go.
+    #[serde(rename = "crew_agui_engine_set")]
+    CrewAguiEngineSet {
+        id: String,
+        url: String,
+        #[serde(default)]
+        auth: Option<Value>,
+        #[serde(default)]
+        tools: Option<String>,
+        #[serde(default)]
+        max_history_bytes: Option<usize>,
+        #[serde(default)]
+        state_bytes: Option<usize>,
+        #[serde(default)]
+        idle_secs: Option<u64>,
+    },
+    /// The outbound AG-UI endpoint (cap `agui`, #707): `{listener: {enabled, bind, port, cors_origins, running, addr?,
+    /// error?}, tokens: [{id, name, prefix, scopes, crewmates, trusted, created_at, expires_at?, last_used?, revoked}]}`.
+    /// Never a token's secret or its hash.
+    #[serde(rename = "crew_agui_get")]
+    CrewAguiGet {},
+    /// Turn the endpoint on or off and say where it listens (cap `agui`, #707): `enabled`, `bind` (an IP address, default
+    /// `127.0.0.1`), `port` (default 4780), `cors_origins`. Left out, a field stays. The owner's computer only. Replies
+    /// as `crew_agui_get`.
+    #[serde(rename = "crew_agui_set")]
+    CrewAguiSet {
+        #[serde(default)]
+        enabled: Option<bool>,
+        #[serde(default)]
+        bind: Option<String>,
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default)]
+        cors_origins: Option<Vec<String>>,
+        /// Say that the endpoint may listen on an address that is not this computer: it speaks plain HTTP, so every
+        /// token crosses the network in the clear unless an HTTPS proxy is in front of it. Off by default.
+        #[serde(default)]
+        allow_remote: Option<bool>,
+    },
+    /// Mint a token for the endpoint (cap `agui`, #707): `{token: {...}, secret}`. The secret is shown once and never
+    /// stored. `scopes`: `read`, `act`; `crewmates`: ids or `["*"]`; `trusted`: its runs are the owner's own automation
+    /// (else every call of a run it starts is held). The owner's computer only.
+    #[serde(rename = "crew_agui_token_create")]
+    CrewAguiTokenCreate {
+        name: String,
+        scopes: Vec<String>,
+        crewmates: Vec<String>,
+        #[serde(default)]
+        trusted: bool,
+        #[serde(default)]
+        expires_in_days: Option<u64>,
+    },
+    /// Revoke a token (cap `agui`, #707): its open streams end at once. `{revoked: bool}`.
+    #[serde(rename = "crew_agui_token_revoke")]
+    CrewAguiTokenRevoke {
+        id: String,
+    },
     /// The pushes this connection wants besides what every client gets (cap `crew_run_events`, #696): `caps` lists
     /// them (`crew_run_events`); a name this hostd does not know is left out of the reply `{caps}`.
     #[serde(rename = "push_wants")]
@@ -1488,6 +1563,10 @@ pub enum HostCmd {
         /// is, `0` goes back to the computed default.
         #[serde(default)]
         agent_memory_max: Option<u64>,
+        /// Bytes every heavy job (the `gate` tool's runs) may use together before the kernel kills the gate (at least
+        /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
+        #[serde(default)]
+        heavy_memory_max: Option<u64>,
         /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,

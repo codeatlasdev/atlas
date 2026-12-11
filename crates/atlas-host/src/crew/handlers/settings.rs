@@ -235,11 +235,14 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "short_replies_model": settings.short_replies_model,
         "max_agents": settings.max_agents,
         "agent_memory_max": settings.agent_memory_max,
+        "heavy_memory_max": settings.heavy_memory_max,
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
         "public_url": settings.public_url,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
+        // What every gate's run may use together (its own cgroup, outside the agents' leaves), and whether the helper applies it.
+        "heavy_memory": super::super::memory_cap::heavy_report(hub),
         // What the caps of the agents that can run at once add up to, next to the machine's memory (#807).
         "memory_budget": super::super::memory_cap::budget(hub),
         // What the limited groups take of `max_agents`; the other crewmates share the rest.
@@ -254,6 +257,8 @@ pub(crate) struct SettingsIn {
     pub short_replies_model: Option<Option<String>>,
     pub max_agents: Option<usize>,
     pub agent_memory_max: Option<u64>,
+    /// Bytes every heavy job may use together (at least 64 MiB); absent leaves it, `0` goes back to the computed default.
+    pub heavy_memory_max: Option<u64>,
     pub default_approval: Option<String>,
     pub allow_bypass: Option<bool>,
     /// Absent leaves it, `""` clears it (webhooks off).
@@ -268,6 +273,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         short_replies_model,
         max_agents,
         agent_memory_max,
+        heavy_memory_max,
         default_approval,
         allow_bypass,
         public_url,
@@ -284,6 +290,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     let memory_max = agent_memory_max
         .map(super::super::memory_cap::parse_setting)
+        .transpose()?;
+    let heavy_max = heavy_memory_max
+        .map(super::super::memory_cap::parse_heavy_setting)
         .transpose()?;
     let public_url = public_url
         .as_deref()
@@ -302,6 +311,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     if let Some(m) = memory_max {
         settings.agent_memory_max = m;
+    }
+    if let Some(m) = heavy_max {
+        settings.heavy_memory_max = m;
     }
     if let Some(allow) = allow_bypass {
         settings.allow_bypass = allow;
@@ -349,6 +361,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     Ok(json!({
         "memory_cap": cap,
+        "heavy_memory": super::super::memory_cap::heavy_report(hub),
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
         "public_url": settings.public_url,

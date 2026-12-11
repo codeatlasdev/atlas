@@ -162,6 +162,7 @@ async fn run_kind_edited(
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -467,6 +468,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 tools: None,
                 cancel: &cancel,
                 exec: &exec,
+                agui_dir: None,
             })
             .await
         })
@@ -604,6 +606,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await
     .unwrap();
@@ -669,6 +672,7 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await
     .err()
@@ -769,6 +773,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         tools: Some(&sink),
         cancel: &TurnCancel::new(),
         exec: &Exec::local(),
+        agui_dir: None,
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -1073,6 +1078,7 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             tools: None,
             cancel: &cancel,
             exec: &exec,
+            agui_dir: None,
         })
         .await;
         let Err(e) = out else {

@@ -28,6 +28,7 @@ fn check_defaults(hub: &Hub, d: &GroupDefaults) -> Result<(), Failure> {
             engine.kind.as_str(),
             "claude" | "codex" | "opencode" | "omp"
         )
+        && engine.kind != crate::crew::agui::engine::KIND
     {
         return Err(bad("engine", format!("unknown engine '{}'", engine.kind)));
     }

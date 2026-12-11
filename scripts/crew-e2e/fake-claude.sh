@@ -20,6 +20,8 @@
 #                            the other crewmate's secrets.json (scripts/crew-e2e/real-page.mjs); answers the tool's result
 #   E2E_CAPTURE_DENIED       asks `capture` for the host the crewmate's policy denies and for port 22, answers both refusals
 #   E2E_CAPTURE_PAR <id>     three `capture` calls at once for the runner stand-in's `/slow` page (3 s each)
+#   E2E_GATE                 asks hostd's `gate` tool, as the agent's MCP client does, and answers what it said (its JSON without quotes:
+#                            `state:finished`, `exit_code`, `error`, or `state:running` and a run id when the run outlives the call)
 #   E2E_UIGATE <slug>        writes an atlas.yaml whose `affected.command` touches a file only the crew user could make,
 #                            asks hostd's `ui_gate` to plan a change from it, then links `.atlas` to the work tree of
 #                            the crewmate whose directory slug is <slug> and asks `ui_gate` to register a regression, then
@@ -69,6 +71,14 @@ case "$prompt" in
     # Another crewmate's command line, from /proc: `ProtectProc=invisible` in the helper's unit hides it.
     others=$(for d in /proc/[0-9]*; do tr '\0' ' ' <"$d/cmdline" 2>/dev/null; echo; done | grep -c 'sleep 3134[1]')
     reply "probe: $(tr '\n\t' ' ;' <"$HOME/e2e-probe" | tr -d '"\\') node=$node others=$others extra=$(awk '$9>2{printf "%s=%s ", $9, $11}' "$HOME/e2e-probe-l" | tr -d '"\\')"
+    exit 0
+    ;;
+  *E2E_GATE*)
+    # The call is held up to hostd's bound (45 s); a longer gate answers `running` and goes on without this turn.
+    got=$(curl -s -m 120 -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"args\":{}}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/gate" | tr -d '"\\\n' | cut -c1-500)
+    reply "gate: $got"
     exit 0
     ;;
   *E2E_SERVE*)

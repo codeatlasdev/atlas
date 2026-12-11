@@ -1,0 +1,43 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "activityType": "dev.atlas.approval",
+    "content": {
+      "state": "held"
+    },
+    "messageId": "approval-2",
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "dev.atlas.task",
+    "content": {
+      "on": "call",
+      "state": "waiting"
+    },
+    "messageId": "task-t1",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "activityType": "dev.atlas.approval",
+    "content": {
+      "state": "allowed"
+    },
+    "messageId": "approval-2",
+    "replace": true,
+    "type": "ACTIVITY_SNAPSHOT"
+  },
+  {
+    "outcome": {
+      "type": "success"
+    },
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED"
+  }
+]

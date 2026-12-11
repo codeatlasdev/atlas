@@ -80,7 +80,7 @@
     "approval": "auto",
     "approval_supported": false,
     "engine": {
-      "kind": "codex"
+      "kind": "legacy-engine"
     },
     "id": "crewmate-fixture",
     "mode": "bypass",

@@ -125,6 +125,10 @@ mod tests {
                 token: Some("gho_x".into()),
                 timeout_secs: 120,
             }),
+            Request::ReadFile(crate::crew::spawn::protocol::ReadReq {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+                path: "/home/x/opencode.json".into(),
+            }),
         ];
         for r in &reqs {
             send(&a, r, &[]).unwrap();

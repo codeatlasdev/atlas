@@ -1264,7 +1264,8 @@ mod tests {
                 rows: 24,
             };
             let leaf = pool.heavy_leaf(user).unwrap();
-            let started = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();
+            let started =
+                spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd()), None).unwrap();
             (started, leaf)
         };
         let wait = |c: &mut std::process::Child| {

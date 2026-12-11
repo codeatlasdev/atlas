@@ -355,6 +355,19 @@ mod linux {
             })
         }
 
+        /// End every process in `user`'s leaf at once (`cgroup.kill`): what a container's processes run as (a subuid, not the
+        /// crewmate's uid) is in the leaf the daemon joined, so a kill by uid alone leaves them. A user with no leaf, or a
+        /// kernel before 5.14 (no `cgroup.kill`), is nothing to do.
+        pub fn kill_leaf(&self, user: &str) -> io::Result<()> {
+            let Some(name) = leaf_name(user) else {
+                return Ok(());
+            };
+            match std::fs::write(self.root.join(name).join("cgroup.kill"), "1") {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        }
+
         /// The cap new and existing leaves run under.
         pub fn cap(&self) -> u64 {
             *self.cap.lock()
@@ -944,6 +957,7 @@ mod tests {
             resolve: as_nobody,
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
+            netns: |_| Ok(None),
             sessions_file: None,
         };
         let (resp, _) = super::super::git::run(
@@ -962,6 +976,99 @@ mod tests {
         assert!(
             cg.trim().ends_with(&format!("/{leaf}")),
             "the hook ran in {cg:?}, not in the crewmate's leaf {leaf}"
+        );
+    }
+
+    // `Reap` (a crewmate's terminal ended, a crewmate deleted) ends everything in its leaf, whoever the processes run as: the
+    // processes of a container are its subuids, which a kill by the crewmate's uid never sees. A root-owned process in the leaf
+    // stands for them here (nothing but the cgroup can reach it); a process in another crewmate's leaf lives.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_reap_ends_every_process_in_the_crewmates_leaf_whatever_its_uid_and_no_other_leaf() {
+        if let Err(why) = in_delegated_unit("inside_reap_leaf") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_reap_ends_every_process_in_the_crewmates_leaf_whatever_its_uid_and_no_other_leaf"]
+    fn inside_reap_leaf() {
+        use super::super::exec::{Ids, lookup};
+        use super::super::protocol::{Request, Response};
+        use super::super::server::{Config, Memory, Server};
+        use std::time::{Duration, Instant};
+
+        fn as_nobody(_: &str) -> std::io::Result<Ids> {
+            lookup("nobody")
+        }
+        if !inside("inside_reap_leaf") {
+            return;
+        }
+        let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
+        let (mine, other) = ("atlas-cm-aaaaaaaaaaaa", "atlas-cm-bbbbbbbbbbbb");
+        let (mine_dir, other_dir) = (
+            pool.leaf(mine).unwrap().dir.clone(),
+            pool.leaf(other).unwrap().dir.clone(),
+        );
+        let put_in = |dir: &Path| {
+            let child = std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .unwrap();
+            std::fs::write(dir.join("cgroup.procs"), child.id().to_string()).unwrap();
+            child
+        };
+        // Root-owned: a kill by the crewmate's uid (nobody here) cannot touch these two.
+        let (mut inside_leaf, mut inside_leaf2) = (put_in(&mine_dir), put_in(&mine_dir));
+        let mut elsewhere = put_in(&other_dir);
+        let cfg = Config {
+            crew_uid: 0,
+            cm_root: "/nonexistent".into(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
+            engines: vec![],
+            resolve: as_nobody,
+            memory: std::sync::Arc::new(Memory::On(pool)),
+            egress: || Ok(()),
+            netns: |_| Ok(None),
+            sessions_file: None,
+        };
+        let server = Server::new(cfg);
+        let who = atlas_core::sys::PeerCred {
+            uid: 0,
+            gid: 0,
+            pid: 1,
+        };
+        let (resp, _) = server.handle(
+            who,
+            0,
+            Request::Reap {
+                user: mine.to_string(),
+            },
+        );
+        assert!(matches!(resp, Response::Done), "{resp:?}");
+        let end = Instant::now() + Duration::from_secs(5);
+        let gone = |c: &mut std::process::Child| loop {
+            if c.try_wait().unwrap().is_some() {
+                return true;
+            }
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let (a, b) = (gone(&mut inside_leaf), gone(&mut inside_leaf2));
+        let alive = elsewhere.try_wait().unwrap().is_none();
+        let _ = elsewhere.kill();
+        let _ = elsewhere.wait();
+        let _ = inside_leaf.kill();
+        let _ = inside_leaf2.kill();
+        assert!(a && b, "a process of the leaf survived the reap");
+        assert!(
+            alive,
+            "the reap of one crewmate ended a process of another's leaf"
         );
     }
 
@@ -1045,7 +1152,7 @@ mod tests {
             };
             let leaf = pool.leaf(user).unwrap();
             let before = leaf.oom_kills();
-            let s = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();
+            let s = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd()), None).unwrap();
             (s, leaf, before)
         };
         let (mut sibling, sibling_leaf, _) = start(user_b, "bbbbbbbbbbbb", "echo alive; sleep 600");
@@ -1161,7 +1268,8 @@ mod tests {
                 task: None,
             };
             let leaf = pool.heavy_leaf(user).unwrap();
-            let started = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();
+            let started =
+                spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd()), None).unwrap();
             (started, leaf)
         };
         let wait = |c: &mut std::process::Child| {

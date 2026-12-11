@@ -57,6 +57,10 @@ pub struct Config {
     /// Whether the egress firewall is in place ([`egress_loaded`] in production). A spawn or a git request is refused
     /// while it says no: a crewmate would start with no rules on what it can reach.
     pub egress: fn() -> io::Result<()>,
+    /// The network namespace of a crewmate, when the server runs crewmates in namespaces (`netns.json`): a descriptor the
+    /// child joins before it changes uid. `Ok(None)` is the host's namespace, the mode of every server before #968; an error
+    /// means the crewmate must not start (it would run on the host's loopback).
+    pub netns: fn(&str) -> io::Result<Option<std::os::fd::OwnedFd>>,
     /// Where the agents of the tasks are written down (`peer_task::save`), so a restart of the helper keeps
     /// answering for the tasks in flight. `None`: not kept (a test that does not need it).
     pub sessions_file: Option<std::path::PathBuf>,
@@ -71,18 +75,57 @@ pub fn egress_loaded() -> io::Result<()> {
         .map(|d| format!("{d}/nft"))
         .find(|p| std::path::Path::new(p).is_file())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nft is not installed"))?;
-    let out = std::process::Command::new(nft)
+    let out = std::process::Command::new(&nft)
         .args(["list", "table", "inet", "atlas_crew"])
         .stdin(std::process::Stdio::null())
         .output()?;
     if out.status.success() {
-        return Ok(());
+        return net_table_loaded(&nft);
     }
     Err(io::Error::other(format!(
         "the firewall table atlas_crew is not loaded ({}), so crewmates are not started: they would reach each other and the \
          server's network. `systemctl restart atlas-crew-egress` loads it again",
         String::from_utf8_lossy(&out.stderr).trim()
     )))
+}
+
+/// In namespace mode the forward and input chains of the crewmates' veths are a table of their own, and a crewmate must
+/// not start without it either.
+fn net_table_loaded(nft: &str) -> io::Result<()> {
+    if !matches!(
+        super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE)),
+        Ok(true) | Err(_)
+    ) {
+        return Ok(());
+    }
+    let out = std::process::Command::new(nft)
+        .args(["list", "table", "inet", super::netns::NET_TABLE])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the firewall table {} is not loaded ({}), so crewmates are not started: their network is theirs alone and nothing \
+         would judge it. `systemctl restart atlas-crew-net` loads it again",
+        super::netns::NET_TABLE,
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
+}
+
+/// The helper's own question to the provisioning service, which holds the namespaces: `None` when the server does not run
+/// crewmates in namespaces, so an old provisioning service is never asked (and never refuses) on a server that has not
+/// turned the mode on. A state file that cannot be read is an error: it must not mean "the host's loopback".
+pub fn production_netns(user: &str) -> io::Result<Option<std::os::fd::OwnedFd>> {
+    if !super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE))? {
+        return Ok(None);
+    }
+    match super::provision::ProvClient::at(super::layout::provision_socket_path()).netns_fd(user)? {
+        Some(fd) => Ok(Some(fd)),
+        None => Err(io::Error::other(
+            "this server runs crewmates in network namespaces but the provisioning service gave none",
+        )),
+    }
 }
 
 /// Where the memory cap stands.
@@ -143,6 +186,21 @@ impl Memory {
         }
     }
 
+    /// End everything in `user`'s leaf (containers' processes run as subuids of the crewmate, not as its uid).
+    fn kill_leaf(&self, user: &str) -> io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(pool) => pool.kill_leaf(user),
+            #[cfg(not(target_os = "linux"))]
+            _ => {
+                let _ = user;
+                Ok(())
+            }
+            #[cfg(target_os = "linux")]
+            _ => Ok(()),
+        }
+    }
+
     /// The leaf a heavy job of `user` (the gate's `atlas run --heavy`) joins instead of the crewmate's own: below the
     /// crew-wide heavy node, with its budget.
     #[cfg(target_os = "linux")]
@@ -196,6 +254,7 @@ impl Config {
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
             egress: egress_loaded,
+            netns: production_netns,
             sessions_file: Some(std::path::Path::new(CM_ROOT).join(SESSIONS_FILE)),
         }
     }
@@ -379,8 +438,10 @@ impl Server {
             return (err(r), None);
         }
         // What a crewmate runs (an agent, or the hooks of its git) starts only with its egress rules loaded.
-        if matches!(req, Request::Spawn(_) | Request::Git(_))
-            && let Err(e) = (self.cfg.egress)()
+        if matches!(
+            req,
+            Request::Spawn(_) | Request::Git(_) | Request::ContainersUp { .. }
+        ) && let Err(e) = (self.cfg.egress)()
         {
             return (
                 Response::Error {
@@ -412,6 +473,16 @@ impl Server {
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::SetHeavyMemory { bytes } => (self.cfg.memory.set_heavy(bytes), None),
             Request::Git(g) => git::run(&self.cfg, &g),
+            // The container daemons wait for a unit of their own (#1003): the one helper unit keeps every protection it has, so it
+            // never builds a daemon, whatever the owner's setting or an old state file says.
+            Request::ContainersUp { .. } => (
+                Response::Error {
+                    reason: super::layout::CONTAINERS_UNAVAILABLE.to_string(),
+                },
+                None,
+            ),
+            // Nothing runs, so there is nothing to end.
+            Request::ContainersDown { .. } => (Response::Done, None),
             Request::ReadFile(r) => readfile::run(&self.cfg, &r),
             Request::Version => (
                 Response::Version {
@@ -433,6 +504,9 @@ impl Server {
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        // Held until the child has joined it.
+        let ns = (self.cfg.netns)(&s.user)?;
+        let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
         let engines: Vec<&str> = self.cfg.engines.iter().map(String::as_str).collect();
         let w = Where {
             engines: &engines,
@@ -486,11 +560,14 @@ impl Server {
                 ids,
                 &format!("{dir}/home"),
                 leaf.as_ref().map(|l| l.procs_fd()),
+                ns_fd,
             )?;
             (started, watch)
         };
         #[cfg(not(target_os = "linux"))]
         let started = exec::spawn_in(&w, s, ids, &format!("{dir}/home"))?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = ns_fd;
         let pid = started.child.id();
         self.bind_task(pid, s);
         let session = self.next.fetch_add(1, Ordering::Relaxed);
@@ -712,6 +789,23 @@ impl Server {
                 reason: "refusing to reap uid 0".into(),
             };
         }
+        // The leaf first: a container's processes are the crewmate's subuids, which `kill_uid` does not see.
+        if let Err(e) = self.cfg.memory.kill_leaf(user) {
+            return Response::Error {
+                reason: format!("ending the crewmate's cgroup: {e}"),
+            };
+        }
+        // Whatever the leaf held or did not (no memory cap, no leaf): the ids of its subuid range.
+        if let Some((start, count)) =
+            super::netns::NetState::load(std::path::Path::new(super::netns::NET_STATE_FILE))
+                .ok()
+                .and_then(|n| n.subids_of(user))
+            && let Err(e) = kill_uid_range(start, count)
+        {
+            return Response::Error {
+                reason: format!("ending the crewmate's subuid range: {e}"),
+            };
+        }
         match kill_uid(ids.uid) {
             // What was ours is now dead; the reaper collects the exits.
             Ok(_) => {
@@ -804,6 +898,12 @@ fn proc_cwd(pid: u32) -> io::Result<String> {
 /// and the kill is the same tiny window any `kill(pid)` has, and nothing is addressed by group.
 #[cfg(target_os = "linux")]
 pub fn pids_of_uid(uid: u32) -> io::Result<Vec<u32>> {
+    pids_where(|u| u == uid)
+}
+
+/// Every pid whose real uid `wanted` says yes to.
+#[cfg(target_os = "linux")]
+pub fn pids_where(wanted: impl Fn(u32) -> bool) -> io::Result<Vec<u32>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir("/proc")? {
         let Ok(entry) = entry else { continue };
@@ -817,7 +917,7 @@ pub fn pids_of_uid(uid: u32) -> io::Result<Vec<u32>> {
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             continue;
         };
-        if status_uid(&status) == Some(uid) {
+        if status_uid(&status).is_some_and(&wanted) {
             out.push(pid);
         }
     }
@@ -834,11 +934,39 @@ pub fn status_uid(status: &str) -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
+pub fn pids_where(_wanted: impl Fn(u32) -> bool) -> io::Result<Vec<u32>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "scanning processes by user needs /proc (Linux)",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn pids_of_uid(_uid: u32) -> io::Result<Vec<u32>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "scanning processes by user needs /proc (Linux)",
     ))
+}
+
+/// SIGKILL every process whose uid is in `start..start + count`: the ids a crewmate's containers run as (its subuid range),
+/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user.
+pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
+    let end = start.saturating_add(count);
+    if start == 0 || (start..end).contains(&atlas_core::sys::euid()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to kill a range that holds uid 0 or the caller's own user",
+        ));
+    }
+    let me = std::process::id();
+    let mut n = 0;
+    for pid in pids_where(|u| (start..end).contains(&u))? {
+        if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// SIGKILL every process of `uid`; returns how many were signalled. Never uid 0, never the caller's own
@@ -962,6 +1090,38 @@ pub fn listener_from_fd(fd: std::os::fd::OwnedFd) -> UnixListener {
 
 #[cfg(test)]
 mod tests {
+    // #1003: the helper never builds a container daemon, whatever the owner's setting or an old state file says; `Down` has
+    // nothing to end and answers done.
+    #[test]
+    fn a_request_to_start_containers_is_refused_with_the_issue_and_nothing_is_started() {
+        let r = super::super::testing::rig();
+        let who = atlas_core::sys::PeerCred {
+            uid: 0,
+            gid: 0,
+            pid: 1,
+        };
+        let (resp, fd) = r.server.handle(
+            who,
+            0,
+            Request::ContainersUp {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+            },
+        );
+        assert!(fd.is_none());
+        let Response::Error { reason } = resp else {
+            panic!("{resp:?}")
+        };
+        assert!(reason.contains("issues/1003"), "{reason}");
+        let (resp, _) = r.server.handle(
+            who,
+            0,
+            Request::ContainersDown {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+            },
+        );
+        assert!(matches!(resp, Response::Done), "{resp:?}");
+    }
+
     use super::*;
 
     #[test]
@@ -984,6 +1144,81 @@ mod tests {
 
     // Incident class: kill_uid runs as root. uid 0 and our own pid are never killed, whatever the
     // caller computed.
+    // A container's processes run as ids of the crewmate's subuid range, not as the crewmate: `kill_uid_range` ends those, and
+    // a process of a uid outside the range lives. Real uids, so this needs root: the processes switch uid after the fork.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root on Linux: runs processes as other uids (see docs/contributing.md)"]
+    fn a_process_in_the_subuid_range_is_killed_and_one_outside_it_survives() {
+        use std::os::unix::process::CommandExt;
+        if atlas_core::sys::euid() != 0 {
+            eprintln!("skipped: needs root");
+            return;
+        }
+        let as_uid = |uid: u32| {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("60");
+            // SAFETY: only async-signal-safe calls between fork and exec (setgid, setuid).
+            unsafe {
+                c.pre_exec(move || {
+                    if libc::setgid(uid) != 0 || libc::setuid(uid) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            c.spawn().unwrap()
+        };
+        let base = super::super::netns::SUBID_BASE;
+        let (mut inside_a, mut inside_b) = (as_uid(base + 69), as_uid(base + 65_535));
+        let (mut below, mut above) = (as_uid(base - 1), as_uid(base + 65_536));
+        let n = kill_uid_range(base, 65_536).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let ended = |c: &mut std::process::Child| {
+            while std::time::Instant::now() < end {
+                if c.try_wait().unwrap().is_some() {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            false
+        };
+        let (a, b) = (ended(&mut inside_a), ended(&mut inside_b));
+        let survivors = (
+            below.try_wait().unwrap().is_none(),
+            above.try_wait().unwrap().is_none(),
+        );
+        for c in [&mut inside_a, &mut inside_b, &mut below, &mut above] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        assert!(n >= 2, "signalled {n}");
+        assert!(a && b, "a process inside the range survived");
+        assert_eq!(
+            survivors,
+            (true, true),
+            "a process outside the range was killed"
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn kill_uid_range_ends_what_runs_in_the_range_and_refuses_root_and_the_callers_own_user() {
+        assert!(kill_uid_range(0, 10).is_err());
+        let me = atlas_core::sys::euid();
+        assert!(kill_uid_range(me.saturating_sub(5).max(1), 10).is_err());
+        // A range above every user of this machine holds nothing: nothing of ours is signalled.
+        let mut sibling = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert_eq!(kill_uid_range(0x7fff_0000, 65_536).unwrap(), 0);
+        let alive = sibling.try_wait().unwrap().is_none();
+        let _ = sibling.kill();
+        let _ = sibling.wait();
+        assert!(alive);
+    }
+
     #[test]
     fn kill_uid_never_touches_root_or_the_caller() {
         assert_eq!(kill_uid(0).unwrap_err().kind(), io::ErrorKind::InvalidInput);

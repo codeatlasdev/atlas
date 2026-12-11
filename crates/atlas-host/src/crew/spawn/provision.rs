@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::egress::{self, Applied, Resolver, Spec};
+use super::netns;
 use super::peer;
 use super::validate::{CM_ROOT, Refused, USER_PREFIX, slug_of};
 use super::wire;
@@ -36,6 +37,12 @@ pub enum ProvRequest {
     /// names now, writes the user's chain and answers with what it applied. Idempotent, and asked again every few
     /// minutes (the addresses of a name change).
     SetEgress { user: String, spec: Spec },
+    /// Where `user` sits in namespace mode (its gateway and its own address), for hostd to listen on and to build the
+    /// crewmate's environment from. `enabled: false` when the server runs crewmates on the host's loopback.
+    NetInfo { user: String },
+    /// A descriptor of `user`'s network namespace (made first if this service holds none), for the spawn helper, which
+    /// joins it in the child it forks. Answered only to root: the helper is the one process that may join.
+    NetnsFd { user: String },
     /// The version of this service, so `atlas crew status` can say a helper is older than hostd.
     Version,
 }
@@ -46,12 +53,29 @@ pub enum ProvResponse {
     Done,
     /// Answer to `SetEgress`: the set the rules were written from.
     Applied(Applied),
+    /// Answer to `NetInfo` and `NetnsFd` (the descriptor rides next to this message).
+    Net(NetInfo),
     Version {
         version: String,
     },
     Error {
         reason: String,
     },
+}
+
+/// Where a crewmate sits when the server runs crewmates in namespaces.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetInfo {
+    pub enabled: bool,
+    /// The host's end of the crewmate's veth: where hostd listens for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<std::net::Ipv4Addr>,
+    /// The crewmate's own address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<std::net::Ipv4Addr>,
+    /// The block every crewmate's address is cut from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
 }
 
 /// Who owns a path: a crewmate user, or the crew user that runs hostd.
@@ -96,6 +120,11 @@ pub enum Step {
     DeleteUser { user: String },
     /// Delete the crewmate's directory.
     RemoveTree { path: PathBuf },
+    /// Namespace mode: give the user its address (and its subuid range when containers are installed). Does nothing on a
+    /// server that is not in namespace mode.
+    Net { user: String },
+    /// Forget the user's address and delete its namespace and veth.
+    NetRemove { user: String },
     /// Rewrite the egress rules from the users that exist now.
     Egress,
 }
@@ -153,6 +182,11 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
             mode: 0o750,
             owner: Who::Crew,
         },
+        Step::Dir {
+            path: dir.join("run"),
+            mode: 0o700,
+            owner: Who::CrewmatePrivate,
+        },
         // codex's own `CODEX_HOME` (R16): codex writes its state there (sessions, sqlite, sign-in), so the crewmate's
         // group may write; the sticky bit keeps it from changing, deleting or renaming what hostd renders there
         // (`config.toml`, `hooks.json`), so no hook file it plants can ever be loaded. The parent is not writable
@@ -166,6 +200,9 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
             path: dir.join("memory.md"),
             mode: 0o660,
             owner: Who::Crewmate,
+        },
+        Step::Net {
+            user: user.to_string(),
         },
         // The one heavy queue of the server (`atlas_core::heavy::shared_dir`): sticky and world-writable so every
         // crewmate, whatever its `$HOME`, takes its place in the same line and none can remove another's entry.
@@ -195,6 +232,9 @@ pub fn deprovision_plan(cfg: &PlanCfg, user: &str, purge: bool) -> Result<Vec<St
             path: Path::new(&cfg.cm_root).join(slug),
         });
     }
+    steps.push(Step::NetRemove {
+        user: user.to_string(),
+    });
     steps.push(Step::Egress);
     Ok(steps)
 }
@@ -211,6 +251,21 @@ pub trait Host {
     fn egress(&self) -> io::Result<()>;
     /// Remember what `user` may reach, resolve its hosts, rewrite the rules; what was applied.
     fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied>;
+    /// Namespace mode: the user's address and subuid range ([`Step::Net`]). Nothing when the mode is off.
+    fn net(&self, _user: &str) -> io::Result<()> {
+        Ok(())
+    }
+    fn net_remove(&self, _user: &str) -> io::Result<()> {
+        Ok(())
+    }
+    /// Where the user sits, `None` when the server is not in namespace mode.
+    fn net_info(&self, _user: &str) -> io::Result<Option<NetInfo>> {
+        Ok(None)
+    }
+    /// A descriptor of the user's namespace, made if needed.
+    fn net_fd(&self, _user: &str) -> io::Result<OwnedFd> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Run `steps` in order; the first failure stops the plan and is returned with the step named.
@@ -267,6 +322,8 @@ fn run_step(host: &dyn Host, cfg: &PlanCfg, crewmate: &str, step: &Step) -> io::
             host.remove_tree(path)
         }
         Step::Egress => host.egress(),
+        Step::Net { user } => host.net(user),
+        Step::NetRemove { user } => host.net_remove(user),
     }
 }
 
@@ -279,6 +336,8 @@ fn describe(step: &Step) -> String {
         Step::DeleteUser { user } => format!("removing user {user}"),
         Step::RemoveTree { path } => format!("deleting {}", path.display()),
         Step::Egress => "updating the egress rules".to_string(),
+        Step::Net { user } => format!("giving {user} its network namespace"),
+        Step::NetRemove { user } => format!("removing the network namespace of {user}"),
     }
 }
 
@@ -357,38 +416,9 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
             GUARD_PORTS.start(),
             GUARD_PORTS.end()
         ));
-        for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
-            if !set.is_empty() {
-                out.push_str(&format!(
-                    "    {family} daddr {{ {} }} reject\n",
-                    set.join(", ")
-                ));
-            }
-        }
-        if policy.reject_ssh {
-            out.push_str("    tcp dport 22 reject with tcp reset\n");
-        }
+        out.push_str(&deny_rules(policy));
         out.push_str("    ct state established,related accept\n");
-        if policy.dns.is_empty() {
-            out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
-        } else {
-            // Name lookups go to the machine's resolvers only: port 53 to any other address (a DNS tunnel, an internal DNS
-            // server the private drop below is meant to hide) is not a lookup.
-            for (family, v6) in [("ip", false), ("ip6", true)] {
-                let set: Vec<&str> = policy
-                    .dns
-                    .iter()
-                    .filter(|a| a.contains(':') == v6)
-                    .map(String::as_str)
-                    .collect();
-                if !set.is_empty() {
-                    out.push_str(&format!(
-                        "    {family} daddr {{ {} }} meta l4proto {{ udp, tcp }} th dport 53 accept\n",
-                        set.join(", ")
-                    ));
-                }
-            }
-        }
+        out.push_str(&dns_rules(policy));
         out.push_str(&format!(
             "    ip daddr 127.0.0.1 tcp dport {HOOK_PORT} accept\n"
         ));
@@ -404,13 +434,7 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
         out.push_str("    ip daddr 127.0.0.0/8 drop\n    ip6 daddr ::1 drop\n");
         out.push_str(&format!("    ip daddr {{ {} }} drop\n", NEVER.join(", ")));
         out.push_str(&format!("    ip6 daddr {{ {} }} drop\n", NEVER6.join(", ")));
-        let ports: Vec<String> = policy.tcp_ports.iter().map(u16::to_string).collect();
-        if !ports.is_empty() {
-            out.push_str(&format!(
-                "    tcp dport {{ {} }} accept\n",
-                ports.join(", ")
-            ));
-        }
+        out.push_str(&port_rules(policy));
         out.push_str("    drop\n  }\n");
     }
     out.push_str("  chain output {\n    type filter hook output priority 0; policy accept;\n");
@@ -423,6 +447,58 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
     }
     out.push_str("  }\n}\n");
     out
+}
+
+/// What a chain refuses first: the owner's denied hosts (each family apart) and TCP 22 when ssh is denied.
+pub(crate) fn deny_rules(policy: &Policy) -> String {
+    let mut out = String::new();
+    for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
+        if !set.is_empty() {
+            out.push_str(&format!(
+                "    {family} daddr {{ {} }} reject\n",
+                set.join(", ")
+            ));
+        }
+    }
+    if policy.reject_ssh {
+        out.push_str("    tcp dport 22 reject with tcp reset\n");
+    }
+    out
+}
+
+/// Name lookups: accepted to the machine's resolvers only (or to any address on a machine whose resolvers cannot be read).
+pub(crate) fn dns_rules(policy: &Policy) -> String {
+    let mut out = String::new();
+    if policy.dns.is_empty() {
+        out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
+    } else {
+        // Name lookups go to the machine's resolvers only: port 53 to any other address (a DNS tunnel, an internal DNS
+        // server the private drop below is meant to hide) is not a lookup.
+        for (family, v6) in [("ip", false), ("ip6", true)] {
+            let set: Vec<&str> = policy
+                .dns
+                .iter()
+                .filter(|a| a.contains(':') == v6)
+                .map(String::as_str)
+                .collect();
+            if !set.is_empty() {
+                out.push_str(&format!(
+                    "    {family} daddr {{ {} }} meta l4proto {{ udp, tcp }} th dport 53 accept\n",
+                    set.join(", ")
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The TCP ports open to public addresses.
+pub(crate) fn port_rules(policy: &Policy) -> String {
+    let ports: Vec<String> = policy.tcp_ports.iter().map(u16::to_string).collect();
+    if ports.is_empty() {
+        return String::new();
+    }
+    format!("    tcp dport {{ {} }} accept\n", ports.join(", "))
 }
 
 fn chain_name(user: &str) -> String {
@@ -446,6 +522,19 @@ pub struct System {
     pub resolv: PathBuf,
     /// Where the names of `deny_hosts` get their addresses.
     pub resolver: Box<dyn Resolver>,
+    /// [`super::netns::NET_STATE_FILE`]; a test keeps its own.
+    pub net_state: PathBuf,
+    /// [`super::netns::NET_RULES_FILE`], the rules `atlas-crew-net.service` replays.
+    pub net_rules: PathBuf,
+    /// systemd-resolved's own list of servers, read when `/etc/resolv.conf` names only a loopback stub.
+    pub resolved: PathBuf,
+    /// `/etc/subuid` and `/etc/subgid`, read to keep a crewmate's range from overlapping anyone's.
+    pub subuid: PathBuf,
+    pub subgid: PathBuf,
+    /// The ranges are written through `usermod`; a test turns that off.
+    pub subids_enabled: bool,
+    /// The network namespaces this service holds.
+    pub nets: netns::Namespaces,
 }
 
 impl System {
@@ -463,6 +552,13 @@ impl System {
             passwd: PathBuf::from("/etc/passwd"),
             resolv: PathBuf::from("/etc/resolv.conf"),
             resolver: Box::new(egress::SystemResolver),
+            net_state: PathBuf::from(netns::NET_STATE_FILE),
+            net_rules: PathBuf::from(netns::NET_RULES_FILE),
+            resolved: PathBuf::from("/run/systemd/resolve/resolv.conf"),
+            subuid: PathBuf::from("/etc/subuid"),
+            subgid: PathBuf::from("/etc/subgid"),
+            subids_enabled: true,
+            nets: Default::default(),
         }
     }
 
@@ -586,6 +682,11 @@ impl Host for System {
     }
 
     fn kill_user(&self, user: &str) -> io::Result<()> {
+        // Its containers' processes run as ids of its subuid range, not as the crewmate: they go too, or they outlive the
+        // account and the next crewmate to own those ids inherits them.
+        if let Some((start, count)) = netns::NetState::load(&self.net_state)?.subids_of(user) {
+            super::server::kill_uid_range(start, count)?;
+        }
         super::server::kill_uid(ids_of(user)?.uid).map(|_| ())
     }
 
@@ -606,7 +707,8 @@ impl Host for System {
             state.save(&self.state)?;
         }
         let dns: Vec<String> = self.resolvers().iter().map(|ip| ip.to_string()).collect();
-        self.install(&egress_ruleset(&state.policies(&users, &dns)))
+        self.install(&egress_ruleset(&state.policies(&users, &dns)))?;
+        self.apply_net(&state, &users)
     }
 
     fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
@@ -637,6 +739,64 @@ impl Host for System {
         self.egress()?;
         Ok(applied)
     }
+
+    fn net(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(());
+        }
+        let had = net.slots.contains_key(user);
+        net.slot_for(user).map_err(io::Error::other)?;
+        if !had {
+            net.save(&self.net_state)?;
+        }
+        Ok(())
+    }
+
+    fn net_remove(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        let addr = net.addr_of(user);
+        self.nets.remove(user, addr.as_ref())?;
+        if net.slots.remove(user).is_some() {
+            net.save(&self.net_state)?;
+        }
+        Ok(())
+    }
+
+    fn net_info(&self, user: &str) -> io::Result<Option<NetInfo>> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(None);
+        }
+        if !net.slots.contains_key(user) {
+            net.slot_for(user).map_err(io::Error::other)?;
+            net.save(&self.net_state)?;
+        }
+        Ok(net.addr_of(user).map(|a| NetInfo {
+            enabled: true,
+            gateway: Some(a.gateway),
+            peer: Some(a.peer),
+            prefix: Some(net.prefix.clone()),
+        }))
+    }
+
+    fn net_fd(&self, user: &str) -> io::Result<OwnedFd> {
+        let net = netns::NetState::load(&self.net_state)?;
+        let addr = net.addr_of(user).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "the crewmate has no network address yet",
+            )
+        })?;
+        let res = self.resolvers_split();
+        self.nets.ensure(user, &addr, &res)?;
+        self.nets.fd(user)
+    }
 }
 
 impl System {
@@ -662,7 +822,12 @@ impl System {
     /// the rules file and checked there (`nft -c`); only a text that passed replaces the file the boot-time unit replays, so
     /// a broken one never does.
     fn install(&self, rules: &str) -> io::Result<()> {
-        let mut name = self.rules.as_os_str().to_owned();
+        self.install_to(rules, &self.rules)
+    }
+
+    /// [`Self::install`] for the rules file at `target`.
+    fn install_to(&self, rules: &str, target: &Path) -> io::Result<()> {
+        let mut name = target.as_os_str().to_owned();
         name.push(".new");
         let new = PathBuf::from(name);
         atlas_core::fs::write_atomic(&new, rules.as_bytes(), atlas_core::fs::Mode::Default)?;
@@ -691,8 +856,146 @@ impl System {
             let _ = std::fs::remove_file(&new);
             return Err(e);
         }
-        std::fs::rename(&new, &self.rules)?;
-        run(&self.rules, false)
+        std::fs::rename(&new, target)?;
+        run(target, false)
+    }
+
+    /// Remove from `/etc/subuid` and `/etc/subgid` every range of a crewmate user that lies outside the block this service hands out
+    /// ([`netns::SUBID_BASE`] to 2^31): the slot-based ranges (from 600 000 up) of the build that offered containers. Those
+    /// overlap what a person's account can be given, and no code of this build owns them. A person's lines and ranges inside the
+    /// block are never touched.
+    ///
+    /// A line of a user that no longer exists cannot be given to `usermod`: it is cut out of the file, which is rewritten whole (a
+    /// temporary file of the same owner and mode, renamed over it). A failure for one line does not stop the others; the failures
+    /// come back as one error, so they are logged once.
+    pub fn purge_legacy_subids(&self) -> io::Result<()> {
+        if !self.subids_enabled {
+            return Ok(());
+        }
+        let users = self.users().unwrap_or_default();
+        let mut failed = vec![];
+        for (file, del) in [
+            (&self.subuid, "--del-subuids"),
+            (&self.subgid, "--del-subgids"),
+        ] {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            let (gone, present): (Vec<_>, Vec<_>) = netns::legacy_subid_lines(&text)
+                .into_iter()
+                .partition(|(user, _, _)| !users.iter().any(|u| u == user));
+            for (user, start, count) in present {
+                let range = format!("{start}-{}", start.saturating_add(count).saturating_sub(1));
+                if let Err(e) = self.run(&["usermod", del, &range, &user]) {
+                    failed.push(format!("usermod {del} {range} {user}: {e}"));
+                }
+            }
+            if !gone.is_empty()
+                && let Err(e) = rewrite_without(file, &text, &gone)
+            {
+                failed.push(format!("{}: {e}", file.display()));
+            }
+        }
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(io::Error::other(failed.join("; ")))
+        }
+    }
+
+    /// The machine's resolvers split for a namespace: what a crewmate's `resolv.conf` names on loopback, and where those
+    /// lookups really go.
+    fn resolvers_split(&self) -> netns::Resolvers {
+        let etc = std::fs::read_to_string(&self.resolv).unwrap_or_default();
+        let resolved = std::fs::read_to_string(&self.resolved).ok();
+        netns::resolvers_of(&etc, resolved.as_deref())
+    }
+
+    /// Write and load the namespace mode's table for every crewmate that has an address, and make sure the host's own
+    /// firewall lets their traffic through. A server that is not in namespace mode has no such table.
+    fn apply_net(&self, state: &State, users: &[String]) -> io::Result<()> {
+        let net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(());
+        }
+        let res = self.resolvers_split();
+        self.nets.set_upstream(res.upstream.clone());
+        let dns: Vec<String> = res.upstream.iter().map(|a| a.to_string()).collect();
+        let mut rules = vec![];
+        for u in users {
+            let Some(addr) = net.addr_of(u) else {
+                continue;
+            };
+            let mut policy = state
+                .users
+                .get(u)
+                .map_or_else(Policy::default, |e| Policy::of(&e.applied));
+            policy.dns = dns.clone();
+            rules.push((u.clone(), policy, addr));
+        }
+        let prefix = net.prefix().map_err(io::Error::other)?;
+        self.install_to(&netns::netns_ruleset(&rules, &prefix), &self.net_rules)?;
+        self.docker_user()
+    }
+
+    /// Docker's `FORWARD` policy is drop and a drop in any base chain is final, so what our own table lets through is
+    /// dropped again unless Docker's documented extension chain, `DOCKER-USER`, accepts it. Our table has already refused
+    /// everything it does not allow, at a priority before Docker's. A server without Docker has no such chain.
+    fn docker_user(&self) -> io::Result<()> {
+        let Ok(ipt) = self.bin("iptables") else {
+            return Ok(());
+        };
+        let run = |args: &[&str]| -> io::Result<std::process::Output> {
+            std::process::Command::new(&ipt)
+                .args(["-w", "5"])
+                .args(args)
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .output()
+        };
+        // The chain is missing: nothing to extend.
+        if !run(&["-S", "DOCKER-USER"])?.status.success() {
+            return Ok(());
+        }
+        let iface = format!("{}+", netns::HOST_IF_PREFIX);
+        // The mark our forward chains put on what they accept (`netns::marked`): with our table gone nothing carries it and
+        // Docker's drop applies.
+        for rule in [
+            vec![
+                "-i",
+                &iface,
+                "-m",
+                "connmark",
+                "--mark",
+                netns::NET_MARK,
+                "-j",
+                "ACCEPT",
+            ],
+            vec![
+                "-o",
+                &iface,
+                "-m",
+                "connmark",
+                "--mark",
+                netns::NET_MARK,
+                "-j",
+                "ACCEPT",
+            ],
+        ] {
+            let mut check = vec!["-C", "DOCKER-USER"];
+            check.extend(&rule);
+            if run(&check)?.status.success() {
+                continue;
+            }
+            let mut add = vec!["-I", "DOCKER-USER", "1"];
+            add.extend(&rule);
+            let out = run(&add)?;
+            if !out.status.success() {
+                return Err(io::Error::other(format!(
+                    "iptables -I DOCKER-USER: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -882,7 +1185,19 @@ impl Service {
             crew: crew.to_string(),
             cm_root: CM_ROOT.to_string(),
         };
-        Self::new(cfg.clone(), crew_uid, Box::new(System::new(cfg)))
+        let system = System::new(cfg.clone());
+        // A state file from the build that offered containers loses that switch (#1003).
+        let _ = netns::drop_legacy_containers(&system.net_state);
+        // (the lock file of the first build that had one, created world-readable)
+        let _ = std::fs::remove_file(system.net_state.with_extension("json.lock"));
+        // ... and the subuid ranges it wrote into /etc/subuid and /etc/subgid.
+        if let Err(e) = system.purge_legacy_subids() {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn --provision: {e}");
+        }
+        // The namespaces systemd kept across a restart of this service: agents running in them keep their network.
+        system.nets.adopt_recovered();
+        Self::new(cfg, crew_uid, Box::new(system))
     }
 
     pub fn serve(self: &Arc<Self>, listener: UnixListener) -> io::Result<()> {
@@ -905,24 +1220,72 @@ impl Service {
             return Ok(());
         }
         while let Some(f) = wire::recv::<ProvRequest>(&conn)? {
-            let resp = self.handle(f.msg);
-            wire::send(&conn, &resp, &[])?;
+            let (resp, fd) = self.handle_from(who.uid, f.msg);
+            let fds: Vec<_> = fd.iter().map(|f| f.as_raw_fd()).collect();
+            wire::send(&conn, &resp, &fds)?;
         }
         Ok(())
     }
 
+    /// One request from the crew user (hostd). What only root may ask is refused.
     pub fn handle(&self, req: ProvRequest) -> ProvResponse {
+        self.handle_from(self.crew_uid, req).0
+    }
+
+    /// One request from `peer_uid`. A reply may carry a descriptor ([`ProvRequest::NetnsFd`]).
+    pub fn handle_from(&self, peer_uid: u32, req: ProvRequest) -> (ProvResponse, Option<OwnedFd>) {
         let _one_at_a_time = self.serial.lock();
-        let error = |reason: String| ProvResponse::Error { reason };
+        let error = |reason: String| (ProvResponse::Error { reason }, None);
         let (user, plan) = match &req {
             ProvRequest::Version => {
-                return ProvResponse::Version {
-                    version: env!("CARGO_PKG_VERSION").to_string(),
-                };
+                return (
+                    ProvResponse::Version {
+                        version: env!("CARGO_PKG_VERSION").to_string(),
+                    },
+                    None,
+                );
             }
             ProvRequest::SetEgress { user, spec } => {
                 return match self.host.set_egress(user, spec) {
-                    Ok(applied) => ProvResponse::Applied(applied),
+                    Ok(applied) => (ProvResponse::Applied(applied), None),
+                    Err(e) => error(e.to_string()),
+                };
+            }
+            ProvRequest::NetInfo { user } => {
+                return match self.host.net_info(user) {
+                    Ok(info) => (
+                        ProvResponse::Net(info.unwrap_or(NetInfo {
+                            enabled: false,
+                            gateway: None,
+                            peer: None,
+                            prefix: None,
+                        })),
+                        None,
+                    ),
+                    Err(e) => error(e.to_string()),
+                };
+            }
+            ProvRequest::NetnsFd { user } => {
+                if peer_uid != 0 {
+                    return error("only the spawn helper may ask for a namespace".to_string());
+                }
+                let info = match self.host.net_info(user) {
+                    Ok(Some(i)) => i,
+                    Ok(None) => {
+                        return (
+                            ProvResponse::Net(NetInfo {
+                                enabled: false,
+                                gateway: None,
+                                peer: None,
+                                prefix: None,
+                            }),
+                            None,
+                        );
+                    }
+                    Err(e) => return error(e.to_string()),
+                };
+                return match self.host.net_fd(user) {
+                    Ok(fd) => (ProvResponse::Net(info), Some(fd)),
                     Err(e) => error(e.to_string()),
                 };
             }
@@ -936,7 +1299,7 @@ impl Service {
             Err(r) => return error(r.to_string()),
         };
         match execute(self.host.as_ref(), &self.cfg, user, &steps) {
-            Ok(()) => ProvResponse::Done,
+            Ok(()) => (ProvResponse::Done, None),
             Err(e) => error(e.to_string()),
         }
     }
@@ -1010,6 +1373,76 @@ impl ProvClient {
             ))),
         }
     }
+
+    /// Where `user` sits in namespace mode; `enabled: false` when the server is not in it. An older service does not know
+    /// the question and answers with an error (or hangs up): that is "not in namespace mode" for hostd.
+    pub fn net_info(&self, user: &str) -> io::Result<NetInfo> {
+        match self.request(&ProvRequest::NetInfo {
+            user: user.to_string(),
+        })? {
+            ProvResponse::Net(info) => Ok(info),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a network request"
+            ))),
+        }
+    }
+
+    /// The spawn helper's call: the namespace of `user`, `None` when the server is not in namespace mode.
+    pub fn netns_fd(&self, user: &str) -> io::Result<Option<OwnedFd>> {
+        let conn = UnixStream::connect(&self.path)?;
+        conn.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
+        wire::send(
+            &conn,
+            &ProvRequest::NetnsFd {
+                user: user.to_string(),
+            },
+            &[],
+        )?;
+        let Some(frame) = wire::recv::<ProvResponse>(&conn)? else {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "the provisioning service closed the connection (is it older than the spawn helper?)",
+            ));
+        };
+        match frame.msg {
+            ProvResponse::Net(info) if !info.enabled => Ok(None),
+            ProvResponse::Net(_) => frame.fds.into_iter().next().map(Some).ok_or_else(|| {
+                io::Error::other("the provisioning service sent no namespace descriptor")
+            }),
+            ProvResponse::Error { reason } => Err(io::Error::other(reason)),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a namespace request"
+            ))),
+        }
+    }
+}
+
+/// `file` (whose text is `text`) without the lines `name:start:count` of `gone`: written whole to a temporary file beside it with
+/// the same owner and mode, then renamed over it.
+fn rewrite_without(file: &Path, text: &str, gone: &[(String, u32, u32)]) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = std::fs::metadata(file)?;
+    let kept: String = text
+        .split_inclusive('\n')
+        .filter(|l| {
+            !gone
+                .iter()
+                .any(|(n, s, c)| l.trim_end() == format!("{n}:{s}:{c}"))
+        })
+        .collect();
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".atlas-new");
+    let tmp = PathBuf::from(tmp);
+    let result = (|| {
+        std::fs::write(&tmp, kept.as_bytes())?;
+        std::os::unix::fs::chown(&tmp, Some(meta.uid()), Some(meta.gid()))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(meta.mode() & 0o7777))?;
+        std::fs::rename(&tmp, file)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Tries of a `useradd`/`userdel` whose lock on `/etc/passwd` or `/etc/group` is busy (~3 s in all).
@@ -1149,6 +1582,14 @@ mod tests {
             self.log.lock().push("egress".into());
             Ok(())
         }
+        fn net(&self, user: &str) -> io::Result<()> {
+            self.log.lock().push(format!("net {user}"));
+            Ok(())
+        }
+        fn net_remove(&self, user: &str) -> io::Result<()> {
+            self.log.lock().push(format!("net_remove {user}"));
+            Ok(())
+        }
         fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
             self.log.lock().push(format!("set_egress {user}"));
             Ok(egress::resolve(
@@ -1177,8 +1618,10 @@ mod tests {
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/work 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/tasks 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime 750 Crew",
+                "dir /var/lib/atlas-cm/3f2a9c1e5b7d/run 700 CrewmatePrivate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime/codex-home 1770 Crew",
                 "file /var/lib/atlas-cm/3f2a9c1e5b7d/memory.md 660 Crewmate",
+                "net atlas-cm-3f2a9c1e5b7d",
                 "dir /var/lib/atlas-cm/heavy 1777 CrewOwn",
                 "egress",
             ]
@@ -1212,6 +1655,7 @@ mod tests {
             [
                 "kill atlas-cm-3f2a9c1e5b7d",
                 "userdel atlas-cm-3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
                 "egress"
             ]
         );
@@ -1226,6 +1670,7 @@ mod tests {
                 "kill atlas-cm-3f2a9c1e5b7d",
                 "userdel atlas-cm-3f2a9c1e5b7d",
                 "rm /var/lib/atlas-cm/3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
                 "egress"
             ]
         );
@@ -1239,7 +1684,11 @@ mod tests {
         run_plan(&rec, &deprovision_plan(&cfg(), USER, true).unwrap()).unwrap();
         assert_eq!(
             *rec.log.lock(),
-            ["rm /var/lib/atlas-cm/3f2a9c1e5b7d", "egress"]
+            [
+                "rm /var/lib/atlas-cm/3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
+                "egress"
+            ]
         );
     }
 
@@ -1624,6 +2073,12 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.rules = dir.path().join("egress.nft");
         system.passwd = passwd;
         system.resolv = dir.path().join("resolv.conf");
+        system.net_state = dir.path().join("netns.json");
+        system.net_rules = dir.path().join("netns.nft");
+        system.resolved = dir.path().join("resolved.conf");
+        system.subids_enabled = false;
+        system.subuid = dir.path().join("subuid");
+        system.subgid = dir.path().join("subgid");
         system.resolver = Box::new(Shared(resolver.clone()));
         Sandbox {
             _dir: dir,
@@ -2100,5 +2555,222 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         .unwrap();
         assert!(super::super::exec::lookup(user).is_err());
         assert!(!dir.exists());
+    }
+    // ---- namespace mode (#968) ----------------------------------------------------------------------------------------
+
+    fn turn_on(sb: &Sandbox) {
+        let st = netns::NetState {
+            enabled: true,
+            ..Default::default()
+        };
+        st.save(&sb.system.net_state).unwrap();
+    }
+
+    // A server that was never put in namespace mode keeps exactly the old behaviour: no address, no table, no file.
+    #[test]
+    fn a_server_not_in_namespace_mode_has_no_addresses_and_no_net_table() {
+        let sb = sandbox(&[A]);
+        sb.system.net(A).unwrap();
+        assert_eq!(sb.system.net_info(A).unwrap(), None);
+        sb.system.egress().unwrap();
+        assert!(
+            !sb.system.net_rules.exists(),
+            "no table of the namespace mode"
+        );
+        assert!(
+            sb.rules().contains("ip daddr 127.0.0.0/8 drop"),
+            "the old chain is what runs"
+        );
+        assert!(sb.system.net_fd(A).is_err(), "no namespace to hand out");
+    }
+
+    // In namespace mode a crewmate gets a stable address, and the rules text for the veths is written and checked beside the
+    // old one, which is still written, unchanged (the rollback path: an older service rewrites only its own table).
+    #[test]
+    fn in_namespace_mode_each_crewmate_gets_an_address_and_both_tables_are_written() {
+        let sb = sandbox(&[A, B]);
+        turn_on(&sb);
+        sb.system.net(A).unwrap();
+        sb.system.net(B).unwrap();
+        let ia = sb.system.net_info(A).unwrap().unwrap();
+        let ib = sb.system.net_info(B).unwrap().unwrap();
+        assert_eq!(ia.gateway.unwrap().to_string(), "198.18.0.1");
+        assert_eq!(ib.gateway.unwrap().to_string(), "198.18.0.5");
+        assert_eq!(ia.prefix.as_deref(), Some("198.18.0.0/15"));
+        sb.system.egress().unwrap();
+        let old = sb.rules();
+        assert!(
+            old.contains("table inet atlas_crew")
+                && old.contains("ip daddr 127.0.0.1 tcp dport 47631 accept")
+        );
+        let net = std::fs::read_to_string(&sb.system.net_rules).unwrap();
+        assert!(
+            net.contains("table inet atlas_crew_net") && net.contains("chain fwd_aaaaaaaaaaaa"),
+            "{net}"
+        );
+        assert!(
+            net.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"),
+            "{net}"
+        );
+        // Both files were checked with `nft -c` before they replaced anything.
+        let calls = sb.nft_calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("-c -f") && c.contains("netns.nft")),
+            "{calls:?}"
+        );
+        // A deleted crewmate gives its address back and leaves the table.
+        sb.system.net_remove(A).unwrap();
+        sb.system.egress().unwrap();
+        assert_eq!(
+            sb.system
+                .net_info(A)
+                .unwrap()
+                .unwrap()
+                .gateway
+                .unwrap()
+                .to_string(),
+            "198.18.0.1",
+            "the freed slot is the next one's"
+        );
+    }
+
+    // The namespace's descriptor goes to the spawn helper (root) and to nobody else: the crew user (hostd) asks for where a
+    // crewmate sits, never for the namespace.
+    #[test]
+    fn only_root_may_ask_for_a_namespace_and_hostd_may_ask_where_a_crewmate_sits() {
+        let sb = sandbox(&[A]);
+        turn_on(&sb);
+        let svc = Service::new(cfg(), 990, Box::new(sb.system));
+        let (r, fd) = svc.handle_from(990, ProvRequest::NetnsFd { user: A.into() });
+        assert!(
+            matches!(r, ProvResponse::Error { ref reason } if reason.contains("spawn helper")),
+            "{r:?}"
+        );
+        assert!(fd.is_none());
+        let (r, _) = svc.handle_from(990, ProvRequest::NetInfo { user: A.into() });
+        match r {
+            ProvResponse::Net(i) => assert!(i.enabled && i.gateway.is_some() && i.peer.is_some()),
+            other => panic!("{other:?}"),
+        }
+        let (r, _) = svc.handle_from(
+            990,
+            ProvRequest::NetInfo {
+                user: "root".into(),
+            },
+        );
+        assert!(matches!(r, ProvResponse::Error { .. }));
+    }
+
+    // Docker's FORWARD policy is drop: the two accepts go into DOCKER-USER once, only when that chain exists.
+    #[test]
+    fn the_accepts_docker_needs_are_added_once_and_only_where_docker_has_its_chain() {
+        let sb = sandbox(&[A]);
+        turn_on(&sb);
+        let bin = sb.system.sbin[0].clone();
+        let log = std::path::Path::new(&bin).join("ipt.log");
+        let state = std::path::Path::new(&bin).join("ipt.rules");
+        let ipt = std::path::Path::new(&bin).join("iptables");
+        std::fs::write(
+            &ipt,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\ncase \" $* \" in *' -S DOCKER-USER '*) [ -e {has} ] || exit 1; exit 0;; *' -C '*) grep -qxF -- \"$*\" {state} 2>/dev/null && exit 0; exit 1;; *' -I '*) echo \"$*\" | sed 's/-I DOCKER-USER 1/-C DOCKER-USER/' >> {state}; exit 0;; esac\nexit 0\n",
+                log = log.display(),
+                state = state.display(),
+                has = std::path::Path::new(&bin).join("has-docker").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ipt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // No DOCKER-USER chain: nothing is added.
+        sb.system.egress().unwrap();
+        assert!(!std::fs::read_to_string(&log).unwrap().contains(" -I "));
+        // With it: two accepts, and a second run adds none.
+        std::fs::write(std::path::Path::new(&bin).join("has-docker"), "").unwrap();
+        sb.system.egress().unwrap();
+        sb.system.egress().unwrap();
+        let inserts = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" -I DOCKER-USER "))
+            .count();
+        assert_eq!(inserts, 2, "{}", std::fs::read_to_string(&log).unwrap());
+        // Each accept names the mark our chains set, never a whole interface: with our table missing Docker's drop applies.
+        let log = std::fs::read_to_string(&log).unwrap();
+        for l in log.lines().filter(|l| l.contains(" -I DOCKER-USER ")) {
+            assert!(l.contains("-m connmark --mark 0xa71a -j ACCEPT"), "{l}");
+        }
+    }
+
+    // The slot-based subuid ranges the build that offered containers wrote (from 600000) are taken back at start: they overlap
+    // what a person's account is given. Only crewmate users' lines outside this service's block go; nobody else's. One failing
+    // `usermod` does not stop the rest, and a line of a user that is gone is cut out of the file itself.
+    #[test]
+    fn legacy_subuid_ranges_of_crewmates_are_removed_past_a_failure_and_a_missing_user_and_nothing_else()
+     {
+        use std::os::unix::fs::PermissionsExt;
+        let mut sb = sandbox(&[A, B]);
+        sb.system.subids_enabled = true;
+        let bin = sb.system.sbin[0].clone();
+        let log = std::path::Path::new(&bin).join("usermod.log");
+        let um = std::path::Path::new(&bin).join("usermod");
+        // `usermod` fails for A, as it does for a user it cannot find, and works for B.
+        std::fs::write(
+            &um,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {}\ncase \"$*\" in *{A}) echo 'no such user' >&2; exit 1;; esac\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gone = "atlas-cm-dddddddddddd";
+        let inside = netns::SUBID_BASE;
+        std::fs::write(
+            &sb.system.subuid,
+            format!(
+                "alice:100000:65536\n{A}:600000:65536\n{gone}:665536:65536\n{B}:731072:65536\ncarol:{inside}:65536\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&sb.system.subuid, std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        std::fs::write(
+            &sb.system.subgid,
+            format!("{gone}:665536:65536\nbob:165536:65536\n"),
+        )
+        .unwrap();
+        let e = sb.system.purge_legacy_subids().unwrap_err().to_string();
+        // A's failure is reported (once, with the others of this run), and B's line was still handled.
+        assert_eq!(e.matches(A).count(), 1, "{e}");
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            said.contains(&format!("--del-subuids 731072-796607 {B}")),
+            "{said}"
+        );
+        assert!(
+            !said.contains(gone),
+            "usermod was asked about a user that is gone: {said}"
+        );
+        let uid_text = std::fs::read_to_string(&sb.system.subuid).unwrap();
+        assert!(!uid_text.contains(gone), "{uid_text}");
+        for kept in [
+            "alice:100000:65536",
+            &format!("{A}:600000:65536"),
+            &format!("carol:{inside}:65536"),
+        ] {
+            assert!(uid_text.contains(kept), "{kept} in {uid_text}");
+        }
+        assert_eq!(
+            std::fs::metadata(&sb.system.subuid)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o644
+        );
+        let gid_text = std::fs::read_to_string(&sb.system.subgid).unwrap();
+        assert_eq!(gid_text, "bob:165536:65536\n");
     }
 }

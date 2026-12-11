@@ -262,6 +262,13 @@ async fn run_pty_inner(
     req.env.extend(ctx.agent_env(hub, &crewmate.id));
     // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
     req.env.extend(hub.crew.devenv.env(&task.id));
+    // What bounds a heavy-queue job of this agent (`atlas run --heavy`, #710).
+    req.env.extend(crate::crew::resources::heavy_env(
+        hub,
+        &crewmate.id,
+        &task.id,
+        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+    ));
     // Git through the GitHub App (helper and bot identity, never a token).
     req.env
         .extend(crate::crew::github::app::agent_env(hub, &crewmate.id, pane_key).await);

@@ -35,7 +35,10 @@ pub mod egress;
 pub mod exec;
 #[cfg(unix)]
 pub mod git;
+#[cfg(unix)]
+pub mod heavy;
 pub mod layout;
+pub mod limits;
 #[cfg(unix)]
 pub mod netns;
 #[cfg(unix)]

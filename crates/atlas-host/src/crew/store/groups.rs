@@ -56,6 +56,17 @@ pub struct Group {
     /// Bytes one agent of this group may use (#807); absent: the server's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_memory_max: Option<u64>,
+    /// Percent of one core a crewmate of this group may use (#710); absent: the server's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_cpu_max_pct: Option<u32>,
+    /// Bytes per second a crewmate of this group may read and write on the crew's disk (#710).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_io_read_bps_max: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_io_write_bps_max: Option<u64>,
+    /// Minutes a heavy-queue job of a member may hold a slot; `0` is no limit (#710).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_heavy_hold_minutes: Option<u32>,
     /// What the group is for, one or two sentences (#698); absent: none. The first piece of an organization's charter,
     /// shown by the clients and in a member's prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,11 +80,25 @@ pub struct Group {
 pub struct GroupLimits {
     pub max_agents: Option<Option<usize>>,
     pub agent_memory_max: Option<Option<u64>>,
+    pub agent_cpu_max_pct: Option<Option<u32>>,
+    pub agent_io_read_bps_max: Option<Option<u64>>,
+    pub agent_io_write_bps_max: Option<Option<u64>>,
+    pub agent_heavy_hold_minutes: Option<Option<u32>>,
     /// The mission (#698); `Some(None)` takes it off.
     pub mission: Option<Option<String>>,
 }
 
 impl Group {
+    /// The CPU, disk and heavy-hold settings of this group.
+    pub fn rates(&self) -> super::limits::Rates {
+        super::limits::Rates {
+            cpu_max_pct: self.agent_cpu_max_pct,
+            io_read_bps_max: self.agent_io_read_bps_max,
+            io_write_bps_max: self.agent_io_write_bps_max,
+            heavy_hold_minutes: self.agent_heavy_hold_minutes,
+        }
+    }
+
     /// Whether the repository at `url` (any form [`normalize_repo_url`] reads, or a `git@github.com:` one) is one of
     /// this group's projects. A group with no projects bounds nothing. A URL that is not a repository URL is outside
     /// a bounded group. Compared as normalized strings, GitHub's case-insensitive names included.
@@ -328,6 +353,10 @@ impl CrewStore {
             created_at: now_s(),
             max_agents: None,
             agent_memory_max: None,
+            agent_cpu_max_pct: None,
+            agent_io_read_bps_max: None,
+            agent_io_write_bps_max: None,
+            agent_heavy_hold_minutes: None,
             mission: None,
             extra: Default::default(),
         };
@@ -390,6 +419,18 @@ impl CrewStore {
         }
         if let Some(m) = limits.agent_memory_max {
             group.agent_memory_max = m;
+        }
+        if let Some(v) = limits.agent_cpu_max_pct {
+            group.agent_cpu_max_pct = v;
+        }
+        if let Some(v) = limits.agent_io_read_bps_max {
+            group.agent_io_read_bps_max = v;
+        }
+        if let Some(v) = limits.agent_io_write_bps_max {
+            group.agent_io_write_bps_max = v;
+        }
+        if let Some(v) = limits.agent_heavy_hold_minutes {
+            group.agent_heavy_hold_minutes = v;
         }
         if let Some(m) = mission {
             group.mission = m;

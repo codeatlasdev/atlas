@@ -131,8 +131,14 @@ pub(super) async fn prepare_task(
         &memory,
         &knowledge.text,
         &format!(
-            "{beside}{profile}{}{commits}{secrets}{}{}{}",
+            "{beside}{profile}{}{commits}{secrets}{}{}{}{}",
             attachments::prompt_block(&staged),
+            crate::crew::resources::prompt_note(
+                hub,
+                &crewmate.id,
+                &task.id,
+                task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+            ),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),
             with_branch_instruction(task)

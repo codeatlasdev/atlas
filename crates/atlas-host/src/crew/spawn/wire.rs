@@ -119,6 +119,23 @@ mod tests {
                 source: crate::crew::spawn::cgroup::CapSource::Server,
             },
             Request::MemoryCap,
+            Request::SetUserLimits {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+                limits: crate::crew::spawn::limits::Limits {
+                    cpu_max_pct: Some(250),
+                    io_read_bps_max: None,
+                    io_write_bps_max: Some(50 << 20),
+                },
+            },
+            Request::Controllers,
+            Request::LeafStats {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+            },
+            Request::EndHeavy {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+                pid: 4242,
+                slot: 0,
+            },
             Request::SetHeavyMemory { bytes: 5 << 30 },
             Request::Git(crate::crew::spawn::protocol::GitReq {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
@@ -149,18 +166,21 @@ mod tests {
                 code: Some(3),
                 oom_cap: None,
                 oom_source: None,
+                oom_shared: false,
             },
             Response::Exit {
                 exited: true,
                 code: Some(137),
                 oom_cap: Some(64 << 20),
                 oom_source: Some(crate::crew::spawn::cgroup::CapSource::Group),
+                oom_shared: true,
             },
             Response::Exit {
                 exited: true,
                 code: None,
                 oom_cap: None,
                 oom_source: None,
+                oom_shared: false,
             },
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::on(1 << 30)),
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::off("no cgroup v2")),

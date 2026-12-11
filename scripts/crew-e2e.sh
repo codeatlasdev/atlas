@@ -247,6 +247,18 @@ PROBE=$(task_json "$CM" "$T" | jq -r .result)
 if srv test -d "$LEAF_DIR"; then
   [[ $PROBE == *"0::/system.slice/atlas-crew-spawn.service/cm-$SLUG"* ]] || fail "the agent does not run in its memory leaf cm-$SLUG: $PROBE"
   echo "agent process: fds 0 1 2, NoNewPrivs 1, node (V8 JIT) runs, in the memory leaf cm-$SLUG"
+  # CPU and disk limits (#710): the unit delegates cpu and io, so each crewmate's leaf competes for the CPU with the kernel's
+  # default weight (a crewmate with many busy threads cannot take the CPU from one with a single thread; the
+  # root test `a_crewmate_with_many_busy_threads_cannot_starve_one_with_one` measures the share), and the helper says
+  # what it can apply.
+  UNIT_CG=/sys/fs/cgroup/system.slice/atlas-crew-spawn.service
+  SUBTREE=$(srv cat "$UNIT_CG/cgroup.subtree_control")
+  [[ " $SUBTREE " == *" cpu "* ]] || fail "the cpu controller is not enabled below the helper's cgroup (Delegate=memory pids cpu io): $SUBTREE"
+  srv test -e "$LEAF_DIR/cpu.max" || fail "the crewmate's leaf has no cpu.max: the cpu controller does not reach it"
+  RES=$(hostd crew_resources_get '{}')
+  jq -e '.applies.cpu.available == true and .applies.heavy.available == true' <<<"$RES" >/dev/null ||
+    fail "crew_resources_get says the CPU limit is not available on a server with the cpu controller: $RES"
+  echo "cpu and disk limits: cpu enabled below the helper's cgroup, crew_resources_get: $(jq -c .applies <<<"$RES")"
 else
   echo "agent process: fds 0 1 2, NoNewPrivs 1, node (V8 JIT) runs (this server has no memory cap: no leaf to check)"
 fi

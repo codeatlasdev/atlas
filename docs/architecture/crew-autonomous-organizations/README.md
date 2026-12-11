@@ -18,6 +18,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [resource-limits.md](resource-limits.md) | CPU, disk and heavy-job time per crewmate: weights first and a cap on request, `io.max` on the whole disk, the heavy queue bounded by the task's time, the cgroup tree and a leaf per task (#951), platforms, rollback (#710) |
 | [capabilities.md](capabilities.md) | The capability registry, per-scope grants and external MCP servers (R7, #704): the versioned files, how a tool and a call are decided, how a server runs for an isolated crewmate (uid, network, secrets and the R8 seam), classification, audit, the screens and rollback |
 | [secrets-broker.md](secrets-broker.md) | Leases instead of environment variables: delivery modes, the hook route and `atlas crew secret exec`, policy-decided and audited reads, revocation, scrub, storage at rest, rollback, R7 and the GitHub App (#705) |
 | [hook-task-binding.md](hook-task-binding.md) | A hook call is the task that makes it: binding the caller of a hook route to its task through the spawn helper, so a sibling or a leftover cannot name another task's pane (#951) |

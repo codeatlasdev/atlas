@@ -53,6 +53,11 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "a crewmate's recordings and recording.json in the crew store, never in its tree; the reference is checked to be a name",
     ),
     (
+        "crew/heavy_guard.rs",
+        "the machine's heavy queue directory (a path of the server's own, never one a crewmate names) and /proc; a crewmate's \
+         job records in it are read only as non-symlink regular files, and the helper proves a holder before it signals",
+    ),
+    (
         "crew/audit/mod.rs",
         "hostd's own audit log under the hostd dir",
     ),

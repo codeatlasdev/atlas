@@ -130,6 +130,27 @@ pub enum Request {
     },
     /// Whether agents run under a memory cap, and which.
     MemoryCap,
+    /// Give one crewmate's leaf its CPU and disk caps (#710); a field that is `None` is no cap, so a request always
+    /// says the whole set and removing a cap is leaving it out. Answered with what the helper can apply here.
+    SetUserLimits {
+        user: String,
+        #[serde(flatten)]
+        limits: super::limits::Limits,
+    },
+    /// What the helper can apply (CPU, disk) on this machine.
+    Controllers,
+    /// The counters of a crewmate's leaf: CPU used and throttled, memory now and at its peak, memory kills, disk.
+    LeafStats {
+        user: String,
+    },
+    /// End a crewmate's heavy-queue holder that passed its limit: `pid` must be a process of `user` that holds the
+    /// flock of `slot-<slot>.lock` in the crew's queue directory. The helper proves that itself; a pid it cannot prove is
+    /// refused and nothing is signalled.
+    EndHeavy {
+        user: String,
+        pid: u32,
+        slot: u32,
+    },
     /// Run git as a crewmate; the reply carries what it wrote to stdout as an fd.
     Git(GitReq),
     /// Start the crewmate's rootless container daemon (`dockerd-rootless.sh`) as the crewmate, **inside its network
@@ -200,9 +221,18 @@ pub enum Response {
         /// Which setting set `oom_cap` (#807). Absent from an older helper: the server's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         oom_source: Option<super::cgroup::CapSource>,
+        /// Another session of the same crewmate ran while this one did (`concurrency` above 1, a terminal agent, the
+        /// capture runner), so the leaf's kill may not have been this session's process. Absent from an older helper:
+        /// false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        oom_shared: bool,
     },
     /// Answer to `MemoryCap` and `SetMemoryCap`.
     MemoryCap(super::cgroup::Status),
+    /// Answer to `SetUserLimits` and `Controllers`.
+    Controllers(super::limits::Controllers),
+    /// Answer to `LeafStats`.
+    LeafStats(super::limits::LeafStats),
     Cwd {
         path: String,
     },

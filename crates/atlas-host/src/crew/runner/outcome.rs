@@ -263,7 +263,25 @@ pub(super) fn finish_task(
                             task.error_code = Some(crate::crew::budget::CODE_WALL_TIME.to_string());
                             crate::crew::budget::wall::message(hub, minutes)
                         }
-                        None => e,
+                        None => {
+                            // A kernel kill of a crewmate that runs several tasks at once is not known to be this
+                            // task's: the report says so and names the others (`cgroup::oom_reason`).
+                            let others: Vec<String> = hub
+                                .crew
+                                .runners
+                                .0
+                                .lock()
+                                .get(&crewmate.id)
+                                .map(|r| {
+                                    r.running
+                                        .iter()
+                                        .filter(|t| **t != task.id)
+                                        .cloned()
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            crate::crew::spawn::cgroup::with_concurrent_tasks(e, &others)
+                        }
                     };
                     let e = hub.crew.audit.scrubbed_full(&crewmate.id, &e);
                     // The engine saying its sign-in is gone flips it to needs_signin (`engine_login`), so the

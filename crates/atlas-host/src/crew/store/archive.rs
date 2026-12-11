@@ -986,6 +986,10 @@ fn plan_groups(
         // server's, and the groups' `max_agents` must never add up to more than it has.
         g.max_agents = None;
         g.agent_memory_max = None;
+        g.agent_cpu_max_pct = None;
+        g.agent_io_read_bps_max = None;
+        g.agent_io_write_bps_max = None;
+        g.agent_heavy_hold_minutes = None;
         if taken.contains(&g.name.to_lowercase()) {
             if !rename {
                 clashes.push(g.name.clone());

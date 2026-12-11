@@ -348,6 +348,19 @@
         "crewmate"
       ]
     },
+    "crew_resources_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_resources_set": {
+      "optional": [
+        "agent_cpu_max_pct",
+        "agent_heavy_hold_minutes",
+        "agent_io_read_bps_max",
+        "agent_io_write_bps_max"
+      ],
+      "required": []
+    },
     "crew_resume": {
       "optional": [],
       "required": []
@@ -605,6 +618,10 @@
       "optional": [
         "concurrency",
         "containers",
+        "cpu_max_pct",
+        "heavy_hold_minutes",
+        "io_read_bps_max",
+        "io_write_bps_max",
         "max_queued",
         "memory_max"
       ],
@@ -658,6 +675,12 @@
       ],
       "required": [
         "enabled",
+        "id"
+      ]
+    },
+    "crewmate_resources": {
+      "optional": [],
+      "required": [
         "id"
       ]
     },
@@ -993,6 +1016,10 @@
     },
     "group_update": {
       "optional": [
+        "agent_cpu_max_pct",
+        "agent_heavy_hold_minutes",
+        "agent_io_read_bps_max",
+        "agent_io_write_bps_max",
         "agent_memory_max",
         "max_agents",
         "mission",

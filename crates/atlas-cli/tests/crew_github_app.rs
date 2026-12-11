@@ -21,10 +21,10 @@ struct Hook {
     seen: Arc<Mutex<Vec<String>>>,
 }
 
-/// Whether a loopback connection to a listener of this test's own works. An isolated crewmate's egress chain drops
-/// loopback except hostd's ports (#968), and the helper only talks to `127.0.0.1:$ATLAS_HOOK_PORT` (which here must be
-/// the stand-in's own port), so there the stand-in cannot be reached. Prints one `SKIPPED` line naming the test so the
-/// skip shows in the run's output (`.config/nextest.toml` keeps this binary's passing output).
+/// Whether a loopback connection to a listener of this test's own works. A crewmate in its own network namespace (#980)
+/// has a loopback of its own, so it does; on a server installed with `--no-namespaces` the egress chain drops loopback
+/// except hostd's ports (#968), and there the stand-in cannot be reached. Prints one `SKIPPED` line naming the test so
+/// the skip shows in the run's output (`.config/nextest.toml` keeps this binary's passing output).
 fn loopback_reaches_a_test_server(test: &str) -> bool {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
@@ -32,7 +32,7 @@ fn loopback_reaches_a_test_server(test: &str) -> bool {
         std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)).is_ok();
     if !ok {
         eprintln!(
-            "SKIPPED: {test}: loopback to a test server is blocked inside an isolated crewmate (#968)"
+            "SKIPPED: {test}: loopback to a test server is blocked for a crewmate without its own network namespace (#968)"
         );
     }
     ok
@@ -73,9 +73,11 @@ fn hook() -> Hook {
     Hook { port, seen }
 }
 
-/// The environment hostd gives a crewmate's agent for the hook endpoint (no token in it).
+/// The environment hostd gives a crewmate's agent for the hook endpoint (no token in it). The host is the stand-in's:
+/// run inside a crewmate with its own network namespace, the inherited `ATLAS_HOOK_HOST` names hostd's gateway (#980).
 fn agent_env(cmd: &mut Command, port: u16) {
-    cmd.env("ATLAS_HOOK_PORT", port.to_string())
+    cmd.env("ATLAS_HOOK_HOST", "127.0.0.1")
+        .env("ATLAS_HOOK_PORT", port.to_string())
         .env("ATLAS_HOOK_TOKEN", "crewmate-own-token")
         .env("ATLAS_PANE_KEY", "crew:cm1:t1")
         .env_remove("GH_TOKEN")
@@ -168,7 +170,8 @@ fn run_gh(shims: &Path, real: &Path, port: Option<u16>, args: &[&str]) -> (Strin
     match port {
         Some(p) => agent_env(&mut c, p),
         None => {
-            c.env_remove("ATLAS_HOOK_PORT")
+            c.env_remove("ATLAS_HOOK_HOST")
+                .env_remove("ATLAS_HOOK_PORT")
                 .env_remove("ATLAS_HOOK_TOKEN")
                 .env_remove("ATLAS_PANE_KEY")
                 .env_remove("GH_TOKEN")

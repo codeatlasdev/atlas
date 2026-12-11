@@ -86,8 +86,10 @@ case "$prompt" in
     ;;
   *E2E_SERVE*)
     n=$(arg_of E2E_SERVE)
-    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" &
-    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" &
+    # What the servers say when they cannot start is kept (the e2e prints it when a server is missing).
+    { id; ip -o addr; } >"$HOME/e2e-serve.err" 2>&1
+    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" 2>>"$HOME/e2e-serve.err" &
+    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" 2>>"$HOME/e2e-serve.err" &
     wait
     reply "fake-claude served"
     exit 0

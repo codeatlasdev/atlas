@@ -63,6 +63,7 @@
   "cmd_crew_import_summary_secrets": "Same line as the import summary when the archive includes secrets.",
   "cmd_crew_imported": "Success line of `atlas crew import`.",
   "cmd_crew_install_binary_failed": "Error of `atlas crew install` when swapping the binary fails. {reason} is the server's own message.",
+  "cmd_crew_install_containers_unavailable": "Error of `atlas crew install --containers`: the option is refused for now.",
   "cmd_crew_install_ready": "Last line of `atlas crew install`. {account} is user@host.",
   "cmd_crew_installer_failed": "Reason used when an engine's installer fails without printing a message. Goes in {reason} of the engine warning.",
   "cmd_crew_key_missing": "Cause line of `atlas crew install --identity` when the key file is missing.",

@@ -108,6 +108,11 @@ fn post(
             .map(str::to_string)
     };
     let (port, token) = (get("ATLAS_HOOK_PORT")?, get("ATLAS_HOOK_TOKEN")?);
+    // hostd's address for this agent: its gateway when it runs in its own network namespace, else loopback.
+    let host = get("ATLAS_HOOK_HOST")
+        .or_else(|| std::env::var("ATLAS_HOOK_HOST").ok())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
     let env = |k: &str| std::env::var(k).ok();
     let body = serde_json::json!({
         "pane_key": env("ATLAS_PANE_KEY"),
@@ -123,7 +128,7 @@ fn post(
         harness.agent_id(),
         body.len()
     );
-    let addr = format!("127.0.0.1:{port}").parse().ok()?;
+    let addr = format!("{host}:{port}").parse().ok()?;
     let mut s =
         std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(1)).ok()?;
     use std::io::Write;

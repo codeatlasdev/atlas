@@ -47,6 +47,7 @@ pub(crate) mod budget;
 pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod containers;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
 pub mod dry_run;
@@ -55,6 +56,7 @@ pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub mod eval;
 pub(crate) mod events;
+pub(crate) mod gateway;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
@@ -145,6 +147,7 @@ pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> any
 
 pub use engine::gate_cli;
 pub use github::app::gh_shim;
+pub mod docker_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;
@@ -379,9 +382,10 @@ pub(crate) async fn handle_coded(
             memory_max,
             concurrency,
             max_queued,
+            containers,
         } => {
             approval::owner_only(origin, "change a crewmate's limits")?;
-            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
+            s::set_limits(hub, &id, memory_max, concurrency, max_queued, containers).await
         }
         HostCmd::CrewSettingsSet {
             short_replies,

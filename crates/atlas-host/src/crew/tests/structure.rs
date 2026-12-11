@@ -184,6 +184,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "the crewmate's own `gh`, started by the process that is the crewmate (never by hostd), with a token for that call",
     ),
     (
+        "crew/docker_shim.rs",
+        "the crewmate's own `docker`, started by the process that is the crewmate (never by hostd), against the crewmate's own daemon",
+    ),
+    (
         "agents/integrations.rs",
         "hostd's own binary, to install the user's agent hooks",
     ),

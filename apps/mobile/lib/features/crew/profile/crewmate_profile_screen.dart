@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
@@ -488,6 +489,27 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                                 'short_replies': val,
                               });
                               ref.invalidate(crewProvider(widget.device));
+                            },
+                          ),
+                        ),
+                        ProfileRow(
+                          label: 'Containers',
+                          child: Switch(
+                            value: crewmate.containers,
+                            onChanged: (on) async {
+                              try {
+                                await setCrewmateContainers(
+                                  ref,
+                                  widget.device,
+                                  widget.crewmateId,
+                                  on,
+                                );
+                              } on HostRefusal catch (e) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showSnackBar(SnackBar(content: Text(e.text)));
+                              }
                             },
                           ),
                         ),

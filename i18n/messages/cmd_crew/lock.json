@@ -64,6 +64,7 @@
     "cmd_crew_import_summary_secrets": "a66c7fafe2a4",
     "cmd_crew_imported": "81905d9c433f",
     "cmd_crew_install_binary_failed": "80208a36a81e",
+    "cmd_crew_install_containers_unavailable": "ec93fe49b597",
     "cmd_crew_install_ready": "a731d90a7b70",
     "cmd_crew_installer_failed": "f681aad2bf1f",
     "cmd_crew_key_missing": "862cd0f425ef",

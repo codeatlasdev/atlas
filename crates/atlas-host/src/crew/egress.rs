@@ -282,6 +282,7 @@ pub(crate) fn tick(hub: &Hub, now: Instant) {
     if hub.crew.store.isolation().is_none() {
         return;
     }
+    super::containers::tick(hub, now);
     // A proxy port that could not be taken (a socket of a crewmate that is bound and never listening is not in any table)
     // is tried again on every tick, not only when a capture asks for a port.
     #[cfg(unix)]

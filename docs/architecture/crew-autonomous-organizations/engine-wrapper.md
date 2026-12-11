@@ -84,7 +84,7 @@ What hostd can say with certainty is therefore narrower than "everything codex d
 
 ## Exists
 
-- One decision point for engines that can ask: `approval::decide` (`crew/approval.rs:780`), in order rails, policy, mode, grants, a person (`approval.rs:1-30`, `classify_under` at `:86`). claude reaches it through `atlas:approve`, omp through a generated extension that fails closed (`crew/engine/omp.rs:335-401`), a terminal agent through its hook.
+- One decision point for engines that can ask: `approval::decide` (`crew/approval.rs:780`), in order rails, policy, mode, grants, a person (`approval.rs:1-30`, `classify_under` at `:86`). claude reaches it through `mcp__atlas__approve`, omp through a generated extension that fails closed (`crew/engine/omp.rs:335-401`), a terminal agent through its hook.
 - The route and its authorization are generic over the agent name: `crew_decision` accepts any `/hook/<agent>/decision` whose body has a crewmate pane key (`agents/hook_server.rs:288-304`), and an isolated crewmate's own token opens it for its own pane only (`agents/hook_auth.rs:64-77`).
 - hostd already puts its coordinates in each engine's environment (`TurnCtx::atlas_env`, `crew/engine/launch.rs:160-169`; set after the crewmate's secrets so they cannot replace them, `:172-181`) and already renders one description per engine (`McpServer::codex_overrides`, `:571`; `opencode_config`, `:598`).
 - `codex exec --json` and `opencode run --format json` streams are parsed for steps, usage and the tool journal (`engine/codex.rs:154`, `engine/opencode.rs:111`), so the journal and run events keep working untouched.

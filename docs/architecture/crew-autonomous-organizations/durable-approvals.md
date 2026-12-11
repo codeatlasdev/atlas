@@ -123,7 +123,7 @@ The acceptance in the issue is the test of it: an approval answered after a day 
 
 | Engine (measured, E) | Hook reply | Turn end | Session pin | Cost accounting |
 |---|---|---|---|---|
-| claude | `atlas:approve` returns `{"behavior":"deny","message":"Suspended: …","interrupt":true}` (`crew/mcp.rs:410-440`; E2) | claude ends the turn itself: `result` with `terminal_reason: "aborted_streaming"` and exit 1 | `session_id` of `system/init` and of the result | `total_cost_usd` of the result (E2); `usage` tokens were 0 in the run, so tokens of the cut turn are lost [measured] |
+| claude | `mcp__atlas__approve` returns `{"behavior":"deny","message":"Suspended: …","interrupt":true}` (`crew/mcp.rs:410-440`; E2) | claude ends the turn itself: `result` with `terminal_reason: "aborted_streaming"` and exit 1 | `session_id` of `system/init` and of the result | `total_cost_usd` of the result (E2); `usage` tokens were 0 in the run, so tokens of the cut turn are lost [measured] |
 | omp | the extension returns `{block: true, reason}` (`engine/omp.rs:335`); hostd then writes the RPC `abort`, waits for the end, asks `get_state` (E5) | graceful, session file flushed | `sessionFile` | `message_end` usage already summed by `drive_rpc` for the finished messages |
 | codex (after R16 routes its calls to `decide`) | the gate exits 2 with the reason | killed: `TurnCancel` (E3: `continue:false` does not stop it) | `thread_id` of `thread.started` | none until `turn.completed`; the cut turn records nothing |
 | opencode (after R16) | the plugin throws the reason | killed: `TurnCancel` (E4) | `sessionID` | the steps that finished (`step_finish`) are in the stream |

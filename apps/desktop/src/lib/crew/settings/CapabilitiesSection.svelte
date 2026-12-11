@@ -74,6 +74,14 @@
 				return m.crew_capabilities_notice_definition();
 			case "engine":
 				return m.crew_capabilities_notice_engine({ engine });
+			case "secret":
+				return m.crew_capabilities_notice_secret({
+					name: crewmate.name,
+					secrets: s.secrets
+						.filter((x) => !x.available)
+						.map((x) => x.name)
+						.join(", "),
+				});
 			default:
 				return "";
 		}

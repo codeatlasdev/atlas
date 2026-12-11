@@ -7,6 +7,7 @@
 //! | `tasks`       | a task from queue to done/failed/cancelled, steps, usage, JSON contracts |
 //! | `capabilities` | the capability registry (#704): an owner-added MCP server, grants, the route guard, owner-only writes, taint of an external result |
 //! | `capabilities_engines` | the registry against the real claude and omp (skipped when absent): the agent is shown the granted server only, an ungranted call is denied by name |
+//! | `capabilities_secrets` | an external MCP server that needs a secret (#991): wrapped by `secret exec`, the value leased at start and in no file, reply or audit line; revoked or missing leaves it unrendered |
 //! | `capture`     | the `capture` tool through a real hostd with a fake runner                |
 //! | `locate`      | the `locate` tool through a real hostd with a fake runner                 |
 //! | `uigate`      | the `ui_gate` tool through a real hostd: plan, cache hit, regression replay |
@@ -126,6 +127,8 @@ mod budget;
 mod capabilities;
 #[cfg(unix)]
 mod capabilities_engines;
+#[cfg(unix)]
+mod capabilities_secrets;
 #[cfg(unix)]
 mod capture;
 #[cfg(unix)]

@@ -24,6 +24,7 @@ pub const NOT_FOUND: &str = "crew.capability.not_found";
 pub const INVALID: &str = "crew.capability.invalid";
 pub const CORE_TOOL: &str = "crew.capability.core";
 pub const LIMIT: &str = "crew.capability.limit";
+pub const SECRET: &str = "crew.capability.secret";
 
 pub(crate) fn forbidden_coded() -> Coded {
     Coded::new(
@@ -59,6 +60,17 @@ pub(crate) fn limit_coded(max: usize) -> Coded {
         LIMIT,
         json!({"max": max}),
         format!("at most {max} entries or servers"),
+    )
+}
+
+/// A server needs a secret the crewmate cannot lease (it has none of that name, or the owner revoked it).
+pub(crate) fn secret_coded(server: &str, name: &str) -> Coded {
+    Coded::new(
+        SECRET,
+        json!({"server": server, "name": name}),
+        format!(
+            "the server {server} needs the secret {name} and this crewmate cannot lease it: set it for the crewmate or its group (or restore it) first"
+        ),
     )
 }
 
@@ -270,6 +282,24 @@ pub(crate) fn set(
             invalid("set", e)
         }
     })?;
+    // A server that names secrets is granted to a crewmate only when it can lease each one now: the grant would
+    // otherwise be a server that never renders. A wider scope cannot know the crewmate, so the render says it there.
+    if let Scope::Crewmate(crewmate) = &scope {
+        for g in new
+            .grants
+            .iter()
+            .filter(|g| g.effect == grant::Effect::Allow && g.server.is_some())
+            .filter(|g| old.grants.iter().all(|o| o != *g))
+        {
+            let name = g.server.as_deref().unwrap_or_default();
+            if let Loaded::Ok(def) = caps.server(name)
+                && let Some(missing) =
+                    capability::missing_secrets(&hub.crew.store, crewmate, &def).first()
+            {
+                return Err(secret_coded(name, missing).into());
+            }
+        }
+    }
     caps.save_grants(&scope, &new)
         .map_err(|e| Failure::from(format!("capabilities: {e}")))?;
     let ids = |f: &grant::File| f.grants.iter().map(|g| g.id.clone()).collect::<Vec<_>>();
@@ -358,6 +388,7 @@ pub(crate) fn server_set(hub: &Hub, definition: Value, origin: &str) -> Result<V
             ("command", old.command != def.command),
             ("args", old.args != def.args),
             ("env", old.env != def.env),
+            ("secrets", old.secrets != def.secrets),
             ("tools", old.tools != def.tools),
             ("trusted_output", old.trusted_output != def.trusted_output),
         ]
@@ -373,6 +404,8 @@ pub(crate) fn server_set(hub: &Hub, definition: Value, origin: &str) -> Result<V
             "change": if existing.is_some() { "updated" } else { "added" },
             "fields": fields,
             "trusted_output": def.trusted_output,
+            // Names, never values: the owner's own list of what the server may lease.
+            "secrets": def.secrets,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
         }),

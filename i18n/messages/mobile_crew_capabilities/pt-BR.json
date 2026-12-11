@@ -9,6 +9,7 @@
 	"mobile_crew_capabilities_refused_crewmate": "Desligada para este crewmate.",
 	"mobile_crew_capabilities_refused_project": "Desligada para este repositório. Mude no computador.",
 	"mobile_crew_capabilities_refused_team": "Desligada para esta equipe. Mude no computador.",
+	"mobile_crew_capabilities_secret": "Não iniciado: {name} não pode usar o segredo {secrets}. Defina-o para {name} ou para o grupo no computador.",
 	"mobile_crew_capabilities_server_switch": "Deixar {name} usar {server}",
 	"mobile_crew_capabilities_servers_empty": "Nenhum ainda. O dono adiciona no computador.",
 	"mobile_crew_capabilities_servers_title": "Servidores de ferramentas externos",

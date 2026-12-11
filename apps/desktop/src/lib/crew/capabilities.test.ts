@@ -31,12 +31,14 @@ describe("capability_list", () => {
 	});
 
 	test("lists the definitions and the files that exist, by scope", () => {
-		expect(list.servers.map((s) => s.name)).toEqual(["docs", "my-lin"]);
+		expect(list.servers.map((s) => s.name)).toEqual(["docs", "linear", "my-lin"]);
 		expect(list.servers.find((s) => s.name === "my-lin")?.tools).toEqual({
 			create_issue: "external",
 			get_issue: "read",
 		});
 		expect(list.servers.find((s) => s.name === "docs")?.trustedOutput).toBe(true);
+		expect(list.servers.find((s) => s.name === "linear")?.secrets).toEqual(["LINEAR_API_KEY"]);
+		expect(list.servers.find((s) => s.name === "docs")?.secrets).toEqual([]);
 		expect(list.grants.map((g) => g.scope)).toEqual(["crew", "crewmate"]);
 		expect(list.errors).toEqual([]);
 	});
@@ -72,6 +74,14 @@ describe("capability_list", () => {
 			["get_issue", "read"],
 		]);
 		expect(serverNotice(server("my-lin"))).toBeNull();
+	});
+
+	test("a server whose secret the crewmate cannot lease is granted, not started, and names the secret", () => {
+		expect(server("linear")).toMatchObject({ granted: true, rendered: false, code: "secret", scope: "crew" });
+		expect(server("linear").secrets).toEqual([{ name: "LINEAR_API_KEY", available: false }]);
+		expect(serverNotice(server("linear"))).toBe("secret");
+		// A server with no secrets says none.
+		expect(server("my-lin").secrets).toEqual([]);
 	});
 
 	test("tools are grouped in the order hostd lists them", () => {
@@ -131,6 +141,18 @@ describe("the server form", () => {
 			tools: { create_issue: { class: "external" }, get_issue: { class: "read" } },
 			trusted_output: false,
 		});
+	});
+
+	test("secrets are names, one per line, and survive the form both ways", () => {
+		const def = list.servers.find((s) => s.name === "linear")!;
+		const form = formOf(def);
+		expect(form.secrets).toBe("LINEAR_API_KEY");
+		expect(definitionOf(form).secrets).toEqual(["LINEAR_API_KEY"]);
+		expect(definitionOf({ ...emptyForm(), name: "x", command: "c", secrets: " A \n\nB\n" }).secrets).toEqual([
+			"A",
+			"B",
+		]);
+		expect(definitionOf({ ...emptyForm(), name: "x", command: "c" }).secrets).toEqual([]);
 	});
 
 	test("env lines keep a value's own `=` and drop what is not NAME=value", () => {

@@ -21,9 +21,9 @@ import 'support/demo_harness.dart';
 
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
-Map<String, dynamic> _fixture() =>
-    jsonDecode(File('../../testdata/crew/capability_list.json').readAsStringSync())
-        as Map<String, dynamic>;
+Map<String, dynamic> _fixture() => jsonDecode(
+  File('../../testdata/crew/capability_list.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 /// A crew server that answers `capability_list` with the serializer's reply and remembers every write.
 class _Server implements Transport {
@@ -127,6 +127,15 @@ void main() {
     },
   );
 
+  test('a server whose secret the crewmate cannot lease says which', () {
+    final linear = caps.servers.firstWhere((s) => s.name == 'linear');
+    expect(linear.granted, isTrue);
+    expect(linear.rendered, isFalse);
+    expect(linear.code, 'secret');
+    expect(linear.missingSecrets, ['LINEAR_API_KEY']);
+    expect(caps.servers.firstWhere((s) => s.name == 'my-lin').secrets, isEmpty);
+  });
+
   test('a reply with no effective view is no capabilities', () {
     expect(CrewmateCapabilities.fromList({'servers': []}), isNull);
   });
@@ -196,6 +205,15 @@ void main() {
       expect(sw.onChanged, isNull, reason: core);
     }
   });
+
+  testWidgets(
+    'a server that needs a secret the crewmate cannot lease says which',
+    (t) async {
+      await _open(t);
+      expect(find.byKey(const Key('tools-hint-linear')), findsOneWidget);
+      expect(find.textContaining('LINEAR_API_KEY'), findsOneWidget);
+    },
+  );
 
   testWidgets('a server is a switch too, with what each of its tools does', (
     t,

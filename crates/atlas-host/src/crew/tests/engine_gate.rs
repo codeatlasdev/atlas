@@ -17,7 +17,7 @@ use crate::crew::engine::gate::TEST_GATE_COMMAND;
 const HOOK: &str = r#"
 import fs from "node:fs";
 const ev = JSON.parse(fs.readFileSync(0, "utf8"));
-const { ATLAS_HOOK_PORT: port, ATLAS_HOOK_TOKEN: token, ATLAS_PANE_KEY: pane, ATLAS_CREWMATE_ID: id, ATLAS_GATE_NONCE: nonce } = process.env;
+const { ATLAS_HOOK_PORT: port, ATLAS_HOOK_TOKEN: token, ATLAS_PANE_KEY: pane, ATLAS_CREWMATE_ID: id, ATLAS_GATE_NONCE: nonce, ATLAS_TURN_SECRET: turn } = process.env;
 async function post(path, body) {
   const r = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: "POST",
@@ -32,6 +32,7 @@ if (ev.hook_event_name === "UserPromptSubmit") {
 }
 const [status, text] = await post("/hook/codex/decision", {
   pane_key: pane,
+  turn,
   payload: { tool_name: ev.tool_name, tool_input: ev.tool_input },
 });
 let d;

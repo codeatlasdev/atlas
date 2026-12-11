@@ -27,6 +27,11 @@ class CrewmatePendingApproval {
   final String? ruleId;
   final bool reaskedAfterRestart;
 
+  /// The run ended at this call and nothing runs while it waits: the task continues when it is answered. `expiresAt` is
+  /// when an unanswered call ends the task (unix seconds), null from a server before durable approvals.
+  final bool suspended;
+  final int? expiresAt;
+
   const CrewmatePendingApproval({
     required this.req,
     this.toolName,
@@ -36,6 +41,8 @@ class CrewmatePendingApproval {
     this.actionHash,
     this.ruleId,
     this.reaskedAfterRestart = false,
+    this.suspended = false,
+    this.expiresAt,
   });
 
   /// The task the question belongs to: the last part of `crew:<crewmate>:<task>`, null for another shape.
@@ -54,6 +61,8 @@ class CrewmatePendingApproval {
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
         reaskedAfterRestart: j['reasked_after_restart'] == true,
+        suspended: j['suspended'] == true,
+        expiresAt: (j['expires_at'] as num?)?.toInt(),
       );
 }
 

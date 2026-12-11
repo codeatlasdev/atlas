@@ -8,9 +8,10 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::fixture::{daemon_with, lock_agent_bin, wait_task_state};
+use super::hook_binding::post_from_task;
 use crate::crew::spawn::testing::{Rig, rig, rig_with};
 
-async fn create(client: &crate::HostClient, name: &str) -> String {
+pub(super) async fn create(client: &crate::HostClient, name: &str) -> String {
     let v = client
         .call(
             "crewmate_create",
@@ -21,11 +22,11 @@ async fn create(client: &crate::HostClient, name: &str) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
-fn user_of(id: &str) -> String {
+pub(super) fn user_of(id: &str) -> String {
     crate::crew::spawn::validate::user_for(id).unwrap()
 }
 
-fn slug_dir(r: &Rig, id: &str) -> std::path::PathBuf {
+pub(super) fn slug_dir(r: &Rig, id: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(r.setup().root).join(user_of(id).trim_start_matches("atlas-cm-"))
 }
 
@@ -213,7 +214,11 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
 
     // A's token: its own approval stream, yes; B's pane or B's routes, no.
     let ev = json!({"pane_key": own_pane, "payload": {"event": "agent_end", "text": "x"}});
-    assert_eq!(post(&port, &ta, "/hook/claude", &ev).await, 204);
+    let ta_at = (port.as_str(), ta.as_str());
+    assert_eq!(
+        post_from_task(&r, &a, "t1", ta_at, "/hook/claude", &ev).await,
+        204
+    );
     let foreign = json!({"pane_key": others_pane, "payload": {"event": "agent_end", "text": "x"}});
     assert_eq!(post(&port, &ta, "/hook/claude", &foreign).await, 403);
     assert_eq!(
@@ -227,9 +232,11 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
         403
     );
     assert_eq!(
-        post(
-            &port,
-            &ta,
+        post_from_task(
+            &r,
+            &a,
+            "t1",
+            ta_at,
             &format!("/crew/{a}/set_profile"),
             &json!({"name": "Mine"})
         )
@@ -257,7 +264,18 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
     assert_eq!((name_of(&a).as_str(), name_of(&b).as_str()), ("Mine", "B"));
     // B's token is B's.
     let bev = json!({"pane_key": others_pane, "payload": {"event": "agent_end", "text": "x"}});
-    assert_eq!(post(&port, &tb, "/hook/claude", &bev).await, 204);
+    assert_eq!(
+        post_from_task(
+            &r,
+            &b,
+            "t1",
+            (port.as_str(), tb.as_str()),
+            "/hook/claude",
+            &bev
+        )
+        .await,
+        204
+    );
     // Nobody's token, and an almost-right one.
     assert_eq!(post(&port, "nope", "/hook/claude", &ev).await, 401);
     assert_eq!(
@@ -325,22 +343,22 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
         reply.contains(&format!("cwd={}", real_work.display())),
         "{reply}"
     );
-    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home.
+    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home: one file per task (it names the turn's
+    // own secret), removed when the turn ends.
+    let cfg = reply
+        .split("cfg=")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
+    let cfg = std::path::Path::new(cfg);
+    assert_eq!(cfg.parent().unwrap(), dir.join("crew-runtime"), "{reply}");
+    let name = cfg.file_name().unwrap().to_string_lossy();
     assert!(
-        reply.contains(&format!(
-            "cfg={}",
-            dir.join("crew-runtime/mcp-config.json").display()
-        )),
-        "{reply}"
+        name.starts_with("mcp-config.") && name.ends_with(&format!("{task_id}.json")),
+        "{name}"
     );
-    assert!(dir.join("crew-runtime/mcp-config.json").is_file());
-    assert!(
-        !hostd
-            .join("crew")
-            .join(&id)
-            .join("mcp-config.json")
-            .exists()
-    );
+    assert!(!cfg.exists(), "nothing keeps the turn's secret after it");
+    assert!(!hostd.join("crew").join(&id).join(name.as_ref()).exists());
     // The secret reached the agent's environment (through the helper's socket, never a file).
     assert!(reply.contains("secret=s3cr3t-value"), "{reply}");
     client.call("shutdown", json!({})).await.ok();
@@ -707,9 +725,12 @@ async fn every_agent_route_reaches_its_handler_with_the_crewmates_own_token() {
         if sub == "ask" {
             continue;
         }
-        let own = post(
-            &port,
-            &ta,
+        // From a live task of the crewmate, as its MCP server posts (the pane names that task).
+        let own = post_from_task(
+            &r,
+            &a,
+            "no-such-task",
+            (port.as_str(), ta.as_str()),
             &format!("/crew/{a}/{sub}"),
             &json!({"pane_key": pane}),
         )

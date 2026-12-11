@@ -13,7 +13,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -21,7 +21,8 @@ use parking_lot::Mutex;
 use super::cgroup;
 use super::exec::{self, ENGINE_DIRS, Ids, Where};
 use super::peer::{self, Peer};
-use super::protocol::{Request, Response};
+use super::peer_task;
+use super::protocol::{CAP_PEER_TASK, Request, Response};
 use super::validate::{self, CM_ROOT, Refused};
 use super::wire;
 use super::{git, readfile};
@@ -56,6 +57,9 @@ pub struct Config {
     /// Whether the egress firewall is in place ([`egress_loaded`] in production). A spawn or a git request is refused
     /// while it says no: a crewmate would start with no rules on what it can reach.
     pub egress: fn() -> io::Result<()>,
+    /// Where the agents of the tasks are written down (`peer_task::save`), so a restart of the helper keeps
+    /// answering for the tasks in flight. `None`: not kept (a test that does not need it).
+    pub sessions_file: Option<std::path::PathBuf>,
 }
 
 /// The table `atlas-crew-provision.service` loads (`provision::egress_ruleset`), checked with `nft list table`: the
@@ -205,6 +209,7 @@ impl Config {
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
             egress: egress_loaded,
+            sessions_file: Some(std::path::Path::new(CM_ROOT).join(SESSIONS_FILE)),
         }
     }
 }
@@ -246,9 +251,41 @@ struct OomWatch {
     source: cgroup::CapSource,
 }
 
+/// The file of the agents of tasks, in the crewmates' parent directory (a dot name: no crewmate is called that).
+pub const SESSIONS_FILE: &str = ".sessions";
+
+/// How many `PeerTask` lookups the helper runs at once.
+const MAX_LOOKUPS: usize = 8;
+
+/// One of at most `max` places, given back on drop.
+struct Slot<'a>(&'a AtomicUsize);
+
+impl<'a> Slot<'a> {
+    fn take(n: &'a AtomicUsize, max: usize) -> Option<Self> {
+        if n.fetch_add(1, Ordering::AcqRel) < max {
+            Some(Self(n))
+        } else {
+            n.fetch_sub(1, Ordering::AcqRel);
+            None
+        }
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// The helper: configuration plus the sessions it started.
 pub struct Server {
+    /// `PeerTask` lookups running now.
+    lookups: AtomicUsize,
     cfg: Config,
+    /// The agents of the tasks that are running ([`peer_task`]), by pid.
+    bound: Mutex<peer_task::Table>,
+    /// What hostd should audit about how this helper started (a state file it could not read).
+    warnings: Vec<String>,
     /// The cap of a crewmate's own (`SetUserMemoryCap`), by user, with the setting it came from.
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
@@ -257,8 +294,16 @@ pub struct Server {
 
 impl Server {
     pub fn new(cfg: Config) -> Arc<Self> {
+        let (mut bound, warning) = cfg
+            .sessions_file
+            .as_deref()
+            .map_or((peer_task::Table::new(), None), peer_task::load);
+        peer_task::prune(&mut bound);
         Arc::new(Self {
+            lookups: AtomicUsize::new(0),
             cfg,
+            bound: Mutex::new(bound),
+            warnings: warning.into_iter().collect(),
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
@@ -309,6 +354,14 @@ impl Server {
             State::Exited { at, .. } => now.duration_since(*at) < KEEP_EXITED,
             State::Running(_) => true,
         });
+        drop(s);
+        // The agents that ended are no task's any more.
+        let mut bound = self.bound.lock();
+        let before = bound.len();
+        peer_task::prune(&mut bound);
+        if bound.len() != before {
+            self.save_bound(&bound);
+        }
     }
 
     fn connection(&self, conn: UnixStream) -> io::Result<()> {
@@ -388,9 +441,16 @@ impl Server {
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
+                    caps: if cfg!(target_os = "linux") {
+                        vec![CAP_PEER_TASK.to_string()]
+                    } else {
+                        vec![]
+                    },
+                    warnings: self.warnings.clone(),
                 },
                 None,
             ),
+            Request::PeerTask { user, peer, local } => (self.peer_task(&user, peer, local), None),
         }
     }
 
@@ -456,6 +516,7 @@ impl Server {
         #[cfg(not(target_os = "linux"))]
         let started = exec::spawn_in(&w, s, ids, &format!("{dir}/home"))?;
         let pid = started.child.id();
+        self.bind_task(pid, s);
         let session = self.next.fetch_add(1, Ordering::Relaxed);
         let mut sessions = self.sessions.lock();
         // Sessions of this crewmate that run now share its leaf (and so its `oom_kill` counter) with the new one. A gate is
@@ -495,6 +556,80 @@ impl Server {
         );
         drop(sessions);
         Ok((Response::Spawned { session, pid }, started.fd))
+    }
+
+    /// Write down the agent of a task (#951), with the start time that tells it from a process that takes its pid.
+    /// A spawn with no task, or one whose start cannot be read, is simply not a task's: its hook calls are refused.
+    fn bind_task(&self, pid: u32, s: &super::protocol::SpawnReq) {
+        let (Some(task), Some(start)) = (&s.task, peer_task::start_of(pid)) else {
+            return;
+        };
+        let mut bound = self.bound.lock();
+        bound.insert(
+            pid,
+            peer_task::Bound {
+                pid,
+                start,
+                user: s.user.clone(),
+                task: task.clone(),
+            },
+        );
+        peer_task::prune(&mut bound);
+        self.save_bound(&bound);
+    }
+
+    fn save_bound(&self, bound: &peer_task::Table) {
+        if let Some(path) = &self.cfg.sessions_file
+            && let Err(e) = peer_task::save(path, bound)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn: cannot write {}: {e}", path.display());
+        }
+    }
+
+    /// `PeerTask`: the live tasks that hold the loopback connection (#951).
+    fn peer_task(
+        &self,
+        user: &str,
+        peer: std::net::SocketAddr,
+        local: std::net::SocketAddr,
+    ) -> Response {
+        let (std::net::SocketAddr::V4(peer), std::net::SocketAddr::V4(local)) = (peer, local)
+        else {
+            return err(Refused::BadPeer);
+        };
+        let ids = match (self.cfg.resolve)(user) {
+            Ok(i) => i,
+            Err(e) => {
+                return Response::Error {
+                    reason: e.to_string(),
+                };
+            }
+        };
+        // At most `MAX_LOOKUPS` at once, whoever asks: a lookup reads `/proc` as root, and what is over the cap is refused
+        // (hostd answers 403) rather than queued behind a flood.
+        let Some(_slot) = Slot::take(&self.lookups, MAX_LOOKUPS) else {
+            return Response::Busy;
+        };
+        // A copy: the lookup reads `/proc` for a while, and a spawn must not wait for it.
+        let table = self.bound.lock().clone();
+        match peer_task::lookup(
+            &table,
+            user,
+            ids.uid,
+            peer,
+            local,
+            peer_task::Budget::standard(),
+        ) {
+            Ok(f) => Response::PeerTask {
+                user: f.user,
+                holders: f.holders,
+                tasks: f.tasks,
+            },
+            Err(e) => Response::Error {
+                reason: e.to_string(),
+            },
+        }
     }
 
     fn signal(&self, session: u64, sig: i32) -> Response {
@@ -654,7 +789,12 @@ impl Server {
         }
         match kill_uid(ids.uid) {
             // What was ours is now dead; the reaper collects the exits.
-            Ok(_) => Response::Done,
+            Ok(_) => {
+                let mut bound = self.bound.lock();
+                bound.retain(|_, b| b.user != user);
+                self.save_bound(&bound);
+                Response::Done
+            }
             Err(e) => Response::Error {
                 reason: e.to_string(),
             },
@@ -989,6 +1129,7 @@ mod tests {
             mode,
             cols: 80,
             rows: 24,
+            task: None,
         }
     }
 
@@ -1591,5 +1732,339 @@ mod tests {
         r.client
             .signal(sp.session, atlas_core::sys::SIGKILL)
             .unwrap();
+    }
+
+    // ---- #951: which task holds a loopback connection ----
+
+    /// The task `t` of the rig's crewmate.
+    #[cfg(target_os = "linux")]
+    fn task_ref(t: &str) -> super::super::protocol::TaskRef {
+        super::super::protocol::TaskRef {
+            user: USER.into(),
+            task: t.into(),
+        }
+    }
+
+    /// A session of task `task` whose agent (a shell) starts a process that connects to `port` and holds the connection.
+    /// `launch` is put in front of that process (`setsid`: it leaves the agent's process group, as a detached job does).
+    #[cfg(target_os = "linux")]
+    fn connecting(
+        r: &Rig,
+        task: &str,
+        py: &str,
+        port: u16,
+        launch: &str,
+    ) -> (super::super::client::Spawned, std::os::fd::OwnedFd) {
+        let py_bin = py;
+        let py = format!(
+            "import socket,time; s=socket.create_connection(('127.0.0.1',{port})); time.sleep(120)"
+        );
+        let mut q = req(
+            r,
+            Mode::Pipe,
+            &format!("{launch} {py_bin} -c \"{py}\" & wait"),
+        );
+        q.task = Some(task.into());
+        r.client.spawn(&q).unwrap()
+    }
+
+    /// The client end of the connection that arrived at `listener`, with the local end.
+    #[cfg(target_os = "linux")]
+    fn accepted(
+        l: &std::net::TcpListener,
+    ) -> (
+        std::net::TcpStream,
+        std::net::SocketAddr,
+        std::net::SocketAddr,
+    ) {
+        l.set_nonblocking(true).unwrap();
+        let start = Instant::now();
+        loop {
+            match l.accept() {
+                Ok((c, peer)) => {
+                    c.set_nonblocking(false).unwrap();
+                    let local = c.local_addr().unwrap();
+                    return (c, peer, local);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(
+                        start.elapsed() < atlas_core::scaling::HANG,
+                        "nobody connected"
+                    );
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+
+    // The sibling case, with real processes: two tasks of one crewmate (one user), each with a connection to the same
+    // listener. The kernel's table, then the parent chain, says which task each connection is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_connection_is_the_task_whose_agent_its_process_descends_from() {
+        let Some(py) = super::super::testing::tool("python3") else {
+            return;
+        };
+        let r = rig();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (_t1, _f1) = connecting(&r, "t1", &py, port, "");
+        let (_c1, peer1, local) = accepted(&l);
+        let (_t2, _f2) = connecting(&r, "t2", &py, port, "");
+        let (_c2, peer2, _) = accepted(&l);
+        let found = |peer| r.client.peer_task(USER, peer, local).unwrap();
+        // `peer` is the client end: the address hostd's `accept` reports as the peer of its end.
+        let (a, b) = (found(peer1), found(peer2));
+        assert_eq!((a.tasks, a.holders), (vec![task_ref("t1")], 1));
+        assert_eq!((b.tasks, b.holders), (vec![task_ref("t2")], 1));
+        assert_eq!(a.user.as_deref(), Some(USER));
+        // Nothing connected from this port: no connection, nobody holds it.
+        let nobody = r
+            .client
+            .peer_task(USER, "127.0.0.1:9".parse().unwrap(), local)
+            .unwrap();
+        assert_eq!(
+            (nobody.holders, nobody.tasks.len(), nobody.user),
+            (0, 0, None)
+        );
+    }
+
+    // The leftover case: a job the task started in a session of its own survives the end of the task and keeps its
+    // connection. Its parent died with the task, init adopted it: it descends from no live agent.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_an_ended_task_left_behind_is_held_by_no_task() {
+        let (Some(py), Some(setsid)) = (
+            super::super::testing::tool("python3"),
+            super::super::testing::tool("setsid"),
+        ) else {
+            return;
+        };
+        let r = rig();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        // `setsid ... &` leaves the agent's process group, as a detached background job does.
+        let (sp, _fd) = connecting(&r, "t1", &py, port, &setsid);
+        let (_c, peer, local) = accepted(&l);
+        let live = r.client.peer_task(USER, peer, local).unwrap();
+        assert_eq!(
+            live.tasks,
+            vec![task_ref("t1")],
+            "while the task runs it is the task's"
+        );
+        // The task ends: its group is killed (what `launch::Session` does); the detached job is not in it.
+        r.client
+            .signal(sp.session, atlas_core::sys::SIGKILL)
+            .unwrap();
+        r.client.wait_exit(sp.session);
+        let start = Instant::now();
+        let gone = loop {
+            let f = r.client.peer_task(USER, peer, local).unwrap();
+            if f.tasks.is_empty() || start.elapsed() > atlas_core::scaling::HANG {
+                break f;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(gone.tasks, vec![], "an ended task's leftover is no task's");
+        assert_eq!(gone.holders, 1, "the leftover still holds the connection");
+    }
+
+    // The budget of one lookup on a busy hook path (Q58 of the design note): 20 ms with 200 processes of the
+    // crewmate's user. The best of a few tries, so a loaded machine's one slow read is not the answer.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lookup_with_two_hundred_processes_of_the_user_takes_under_twenty_milliseconds() {
+        let (Some(py), Some(sleep)) = (
+            super::super::testing::tool("python3"),
+            super::super::testing::tool("sleep"),
+        ) else {
+            return;
+        };
+        let r = rig();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        // 200 children of the agent that only exist, and the one that holds the connection.
+        let mut q = req(
+            &r,
+            Mode::Pipe,
+            &format!(
+                "i=0; while [ $i -lt 200 ]; do {sleep} 120 & i=$((i+1)); done; {py} -c \"import socket,time; s=socket.create_connection(('127.0.0.1',{port})); time.sleep(120)\" & wait"
+            ),
+        );
+        q.task = Some("t1".into());
+        let (_sp, _fd) = r.client.spawn(&q).unwrap();
+        let (_c, peer, local) = accepted(&l);
+        let best = (0..5)
+            .map(|_| {
+                let t = Instant::now();
+                let f = r.client.peer_task(USER, peer, local).unwrap();
+                assert_eq!(f.tasks, vec![task_ref("t1")]);
+                t.elapsed()
+            })
+            .min()
+            .unwrap();
+        assert!(best < Duration::from_millis(20), "{best:?}");
+    }
+
+    // F3: at most `MAX_LOOKUPS` at once, whoever asks; one over is refused, and a place comes back when a lookup ends.
+    #[test]
+    fn the_helper_runs_a_bounded_number_of_lookups_at_once() {
+        let n = AtomicUsize::new(0);
+        let held: Vec<_> = (0..MAX_LOOKUPS)
+            .map(|_| Slot::take(&n, MAX_LOOKUPS).unwrap())
+            .collect();
+        assert!(Slot::take(&n, MAX_LOOKUPS).is_none(), "one over the cap");
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            MAX_LOOKUPS,
+            "a refused one is not counted"
+        );
+        drop(held);
+        assert_eq!(n.load(Ordering::SeqCst), 0);
+        assert!(Slot::take(&n, MAX_LOOKUPS).is_some());
+    }
+
+    // F3: every process a crewmate runs has at most `NOFILE_LIMIT` open files, whatever the helper itself was started with.
+    #[test]
+    fn a_crewmates_processes_have_a_bounded_descriptor_limit() {
+        let r = rig();
+        let (_sp, fd) = r
+            .client
+            .spawn(&req(
+                &r,
+                Mode::Pipe,
+                "echo soft=$(ulimit -Sn) hard=$(ulimit -Hn)",
+            ))
+            .unwrap();
+        let mut out = String::new();
+        std::fs::File::from(fd).read_to_string(&mut out).ok();
+        let num = |k: &str| -> u64 {
+            out.split_whitespace()
+                .find_map(|w| w.strip_prefix(k))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_else(|| panic!("{k} not in {out:?}"))
+        };
+        let (soft, hard) = (num("soft="), num("hard="));
+        assert!(hard <= peer_task::NOFILE_LIMIT && soft <= hard, "{out}");
+    }
+
+    // A restart of the helper keeps answering for the tasks in flight (the agents keep running, `KillMode=process`),
+    // and the file it keeps is written with no half file and no other readers.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_restarted_helper_still_knows_the_tasks_in_flight() {
+        let Some(py) = super::super::testing::tool("python3") else {
+            return;
+        };
+        let r = rig();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let (_t, _f) = connecting(&r, "t1", &py, l.local_addr().unwrap().port(), "");
+        let (_c, peer, local) = accepted(&l);
+        let file = r.server.config().sessions_file.clone().unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(&file).unwrap().permissions(),
+        );
+        assert_eq!(mode & 0o777, 0o600);
+        // A new server on the same state file, as after a restart.
+        let again = Server::new(r.server.config().clone());
+        let (resp, _) = again.handle(
+            Peer {
+                uid: 0,
+                gid: 0,
+                pid: 1,
+            },
+            0,
+            Request::PeerTask {
+                user: USER.into(),
+                peer,
+                local,
+            },
+        );
+        match resp {
+            Response::PeerTask { tasks, .. } => assert_eq!(tasks, vec![task_ref("t1")]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    // A state file that cannot be read is ignored: the helper starts, and says so for hostd's audit.
+    #[test]
+    fn a_corrupt_state_file_is_ignored_and_reported_never_a_crash() {
+        let r = rig();
+        let bad = r
+            .server
+            .config()
+            .sessions_file
+            .clone()
+            .unwrap()
+            .with_extension("bad");
+        std::fs::write(&bad, "{not json").unwrap();
+        let s = Server::new(Config {
+            sessions_file: Some(bad),
+            ..r.server.config().clone()
+        });
+        let (resp, _) = s.handle(
+            Peer {
+                uid: 0,
+                gid: 0,
+                pid: 1,
+            },
+            0,
+            Request::Version,
+        );
+        match resp {
+            Response::Version { warnings, .. } => {
+                assert!(
+                    warnings.iter().any(|w| w.contains("ignoring")),
+                    "{warnings:?}"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        // And a helper with a good file has nothing to say.
+        let (resp, _) = r.server.handle(
+            Peer {
+                uid: 0,
+                gid: 0,
+                pid: 1,
+            },
+            0,
+            Request::Version,
+        );
+        assert!(matches!(resp, Response::Version { warnings, .. } if warnings.is_empty()));
+    }
+
+    // The capability hostd asks for before it sends `PeerTask`: advertised where the lookup can run.
+    #[test]
+    fn the_helper_advertises_peer_task_only_where_it_can_answer_it() {
+        let r = rig();
+        let about = r.client.about().unwrap();
+        assert_eq!(
+            about.caps.iter().any(|c| c == super::CAP_PEER_TASK),
+            cfg!(target_os = "linux"),
+            "{about:?}"
+        );
+    }
+
+    // A connection that is not between two IPv4 loopback addresses is refused before it is looked up.
+    #[test]
+    fn a_hook_connection_must_be_between_loopback_or_crewmate_network_addresses() {
+        let r = rig();
+        for (peer, local) in [
+            ("10.0.0.1:5000", "127.0.0.1:47631"),
+            ("127.0.0.1:5000", "192.168.1.2:47631"),
+            ("[::1]:5000", "127.0.0.1:47631"),
+            ("198.20.0.2:5000", "198.18.0.1:47631"),
+            ("198.18.0.2:5000", "8.8.8.8:47631"),
+        ] {
+            let e = r
+                .client
+                .peer_task(USER, peer.parse().unwrap(), local.parse().unwrap())
+                .unwrap_err();
+            assert!(
+                e.to_string().contains("198.18.0.0/15"),
+                "{peer} {local}: {e}"
+            );
+        }
     }
 }

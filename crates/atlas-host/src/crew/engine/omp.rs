@@ -93,6 +93,12 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // `ask_user`), as claude, codex and opencode get it.
     let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
     cmd.arg("--extension").arg(&package);
+    // The atlas MCP server stays a child of this omp (#951): omp hosts MCP servers in a per-user daemon, shared by
+    // every omp of the user, which outlives the task and has no task above it. hostd binds a hook call to the task its
+    // process descends from, so a daemon's server would be refused (and, shared, would carry another task's pane key).
+    let overlay = write_overlay(ctx.crewmate_dir)?;
+    let files = overlay_files(cmd.env.get(OVERLAY_ENV).map(String::as_str), overlay)?;
+    cmd.env(OVERLAY_ENV, files);
     // Only the server of that package: omp discovers the user's and the project's MCP servers too, and `atlas setup`
     // writes `atlas mcp` there, the project tools no profile decides. An omp older than the flag runs without it (the
     // runner decided before the turn whether this task may: `runner::exclusive`).
@@ -112,7 +118,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } = launch::rpc(ctx.exec, cmd, "omp").await?;
 
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -156,7 +162,15 @@ pub(super) async fn drive_rpc_for_test(
     stdout: impl tokio::io::AsyncRead + Unpin,
     text: &super::TextSink<'_>,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
-    drive_rpc(stdin, stdout, "go", None, Some(text)).await
+    drive_rpc(
+        stdin,
+        stdout,
+        "go",
+        None,
+        Some(text),
+        &super::TurnCancel::new(),
+    )
+    .await
 }
 
 /// Send the prompt, collect the reply, obtain the session file path.
@@ -166,6 +180,7 @@ async fn drive_rpc(
     prompt: &str,
     tools: Option<&super::ToolSink<'_>>,
     text: Option<&super::TextSink<'_>>,
+    cancel: &super::TurnCancel,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
@@ -197,8 +212,22 @@ async fn drive_rpc(
         duration_ms: None,
     };
     let mut prompt_done = false;
+    // The turn was asked to stop (a held call suspends the run, `runner::suspend`): omp is told to abort, and the session is
+    // read once it has ended what it was doing, so the file holds the call.
+    let mut aborted = false;
 
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+    loop {
+        let next = tokio::select! {
+            l = lines.next_line() => l.map_err(|e| e.to_string())?,
+            () = cancel.stop_asked(), if !aborted => {
+                aborted = true;
+                let abort = serde_json::json!({"id": "a", "type": "abort"}).to_string();
+                let _ = stdin.write_all(format!("{abort}\n").as_bytes()).await;
+                let _ = stdin.flush().await;
+                continue;
+            }
+        };
+        let Some(line) = next else { break };
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -240,6 +269,13 @@ async fn drive_rpc(
                             break;
                         }
                     }
+                }
+                // Aborted, and the agent ended: nothing more comes, the session is complete now.
+                if aborted && !prompt_done {
+                    prompt_done = true;
+                    let get_state = serde_json::json!({"id": "g", "type": "get_state"}).to_string();
+                    let _ = stdin.write_all(format!("{get_state}\n").as_bytes()).await;
+                    let _ = stdin.flush().await;
                 }
             }
             // The usage of a model call is on the assistant's message (`message.usage`, recorded in
@@ -338,6 +374,33 @@ fn write_package(
     Ok(dir)
 }
 
+/// The env var of omp that names extra `config.yml`-style files overlaid on its settings for one run.
+const OVERLAY_ENV: &str = "PI_CONFIG_FILES";
+
+/// `<crewmate_dir>/omp-overlay.yml`: the settings of a task's omp that hostd decides ([`write_package`]'s sibling).
+/// `mcp.shared: false` keeps the MCP servers private to this omp, not hosted by its per-user daemon.
+fn write_overlay(crewmate_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let path = crewmate_dir.join("omp-overlay.yml");
+    // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+    std::fs::write(&path, "mcp:\n  shared: false\n")
+        .map_err(|e| format!("omp config overlay: {e}"))?;
+    Ok(path)
+}
+
+/// The value of `PI_CONFIG_FILES`: the crewmate's own (a secret of that name) first and hostd's overlay last. omp applies the
+/// overlays after the global `config.yml` and the project's `.omp/config.yml`, in order, so the last one wins over all of
+/// them: neither a file in the shared home or the work tree nor a crewmate's own overlay can turn `mcp.shared` back on.
+fn overlay_files(own: Option<&str>, overlay: std::path::PathBuf) -> Result<String, String> {
+    let all = std::env::join_paths(
+        own.map(std::path::PathBuf::from)
+            .into_iter()
+            .flat_map(|o| std::env::split_paths(&o).collect::<Vec<_>>())
+            .chain([overlay]),
+    )
+    .map_err(|e| format!("omp config overlay: {e}"))?;
+    Ok(all.to_string_lossy().into_owned())
+}
+
 /// The folder of the extension package inside the crewmate's dir.
 const PACKAGE: &str = "omp-atlas";
 
@@ -371,6 +434,8 @@ export default function atlasApproval(pi) {{
     const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
     const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
     const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
+    // This turn's own secret, from its env only (a file of the crewmate's is shared by its tasks).
+    const TURN  = process.env.ATLAS_TURN_SECRET || "";
 
     pi.on("tool_call", async (event) => {{
         // Fail-closed: the tool runs only on an explicit "allow"; every other end blocks it and says which.
@@ -386,6 +451,7 @@ export default function atlasApproval(pi) {{
                     }},
                     body: JSON.stringify({{
                         pane_key: PANE,
+                        turn: TURN,
                         payload: {{ tool_name: event.toolName, tool_input: event.input }},
                     }}),
                     // Longer than hostd's own wait, which answers first (and audits it).
@@ -505,6 +571,76 @@ mod tests {
         "\n",
     );
 
+    // #951: hostd binds a hook call to the task its process descends from. omp hosts MCP servers in a per-user daemon
+    // (shared by default), outside any task: the overlay keeps `atlas mcp` a child of the task's own omp.
+    #[test]
+    fn the_overlay_keeps_the_mcp_servers_private_to_the_task_omp() {
+        let d = tempfile::tempdir().unwrap();
+        let path = write_overlay(d.path()).unwrap();
+        let yml: serde_json::Value =
+            serde_norway::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(yml["mcp"]["shared"], false, "{yml}");
+    }
+
+    #[test]
+    fn hostds_overlay_is_the_last_of_the_overlays_so_it_wins() {
+        let ov = std::path::PathBuf::from("/crew-runtime/omp-overlay.yml");
+        assert_eq!(
+            overlay_files(None, ov.clone()).unwrap(),
+            "/crew-runtime/omp-overlay.yml"
+        );
+        let own = std::env::join_paths(["/home/own1.yml", "/home/own2.yml"])
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let files = overlay_files(Some(&own), ov).unwrap();
+        let parts: Vec<_> = std::env::split_paths(&files).collect();
+        assert_eq!(parts.len(), 3, "{files}");
+        assert_eq!(
+            parts[2],
+            std::path::Path::new("/crew-runtime/omp-overlay.yml")
+        );
+    }
+
+    // The claim above, against the real binary when there is one (skipped without): a global `config.yml` and a project
+    // `.omp/config.yml` that turn the shared MCP daemon on do not beat the overlay, and neither does an overlay of the
+    // crewmate's own that comes before it. Checked with omp 19.4.9.
+    #[test]
+    fn a_real_omp_takes_hostds_overlay_over_the_global_and_the_project_settings() {
+        let Ok(out) = std::process::Command::new("omp").arg("--version").output() else {
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (agent, proj) = (t.path().join("agent"), t.path().join("proj"));
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::create_dir_all(proj.join(".omp")).unwrap();
+        let on = "mcp:\n  shared: true\n";
+        std::fs::write(agent.join("config.yml"), on).unwrap();
+        std::fs::write(proj.join(".omp/config.yml"), on).unwrap();
+        let theirs = t.path().join("theirs.yml");
+        std::fs::write(&theirs, on).unwrap();
+        let ours = write_overlay(t.path()).unwrap();
+        let shared = |overlays: Option<String>| {
+            let mut c = std::process::Command::new("omp");
+            c.args(["config", "get", "mcp.shared"])
+                .current_dir(&proj)
+                .env("PI_CODING_AGENT_DIR", &agent)
+                .env_remove("PI_CONFIG_FILES");
+            if let Some(o) = overlays {
+                c.env("PI_CONFIG_FILES", o);
+            }
+            String::from_utf8_lossy(&c.output().unwrap().stdout)
+                .trim()
+                .to_string()
+        };
+        assert_eq!(shared(None), "true", "control: the settings turn it on");
+        let files = overlay_files(Some(theirs.to_str().unwrap()), ours).unwrap();
+        assert_eq!(shared(Some(files)), "false");
+    }
+
     #[tokio::test]
     async fn the_rpc_stream_reports_every_finished_tool_with_its_output() {
         let seen: Mutex<Vec<(String, Value, String, bool)>> = Mutex::new(vec![]);
@@ -523,10 +659,16 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) =
-            drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
-                .await
-                .unwrap();
+        let (reply, session_file, _) = drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
         assert_eq!(session_file.as_deref(), Some("/s.jsonl"));
         let seen = seen.into_inner().unwrap();
@@ -557,9 +699,16 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
-            .await
-            .unwrap();
+        drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         let ran = tape.of("t1");
         assert_eq!(ran.len(), 2, "the read is no command: {ran:?}");
         let (kept, removed) = guard_strip_unproven("All tests pass.", &ran);

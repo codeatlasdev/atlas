@@ -106,6 +106,7 @@
 	"crew_permission_reasked": "Asked again after a restart: the server restarted while this call was waiting.",
 	"crew_permission_settings_mode": "Permission mode",
 	"crew_permission_settings_mode_hint": "What this crewmate may do without asking you. You can also switch it from the message box.",
+	"crew_permission_suspended": "The agent is not running while this waits. It continues when you answer. Expires {time}.",
 	"crew_permission_unattended_warning": "Warning: tasks from schedules, other crewmates and outside events run here with no approval and no policy check, because the crew allows it (allow_unattended_engines).",
 	"crew_resources_cores_from": "{cores} cores, set by {source}",
 	"crew_resources_cpu_hint": "Cores all agents of one crewmate may use together. Empty means no cap: busy crewmates share the CPU fairly.",

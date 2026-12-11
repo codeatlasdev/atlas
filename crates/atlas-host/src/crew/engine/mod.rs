@@ -72,6 +72,12 @@ pub(crate) fn can_ask(kind: &str) -> bool {
     atlas_core::agents::get(kind).is_some_and(|a| a.can_ask)
 }
 
+/// Whether a headless crewmate of engine `kind` can end its run at a held tool call and continue the same session after the
+/// answer (`suspend` in `data/agents.json`). An unknown kind cannot.
+pub(crate) fn suspends(kind: &str) -> bool {
+    atlas_core::agents::get(kind).is_some_and(|a| a.suspend)
+}
+
 /// How hostd decides the tool calls of a headless engine that cannot ask (`gate` in `data/agents.json`): `None` for
 /// an engine that asks itself or that hostd does not see.
 pub(crate) fn gate_of(kind: &str) -> Option<&'static str> {
@@ -86,24 +92,61 @@ pub(crate) fn decides(kind: &str) -> bool {
 }
 
 /// A turn's cancel handle: whoever holds a clone can end the turn (`fire`), and the turn sees it
-/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs.
+/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs. `stop` asks the engine to end
+/// the turn itself, which flushes its session (`stop_asked`: a held call was suspended, `crew::suspend`); `fire` is the
+/// backstop that kills it.
 #[derive(Clone)]
-pub(crate) struct TurnCancel(tokio::sync::watch::Sender<bool>);
+pub(crate) struct TurnCancel {
+    kill: tokio::sync::watch::Sender<bool>,
+    stop: tokio::sync::watch::Sender<bool>,
+    /// What only this turn's own hook channel knows (`ATLAS_TURN_SECRET` of its engine and MCP server): the decision route
+    /// accepts a call under this task's pane only with it, so another task of the crewmate, which holds the same hook token,
+    /// cannot speak for this turn. `None`: a handle that is not a turn's (a stop, a login, a test's).
+    secret: Option<std::sync::Arc<str>>,
+}
 
 impl TurnCancel {
     pub(crate) fn new() -> Self {
-        Self(tokio::sync::watch::channel(false).0)
+        Self {
+            kill: tokio::sync::watch::channel(false).0,
+            stop: tokio::sync::watch::channel(false).0,
+            secret: None,
+        }
+    }
+
+    /// The handle of one turn of a task: with a secret of its own.
+    pub(crate) fn for_turn() -> Self {
+        let secret = crate::paths::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
+        Self {
+            secret: Some(secret.into()),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn secret(&self) -> Option<&str> {
+        self.secret.as_deref()
     }
 
     /// End the turn: its process tree is killed.
     pub(crate) fn fire(&self) {
-        self.0.send_replace(true);
+        self.kill.send_replace(true);
+    }
+
+    /// Ask the engine to end the turn by itself (an engine that cannot is killed by [`fire`](Self::fire) after a grace).
+    pub(crate) fn stop(&self) {
+        self.stop.send_replace(true);
     }
 
     /// Resolves once [`fire`](Self::fire) was called (also when it was before this call).
     pub(super) async fn fired(&self) {
-        let mut rx = self.0.subscribe();
+        let mut rx = self.kill.subscribe();
         let _ = rx.wait_for(|fired| *fired).await;
+    }
+
+    /// Resolves once [`stop`](Self::stop) was called.
+    pub(super) async fn stop_asked(&self) {
+        let mut rx = self.stop.subscribe();
+        let _ = rx.wait_for(|asked| *asked).await;
     }
 }
 

@@ -177,7 +177,8 @@ async fn prepare_work_dir(
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let resume = task.resumed || super::recover::recovered_wait(task);
+        let resume =
+            task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
         // The crewmate's own tree, and the task's: the same, unless the crewmate runs several tasks at once (#802), when
         // each works in a worktree of its own. A task that already has one keeps it (a restart); a resumed task that
         // has none was started in the crewmate's tree and finishes there.
@@ -188,7 +189,9 @@ async fn prepare_work_dir(
         let own_tree = own_existed
             || (matches!(proj, ProjectRef::Git { .. })
                 && !resume
-                && super::tree::tasks_at_once(hub, &crewmate.id) > 1);
+                && (super::tree::tasks_at_once(hub, &crewmate.id) > 1
+                    // A task suspended at a held call keeps the crewmate's own tree: this one works in a tree of its own.
+                    || super::suspend::tree_taken(hub, &crewmate.id, &task.id)));
         // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
         let resume = resume || own_existed;
         if own_tree {

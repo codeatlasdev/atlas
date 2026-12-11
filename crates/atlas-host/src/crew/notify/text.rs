@@ -185,6 +185,17 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        TaskAction::Approval(c) => t_in!(
+            lang,
+            "crew_telegram_parked_approval",
+            name = name,
+            tool = c.tool.as_str(),
+            hours = c
+                .expires_at
+                .saturating_sub(crate::crew::now_s())
+                .div_ceil(3600)
+                .to_string()
+        ),
         TaskAction::Refused { .. }
         | TaskAction::ProveUi { .. }
         | TaskAction::UnattendedEngine { .. } => return None,

@@ -38,6 +38,8 @@ pub struct Helper {
     pub reachable: bool,
     /// Its version, when it answered the question.
     pub version: Option<String>,
+    /// What it says it can do (`peer_task`: it can tell which task holds a hook connection, #951).
+    pub caps: Vec<String>,
 }
 
 /// Where a helper stands against hostd.
@@ -74,6 +76,14 @@ pub fn parse(text: &str) -> Vec<Helper> {
                 unit,
                 reachable: h["reachable"].as_bool().unwrap_or(false),
                 version: h["version"].as_str().map(str::to_owned),
+                caps: h["caps"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
         })
         .collect()
@@ -144,6 +154,24 @@ pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> 
     out
 }
 
+/// Whether hook calls of the crewmates are bound to their task (#951), in `atlas crew status --json`: `active` when the
+/// spawn helper advertises `peer_task`, and the `kernel.yama.ptrace_scope` of the server (`null` where there is none).
+/// With scope 0 a task can `ptrace` a sibling of its user and be it, so the binding holds only as far as Yama does.
+pub fn binding(helpers: &[Helper], text: &str) -> Value {
+    let active = helpers
+        .iter()
+        .any(|h| h.name == "spawn" && h.caps.iter().any(|c| c == "peer_task"));
+    let ptrace_scope = serde_json::from_str::<Value>(text.trim())
+        .ok()
+        .and_then(|v| v["hook_binding"]["ptrace_scope"].as_u64());
+    json!({ "active": active, "ptrace_scope": ptrace_scope })
+}
+
+/// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
+pub fn binding_line(binding: &Value) -> Option<String> {
+    (binding["ptrace_scope"].as_u64() == Some(0)).then(|| t!("cmd_crew_hook_binding_ptrace"))
+}
+
 /// The crewmates whose engine has no sealed configuration directory on the server, from hostd's `info`
 /// (`engine_unsealed`, an object of crewmate id to engine, R16): `"<id> (<engine>)"` each; empty when hostd names none, or
 /// is a version that does not say.
@@ -181,6 +209,7 @@ pub fn json(helpers: &[Helper], hostd: Option<&str>) -> Value {
                     "unit": h.unit,
                     "reachable": h.reachable,
                     "version": h.version,
+                    "caps": h.caps,
                     "state": state(h, hostd).name(),
                 })
             })
@@ -199,7 +228,29 @@ mod tests {
             unit,
             reachable,
             version: version.map(str::to_owned),
+            caps: vec![],
         }
+    }
+
+    // #951: a helper that advertises `peer_task` binds hook calls to their task; the server's Yama setting says how far
+    // that holds. Neither is read from anything but the report.
+    #[test]
+    fn the_report_says_whether_hook_calls_are_bound_and_what_yama_allows() {
+        let on = r#"{"spawn":{"reachable":true,"version":"1.5.0","caps":["peer_task"]},"provision":{"reachable":true,"version":"1.5.0"},"hook_binding":{"ptrace_scope":1}}"#;
+        let helpers = parse(on);
+        assert_eq!(
+            binding(&helpers, on),
+            json!({"active": true, "ptrace_scope": 1})
+        );
+        assert_eq!(binding_line(&binding(&helpers, on)), None);
+        let off = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"hook_binding":{"ptrace_scope":0}}"#;
+        let b = binding(&parse(off), off);
+        assert_eq!(b, json!({"active": false, "ptrace_scope": 0}));
+        assert!(binding_line(&b).is_some_and(|l| l.contains("ptrace")));
+        assert_eq!(
+            binding(&[], ""),
+            json!({"active": false, "ptrace_scope": null})
+        );
     }
 
     #[test]
@@ -306,7 +357,7 @@ mod tests {
         );
         assert_eq!(
             v[0],
-            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "state": "behind"})
+            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "caps": [], "state": "behind"})
         );
         assert_eq!(v[1]["state"], "unknown");
     }

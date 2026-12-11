@@ -19,7 +19,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q6 | **blocks .29** May a crewmate start `atlas dev` services for ac? ac's `AGENTS.md` says agents never start the stack. | No, until ac's maintainers change that rule. The ac profile lists no services. | A2, E1 |
 | Q7 | Should the destructive defaults (`hold` on `rm -r`, force push, `DROP`) also apply to tasks the owner started in `bypass`? | Only to automatic, delegated and stranger origins. An owner who chose `bypass` for their own task keeps today's behaviour. | A1 |
 | Q8 | Do codex and opencode crewmates keep running unattended on schedules, with an explicit opt-in, or are automatic tasks refused for them until a wrapper exists (R16)? | **Decided with R16 ([engine-wrapper.md](engine-wrapper.md)).** Until the wrapper, refused unless the crew policy opts in (A3). With it, a headless codex or opencode crewmate runs automatic work with no opt-in, because its calls reach `classify`; the opt-in stays only for an engine whose calls do not (a terminal codex or opencode agent). | A3, R16 |
-| Q9 | Should approvals become durable interrupts (end the run, resume the engine session after the answer) instead of a live 30-minute hold? | Keep the live hold in .29 and record approvals durably (A5). Revisit with R15 once D2 exists. | R15 |
+| Q9 | Should approvals become durable interrupts (end the run, resume the engine session after the answer) instead of a live 30-minute hold? | **Yes, as R15 ([durable-approvals.md](durable-approvals.md), #712):** the live hold stays for the first two minutes, then the run ends and the engine session resumes after the answer, even days later. The live hold in .29 stands until R15 lands; the details R15 needs decided are Q30 to Q34. | R15 |
 | Q10 | Is SSH denied by default for crewmates with automatic triggers (git over HTTPS through the GitHub App helper)? | Yes. | A4 |
 | Q11 | Is per-crewmate secret delivery by environment variable acceptable for autonomous mode, given egress allows any public host on 443? | Acceptable for .29 with A4 host rules and O1 audit; the broker (R8) replaces it. | R8 |
 
@@ -52,6 +52,15 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q87 | Which clients get the outbound stream, and with which scopes? | Only a named consumer (Q19). Tokens are `read` (watch) or `act` (start a run, answer `choose` and `input` cards), minted on the desktop, untrusted (`no_auto`) until the owner marks them `trusted`, never `approve`: approvals reach AG-UI only as `{state}` until R15 makes them cards. | R10 |
 | Q88 | Where does the outbound endpoint listen? | A listener of its own, off by default (`agui/listener.json`, `crew_agui_set`), `127.0.0.1` unless the owner says otherwise, the port configurable (default 4780) and never the hook server's; reached through the operator's HTTPS like `/github/webhook`; never the hook token. (Changed on the maintainer's go: the first draft shared the hook server's port.) | R10 |
 | Q89 | Is a task that parks on a card and is answered one AG-UI run or two? | Two: `RUN_FINISHED{interrupt}` closes the run and the answer starts `<task>.<n>` on the same thread, as the spec requires of an interrupt; the native `crewmate_task` stays one task. | R9, R10 |
+
+## Hook task binding (#951)
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q55 | When a server's helper is older than hostd and does not know `PeerTask`, should hostd serve hook calls as today (and audit once) or refuse them? | Serve as today, audit `crew.hook_binding_off` once per run and show it in `atlas crew status`: a refused approval breaks every task until the operator re-runs the install. | #951 |
+| Q56 | Identify the calling task by its session or by a per-task cgroup? | Session now (needs only `/proc`, no cgroup v2, no change to the memory-cap tree); a leaf per task when R13 (#710) rewrites the cgroup tree, since a cgroup survives `setsid` and a session does not. | #951, R13 |
+| Q57 | Should the operator be able to require `kernel.yama.ptrace_scope >= 1` for isolation to start? | Report it in `atlas crew status` and the audit, never block: Ubuntu 24.04 has it on, and a server that has it off still gets every other protection. | #951 |
+| Q58 | The time budget of one `PeerTask` lookup on a busy hook path. | 20 ms with 200 processes of the crewmate's user; measured in the helper test, and a larger result is a reason to add a per-user index, not a cache. | #951 |
 
 ## Dry runs and evals
 
@@ -108,6 +117,18 @@ These need a run on a real crew server and are part of E1's checklist:
 - Do headless-engine crewmates in production have hooks that report tool calls? Code says it depends on each engine's config; nothing in `atlas crew install` sets it (research/audit-surfaces-ax.md §7).
 - Does a terminal claude crewmate stay in its own ask mode when hostd is unreachable (`atlas hook` never fails, research/audit-runtime-authority.md §7)?
 - Are ports isolated between two worktrees of the same repository on one crew server when `atlas dev` runs for both?
+
+## Durable approvals (R15)
+
+Raised by [durable-approvals.md](durable-approvals.md) (#712, 2026-12-09). Q9 is answered there; these are what that design leaves to the maintainer. Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q30 | Does a task suspended on an approval keep its crewmate's queue blocked, as every parked card does today? | **Decided 2026-12-09: no.** It holds no run slot; it keeps its own work tree and session pin, the crewmate's other tasks run in work trees of their own, and on the answer it re-enters the queue at the head. A crewmate with no Git project has one tree, so its queue waits (named, visible on the card). | R15 |
+| Q31 | How long may an approval wait, and may the owner change it? | **Decided 2026-12-09.** 72 hours by default, `approvals.expires_hours` in the crew policy file from 1 to 336 (14 days, under claude's 30-day transcript retention). | R15 |
+| Q32 | Should an approval wait live for a short time before the run ends, or end the run as soon as the call is held? | **Decided 2026-12-09.** Live first: `approvals.suspend_after_s`, default 120, `0` suspends at once, `approvals.hold: "live"` turns durable approvals off. An owner at the desk keeps today's behaviour (no kill, warm prompt cache); only a wait that lasts becomes durable. | R15 |
+| Q33 | When nobody can answer right now (no desktop, no phone, no linked Telegram chat), should the call be suspended instead of denied at once? | **Decided 2026-12-09.** Yes, for every origin. A denial lets the agent carry on without the thing it needed; a suspension makes an unattended crew ask in the morning. The owner is told through the notification policy (`needs_you`). | R15 |
+| Q34 | When an approval expires, does the task fail (as every unanswered card does) or resume with the call denied? | **Decided 2026-12-09.** Fail with `crew.approval.expired`: a run that resumes days later on a denial spends budget nobody is watching. The engine session stays on disk for a new task. The owner is told on expiry through the same channel and quiet rules as any failed task. | R15 |
 
 ## Streaming and revisioned sync (R12)
 

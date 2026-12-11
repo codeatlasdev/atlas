@@ -495,7 +495,9 @@ impl AtlasCommand for StatusArgs {
         // The server's atlas against this CLI's: the cue to run `atlas crew update`.
         let server = binary::version_from_status(hostd_out);
         // The helpers against hostd: the cue to run `atlas crew install` again.
-        let helpers = helpers::parse(&r.exec(&helpers::script()).await?.stdout);
+        let report = r.exec(&helpers::script()).await?.stdout;
+        let helpers = helpers::parse(&report);
+        let binding = helpers::binding(&helpers, &report);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
         // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
         let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
@@ -524,6 +526,8 @@ impl AtlasCommand for StatusArgs {
                     },
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
+                // Whether a hook call is bound to its task (#951), and the Yama setting that limits it.
+                "hook_binding": binding,
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
                 "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
@@ -547,6 +551,9 @@ impl AtlasCommand for StatusArgs {
             binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
         );
         for line in helpers::lines(&helpers, server.as_deref(), &fix) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::binding_line(&binding) {
             println!("{line}");
         }
         if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {

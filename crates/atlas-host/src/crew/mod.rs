@@ -59,6 +59,7 @@ pub(crate) mod gitrun;
 pub(crate) mod handlers;
 #[cfg(unix)]
 pub(crate) mod heavy_guard;
+pub(crate) mod hook_binding;
 pub(crate) mod journal;
 pub(crate) mod knowledge;
 pub(crate) mod leftovers;
@@ -305,6 +306,7 @@ pub(crate) async fn handle_coded(
             grant_ttl_minutes,
             egress,
             capture_sandbox,
+            approvals,
         } => handlers::policy::set(
             hub,
             scope,
@@ -318,6 +320,7 @@ pub(crate) async fn handle_coded(
                 grant_ttl_minutes,
                 egress,
                 capture_sandbox,
+                approvals,
             },
             origin,
         ),

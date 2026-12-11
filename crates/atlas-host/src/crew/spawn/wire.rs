@@ -89,6 +89,7 @@ mod tests {
             mode: Mode::Pipe,
             cols: 80,
             rows: 24,
+            task: Some("t1".into()),
         })
     }
 

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::fixture::log_task;
+use super::fixture::log_live_task;
 use crate::crew::capture::tests::{fake_runner, full_report};
 use crate::crew::capture::{self, TEST_RUNNER};
 
@@ -60,7 +60,7 @@ async fn the_capture_tool_round_trip_through_a_real_hostd_attaches_every_shot() 
     );
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "Cap").await;
-    let pane = crate::crew::pane::key(&id, &log_task(&dir, &id, "task42"));
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task42"));
 
     let (status, v) =
         post_capture(&dir, &id, &pane, json!({"url": "http://localhost:3000/"})).await;
@@ -103,7 +103,7 @@ async fn through_hostd_a_missing_combination_and_a_bad_request_are_errors_the_ag
     );
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "Cap2").await;
-    let pane = crate::crew::pane::key(&id, &log_task(&dir, &id, "t1"));
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "t1"));
 
     let (status, v) =
         post_capture(&dir, &id, &pane, json!({"url": "http://localhost:3000/"})).await;
@@ -148,7 +148,7 @@ async fn the_mcp_capture_tool_returns_every_combination_visited_and_the_error_wh
     let dir = tmp.path().join("hostd");
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "McpCap").await;
-    let pane = crate::crew::pane::key(&id, &log_task(&dir, &id, "task7"));
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task7"));
     let args = json!({"url": "http://localhost:3000/", "widths": [390], "themes": ["dark"]});
 
     // A full report: the result text is the JSON listing the cells asked for (2 engines x 1 x 1).
@@ -224,7 +224,7 @@ async fn a_dom_capture_keeps_each_dom_file_next_to_its_png_and_lists_it() {
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "CapDom").await;
     // The screenshots become the task's images, so the task must exist.
-    let pane = crate::crew::pane::key(&id, &log_task(&dir, &id, "task5"));
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task5"));
 
     let (status, v) = post_capture(
         &dir,
@@ -296,7 +296,7 @@ async fn a_checks_capture_answers_with_the_findings_and_keeps_their_files() {
     );
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "CapChecks").await;
-    let pane = crate::crew::pane::key(&id, &log_task(&dir, &id, "task6"));
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task6"));
 
     let (status, v) = post_capture(
         &dir,

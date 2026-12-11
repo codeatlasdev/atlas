@@ -52,6 +52,7 @@
   "cmd_crew_helper_behind": "Line of `atlas crew status` when a root helper (the spawn helper or the provisioning service) runs an older atlas than hostd. {helper} is the systemd unit, {version} the helper's version, {hostd} hostd's, {command} the shell command that fixes it.",
   "cmd_crew_helper_old": "Line of `atlas crew status` when a root helper predates version reporting. {helper} is the systemd unit, {hostd} hostd's version, {command} the shell command that fixes it.",
   "cmd_crew_helpers_current": "Line of `atlas crew status` when both root helpers run the same atlas as hostd. {version} is that version.",
+  "cmd_crew_hook_binding_ptrace": "Line of `atlas crew status` when the server's Yama ptrace_scope is 0.",
   "cmd_crew_host_download_failed": "Warning of `atlas crew install` and `update` when the server cannot download the release. {reason} is the server's last error line or the no-reason text.",
   "cmd_crew_hostd_version_mismatch": "Warning of `atlas crew update` when hostd answers with another version than the one installed. {got} and {want} are versions.",
   "cmd_crew_import_failed": "Error of `atlas crew import` for any other failure. {reason} is the server's own message.",

@@ -480,6 +480,7 @@ fn wire_req(user: &str, cmd: &Cmd) -> SpawnReq {
         mode: Mode::Pipe,
         cols: 120,
         rows: 40,
+        task: crate::crew::pane::task_of_env(&cmd.env),
     }
 }
 

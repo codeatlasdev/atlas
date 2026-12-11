@@ -96,7 +96,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
 
 /// `POST /crew/<id>/git_credential` of the hook server: the installation token git needs for one operation of
 /// crewmate `crewmate_id`'s task. The route is open to the crewmate's own hook token only (`hook_auth`), and the
-/// pane key must name one of its tasks.
+/// pane key must name one of its live tasks.
 pub(crate) async fn credential_reply(
     hub: &Arc<Hub>,
     crewmate_id: &str,
@@ -106,7 +106,12 @@ pub(crate) async fn credential_reply(
     let in_task = v["pane_key"]
         .as_str()
         .and_then(|p| pane::task_id(p, crewmate_id))
-        .is_some_and(|t| hub.crew.store.task(crewmate_id, t).is_some());
+        .is_some_and(|t| {
+            hub.crew
+                .store
+                .task(crewmate_id, t)
+                .is_some_and(|t| crate::agents::hook_server::is_live(t.state))
+        });
     if !in_task {
         return refuse(
             "422 Unprocessable Entity",

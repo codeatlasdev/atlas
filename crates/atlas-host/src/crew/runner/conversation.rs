@@ -396,33 +396,54 @@ async fn answer_action_turn(
     let Some(hub_arc) = hub.crew.hub_arc() else {
         return;
     };
-    match resolve_action(&hub_arc, &crewmate.id, &task.id, action).await {
-        Some(follow_up) => {
-            // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
-            // picked. The task is running from this moment, for every client (#524).
-            answer_accepted(hub, crewmate, task, action, &follow_up);
-            // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
-            // it on a card first, and a stop there ends the task.
-            if !super::budget::before_turn(hub, crewmate, task).await {
-                return;
+    let mut action = action.clone();
+    // An agent may ask again after an answer (a remote agent with two interrupts, an agent with a second question): the
+    // turn that carried the answer can park the task on the next card, as often as it asks.
+    loop {
+        let Some(follow_up) = resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await
+        else {
+            finish_unanswered(hub, crewmate, task);
+            return;
+        };
+        // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
+        // picked. The task is running from this moment, for every client (#524).
+        answer_accepted(hub, crewmate, task, &action, &follow_up);
+        // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
+        // it on a card first, and a stop there ends the task.
+        if !super::budget::before_turn(hub, crewmate, task).await {
+            return;
+        }
+        // The env is read again: it may include secrets written while waiting. The answer starts an agent
+        // again, so it needs a slot again (the wait for the person held none).
+        let Some(slot) = super::slots::take(hub, crewmate, task).await else {
+            finish_unanswered(hub, crewmate, task);
+            return;
+        };
+        let mut slot = Some(slot);
+        // A wait for a slot showed "server busy" meanwhile.
+        if task.state != TaskState::Running {
+            running_again(hub, crewmate, task);
+        }
+        match turn.run(task, &follow_up).await {
+            Ok(reply2) => {
+                let authors = hub.crew.store.crewmate_authors(&crewmate.id);
+                match parse_atlas_action_for(&reply2.0, authors.as_deref()) {
+                    Some(next) => {
+                        drop(slot.take());
+                        park_task(hub, crewmate, task, next.clone());
+                        action = next;
+                    }
+                    None => {
+                        finish_turn(turn, task, Some(reply2), &mut slot).await;
+                        return;
+                    }
+                }
             }
-            // The env is read again: it may include secrets written while waiting. The answer starts an agent
-            // again, so it needs a slot again (the wait for the person held none).
-            let Some(slot) = super::slots::take(hub, crewmate, task).await else {
-                finish_unanswered(hub, crewmate, task);
+            Err(e) => {
+                finish_task(hub, crewmate, task, Err(e), vec![]);
                 return;
-            };
-            let mut slot = Some(slot);
-            // A wait for a slot showed "server busy" meanwhile.
-            if task.state != TaskState::Running {
-                running_again(hub, crewmate, task);
-            }
-            match turn.run(task, &follow_up).await {
-                Ok(reply2) => finish_turn(turn, task, Some(reply2), &mut slot).await,
-                Err(e) => finish_task(hub, crewmate, task, Err(e), vec![]),
             }
         }
-        None => finish_unanswered(hub, crewmate, task),
     }
 }
 

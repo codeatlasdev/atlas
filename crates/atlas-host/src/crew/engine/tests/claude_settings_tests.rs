@@ -128,6 +128,7 @@ async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Valu
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &env,
         work_dir: work.to_str().unwrap(),
         tools: None,

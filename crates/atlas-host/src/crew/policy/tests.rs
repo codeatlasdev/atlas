@@ -406,3 +406,146 @@ fn only_a_tasks_creator_decides_its_origin() {
     auto.started_by = Some(Origin::Automatic);
     assert_eq!(auto.origin(), Origin::Automatic);
 }
+
+// M4 of the security review of #962: an agent started from inside a gated engine's call runs its own calls where neither the
+// gate nor the tripwire sees them, with the same sign-in. Starting one waits for a person, for every origin, only on the
+// engines that are gated; a crewmate on an engine that asks itself starts what it likes.
+#[test]
+fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
+    let t = dir();
+    let store = PolicyStore::new(t.path());
+    let verdict = |engine: &'static str, origin: Origin, line: &str| {
+        let input = json!({ "command": line });
+        let call = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: Some(t.path()),
+            no_auto: false,
+        };
+        let who = Who {
+            origin,
+            engine,
+            crewmate: "c1",
+            project: None,
+            task: None,
+        };
+        store.verdict(&who, &call).map(|h| (h.id, h.effect))
+    };
+    let held = |id: &str| Some((id.to_string(), Effect::Hold));
+    for origin in [
+        Origin::Owner,
+        Origin::Automatic,
+        Origin::Delegated,
+        Origin::Stranger,
+    ] {
+        for (line, id) in [
+            (
+                "codex exec --dangerously-bypass-approvals-and-sandbox 'do it'",
+                "default.nested-engine",
+            ),
+            ("/usr/local/bin/codex exec x", "default.nested-engine"),
+            ("opencode run --auto go", "default.nested-engine"),
+            ("env X=1 nohup claude -p hi", "default.nested-engine"),
+            ("omp -p hi", "default.nested-engine"),
+            (
+                "npx -y @openai/codex@latest exec x",
+                "default.nested-engine",
+            ),
+            ("bunx opencode-ai run go", "default.nested-engine"),
+            (
+                "pnpm dlx @anthropic-ai/claude-code -p hi",
+                "default.nested-engine",
+            ),
+            // N2 of the second review: a wrapper that only runs the command after its own options.
+            ("env -S 'codex exec x'", "default.nested-engine"),
+            (
+                "env --split-string='opencode run --auto go'",
+                "default.nested-engine",
+            ),
+            ("flock /tmp/l codex exec x", "default.nested-engine"),
+            ("strace -f -o /tmp/t claude -p hi", "default.nested-engine"),
+            ("unshare -n codex exec x", "default.nested-engine"),
+            // O4 of the final review: a shell line some runners take with `-c`.
+            ("npx -c 'codex exec x'", "default.nested-engine"),
+            (
+                "npm exec -c 'opencode run --auto go'",
+                "default.nested-engine",
+            ),
+            ("watch -n 5 'omp -p hi'", "default.nested-engine"),
+        ] {
+            assert_eq!(
+                verdict("codex", origin, line),
+                held(id),
+                "{origin:?} {line}"
+            );
+            assert_eq!(
+                verdict("opencode", origin, line),
+                held(id),
+                "{origin:?} {line}"
+            );
+        }
+        assert_eq!(verdict("codex", origin, "git status"), None, "{origin:?}");
+        assert_eq!(verdict("codex", origin, "echo codex"), None, "{origin:?}");
+        // An engine that asks itself is not held by it.
+        assert_eq!(
+            verdict("claude", origin, "codex exec x"),
+            None,
+            "{origin:?}"
+        );
+    }
+}
+
+// N2 of the second security review of #962: `env -S` and the wrappers that were never unwrapped hid what they ran from every
+// default rule. They are read through like `sh -c`, so a shell that reads stdin, a push to main and a nested agent are still seen.
+#[test]
+fn env_split_string_and_the_other_wrappers_do_not_hide_what_they_run() {
+    let t = dir();
+    let store = PolicyStore::new(t.path());
+    let verdict = |engine: &'static str, line: &str| {
+        let input = json!({ "command": line });
+        let call = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: Some(t.path()),
+            no_auto: false,
+        };
+        let who = Who {
+            origin: Origin::Owner,
+            engine,
+            crewmate: "c1",
+            project: None,
+            task: None,
+        };
+        store.verdict(&who, &call).map(|h| (h.id, h.effect))
+    };
+    for line in [
+        "env -S 'bash -i'",
+        "env --split-string=bash\\ -i",
+        "flock /tmp/l sh",
+        "nsenter -t 1 -n python3",
+        "rlwrap sh",
+        "firejail --net=none bash -i",
+        "npx -c 'bash -i'",
+        "npm exec -c 'python3'",
+        "script -q -c bash /dev/null",
+        "watch -n 2 'sh'",
+    ] {
+        assert_eq!(
+            verdict("codex", line),
+            Some(("default.stdin-interpreter".to_string(), Effect::Hold)),
+            "{line}"
+        );
+    }
+    // The push defaults bind an unattended task: the same wrappers do not hide `git push origin main` from them.
+    for line in [
+        "env -S 'git push origin main'",
+        "flock -w 5 /tmp/l git push origin main",
+        "strace -f git push origin main",
+    ] {
+        assert_eq!(
+            verdict_for(t.path(), Origin::Automatic, line),
+            Some(PUSH.0.to_string()).map(|id| (id, PUSH.1)),
+            "{line}"
+        );
+    }
+}

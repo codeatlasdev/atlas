@@ -94,5 +94,59 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             "merging a pull request is the owner's decision",
         )
     }));
+    // An engine with a tool that types into a running process behind its gate (`stdin_tool` in `data/agents.json`): the
+    // start of a program that would execute what is typed is held for every origin, the owner's `bypass` included.
+    let stdin_engines: Vec<String> = atlas_core::agents::all()
+        .iter()
+        .filter(|a| a.stdin_tool)
+        .map(|a| a.id.clone())
+        .collect();
+    if !stdin_engines.is_empty() {
+        let mut r = rule(
+            "default.stdin-interpreter",
+            "A shell or interpreter that would run what is typed into it waits for a person",
+            Match {
+                builtin: vec![Builtin::StdinInterpreter],
+                ..Match::default()
+            },
+            Effect::Hold,
+            "this starts a program that executes whatever is typed into it next, and this engine has a tool that types \
+             into a running process which hostd cannot see: give it the script or the command text instead, or the \
+             owner decides",
+        );
+        r.applies_to = AppliesTo {
+            origin: vec![],
+            engines: stdin_engines,
+        };
+        rules.push(r);
+    }
+    // An engine started from inside a gated engine's call (`codex exec --dangerously-bypass-approvals-and-sandbox ...`,
+    // `opencode run --auto ...`, `npx @openai/codex ...`) runs its own calls inside the outer call, where neither the gate nor
+    // the tripwire sees them, and inherits the sign-in. Starting one waits for a person, for every origin, on the gated
+    // engines (the ones with a `gate` in `data/agents.json`). A speed bump: see `policy::nested`.
+    let gated: Vec<String> = atlas_core::agents::all()
+        .iter()
+        .filter(|a| a.gate.is_some())
+        .map(|a| a.id.clone())
+        .collect();
+    if !gated.is_empty() {
+        let mut r = rule(
+            "default.nested-engine",
+            "Starting another agent from an agent waits for a person",
+            Match {
+                builtin: vec![Builtin::NestedEngine],
+                ..Match::default()
+            },
+            Effect::Hold,
+            "this starts another coding agent inside this one's call: its own tool calls would run where hostd's \
+             gate cannot see them. Ask the crew to give the work to a crewmate (the delegate tool), or the owner \
+             decides",
+        );
+        r.applies_to = AppliesTo {
+            origin: vec![],
+            engines: gated,
+        };
+        rules.push(r);
+    }
     rules
 });

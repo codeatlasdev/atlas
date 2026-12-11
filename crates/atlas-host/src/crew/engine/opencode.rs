@@ -18,14 +18,70 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         cmd.arg("--session").arg(ses_id);
     }
 
-    cmd.arg("--auto").arg(ctx.prompt);
+    // No `--auto`: every call is decided by hostd's plugin (`engine::gate`), and a call nobody decided is rejected by the
+    // permission floor of the config below instead of run.
+    cmd.arg(ctx.prompt);
 
-    // The crew tools, for this run only and never written into the user's repo. Set after the
-    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace it.
-    cmd.env(
-        "OPENCODE_CONFIG_CONTENT",
-        ctx.mcp_server().opencode_config().to_string(),
-    );
+    // The crew tools and hostd's gate, for this run only and never written into the user's repo. Set after the
+    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace them.
+    let plugin = super::gate::write_opencode_plugin(ctx.crewmate_dir)?;
+    let mut config = ctx.mcp_server().opencode_config();
+    if let (Some(base), Value::Object(gate)) = (
+        config.as_object_mut(),
+        super::gate::opencode_config(&plugin),
+    ) {
+        base.extend(gate);
+    }
+    cmd.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+    // A repository's own `opencode.json` and `.opencode/plugins/` are not loaded: a plugin there would run in the
+    // engine's process before ours (measured), and the owner never chose it for this crewmate.
+    cmd.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+    // opencode 2 takes its working directory from `PWD`, not from the process's (measured, 2.0.16): hostd's own `PWD` would
+    // run the crewmate's shell, and look for its project, wherever hostd was started.
+    cmd.env("PWD", ctx.work_dir);
+    // An isolated crewmate's opencode loads plugins and config only from a directory hostd owns (`opencode_home`): a plugin in
+    // its own `~/.config/opencode` runs in opencode's process before ours and could answer for it. A directory hostd cannot
+    // render is no reason to run in the crewmate's own: the turn fails and says why.
+    // The owner's `OPENCODE_CONFIG` secret (a custom provider) is never handed over: the file may sit where the crewmate can write
+    // it, and a `plugin` entry in it would run in opencode's process. hostd keeps its model and providers in the directory it
+    // owns (`opencode_home::owner_config`). `OPENCODE_CONFIG_DIR` would replace that directory, so it never reaches the engine.
+    cmd.env.remove("OPENCODE_CONFIG_DIR");
+    let owner_file = if ctx.exec.is_isolated() {
+        cmd.env.remove("OPENCODE_CONFIG")
+    } else {
+        None
+    };
+    if ctx.exec.is_isolated() {
+        let owner = match owner_file {
+            Some(file) => {
+                // As the crewmate, through the helper: a path it controls (a link to another crewmate's sealed config, a FIFO, a
+                // device) can reach no more than the crewmate's own user reaches, and never stalls or fills hostd.
+                // The owner named a provider file, so a turn that cannot read it fails and says why (an older root helper does not know
+                // the request: `atlas crew update`) instead of running without the owner's provider.
+                let exec = ctx.exec.clone();
+                let path = file.clone();
+                let raw = tokio::task::spawn_blocking(move || exec.read_file_as_crewmate(&path))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r)
+                    .map_err(|e| {
+                        format!(
+                            "opencode: hostd could not read the OPENCODE_CONFIG file {file} as the crewmate ({e}); it must be a regular file of at most 64 KiB the crewmate can read, and an older root helper does not know the request: run atlas crew update; the turn did not start"
+                        )
+                    })?;
+                Some(super::opencode_home::owner_config(&raw))
+            }
+            None => None,
+        };
+        let home = super::opencode_home::dir(ctx.crewmate_dir);
+        if !super::opencode_home::ensure(&home, ctx.engine, owner.as_ref()) {
+            return Err(format!(
+                "opencode: hostd could not make the sealed config directory {}; the turn did not start",
+                home.display()
+            ));
+        }
+        cmd.env("XDG_CONFIG_HOME", home.to_string_lossy());
+    }
 
     let mut on_line = |line: &str| {
         if let Some(sink) = ctx.tools {

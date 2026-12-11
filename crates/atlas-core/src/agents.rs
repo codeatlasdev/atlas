@@ -46,6 +46,17 @@ pub struct AgentDef {
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
     /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
     pub reports_usd: bool,
+    /// How hostd decides the tool calls of a headless crewmate of this agent when the agent cannot ask itself
+    /// (`can_ask` false): `pre_tool_use_hook` (a command hook the engine runs before each call) or `plugin`. `None`:
+    /// hostd does not see its calls. A terminal agent is not gated by this; only a crewmate with an `engine` is.
+    pub gate: Option<String>,
+    /// Whether the agent has a tool that writes to the stdin of a process an earlier call started, which its gate
+    /// never sees (codex `write_stdin`): hostd holds the start of a program that would execute what it reads.
+    pub stdin_tool: bool,
+    /// The package names the agent is published under, which `npx`, `bunx` and `pnpm dlx` fetch and run
+    /// (`policy::nested`: starting an agent that way is starting the agent).
+    #[serde(default)]
+    pub packages: Vec<String>,
 }
 
 static DEFS: LazyLock<Vec<AgentDef>> = LazyLock::new(|| {
@@ -165,6 +176,7 @@ mod tests {
         assert_eq!((o.bin.as_str(), o.setup.as_str()), ("opencode", "opencode"));
         assert_eq!(o.prompt_flag.as_deref(), Some("--prompt"));
         assert!(o.one_shot.is_none() && o.sessions_dir.is_none() && !o.can_ask);
+        assert_eq!(o.gate.as_deref(), Some("plugin"));
         let ids: Vec<_> = all().iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["omp", "claude", "codex", "opencode"]);
     }
@@ -209,6 +221,20 @@ mod tests {
         assert_eq!(
             get("claude").unwrap().argv(false, Some("hi")),
             ["claude", "hi"]
+        );
+    }
+
+    // R16: what hostd gates for an engine that cannot ask is data here, not a list in Rust. An agent that asks needs
+    // no gate, and only codex has a tool that feeds a running process behind its gate.
+    #[test]
+    fn the_gate_is_named_for_exactly_the_engines_that_cannot_ask_and_the_stdin_tool_for_codex() {
+        for a in all() {
+            assert_eq!(a.gate.is_some(), !a.can_ask, "{}", a.id);
+            assert_eq!(a.stdin_tool, a.id == "codex", "{}", a.id);
+        }
+        assert_eq!(
+            get("codex").unwrap().gate.as_deref(),
+            Some("pre_tool_use_hook")
         );
     }
 }

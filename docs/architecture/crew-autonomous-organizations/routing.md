@@ -75,7 +75,7 @@ The same function answers three callers: `delegate`, the `roster` tool and the `
 
 **Rule**: `{"id", "from": "*" | <crewmate id>, "to": {"role"?, "team"?, "capability"?}, "effect": "allow" | "hold" | "deny", "reason"?}`; `id` 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique; `team` is a team **id** (never a name: ids never change meaning and are never reused, R1); `from` is an id or `*` for the reason W2 gives (a crewmate can rename itself); at least one key in `to`; `reason` at most 2000 characters. **Limits**: `{"max_fanout"?: 1..10, "max_tree"?: 1..100}`; the W2 `max_per_hour` stays in the crew policy file.
 
-Nothing is added to `crew.json`, `crewmate.json`, a policy file or `secrets.json`. A rolled-back hostd (before R5, with or without R1) never lists `routing/`, ignores `roles` in `org.json` (R1 keeps unknown top-level keys, which R5's first commit pins with a test over R1's own struct) and runs exactly as before: routed calls do not exist for it, the old `delegate` tool schema asks for `to`, and every pair is decided by W2's rules alone. The cost of a rollback is that `allow` routing rules stop applying (the pair is held, the safe direction) and `deny` routing rules stop applying (the pair is **held**, because W2's default is hold, not allow); a rule that must survive a rollback as a refusal belongs in the W2 `delegation` section as a pair of ids.
+Nothing is added to `crew.json`, `crewmate.json`, a policy file or `secrets.json`. A rolled-back hostd (before R5, with or without R1) never lists `routing/`, ignores `roles` in `org.json` (R1 keeps unknown top-level keys through `#[serde(flatten)] extra` in `store/org.rs`, and R5's first commit pins that with a test) and runs exactly as before: routed calls do not exist for it, the old `delegate` tool schema asks for `to`, and every pair is decided by W2's rules alone. The cost of a rollback is that `allow` routing rules stop applying (the pair is held, the safe direction) and `deny` routing rules stop applying (the pair is **held**, because W2's default is hold, not allow); a rule that must survive a rollback as a refusal belongs in the W2 `delegation` section as a pair of ids.
 
 ## The agent surface
 
@@ -134,7 +134,7 @@ All additive under `PROTO = 2`, behind the capability `crew_routing` in `info.ca
 
 ## Dependencies
 
-- **#698 (R1, PR #960)**: labels live in its `org.json`, teams and manager come from its accessors; R5 cannot ship before it. First commit of R5: a test over R1's own types that an unknown top-level key of `org.json` survives a write by `crewmate_org_set`.
+- **#698 (R1, PR #960)**: labels live in its `org.json`, teams and manager come from its accessors; R5 cannot ship before it. R1 already keeps unknown keys (`#[serde(flatten)] extra` on the team files, on the charter and on `org.json` itself, `crates/atlas-host/src/crew/store/org.rs` on `feat/crew-organization`), so `roles` survives R1's own writes; R5's first commit pins that with a test over R1's types.
 - **#694 (W2)**: merged. Everything routed goes through `start`, `gate_delegation`, the card and the lineage.
 - **#704 (R7, PR #977)**: only for the `capability` selector, behind `effective()`; R5 is shippable without it and refuses that selector until it lands.
 - **#712 (R15, PR #978)**: the join's deadline for a suspended child (decision 19); the join works without it with W2's 2 hours.

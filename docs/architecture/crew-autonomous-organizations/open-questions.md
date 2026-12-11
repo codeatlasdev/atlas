@@ -76,6 +76,16 @@ Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed
 | Q26 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
 | Q27 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
 
+## Audit
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q70 | Who is the trust root of an export: the server's own key (trust on first use, a pin on the owner's machine), or the owner's key only (the server signs nothing)? | Both, in layers: the server key signs every export and head (namespace `atlas-audit`), the owner may countersign with their own key (`--countersign`), and a reviewer who needs more than the server's word asks for the countersigned file. An export is useful with no owner key set up, and a rewrite by someone holding the crew user stays visible against the owner's pin. | R14 |
+| Q71 | Does an export carry the content of the lines, or only an envelope? | Envelope by default (an allowlist of fields: who, what kind, which task and rule, when, hashes), the content with `--with-content`, and a line that matches a secret as it is now is elided in either mode. A leaked secret that was never a known secret is not found by any redaction; the header says `redaction: "exact-values"`. | R14 |
+| Q72 | Is the chain a switch or always on? Does verification fail the server when it breaks? | Always on, no switch (a silent off would be one more way to hide an edit). A broken chain is a report and an exit code, a chip on the desktop and phone, and one durable crew-wide line; it never stops a crewmate or refuses a task. | R14 |
+| Q73 | Does the phone's `mobile/audit.log` (what a paired phone commanded; unbounded, no lock, no `seq`) join the chain? | Yes, in the same PR: it goes through the same writer (one `write` per line under a lock, a `seq`, the same bounds as the crew logs), because "who did what from a phone" is evidence too. Its existing lines are sealed by `audit_chain_started`. If the maintainer prefers a smaller R14, it stays out and the note says so. | R14 |
+| Q74 | Anchor heads outside the machine (a timestamp authority, a public ledger, git notes) so a rewrite by the crew user is detectable without the owner's pin? | No for v1 (a network service and a trust root this baseline avoids). The pin on the owner's machine and the owner countersignature cover it; an anchor is a later option for customers that need to prove a time to a third party. | R14 |
+
 ## Digests and value reports (R4)
 
 Raised by [digests.md](digests.md) (#701, 2026-12-09). Each row says what the note builds if nobody decides.

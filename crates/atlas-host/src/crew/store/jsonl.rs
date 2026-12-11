@@ -64,6 +64,19 @@ pub(crate) fn append_line(path: &Path, line: &str, durable: bool) -> io::Result<
 /// [`append_line`] for several lines: one open, one write, one flush (the file is created even for none). A
 /// poll that records a hundred ids must not open the file a hundred times.
 pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Result<u64> {
+    let (f, len) = append_lines_unsynced(path, lines)?;
+    if durable && !lines.is_empty() {
+        f.sync_data()?;
+    }
+    Ok(len)
+}
+
+/// [`append_lines`] without the flush, returning the file the lines went to: the caller flushes it (`sync_data`) when
+/// it chooses, after releasing a lock, and it is the very file that was written even if the path is renamed meanwhile.
+pub(crate) fn append_lines_unsynced(
+    path: &Path,
+    lines: &[&str],
+) -> io::Result<(std::fs::File, u64)> {
     let mut f = atlas_core::sys::owner_only(
         std::fs::OpenOptions::new()
             .create(true)
@@ -73,7 +86,7 @@ pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Re
     .open(path)?;
     let len = f.metadata()?.len();
     if lines.is_empty() {
-        return Ok(len);
+        return Ok((f, len));
     }
     let mut buf = String::with_capacity(lines.iter().map(|l| l.len() + 1).sum::<usize>() + 1);
     if len > 0 {
@@ -90,10 +103,7 @@ pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Re
     }
     // One write: with O_APPEND it lands at the end whatever the seek above did.
     f.write_all(buf.as_bytes())?;
-    if durable {
-        f.sync_data()?;
-    }
-    Ok(len + buf.len() as u64)
+    Ok((f, len + buf.len() as u64))
 }
 
 /// The last `max_bytes` of the file at `path`, decoded lossily (all of it when it is shorter).

@@ -50,14 +50,7 @@
 	// ─── section nav ──────────────────────────────────────────────────────────
 
 	type SectionId =
-		| "general"
-		| "automations"
-		| "engine"
-		| "organization"
-		| "tools"
-		| "memory"
-		| "usage"
-		| "audit";
+		"general" | "automations" | "engine" | "organization" | "tools" | "memory" | "usage" | "audit";
 
 	const sections = $derived([
 		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },

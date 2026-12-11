@@ -393,7 +393,18 @@ jobs:
         run: cargo test -p atlas-host --lib --locked --no-run
 
       - name: Run the root tests
-        run: sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked crew::spawn -- --ignored
+        run: |
+          sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked crew::spawn -- --ignored 2>&1 | tee "$RUNNER_TEMP/root-tests.log"
+
+      # A kernel half that a runner cannot show (the io cap, on a runner whose disk does not count direct I/O) passes with an
+      # explanation in its output; this puts that explanation in the pull request's checks, where a pass would hide it.
+      - name: Say what the root tests could not show
+        if: always()
+        run: |
+          line=$(grep -h "io cap not exercised" "$RUNNER_TEMP/root-tests.log" 2>/dev/null | head -1 || true)
+          if [ -n "$line" ]; then
+            echo "::warning title=io cap not exercised::${line}"
+          fi
 
   frontend:
     name: Desktop frontend + skills

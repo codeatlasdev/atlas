@@ -1562,7 +1562,7 @@ mod tests {
             Err(why) => eprintln!("skipped: {why}"),
             Ok(text) => {
                 if let Some(line) = text.lines().find(|l| l.contains(IO_CAP_SKIP)) {
-                    annotate_io_cap_skip(line);
+                    report_io_cap_skip(line);
                 }
             }
         }
@@ -1572,27 +1572,23 @@ mod tests {
     #[cfg(target_os = "linux")]
     const IO_CAP_SKIP: &str = "io cap not exercised:";
 
-    /// Say in the PR's checks that the io cap was not exercised: a GitHub annotation (`::warning`) with the disk, the runner
-    /// image and the evidence. Written to the real stdout, which the test harness does not capture, so a pass shows it too.
+    /// Say, on the real stdout (which the test harness does not capture, so a pass shows it), that the io cap was not
+    /// exercised: the disk, the evidence and the runner image. CI's next step lifts the line into a `::warning` annotation
+    /// (`.github/workflows/ci.yml`, "Say what the root tests could not show").
     #[cfg(target_os = "linux")]
-    fn annotate_io_cap_skip(evidence: &str) {
+    fn report_io_cap_skip(evidence: &str) {
         use std::io::Write;
         let image = format!(
             "{} {}",
             std::env::var("ImageOS").unwrap_or_else(|_| "unknown image".into()),
             std::env::var("ImageVersion").unwrap_or_default()
         );
-        let line = format!("{} (runner image {})", evidence.trim(), image.trim());
-        let mut out = std::io::stdout();
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
-            // The annotation's message is one line: `%0A` is a newline in it.
-            let msg = line
-                .replace('%', "%25")
-                .replace('\r', "%0D")
-                .replace('\n', "%0A");
-            let _ = writeln!(out, "::warning title=io cap not exercised::{msg}");
-        }
-        let _ = writeln!(out, "{line}");
+        let _ = writeln!(
+            std::io::stdout(),
+            "{} (runner image {})",
+            evidence.trim(),
+            image.trim()
+        );
     }
 
     #[cfg(target_os = "linux")]

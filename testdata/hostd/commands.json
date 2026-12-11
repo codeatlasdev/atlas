@@ -93,6 +93,56 @@
       "optional": [],
       "required": []
     },
+    "crew_agui_engine_get": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "crew_agui_engine_set": {
+      "optional": [
+        "auth",
+        "idle_secs",
+        "max_history_bytes",
+        "state_bytes",
+        "tools"
+      ],
+      "required": [
+        "id",
+        "url"
+      ]
+    },
+    "crew_agui_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_agui_set": {
+      "optional": [
+        "allow_remote",
+        "bind",
+        "cors_origins",
+        "enabled",
+        "port"
+      ],
+      "required": []
+    },
+    "crew_agui_token_create": {
+      "optional": [
+        "expires_in_days",
+        "trusted"
+      ],
+      "required": [
+        "crewmates",
+        "name",
+        "scopes"
+      ]
+    },
+    "crew_agui_token_revoke": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "crew_attention": {
       "optional": [],
       "required": []
@@ -102,6 +152,36 @@
         "kind",
         "limit",
         "since"
+      ],
+      "required": []
+    },
+    "crew_audit_accept": {
+      "optional": [
+        "hash",
+        "key_id",
+        "log",
+        "new_hash",
+        "new_seq",
+        "seq"
+      ],
+      "required": []
+    },
+    "crew_audit_head": {
+      "optional": [
+        "all",
+        "logs",
+        "pins"
+      ],
+      "required": []
+    },
+    "crew_audit_key": {
+      "optional": [],
+      "required": []
+    },
+    "crew_audit_verify": {
+      "optional": [
+        "archives",
+        "id"
       ],
       "required": []
     },
@@ -382,6 +462,7 @@
     },
     "crewmate_create": {
       "optional": [
+        "agui",
         "approval",
         "engine",
         "group",

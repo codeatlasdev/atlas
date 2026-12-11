@@ -612,11 +612,13 @@ mod kill_tests {
                     hook_port: 0,
                     hook_token: "",
                     pane_key: "",
+                    gate_nonce: "",
                     extra_env: &env,
                     work_dir: dir.to_str().unwrap(),
                     tools: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
+                    agui_dir: None,
                 })
                 .await
             })

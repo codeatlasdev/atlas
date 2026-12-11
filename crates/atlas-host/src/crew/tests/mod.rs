@@ -19,6 +19,9 @@
 //! | `engine_stop` | pause, cancel and the task timeout end an engine turn and its child process |
 //! | `engine_mcp`  | an omp without `--only-mcp` (#695): an owner task runs, audited once and warned; a task that is not the owner's parks on a card naming the version and the fix; two fake omp binaries |
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
+//! | `agui_inbound` | the `agui` engine (R9, #706) against a real hostd and an HTTP producer: a remote AG-UI agent as a crewmate, interrupts as cards and `resume`, the tools hostd runs after `decide`, the lifecycle rules, the credential, the unattended opt-in |
+//! | `agui_outbound` | the outbound AG-UI endpoint (R10, #707) through a real hostd: its own listener, tokens, scopes, the stream of a run as a verified AG-UI run, interrupts and `resume`, redaction, watch and `Last-Event-ID`, limits |
+//! | `agui_real_agents` | a real LangGraph (`ag-ui-langgraph`) and a real Mastra (`@ag-ui/mastra`) agent as crewmates, ignored by default: the interrupt, the card, the resume, and LangGraph's legacy interrupt failing by name |
 //! | `actions`     | `ATLAS_ACTION` parsing, `waiting_action`, GitHub login                   |
 //! | `answers`     | a card takes one answer: choose, ask_user, a terminal run; the task is running after it |
 //! | `approvals`   | approval prompts of a crewmate's pane                                    |
@@ -90,6 +93,12 @@ mod time_contract;
 #[cfg(unix)]
 mod actions;
 #[cfg(unix)]
+mod agui_inbound;
+#[cfg(unix)]
+mod agui_outbound;
+#[cfg(unix)]
+mod agui_real_agents;
+#[cfg(unix)]
 mod answers;
 #[cfg(unix)]
 mod approval_records;
@@ -100,6 +109,8 @@ mod attachments;
 #[cfg(unix)]
 mod audit;
 #[cfg(unix)]
+mod audit_chain;
+#[cfg(unix)]
 mod audit_fields;
 #[cfg(unix)]
 mod automations;
@@ -109,6 +120,8 @@ mod budget;
 mod capture;
 #[cfg(unix)]
 mod clean_tree;
+#[cfg(unix)]
+mod codex_home;
 #[cfg(unix)]
 mod command_ids;
 #[cfg(unix)]
@@ -127,6 +140,10 @@ mod devenv;
 mod dry_run;
 #[cfg(unix)]
 mod egress;
+#[cfg(unix)]
+mod engine_gate;
+#[cfg(unix)]
+mod engine_gate_real;
 #[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]

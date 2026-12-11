@@ -220,7 +220,9 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
+    this.engineKind,
     this.overBudget = false,
     this.budget,
     this.runningTask,
@@ -292,8 +294,15 @@ class CrewmateEntry {
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
 
+  /// Its engine does not run in a configuration directory hostd owns (the root helper is older than hostd): tasks that are not the owner's
+  /// wait for the opt-in. A warning is shown.
+  final bool engineUnsealed;
+
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
+
+  /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
+  final String? engineKind;
 
   /// A daily limit of its budget is used up: new tasks wait on a card (#692).
   final bool overBudget;
@@ -325,7 +334,9 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
+    engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
     budget: j['budget'] == null
         ? null

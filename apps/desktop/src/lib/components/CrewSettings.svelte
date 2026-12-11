@@ -8,6 +8,7 @@
 	import PageHead from "#lib/settings/PageHead.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import PairQr from "#lib/components/PairQr.svelte";
+	import AguiRows from "#lib/crew/settings/AguiRows.svelte";
 	import BrowsersRow from "#lib/crew/settings/BrowsersRow.svelte";
 	import ToolchainRow from "#lib/crew/settings/ToolchainRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
@@ -326,6 +327,7 @@
 			<ToolchainRow hostKey={h.key} />
 			<TelegramRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
+			<AguiRows hostKey={h.key} />
 		{/if}
 
 		<Row

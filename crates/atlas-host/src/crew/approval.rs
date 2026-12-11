@@ -398,11 +398,14 @@ fn protected(p: &str, work: Option<&Path>) -> bool {
 }
 
 fn protected_name(c: &str) -> bool {
-    const EXACT: [&str; 26] = [
+    const EXACT: [&str; 29] = [
         ".git",
         ".claude",
         ".omp",
         ".codex",
+        ".opencode",
+        "opencode.json",
+        "opencode.jsonc",
         ".mcp.json",
         ".ssh",
         ".gnupg",
@@ -510,13 +513,76 @@ pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
     )
 }
 
-/// Whether the crewmate's agent can pause for a person (`can_ask` in `data/agents.json`): its engine, else
-/// its terminal agent. The mode of one that cannot is not enforced, and nothing is said about it.
+/// Whether hostd decides every tool call of the crewmate's agent: it can ask for a person (`can_ask` in
+/// `data/agents.json`), or hostd's gate stands in front of its engine (`engine::decides`, R16). A terminal agent
+/// (no `engine`) is judged by `can_ask` alone. What the mode, the fragment and `approval_supported` mean for it.
 pub(crate) fn can_ask(c: &Crewmate) -> bool {
     match &c.engine {
-        Some(e) => super::engine::can_ask(&e.kind),
+        Some(e) => super::engine::decides(&e.kind),
         None => atlas_core::agents::get(&c.agent).is_some_and(|a| a.can_ask),
     }
+}
+
+/// Whether a task that is not the owner's (a schedule, a delegation, a stranger's text) may run on the crewmate without
+/// the A3 opt-in, because nothing the agent does can take its calls out of hostd's decision: it asks by itself, or
+/// its gate cannot be removed by it. Neither codex's hook nor opencode's plugin is that where the agent can write the
+/// configuration they are loaded from: they are out of its reach in a `CODEX_HOME` and an opencode `XDG_CONFIG_HOME` that
+/// hostd owns (`engine::sealed_home`), which an isolated crewmate has. The crewmate that is not isolated runs under the
+/// gate for the owner's tasks and under the A3 rules for the rest.
+pub(crate) fn unattended_ok(hub: &Hub, c: &Crewmate) -> bool {
+    unattended(hub, c, true)
+}
+
+/// [`unattended_ok`] that never writes (the crewmate list asks it): a home that is not sealed yet is not rendered, only
+/// reported.
+pub(crate) fn unattended_ok_unrendered(hub: &Hub, c: &Crewmate) -> bool {
+    unattended(hub, c, false)
+}
+
+fn unattended(hub: &Hub, c: &Crewmate, render: bool) -> bool {
+    let Some(e) = &c.engine else {
+        return can_ask(c);
+    };
+    if super::engine::can_ask(&e.kind) {
+        return true;
+    }
+    match super::engine::gate_of(&e.kind) {
+        // codex's hook and opencode's plugin both run where the agent can write its own configuration (a hook or a
+        // plugin of its own comes before or beside them), so both are out of its reach only in a directory hostd owns
+        // (`engine::sealed_home`).
+        Some("pre_tool_use_hook" | "plugin") => {
+            // Looked at first, rendered only when it is not sealed yet (a crewmate's first task, before any turn).
+            super::engine::sealed_home::is_sealed(hub, c) == Some(true)
+                || (render && super::engine::sealed_home::prepare(hub, c) == Some(true))
+        }
+        _ => false,
+    }
+}
+
+/// Whether the engine of `agent` hears a steering message in the reply of a decision (omp's extension, codex's hook),
+/// so a mode change or an allow's comment reaches it at once; claude and opencode hear it with the next turn.
+fn steers(agent: &str) -> bool {
+    agent == "omp" || super::engine::gate_of(agent) == Some("pre_tool_use_hook")
+}
+
+/// Whether `pane` belongs to a crewmate that runs a headless engine (a terminal agent has none).
+fn is_headless(hub: &Hub, pane: &str) -> bool {
+    pane::crewmate_id(pane)
+        .and_then(|id| hub.crew.store.load_crewmate(id).ok())
+        .is_some_and(|c| c.engine.is_some())
+}
+
+/// [`classify_pane`], except that a call of a gated engine's state-only tools (`engine::gate::inert`) that nothing but
+/// the mode would hold runs: in `ask` they would cost a card each. A rail, a policy rule or a deny still decide it.
+fn classify_gated(hub: &Hub, agent: &str, pane: &str, payload: &Value) -> Auto {
+    let auto = classify_pane(hub, pane, payload);
+    if matches!(auto, Auto::Hold(None))
+        && super::engine::gate_of(agent).is_some()
+        && super::engine::gate::inert(payload["tool_name"].as_str().unwrap_or_default())
+    {
+        return Auto::Allow("inert");
+    }
+    auto
 }
 
 // ── shared state ─────────────────────────────────────────────────────────────
@@ -541,8 +607,54 @@ pub(crate) struct State {
     announced: Mutex<HashMap<String, Mode>>,
     /// What an allow's comment says, for a claude crewmate's next turn (by crewmate id).
     notes: Mutex<HashMap<String, Vec<String>>>,
+    /// What the gate of an engine that cannot ask has done in the turn of each pane: the tripwire ([`GateTally`]).
+    gate: Mutex<HashMap<String, GateTally>>,
     /// Bumped when a mode, the crew's settings or a grant changed: every waiting call decides again.
     changed: watch::Sender<Change>,
+}
+
+/// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
+/// there. codex fails open when its hook does not run, so hostd checks it (it detects, it does not prevent).
+#[derive(Debug, Default, Clone)]
+struct GateTally {
+    /// What the turn's gate must say when it reports in: made when the turn starts, put in the hook's environment.
+    nonce: String,
+    /// The engine told hostd its hooks run (`gate_ready`, with the nonce, once).
+    ready: bool,
+    /// Calls the gate got an allow for and the stream has not shown yet, by [`engine::gate::fingerprint`]: only calls
+    /// the stream reports are kept, so an inert tool's allow pays for nothing.
+    allowed: HashMap<String, u64>,
+}
+
+/// Why the tripwire ended a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GateTrip {
+    /// A tool ran and the hooks had not reported in: codex did not load them.
+    NotReady,
+    /// A call ran that the gate had not allowed: one never reached it.
+    Ungated,
+}
+
+/// `p` without `.` and empty segments and with `..` applied: a lexical clean, no file system.
+fn lexical(p: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    for seg in p.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            s => out.push(s),
+        }
+    }
+    format!("/{}", out.join("/"))
+}
+
+/// Whole-path equality, where macOS spells the same directory with and without its `/private` prefix.
+fn same_path(a: &str, b: &str) -> bool {
+    a == b
+        || (cfg!(target_os = "macos")
+            && (a.strip_prefix("/private") == Some(b) || b.strip_prefix("/private") == Some(a)))
 }
 
 impl Default for State {
@@ -553,7 +665,112 @@ impl Default for State {
             skew_s: std::sync::atomic::AtomicU64::new(0),
             announced: Mutex::default(),
             notes: Mutex::default(),
+            gate: Mutex::default(),
             changed: watch::channel(Change::default()).0,
+        }
+    }
+}
+
+impl State {
+    /// A turn of `pane` starts: the tally starts over (a new process, new hooks, new call ids). Returns the nonce this turn's
+    /// gate must report in with.
+    pub(crate) fn gate_begin(&self, pane: &str) -> String {
+        let nonce = crate::paths::new_id();
+        self.gate.lock().insert(
+            pane.to_string(),
+            GateTally {
+                nonce: nonce.clone(),
+                ..GateTally::default()
+            },
+        );
+        nonce
+    }
+
+    /// The engine's hooks (or plugin) of this turn reported in with `nonce`. Once per turn: a second report, or one with
+    /// another nonce (left over from an earlier turn, or from another user), changes nothing. Whether it was taken.
+    pub(crate) fn gate_ready(&self, pane: &str, nonce: &str) -> bool {
+        let mut all = self.gate.lock();
+        match all.get_mut(pane) {
+            Some(t) if !t.ready && !t.nonce.is_empty() && t.nonce == nonce => {
+                t.ready = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn is_gate_ready(&self, pane: &str) -> bool {
+        self.gate.lock().get(pane).is_some_and(|t| t.ready)
+    }
+
+    /// The gate allowed a call: when the engine's stream reports such calls (`fingerprint` is `Some`), one more of them may run.
+    fn gate_decided(&self, pane: &str, fingerprint: Option<String>) {
+        if let Some(key) = fingerprint {
+            *self
+                .gate
+                .lock()
+                .entry(pane.to_string())
+                .or_default()
+                .allowed
+                .entry(key)
+                .or_default() += 1;
+        }
+    }
+
+    /// The engine's stream says a call of this turn ran, with its `fingerprint`. `needs_ready`: its hooks must have reported in
+    /// first. `Some` when the gate was not there for it: no unused allow of the same call.
+    pub(crate) fn gate_seen(
+        &self,
+        pane: &str,
+        needs_ready: bool,
+        fingerprint: Option<String>,
+        work_dir: &str,
+    ) -> Option<GateTrip> {
+        let mut all = self.gate.lock();
+        let t = all.entry(pane.to_string()).or_default();
+        if needs_ready && !t.ready {
+            return Some(GateTrip::NotReady);
+        }
+        let key = fingerprint?;
+        // A patch the stream shows (absolute paths) is paid for by an allow of a patch naming the same files, each path of the
+        // patch resolved against the turn's work directory and compared whole (O2 of the final review: an allow for `pre-commit`
+        // must not cover `.git/hooks/pre-commit`).
+        if let Some(files) = key.strip_prefix("apply_patch@stream:") {
+            let shown: Vec<String> = files.split('\0').map(lexical).collect();
+            let paid = t.allowed.iter_mut().find(|(k, n)| {
+                **n > 0
+                    && k.strip_prefix("apply_patch:").is_some_and(|written| {
+                        let written: Vec<String> = written
+                            .split('\0')
+                            .map(|rel| {
+                                if rel.starts_with('/') {
+                                    lexical(rel)
+                                } else {
+                                    lexical(&format!("{work_dir}/{rel}"))
+                                }
+                            })
+                            .collect();
+                        let mut a = written;
+                        let mut b = shown.clone();
+                        a.sort_unstable();
+                        b.sort_unstable();
+                        a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| same_path(x, y))
+                    })
+            });
+            return match paid {
+                Some((_, n)) => {
+                    *n -= 1;
+                    None
+                }
+                None => Some(GateTrip::Ungated),
+            };
+        }
+        match t.allowed.get_mut(&key) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                None
+            }
+            _ => Some(GateTrip::Ungated),
         }
     }
 }
@@ -596,6 +813,7 @@ impl State {
     pub(crate) fn forget(&self, pane: &str) {
         self.grants.lock().remove(pane);
         self.announced.lock().remove(pane);
+        self.gate.lock().remove(pane);
     }
 
     /// Hand over (and clear) what an allow's comment left for the crewmate's next turn.
@@ -737,6 +955,17 @@ pub(crate) fn who_of<'a>(
     }
 }
 
+/// The `deny` rule that matches a call an agent made by itself, when hostd cannot hold it (a remote AG-UI agent's own
+/// tools, `crew::agui`): it only learns of the call from the agent's stream, so the most it can do is end the run.
+/// Read-only: nothing is held or audited here.
+pub(crate) fn deny_rule_for(hub: &Hub, pane: &str, tool: &str, input: &Value) -> Option<Hit> {
+    let payload = json!({"tool_name": tool, "tool_input": input});
+    match classify_pane(hub, pane, &payload) {
+        Auto::Rule(hit) if hit.effect == Effect::Deny => Some(hit),
+        _ => None,
+    }
+}
+
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
 pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
@@ -777,7 +1006,35 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
 
 /// Decide a permission prompt of a crewmate's pane: see the module docs for the order. Returns when the call
 /// is decided: at once, or when a person answers, the mode lets it run, or nobody answered in time.
+///
+/// A call of an engine that hostd gates (`engine::gate_of`) is first read the way `classify` and the policy know it
+/// (`engine::gate::normalized`), and an allow of one counts for the tripwire ([`State::gate_seen`]).
 pub(crate) async fn decide(
+    hub: &Arc<Hub>,
+    agent: &str,
+    pane: &str,
+    payload: &Value,
+    can_approve: bool,
+) -> Reply {
+    if super::engine::gate_of(agent).is_none() {
+        return decide_call(hub, agent, pane, payload, can_approve).await;
+    }
+    let (tool, input) = super::engine::gate::normalized(
+        payload["tool_name"].as_str().unwrap_or_default(),
+        &payload["tool_input"],
+    );
+    let mut read = payload.clone();
+    read["tool_name"] = json!(tool);
+    read["tool_input"] = input;
+    let reply = decide_call(hub, agent, pane, &read, can_approve).await;
+    if reply.allow == Some(true) && is_headless(hub, pane) {
+        let fingerprint = super::engine::gate::fingerprint(&tool, &read["tool_input"]);
+        hub.crew.approvals.gate_decided(pane, fingerprint);
+    }
+    reply
+}
+
+async fn decide_call(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,
@@ -850,7 +1107,7 @@ pub(crate) async fn decide(
     };
 
     let mut reply;
-    match classify_pane(hub, pane, payload) {
+    match classify_gated(hub, agent, pane, payload) {
         Auto::Allow(source) => {
             record(true, source, None, None, None, None, None, None, None);
             reply = Reply {
@@ -1001,7 +1258,7 @@ pub(crate) async fn decide(
                     Err(Ok(())) => {
                         let device = changes.borrow_and_update().device.clone();
                         // The mode, the crew's settings, the policy or a grant moved: the call may run, or end, now.
-                        let (allow, source) = match classify_pane(hub, pane, payload) {
+                        let (allow, source) = match classify_gated(hub, agent, pane, payload) {
                             Auto::Allow(source) => (Some(true), source),
                             Auto::Rule(hit) if hit.effect == Effect::Allow => {
                                 woken = Some(hit);
@@ -1151,7 +1408,7 @@ pub(crate) async fn decide(
     }
     // A claude allow cannot carry a comment or a notice: they wait for its next turn.
     if reply.allow == Some(true)
-        && agent != "omp"
+        && !steers(agent)
         && let Some(s) = reply.steer.take()
     {
         hub.crew
@@ -1192,7 +1449,7 @@ fn finish(hub: &Hub, agent: &str, pane: &str, mut reply: Reply) -> Reply {
     let Some((mode, true)) = current else {
         return reply;
     };
-    if agent == "omp" {
+    if steers(agent) {
         if let Some(n) = notice(hub, pane, mode) {
             reply.steer = Some(match reply.steer.take() {
                 Some(s) => format!("{s}\n{n}"),
@@ -1294,7 +1551,7 @@ pub(crate) fn set_approval(
         .map_err(|_| format!("crewmate {id} not found"))?;
     if let Some(e) = &c.engine
         && mode != Mode::Bypass
-        && !super::engine::can_ask(&e.kind)
+        && !super::engine::decides(&e.kind)
     {
         return Err(unsupported_engine(&e.kind, mode).into());
     }
@@ -1710,5 +1967,176 @@ mod tests {
         assert!(!destructive(&call("Exec", &safe_argv, false)));
         let write = json!({"file_path": "notes.md", "content": "run rm -rf / to wipe"});
         assert!(!destructive(&call("Write", &write, false)));
+    }
+
+    // M1 of the security review of #962: the tripwire compares what the stream ran with what the gate allowed, call by call.
+    const W: &str = "/work";
+
+    fn fp_bash(cmd: &str) -> Option<String> {
+        super::super::engine::gate::fingerprint("Bash", &json!({"command": cmd}))
+    }
+
+    #[test]
+    fn an_allow_pays_only_for_the_call_it_was_for_and_only_once() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        assert!(st.gate_ready("p", &nonce));
+        st.gate_decided("p", fp_bash("echo  a"));
+        // The same call, however the whitespace came out.
+        assert_eq!(st.gate_seen("p", true, fp_bash("echo a"), W), None);
+        // Allowed once, shown twice; or a call nobody allowed.
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("echo a"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("rm -rf x"), W),
+            Some(GateTrip::Ungated)
+        );
+    }
+
+    // An inert tool or `view_image` is allowed by the gate and the stream never shows it: its allow must not pay for a call
+    // the hook failed open on.
+    #[test]
+    fn an_allow_for_a_tool_the_stream_never_reports_pays_for_nothing() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        for tool in [
+            "update_plan",
+            "list_mcp_resources",
+            "view_image",
+            "question",
+        ] {
+            st.gate_decided(
+                "p",
+                super::super::engine::gate::fingerprint(tool, &json!({})),
+            );
+        }
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls"), W),
+            Some(GateTrip::Ungated)
+        );
+    }
+
+    #[test]
+    fn a_patch_and_an_mcp_call_are_paid_for_by_their_own_kind() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let patch = super::super::engine::gate::fingerprint(
+            "apply_patch",
+            &json!({"command": "*** Begin Patch"}),
+        );
+        let mcp = super::super::engine::gate::fingerprint("mcp__atlas__capture", &json!({}));
+        st.gate_decided("p", patch.clone());
+        // A shell call is not paid for by a patch's allow, nor another MCP tool by this one's.
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, mcp.clone(), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(st.gate_seen("p", true, patch, W), None);
+        st.gate_decided("p", mcp.clone());
+        assert_eq!(st.gate_seen("p", true, mcp, W), None);
+    }
+
+    // The report that the hooks run is taken once, with the turn's nonce: a report left over from an earlier turn, or sent by a
+    // process that never saw this turn's environment (another user), does not clear `NotReady`. It is not a defense against the
+    // agent itself, which runs as the crewmate's user and can read the nonce from codex's environment (N5 of the second review):
+    // the real hook reports in first and only the first report counts.
+    #[test]
+    fn the_report_that_the_hooks_run_needs_the_turns_nonce_and_counts_once() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls"), W),
+            Some(GateTrip::NotReady)
+        );
+        assert!(!st.gate_ready("p", ""), "no nonce");
+        assert!(!st.gate_ready("p", "guessed"));
+        assert!(!st.is_gate_ready("p"));
+        assert!(st.gate_ready("p", &nonce));
+        assert!(!st.gate_ready("p", &nonce), "a second report is not taken");
+        assert!(st.is_gate_ready("p"));
+        // A pane nobody began a turn for has no nonce to match.
+        assert!(!st.gate_ready("other", ""));
+        // The next turn starts over, with a nonce of its own.
+        let next = st.gate_begin("p");
+        assert_ne!(next, nonce);
+        assert!(!st.is_gate_ready("p"));
+        assert!(!st.gate_ready("p", &nonce), "the last turn's nonce");
+    }
+
+    // N4 of the second review: a patch is paid for by an allow of a patch that names the same files, however the path is spelled
+    // (the hook has the patch text, the stream the absolute paths).
+    #[test]
+    fn a_patch_is_paid_for_by_an_allow_naming_the_same_files() {
+        use super::super::engine::gate::fingerprint;
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let patch = "*** Begin Patch\n*** Add File: sub/a.txt\n+hi\n*** End Patch";
+        let shown = |p: &str| {
+            fingerprint(
+                "apply_patch",
+                &json!({"path": p, "changes": [{"path": p, "kind": "add"}]}),
+            )
+        };
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        // Another file than the one allowed, or a patch nobody allowed.
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(st.gate_seen("p", true, shown("/work/sub/a.txt"), W), None);
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/sub/a.txt"), W),
+            Some(GateTrip::Ungated),
+            "paid once"
+        );
+    }
+
+    // O2 of the final review: a path of the patch is resolved against the turn's work directory and compared whole, so an allow for
+    // `pre-commit` (in the work directory) does not cover `.git/hooks/pre-commit`, and `./a/../pre-commit` is `pre-commit`.
+    #[test]
+    fn a_patch_path_is_compared_whole_against_the_work_directory() {
+        use super::super::engine::gate::fingerprint;
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let shown = |p: &str| {
+            fingerprint(
+                "apply_patch",
+                &json!({"path": p, "changes": [{"path": p, "kind": "add"}]}),
+            )
+        };
+        let patch = "*** Begin Patch\n*** Add File: pre-commit\n+x\n*** End Patch";
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, shown("/elsewhere/work/pre-commit"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/./sub/../pre-commit"), W),
+            None
+        );
+        // Only macOS spells the same work directory with `/private` in front; elsewhere it is another path.
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        assert_eq!(
+            st.gate_seen("p", true, shown("/private/work/pre-commit"), W),
+            if cfg!(target_os = "macos") {
+                None
+            } else {
+                Some(GateTrip::Ungated)
+            }
+        );
     }
 }

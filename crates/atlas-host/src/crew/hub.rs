@@ -93,6 +93,9 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
+    /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
+    pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
@@ -103,6 +106,8 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
+    pub(crate) agui: Arc<super::agui::serve::Agui>,
     /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
     /// steps it reports.
     dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
@@ -153,11 +158,13 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            unsealed: Default::default(),
             notifier: Default::default(),
             devenv: Default::default(),
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
         })
@@ -278,7 +285,12 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A codex home the last version never made is made now (the root helper provisions it again), before any
+            // task asks whether codex may run unattended.
+            let for_codex = hub_arc.clone();
+            tokio::task::spawn_blocking(move || super::engine::sealed_home::repair(&for_codex));
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.
             if super::devenv::has_leftovers(&hub_arc) {

@@ -9,12 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 class CrewAuditScreen extends ConsumerStatefulWidget {
@@ -71,6 +73,7 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
               Space.xxl,
             ),
             children: [
+              _ChainBanner(scope: scope),
               Text(
                 widget.crewmateId == null
                     ? '${widget.title}: every change to the crew.'
@@ -241,6 +244,214 @@ class _EntrySheet extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The chain of the audit (R14): a loud banner when the server no longer holds a line this phone pinned (its history
+/// was cut or rewritten), and a Verify button that asks the server to check the hash chain of this log.
+class _ChainBanner extends ConsumerStatefulWidget {
+  const _ChainBanner({required this.scope});
+  final AuditScope scope;
+
+  @override
+  ConsumerState<_ChainBanner> createState() => _ChainBannerState();
+}
+
+class _ChainBannerState extends ConsumerState<_ChainBanner> {
+  bool _verify = false;
+
+  /// Accepting is two steps: the person sees what they are accepting, then confirms.
+  bool _confirming = false;
+  String? _acceptError;
+
+  String _statusLabel(String status) {
+    final l = context.l10n;
+    return switch (status) {
+      'changed' => l.mobile_crew_audit_chain_status_changed,
+      'shorter' => l.mobile_crew_audit_chain_status_shorter,
+      'aged_out' => l.mobile_crew_audit_chain_status_aged_out,
+      'too_long' => l.mobile_crew_audit_chain_status_too_long,
+      _ => l.mobile_crew_audit_chain_status_key_changed,
+    };
+  }
+
+  String _short(String h) => h.length > 12 ? h.substring(0, 12) : h;
+
+  Future<void> _accept(List<ChainChange> changes) async {
+    try {
+      await acceptAuditHistory(ref, widget.scope, changes);
+      if (mounted) setState(() => _confirming = false);
+    } on Object catch (e) {
+      if (mounted) setState(() => _acceptError = '$e');
+    }
+  }
+
+  String _summary(ChainReport r) {
+    final l = context.l10n;
+    return switch (r.status) {
+      ChainStatus.ok =>
+        r.completeFromStart
+            ? l.mobile_crew_audit_chain_ok_from_start
+            : l.mobile_crew_audit_chain_ok,
+      ChainStatus.partial => l.mobile_crew_audit_chain_partial(
+        r.unchainedFrom ?? 0,
+        r.unchainedTo ?? 0,
+      ),
+      ChainStatus.broken => l.mobile_crew_audit_chain_broken(r.firstBreak ?? 0),
+      ChainStatus.empty => l.mobile_crew_audit_chain_empty,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final scope = widget.scope;
+    final info = ref.watch(hostInfoProvider(scope.device)).value;
+    if (info == null || !info.hasAuditChain) return const SizedBox.shrink();
+    final changes = ref.watch(auditChainProvider(scope)).value ?? const [];
+    final result = _verify ? ref.watch(auditVerifyProvider(scope)) : null;
+    final reports = result?.value?.logs ?? const <ChainReport>[];
+    final shown = reports.isEmpty
+        ? null
+        : reports.firstWhere(
+            (r) => r.status == ChainStatus.broken,
+            orElse: () => reports.first,
+          );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final b
+              in ref.watch(auditBehindProvider(scope)).value ??
+                  const <({String log, int gap})>[])
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Text(
+                context.l10n.mobile_crew_audit_chain_behind(b.log, b.gap),
+                style: TextStyle(color: c.error),
+              ),
+            ),
+          for (final n
+              in ref.watch(auditNoticesProvider(scope)).value ??
+                  const <ChainNotice>[])
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Text(
+                n.contradicted
+                    ? context.l10n.mobile_crew_audit_chain_notice_deleted_alive(
+                        n.log.replaceFirst('crewmate:', ''),
+                      )
+                    : n.unproven
+                    ? context.l10n
+                          .mobile_crew_audit_chain_notice_deleted_unproven(
+                            n.log.replaceFirst('crewmate:', ''),
+                          )
+                    : context.l10n.mobile_crew_audit_chain_notice_deleted(
+                        n.log.replaceFirst('crewmate:', ''),
+                      ),
+                style: TextStyle(color: n.unproven ? c.error : c.muted),
+              ),
+            ),
+          if (changes.isNotEmpty)
+            AtlasCard(
+              margin: const EdgeInsets.only(bottom: Space.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.l10n.mobile_crew_audit_chain_changed(
+                      _time(
+                        changes
+                            .map((x) => x.since)
+                            .reduce((a, b) => a < b ? a : b),
+                      ),
+                    ),
+                    style: TextStyle(
+                      color: c.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _confirming = !_confirming),
+                    child: Text(context.l10n.mobile_crew_audit_chain_accept),
+                  ),
+                  if (_confirming) ...[
+                    Text(
+                      context.l10n.mobile_crew_audit_chain_accept_title,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    for (final x in changes)
+                      Text(
+                        '${x.headSeq == null ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x.status)}',
+                        style: TextStyle(color: c.muted),
+                      ),
+                    Text(
+                      context.l10n.mobile_crew_audit_chain_accept_hint,
+                      style: TextStyle(color: c.muted),
+                    ),
+                    if (_acceptError != null)
+                      Text(_acceptError!, style: TextStyle(color: c.error)),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => _accept(changes),
+                          child: Text(
+                            context.l10n.mobile_crew_audit_chain_accept_confirm,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _confirming = false),
+                          child: Text(context.l10n.common_action_cancel),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            )
+          else
+            for (final a
+                in (ref.watch(auditAcceptedProvider(scope)).value ??
+                        const <AcceptedHistory>[])
+                    .take(3))
+              Text(
+                context.l10n.mobile_crew_audit_chain_accepted_before(
+                  a.log,
+                  a.seq,
+                  _time(a.at),
+                ),
+                style: TextStyle(color: c.muted),
+              ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  shown == null ? '' : _summary(shown),
+                  style: TextStyle(
+                    color: shown?.status == ChainStatus.broken
+                        ? c.error
+                        : c.muted,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() => _verify = true);
+                  ref.invalidate(auditVerifyProvider(scope));
+                },
+                child: Text(context.l10n.mobile_crew_audit_chain_verify),
+              ),
+            ],
+          ),
+          if (result?.value?.keysExposed ?? false)
+            Text(
+              context.l10n.mobile_crew_audit_chain_exposed,
+              style: TextStyle(color: c.muted),
+            ),
         ],
       ),
     );

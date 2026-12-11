@@ -13,7 +13,7 @@
 //! - **`ui_gate`**   — the fast UI gate: capture only the scenarios a change needs, rerun only the
 //!   failed ones, register a fixed bug as a permanent regression (`crew::uigate`).
 //! - **`approve`**   — answer a Claude permission-prompt (used with
-//!   `--permission-prompt-tool atlas:approve`).
+//!   `--permission-prompt-tool mcp__atlas__approve`).
 //! - **`delegate`**, **`task_status`**, **`my_tasks`** — hand work to another crewmate, read how it went, list what was
 //!   handed over (`crew::delegation`).
 //! - **`atlas_status`, `atlas_start_service`, `atlas_stop_service`, `atlas_logs`, `atlas_logs_search`,
@@ -559,7 +559,7 @@ fn crew_tools() -> Value {
         },
         {
             "name": "approve",
-            "description": "Answer a Claude permission-prompt (use with --permission-prompt-tool atlas:approve).",
+            "description": "Answer a Claude permission-prompt (use with --permission-prompt-tool mcp__atlas__approve).",
             "inputSchema": {
                 "type": "object",
                 "properties": {

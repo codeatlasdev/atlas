@@ -150,9 +150,6 @@ fn own_ports(hub: &Hub) -> Vec<u16> {
 
 /// `CrewAguiEngineSet`
 pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value, String> {
-    if origin.starts_with("crewmate:") {
-        return Err("an agent cannot choose where its crewmate's prompts go".into());
-    }
     crewmate_with_agui(hub, &a.id)?;
     let dir = hub.crew.store.crewmate_dir(&a.id);
     let before = config::load_config(&dir).ok();
@@ -176,13 +173,6 @@ pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value,
 
 use crate::crew::agui::serve::ListenerConfig;
 use crate::crew::agui::tokens::Scope;
-
-fn owner_only(origin: &str) -> Result<(), String> {
-    if origin.starts_with("crewmate:") {
-        return Err("an agent cannot manage the AG-UI endpoint".into());
-    }
-    Ok(())
-}
 
 /// `CrewAguiGet`
 pub(crate) fn get(hub: &Hub) -> Value {
@@ -209,7 +199,6 @@ pub(crate) fn set(
     allow_remote: Option<bool>,
     origin: &str,
 ) -> Result<Value, String> {
-    owner_only(origin)?;
     let mut c: ListenerConfig = hub.crew.agui.config();
     if let Some(v) = allow_remote {
         c.allow_remote = v;
@@ -245,7 +234,6 @@ pub(crate) fn token_create(
     expires_in_days: Option<u64>,
     origin: &str,
 ) -> Result<Value, String> {
-    owner_only(origin)?;
     let scopes = scopes
         .iter()
         .map(|s| match s.as_str() {
@@ -277,7 +265,6 @@ pub(crate) fn token_create(
 
 /// `CrewAguiTokenRevoke`
 pub(crate) fn token_revoke(hub: &Hub, id: &str, origin: &str) -> Result<Value, String> {
-    owner_only(origin)?;
     let revoked = hub.crew.agui.tokens.revoke(id)?;
     if revoked {
         hub.crew.audit.record(

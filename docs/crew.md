@@ -582,6 +582,8 @@ A restart does not lose a wait: the child is a task of its own, the parent keeps
 
 **A change to `crewmate_task`.** `crewmate_task` from a `crewmate:<id>` connection (an `atlas` command run inside an agent) is refused: it carried none of the checks above. Agents use `delegate`; `crewmate_task` is for the owner.
 
+**Owner-only commands.** Every command that changes what a crewmate may do refuses a `crewmate:<id>` connection with the one code `crew.approval.forbidden`, and leaves the crewmate as it was: `crewmate_set_approval`, `crewmate_create`, `crewmate_update` when it carries `approval`, `agent`, `engine` or `project`, `crewmate_triggers_set`, `crewmate_routine_set`, `crewmate_secret_set`, `crewmate_limits_set`, `crew_settings_set`, `crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `crewmate_budget_raise` and `crew_policy_get`/`crew_policy_set`. What an agent does to itself stays allowed: `crewmate_update` of its name, role, look or replies, and `crewmate_memory_set`.
+
 A [chain trigger](#automations) prompt may use `{{result}}` (what the finished task said, quoted as an agent's text) and `{{task_id}}`. A task a chain trigger starts from a task that descends from a stranger's text is itself under the `no_auto` rail, whatever its trigger says: the taint travels with the reply.
 
 ### Project profiles
@@ -1122,6 +1124,34 @@ On top of the channels, for every report:
 
 The system notifications of Atlas Desktop and the notifications of the phone's own app are drawn by the apps from the task events they receive; the policy above is what the crew server sends to Telegram and to the push relay.
 
+## Dry run, replay and the scenario suite
+
+A policy, a trigger or a budget can be tried on a task that already happened, before it is applied, without a token spent and without a repository touched. `atlas crew dry-run` (and the `crew_dry_run` command, the "Preview this change" step of the policy editor and the `atlas_crew_dry_run` MCP tool) builds a **scratch hostd** in a temporary directory, copies this server's configuration into it read only (the crew's settings, the policy files, one crewmate's definition, limits and task log, the groups; never a secret), applies the change to the copy, and plays a recording through it. The scratch hostd is the real runner, gate and approval code, with no listener, no ticker, no Telegram, push or relay, no GitHub and no work tree, and its engine is the recording: **it starts no process and opens no connection**. Its steps are the report:
+
+- an **event** step is what the [start gate](#one-gate-in-front-of-every-start) did with an event of the timeline you gave it (`fired`, or `skipped` with its reason: `cooldown`, `rate`, `budget`, `duplicate`, `cap`, ...), on the clock you gave it;
+- a **call** step is what hostd decides for a tool call the recording reports: `allow`, `hold` (a person would be asked, and `action_hash` is what the answer would be bound to) or `deny`; the `source` (`rail`, `policy`, `default`, `mode`, `grant`), the `rule` and the file it is in, and the [journal](#the-tool-call-journal) class of the call (`read`, `write`, `external`, and which action). It is the function `approval::decide` starts with, so the answer is the one a live task would get;
+- an **end** step is how the task ended, with the usage the recording says its real run used (`recorded_usage`); `spent` is always zero.
+
+With a change to try (`--policy FILE`, the arguments of `crew_policy_set`, an object or a list of them; `--triggers FILE`, the crewmate's triggers as a whole list) the recording is played twice, on the crew as it is and with the change, and each step carries what it said `before`; `summary.changed` counts what moved and `atlas crew dry-run --fail-on-change` exits 3 when anything did, so a repository that keeps its policy files under review can require "this change moves no decision of the recorded task except the ones its author named". Nobody is asked and nothing waits: the calls after the first one that was held or denied are kept and marked `after_stop`, because a real agent would have taken another path, and are counted apart. What a dry run shows is decisions, not outcomes; it does not run the guards that read a work tree, the profile's gate or any tool.
+
+```sh
+atlas crew replays <crewmate>                                  # the recordings of a crewmate
+atlas crew dry-run <crewmate> --replay task:<id> --policy no-push.json --json
+atlas crew dry-run <crewmate> --replay task:<id> --events week.json --triggers cooldown.json
+```
+
+`--events` is a list of `{at, kind?, trigger?, text?, key?, repo?}`: the gate decides each at its `at`, and a fired task plays the recording. Without events one task starts now, from `--origin` (`owner`, `automatic`, `stranger`, `delegated`). The command reads the hostd directory (`--dir`) and writes nothing in it; `crew_dry_run` does the same inside a running hostd, for the desktop and the MCP tool (cap `crew_dry_run`; Mobile scope `read`, so a phone shows the result and cannot start recordings; refused to a crewmate's own process, which must not learn the edges of its policy without trying them). Every dry run leaves one `dry_run` line in the live audit (the replay, what was tried, how many steps changed, who asked); the scratch hostd's own audit is deleted with it.
+
+### Recordings and the replay format
+
+Recording is off until the owner turns it on for a crewmate (`atlas crew record <crewmate> on`, `crewmate_recording_set`, in `recording.json` next to `crewmate.json`, never a field of it). Then each headless turn's output is kept as `<crewmate folder>/transcripts/<task>-<turn>.replay.jsonl`: mode 0600, in the crew home (not readable by the crewmate), after the same scrub the audit applies (a secret's value is `[secret:NAME]`), at most 5 MiB a turn and the newest 20 files (`keep`, 1 to 200). A recording is deleted with its crewmate, never uploaded, never in a report (a report carries one line per tool call, never its output); a recording can still hold what the agent saw, so it is the owner's to read. Only a maintainer's own task on a public repository belongs in the repository, as a test fixture.
+
+A replay file is a header line and the stream, `{"atlas_replay": 1, "body": "claude-stream", "origin": "recorded", "cli": ..., "task": ..., "prompt_sha256": ...}` then the engine's own stdout. `body` is `claude-stream`, `codex-exec`, `opencode-json` or `omp-rpc` (parsed by that engine's own module, so a CLI that changes its output is seen by the same recordings the parser tests use) or `neutral`, events written by hand: `{"tool", "input", "output", "failed"}`, `{"reply"}`, `{"usage"}`, `{"session"}`. `origin` is `recorded`, `vendor` (published by the engine's vendor) or `authored` (built by hand or from a schema). A reader accepts a format up to its own and refuses a newer one whole (`crew.replay.newer {version, max}`: update atlas); a field or an event type it does not know is ignored, which is not a version change.
+
+### The scenario suite
+
+`atlas crew eval` runs the RFC's acceptance scenarios A to H (section 29, 53 bullets) against hostd's own code in scratch hostds: the gate and the approval path on recorded tasks, the delegation route, the journal's recovery, the notification policy, the wire's command list. Each bullet is `pass`, `fail` or `pending(<item>)`, the roadmap item or capability that does not exist yet; each scenario is scored `pass/total`. `crates/atlas-host/src/crew/eval/baseline.json` holds the result each bullet was last accepted with: a bullet that was `pass` and is not fails the suite, and one that became `pass` is reported until the baseline is updated in the same change (`UPDATE_FIXTURES=1 cargo test -p atlas-host crew::eval`). The `Crew eval` workflow runs it daily and on changes to the crew, writes the table per scenario to the job's summary, keeps one open issue labelled `area: crew` while a bullet is regressed and closes it when none is. It needs no API key and no network, and it checks what hostd does given a script of what an agent said and did, not what a model would say: a live eval with a real engine is a different thing and is not part of it. `pending(#946)` marks a bullet that holds for every engine but codex, whose recording in the corpus is built from the documented schema until a real run replaces it.
+
 ## Atlas Desktop
 
 Open the Atlas Crew workspace with **⌘⇧B** (command *Atlas Crew*, remappable). Two views, switched with **⌘⇧C** or the bar at the top edge:
@@ -1459,6 +1489,7 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `knowledge_injected` | a task started with records in its prompt | `task_id`, `ids`, `bytes`, `dropped` |
 | `knowledge_policy_changed` | the write policy changed | `before`, `after`, `actor` |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
+| `dry_run` | someone rehearsed a change on a recorded task ([Dry run](#dry-run-replay-and-the-scenario-suite)) | `id`, `replay`, `overlay`, `steps`, `changed`, `device` |
 | `trigger_skipped` | the gate did not start a task for an event ([One gate in front of every start](#one-gate-in-front-of-every-start)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`), and what decided it |
 | `task_dropped` | an automatic start was dropped because the crewmate's queue was full | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `file_watch_replay_truncated` | a file automation's restart for an edit stopped looking for changed files at the 20,000-entry limit | `trigger_id`, `path`, `scanned` |
@@ -1730,6 +1761,9 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crewmate_attachment` | `{id, task, name, offset?, limit?}` | `{name, mime, bytes_len, offset, data_b64, last}`; one piece (at most 512 KiB raw) of a stored image, `name` being one of the task's `attachments`. Mobile scope `read` |
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` newest first, default 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
+| `crew_dry_run` | `{crewmate, replay? \| replay_ref?, policy?, triggers?, events?, origin?, prompt?}` | the report of a [dry run](#dry-run-replay-and-the-scenario-suite): `{report, id, crewmate, engine, replay, overlay, spent, recorded_usage, steps, summary}`; coded `crew.dry_run.invalid {field, reason}`, `crew.replay.newer {version, max}`; refused to a crewmate's own process. Cap `crew_dry_run`, Mobile scope `read` |
+| `crew_replays` | `{crewmate}` | `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`, names and sizes only. Cap `crew_dry_run`, Mobile scope `read` |
+| `crewmate_recording_set` | `{id, enabled, keep?}` | `{recording: {enabled, keep}}`; turns the recording of the crewmate's turns on or off, audited as `config_changed {field: "recording"}`. Cap `crew_dry_run`, not on mobile |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "raise for today" with no card, see [Budgets](#budgets). Cap `crew_budget`, Mobile scope `act` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, oldest first; see [Run events and what needs you](#run-events-and-what-needs-you). Cap `crew_run_events`, Mobile scope `read` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: the `crew_run` events after `seq`, at most 500. Cap `crew_run_events`, Mobile scope `read` |

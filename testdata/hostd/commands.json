@@ -164,6 +164,20 @@
         "server"
       ]
     },
+    "crew_dry_run": {
+      "optional": [
+        "events",
+        "origin",
+        "policy",
+        "prompt",
+        "replay",
+        "replay_ref",
+        "triggers"
+      ],
+      "required": [
+        "crewmate"
+      ]
+    },
     "crew_engine_login": {
       "optional": [
         "crewmate"
@@ -248,6 +262,12 @@
       ],
       "required": [
         "scope"
+      ]
+    },
+    "crew_replays": {
+      "optional": [],
+      "required": [
+        "crewmate"
       ]
     },
     "crew_resume": {
@@ -481,6 +501,15 @@
     "crewmate_pause": {
       "optional": [],
       "required": [
+        "id"
+      ]
+    },
+    "crewmate_recording_set": {
+      "optional": [
+        "keep"
+      ],
+      "required": [
+        "enabled",
         "id"
       ]
     },

@@ -433,7 +433,9 @@ async fn bullet(w: &World, id: &str) -> Outcome {
     match id {
         // ── A: configure an organization ──
         "A1" | "A3" | "A4" => Outcome::Pending("R6"),
-        "A2" => Outcome::Pending("R1"),
+        // The blueprint is the architect's (R6). R1 has the teams, charters and policies it would hold; R2 the goals and
+        // R5/R7 the capabilities it must list too, and none of those exists.
+        "A2" => Outcome::Pending("R6"),
         "A5" => outcome(a5(w).await),
         "A6" => outcome(a6(w)),
         // ── B: cross-agent delegation ──
@@ -465,9 +467,17 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "F2" => Outcome::Pending("R4"),
         "F3" => outcome(f3()),
         // ── G: organizational memory ──
-        "G1" | "G2" | "G3" | "G4" | "G5" => Outcome::Pending("R3"),
+        "G1" => outcome(memory::g1()),
+        // G2 and G3 are about a team's records: the `team` scope is the group, not R1's team (#1086), so "stored in the
+        // team's scope" and "the team's members retrieve it" would be checks of today's group boundary.
+        "G2" | "G3" => Outcome::Pending("#1086"),
+        "G4" => outcome(memory::g4()),
+        // Expiry, retraction and the order of a search deal with stale records; two active records that disagree are
+        // both returned and nothing says so: detecting that needs a model (organization-memory.md, Risks).
+        "G5" => Outcome::Pending("#1085"),
         // ── H: organization visibility ──
-        "H1" | "H2" => Outcome::Pending("R1"),
+        "H1" => outcome(org::h1()),
+        "H2" => outcome(org::h2()),
         "H7" => Outcome::Pending("R2"),
         "H8" | "H5" => Outcome::Pending("UX10"),
         "H9" => Outcome::Pending("R4"),
@@ -996,5 +1006,7 @@ fn h_command(name: &str, args: Value) -> Check {
         .map_err(|e| format!("{name}: {e}"))
 }
 
+mod memory;
+mod org;
 #[cfg(test)]
 mod tests;

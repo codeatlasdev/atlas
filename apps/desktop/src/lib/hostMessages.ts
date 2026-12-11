@@ -190,6 +190,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_group_not_empty();
 		case "crew.group.forbidden":
 			return m.hostd_wire_group_forbidden();
+		case "crew.audit.forbidden":
+			return m.hostd_wire_audit_forbidden();
+		case "crew.audit.key_unavailable":
+			return m.hostd_wire_audit_key_unavailable();
 		case "crew.group.slots_over_server": {
 			const sum = typeof args.sum === "number" ? String(args.sum) : undefined;
 			const server = typeof args.server === "number" ? String(args.server) : undefined;

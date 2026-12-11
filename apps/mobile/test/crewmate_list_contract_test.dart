@@ -14,7 +14,8 @@ void main() {
   late List<dynamic> crewmates;
 
   setUpAll(() {
-    final raw = File('../../testdata/crew/crewmate_list.json').readAsStringSync();
+    final raw = File('../../testdata/crew/crewmate_list.json')
+        .readAsStringSync();
     final fixture = jsonDecode(raw) as Map<String, dynamic>;
     crewmates = fixture['crewmates'] as List<dynamic>;
   });

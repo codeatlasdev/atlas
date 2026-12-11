@@ -716,6 +716,11 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             .loopback_only(opts.mobile_loopback),
     );
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
+    mobile.share_audit(crew.audit.clone());
+    if opts.crew_host {
+        // The audit signing key exists from the start: a read-only command never has to make one.
+        let _ = crew.audit.signer();
+    }
     let registry = opts
         .registry
         .clone()
@@ -1444,6 +1449,13 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::org::handle(hub, cmd, &origin)
         }
+        cmd @ (HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditAccept { .. }
+        | HostCmd::CrewAuditKey {}) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::audit_chain::handle(hub, cmd, &origin).await
+        }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
 }
@@ -1836,6 +1848,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupSecrets { .. }
         | HostCmd::GroupSecretSet { .. }
         | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditAccept { .. }
+        | HostCmd::CrewAuditKey {}
         | HostCmd::GroupDefaultsSet { .. }
         | HostCmd::KnowledgeList { .. }
         | HostCmd::KnowledgeAdd { .. }

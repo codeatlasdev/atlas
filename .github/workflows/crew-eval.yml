@@ -1,0 +1,100 @@
+name: Crew eval
+
+# The scenario suite of Atlas Crew (R11, #708): the RFC's acceptance scenarios A to H, each bullet checked against hostd's own
+# code in scratch hubs (`atlas crew eval`), scored per scenario and compared with the committed baseline
+# (crates/atlas-host/src/crew/eval/baseline.json). Nothing here starts an agent, needs an API key or reaches a network, so
+# it costs nothing; it is also run, as `crew::eval::` tests, by the Rust jobs of CI. A scheduled run keeps ONE open issue
+# labelled `area: crew` when a bullet regressed and closes it when none did (scripts/crew-eval-report.ts). Not part of the
+# required `CI` check.
+# A pull request that edits the suite, the dry run or this workflow runs it too (never from a fork: its token cannot write
+# issues), because `schedule` and `workflow_dispatch` only work for a workflow file that is already on the default branch.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * *"
+  pull_request:
+    paths:
+      - "crates/atlas-host/src/crew/**"
+      - "crates/atlas-cli/src/commands/crew/**"
+      - "scripts/crew-eval-report.ts"
+      - "scripts/crew-eval-report.test.ts"
+      - ".github/workflows/crew-eval.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crew-eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  eval:
+    name: Scenarios A to H
+    if: ${{ github.repository == 'codeatlasdev/atlas' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # the checkout
+      issues: write # the one issue of a scheduled run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build the CLI
+        run: cargo build --locked -p atlas-cli
+
+      # The exit status is read after the report is written: a regression must still show its table.
+      - name: Run the scenarios
+        id: suite
+        env:
+          EVAL_JSON: ${{ runner.temp }}/crew-eval.json
+        run: |
+          status=0
+          target/debug/atlas crew eval --json > "$EVAL_JSON" || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - name: Report per scenario
+        env:
+          EVAL_JSON: ${{ runner.temp }}/crew-eval.json
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            bun scripts/crew-eval-report.ts "$EVAL_JSON" --sync-issue | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            bun scripts/crew-eval-report.ts "$EVAL_JSON" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crew-eval
+          path: ${{ runner.temp }}/crew-eval.json
+          retention-days: 30
+
+      - name: Fail when a scenario regressed
+        if: ${{ steps.suite.outputs.status != '0' }}
+        env:
+          STATUS: ${{ steps.suite.outputs.status }}
+        run: |
+          echo "atlas crew eval exited $STATUS: see the table above" >&2
+          exit 1

@@ -30,7 +30,7 @@ pub struct HostdArgs {
     pub status: bool,
     /// Start as the successor of the running daemon, receiving its terminals from this
     /// handoff socket (used by `upgrade`; not meant to be run by hand)
-    #[arg(long, value_name = "SOCK", hide = true, conflicts_with_all = ["stop", "status", "upgrade"])]
+    #[arg(long, value_name = "SOCK", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade"])]
     pub takeover: Option<PathBuf>,
     /// Replace the running daemon with this binary, keeping every terminal alive
     #[arg(long, conflicts_with_all = ["stop", "status"])]
@@ -89,6 +89,10 @@ pub struct HostdArgs {
     /// (`atlas crew containers` runs this on a crew server): `--crew-containers <CREWMATE> <on|off>`, the crewmate by id or name
     #[arg(long, num_args = 2, value_names = ["CREWMATE", "STATE"], hide = true)]
     pub crew_containers: Option<Vec<String>>,
+    /// Tell the running daemon what `atlas crew toolchain sync` installed (`{"channel","components","targets"}`), for its
+    /// audit: `atlas crew toolchain sync` runs this on a server after it installs
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    pub crew_toolchain_record: Option<String>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
     /// files live in `<main dir>/lab` (override with --dir); combine with --stop/--status to manage it
@@ -254,6 +258,16 @@ impl AtlasCommand for HostdArgs {
                 };
                 println!("{line}");
             }
+            for team in r.teams.iter().filter(|t| t.had_policy) {
+                println!(
+                    "{}",
+                    t!(
+                        "cmd_hostd_imported_team_policy",
+                        name = &team.name,
+                        new_id = &team.new_id
+                    )
+                );
+            }
             return Ok(());
         }
         if let Some(engine) = &self.crew_login {
@@ -308,6 +322,14 @@ impl AtlasCommand for HostdArgs {
                 .await
                 .map_err(|_| not_running(&dir))?;
             println!("{}", pair_invite(&c).await?);
+            return Ok(());
+        }
+        if let Some(record) = &self.crew_toolchain_record {
+            let args: Value = serde_json::from_str(record)?;
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            c.call("crew_toolchain_record", args).await?;
             return Ok(());
         }
         if self.crew_pause || self.crew_resume {

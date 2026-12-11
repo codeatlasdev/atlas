@@ -4,6 +4,7 @@
  * the right crew server (e.g. `{ host: "ssh:atlas-crew@server" }`).
  */
 
+import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
 
 /**
@@ -264,6 +265,8 @@ export interface Crewmate {
 	waiting_task?: { id: string; action: TaskAction; result?: string };
 	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */
 	group?: string;
+	/** Its team, manager and charter (#698); absent while it has none, and on a crew server that predates them. */
+	org?: Org;
 	/** Unvalidated wire value; render through `normalizeLook`. */
 	look?: unknown;
 	/** Engine config (set by the onboarding conversation). */

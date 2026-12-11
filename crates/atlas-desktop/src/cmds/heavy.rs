@@ -21,6 +21,7 @@ mod tests {
             job: Job {
                 id: format!("0001763040000000-4242-0000-{label}"),
                 pid: 4242,
+                user: "mvilacad".into(),
                 label: label.into(),
                 command: "bun run check".into(),
                 cwd: "/work/atlas-wt-a".into(),

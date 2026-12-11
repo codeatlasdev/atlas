@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::approvals::decision;
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, log_task, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::store::run::RunParent;
@@ -386,9 +386,7 @@ async fn a_restart_keeps_the_run_record_of_a_task_and_drops_what_it_waited_on() 
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "Phoenix").await;
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
 
     let record = Run {
         parent: Some(RunParent {

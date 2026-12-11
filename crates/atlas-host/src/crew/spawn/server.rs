@@ -42,6 +42,8 @@ pub struct Config {
     /// Where the capture runtime is installed: `node <capture_dir>/runner.mjs` is the one thing besides an engine that
     /// the helper starts as a crewmate (`validate::check_spawn_in`).
     pub capture_dir: String,
+    /// The `RUSTUP_HOME` every crewmate process gets: the shared toolchains (`layout::RUSTUP_HOME`).
+    pub rustup_home: String,
     /// Directories engines are looked up in, in order.
     pub engines: Vec<String>,
     /// How a user name becomes uid/gid. Production asks the passwd database; tests, where the
@@ -212,6 +214,7 @@ impl Config {
             crew_uid,
             cm_root: CM_ROOT.to_string(),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: ENGINE_DIRS.iter().map(|s| s.to_string()).collect(),
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
@@ -416,6 +419,7 @@ impl Server {
             engines: &engines,
             cm_root: &self.cfg.cm_root,
             capture: &self.cfg.capture_dir,
+            rustup_home: &self.cfg.rustup_home,
         };
         // The crewmate's own cap (its limit, or its group's), when hostd gave it one.
         #[cfg(any(target_os = "linux", test))]

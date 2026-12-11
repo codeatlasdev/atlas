@@ -94,7 +94,7 @@ Paths are relative to the repo root. Line numbers are as read.
 | Terminal (PTY) | crewmate has no `engine` | Claude Code and Codex by hook; omp by approval extension | `runner/pty.rs`; `docs/crew.md` "Crewmates" |
 | Headless engine | `engine` set (`claude`, `codex`, `opencode`, `omp`) | only `claude` and `omp` can ask; `codex` and `opencode` accept only `bypass` | `engine/launch.rs`; `docs/crew.md` "Crewmates" |
 
-Claude is launched with `--permission-mode default --permission-prompt-tool atlas:approve`. omp is launched with the approval extension and never `--auto-approve` (`docs/crew.md` "Permission modes").
+Claude is launched with `--permission-mode default --permission-prompt-tool mcp__atlas__approve`. omp is launched with the approval extension and never `--auto-approve` (`docs/crew.md` "Permission modes").
 
 ### 3.3 Task queue
 

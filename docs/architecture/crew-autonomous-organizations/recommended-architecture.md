@@ -104,7 +104,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 - **Why.** Policy (A1) only binds engines that pass their calls through `classify`. An autonomous codex crewmate is outside every rule in this document.
 - **Shape.** Tasks from automatic or delegated origins are refused on engines without `can_ask` unless the crew policy sets `allow_unattended_engines: true` (audited, shown as a warning on the crewmate). omp gets the atlas MCP server through the same `McpServer` rendering as claude, codex and opencode.
 - **Dependencies.** A1 (origins).
-- **Alternatives.** A hostd shell wrapper around codex and opencode: a real project (a PATH shim cannot see built-in tools) for later, tracked in the roadmap.
+- **Alternatives.** A hostd shell wrapper around codex and opencode: a real project (a PATH shim cannot see built-in tools), now designed as R16 in [engine-wrapper.md](engine-wrapper.md).
 - **Risks.** Owners who run codex crewmates on schedules today lose that until they opt in. The refusal card must say exactly how to opt in.
 - **Acceptance.** A schedule trigger on a codex crewmate without the opt-in parks with a named card; with it, the task runs and the audit records `unattended_engine`. An omp crewmate can call `capture` and `ask_user` (test with `fake_omp.mjs`).
 
@@ -281,7 +281,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
 | R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
 | R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |
-| R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. |
+| R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. Designed in [engine-wrapper.md](engine-wrapper.md): a `PreToolUse` hook for codex and a plugin with a fail-closed permission floor for opencode, both ending in `approval::decide`; no PATH shim, no wire change; what is and is not covered is listed call by call. |
 
 ## 5. What this does not do
 

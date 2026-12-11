@@ -119,6 +119,8 @@ mod capture;
 #[cfg(unix)]
 mod clean_tree;
 #[cfg(unix)]
+mod codex_home;
+#[cfg(unix)]
 mod command_ids;
 #[cfg(unix)]
 mod concurrency;
@@ -136,6 +138,10 @@ mod devenv;
 mod dry_run;
 #[cfg(unix)]
 mod egress;
+#[cfg(unix)]
+mod engine_gate;
+#[cfg(unix)]
+mod engine_gate_real;
 #[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]

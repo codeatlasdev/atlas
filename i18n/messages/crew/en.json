@@ -89,6 +89,7 @@
 	"crew_permission_default_label": "Mode for new crewmates",
 	"crew_permission_deny": "Deny",
 	"crew_permission_deny_title": "Deny ({key})",
+	"crew_permission_engine_unsealed_warning": "Warning: this crewmate's engine does not run in a configuration directory hostd owns on this server (an update that did not reach its helper), so tasks that are not yours stay held until allow_unattended_engines is on. Run atlas crew update for this server from a terminal to make it.",
 	"crew_permission_fixed_reason": "Fixed: this engine has no approval channel.",
 	"crew_permission_held_by_rule": "Held by policy rule {rule}.",
 	"crew_permission_hint_ask": "Asks before every tool call.",

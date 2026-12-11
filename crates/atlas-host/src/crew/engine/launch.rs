@@ -96,6 +96,23 @@ impl Exec {
         }
     }
 
+    /// The file at `path` as this turn's crewmate reads it (at most 64 KiB, a regular file, no more than the crewmate can read), or
+    /// an error (its text) when it is not an isolated turn or the file cannot be read that way: not a regular file, over the cap, not
+    /// readable by the crewmate, or a root helper that does not know the request. Blocking: call it from `spawn_blocking`.
+    pub fn read_file_as_crewmate(&self, path: &str) -> Result<String, String> {
+        #[cfg(unix)]
+        {
+            let (client, user) = self.iso.as_ref().ok_or("not an isolated turn")?;
+            let bytes = client.read_file(user, path).map_err(|e| e.to_string())?;
+            String::from_utf8(bytes).map_err(|_| "not UTF-8".to_string())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            Err("not an isolated turn".to_string())
+        }
+    }
+
     /// A dry run: turns are answered from `replay`, and any other process is refused.
     pub fn dry_run(replay: std::sync::Arc<super::dry::Replay>) -> Self {
         Self {
@@ -170,6 +187,9 @@ pub struct TurnCtx<'a> {
     pub hook_token: &'a str,
     /// PTY pane key for permission prompts (`crew:<id>:<task_id>`).
     pub pane_key: &'a str,
+    /// What this turn's gate must say when it reports in (`approval::State::gate_begin`): a hook or plugin that did not start
+    /// from this turn's environment cannot (R16). Empty for an engine with no gate.
+    pub gate_nonce: &'a str,
     /// Crewmate-scoped secrets, forwarded as env vars (hostd's `ATLAS_*` always win over them).
     pub extra_env: &'a BTreeMap<String, String>,
     pub work_dir: &'a str,
@@ -206,6 +226,9 @@ impl TurnCtx<'_> {
         }
         for (k, v) in self.atlas_env() {
             cmd.env(k, v);
+        }
+        if !self.gate_nonce.is_empty() {
+            cmd.env("ATLAS_GATE_NONCE", self.gate_nonce);
         }
         cmd
     }
@@ -521,10 +544,13 @@ async fn output_isolated(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    use tokio::io::AsyncWriteExt;
     let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
-    // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
-    // (headless engines do not read stdin), so only the read side matters.
+    // The child's stdin is the same socket and there is nothing to send: close hostd's write side so the engine gets its EOF.
+    // `opencode run` waits for the end of a stdin that is not a terminal before it starts (measured on 2.0.16), and codex
+    // reads one too; the read side stays open for what the engine prints.
+    let _ = s.shutdown().await;
     let read = tokio::select! {
         r = read_lines(&mut s, &mut buf, on_line) => Ok(r),
         () = cancel.fired() => Err(format!("{name}: cancelled")),

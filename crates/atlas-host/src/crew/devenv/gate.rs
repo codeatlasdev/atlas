@@ -20,6 +20,16 @@
 //! before it releases the work tree ([`settle`]), so the next task never changes the code a gate is still checking. A
 //! cancel, a pause or a wall limit of the task ends its run with it ([`Runs::cancel_task`]). A hostd that restarts
 //! forgets the runs: a review it left "running" is marked failed at the next start ([`recover`]).
+//!
+//! # A gate is a heavy job like the agent's own (#710)
+//!
+//! It has the same two bounds, from the same place (`resources::heavy_bounds`): the crewmate's `heavy_hold_minutes` and the
+//! end of its task's wall time, in `ATLAS_HEAVY_MAX_RUN` and `ATLAS_HEAVY_DEADLINE`. `atlas run --heavy` stops it at the
+//! earlier one (exit 124), and hostd's guard (`heavy_guard`) ends its holder the same way when that did not happen; both
+//! end the run through [`conclude`], which says in the review and the audit that the gate was *stopped* and by which
+//! limit, never only an exit code. The memory budget is the gate's own (`heavy_memory_max`, [`conclude`]), not the
+//! agent's cap; a crewmate's CPU and disk caps are on its agent's leaf and do not reach a gate, which is bounded by the
+//! queue's slots instead.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,6 +43,7 @@ use tokio::sync::watch;
 use super::atlas_exe;
 use crate::crew::engine::TurnCancel;
 use crate::crew::engine::launch::{Cmd, Output, output};
+use crate::crew::resources::Limit;
 use crate::crew::runner::isolation::Ctx;
 use crate::crew::store::review::ReviewGate;
 use crate::server::Hub;
@@ -157,20 +168,29 @@ struct Done {
 }
 
 /// What a run of `command` that ended as `out` says. A process the kernel killed under the heavy budget is the gate's
-/// own failure ("the gate ran out of memory (cap X)"), and so is a run that could not start or was cancelled: each is a
-/// run with an `error`, not an absence.
-fn conclude(command: &str, out: Result<Output, String>, now: u64) -> Done {
+/// own failure ("the gate ran out of memory (cap X)"), and so is a run that was stopped at its limit (`stopped`, see
+/// [`Bound`]), could not start or was cancelled: each is a run with an `error`, not an absence.
+fn conclude(
+    command: &str,
+    out: Result<Output, String>,
+    now: u64,
+    stopped: Option<Limit>,
+    bound: Bound,
+) -> Done {
     match out {
         Ok(out) => {
             let text = format!("{}{}", out.stdout, out.stderr);
-            let gate = match out.oom {
-                Some(oom) => ReviewGate::failed(
+            let gate = match (out.oom, stopped) {
+                (Some(oom), _) => ReviewGate::failed(
                     command.to_string(),
                     out.code,
                     crate::crew::spawn::cgroup::oom_reason(oom),
                     now,
                 ),
-                None => ReviewGate::run(command.to_string(), out.code, now, true),
+                (None, Some(limit)) => {
+                    ReviewGate::failed(command.to_string(), out.code, bound.said(limit), now)
+                }
+                (None, None) => ReviewGate::run(command.to_string(), out.code, now, true),
             };
             Done {
                 gate,
@@ -193,10 +213,55 @@ struct Run {
     crewmate_id: String,
     task_id: String,
     command: String,
+    /// The label of its job in the heavy queue (`crew <name> <task>`), which is how the guard finds the run of a holder
+    /// (the guard is Unix-only).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    label: String,
     started_at: u64,
+    /// Set by the guard when it ended this run's holder (see [`Runs::note_stopped`]).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    stopped: Arc<Mutex<Option<Limit>>>,
     cancel: TurnCancel,
     /// `None` until the run ends.
     done: watch::Receiver<Option<Done>>,
+}
+
+/// The two limits a gate's job has (`resources::heavy_bounds`): `hold_minutes` once it holds its slot, and the unix second
+/// its task's time ends.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Bound {
+    hold_minutes: Option<u32>,
+    deadline: Option<u64>,
+}
+
+impl Bound {
+    /// Which limit ended a run that started at `started_at` and ended at `now` with `code`: `atlas run --heavy` answers
+    /// [`atlas_core::heavy::EXIT_LIMIT`] when it stops its job, and a gate that exits 124 by itself, sooner than either
+    /// limit, is not mistaken for it. The hold counts from the slot, so a run that waited in the queue has run less than
+    /// `now - started_at`: this never claims a hold that was not reached.
+    fn hit(&self, code: Option<i32>, started_at: u64, now: u64) -> Option<Limit> {
+        if code != Some(atlas_core::heavy::EXIT_LIMIT) {
+            return None;
+        }
+        if self.deadline.is_some_and(|d| now >= d) {
+            return Some(Limit::Deadline);
+        }
+        self.hold_minutes
+            .filter(|m| now.saturating_sub(started_at) >= u64::from(*m) * 60)
+            .map(|_| Limit::Hold)
+    }
+
+    /// What a run says when it was stopped by `limit`.
+    fn said(&self, limit: Limit) -> String {
+        match (limit, self.hold_minutes) {
+            (Limit::Hold, Some(m)) => format!(
+                "the gate was stopped: it held its slot of the heavy queue for {m} minutes (heavy_hold_minutes); raise \
+                 heavy_hold_minutes if the gate needs longer"
+            ),
+            (Limit::Hold, None) => "the gate was stopped: it held its slot of the heavy queue past its limit (heavy_hold_minutes)".into(),
+            (Limit::Deadline, _) => "the gate was stopped: the task ran out of its time (wall_minutes_per_task)".into(),
+        }
+    }
 }
 
 impl Run {
@@ -250,6 +315,24 @@ impl Runs {
             .max_by_key(|(_, r)| r.n)?;
         let done = run.done.borrow().clone();
         done.map(|d| d.gate)
+    }
+
+    /// The guard ended the holder labelled `label` of crewmate `crewmate_id` at `limit`: when that is a gate's job, the run
+    /// says so when it ends. The id of the task whose gate it is.
+    #[cfg(unix)]
+    pub(crate) fn note_stopped(
+        &self,
+        crewmate_id: &str,
+        label: Option<&str>,
+        limit: Limit,
+    ) -> Option<String> {
+        let label = label?;
+        let all = self.all.lock();
+        let run = all
+            .values()
+            .find(|r| r.crewmate_id == crewmate_id && r.label == label && r.running())?;
+        *run.stopped.lock() = Some(limit);
+        Some(run.task_id.clone())
     }
 
     /// End the runs of `task_id` that go on (the task was cancelled, paused or ran out of time).
@@ -384,6 +467,22 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
     for (k, v) in hub.crew.devenv.env(task_id) {
         cmd.env(k, v);
     }
+    // A gate is a heavy job of the task: bounded like the agent's own (#710).
+    let wall_minutes = hub
+        .crew
+        .store
+        .task(crewmate_id, task_id)
+        .and_then(|t| t.run.budget.and_then(|b| b.wall_minutes));
+    let (hold_minutes, deadline) =
+        crate::crew::resources::heavy_bounds(hub, crewmate_id, task_id, wall_minutes);
+    for (k, v) in crate::crew::resources::heavy_vars(hold_minutes, deadline) {
+        cmd.env(k, v);
+    }
+    let bound = Bound {
+        hold_minutes,
+        deadline,
+    };
+    let stopped = Arc::new(Mutex::new(None));
     let id = format!(
         "g-{}",
         crate::paths::random_hex(6).map_err(|e| format!("gate: {e}"))?
@@ -402,7 +501,9 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
             crewmate_id: crewmate_id.to_string(),
             task_id: task_id.to_string(),
             command: gate.clone(),
+            label,
             started_at,
+            stopped: stopped.clone(),
             cancel: cancel.clone(),
             done: rx,
         },
@@ -415,7 +516,14 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
     );
     tokio::spawn(async move {
         let out = output(&Ctx::of(&hub, &crewmate_id).exec(), cmd, &cancel, "gate").await;
-        let mut done = conclude(&gate, out, crate::crew::now_s());
+        let now = crate::crew::now_s();
+        // Stopped at a limit: what the guard saw, else what the exit code and the clock say.
+        let limit = stopped.lock().take().or_else(|| {
+            out.as_ref()
+                .ok()
+                .and_then(|o| bound.hit(o.code, started_at, now))
+        });
+        let mut done = conclude(&gate, out, now, limit, bound);
         // The whole output stays in hostd's store; the agent is told the end of it and where the rest is.
         let dir = hub.crew.store.crewmate_dir(&crewmate_id).join("gates");
         if let Some(path) = write_log(&dir, &run_id, &done.full) {
@@ -617,8 +725,15 @@ mod tests {
         let oom = Oom {
             cap: 5 << 30,
             source: CapSource::Heavy,
+            shared: false,
         };
-        let d = conclude("cargo clippy", Ok(out(Some(137), Some(oom))), 7);
+        let d = conclude(
+            "cargo clippy",
+            Ok(out(Some(137), Some(oom))),
+            7,
+            None,
+            Bound::default(),
+        );
         assert_eq!(
             d.gate.error.as_deref(),
             Some("the gate ran out of memory (cap 5 GiB); raise heavy_memory_max")
@@ -629,17 +744,131 @@ mod tests {
             (Some(137), 7, false)
         );
         // Even a kill that left exit 0 (an `sh -c` that swallowed it) is no pass.
-        assert!(!conclude("x", Ok(out(Some(0), Some(oom))), 7).gate.passed());
+        assert!(
+            !conclude("x", Ok(out(Some(0), Some(oom))), 7, None, Bound::default())
+                .gate
+                .passed()
+        );
     }
 
     #[test]
     fn a_run_that_could_not_start_or_was_cancelled_is_a_failed_run_with_its_reason() {
-        let d = conclude("x", Err("gate: cancelled".into()), 9);
+        let d = conclude(
+            "x",
+            Err("gate: cancelled".into()),
+            9,
+            None,
+            Bound::default(),
+        );
         assert_eq!(d.gate.error.as_deref(), Some("gate: cancelled"));
         assert!(d.gate.ran && !d.gate.passed() && d.gate.exit_code.is_none());
-        assert!(conclude("x", Ok(out(Some(0), None)), 9).gate.passed());
-        assert!(!conclude("x", Ok(out(Some(3), None)), 9).gate.passed());
-        assert!(!conclude("x", Ok(out(None, None)), 9).gate.passed());
+        assert!(
+            conclude("x", Ok(out(Some(0), None)), 9, None, Bound::default())
+                .gate
+                .passed()
+        );
+        assert!(
+            !conclude("x", Ok(out(Some(3), None)), 9, None, Bound::default())
+                .gate
+                .passed()
+        );
+        assert!(
+            !conclude("x", Ok(out(None, None)), 9, None, Bound::default())
+                .gate
+                .passed()
+        );
+    }
+
+    // #710: a gate is a heavy job of its task and ends at the same limits as the agent's own. What the review and the audit
+    // say is that it was stopped, and by which limit, never only an exit code; a gate that exits 124 by itself before either
+    // limit, and any other code, is an ordinary run.
+    #[test]
+    fn a_gate_that_ends_at_its_hold_or_its_tasks_time_is_a_stopped_run_never_a_plain_exit_code() {
+        let limit = atlas_core::heavy::EXIT_LIMIT;
+        let bound = Bound {
+            hold_minutes: Some(60),
+            deadline: Some(10_000),
+        };
+        assert_eq!(bound.hit(Some(limit), 100, 100 + 3600), Some(Limit::Hold));
+        assert_eq!(bound.hit(Some(limit), 100, 100 + 3599), None);
+        // The task's time ended: that is the limit that ended it, though the hold passed too.
+        assert_eq!(bound.hit(Some(limit), 100, 10_000), Some(Limit::Deadline));
+        // `atlas run --heavy` answers 124 only for its limits; a SIGTERM's 143 is the guard's, told by its mark.
+        assert_eq!(bound.hit(Some(143), 100, 100 + 7200), None);
+        assert_eq!(bound.hit(None, 100, 100 + 7200), None);
+        assert_eq!(Bound::default().hit(Some(limit), 0, 1 << 40), None);
+
+        let held = conclude(
+            "cargo test",
+            Ok(out(Some(limit), None)),
+            4000,
+            Some(Limit::Hold),
+            bound,
+        );
+        assert_eq!(
+            held.gate.error.as_deref(),
+            Some(
+                "the gate was stopped: it held its slot of the heavy queue for 60 minutes (heavy_hold_minutes); raise \
+                 heavy_hold_minutes if the gate needs longer"
+            )
+        );
+        assert!(!held.gate.passed());
+        assert_eq!(held.gate.exit_code, Some(limit));
+        // A stop that left exit 0 (a gate that trapped the signal) is no pass either.
+        let trapped = conclude("x", Ok(out(Some(0), None)), 1, Some(Limit::Deadline), bound);
+        assert!(!trapped.gate.passed());
+        assert_eq!(
+            trapped.gate.error.as_deref(),
+            Some("the gate was stopped: the task ran out of its time (wall_minutes_per_task)")
+        );
+        // Memory outranks: a kernel kill under the heavy budget is said as the gate's out-of-memory, whatever else.
+        let oom = crate::crew::spawn::cgroup::Oom {
+            cap: 5 << 30,
+            source: crate::crew::spawn::cgroup::CapSource::Heavy,
+            shared: false,
+        };
+        let d = conclude(
+            "x",
+            Ok(out(Some(137), Some(oom))),
+            1,
+            Some(Limit::Hold),
+            bound,
+        );
+        assert!(
+            d.gate
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("ran out of memory"),
+            "{:?}",
+            d.gate.error
+        );
+    }
+
+    // The guard finds the run of a holder by the label of its job and the crewmate; another crewmate's job of the same
+    // label, a run that ended and a holder with no label are not it.
+    #[cfg(unix)]
+    #[test]
+    fn the_guard_marks_only_the_running_gate_of_the_holders_crewmate_and_label() {
+        let runs = Runs::default();
+        let (mine, _tx_a) = run_of("t1", 0, None);
+        let stopped = mine.stopped.clone();
+        let (ended, _tx_b) = run_of("t2", 0, Some(ReviewGate::run("x".into(), Some(0), 1, true)));
+        runs.insert("g-1".into(), mine);
+        runs.insert("g-2".into(), ended);
+        assert_eq!(runs.note_stopped("c", None, Limit::Hold), None);
+        assert_eq!(
+            runs.note_stopped("other", Some("crew c t1"), Limit::Hold),
+            None
+        );
+        assert_eq!(runs.note_stopped("c", Some("crew c t2"), Limit::Hold), None);
+        assert_eq!(*stopped.lock(), None);
+        assert_eq!(
+            runs.note_stopped("c", Some("crew c t1"), Limit::Hold)
+                .as_deref(),
+            Some("t1")
+        );
+        assert_eq!(*stopped.lock(), Some(Limit::Hold));
     }
 
     /// A run of `task` that ended with `gate` (`None`: it goes on), as the registry holds it.
@@ -654,7 +883,9 @@ mod tests {
             crewmate_id: "c".into(),
             task_id: task.into(),
             command: "x".into(),
+            label: format!("crew c {task}"),
             started_at: crate::crew::now_s(),
+            stopped: Arc::default(),
             cancel: TurnCancel::new(),
             done: rx,
         };

@@ -386,12 +386,14 @@ pub(crate) async fn set_limits(
     memory_max: Option<u64>,
     concurrency: Option<usize>,
     max_queued: Option<usize>,
+    rates: super::resources::RatesIn,
     containers: Option<bool>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
         .load_crewmate(id)
         .map_err(|_| format!("crewmate {id} not found"))?;
+    let rates = rates.check("")?;
     let memory = memory_max
         .map(super::super::memory_cap::parse_setting)
         .transpose()
@@ -459,12 +461,44 @@ pub(crate) async fn set_limits(
             if let Some(q) = queued {
                 l.max_queued = q;
             }
+            if let Some(v) = rates.cpu_max_pct {
+                l.cpu_max_pct = v;
+            }
+            if let Some(v) = rates.io_read_bps_max {
+                l.io_read_bps_max = v;
+            }
+            if let Some(v) = rates.io_write_bps_max {
+                l.io_write_bps_max = v;
+            }
+            if let Some(v) = rates.heavy_hold_minutes {
+                l.heavy_hold_minutes = v;
+            }
             if let Some(c) = containers {
                 l.containers = Some(c).filter(|c| *c);
             }
         })
         .map_err(|e| format!("limits: {e}"))?;
     for (field, from, to) in [
+        (
+            "cpu_max_pct",
+            json!(before.cpu_max_pct),
+            json!(after.cpu_max_pct),
+        ),
+        (
+            "io_read_bps_max",
+            json!(before.io_read_bps_max),
+            json!(after.io_read_bps_max),
+        ),
+        (
+            "io_write_bps_max",
+            json!(before.io_write_bps_max),
+            json!(after.io_write_bps_max),
+        ),
+        (
+            "heavy_hold_minutes",
+            json!(before.heavy_hold_minutes),
+            json!(after.heavy_hold_minutes),
+        ),
         (
             "memory_max",
             json!(before.memory_max),

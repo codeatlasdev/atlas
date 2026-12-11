@@ -17,6 +17,61 @@ use super::AtlasCommand;
 const POLL: Duration = Duration::from_millis(200);
 /// How often a job behind the load or memory gate re-reads them.
 const GATE_POLL: Duration = Duration::from_secs(5);
+/// How long a job has to end after SIGTERM before it is killed.
+const GRACE: Duration = Duration::from_secs(10);
+
+/// What bounds a job a crew server's agent started (#710): the end of what its task may still use
+/// (`ATLAS_HEAVY_DEADLINE`, unix seconds) and how long it may hold a slot (`ATLAS_HEAVY_MAX_RUN`, seconds). A person's own
+/// run has neither and is never limited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) struct Bounds {
+    pub deadline: Option<u64>,
+    pub max_run: Option<u64>,
+}
+
+/// Which bound ended a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    Hold,
+    Deadline,
+}
+
+impl Bounds {
+    pub(super) fn from_env() -> Self {
+        let n = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+        };
+        Self {
+            deadline: n(heavy::ENV_DEADLINE),
+            max_run: n(heavy::ENV_MAX_RUN).filter(|m| *m > 0),
+        }
+    }
+
+    /// Whether the deadline is over at `now_s`.
+    fn over(&self, now_s: u64) -> bool {
+        self.deadline.is_some_and(|d| now_s >= d)
+    }
+
+    /// How long a job that has its slot at `now_s` may run, and which bound that is. `None` is no limit.
+    fn allowance(&self, now_s: u64) -> Option<(Duration, Why)> {
+        let left = self.deadline.map(|d| d.saturating_sub(now_s));
+        match (self.max_run, left) {
+            (Some(m), Some(l)) if l < m => Some((Duration::from_secs(l), Why::Deadline)),
+            (Some(m), _) => Some((Duration::from_secs(m), Why::Hold)),
+            (None, Some(l)) => Some((Duration::from_secs(l), Why::Deadline)),
+            (None, None) => None,
+        }
+    }
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Exit code of a job stopped by Ctrl-C while it waited (the shell convention, 128 + SIGINT).
 const EXIT_INTERRUPTED: i32 = 130;
 
@@ -113,7 +168,15 @@ pub(super) async fn run_job(
     let label = label_of(args);
     let slots = heavy::slots();
     let mut interrupt = Interrupt::new()?;
+    let bounds = Bounds::from_env();
     let mut ticket = None;
+    if queue.is_some() && bounds.over(now_unix()) {
+        eprintln!(
+            "{}",
+            t!("cmd_misc_heavy_not_started_deadline", label = &label)
+        );
+        return Ok(heavy::EXIT_LIMIT);
+    }
     if let Some(dir) = queue {
         let mut t = dir
             .enqueue(&label, &command_line, &cwd, &project_of(&cwd))
@@ -137,6 +200,14 @@ pub(super) async fn run_job(
                 );
                 return Ok(EXIT_INTERRUPTED);
             }
+            // The task that started it ended while it waited: it never starts.
+            if bounds.over(now_unix()) {
+                eprintln!(
+                    "{}",
+                    t!("cmd_misc_heavy_not_started_deadline", label = &label)
+                );
+                return Ok(heavy::EXIT_LIMIT);
+            }
         }
         if said {
             eprintln!(
@@ -155,7 +226,21 @@ pub(super) async fn run_job(
     }
 
     let started = Instant::now();
-    let code = spawn_and_wait(&args.command, args.no_nice, slots, &mut interrupt, capture).await?;
+    // Counted from the moment the job has its slot (the gates it waited for are not its run).
+    let allowance = if ticket.is_some() {
+        bounds.allowance(now_unix())
+    } else {
+        None
+    };
+    let code = spawn_and_wait(
+        &args.command,
+        args.no_nice,
+        slots,
+        &mut interrupt,
+        capture,
+        allowance.map(|(d, why)| (d, why, label.as_str())),
+    )
+    .await?;
     // Only a command that ran to its end teaches the ETA: a killed or failing-fast run would drag
     // the average down.
     let ran = (code == 0).then(|| started.elapsed().as_secs());
@@ -240,6 +325,7 @@ async fn spawn_and_wait(
     slots: usize,
     interrupt: &mut Interrupt,
     capture: Option<&mut Vec<Chunk>>,
+    limit: Option<(Duration, Why, &str)>,
 ) -> Result<i32> {
     let mut cmd = job_command(command, no_nice);
     // `slots` jobs share the machine: cap each one's build parallelism unless the user did.
@@ -247,6 +333,12 @@ async fn spawn_and_wait(
     if capture.is_some() {
         cmd.stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
+    }
+    // A job with a limit leads its own group, so the limit ends what the job started and not only its first process (a
+    // limited job is a crewmate's: no terminal to lose).
+    #[cfg(unix)]
+    if limit.is_some() {
+        cmd.process_group(0);
     }
     let mut child = cmd
         .spawn()
@@ -258,6 +350,10 @@ async fn spawn_and_wait(
         let err = tokio::spawn(tee(child.stderr.take(), Stream::Stderr, tx));
         (sink, rx, out, err)
     });
+    // The limit: SIGTERM to the child's exact pid when it passes, SIGKILL after the grace, and exit 124 (#710).
+    let mut stop_at = limit.map(|(d, _, _)| tokio::time::Instant::now() + d);
+    let mut kill_at: Option<tokio::time::Instant> = None;
+    let mut stopped = false;
     let code = loop {
         tokio::select! {
             status = child.wait() => break exit_code(&status?),
@@ -266,8 +362,32 @@ async fn spawn_and_wait(
                     atlas_core::sys::terminate(pid);
                 }
             }
+            () = async { tokio::time::sleep_until(stop_at.unwrap_or_else(tokio::time::Instant::now)).await }, if stop_at.is_some() => {
+                stop_at = None;
+                stopped = true;
+                if let Some((d, why, label)) = limit {
+                    match why {
+                        Why::Hold => eprintln!(
+                            "{}",
+                            t!("cmd_misc_heavy_stopped_hold", label = label, minutes = d.as_secs().div_ceil(60))
+                        ),
+                        Why::Deadline => eprintln!("{}", t!("cmd_misc_heavy_stopped_deadline", label = label)),
+                    }
+                }
+                if let Some(pid) = pid {
+                    end_job(pid, false);
+                }
+                kill_at = Some(tokio::time::Instant::now() + GRACE);
+            }
+            () = async { tokio::time::sleep_until(kill_at.unwrap_or_else(tokio::time::Instant::now)).await }, if kill_at.is_some() => {
+                kill_at = None;
+                if let Some(pid) = pid {
+                    end_job(pid, true);
+                }
+            }
         }
     };
+    let code = if stopped { heavy::EXIT_LIMIT } else { code };
     if let Some((sink, mut rx, out, err)) = pumps {
         // The pipes close with the child (or its last holder): drain what is left, in order.
         let _ = tokio::join!(out, err);
@@ -276,6 +396,25 @@ async fn spawn_and_wait(
         }
     }
     Ok(code)
+}
+
+/// End a limited job: its whole group on Unix (it leads one, see `spawn_and_wait`), the process on Windows.
+fn end_job(pid: u32, now: bool) {
+    #[cfg(unix)]
+    {
+        let sig = if now {
+            atlas_core::sys::SIGKILL
+        } else {
+            atlas_core::sys::SIGTERM
+        };
+        let _ = atlas_core::sys::kill_group(pid, sig);
+    }
+    #[cfg(not(unix))]
+    if now {
+        atlas_core::sys::force_kill(pid);
+    } else {
+        atlas_core::sys::terminate(pid);
+    }
 }
 
 /// Copy a child's pipe to our own stdout/stderr as it arrives, and hand each chunk over for the
@@ -561,5 +700,35 @@ mod tests {
         assert_eq!(human(5), "5s");
         assert_eq!(human(65), "1m05s");
         assert_eq!(human(3 * 3600 + 120), "3h02m");
+    }
+
+    #[test]
+    fn a_job_may_run_until_the_earlier_of_its_hold_and_its_tasks_deadline() {
+        let b = |deadline, max_run| Bounds { deadline, max_run };
+        // No variable: a person's own run, never limited.
+        assert_eq!(b(None, None).allowance(1000), None);
+        assert_eq!(
+            b(None, Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
+        assert_eq!(
+            b(Some(1500), None).allowance(1000),
+            Some((Duration::from_secs(500), Why::Deadline))
+        );
+        // Both: the earlier wins, and a tie is the hold (the limit the owner set on the slot).
+        assert_eq!(
+            b(Some(1500), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(500), Why::Deadline))
+        );
+        assert_eq!(
+            b(Some(9000), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
+        assert_eq!(
+            b(Some(4600), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
+        assert!(b(Some(1000), None).over(1000));
+        assert!(!b(None, Some(1)).over(u64::MAX));
     }
 }

@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         crewmateStatusCap,
         groupConfigCap,
         groupStatusCap,
+        resourcesCap,
         secretsCap,
         startGateCap;
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
@@ -49,6 +50,9 @@ class HostInfo {
 
   /// This crew server's groups carry instructions, secrets and defaults for new members (#805).
   bool get hasGroupConfig => caps.contains(groupConfigCap);
+
+  /// This crew server has CPU, disk and heavy-job limits (`crewmate_resources`, #710).
+  bool get hasResources => caps.contains(resourcesCap);
 
   /// This crew server has secrets as leases (#705): the profile lists them and can revoke one.
   bool get hasSecrets => caps.contains(secretsCap);

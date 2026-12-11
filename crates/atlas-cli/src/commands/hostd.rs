@@ -17,6 +17,16 @@ use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
 
+/// The commands `--crew-call` runs: reading and changing the limits of a crew server (`atlas crew resources`).
+pub const CREW_CALLS: [&str; 6] = [
+    "crew_resources_get",
+    "crew_resources_set",
+    "crewmate_resources",
+    "crewmate_limits_set",
+    "group_update",
+    "group_list",
+];
+
 #[derive(Debug, Args)]
 pub struct HostdArgs {
     /// Base dir for socket/token/scrollback (default ~/.atlas, or $ATLAS_HOSTD_DIR)
@@ -123,6 +133,13 @@ pub struct HostdArgs {
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// Run one of the crew's limit commands on the running daemon and print its reply as JSON (`atlas crew resources`
+    /// runs this on a crew server); only the commands of [`CREW_CALLS`]
+    #[arg(long, value_name = "CMD", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    pub crew_call: Option<String>,
+    /// With `--crew-call`: the command's arguments, one JSON object
+    #[arg(long, value_name = "JSON", hide = true, requires = "crew_call")]
+    pub crew_args: Option<String>,
     /// List, revoke, restore or move the secrets of a crew and print the reply as JSON (`atlas crew secrets` runs this
     /// on a crew server)
     #[arg(long, value_name = "ACTION", hide = true, value_parser = ["list", "revoke", "restore", "mode"], conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_toolchain_record", "crew_containers"])]
@@ -364,6 +381,21 @@ impl AtlasCommand for HostdArgs {
             if code != 0 {
                 std::process::exit(code);
             }
+            return Ok(());
+        }
+        if let Some(cmd) = &self.crew_call {
+            if !CREW_CALLS.contains(&cmd.as_str()) {
+                // i18n-ignore: a hidden flag that `atlas crew resources` fills, never typed by a person
+                return Err(anyhow!("--crew-call: {cmd} is not a command this runs"));
+            }
+            let args: Value = match &self.crew_args {
+                Some(a) => serde_json::from_str(a)?,
+                None => json!({}),
+            };
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            println!("{}", c.call(cmd, args).await?);
             return Ok(());
         }
         if let Some(action) = &self.crew_secrets {

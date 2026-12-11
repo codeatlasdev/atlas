@@ -300,6 +300,9 @@ impl CrewHub {
         // one behind the test's back (an extra `egress_applied`, rules nobody set), so tests call `egress::tick` themselves.
         #[cfg(not(test))]
         super::egress::start(hub.clone());
+        // No crewmate holds a slot of the machine's heavy queue past its limit (#710).
+        #[cfg(all(unix, not(test)))]
+        super::heavy_guard::start(hub.clone());
         // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
         // (tests run many hostds in one machine and bind on demand instead).
         #[cfg(all(unix, not(test)))]

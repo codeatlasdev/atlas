@@ -607,6 +607,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
         | C::CrewmateLimitsSet { .. }
+        | C::CrewResourcesSet { .. }
         // Teams and a crewmate's place (#698): the same grant as the groups they live in.
         | C::TeamCreate { .. }
         | C::TeamUpdate { .. }
@@ -663,7 +664,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // limits is the owner's, on the computer (`crew_policy_set`).
         C::CrewmateBudgetRaise { .. } => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
-        C::CrewSettingsGet {} => Scope::Read,
+        C::CrewSettingsGet {} | C::CrewResourcesGet {} | C::CrewmateResources { .. } => Scope::Read,
         // Where a crewmate's prompts go is the owner's to choose, on the computer: a phone could send a task's text and
         // a thread's history to any address (#706).
         C::CrewAguiEngineSet { .. } | C::CrewAguiSet { .. } | C::CrewAguiTokenCreate { .. } => {

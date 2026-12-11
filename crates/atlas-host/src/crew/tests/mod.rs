@@ -40,6 +40,7 @@
 //! | `audit_fields` | what an audit line names (O1, #683): task, person, rule, result digest; `memory_changed` and `profile_changed` |
 //! | `digest`      | digests and value reports (R4, #701): the counts, no figure the records do not hold, the cadence across restarts, quiet hours, scopes, the PR lookup, and what the engine path records (task usage, task ids, waits) |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
+//! | `resource_limits` | CPU, disk and heavy-job limits (#710): which setting applies, the refusals, what a server without a helper says, the older hostd, the fixture |
 //! | `secrets`     | secrets as leases (R8, #705): audited reads, revoke, policy, scrub, modes, the old hostd's view, no reader outside the broker |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
@@ -229,6 +230,8 @@ mod projects;
 mod prove_ui;
 #[cfg(unix)]
 mod push;
+#[cfg(unix)]
+mod resource_limits;
 #[cfg(unix)]
 mod restart;
 #[cfg(unix)]

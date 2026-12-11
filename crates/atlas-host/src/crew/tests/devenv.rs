@@ -1004,6 +1004,99 @@ async fn cancelling_a_task_ends_its_gate_run_and_records_it_as_failed() {
     TEST_ATLAS.set(None);
 }
 
+// #710: a gate is a heavy job of its task, bounded like the agent's own. hostd hands it the hold and the end of the task's
+// time in the environment `atlas run --heavy` reads; when the guard ends its holder (the second layer, which does not
+// depend on the process), the run is recorded as stopped at that limit: in the review the task carries and in the audit,
+// not as a bare exit code.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gate_stopped_at_its_hold_is_recorded_as_stopped_by_that_limit() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let release = tmp.path().join("release");
+    let proj = repo_with_profile(
+        tmp.path(),
+        &format!(
+            "gate: while [ ! -f {} ]; do sleep 0.1; done; exit 143\nservices: []\n",
+            release.display()
+        ),
+    );
+    // `atlas run --heavy` as the queue's job: it logs the bounds it was given, then runs the gate.
+    let log = tmp.path().join("bounds.log");
+    let script = format!(
+        "echo \"max_run=$ATLAS_HEAVY_MAX_RUN\" >> '{}'\ncase \"$1\" in\n  run) while [ \"$1\" != \"--\" ]; do shift; done; shift; exec \"$@\" ;;\nesac\nexit 0",
+        log.display()
+    );
+    TEST_ATLAS.set(Some(
+        fake_agent(tmp.path(), "atlas", &script)
+            .to_string_lossy()
+            .into_owned(),
+    ));
+    let r = running(tmp.path(), &proj, "sleep 600\nexit 0").await;
+    let started = tool_json(
+        &crate::crew::mcp::call_for_test(&r.dir, &r.id, &r.pane, "gate", json!({"wait": false}))
+            .await
+            .unwrap(),
+    );
+    let run_id = started["run_id"].as_str().unwrap().to_string();
+    // The default hold (60 minutes) is in the job's environment, as it is in the agent's.
+    for _ in 0..100 {
+        if std::fs::read_to_string(&log).is_ok_and(|t| t.contains("max_run=3600")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("max_run=3600"),
+        "the gate's job got no hold: {:?}",
+        std::fs::read_to_string(&log)
+    );
+    // The guard ends the holder of this run's job, found by its label, then the process ends.
+    let hub = hub_of(&r.dir).await;
+    let name = hub.crew.store.load_crewmate(&r.id).unwrap().name;
+    let label = format!("crew {name} {}", r.task);
+    assert_eq!(
+        hub.crew
+            .gates
+            .note_stopped(&r.id, Some(&label), crate::crew::resources::Limit::Hold)
+            .as_deref(),
+        Some(r.task.as_str())
+    );
+    std::fs::write(&release, "").unwrap();
+    let mut result = Value::Null;
+    for _ in 0..100 {
+        result = tool_json(
+            &crate::crew::mcp::call_for_test(
+                &r.dir,
+                &r.id,
+                &r.pane,
+                "gate_status",
+                json!({"run_id": run_id, "wait": true}),
+            )
+            .await
+            .unwrap(),
+        );
+        if result["state"] == "finished" {
+            break;
+        }
+    }
+    assert_eq!(result["state"], "finished", "{result}");
+    assert_eq!(result["passed"], false);
+    assert_eq!(result["exit_code"], 143);
+    let said = result["error"].as_str().unwrap_or_default();
+    assert!(
+        said.contains("the gate was stopped") && said.contains("60 minutes (heavy_hold_minutes)"),
+        "{result}"
+    );
+    let recorded = audit_of(&r.client, &r.id, "gate_run").await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0]["error"], result["error"], "{recorded:?}");
+    r.client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+}
+
 // A hostd that stopped while a gate ran forgot the run: the review it left must not say "running" for ever. The next hostd
 // makes it a failed run that says why.
 #[tokio::test(flavor = "multi_thread")]

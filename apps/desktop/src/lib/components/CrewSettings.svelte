@@ -14,6 +14,7 @@
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
 	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
+	import ResourcesRows from "#lib/crew/settings/ResourcesRows.svelte";
 	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
 	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
@@ -330,6 +331,7 @@
 			<TelegramRow hostKey={h.key} />
 			<DigestRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
+			<ResourcesRows hostKey={h.key} />
 			<AguiRows hostKey={h.key} />
 		{/if}
 

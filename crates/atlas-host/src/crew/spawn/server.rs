@@ -132,7 +132,7 @@ pub fn production_netns(user: &str) -> io::Result<Option<std::os::fd::OwnedFd>> 
 pub enum Memory {
     /// Capped: leaves live in this pool.
     #[cfg(target_os = "linux")]
-    On(cgroup::Pool),
+    On(Box<cgroup::Pool>),
     /// Not capped, and why (also what hostd reports).
     Off(String),
     /// Test-only seam: no cgroup, but every session that was killed by SIGKILL is reported as an OOM kill
@@ -160,8 +160,10 @@ impl Memory {
                 .and_then(|t| cgroup::mem_total_of(&t))
                 .unwrap_or(0);
             let cap = cgroup::compute_cap(None, total, crate::crew::store::DEFAULT_MAX_AGENTS);
-            match cgroup::Pool::detect(cap) {
-                Ok(p) => Self::On(p),
+            // The disk `io.max` is written for: the one `/var/lib/atlas-cm` is on.
+            let disk = super::limits::io_device_for_path(std::path::Path::new(CM_ROOT));
+            match cgroup::Pool::detect(cap).map(|p| p.with_io_device(disk)) {
+                Ok(p) => Self::On(Box::new(p)),
                 Err(why) => {
                     // i18n-ignore: log
                     eprintln!("atlas crew-spawn: no per-agent memory cap: {why}");
@@ -241,6 +243,17 @@ impl Memory {
             Self::Verdict(cap) => cgroup::Status::on(*cap),
         }
     }
+
+    /// What CPU and disk limits can be applied here.
+    fn controllers(&self) -> super::limits::Controllers {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(p) => p.controllers(),
+            Self::Off(why) => super::limits::Controllers::off(why.clone()),
+            #[cfg(test)]
+            Self::Verdict(_) => super::limits::Controllers::off("a test without a cgroup"),
+        }
+    }
 }
 
 impl Config {
@@ -273,7 +286,13 @@ enum State {
 
 struct Entry {
     pid: u32,
+    user: String,
     state: State,
+    /// Another session of the same crewmate ran while this one did: the leaf's `oom_kill` counter is one for all of
+    /// them, so a kill during the overlap may not have been this session's process.
+    shared: bool,
+    /// A gate, in a leaf of its own below the heavy node: it never shares a leaf with another session.
+    heavy: bool,
     /// What the memory cap needs to tell, at the exit, whether the kernel killed this session.
     #[cfg(target_os = "linux")]
     watch: Option<OomWatch>,
@@ -460,6 +479,12 @@ impl Server {
                     None,
                 ),
             },
+            Request::SetUserLimits { user, limits } => (self.set_user_limits(&user, limits), None),
+            Request::Controllers => (Response::Controllers(self.cfg.memory.controllers()), None),
+            Request::LeafStats { user } => (self.leaf_stats(&user), None),
+            Request::EndHeavy { user, pid, slot } => {
+                (super::heavy::end(&self.cfg, &user, pid, slot), None)
+            }
             Request::Signal { session, sig } => (self.signal(session, sig), None),
             Request::Wait { session } => (self.wait(session), None),
             Request::Cwd { session } => (self.cwd(session), None),
@@ -521,7 +546,6 @@ impl Server {
         // crewmate's agent leaf: a cargo workspace's clippy has a budget of its own and an OOM there is the gate's, not
         // the agent's. Egress and uid are unchanged (the child still becomes the crewmate); without a heavy leaf it
         // degrades to the crewmate's own.
-        #[cfg(any(target_os = "linux", test))]
         let heavy = validate::is_gate_run(&s.argv);
         #[cfg(target_os = "linux")]
         let (leaf, heavy) = match heavy.then(|| self.cfg.memory.heavy_leaf(&s.user)) {
@@ -571,11 +595,24 @@ impl Server {
         let pid = started.child.id();
         self.bind_task(pid, s);
         let session = self.next.fetch_add(1, Ordering::Relaxed);
-        self.sessions.lock().insert(
+        let mut sessions = self.sessions.lock();
+        // Sessions of this crewmate that run now share its leaf (and so its `oom_kill` counter) with the new one. A gate is
+        // in a leaf of its own (below the heavy node), so it shares nothing with the agent's sessions, nor they with it.
+        let mut shared = false;
+        for e in sessions.values_mut() {
+            if !heavy && !e.heavy && e.user == s.user && matches!(e.state, State::Running(_)) {
+                e.shared = true;
+                shared = true;
+            }
+        }
+        sessions.insert(
             session,
             Entry {
                 pid,
+                user: s.user.clone(),
                 state: State::Running(started.child),
+                shared,
+                heavy,
                 #[cfg(target_os = "linux")]
                 watch,
                 #[cfg(test)]
@@ -583,15 +620,18 @@ impl Server {
                     Memory::Verdict(c) if heavy => Some(cgroup::Oom {
                         cap: *c,
                         source: cgroup::CapSource::Heavy,
+                        shared: false,
                     }),
                     Memory::Verdict(c) => Some(cgroup::Oom {
                         cap: own.map_or(*c, |o| o.0),
                         source: own.map_or(cgroup::CapSource::Server, |o| o.1),
+                        shared: false,
                     }),
                     _ => None,
                 },
             },
         );
+        drop(sessions);
         Ok((Response::Spawned { session, pid }, started.fd))
     }
 
@@ -706,6 +746,7 @@ impl Server {
                 code: None,
                 oom_cap: None,
                 oom_source: None,
+                oom_shared: false,
             },
             Some(Entry {
                 state: State::Exited { code, oom, .. },
@@ -715,6 +756,7 @@ impl Server {
                 code: *code,
                 oom_cap: oom.map(|o| o.cap),
                 oom_source: oom.map(|o| o.source),
+                oom_shared: oom.is_some_and(|o| o.shared),
             },
         }
     }
@@ -760,6 +802,39 @@ impl Server {
             None => caps.remove(user),
         };
         Response::MemoryCap(self.cfg.memory.status())
+    }
+
+    /// CPU and disk caps for one crewmate's leaf (#710); answers what can be applied on this machine.
+    fn set_user_limits(&self, user: &str, limits: super::limits::Limits) -> Response {
+        #[cfg(target_os = "linux")]
+        if let Memory::On(pool) = &*self.cfg.memory
+            && let Err(e) = pool.set_user_limits(user, limits)
+        {
+            return Response::Error {
+                reason: format!("cannot change cpu.max or io.max: {e}"),
+            };
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (user, limits);
+        Response::Controllers(self.cfg.memory.controllers())
+    }
+
+    /// What a crewmate's leaf has used.
+    fn leaf_stats(&self, user: &str) -> Response {
+        #[cfg(target_os = "linux")]
+        if let Memory::On(pool) = &*self.cfg.memory {
+            return match pool.leaf(user) {
+                Ok(leaf) => Response::LeafStats(leaf.stats()),
+                Err(e) => Response::Error {
+                    reason: e.to_string(),
+                },
+            };
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = user;
+        Response::Error {
+            reason: "agents do not run in cgroups here".into(),
+        }
     }
 
     fn cwd(&self, session: u64) -> Response {
@@ -834,7 +909,12 @@ impl Entry {
             let fake = self.verdict.filter(|_| code == Some(137));
             #[cfg(not(test))]
             let fake = None;
-            let oom = fake.or_else(|| self.oom());
+            let oom = fake
+                .map(|o| cgroup::Oom {
+                    shared: self.shared,
+                    ..o
+                })
+                .or_else(|| self.oom(code));
             // The verdict is made: the leaf is not needed any more (a heavy job's is removed with it).
             #[cfg(target_os = "linux")]
             {
@@ -844,17 +924,24 @@ impl Entry {
         }
     }
 
-    fn oom(&self) -> Option<cgroup::Oom> {
+    /// `code` is how this session ended: with another session in the leaf the kill is this one's only when the kernel's
+    /// group kill ended it too (SIGKILL, or no code); one that exited by itself was not a victim, whatever a sibling did.
+    fn oom(&self, code: Option<i32>) -> Option<cgroup::Oom> {
         #[cfg(target_os = "linux")]
         {
             let w = self.watch.as_ref()?;
+            if self.shared && !matches!(code, Some(137) | None) {
+                return None;
+            }
             (w.leaf.oom_kills() > w.before).then_some(cgroup::Oom {
                 cap: w.cap,
                 source: w.source,
+                shared: self.shared,
             })
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = code;
             None
         }
     }
@@ -1797,6 +1884,89 @@ mod tests {
         assert!(pids_of_uid(me).unwrap().contains(&std::process::id()));
         // 4294967294 is `(uid_t)-2`: never a real account.
         assert!(pids_of_uid(4_294_967_294).unwrap().is_empty());
+    }
+
+    // Shipped bug (#710): the leaf's `oom_kill` counter is one for every session of a crewmate, so with several tasks at
+    // once a kill was reported as "ran out of memory" for each of them. Alone a session's kill stays exact; sessions that
+    // ran at the same time say that the kill is the crewmate's.
+    #[test]
+    fn a_kill_is_exact_for_a_lone_session_and_shared_for_sessions_that_ran_together() {
+        use super::super::testing::rig_with;
+        let cap = 64u64 << 20;
+        let r = rig_with(Memory::Verdict(cap));
+        r.engine("claude", "echo started pid=$$\neval \"$FAKE\"");
+        let kill = |r: &Rig, session: u64| {
+            r.client.signal(session, atlas_core::sys::SIGKILL).unwrap();
+            r.client.wait_exit(session);
+            // The reaper collects the exit within 100 ms; `wait_oom` answers `exited` once it has.
+            for _ in 0..50 {
+                if let Ok((true, _, oom)) = r.client.wait_oom(session) {
+                    return oom;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the exit was never collected");
+        };
+        let sleeper = |r: &Rig| {
+            r.client
+                .spawn(&req(r, Mode::Pipe, "/bin/sleep 30"))
+                .unwrap()
+        };
+        // Alone: exact.
+        let (alone, _fd) = sleeper(&r);
+        let oom = kill(&r, alone.session).expect("a SIGKILL under a verdict is an OOM kill");
+        assert_eq!((oom.cap, oom.shared), (cap, false));
+        // Two sessions of the same crewmate at once: both say shared, whichever started first.
+        let (first, _f1) = sleeper(&r);
+        let (second, _f2) = sleeper(&r);
+        let a = kill(&r, first.session).unwrap();
+        let b = kill(&r, second.session).unwrap();
+        assert!(a.shared && b.shared, "{a:?} {b:?}");
+        // A third, started after the others ended: alone again.
+        let (later, _f3) = sleeper(&r);
+        assert!(!kill(&r, later.session).unwrap().shared);
+    }
+
+    #[test]
+    fn the_helper_says_what_it_can_apply_and_takes_limits_only_for_a_crewmate() {
+        let r = rig();
+        let c = r.client.controllers().unwrap();
+        assert!(!c.cpu.available && !c.io.available, "{c:?}");
+        assert!(c.cpu.reason.is_some());
+        let limits = super::super::limits::Limits {
+            cpu_max_pct: Some(200),
+            ..Default::default()
+        };
+        // Without a cgroup nothing is written, and the answer says why.
+        assert_eq!(r.client.set_user_limits(USER, limits).unwrap(), c);
+        // Never a path: only a crewmate's user.
+        let e = r.client.set_user_limits("root", limits).unwrap_err();
+        assert!(
+            e.to_string().contains("not a provisioned crewmate user"),
+            "{e}"
+        );
+        let e = r.client.leaf_stats(USER).unwrap_err();
+        assert!(e.to_string().contains("cgroups"), "{e}");
+    }
+
+    // The helper ends a heavy-queue holder only on proof. Here nothing can be proved (no queue, the test's own user is
+    // never a crewmate), and the process that was named is left running.
+    #[test]
+    fn end_heavy_signals_nothing_it_cannot_prove() {
+        let r = rig();
+        let (sp, _fd) = r
+            .client
+            .spawn(&req(&r, Mode::Pipe, "/bin/sleep 30"))
+            .unwrap();
+        let e = r.client.end_heavy(USER, sp.pid, 0).unwrap_err();
+        assert!(e.to_string().contains("refusing"), "{e}");
+        assert_eq!(r.client.wait(sp.session).unwrap(), (false, None));
+        for bad_user in ["root", "atlas-cm-../etc"] {
+            assert!(r.client.end_heavy(bad_user, sp.pid, 0).is_err());
+        }
+        r.client
+            .signal(sp.session, atlas_core::sys::SIGKILL)
+            .unwrap();
     }
 
     // ---- #951: which task holds a loopback connection ----

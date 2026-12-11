@@ -25,6 +25,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "delegate",
     "task_status",
     "my_tasks",
+    // What the task may use (`crew::resources`, #710).
+    "my_limits",
     // Organization memory (`crew::knowledge`): the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
     "knowledge_add",
     "knowledge_search",
@@ -299,6 +301,7 @@ mod tests {
                 "knowledge_retract",
                 "knowledge_search",
                 "locate",
+                "my_limits",
                 "my_tasks",
                 "secret",
                 "secrets",

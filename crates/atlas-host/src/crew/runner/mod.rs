@@ -115,6 +115,8 @@ struct CrewmateRunner {
     queue: VecDeque<Task>,
     /// task_ids of the tasks executing now, oldest first (several only with `concurrency` above 1).
     running: Vec<String>,
+    /// Tasks that ran while another task of this crewmate did (their cgroup counters are shared, `task_resources`).
+    overlapped: Vec<String>,
     /// Those of `running` that the owner did not start (a schedule, a webhook, another crewmate, a stranger's text): kept
     /// from the moment the task starts so the egress rules never read the task log to find out (`egress::spec_for`).
     unattended: Vec<String>,
@@ -134,6 +136,7 @@ impl CrewmateRunner {
         Self {
             queue: VecDeque::new(),
             running: vec![],
+            overlapped: vec![],
             unattended: vec![],
             holds: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
@@ -492,6 +495,29 @@ pub(crate) fn limits_changed(hub: &Hub, crewmate_id: &str) {
     }
 }
 
+/// The tasks of `crewmate_id` that run now, oldest first.
+#[cfg(unix)]
+pub(crate) fn running_of(hub: &Hub, crewmate_id: &str) -> Vec<String> {
+    hub.crew
+        .runners
+        .0
+        .lock()
+        .get(crewmate_id)
+        .map(|r| r.running.clone())
+        .unwrap_or_default()
+}
+
+/// Whether `task_id` ran while another task of its crewmate did; forgets the record.
+fn take_overlap(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
+    let mut map = hub.crew.runners.0.lock();
+    let Some(r) = map.get_mut(crewmate_id) else {
+        return false;
+    };
+    let was = r.overlapped.iter().any(|t| t == task_id);
+    r.overlapped.retain(|t| t != task_id);
+    was
+}
+
 /// What the worker does next.
 enum Next {
     Start(Box<Task>),
@@ -524,6 +550,14 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                if runner.running.len() > 1 {
+                    let all = runner.running.clone();
+                    for id in all {
+                        if !runner.overlapped.contains(&id) {
+                            runner.overlapped.push(id);
+                        }
+                    }
+                }
                 if t.origin() != crate::crew::policy::Origin::Owner {
                     runner.unattended.push(t.id.clone());
                 }
@@ -550,7 +584,20 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 tokio::spawn(async move {
                     let _running = guard;
                     let task_id = task.id.clone();
+                    // What its crewmate's cgroup had used when the task began, for `task_resources`.
+                    let before = crate::crew::resources::snapshot(&hub, &crewmate.id).await;
+                    let began = std::time::Instant::now();
                     run_one(&hub, &crewmate, task).await;
+                    let shared = take_overlap(&hub, &crewmate.id, &task_id);
+                    crate::crew::resources::task_ended(
+                        &hub,
+                        &crewmate.id,
+                        &task_id,
+                        before,
+                        began,
+                        shared,
+                    )
+                    .await;
                     // A run that ended parked on a suspended call keeps the rules its repository added and the worktree it had
                     // of its own: the call is decided again under them, and the resumed run continues in that tree. They go
                     // with the card (`suspend::release_kept`) or when the resumed run ends.

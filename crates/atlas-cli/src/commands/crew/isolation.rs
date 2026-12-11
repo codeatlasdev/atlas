@@ -89,7 +89,7 @@ pub fn provision_socket_unit(a: &Account) -> String {
 /// - `KillMode=process`: restarting the helper must not kill the agents it started.
 ///   Uninstall stops it with `--kill-who=all` semantics (see [`uninstall_script`]).
 /// - `ProtectSystem=strict` with only `/var/lib/atlas-cm` writable.
-/// - A memory cap per crewmate (#296): `Delegate=memory pids` gives the helper its own cgroup subtree,
+/// - A memory cap per crewmate (#296): `Delegate=memory pids cpu io` gives the helper its own cgroup subtree (cpu and io are #710: fair CPU between crewmates and the opt-in caps; a unit installed before them keeps `memory pids` and the helper reports the rest as not available),
 ///   `DelegateSubgroup=helper` (systemd 254; older versions ignore it and the helper moves itself down)
 ///   keeps the helper process out of the unit's cgroup so that cgroup can have one leaf per crewmate.
 ///   `ProtectControlGroups=yes` stays, with only the unit's own cgroup writable again ([`cgroup_path`]);
@@ -115,7 +115,7 @@ Restart=on-failure\n\
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_DAC_OVERRIDE CAP_SYS_PTRACE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SETPCAP\n\
 ProtectSystem=strict\n\
 ReadWritePaths={CM_ROOT} -{cg}\n\
-Delegate=memory pids\n\
+Delegate=memory pids cpu io\n\
 DelegateSubgroup=helper\n\
 ProtectHome=yes\n\
 ProtectProc=invisible\n\
@@ -807,7 +807,7 @@ mod tests {
         }
     }
 
-    // #296: the helper owns a cgroup subtree to cap each agent in. `Delegate=memory pids` hands it over
+    // #296: the helper owns a cgroup subtree to cap each agent in. `Delegate=memory pids cpu io` hands it over
     // (systemd 236), `DelegateSubgroup=helper` (254) keeps the helper process out of the unit's own cgroup so
     // that one can have children; older systemd ignores the line and the helper moves itself down
     // (`cgroup::Pool::detect`). `ProtectControlGroups=yes` stays: only the unit's own subtree is writable.
@@ -815,7 +815,7 @@ mod tests {
     fn the_service_delegates_its_cgroup_and_may_write_only_that_subtree() {
         let u = service_unit();
         for want in [
-            "Delegate=memory pids\n",
+            "Delegate=memory pids cpu io\n",
             "DelegateSubgroup=helper\n",
             "ProtectControlGroups=yes\n",
         ] {

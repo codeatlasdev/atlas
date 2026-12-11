@@ -178,6 +178,9 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
             .ok_or(Refused::BadSignal(*sig)),
         Request::Reap { user }
         | Request::SetUserMemoryCap { user, .. }
+        | Request::SetUserLimits { user, .. }
+        | Request::LeafStats { user }
+        | Request::EndHeavy { user, .. }
         | Request::ContainersUp { user }
         | Request::ContainersDown { user } => slug_of(user).map(|_| ()),
         Request::Git(g) => check_git_in(root, g),
@@ -197,6 +200,7 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
+        | Request::Controllers
         | Request::Version
         | Request::SetMemoryCap { .. }
         | Request::SetHeavyMemory { .. } => Ok(()),

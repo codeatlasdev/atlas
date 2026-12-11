@@ -154,7 +154,26 @@ export function messagesWatcher(pseudo: boolean) {
 	};
 }
 
-const newest = (dir: string) => Math.max(0, ...readdirSync(dir).map((f) => statSync(join(dir, f)).mtimeMs));
+/**
+ * The mtime of `path`, 0 when it is gone. The freshness check runs outside the compile lock, so another process
+ * regenerating `.i18n` or the catalogs can remove an entry between the listing and the stat (#1088).
+ */
+function mtime(path: string): number {
+	try {
+		return statSync(path).mtimeMs;
+	} catch {
+		return 0;
+	}
+}
+
+/** The newest mtime of the entries directly under `dir` (0 when it does not exist). */
+function newest(dir: string): number {
+	try {
+		return Math.max(0, ...readdirSync(dir).map((f) => mtime(join(dir, f))));
+	} catch {
+		return 0;
+	}
+}
 
 /** The newest mtime of any file under `dir` (0 when it does not exist). */
 function newestDeep(dir: string): number {
@@ -167,7 +186,7 @@ function newestDeep(dir: string): number {
 	}
 	for (const e of entries) {
 		const p = join(dir, e.name);
-		max = Math.max(max, e.isDirectory() ? newestDeep(p) : statSync(p).mtimeMs);
+		max = Math.max(max, e.isDirectory() ? newestDeep(p) : mtime(p));
 	}
 	return max;
 }

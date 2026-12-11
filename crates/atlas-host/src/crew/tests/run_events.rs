@@ -12,8 +12,8 @@ use tokio::sync::broadcast::Receiver;
 
 use super::engine_steps::{CLAUDE, engine_bin, new_crewmate};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_task, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use super::permissions::rig;
 use crate::HostClient;
@@ -345,8 +345,7 @@ async fn crew_run_since_returns_what_a_client_missed_bounded_and_across_a_restar
     assert!(err.is_err(), "{err:?}");
 
     // The daemon restarts: the files have it.
-    ran.client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&ran.client, &ran.dir).await;
     let again = daemon(&ran.dir).await;
     let after = again
         .call("crew_run_since", json!({"id": id, "task": task, "seq": 0}))
@@ -385,9 +384,15 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
         );
     }
     for _ in 0..5 {
-        hub.crew
-            .runs
-            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+        hub.crew.runs.emit_for_task(
+            &hub,
+            id,
+            task,
+            RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
+        );
     }
     while let Ok(ev) = events.try_recv() {
         if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
@@ -401,16 +406,21 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
         .unwrap();
     assert!(held >= last_stored + 5, "pushes went past the file");
 
-    ran.client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&ran.client, &ran.dir).await;
     let again = daemon(&ran.dir).await;
     want(&again).await;
     let mut events = again.events();
     let hub = hub_of(&ran.dir).await;
     for _ in 0..3 {
-        hub.crew
-            .runs
-            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+        hub.crew.runs.emit_for_task(
+            &hub,
+            id,
+            task,
+            RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
+        );
     }
     let after = run_events(&mut events, task, |e| e["seq"] == last_stored + 3).await;
     assert_eq!(

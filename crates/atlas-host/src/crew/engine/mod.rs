@@ -6,10 +6,16 @@
 
 pub mod claude;
 pub mod codex;
+pub(crate) mod codex_home;
+pub mod dry;
+pub(crate) mod gate;
+pub mod gate_cli;
 pub(crate) mod launch;
 pub mod omp;
 pub(crate) mod omp_mcp;
 pub mod opencode;
+pub(crate) mod opencode_home;
+pub(crate) mod sealed_home;
 
 pub use launch::{Exec, TurnCtx};
 // The codex argv tests (crew/tests/engines.rs, unix-only) build their own server.
@@ -64,6 +70,19 @@ pub(super) fn program(kind: &str) -> String {
 /// unattended. An unknown kind cannot ask.
 pub(crate) fn can_ask(kind: &str) -> bool {
     atlas_core::agents::get(kind).is_some_and(|a| a.can_ask)
+}
+
+/// How hostd decides the tool calls of a headless engine that cannot ask (`gate` in `data/agents.json`): `None` for
+/// an engine that asks itself or that hostd does not see.
+pub(crate) fn gate_of(kind: &str) -> Option<&'static str> {
+    atlas_core::agents::get(kind).and_then(|a| a.gate.as_deref())
+}
+
+/// Whether every tool call of a headless crewmate's engine reaches hostd's decision (`approval::decide`): it asks by
+/// itself (`can_ask`) or a gate in front of it does (`gate_of`). What the mode, `approval_supported` and the rails
+/// mean for it. Whether an agent can *remove* its gate is another question: `approval::unattended_ok`.
+pub(crate) fn decides(kind: &str) -> bool {
+    can_ask(kind) || gate_of(kind).is_some()
 }
 
 /// A turn's cancel handle: whoever holds a clone can end the turn (`fire`), and the turn sees it
@@ -271,6 +290,17 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         ctx
     };
 
+    // A dry run: the recorded stream is parsed by the module of the engine that printed it, whatever the crewmate's
+    // engine is (`dry`); nothing is started.
+    if let Some(replay) = ctx.exec.replay() {
+        return match replay.body {
+            dry::Body::Claude => claude::run(ctx).await,
+            dry::Body::Codex => codex::run(ctx).await,
+            dry::Body::Opencode => opencode::run(ctx).await,
+            dry::Body::Omp => omp::run(ctx).await,
+        };
+    }
+
     // In tests, a fake binary overrides all engine dispatch.
     // Clone out of the lock before awaiting so the guard is not held across an await point.
     #[cfg(test)]
@@ -285,6 +315,7 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         "codex" => codex::run(ctx).await,
         "opencode" => opencode::run(ctx).await,
         "omp" => omp::run(ctx).await,
+        crate::crew::agui::engine::KIND => crate::crew::agui::engine::run(ctx).await,
         other => Err(format!("unknown engine kind '{other}'")),
     }
 }

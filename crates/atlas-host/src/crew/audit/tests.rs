@@ -6,13 +6,13 @@ use serde_json::{Value, json};
 use super::*;
 use crate::crew::store::CrewStore;
 
-struct Fx {
+pub(super) struct Fx {
     _t: tempfile::TempDir,
-    base: std::path::PathBuf,
-    store: CrewStore,
+    pub(super) base: std::path::PathBuf,
+    pub(super) store: CrewStore,
 }
 
-fn fx() -> Fx {
+pub(super) fn fx() -> Fx {
     let t = tempfile::tempdir().unwrap();
     let base = t.path().to_path_buf();
     let store = CrewStore::new(&base);
@@ -23,7 +23,7 @@ fn fx() -> Fx {
     Fx { _t: t, base, store }
 }
 
-fn all() -> Query {
+pub(super) fn all() -> Query {
     Query {
         since: None,
         limit: 1000,
@@ -240,14 +240,19 @@ fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
     use std::io::Read;
     let f = fx();
     let a = Audit::with_limits(&f.base, 4 * 1024, 3);
+    // A slow archiver, as on a busy CI machine.
+    a.set_archive_delay(std::time::Duration::from_millis(5));
     for i in 0..400 {
         a.record(
             Some("c1"),
             "tool_call",
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
+        // A rotation is skipped while the log's previous archive still runs (see `rotate`), so how many archives a
+        // burst makes depends on timing. One archive per rotation holds when each archive is done before the next
+        // record, which is what this test checks, as `rotation_bounds_the_total_size_and_keeps_the_newest` does.
+        a.flush_archives();
     }
-    a.flush_archives();
     let dir = f.store.crewmate_dir("c1");
     let names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -302,14 +307,18 @@ fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
 fn only_the_newest_archives_are_kept() {
     let f = fx();
     let a = Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(3);
+    // A rotation while the previous archive still runs is skipped (`rotate`, by design), so with a slow archiver (a
+    // Windows runner) a burst makes fewer archives than the cap (#1077). Waiting for each archive makes every rotation
+    // happen; the delay keeps the archiver slow, so the test holds whatever the machine.
+    a.set_archive_delay(std::time::Duration::from_millis(20));
     for i in 0..600 {
         a.record(
             Some("c1"),
             "tool_call",
             json!({"n": i, "pad": "p".repeat(100)}),
         );
+        a.flush_archives();
     }
-    a.flush_archives();
     let mut firsts: Vec<u64> = std::fs::read_dir(f.store.crewmate_dir("c1"))
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -364,16 +373,32 @@ fn a_failing_archive_does_not_stop_the_audit() {
 
 // The audit lock is not held across the write: approval lines are fsynced, and N of them at once (omp asks for
 // every tool call) must not queue behind one another's disk flush, for one crewmate's log or for several.
+// Proven by overlap, not by time: the write hook holds each writer until all 8 are inside it at once. A writer
+// that waited for another's write would never see 8 inside, and the wait gives up (the guard is a hang stopper, not
+// a speed bound: when the writes overlap nobody waits for it).
 #[test]
 fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::sync::{Arc, Condvar, Mutex as StdMutex};
+    use std::time::Duration;
+    const WRITERS: usize = 8;
     for logs in [1usize, 4] {
         let f = fx();
         let a = Arc::new(Audit::new(&f.base));
-        a.set_write_delay(Duration::from_millis(400));
-        let start = Instant::now();
-        let threads: Vec<_> = (0..8)
+        // (writers inside the hook now, the most that were inside at once)
+        let inside = Arc::new((StdMutex::new((0usize, 0usize)), Condvar::new()));
+        let hook_state = inside.clone();
+        a.set_write_hook(move || {
+            let (m, cv) = &*hook_state;
+            let mut g = m.lock().unwrap();
+            g.0 += 1;
+            g.1 = g.1.max(g.0);
+            cv.notify_all();
+            let (mut g, _) = cv
+                .wait_timeout_while(g, Duration::from_secs(10), |g| g.1 < WRITERS)
+                .unwrap();
+            g.0 -= 1;
+        });
+        let threads: Vec<_> = (0..WRITERS)
             .map(|i| {
                 let a = a.clone();
                 std::thread::spawn(move || {
@@ -386,11 +411,10 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
             })
             .collect();
         threads.into_iter().for_each(|t| t.join().unwrap());
-        let took = start.elapsed();
-        // Serialized they would take 8 x 400 ms; a loaded machine may start the threads late, so the bound is wide.
-        assert!(
-            took < Duration::from_millis(1800),
-            "{logs} log(s): 8 writes of 400 ms took {took:?}: they queued"
+        let peak = inside.0.lock().unwrap().1;
+        assert_eq!(
+            peak, WRITERS,
+            "{logs} log(s): only {peak} of {WRITERS} writes were in progress at once: they queued"
         );
         // Every line is whole, and each log's numbering is gapless and unique.
         for c in 0..logs {
@@ -400,7 +424,11 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
                 .map(|e| e["seq"].as_u64().unwrap())
                 .collect();
             seqs.sort_unstable();
-            assert_eq!(seqs, (1..=(8 / logs) as u64).collect::<Vec<_>>(), "c{c}");
+            assert_eq!(
+                seqs,
+                (1..=(WRITERS / logs) as u64).collect::<Vec<_>>(),
+                "c{c}"
+            );
         }
     }
 }
@@ -792,4 +820,62 @@ fn a_memory_change_with_tasks_side_by_side_names_every_running_task() {
     );
     assert_eq!(lines[0]["task_id"], "t1", "{lines:?}");
     assert_eq!(lines[0]["task_ids"], json!(["t1", "t2"]), "{lines:?}");
+}
+
+// A provider key the owner put in an agent's env file (`agent-env/<agent>.env`) reaches every engine of every crewmate:
+// text that leaves hostd (an AG-UI stream, the audit) must not carry it either.
+#[test]
+fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
+    let f = fx();
+    std::fs::create_dir_all(f.base.join("agent-env")).unwrap();
+    std::fs::write(
+        f.base.join("agent-env/omp.env"),
+        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\nDB_PASSWORD=pw-777777777777\nGIT_AUTHOR_NAME=Ada-Lovelace-Long\nBYPASS_X=bypass-value-12\nKEYBOARD_X=keyboard-value-1\nNGROK_AUTHTOKEN=ngrok-tok-4444444\nDJANGO_SECRETKEY=django-sk-5555555\nOAUTH_CLIENTSECRET=oauth-cs-66666666\nSLACK_WEBHOOK_URL=https://hooks.slack.test/services/T000/B000/XXXXXXXX\nDATABASE_URL=postgres://dbuser:dbpass-81@db.internal:5432/appdb\nPLAIN_URL=https://plain.example.test/path\n",
+    )
+    .unwrap();
+    let a = Audit::new(&f.base);
+    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin; pw-777777777777; Ada-Lovelace-Long, bypass-value-12, keyboard-value-1; ngrok-tok-4444444 django-sk-5555555 oauth-cs-66666666 https://hooks.slack.test/services/T000/B000/XXXXXXXX postgres://dbuser:dbpass-81@db.internal:5432/appdb https://plain.example.test/path";
+    for out in [a.scrubbed("c0", said), a.scrubbed_full("c0", said)] {
+        assert!(!out.contains("sk-or-1234567890abcdef"), "{out}");
+        assert!(
+            out.contains("[secret:OPENROUTER_API_KEY]") && out.contains("ab stays"),
+            "{out}"
+        );
+        // Names that say key, token, secret, pass, credential or auth in any spelling are secrets (OPENAI_APIKEY, a PAT).
+        assert!(
+            !out.contains("oa-9999999999999999") && !out.contains("ghp_1111111111111111"),
+            "{out}"
+        );
+        // Names are read as whole words: a DB_PASSWORD is a secret, a GIT_AUTHOR_NAME, a BYPASS_X and a KEYBOARD_X are not.
+        assert!(!out.contains("pw-777777777777"), "{out}");
+        assert!(
+            out.contains("Ada-Lovelace-Long")
+                && out.contains("bypass-value-12")
+                && out.contains("keyboard-value-1"),
+            "{out}"
+        );
+        // A word that ends in key, token or secret is one too, and a webhook address is a credential.
+        assert!(
+            !out.contains("ngrok-tok-4444444")
+                && !out.contains("django-sk-5555555")
+                && !out.contains("oauth-cs-66666666")
+                && !out.contains("hooks.slack.test"),
+            "{out}"
+        );
+        // A URL hides only its user and password: the host and the database stay readable.
+        assert!(
+            !out.contains("dbuser")
+                && !out.contains("dbpass-81")
+                && out.contains("@db.internal:5432/appdb"),
+            "{out}"
+        );
+        assert!(out.contains("https://plain.example.test/path"), "{out}");
+        // Only what is named like a secret is one: a model name, a base URL and a PATH are configuration.
+        assert!(
+            out.contains("claude-opus-latest")
+                && out.contains("https://openrouter.ai/api/v1")
+                && out.contains("/usr/local/bin:/usr/bin"),
+            "{out}"
+        );
+    }
 }

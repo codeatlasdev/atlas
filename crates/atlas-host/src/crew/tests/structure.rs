@@ -25,6 +25,34 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/agui/config.rs",
+        "a crewmate's AG-UI settings, thread and status files in its own crew store directory (the path comes from the store, never from the crewmate)",
+    ),
+    (
+        "crew/agui/serve.rs",
+        "the AG-UI endpoint's own listener settings file under the hostd dir",
+    ),
+    (
+        "crew/agui/tokens.rs",
+        "the AG-UI token file under the hostd dir",
+    ),
+    (
+        "crew/dry_run/mod.rs",
+        "a dry run's scratch directory under the temp dir, and a read of the live hostd directory's recordings by name",
+    ),
+    (
+        "crew/dry_run/snapshot.rs",
+        "copies regular files (never links) of the live crew store into the scratch hostd directory; never a work tree",
+    ),
+    (
+        "crew/eval/mod.rs",
+        "reads the approvals file of a crewmate of the suite's own scratch hostd directory",
+    ),
+    (
+        "crew/record.rs",
+        "a crewmate's recordings and recording.json in the crew store, never in its tree; the reference is checked to be a name",
+    ),
+    (
         "crew/heavy_guard.rs",
         "the machine's heavy queue directory (a path of the server's own, never one a crewmate names) and /proc; a crewmate's \
          job records in it are read only as non-symlink regular files, and the helper proves a holder before it signals",
@@ -36,6 +64,18 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/audit/changes.rs",
         "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
+    ),
+    (
+        "crew/audit/chain.rs",
+        "reads the end of hostd's own audit log files under the hostd dir",
+    ),
+    (
+        "crew/audit/key.rs",
+        "hostd's own audit signing key file under the hostd dir",
+    ),
+    (
+        "crew/audit/verify.rs",
+        "reads hostd's own audit log and archive files under the hostd dir",
     ),
     (
         "crew/audit/redact.rs",
@@ -52,6 +92,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/github/mod.rs",
         "the crew user's own ~/.local/bin and `git config --global`, no cwd and no tree",
+    ),
+    (
+        "crew/knowledge/store.rs",
+        "hostd's own knowledge folder under the hostd dir; file names are ids or hashes made by hostd, never text a caller chose",
     ),
     (
         "crew/mcp.rs",
@@ -86,6 +130,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/store/group_config.rs",
         "a group's instructions, secrets and defaults under groups/<id>/, ids checked by valid_id; a crewmate's defaults.json through writable_dir",
+    ),
+    (
+        "crew/store/org.rs",
+        "a group's team files under groups/<id>/teams/ and a crewmate's org.json in its own store directory (through with_live_dir), every id checked by valid_id",
     ),
     (
         "crew/store/groups.rs",

@@ -93,6 +93,56 @@
       "optional": [],
       "required": []
     },
+    "crew_agui_engine_get": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "crew_agui_engine_set": {
+      "optional": [
+        "auth",
+        "idle_secs",
+        "max_history_bytes",
+        "state_bytes",
+        "tools"
+      ],
+      "required": [
+        "id",
+        "url"
+      ]
+    },
+    "crew_agui_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_agui_set": {
+      "optional": [
+        "allow_remote",
+        "bind",
+        "cors_origins",
+        "enabled",
+        "port"
+      ],
+      "required": []
+    },
+    "crew_agui_token_create": {
+      "optional": [
+        "expires_in_days",
+        "trusted"
+      ],
+      "required": [
+        "crewmates",
+        "name",
+        "scopes"
+      ]
+    },
+    "crew_agui_token_revoke": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "crew_attention": {
       "optional": [],
       "required": []
@@ -105,6 +155,36 @@
       ],
       "required": []
     },
+    "crew_audit_accept": {
+      "optional": [
+        "hash",
+        "key_id",
+        "log",
+        "new_hash",
+        "new_seq",
+        "seq"
+      ],
+      "required": []
+    },
+    "crew_audit_head": {
+      "optional": [
+        "all",
+        "logs",
+        "pins"
+      ],
+      "required": []
+    },
+    "crew_audit_key": {
+      "optional": [],
+      "required": []
+    },
+    "crew_audit_verify": {
+      "optional": [
+        "archives",
+        "id"
+      ],
+      "required": []
+    },
     "crew_call": {
       "optional": [
         "args"
@@ -112,6 +192,20 @@
       "required": [
         "cmd",
         "server"
+      ]
+    },
+    "crew_dry_run": {
+      "optional": [
+        "events",
+        "origin",
+        "policy",
+        "prompt",
+        "replay",
+        "replay_ref",
+        "triggers"
+      ],
+      "required": [
+        "crewmate"
       ]
     },
     "crew_engine_login": {
@@ -200,6 +294,12 @@
         "scope"
       ]
     },
+    "crew_replays": {
+      "optional": [],
+      "required": [
+        "crewmate"
+      ]
+    },
     "crew_resources_get": {
       "optional": [],
       "required": []
@@ -240,6 +340,7 @@
         "agent_memory_max",
         "allow_bypass",
         "default_approval",
+        "heavy_memory_max",
         "max_agents",
         "public_url",
         "short_replies",
@@ -258,6 +359,19 @@
       "required": []
     },
     "crew_telegram_status": {
+      "optional": [],
+      "required": []
+    },
+    "crew_toolchain_record": {
+      "optional": [
+        "components",
+        "targets"
+      ],
+      "required": [
+        "channel"
+      ]
+    },
+    "crew_toolchain_status": {
       "optional": [],
       "required": []
     },
@@ -362,6 +476,7 @@
     },
     "crewmate_create": {
       "optional": [
+        "agui",
         "approval",
         "engine",
         "group",
@@ -414,9 +529,35 @@
         "text"
       ]
     },
+    "crewmate_org_allow_delegation": {
+      "optional": [],
+      "required": [
+        "id",
+        "to"
+      ]
+    },
+    "crewmate_org_set": {
+      "optional": [
+        "charter",
+        "reports_to",
+        "team"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_pause": {
       "optional": [],
       "required": [
+        "id"
+      ]
+    },
+    "crewmate_recording_set": {
+      "optional": [
+        "keep"
+      ],
+      "required": [
+        "enabled",
         "id"
       ]
     },
@@ -750,6 +891,7 @@
         "agent_io_write_bps_max",
         "agent_memory_max",
         "max_agents",
+        "mission",
         "name",
         "projects"
       ],
@@ -760,6 +902,48 @@
     "info": {
       "optional": [],
       "required": []
+    },
+    "knowledge_add": {
+      "optional": [
+        "confidence",
+        "expires"
+      ],
+      "required": [
+        "scope",
+        "text"
+      ]
+    },
+    "knowledge_decide": {
+      "optional": [],
+      "required": [
+        "action",
+        "id"
+      ]
+    },
+    "knowledge_list": {
+      "optional": [
+        "limit",
+        "scope",
+        "status"
+      ],
+      "required": []
+    },
+    "knowledge_policy_set": {
+      "optional": [
+        "ttl_days",
+        "write"
+      ],
+      "required": []
+    },
+    "knowledge_update": {
+      "optional": [
+        "confidence",
+        "expires",
+        "text"
+      ],
+      "required": [
+        "id"
+      ]
     },
     "lsp_apply_edit_result": {
       "optional": [],
@@ -1075,6 +1259,30 @@
     "shutdown": {
       "optional": [],
       "required": []
+    },
+    "team_create": {
+      "optional": [
+        "mission"
+      ],
+      "required": [
+        "group",
+        "name"
+      ]
+    },
+    "team_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "team_update": {
+      "optional": [
+        "mission",
+        "name"
+      ],
+      "required": [
+        "id"
+      ]
     },
     "upgrade": {
       "optional": [],

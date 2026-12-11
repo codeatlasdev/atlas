@@ -61,6 +61,10 @@ pub(crate) struct CrewHub {
     /// Senders for user-input actions keyed by task_id.
     pub(crate) action_waiters:
         parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<String>>>,
+    /// The receivers of the waiters `expect_action` registered, until the runner takes them (`wait_action`).
+    parked_rx: parking_lot::Mutex<
+        std::collections::HashMap<String, tokio::sync::oneshot::Receiver<String>>,
+    >,
     /// The GitHub reply of each running task that came from GitHub, by task id (`runner::reporting`).
     pub(crate) reporters:
         parking_lot::Mutex<std::collections::HashMap<String, runner::ReportingLive>>,
@@ -75,6 +79,9 @@ pub(crate) struct CrewHub {
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
+    /// The runs of every task's gate (`devenv::gate`): hostd's, so a run goes on and is recorded after its task's turn
+    /// ended; `kill_running` ends the runs of a task that is cancelled, paused or out of time.
+    pub(crate) gates: super::devenv::gate::Runs,
     /// The kill switch, mirrored from `crew.json` (`paused`): no task runs, no automation fires.
     paused: std::sync::atomic::AtomicBool,
     /// How many agents run at once (`max_agents` in `crew.json`); a task past that waits "server busy".
@@ -89,6 +96,9 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
+    /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
+    pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
@@ -99,6 +109,13 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
+    pub(crate) agui: Arc<super::agui::serve::Agui>,
+    /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
+    /// steps it reports.
+    dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
+    /// Organization memory: the records of every scope and their write policy (`knowledge`).
+    pub(crate) knowledge: super::knowledge::Knowledge,
 }
 
 impl CrewHub {
@@ -130,12 +147,14 @@ impl CrewHub {
             github_login: tokio::sync::Mutex::new(None),
             github_connect_waiters: parking_lot::Mutex::new(vec![]),
             action_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            parked_rx: parking_lot::Mutex::new(std::collections::HashMap::new()),
             reporters: parking_lot::Mutex::new(std::collections::HashMap::new()),
             tape: runner::Tape::default(),
             journal: Default::default(),
             runs: Default::default(),
             attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
+            gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
@@ -143,12 +162,31 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            unsealed: Default::default(),
             notifier: Default::default(),
             devenv: Default::default(),
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            agui: Arc::new(super::agui::serve::Agui::new(dir)),
+            dry: std::sync::OnceLock::new(),
+            knowledge: super::knowledge::Knowledge::new(dir),
         })
+    }
+
+    /// Give a hub that was never started (the scratch hub of a dry run) its back reference, which the runner needs to
+    /// run a task. `start` does the same for a live one, and then goes on to start everything else.
+    pub(crate) fn attach(&self, hub: std::sync::Weak<Hub>) {
+        let _ = self.hub_ref.set(hub);
+    }
+
+    /// The dry run this hub is, if it is one.
+    pub(crate) fn dry_run(&self) -> Option<&Arc<super::dry_run::Session>> {
+        self.dry.get()
+    }
+
+    pub(crate) fn set_dry_run(&self, session: Arc<super::dry_run::Session>) {
+        let _ = self.dry.set(session);
     }
 
     /// Whether the kill switch is on. Every path that would start a task or fire an automation asks.
@@ -218,6 +256,10 @@ impl CrewHub {
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
         // upload of their crewmate, which may never come.
         super::attachments::sweep_stale_uploads(&self.store);
+        // The folder of a crewmate whose delete was cut short by a crash: removed off the async runtime, a big one
+        // takes a while.
+        let hub_crew = self.clone();
+        std::thread::spawn(move || hub_crew.store.sweep_deleted());
         super::voice::sweep_at_start(&self.dir);
         self.telegram.set_hub(hub.clone());
         self.telegram.clone().start();
@@ -250,7 +292,14 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.
+            super::devenv::gate::recover(&hub_arc);
+            // A codex home the last version never made is made now (the root helper provisions it again), before any
+            // task asks whether codex may run unattended.
+            let for_codex = hub_arc.clone();
+            tokio::task::spawn_blocking(move || super::engine::sealed_home::repair(&for_codex));
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.
             if super::devenv::has_leftovers(&hub_arc) {
@@ -357,11 +406,27 @@ impl CrewHub {
         }
     }
 
-    /// Register a one-shot waiter for a user-input action; returns the receiver.
+    /// Register a one-shot waiter for a user-input action; returns the receiver. The one `expect_action` registered
+    /// for the card, when there is one: an answer that came in before the runner got here is in it.
     pub(crate) fn wait_action(&self, task_id: String) -> tokio::sync::oneshot::Receiver<String> {
+        if let Some(rx) = self.parked_rx.lock().remove(&task_id) {
+            return rx;
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.action_waiters.lock().insert(task_id, tx);
         rx
+    }
+
+    /// Be ready for the answer to the card of `task_id` before the card can be seen (a client that sees it answers
+    /// at once): the runner takes the waiter with `wait_action` when it gets to waiting. A task that is already
+    /// waited on (it registered itself) keeps that waiter.
+    pub(crate) fn expect_action(&self, task_id: &str) {
+        if self.action_waiting(task_id) {
+            return;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.action_waiters.lock().insert(task_id.to_string(), tx);
+        self.parked_rx.lock().insert(task_id.to_string(), rx);
     }
 
     /// Whether a runner is waiting for an answer to this task's action right now (so an answer would be read).
@@ -382,6 +447,7 @@ impl CrewHub {
 
     /// Cancel a waiting user-input action (drops the sender → receiver gets Err).
     pub(crate) fn cancel_action(&self, task_id: &str) {
+        self.parked_rx.lock().remove(task_id);
         self.action_waiters.lock().remove(task_id);
     }
 }

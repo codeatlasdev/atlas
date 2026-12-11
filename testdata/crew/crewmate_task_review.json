@@ -60,6 +60,7 @@
       "command": "echo the-gate-says-no; exit 3",
       "exit_code": 3,
       "heavy": true,
+      "log": "crew/crewmate-review/gates/g-run.log",
       "ran": true,
       "ran_at": 1700000100
     },

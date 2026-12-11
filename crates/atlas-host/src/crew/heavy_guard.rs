@@ -286,7 +286,12 @@ fn tick_blocking(hub: &Hub, now_s: u64, mem: &mut Memory, only: Option<(&str, Li
         match client.end_heavy(user, h.pid, h.slot) {
             Ok(()) => {
                 ended += 1;
-                let task = task_of(hub, crewmate_id, h.cwd.as_deref());
+                // A gate's job is the task's own run: it says it was stopped, and its task is exact.
+                let task = hub
+                    .crew
+                    .gates
+                    .note_stopped(crewmate_id, h.label.as_deref(), limit)
+                    .or_else(|| task_of(hub, crewmate_id, h.cwd.as_deref()));
                 audit_stop(
                     hub,
                     crewmate_id,

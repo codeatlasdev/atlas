@@ -69,6 +69,8 @@ pub enum Who {
     CrewmatePrivate,
     /// Owned by the crew user (hostd), in the crewmate's group so the agent can read it.
     Crew,
+    /// Owned and grouped by the crew user: a directory every crewmate shares (the heavy queue).
+    CrewOwn,
 }
 
 /// One action of a plan, in the order it must run.
@@ -114,7 +116,9 @@ pub struct PlanCfg {
 /// <dir>/work          crewmate:crew-group 2770   setgid: hostd (group) writes, files keep the group
 /// <dir>/tasks         crewmate:crew-group 2770   a worktree per task when the crewmate runs several at once (#802)
 /// <dir>/crew-runtime  crew:crewmate       0750   hostd writes what the agent reads; the agent cannot change it
+/// <dir>/crew-runtime/codex-home crew:crewmate 1770   codex's CODEX_HOME: the agent writes its state, never hostd's files (sticky)
 /// <dir>/memory.md     crewmate:crew-group 0660   the agent appends, hostd edits
+/// <root>/heavy        crew:crew           1777   the heavy queue every crewmate shares (`atlas run --heavy`, #970)
 /// ```
 pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
     let slug = slug_of(user)?;
@@ -149,10 +153,26 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
             mode: 0o750,
             owner: Who::Crew,
         },
+        // codex's own `CODEX_HOME` (R16): codex writes its state there (sessions, sqlite, sign-in), so the crewmate's
+        // group may write; the sticky bit keeps it from changing, deleting or renaming what hostd renders there
+        // (`config.toml`, `hooks.json`), so no hook file it plants can ever be loaded. The parent is not writable
+        // for the crewmate, so it cannot swap the directory itself.
+        Step::Dir {
+            path: dir.join("crew-runtime").join("codex-home"),
+            mode: 0o1770,
+            owner: Who::Crew,
+        },
         Step::File {
             path: dir.join("memory.md"),
             mode: 0o660,
             owner: Who::Crewmate,
+        },
+        // The one heavy queue of the server (`atlas_core::heavy::shared_dir`): sticky and world-writable so every
+        // crewmate, whatever its `$HOME`, takes its place in the same line and none can remove another's entry.
+        Step::Dir {
+            path: Path::new(&cfg.cm_root).join("heavy"),
+            mode: 0o1777,
+            owner: Who::CrewOwn,
         },
         Step::Egress,
     ])
@@ -686,6 +706,7 @@ impl System {
             Who::CrewmatePrivate => (cm.uid, cm.gid),
             // The crew user owns it; the group stays the crewmate's, so the agent can read it.
             Who::Crew => (crew.uid, cm.gid),
+            Who::CrewOwn => (crew.uid, crew.gid),
         })
     }
 }
@@ -1156,7 +1177,9 @@ mod tests {
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/work 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/tasks 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime 750 Crew",
+                "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime/codex-home 1770 Crew",
                 "file /var/lib/atlas-cm/3f2a9c1e5b7d/memory.md 660 Crewmate",
+                "dir /var/lib/atlas-cm/heavy 1777 CrewOwn",
                 "egress",
             ]
         );

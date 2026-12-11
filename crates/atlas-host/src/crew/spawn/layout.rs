@@ -14,6 +14,7 @@
 //!   work/                          crewmate user, crew group, 2770 (setgid): the checkout; hostd writes it
 //!                                  through the group (attachments), and never runs git in it
 //!   crew-runtime/                  crew user, group crewmate, 0750: what the agent reads, never writes
+//!     codex-home/                  crew user, group crewmate, 1770 (sticky): codex's CODEX_HOME; hostd's files in it are the crewmate's to read only
 //!   memory.md                      crewmate user, crew group, 0660: the agent appends, hostd edits
 //! ```
 //!
@@ -32,7 +33,7 @@ pub const SOCKET_ENV: &str = "ATLAS_CREW_SPAWN_SOCK";
 /// Overrides [`PROVISION_SOCKET_PATH`].
 pub const PROVISION_SOCKET_ENV: &str = "ATLAS_CREW_PROVISION_SOCK";
 /// Overrides [`CM_ROOT`]: tests keep crewmate directories in a temp dir.
-pub const ROOT_ENV: &str = "ATLAS_CREW_CM_ROOT";
+pub const ROOT_ENV: &str = atlas_core::heavy::CREW_CM_ROOT_ENV;
 
 /// The files of one isolated crewmate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +77,12 @@ impl Isolated {
     /// the hook endpoint.
     pub fn runtime(&self) -> PathBuf {
         self.dir().join("crew-runtime")
+    }
+
+    /// codex's `CODEX_HOME` for this crewmate: group-writable and sticky, so codex keeps its state here and the
+    /// crewmate still cannot touch the `config.toml` and `hooks.json` hostd renders in it (`engine::codex_home`).
+    pub fn codex_home(&self) -> PathBuf {
+        self.runtime().join("codex-home")
     }
 
     /// The memory file the prompt names: the agent appends to it, so it cannot live in the crew
@@ -141,6 +148,19 @@ pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
 /// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.
 pub const CAPTURE_DIR: &str = "/usr/local/lib/atlas-crew/capture";
 
+/// The Rust toolchains of a crew server, shared by every crewmate: one `rustup` home, installed by `atlas crew toolchain
+/// sync` as the crew user and left world-readable and not writable, so a crewmate (its own Linux user, in no shared group)
+/// runs the repository's pinned toolchain and can neither change it nor download a copy of its own into its home.
+pub const RUST_DIR: &str = "/usr/local/lib/atlas-crew/rust";
+
+/// `RUSTUP_HOME` of every crewmate process the helper starts: the toolchains, their components and targets.
+pub const RUSTUP_HOME: &str = "/usr/local/lib/atlas-crew/rust/rustup";
+
+/// The rustup proxies (`cargo`, `rustc`, `cargo-fmt`, `cargo-clippy`, `rustfmt`, ...) of the shared home: on the helper's
+/// pinned `PATH` ([`super::exec::ENGINE_DIRS`]). Not in `/usr/local/bin`: the proxies are the operator's to link by hand
+/// only on servers that never ran `atlas crew toolchain sync`.
+pub const RUST_BIN: &str = "/usr/local/lib/atlas-crew/rust/cargo/bin";
+
 /// The `atlas` of a crew server: where `atlas crew install` puts it and what hostd (and the helper) run as. The one
 /// thing the helper starts as a crewmate by absolute path, and only as the `gate` tool's `run --heavy --` form
 /// ([`super::validate::is_gate_run`]).
@@ -177,6 +197,8 @@ pub struct Setup {
     pub hook_port: u16,
     /// Where the capture runtime is installed ([`CAPTURE_DIR`]); a test gives its own.
     pub capture_dir: PathBuf,
+    /// The shared `RUSTUP_HOME` ([`RUSTUP_HOME`]): the toolchains a task's pinned `rust-toolchain.toml` is checked against.
+    pub rustup_home: PathBuf,
 }
 
 /// What this machine says about isolation.
@@ -209,6 +231,7 @@ impl Setup {
                 root: root.to_string(),
                 hook_port: HOOK_PORT,
                 capture_dir: PathBuf::from(CAPTURE_DIR),
+                rustup_home: PathBuf::from(RUSTUP_HOME),
             });
         }
         let has_users = passwd
@@ -836,6 +859,7 @@ mod tests {
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         assert_eq!(s.of(ID).unwrap().dir(), PathBuf::from("/r/3f2a9c1e5b7d"));
         assert!(s.of("../x").is_none());
@@ -916,6 +940,7 @@ mod tests {
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let want = s.of(ID).unwrap();
         for inside in [

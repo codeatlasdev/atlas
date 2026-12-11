@@ -20,11 +20,11 @@ use parking_lot::Mutex;
 
 use super::cgroup;
 use super::exec::{self, ENGINE_DIRS, Ids, Where};
-use super::git;
 use super::peer::{self, Peer};
 use super::protocol::{Request, Response};
 use super::validate::{self, CM_ROOT, Refused};
 use super::wire;
+use super::{git, readfile};
 
 /// How long an exited session stays answerable.
 const KEEP_EXITED: Duration = Duration::from_secs(10 * 60);
@@ -42,6 +42,8 @@ pub struct Config {
     /// Where the capture runtime is installed: `node <capture_dir>/runner.mjs` is the one thing besides an engine that
     /// the helper starts as a crewmate (`validate::check_spawn_in`).
     pub capture_dir: String,
+    /// The `RUSTUP_HOME` every crewmate process gets: the shared toolchains (`layout::RUSTUP_HOME`).
+    pub rustup_home: String,
     /// Directories engines are looked up in, in order.
     pub engines: Vec<String>,
     /// How a user name becomes uid/gid. Production asks the passwd database; tests, where the
@@ -139,6 +141,37 @@ impl Memory {
         }
     }
 
+    /// The leaf a heavy job of `user` (the gate's `atlas run --heavy`) joins instead of the crewmate's own: below the
+    /// crew-wide heavy node, with its budget.
+    #[cfg(target_os = "linux")]
+    pub(super) fn heavy_leaf(&self, user: &str) -> io::Result<Option<Arc<cgroup::Leaf>>> {
+        match self {
+            Self::On(pool) => pool.heavy_leaf(user).map(Some),
+            Self::Off(_) => Ok(None),
+            #[cfg(test)]
+            Self::Verdict(_) => Ok(None),
+        }
+    }
+
+    /// A new budget for the heavy jobs; answers the budget now, or why there is none.
+    fn set_heavy(&self, bytes: u64) -> Response {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(pool) => match pool.set_heavy_cap(bytes) {
+                Ok(()) => Response::MemoryCap(cgroup::Status::on(pool.heavy_cap())),
+                Err(e) => Response::Error {
+                    reason: format!("cannot change the heavy memory budget: {e}"),
+                },
+            },
+            Self::Off(_) => {
+                let _ = bytes;
+                Response::MemoryCap(self.status())
+            }
+            #[cfg(test)]
+            Self::Verdict(_) => Response::MemoryCap(self.status()),
+        }
+    }
+
     fn status(&self) -> cgroup::Status {
         match self {
             #[cfg(target_os = "linux")]
@@ -167,6 +200,7 @@ impl Config {
             crew_uid,
             cm_root: CM_ROOT.to_string(),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: ENGINE_DIRS.iter().map(|s| s.to_string()).collect(),
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
@@ -193,6 +227,8 @@ struct Entry {
     /// Another session of the same crewmate ran while this one did: the leaf's `oom_kill` counter is one for all of
     /// them, so a kill during the overlap may not have been this session's process.
     shared: bool,
+    /// A gate, in a leaf of its own below the heavy node: it never shares a leaf with another session.
+    heavy: bool,
     /// What the memory cap needs to tell, at the exit, whether the kernel killed this session.
     #[cfg(target_os = "linux")]
     watch: Option<OomWatch>,
@@ -346,7 +382,9 @@ impl Server {
                 source,
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
+            Request::SetHeavyMemory { bytes } => (self.cfg.memory.set_heavy(bytes), None),
             Request::Git(g) => git::run(&self.cfg, &g),
+            Request::ReadFile(r) => readfile::run(&self.cfg, &r),
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
@@ -365,12 +403,29 @@ impl Server {
             engines: &engines,
             cm_root: &self.cfg.cm_root,
             capture: &self.cfg.capture_dir,
+            rustup_home: &self.cfg.rustup_home,
         };
         // The crewmate's own cap (its limit, or its group's), when hostd gave it one.
         #[cfg(any(target_os = "linux", test))]
         let own = self.user_caps.lock().get(&s.user).copied();
+        // A gate (`atlas run --heavy`, the only heavy job of a crewmate) runs in the crew-wide heavy node, outside the
+        // crewmate's agent leaf: a cargo workspace's clippy has a budget of its own and an OOM there is the gate's, not
+        // the agent's. Egress and uid are unchanged (the child still becomes the crewmate); without a heavy leaf it
+        // degrades to the crewmate's own.
+        let heavy = validate::is_gate_run(&s.argv);
         #[cfg(target_os = "linux")]
-        let leaf = self.cfg.memory.leaf(&s.user)?;
+        let (leaf, heavy) = match heavy.then(|| self.cfg.memory.heavy_leaf(&s.user)) {
+            Some(Ok(leaf)) => (leaf, true),
+            failed => {
+                if let Some(Err(e)) = failed {
+                    // i18n-ignore: log
+                    eprintln!(
+                        "atlas crew-spawn: no heavy cgroup for a gate ({e}); it runs in the crewmate's own leaf"
+                    );
+                }
+                (self.cfg.memory.leaf(&s.user)?, false)
+            }
+        };
         #[cfg(target_os = "linux")]
         let (started, watch) = {
             // Counted before the child exists: a kill that happened during an earlier session of the
@@ -379,10 +434,15 @@ impl Server {
                 leaf: l.clone(),
                 before: l.oom_kills(),
                 cap: match &*self.cfg.memory {
+                    Memory::On(p) if heavy => p.heavy_cap(),
                     Memory::On(p) => p.cap_of(&s.user),
                     _ => 0,
                 },
-                source: own.map_or(cgroup::CapSource::Server, |o| o.1),
+                source: if heavy {
+                    cgroup::CapSource::Heavy
+                } else {
+                    own.map_or(cgroup::CapSource::Server, |o| o.1)
+                },
             });
             let started = exec::spawn_capped(
                 &w,
@@ -398,10 +458,11 @@ impl Server {
         let pid = started.child.id();
         let session = self.next.fetch_add(1, Ordering::Relaxed);
         let mut sessions = self.sessions.lock();
-        // Sessions of this crewmate that run now share its leaf (and so its `oom_kill` counter) with the new one.
+        // Sessions of this crewmate that run now share its leaf (and so its `oom_kill` counter) with the new one. A gate is
+        // in a leaf of its own (below the heavy node), so it shares nothing with the agent's sessions, nor they with it.
         let mut shared = false;
         for e in sessions.values_mut() {
-            if e.user == s.user && matches!(e.state, State::Running(_)) {
+            if !heavy && !e.heavy && e.user == s.user && matches!(e.state, State::Running(_)) {
                 e.shared = true;
                 shared = true;
             }
@@ -413,10 +474,16 @@ impl Server {
                 user: s.user.clone(),
                 state: State::Running(started.child),
                 shared,
+                heavy,
                 #[cfg(target_os = "linux")]
                 watch,
                 #[cfg(test)]
                 verdict: match &*self.cfg.memory {
+                    Memory::Verdict(c) if heavy => Some(cgroup::Oom {
+                        cap: *c,
+                        source: cgroup::CapSource::Heavy,
+                        shared: false,
+                    }),
                     Memory::Verdict(c) => Some(cgroup::Oom {
                         cap: own.map_or(*c, |o| o.0),
                         source: own.map_or(cgroup::CapSource::Server, |o| o.1),
@@ -608,16 +675,18 @@ impl Entry {
             let fake = self.verdict.filter(|_| code == Some(137));
             #[cfg(not(test))]
             let fake = None;
-            self.state = State::Exited {
-                code,
-                at: now,
-                oom: fake
-                    .map(|o| cgroup::Oom {
-                        shared: self.shared,
-                        ..o
-                    })
-                    .or_else(|| self.oom(code)),
-            };
+            let oom = fake
+                .map(|o| cgroup::Oom {
+                    shared: self.shared,
+                    ..o
+                })
+                .or_else(|| self.oom(code));
+            // The verdict is made: the leaf is not needed any more (a heavy job's is removed with it).
+            #[cfg(target_os = "linux")]
+            {
+                self.watch = None;
+            }
+            self.state = State::Exited { code, at: now, oom };
         }
     }
 

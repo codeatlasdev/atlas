@@ -16,18 +16,23 @@ use crate::server::Hub;
 
 /// How one crewmate runs.
 pub(crate) struct Ctx {
+    /// The turn a dry run plays instead of starting an engine (`engine::dry`).
+    dry: Option<std::sync::Arc<crate::crew::engine::dry::Replay>>,
     #[cfg(unix)]
     iso: Option<(Client, Isolated)>,
 }
 
 impl Ctx {
     pub(crate) fn of(hub: &Hub, crewmate_id: &str) -> Self {
-        Self::from_store(&hub.crew.store, crewmate_id)
+        let mut ctx = Self::from_store(&hub.crew.store, crewmate_id);
+        ctx.dry = hub.crew.dry_run().map(|d| d.replay().clone());
+        ctx
     }
 
     #[cfg(unix)]
     fn from_store(store: &crate::crew::store::CrewStore, crewmate_id: &str) -> Self {
         Self {
+            dry: None,
             iso: store
                 .isolation()
                 .zip(store.isolated(crewmate_id))
@@ -38,7 +43,7 @@ impl Ctx {
     /// No helper exists off Unix.
     #[cfg(not(unix))]
     fn from_store(_store: &crate::crew::store::CrewStore, _crewmate_id: &str) -> Self {
-        Self {}
+        Self { dry: None }
     }
 
     pub(crate) fn isolated(&self) -> Option<&Isolated> {
@@ -54,6 +59,9 @@ impl Ctx {
 
     /// Where engine processes run.
     pub(crate) fn exec(&self) -> Exec {
+        if let Some(replay) = &self.dry {
+            return Exec::dry_run(replay.clone());
+        }
         #[cfg(unix)]
         if let Some((client, iso)) = &self.iso {
             return Exec::isolated(client.clone(), iso.user.clone());
@@ -243,6 +251,7 @@ mod tests {
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let store = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));
         let c = Ctx::from_store(&store, "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b");
@@ -266,6 +275,7 @@ mod tests {
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
         let isolated = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));

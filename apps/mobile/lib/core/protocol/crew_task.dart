@@ -172,6 +172,8 @@ class TaskReview {
     this.gateCommand,
     this.gateRan = true,
     this.gateExitCode,
+    this.gateRunning = false,
+    this.gateError,
     this.captures = 0,
     this.profileStatus,
     this.profileFields = const [],
@@ -194,6 +196,12 @@ class TaskReview {
   final bool gateRan;
   final int? gateExitCode;
 
+  /// The task ended while the gate went on (`gate.running`): the server fills the result in when it ends.
+  final bool gateRunning;
+
+  /// Why the run has no verdict of its own (`gate.error`): it ran out of memory, it was cancelled.
+  final String? gateError;
+
   /// How many images the agent captured.
   final int captures;
 
@@ -202,7 +210,8 @@ class TaskReview {
   final List<String> profileFields;
 
   bool get hasGate => gateCommand != null;
-  bool get gatePassed => hasGate && gateRan && gateExitCode == 0;
+  bool get gatePassed =>
+      hasGate && gateRan && !gateRunning && gateError == null && gateExitCode == 0;
 
   /// Files the list leaves out.
   int get hiddenFiles => (filesTotal - files.length).clamp(0, filesTotal);
@@ -223,6 +232,8 @@ class TaskReview {
       gateCommand: gate?['command'] as String?,
       gateRan: gate?['ran'] as bool? ?? true,
       gateExitCode: (gate?['exit_code'] as num?)?.toInt(),
+      gateRunning: gate?['running'] as bool? ?? false,
+      gateError: gate?['error'] as String?,
       captures: ((j['captures'] as List<dynamic>?) ?? const []).length,
       profileStatus: profile?['status'] as String?,
       profileFields: [

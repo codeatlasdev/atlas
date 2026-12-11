@@ -13,7 +13,7 @@ use super::protocol::{GitReq, MAX_MESSAGE, Request, SpawnReq};
 /// Prefix of every crewmate's Linux user.
 pub const USER_PREFIX: &str = "atlas-cm-";
 /// Parent of every crewmate's directory (`<CM_ROOT>/<slug>/{home,work,crew-runtime}`).
-pub const CM_ROOT: &str = "/var/lib/atlas-cm";
+pub const CM_ROOT: &str = atlas_core::heavy::CREW_CM_ROOT;
 /// Whether `bin` is one of the binaries a crewmate can be started as by bare name: a built-in agent's, by bare name
 /// (`data/agents.json`, compiled into this binary, so the root helper's allowlist is fixed at build time).
 pub fn is_engine_binary(bin: &str) -> bool {
@@ -174,12 +174,20 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         | Request::LeafStats { user }
         | Request::EndHeavy { user, .. } => slug_of(user).map(|_| ()),
         Request::Git(g) => check_git_in(root, g),
+        Request::ReadFile(r) => {
+            dir_in(root, &r.user)?;
+            if !r.path.starts_with('/') || r.path.len() > MAX_ITEM || r.path.contains('\0') {
+                return Err(Refused::BadArg("file path"));
+            }
+            Ok(())
+        }
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
         | Request::Controllers
         | Request::Version
-        | Request::SetMemoryCap { .. } => Ok(()),
+        | Request::SetMemoryCap { .. }
+        | Request::SetHeavyMemory { .. } => Ok(()),
     }
 }
 

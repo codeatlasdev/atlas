@@ -1,4 +1,20 @@
 {
+	"mobile_crew_settings_agui_agent_failed": "{host} · a última execução falhou: {code}",
+	"mobile_crew_settings_agui_agent_idle": "{host}",
+	"mobile_crew_settings_agui_agent_label": "Agente remoto",
+	"mobile_crew_settings_agui_agent_ok": "{host} · última execução ok",
+	"mobile_crew_settings_agui_agent_unset": "Nenhum endereço ainda. Defina no computador.",
+	"mobile_crew_settings_agui_detail": "Clientes que acompanham ou conduzem execuções dos crewmates por AG-UI se conectam aqui com um token. Você liga o endpoint e cria tokens no computador.",
+	"mobile_crew_settings_agui_listening": "Escutando em {addr}",
+	"mobile_crew_settings_agui_never_used": "Nunca usado",
+	"mobile_crew_settings_agui_no_tokens": "Nenhum token.",
+	"mobile_crew_settings_agui_off": "Desligado",
+	"mobile_crew_settings_agui_revoke": "Revogar",
+	"mobile_crew_settings_agui_revoke_confirm": "Revogar {name}? Os clientes que o usam são cortados na hora.",
+	"mobile_crew_settings_agui_revoked": "Token revogado",
+	"mobile_crew_settings_agui_scope_act": "Acompanhar e conduzir",
+	"mobile_crew_settings_agui_scope_read": "Acompanhar",
+	"mobile_crew_settings_agui_title": "Endpoint AG-UI",
 	"mobile_crew_settings_allow_bypass_detail": "Desligado, esconde o Bypass e volta para Perguntar todo crewmate que sabe perguntar. Caminhos protegidos perguntam em todos os modos.",
 	"mobile_crew_settings_allow_bypass_title": "Permitir Bypass neste crew",
 	"mobile_crew_settings_allow_bypass_unattended": "Crewmates em engines sem canal de aprovação (Codex, OpenCode) sempre rodam sem perguntar, então as tarefas deles são recusadas enquanto o Bypass estiver desligado.",
@@ -9,5 +25,11 @@
 	"mobile_crew_settings_memory_sum": "{sum} de {total}",
 	"mobile_crew_settings_memory_sum_only": "{sum}",
 	"mobile_crew_settings_memory_title": "Limites de memória dos agentes",
-	"mobile_crew_settings_permissions_title": "Permissões"
+	"mobile_crew_settings_permissions_title": "Permissões",
+	"mobile_crew_settings_toolchain_detail": "Uma toolchain para todos os crewmates, instalada uma vez a partir de um computador com atlas crew toolchain sync.",
+	"mobile_crew_settings_toolchain_lacks_channel": "O Rust {channel} não está instalado",
+	"mobile_crew_settings_toolchain_lacks_parts": "O Rust {channel} não tem {parts}",
+	"mobile_crew_settings_toolchain_met": "O Rust {channel} está pronto para os crewmates",
+	"mobile_crew_settings_toolchain_none": "Nada instalado ainda",
+	"mobile_crew_settings_toolchain_title": "Toolchain do Rust"
 }

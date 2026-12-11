@@ -4,6 +4,7 @@
 library;
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -222,7 +223,9 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
+    this.engineKind,
     this.overBudget = false,
     this.budget,
     this.runningTask,
@@ -236,6 +239,7 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.org,
   });
   final String id;
   final String name;
@@ -247,6 +251,9 @@ class CrewmateEntry {
 
   /// The crew group it is in (#804); null for the default group and on a crew server before groups.
   final String? group;
+
+  /// Its team, manager and charter (#698); null while it has none, and on a crew server before teams.
+  final CrewmateOrg? org;
   final String agent;
 
   /// What it may run without asking. Changes with `crewmate_set_approval`; every client sees it live.
@@ -290,8 +297,15 @@ class CrewmateEntry {
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
 
+  /// Its engine does not run in a configuration directory hostd owns (the root helper is older than hostd): tasks that are not the owner's
+  /// wait for the opt-in. A warning is shown.
+  final bool engineUnsealed;
+
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
+
+  /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
+  final String? engineKind;
 
   /// A daily limit of its budget is used up: new tasks wait on a card (#692).
   final bool overBudget;
@@ -323,7 +337,9 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
+    engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
     budget: j['budget'] == null
         ? null
@@ -355,6 +371,7 @@ class CrewmateEntry {
     spokenReplies: j['spoken_replies'] == true,
     look: (j['look'] as Map?)?.cast<String, dynamic>(),
     group: j['group'] as String?,
+    org: CrewmateOrg.tryParse(j['org']),
   );
 }
 

@@ -12,13 +12,18 @@
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
+//! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
+//! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
+//! - `audit`     verify the hash chain of a server's audit, export it signed, show its signing key
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
 
 mod apt;
+mod audit;
 mod binary;
 mod browsers;
+mod dry_run;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -30,6 +35,7 @@ mod privileged;
 mod resources;
 #[cfg(all(test, unix))]
 mod server_sim;
+mod toolchain;
 mod transfer;
 mod update;
 mod voice;
@@ -81,9 +87,39 @@ pub enum CrewCommands {
     Resources(Box<resources::ResourcesArgs>),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// Tamper evidence for a server's audit: verify its hash chain, export it signed, show its signing key
+    Audit(audit::AuditArgs),
+    /// Rehearse a policy, trigger or budget change on a recorded task: what hostd would decide, no token spent, nothing touched
+    #[command(name = "dry-run")]
+    DryRun(dry_run::DryRunArgs),
+    /// List the recordings of a crewmate's turns (the replays `dry-run` takes)
+    Replays(dry_run::ReplaysArgs),
+    /// Turn the recording of a crewmate's turns on or off
+    Record(dry_run::RecordArgs),
+    /// Run the scenario suite (the RFC's acceptance scenarios A to H) and score each
+    Eval(dry_run::EvalArgs),
+    /// Install the Rust toolchain a project pins into the server's shared home, once for every crewmate, or check it
+    Toolchain(toolchain::ToolchainArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
+    #[command(hide = true)]
+    Gate(GateArgs),
+}
+
+/// `atlas crew gate <engine>`: a hook command of an engine that cannot ask by itself. The event is on stdin; the exit
+/// code is for the engine (2 blocks the call). Run by the engine, never by a person.
+#[derive(Debug, Args)]
+pub struct GateArgs {
+    /// The engine whose hook this is (`codex`)
+    pub engine: String,
+}
+
+impl AtlasCommand for GateArgs {
+    async fn run(self) -> Result<()> {
+        std::process::exit(atlas_host::crew::gate_cli::run(&self.engine))
+    }
 }
 
 /// `atlas crew git-credential <get|store|erase>`: git's credential helper protocol (stdin and stdout are git's).
@@ -117,7 +153,14 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::Audit(a) => a.run().await,
+            CrewCommands::DryRun(a) => a.run().await,
+            CrewCommands::Replays(a) => a.run().await,
+            CrewCommands::Record(a) => a.run().await,
+            CrewCommands::Eval(a) => a.run().await,
+            CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::Gate(a) => a.run().await,
         }
     }
 }
@@ -454,6 +497,9 @@ impl AtlasCommand for StatusArgs {
         // The helpers against hostd: the cue to run `atlas crew install` again.
         let helpers = helpers::parse(&r.exec(&helpers::script()).await?.stdout);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
+        let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
+        let unsealed = helpers::unsealed(hostd_json.as_ref());
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -466,7 +512,7 @@ impl AtlasCommand for StatusArgs {
                     "active": service.lines().next().unwrap_or_default().trim(),
                     "output": service,
                 },
-                "hostd": serde_json::from_str::<serde_json::Value>(hostd_out).ok(),
+                "hostd": hostd_json,
                 "atlas": {
                     "server": server,
                     "cli": cli,
@@ -478,8 +524,10 @@ impl AtlasCommand for StatusArgs {
                     },
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
+                // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
+                "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
-                "fix": if behind { vec![fix] } else { vec![] },
+                "fix": if behind || !unsealed.is_empty() { vec![fix] } else { vec![] },
             });
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
@@ -499,6 +547,9 @@ impl AtlasCommand for StatusArgs {
             binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
         );
         for line in helpers::lines(&helpers, server.as_deref(), &fix) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
             println!("{line}");
         }
         Ok(())

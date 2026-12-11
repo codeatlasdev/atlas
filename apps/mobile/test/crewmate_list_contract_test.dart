@@ -14,7 +14,8 @@ void main() {
   late List<dynamic> crewmates;
 
   setUpAll(() {
-    final raw = File('../../testdata/crew/crewmate_list.json').readAsStringSync();
+    final raw = File('../../testdata/crew/crewmate_list.json')
+        .readAsStringSync();
     final fixture = jsonDecode(raw) as Map<String, dynamic>;
     crewmates = fixture['crewmates'] as List<dynamic>;
   });
@@ -77,8 +78,8 @@ void main() {
       );
     });
 
-    // ── opencode crewmate: approval_supported:false ───────────────────────────────
-    test('parses opencode crewmate: approvalSupported is false', () {
+    // ── opencode crewmate: approval_supported:true (hostd's gate decides its calls) ───────────────────────────────
+    test('parses opencode crewmate: approvalSupported is true', () {
       final raw = crewmates.firstWhere(
         (b) => (b as Map)['id'] == 'crewmate-opencode',
       ) as Map<String, dynamic>;
@@ -87,11 +88,11 @@ void main() {
       expect(entry.id, 'crewmate-opencode');
       expect(entry.agent, 'opencode');
       expect(entry.state, 'idle');
-      // Real Rust producer emits approval_supported:false for opencode crewmates.
+      // Real Rust producer emits approval_supported:true for opencode crewmates (R16).
       expect(
         entry.approvalSupported,
-        isFalse,
-        reason: 'opencode crewmate must have approvalSupported=false from the real producer',
+        isTrue,
+        reason: 'opencode crewmate must have approvalSupported=true from the real producer',
       );
       expect(entry.runningTask, isNull);
     });

@@ -157,7 +157,7 @@ fn tail(f: &mut File, max: u64) -> io::Result<String> {
 }
 
 /// An anonymous file, close-on-exec, that the child writes through its own copy of the fd.
-fn scratch() -> io::Result<File> {
+pub(super) fn scratch() -> io::Result<File> {
     #[cfg(target_os = "linux")]
     let fd = {
         // SAFETY: valid NUL-terminated name.
@@ -424,6 +424,7 @@ mod tests {
             crew_uid: 0,
             cm_root: root.to_string_lossy().into_owned(),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
             resolve: super::super::exec::lookup,
             memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),

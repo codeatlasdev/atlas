@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::approval;
 use super::super::resources::{self, Effective, Source, parse_cpu, parse_hold, parse_io};
 #[cfg(unix)]
 use super::super::spawn::limits::LeafStats;
@@ -123,9 +124,7 @@ pub(crate) async fn get(hub: &Hub) -> Result<Value, String> {
 
 /// `CrewResourcesSet`: change the server's defaults, tell the helper, audit each change.
 pub(crate) async fn set(hub: &Hub, input: RatesIn, origin: &str) -> Result<Value, Failure> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can change the server's limits".into());
-    }
+    approval::owner_only(origin, "change the server's limits")?;
     let RatesChange {
         cpu_max_pct: cpu,
         io_read_bps_max: read,
@@ -204,7 +203,9 @@ fn limits_json(hub: &Hub, id: &str, eff: &Effective) -> Value {
         let source = match source {
             super::super::spawn::cgroup::CapSource::Crewmate => Source::Crewmate,
             super::super::spawn::cgroup::CapSource::Group => Source::Group,
-            super::super::spawn::cgroup::CapSource::Server => Source::Server,
+            // The heavy budget is the server's, and `own_cap` is only ever an agent's cap.
+            super::super::spawn::cgroup::CapSource::Server
+            | super::super::spawn::cgroup::CapSource::Heavy => Source::Server,
         };
         v["memory_max"] = json!({"value": value, "source": source});
     }

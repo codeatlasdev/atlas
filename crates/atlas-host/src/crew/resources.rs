@@ -178,22 +178,33 @@ pub fn heavy_vars(hold_minutes: Option<u32>, deadline: Option<u64>) -> Vec<(Stri
     v
 }
 
-/// [`heavy_vars`] for `task_id` of crewmate `crewmate_id`, as its agent is about to run: the hold that applies, and the
-/// end of what `wall_minutes` (the task's own limit, see `budget::wall`) still allows after the runs it already had.
+/// The two bounds of a heavy-queue job of `task_id` of crewmate `crewmate_id`, as its agent (or its gate) is about to run:
+/// the hold that applies (`None`: no limit) and the end of what `wall_minutes` (the task's own limit, see `budget::wall`)
+/// still allows after the runs it already had.
+pub(crate) fn heavy_bounds(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    wall_minutes: Option<u32>,
+) -> (Option<u32>, Option<u64>) {
+    let hold = effective_of(&hub.crew.store, crewmate_id)
+        .heavy_hold_minutes
+        .value;
+    (
+        (hold > 0).then_some(hold),
+        super::budget::wall::deadline(hub, task_id, wall_minutes),
+    )
+}
+
+/// [`heavy_vars`] of [`heavy_bounds`]: what goes in the environment of the agent and of the gate.
 pub(crate) fn heavy_env(
     hub: &crate::server::Hub,
     crewmate_id: &str,
     task_id: &str,
     wall_minutes: Option<u32>,
 ) -> Vec<(String, String)> {
-    let hold = effective_of(&hub.crew.store, crewmate_id)
-        .heavy_hold_minutes
-        .value;
-    let hold = (hold > 0).then_some(hold);
-    heavy_vars(
-        hold,
-        super::budget::wall::deadline(hub, task_id, wall_minutes),
-    )
+    let (hold, deadline) = heavy_bounds(hub, crewmate_id, task_id, wall_minutes);
+    heavy_vars(hold, deadline)
 }
 
 /// What a task is allowed, for the agent: `my_limits` and the note in its prompt. Only what is set, so a crewmate with no

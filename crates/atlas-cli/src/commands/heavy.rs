@@ -17,8 +17,6 @@ use super::AtlasCommand;
 const POLL: Duration = Duration::from_millis(200);
 /// How often a job behind the load or memory gate re-reads them.
 const GATE_POLL: Duration = Duration::from_secs(5);
-/// Exit code of a job that was stopped, or never started, because of its limit (`timeout(1)`'s convention).
-const EXIT_LIMIT: i32 = 124;
 /// How long a job has to end after SIGTERM before it is killed.
 const GRACE: Duration = Duration::from_secs(10);
 
@@ -177,7 +175,7 @@ pub(super) async fn run_job(
             "{}",
             t!("cmd_misc_heavy_not_started_deadline", label = &label)
         );
-        return Ok(EXIT_LIMIT);
+        return Ok(heavy::EXIT_LIMIT);
     }
     if let Some(dir) = queue {
         let mut t = dir
@@ -208,7 +206,7 @@ pub(super) async fn run_job(
                     "{}",
                     t!("cmd_misc_heavy_not_started_deadline", label = &label)
                 );
-                return Ok(EXIT_LIMIT);
+                return Ok(heavy::EXIT_LIMIT);
             }
         }
         if said {
@@ -389,7 +387,7 @@ async fn spawn_and_wait(
             }
         }
     };
-    let code = if stopped { EXIT_LIMIT } else { code };
+    let code = if stopped { heavy::EXIT_LIMIT } else { code };
     if let Some((sink, mut rx, out, err)) = pumps {
         // The pipes close with the child (or its last holder): drain what is left, in order.
         let _ = tokio::join!(out, err);
@@ -628,8 +626,14 @@ pub fn render(tag: &str, st: &Status) -> String {
                 eta = eta
             ),
         };
+        // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
+        let who = if e.job.user.is_empty() {
+            String::new()
+        } else {
+            format!("{} · ", e.job.user)
+        };
         format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {}\n",
+            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n",
             e.job.label, e.job.project, e.job.pid, what, e.job.cwd
         )
     };

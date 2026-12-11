@@ -14,6 +14,7 @@
 //! | `triggers`  | webhook, GitHub, file, service, crewmate-chain and schedule triggers        |
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `delegation`| delegation through hostd: `delegate`, `task_status`, `my_tasks`, the carve, the stricter policy (W2) |
+//! | `knowledge` | organization memory: scoped records with provenance, the write policy, the prompt block, the owner's review (R3) |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
@@ -30,9 +31,11 @@
 //! | `telegram`, `push` | delivery channels                                                    |
 //! | `mcp`       | the MCP server an engine's agent talks to (`atlas mcp --crewmate <id>`)     |
 //! | `relay`     | the Mac's relay to crew servers, for Atlas Mobile (runs on the Mac)         |
+//! | `toolchain` | the Rust toolchain a repository pins and the shared home that must hold it  |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
 pub(crate) mod actor;
+pub(crate) mod agui;
 pub(crate) mod approval;
 pub(crate) mod approval_records;
 pub(crate) mod attachments;
@@ -43,9 +46,11 @@ pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
+pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
+pub mod eval;
 pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
@@ -53,8 +58,12 @@ pub(crate) mod handlers;
 #[cfg(unix)]
 pub(crate) mod heavy_guard;
 pub(crate) mod journal;
+pub(crate) mod knowledge;
 pub(crate) mod leftovers;
+pub use audit::tool as audit_tool;
+pub(crate) use handlers::audit_chain;
 pub(crate) use handlers::groups;
+pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;
@@ -67,6 +76,7 @@ pub(crate) mod proc;
 pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
+pub mod record;
 pub mod relay;
 pub(crate) mod resources;
 pub(crate) mod run;
@@ -80,6 +90,7 @@ pub(crate) mod telegram;
 pub(crate) mod test_scope;
 #[cfg(test)]
 mod tests;
+pub mod toolchain;
 pub(crate) mod triggers;
 pub mod uigate;
 pub mod voice;
@@ -88,7 +99,7 @@ pub(crate) mod voice_card;
 
 use serde_json::{Value, json};
 
-use crate::protocol::HostCmd;
+use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
 
 pub(crate) use handlers::status::ARCHIVED as CREWMATE_ARCHIVED;
@@ -117,6 +128,7 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+pub use engine::gate_cli;
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
@@ -125,7 +137,8 @@ pub(crate) use store::{Crewmate, Task, now_s};
 
 /// The crew commands whose failure can carry a code (`crew.crewmate.archived`, `crew.group.project_outside`), or that
 /// need to know who asked: `crewmate_task`, one crewmate's status, and the definition commands a group's repositories
-/// bound (`crewmate_create`, `crewmate_update`, `crewmate_triggers_set`). Called from `server::answer`.
+/// bound (`crewmate_create`, `crewmate_update`, `crewmate_triggers_set`). The owner-only ones refuse a `crewmate:<id>`
+/// connection here (`approval::owner_only`). Called from `server::answer`.
 pub(crate) async fn handle_coded(
     hub: &Hub,
     cmd: HostCmd,
@@ -136,6 +149,65 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewAguiSet {
+            enabled,
+            bind,
+            port,
+            cors_origins,
+            allow_remote,
+        } => {
+            approval::owner_only(origin, "change the AG-UI endpoint")?;
+            handlers::agui::set(hub, enabled, bind, port, cors_origins, allow_remote, origin)
+                .map_err(Into::into)
+        }
+        HostCmd::CrewAguiTokenCreate {
+            name,
+            scopes,
+            crewmates,
+            trusted,
+            expires_in_days,
+        } => {
+            approval::owner_only(origin, "create an AG-UI token")?;
+            handlers::agui::token_create(
+                hub,
+                name,
+                scopes,
+                crewmates,
+                trusted,
+                expires_in_days,
+                origin,
+            )
+            .map_err(Into::into)
+        }
+        HostCmd::CrewAguiTokenRevoke { id } => {
+            approval::owner_only(origin, "revoke an AG-UI token")?;
+            handlers::agui::token_revoke(hub, &id, origin).map_err(Into::into)
+        }
+        HostCmd::CrewAguiEngineSet {
+            id,
+            url,
+            auth,
+            tools,
+            max_history_bytes,
+            state_bytes,
+            idle_secs,
+        } => {
+            approval::owner_only(origin, "choose where a crewmate's prompts go")?;
+            handlers::agui::engine_set(
+                hub,
+                handlers::agui::EngineSet {
+                    id,
+                    url,
+                    auth,
+                    tools,
+                    max_history_bytes,
+                    state_bytes,
+                    idle_secs,
+                },
+                origin,
+            )
+            .map_err(Into::into)
+        }
         HostCmd::CrewmatePause { id } => st::change(hub, &id, st::Change::Pause, origin),
         HostCmd::CrewmateResume { id } => st::change(hub, &id, st::Change::Resume, origin),
         HostCmd::CrewmateArchive { id } => st::change(hub, &id, st::Change::Archive, origin),
@@ -185,7 +257,37 @@ pub(crate) async fn handle_coded(
         )
         .map_err(Into::into),
         HostCmd::CrewmateBudgetRaise { id, command_id } => {
-            t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
+            t::budget_raise(hub, id, command_id.as_deref(), origin)
+        }
+        HostCmd::CrewDryRun {
+            crewmate,
+            replay,
+            replay_ref,
+            policy,
+            triggers,
+            events,
+            origin: task_origin,
+            prompt,
+        } => {
+            handlers::dry_run::run(
+                hub,
+                handlers::dry_run::Args {
+                    crewmate,
+                    replay,
+                    replay_ref,
+                    policy,
+                    triggers,
+                    events,
+                    origin: task_origin,
+                    prompt,
+                },
+                origin,
+            )
+            .await
+        }
+        HostCmd::CrewReplays { crewmate } => handlers::dry_run::replays(hub, &crewmate, origin),
+        HostCmd::CrewmateRecordingSet { id, enabled, keep } => {
+            handlers::dry_run::set_recording(hub, &id, enabled, keep, origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {
@@ -225,9 +327,7 @@ pub(crate) async fn handle_coded(
             io_write_bps_max,
             heavy_hold_minutes,
         } => {
-            if origin.starts_with("crewmate:") {
-                return Err("only the owner can change a crewmate's limits".into());
-            }
+            approval::owner_only(origin, "change a crewmate's limits")?;
             s::set_limits(
                 hub,
                 &id,
@@ -266,10 +366,13 @@ pub(crate) async fn handle_coded(
             short_replies_model,
             max_agents,
             agent_memory_max,
+            heavy_memory_max,
             default_approval,
             allow_bypass,
             public_url,
         } => {
+            // The crew's mode default, `allow_bypass` and slot caps bound every crewmate: not an agent's to move.
+            approval::owner_only(origin, "change the crew's settings")?;
             // Where GitHub sends the App's payloads (private repos' issues and comments) is the owner's to choose at
             // the computer: a phone's scope does not reach it, like the App's own setup.
             if public_url.is_some() && origin.starts_with("phone:") {
@@ -284,6 +387,7 @@ pub(crate) async fn handle_coded(
                     short_replies_model,
                     max_agents,
                     agent_memory_max,
+                    heavy_memory_max,
                     default_approval,
                     allow_bypass,
                     public_url,
@@ -304,20 +408,25 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
-        } => c::create(
-            hub,
-            name,
-            role,
-            agent,
-            mode.or(approval),
-            workdir,
-            look,
-            engine,
-            project,
-            setup_step,
-            group,
-            origin,
-        ),
+            agui,
+        } => {
+            approval::owner_only(origin, "create a crewmate")?;
+            c::create(
+                hub,
+                name,
+                role,
+                agent,
+                mode.or(approval),
+                workdir,
+                look,
+                engine,
+                project,
+                setup_step,
+                group,
+                agui,
+                origin,
+            )
+        }
         HostCmd::CrewmateUpdate {
             id,
             name,
@@ -345,9 +454,36 @@ pub(crate) async fn handle_coded(
             spoken_replies,
             origin,
         ),
-        HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
+        HostCmd::CrewmateTriggersSet { id, triggers } => {
+            approval::owner_only(origin, "change a crewmate's triggers")?;
+            s::set_triggers(hub, id, triggers)
+        }
+        HostCmd::CrewmateRoutineSet { id, routines } => {
+            approval::owner_only(origin, "change a crewmate's triggers")?;
+            s::set_routines(hub, id, routines).map_err(Into::into)
+        }
+        HostCmd::CrewmateSecretSet { id, key, value } => {
+            approval::owner_only(origin, "set a crewmate's secrets")?;
+            s::set_secret(hub, id, key, value).map_err(Into::into)
+        }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
+    }
+}
+
+/// `crew_toolchain_status` and `crew_toolchain_record` (`handlers::toolchain`), for the connection that sent them.
+pub(crate) fn toolchain_command(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
+    if !hub.crew_host {
+        return Err("this computer is not a crew server (atlas crew install)".into());
+    }
+    match cmd {
+        HostCmd::CrewToolchainStatus {} => handlers::toolchain::status(hub),
+        HostCmd::CrewToolchainRecord {
+            channel,
+            components,
+            targets,
+        } => handlers::toolchain::record(hub, origin, &channel, &components, &targets),
+        _ => Err("not a toolchain command".into()),
     }
 }
 
@@ -377,6 +513,9 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         } => t::attachment(hub, id, task, name, offset, limit),
         HostCmd::CrewmateTasks { id, limit } => t::tasks(hub, id, limit),
         HostCmd::CrewAttention {} => Ok(attention::read(hub)),
+        HostCmd::CrewAguiEngineGet { id } => handlers::agui::engine_get(hub, &id),
+        HostCmd::CrewAguiGet {} => Ok(handlers::agui::get(hub)),
+
         HostCmd::CrewRunSince {
             id,
             task,
@@ -405,8 +544,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewAudit { since, limit, kind } => a::read(hub, None, since, limit, kind),
 
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
-        HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
-        HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),

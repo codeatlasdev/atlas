@@ -125,6 +125,7 @@
 	"cmd_hostd_imported_group_renamed": "grupo {name} importado ({new_id}), era {old_id}",
 	"cmd_hostd_imported_group_renamed_name": "grupo {name} importado ({new_id}), se chamava {old_name}",
 	"cmd_hostd_imported_renamed": "{name} importado ({new_id}), era {old_id}",
+	"cmd_hostd_imported_team_policy": "equipe {name} importada ({new_id}); ela tinha regras de política onde foi exportada e elas não viajam: defina-as de novo com crew_policy_set",
 	"cmd_hostd_kept": "Mantido como está. Reinicie depois: atlas hostd --restart (ou feche os terminais e rode atlas hostd --reconcile).",
 	"cmd_hostd_login_no_terminal": "o hostd respondeu sem um terminal",
 	"cmd_hostd_mode_ask": "Perguntar",
@@ -137,6 +138,8 @@
 	"cmd_hostd_pair_no_address": "o endpoint de pareamento não tem nenhum endereço que um celular consiga acessar (sem relay e sem endereço na rede local): esta máquina está online?",
 	"cmd_hostd_profile_gate_queued": "{path} tem o gate \"{gate}\", que começa com `atlas run`: tire `atlas run --heavy --` dele, a ferramenta gate já roda o gate na fila heavy. Corrija o arquivo e tente de novo, ou escolha Aceitar mesmo assim para rodar sem gate.",
 	"cmd_hostd_profile_invalid": "{path} não pode ser usado: {error}. Corrija o arquivo e tente de novo, ou escolha Aceitar mesmo assim para rodar sem ele.",
+	"cmd_hostd_profile_rust_missing": "O projeto fixa o Rust {channel} ({file}), que este servidor não instalou para os crewmates: um crewmate não consegue baixar uma toolchain. Instale-o a partir do seu computador com `{command}` e tente novamente, ou escolha Aceitar mesmo assim para rodar sem a verificação.",
+	"cmd_hostd_profile_rust_parts_missing": "O projeto fixa o Rust {channel} ({file}), e a toolchain compartilhada deste servidor não tem {parts}: um crewmate não consegue baixá-los. Instale-os a partir do seu computador com `{command}` e tente novamente, ou escolha Aceitar mesmo assim para rodar sem a verificação.",
 	"cmd_hostd_profile_tool_missing": "{path} precisa de {tool} (de \"{command}\"), que não está instalado para este crewmate neste servidor. Instale e tente de novo, ou escolha Aceitar mesmo assim para rodar sem ele.",
 	"cmd_hostd_project_down_still_stopping": "O Atlas (pid {pid}) ainda está encerrando a stack",
 	"cmd_hostd_reconcile_upgraded": [

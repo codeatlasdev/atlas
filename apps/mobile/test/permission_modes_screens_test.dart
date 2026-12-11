@@ -449,7 +449,7 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      await t.drag(find.byType(ListView), const Offset(0, -300));
+      await t.ensureVisible(find.text('Bypass'));
       await settle(t);
       await t.tap(find.text('Bypass'));
       await settle(t);
@@ -457,7 +457,10 @@ void main() {
       expect(saved['default_approval'], 'bypass');
       expect(saved['allow_bypass'], isTrue);
 
-      // Turning Bypass off falls the default back to Ask, and the option goes.
+      // Turning Bypass off falls the default back to Ask, and the option goes. The switch is scrolled to: a card
+      // added to this list must not decide whether it is on screen.
+      await t.ensureVisible(find.byKey(const Key('crew-allow-bypass')));
+      await settle(t);
       await t.tap(find.byKey(const Key('crew-allow-bypass')));
       await settle(t);
       saved = _computer.calls('crew_settings_set').last;

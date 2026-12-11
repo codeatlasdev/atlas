@@ -4,6 +4,7 @@
  * the right crew server (e.g. `{ host: "ssh:atlas-crew@server" }`).
  */
 
+import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
 
 /**
@@ -262,6 +263,8 @@ export interface Crewmate {
 	waiting_task?: { id: string; action: TaskAction; result?: string };
 	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */
 	group?: string;
+	/** Its team, manager and charter (#698); absent while it has none, and on a crew server that predates them. */
+	org?: Org;
 	/** Unvalidated wire value; render through `normalizeLook`. */
 	look?: unknown;
 	/** Engine config (set by the onboarding conversation). */
@@ -278,6 +281,8 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
+	/** the engine does not run in a configuration directory hostd owns on this server (the root helper is older than hostd): tasks that are not the owner's wait for the opt-in. Absent otherwise. */
+	engine_unsealed?: boolean;
 	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
 	engine_mcp_not_exclusive?: boolean;
 	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
@@ -348,8 +353,16 @@ export interface TaskReview {
 	files_total: number;
 	additions: number;
 	deletions: number;
-	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. */
-	gate?: { ran: boolean; command: string; exit_code?: number | null; ran_at?: number; heavy?: boolean };
+	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. `running`: the task ended while the run went on, the server updates it when it ends. `error`: why a run has no verdict of its own (it ran out of memory, it was cancelled). */
+	gate?: {
+		ran: boolean;
+		command: string;
+		exit_code?: number | null;
+		ran_at?: number;
+		heavy?: boolean;
+		running?: boolean;
+		error?: string;
+	};
 	captures?: { name: string; path: string; mime: string }[];
 	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
 	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };

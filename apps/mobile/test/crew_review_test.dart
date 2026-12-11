@@ -108,6 +108,70 @@ void main() {
     expect(find.textContaining('Gate failed'), findsNothing);
   });
 
+  // #992: a task that ended while its gate ran says so, and the same task shows the result once hostd filled it in. Both
+  // are the real Rust `Task` (`crew::tests::devenv`).
+  testWidgets('a task that ended while its gate runs says so, then the result', (
+    t,
+  ) async {
+    CrewmateTask load(String name) => CrewmateTask.fromJson(
+      jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
+          as Map<String, dynamic>,
+    );
+    final running = load('crewmate_task_review_gate_running.json').review!;
+    expect(running.gateRunning, isTrue);
+    expect(running.gatePassed, isFalse);
+    await t.pumpWidget(
+      demoWrap(
+        Scaffold(
+          body: SingleChildScrollView(child: TaskReviewCard(review: running)),
+        ),
+        const [],
+      ),
+    );
+    await settle(t);
+    expect(find.text('Gate running'), findsOneWidget);
+    expect(find.textContaining('Gate failed'), findsNothing);
+    final filled = load('crewmate_task_review_gate_filled.json').review!;
+    expect(filled.gateRunning, isFalse);
+    expect(filled.gateExitCode, 3);
+    await t.pumpWidget(
+      demoWrap(
+        Scaffold(
+          body: SingleChildScrollView(child: TaskReviewCard(review: filled)),
+        ),
+        const [],
+      ),
+    );
+    await settle(t);
+    expect(find.text('Gate failed (exit 3)'), findsOneWidget);
+    expect(find.text('Gate running'), findsNothing);
+  });
+
+  testWidgets('a gate that ran out of memory shows the server sentence', (
+    t,
+  ) async {
+    final review = TaskReview.fromJson({
+      'files_total': 0,
+      'gate': {
+        'ran': true,
+        'command': 'cargo clippy',
+        'exit_code': 137,
+        'heavy': true,
+        'error': 'the gate ran out of memory (cap 5 GiB); raise heavy_memory_max',
+      },
+    });
+    expect(review.gatePassed, isFalse);
+    await t.pumpWidget(
+      demoWrap(Scaffold(body: TaskReviewCard(review: review)), const []),
+    );
+    await settle(t);
+    expect(
+      find.textContaining('the gate ran out of memory (cap 5 GiB)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('exit 137'), findsNothing);
+  });
+
   testWidgets('a profile with no gate has no gate line', (t) async {
     const review = TaskReview(filesTotal: 1, additions: 1);
     await t.pumpWidget(

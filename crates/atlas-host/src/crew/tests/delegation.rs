@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
+use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, wait_task_state};
 use crate::HostClient;
 use crate::crew::store::{CrewStore, Task, TaskState};
 use crate::server::Hub;
@@ -1047,8 +1047,7 @@ async fn a_task_that_waited_for_a_delegation_when_hostd_stopped_goes_back_to_wai
         r.crewmate("Reviewer", "bypass").await,
     );
     r.plan(&a, "reply '\"A saw it\"'");
-    r.client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&r.client, &r.dir).await;
 
     let store = CrewStore::new(&r.dir);
     let task = |v: Value| serde_json::from_value::<Task>(v).unwrap();
@@ -1472,7 +1471,7 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     r.held(&b, &orphan, "ls").await;
 }
 
-// F2. An engine that cannot ask (codex, opencode) always runs unattended: hostd cannot hold its calls, so it cannot apply
+// F2. An engine hostd does not stand behind (an unknown kind) always runs unattended: hostd cannot hold its calls, so it cannot apply
 // the parent's mode or rules to it. Work from a parent that is narrower than that is held for the owner, who is told why;
 // from a parent that is not narrower it goes as it always did.
 #[tokio::test(flavor = "multi_thread")]
@@ -1488,7 +1487,7 @@ async fn work_for_an_engine_that_cannot_ask_is_held_when_the_parent_is_narrower_
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]
@@ -2120,7 +2119,7 @@ async fn the_card_for_an_engine_that_cannot_ask_says_so_held_by_default_or_not()
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]

@@ -8,6 +8,7 @@
 
 use serde_json::json;
 
+use crate::crew::approval::owner_only;
 use crate::crew::store::{Task, TaskAction, TaskState};
 use crate::crew::{actor::Actor, events, now_s, runner};
 use crate::server::Hub;
@@ -25,9 +26,7 @@ pub(crate) fn answer(
     origin: &str,
 ) -> Result<(), String> {
     // A crewmate cannot approve what another (or it itself) asked: the card is the owner's.
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can decide a delegation".into());
-    }
+    owner_only(origin, "decide a delegation").map_err(|c| c.message)?;
     if value != ALLOW && value != DENY {
         return Err(format!(
             "this card is answered with \"{ALLOW}\" or \"{DENY}\""

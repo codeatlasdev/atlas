@@ -8,10 +8,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::fixture::{Hooks, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state};
+use super::fixture::{
+    Hooks, daemon, daemon_with, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state,
+};
 use super::guards::{crewmate_on, project, send, task_of};
 use crate::HostClient;
 use crate::crew::project::TEST_GIT_PROGRAM;
+use crate::crew::spawn::testing::rig;
 use crate::crew::store::{CrewStore, Task};
 
 const HANG: Duration = atlas_core::scaling::HANG;
@@ -555,6 +558,214 @@ async fn a_task_on_a_server_without_a_toolchain_tool_waits_on_a_card_naming_it_b
         "the agent never started after the tool check passed"
     );
     crate::crew::runner::set_test_agent_bin(None);
+}
+
+/// What a rustup home writes for a toolchain of this machine's channel `1.100.0`: its directory and `components` file.
+pub(super) fn install_toolchain(home: &Path, components: &[&str]) {
+    let dir = home.join("toolchains/1.100.0-x86_64-unknown-linux-gnu");
+    std::fs::create_dir_all(dir.join("lib/rustlib")).unwrap();
+    std::fs::write(dir.join("lib/rustlib/components"), components.join("\n")).unwrap();
+}
+
+/// A crewmate of the rig whose project is its own `work/` folder, which the helper lets an agent start in (a path outside the
+/// crewmate's directory is refused), and that folder.
+async fn crewmate_in_its_tree(
+    client: &HostClient,
+    r: &crate::crew::spawn::testing::Rig,
+) -> (String, PathBuf) {
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Builder", "role": "r", "agent": "claude", "approval": "auto"}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let user = crate::crew::spawn::validate::user_for(&id).unwrap();
+    let tree = PathBuf::from(r.setup().root)
+        .join(user.trim_start_matches("atlas-cm-"))
+        .join("work");
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "project": {"kind": "path", "path": tree.to_string_lossy()}}),
+        )
+        .await
+        .unwrap();
+    (id, tree)
+}
+
+async fn reasons_of(h: &Hostd, id: &str, task: &str) -> Vec<String> {
+    let parked = wait_task_state(&h.client, id, task, "waiting_action", HANG).await;
+    assert_eq!(parked["action"]["kind"], "refused", "{parked}");
+    parked["action"]["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_str().unwrap().to_string())
+        .collect()
+}
+
+// Incident #990: the profile's `toolchain` check passed on a rustup proxy, the gate then made rustup download the pinned
+// channel into the crewmate's own home (1.7 GB) and failed with `no such command: fmt`. The pin of
+// `rust-toolchain.toml` is checked against the server's shared rustup home before the agent's first turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_parked_with_the_fix_and_starts_once_it_is_installed()
+ {
+    let _bin = lock_agent_bin().await;
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("agent-started");
+    r.engine(
+        "claude",
+        &format!(
+            "CURL=/usr/bin/curl; : > '{}'; {}",
+            marker.display(),
+            Hooks::new().done("ok").script()
+        ),
+    );
+    let h = Hostd {
+        dir: tmp.path().join("hostd"),
+        client: daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await,
+        tmp,
+    };
+    let (id, proj) = crewmate_in_its_tree(&h.client, &r).await;
+    write_profile(&proj, "toolchain:\n  - cargo --version\n");
+    std::fs::write(
+        proj.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\ntargets = [\"aarch64-apple-darwin\"]\n",
+    )
+    .unwrap();
+    let task = send(&h.client, &id, "fix it").await;
+
+    // Nothing installed: the card names the channel and the whole fix, and the agent has not started.
+    let reasons = reasons_of(&h, &id, &task).await;
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
+    for want in [
+        "rust-toolchain.toml",
+        "1.100.0",
+        "atlas crew toolchain sync <ssh-target> --channel 1.100.0 --component rustfmt --component clippy --target aarch64-apple-darwin",
+    ] {
+        assert!(reasons[0].contains(want), "{want}: {reasons:?}");
+    }
+    assert!(
+        !marker.exists(),
+        "the agent started before the toolchain was checked"
+    );
+    let blocked = h.audit(Some(&id), "profile_blocked").await;
+    assert_eq!(blocked[0]["code"], "toolchain_missing", "{blocked:?}");
+    assert_eq!(blocked[0]["rust"]["channel"], "1.100.0");
+    assert_eq!(blocked[0]["rust"]["toolchain"], true);
+
+    // The channel is there, the components and the target are not: the card says which.
+    install_toolchain(
+        &r.rustup_home(),
+        &[
+            "cargo-x86_64-unknown-linux-gnu",
+            "rustc-x86_64-unknown-linux-gnu",
+            "rust-std-x86_64-unknown-linux-gnu",
+            "rustfmt-preview-x86_64-unknown-linux-gnu",
+        ],
+    );
+    let first = reasons;
+    answer(&h, &id, &task, "retry").await;
+    // The audit line is written before the new card is parked, and the task shows the old card until then: wait for
+    // the card to change, not for the audit line.
+    let start = std::time::Instant::now();
+    let reasons = loop {
+        let now = reasons_of(&h, &id, &task).await;
+        if now != first {
+            break now;
+        }
+        assert!(
+            start.elapsed() < HANG,
+            "retry did not check the toolchain again"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        reasons[0].contains("clippy, aarch64-apple-darwin") && !reasons[0].contains("rustfmt,"),
+        "only what is missing is named: {reasons:?}"
+    );
+    let blocked = h.audit(Some(&id), "profile_blocked").await;
+    let last = blocked.iter().max_by_key(|e| e["seq"].as_u64()).unwrap();
+    assert_eq!(last["rust"]["toolchain"], false, "{last}");
+    assert_eq!(last["rust"]["components"], json!(["clippy"]));
+    assert_eq!(last["rust"]["targets"], json!(["aarch64-apple-darwin"]));
+    assert!(!marker.exists());
+
+    // Installed: the task starts and ends.
+    install_toolchain(
+        &r.rustup_home(),
+        &[
+            "cargo-x86_64-unknown-linux-gnu",
+            "rustc-x86_64-unknown-linux-gnu",
+            "rust-std-x86_64-unknown-linux-gnu",
+            "rustfmt-preview-x86_64-unknown-linux-gnu",
+            "clippy-preview-x86_64-unknown-linux-gnu",
+            "rust-std-aarch64-apple-darwin",
+        ],
+    );
+    answer(&h, &id, &task, "retry").await;
+    wait_task_state(&h.client, &id, &task, "done", HANG).await;
+    assert!(
+        marker.exists(),
+        "the agent never started once the toolchain was installed"
+    );
+}
+
+// A profile that asks for no Rust tool needs none, and a repository without a pin has nothing to check the shared
+// home against: the first-word probe it always had (a cargo subcommand nobody installed).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_without_one_keeps_the_first_word_probe()
+ {
+    let _bin = lock_agent_bin().await;
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("agent-started");
+    r.engine(
+        "claude",
+        &format!(
+            "CURL=/usr/bin/curl; : > '{}'; {}",
+            marker.display(),
+            Hooks::new().done("ok").script()
+        ),
+    );
+    let h = Hostd {
+        dir: tmp.path().join("hostd"),
+        client: daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await,
+        tmp,
+    };
+    let (id, proj) = crewmate_in_its_tree(&h.client, &r).await;
+    // A pin nothing in the profile asks for.
+    std::fs::write(
+        proj.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.0\"\n",
+    )
+    .unwrap();
+    // `env` is in /usr/bin on Linux and macOS: the helper's pinned directories hold no /bin.
+    write_profile(&proj, "toolchain:\n  - env true\n");
+    let task = send(&h.client, &id, "go").await;
+    wait_task_state(&h.client, &id, &task, "done", HANG).await;
+    assert!(marker.exists());
+    std::fs::remove_file(&marker).unwrap();
+
+    // A Rust entry and no pin: the probe looks for the program where the helper does, and does not find it.
+    std::fs::remove_file(proj.join("rust-toolchain.toml")).unwrap();
+    write_profile(
+        &proj,
+        "toolchain:\n  - cargo-not-installed-here --version\n",
+    );
+    let task = send(&h.client, &id, "go again").await;
+    let reasons = reasons_of(&h, &id, &task).await;
+    assert!(
+        reasons[0].contains("needs cargo-not-installed-here")
+            && !reasons[0].contains("toolchain sync"),
+        "{reasons:?}"
+    );
+    assert!(!marker.exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

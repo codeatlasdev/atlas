@@ -128,6 +128,48 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
+    /// A hub on `dir` that listens on nothing and starts nothing: no socket, no hook server, no ticker, no Telegram, relay
+    /// or push, no phone link. The crew dry run's hub (`crew::dry_run`, #708): its runner, gate and approval code are
+    /// the real ones, and nothing outside `dir` can be reached through it.
+    pub(crate) fn scratch(dir: &Path) -> Result<Arc<Hub>> {
+        std::fs::create_dir_all(dir)?;
+        let lock = lock_pid(dir)?;
+        let scroll_dir = paths::scrollback_dir(dir);
+        std::fs::create_dir_all(&scroll_dir)?;
+        let (lsp_tx, _lsp_rx) = mpsc::channel(1);
+        let hub = Arc::new(Hub {
+            sessions: Mutex::new(HashMap::new()),
+            scroll_dir,
+            dir: dir.to_path_buf(),
+            started: Instant::now(),
+            token: String::new(),
+            next_conn: AtomicU64::new(1),
+            pending: Pending::default(),
+            hello_timeout: HELLO_TIMEOUT,
+            stop: Notify::new(),
+            closing: AtomicBool::new(false),
+            handed_off: Arc::new(Notify::new()),
+            upgraded: tokio::sync::Mutex::new(false),
+            lock,
+            lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
+            subscribers: Mutex::new(HashMap::new()),
+            wants: Mutex::new(HashMap::new()),
+            conn_origins: Mutex::new(HashMap::new()),
+            lsp_docs: Mutex::new(HashMap::new()),
+            agents: Arc::new(crate::agents::AgentHub::default()),
+            mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
+            crew: crate::crew::CrewHub::new(dir, None, None),
+            crew_host: true,
+            registry: dir.to_path_buf(),
+            desktop: Default::default(),
+            update: crate::update::Update::new(None),
+            crew_relay: Arc::new(crate::crew::relay::CrewRelay::new(dir, dir, None)),
+            lab: None,
+        });
+        hub.crew.attach(Arc::downgrade(&hub));
+        Ok(hub)
+    }
+
     /// Where the desktop's project registry lives (see [`ServeOpts::registry`]).
     pub(crate) fn data_dir(&self) -> &Path {
         &self.registry
@@ -179,9 +221,19 @@ impl Hub {
             "hostname": hostname(),
             "queued": self.queued(),
         });
+        // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
+        // tells the owner what to run.
+        let unsealed = self.crew.unsealed.lock().clone();
+        if !unsealed.is_empty() {
+            info["engine_unsealed"] = json!(unsealed);
+        }
         // What the last update check found; absent until one is on record (`atlas_update_check` makes one).
         if let Some(update) = crate::update::cached(&self.registry) {
             info["update"] = update;
+        }
+        // A crew server also says what its gates may use together (`crew_settings_get.heavy_memory` has the helper's answer).
+        if self.crew_host {
+            info["crew"] = json!({"heavy_memory": crate::crew::memory_cap::heavy_figures(self)});
         }
         info
     }
@@ -668,6 +720,11 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
             .loopback_only(opts.mobile_loopback),
     );
     let crew = crate::crew::CrewHub::new(dir, opts.isolation.clone(), opts.isolation_fault.clone());
+    mobile.share_audit(crew.audit.clone());
+    if opts.crew_host {
+        // The audit signing key exists from the start: a read-only command never has to make one.
+        let _ = crew.audit.signer();
+    }
     let registry = opts
         .registry
         .clone()
@@ -899,11 +956,13 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 // explicitly: open client connections and blocked reader threads must not
                 // keep a retired daemon alive, and nothing here may signal the children.
                 drop(listener);
+                hub.crew.agui.flush();
                 hub.stop_lsp().await;
                 std::process::exit(0);
             }
         }
     }
+    hub.crew.agui.flush();
     hub.kill_all().await;
     let _ = ipc::remove_stale(&sock);
     drop(listener);
@@ -1332,6 +1391,10 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::voice::handle(hub, cmd, &origin).await
         }
+        cmd @ (HostCmd::CrewToolchainStatus {} | HostCmd::CrewToolchainRecord { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::toolchain_command(hub, cmd, &origin)
+        }
         // One crewmate's status, and the task an archived crewmate refuses with `crew.crewmate.archived`.
         cmd @ (HostCmd::CrewmatePause { .. }
         | HostCmd::CrewmateResume { .. }
@@ -1341,8 +1404,14 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
+        | HostCmd::CrewAguiSet { .. }
+        | HostCmd::CrewAguiTokenCreate { .. }
+        | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateMemorySet { .. }
-        | HostCmd::CrewmateTriggersSet { .. }) => {
+        | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateRoutineSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
@@ -1350,8 +1419,20 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewPolicyGet { .. }
-        | HostCmd::CrewPolicySet { .. }) => {
+        | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CrewDryRun { .. }
+        | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewmateRecordingSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
+        // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
+        cmd @ (HostCmd::KnowledgeList { .. }
+        | HostCmd::KnowledgeAdd { .. }
+        | HostCmd::KnowledgeUpdate { .. }
+        | HostCmd::KnowledgeDecide { .. }
+        | HostCmd::KnowledgePolicySet { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::knowledge::handle(hub, cmd, &origin)
         }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
         cmd @ (HostCmd::GroupList {}
@@ -1369,6 +1450,22 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateSetGroup { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::groups::handle(hub, cmd, &origin)
+        }
+        // Teams, a crewmate's place and the delegation pairs of an edge (`crew.team.*`, `crew.org.*`).
+        cmd @ (HostCmd::TeamCreate { .. }
+        | HostCmd::TeamUpdate { .. }
+        | HostCmd::TeamDelete { .. }
+        | HostCmd::CrewmateOrgSet { .. }
+        | HostCmd::CrewmateOrgAllowDelegation { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::org::handle(hub, cmd, &origin)
+        }
+        cmd @ (HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditAccept { .. }
+        | HostCmd::CrewAuditKey {}) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::audit_chain::handle(hub, cmd, &origin).await
         }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
@@ -1656,10 +1753,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewAttention {}
         | HostCmd::CrewRunSince { .. }
+        | HostCmd::CrewAguiEngineGet { .. }
+        | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
-        | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
@@ -1731,6 +1828,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewGithubAppRemove {}
         | HostCmd::CrewVoiceStatus {}
         | HostCmd::CrewVoiceSet { .. }
+        | HostCmd::CrewToolchainStatus {}
+        | HostCmd::CrewToolchainRecord { .. }
         | HostCmd::CrewmateVoicePut { .. }
         | HostCmd::CrewmateTranscribe { .. }
         | HostCmd::CrewmatePause { .. }
@@ -1740,11 +1839,20 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CrewDryRun { .. }
+        | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewmateRecordingSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
+        | HostCmd::CrewAguiSet { .. }
+        | HostCmd::CrewAguiTokenCreate { .. }
+        | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateRoutineSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
@@ -1760,7 +1868,21 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupSecrets { .. }
         | HostCmd::GroupSecretSet { .. }
         | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditAccept { .. }
+        | HostCmd::CrewAuditKey {}
         | HostCmd::GroupDefaultsSet { .. }
+        | HostCmd::KnowledgeList { .. }
+        | HostCmd::KnowledgeAdd { .. }
+        | HostCmd::KnowledgeUpdate { .. }
+        | HostCmd::KnowledgeDecide { .. }
+        | HostCmd::KnowledgePolicySet { .. }
+        | HostCmd::TeamCreate { .. }
+        | HostCmd::TeamUpdate { .. }
+        | HostCmd::TeamDelete { .. }
+        | HostCmd::CrewmateOrgSet { .. }
+        | HostCmd::CrewmateOrgAllowDelegation { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

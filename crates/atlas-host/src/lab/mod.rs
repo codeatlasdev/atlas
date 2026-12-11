@@ -142,6 +142,12 @@ pub fn route(cmd: &HostCmd) -> Route {
         C::CrewmateList {}
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewAguiEngineGet { .. }
+        | C::CrewAguiEngineSet { .. }
+        | C::CrewAguiGet {}
+        | C::CrewAguiSet { .. }
+        | C::CrewAguiTokenCreate { .. }
+        | C::CrewAguiTokenRevoke { .. }
         | C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }
@@ -163,6 +169,16 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
+        | C::KnowledgeList { .. }
+        | C::KnowledgeAdd { .. }
+        | C::KnowledgeUpdate { .. }
+        | C::KnowledgeDecide { .. }
+        | C::KnowledgePolicySet { .. }
+        | C::TeamCreate { .. }
+        | C::TeamUpdate { .. }
+        | C::TeamDelete { .. }
+        | C::CrewmateOrgSet { .. }
+        | C::CrewmateOrgAllowDelegation { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }
@@ -178,9 +194,15 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateUsage { .. }
         | C::CrewmateAudit { .. }
         | C::CrewAudit { .. }
+        | C::CrewAuditVerify { .. }
+        | C::CrewAuditHead { .. }
+        | C::CrewAuditAccept { .. }
+        | C::CrewAuditKey {}
         | C::CrewTelegramSet { .. }
         | C::CrewTelegramLink {}
         | C::CrewVoiceStatus {}
+        | C::CrewToolchainStatus {}
+        | C::CrewToolchainRecord { .. }
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }
@@ -208,6 +230,9 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewSettingsGet {}
         | C::CrewPolicyGet { .. }
         | C::CrewPolicySet { .. }
+        | C::CrewDryRun { .. }
+        | C::CrewReplays { .. }
+        | C::CrewmateRecordingSet { .. }
         | C::CrewEngineLogin { .. }
         | C::CrewEngineStatus { .. }
         | C::CrewResourcesGet {}

@@ -94,6 +94,11 @@ fn stop(hub: &Hub, crewmate_id: &str, task_id: &str, minutes: u32, used_s: u64) 
     crate::crew::heavy_guard::end_for_task(hub, crewmate_id);
 }
 
+/// Was `task_id` stopped for its limit already (the stop that named it has not been taken yet)?
+pub(crate) fn stopped(hub: &Hub, task_id: &str) -> bool {
+    hub.crew.budget.wall_stopped(task_id)
+}
+
 /// The sentence a task stopped by the wall limit ends with, in the server's language (the stable name is
 /// `Task::error_code`).
 pub(crate) fn message(hub: &Hub, minutes: u32) -> String {

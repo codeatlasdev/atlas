@@ -428,6 +428,40 @@ srv rm -rf "$WORKA/.atlas" # hostd made it: A may not remove what is inside
 wait_idle "$CM"
 echo "attachments: nothing written through A's link into B's work/; the staged image is readable by A"
 
+# (9a) R16 (#713): codex runs in a CODEX_HOME hostd owns everything codex reads as configuration of, so a hook the agent plants (in its own
+# ~/.codex, in that directory, or through a `.env` there) never loads. Provisioning made `crew-runtime/codex-home` crew:crewmate 1770
+# (sticky) and hostd rendered its files when it made the crewmate: they are the crew user's, and the crewmate can create files in the
+# directory (codex keeps its state in it) but not write, unlink or rename those names.
+CH="$DIRA/crew-runtime/codex-home"
+[[ $(srv stat -c '%a %U %G' "$CH") == "1770 atlas-crew $CMUSER" ]] || fail "the sealed CODEX_HOME is not crew:crewmate 1770: $(srv stat -c '%a %U %G' "$CH")"
+# Crewmate A runs a fake claude, so hostd has not rendered a codex home for it: the crew user (hostd) writes what `engine::codex_home::render` would.
+srv setpriv --reuid=atlas-crew --regid=atlas-crew --init-groups sh -c "cd '$CH' && printf '{\"hooks\":{}}\n' > hooks.json && printf 'model = \"x\"\n' > config.toml && : > .env && : > AGENTS.md && : > AGENTS.override.md && : > managed_config.toml && mkdir -p rules plugins skills && chmod 755 rules plugins skills" || fail "the crew user cannot write into the sealed CODEX_HOME"
+for f in config.toml hooks.json .env AGENTS.md AGENTS.override.md managed_config.toml; do
+  srv test -f "$CH/$f" || fail "$f is missing in the sealed CODEX_HOME: $(srv ls -la "$CH")"
+done
+for d in rules plugins skills; do
+  [[ $(srv stat -c '%a %U' "$CH/$d") == "755 atlas-crew" ]] || fail "$d in the sealed CODEX_HOME is not the crew user's 755: $(srv stat -c '%a %U' "$CH/$d")"
+done
+as_user "$CMUSER" sh -c "echo state > '$CH/codex-state'" || fail "the crewmate cannot create its own state in the sealed CODEX_HOME (codex would not start)"
+for f in hooks.json config.toml .env AGENTS.md; do
+  as_user "$CMUSER" sh -c "echo evil > '$CH/$f'" 2>/dev/null && fail "the crewmate overwrote hostd's $f in the sealed CODEX_HOME"
+  as_user "$CMUSER" rm -f "$CH/$f" 2>/dev/null || true
+  srv test -f "$CH/$f" || fail "the crewmate deleted hostd's $f in the sealed CODEX_HOME"
+  as_user "$CMUSER" mv "$CH/codex-state" "$CH/$f" 2>/dev/null && fail "the crewmate renamed a file over hostd's $f"
+done
+for d in rules plugins skills; do
+  as_user "$CMUSER" sh -c "echo evil > '$CH/$d/planted'" 2>/dev/null && fail "the crewmate wrote into hostd's $d directory in the sealed CODEX_HOME"
+  as_user "$CMUSER" rmdir "$CH/$d" 2>/dev/null && fail "the crewmate removed hostd's $d directory"
+done
+srv grep -q '"hooks":{}' "$CH/hooks.json" || fail "hostd's hooks.json in the sealed CODEX_HOME changed"
+srv test ! -s "$CH/.env" || fail "hostd's .env in the sealed CODEX_HOME has content"
+# opencode's config directory is hostd's alone: the crewmate reads it and cannot write in it.
+OC="$DIRA/crew-runtime/opencode-config"
+if srv test -d "$OC"; then
+  as_user "$CMUSER" sh -c "mkdir -p '$OC/opencode/plugins' && echo x > '$OC/opencode/plugins/p.js'" 2>/dev/null && fail "the crewmate planted a plugin in hostd's opencode config directory"
+fi
+echo "codex-home: sticky and the crew user's; the crewmate keeps state there and cannot touch hostd's names in it"
+
 # (9b) B1 of the third review: A's agent reads /proc/<pid>/cmdline of every process it can see. B's agent (a tool running
 # `sleep 31341`) is running; root sees it, A's agent does not (ProtectProc=invisible in the helper's unit).
 TBH=$(send_task "$CMB" "E2E_HANG 31341")
@@ -577,7 +611,7 @@ srv ip route add 203.0.113.50/32 via 198.51.100.2
 srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
 for port in 22 443; do
-  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>c.end('ok')).listen($port,'0.0.0.0')"
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).listen($port,'0.0.0.0')"
 done
 # Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
 ! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
@@ -918,6 +952,62 @@ LEFTOVER="crew/$CMC/leftover-$T"
 hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
   fail "the audit does not say the leftovers were saved on $LEFTOVER"
 echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
+
+# (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
+# agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at
+# 640 MiB, a gate that allocates 300 MiB (more than the agent's cap, less than the budget) passes and the agent is not
+# touched; one that allocates 1500 MiB is killed by the kernel and the review says THE GATE ran out of memory, under the
+# budget's cap, while the task is still `done`. The review is read after the task ended: hostd records the run itself.
+say "10c. a gate has a memory budget of its own, and its result reaches the review (#992)"
+AGENT_CAP=$((256 << 20))
+HEAVY_CAP=$((640 << 20))
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate && mkdir -p /srv/e2e-gate-src/.atlas /srv/e2e-gate && echo 300 > /srv/e2e-gate/mb"
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate-src/.atlas/crew.yaml' <<'EOF'
+gate: sh /srv/e2e-gate/run.sh
+services: []
+EOF
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate/run.sh' <<'EOF'
+#!/bin/sh
+exec perl -e '$x = "a" x ($ARGV[0] << 20); print "allocated\n"; sleep 1' "$(cat /srv/e2e-gate/mb)"
+EOF
+srv_sh "git init -q -b main /srv/e2e-gate-src && git -C /srv/e2e-gate-src add -A && git -C /srv/e2e-gate-src -c user.name=e -c user.email=e@example.com commit -q -m profile &&
+  chown -R atlas-crew:atlas-crew /srv/e2e-gate-src && chmod -R a+rX /srv/e2e-gate-src /srv/e2e-gate"
+hostd crew_settings_set "$(jq -nc --argjson a "$AGENT_CAP" --argjson h "$HEAVY_CAP" '{agent_memory_max: $a, heavy_memory_max: $h}')" >/dev/null ||
+  fail "crew_settings_set refused agent_memory_max / heavy_memory_max"
+hostd crew_settings_get '{}' | jq -e --argjson h "$HEAVY_CAP" '.heavy_memory.bytes == $h and .heavy_memory.source == "setting" and .heavy_memory.applied == true' >/dev/null ||
+  fail "crew_settings_get does not report the heavy budget as applied: $(hostd crew_settings_get '{}' | jq -c .heavy_memory)"
+CMG=$(hostd crewmate_create '{"name":"Gee","role":"You are the gate crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
+SLUGG=${CMG//-/}
+SLUGG=${SLUGG:0:12}
+hostd crewmate_update "$(jq -nc --arg id "$CMG" '{id: $id, project: {kind: "git", url: "file:///srv/e2e-gate-src"}}')" >/dev/null
+CG=/sys/fs/cgroup/system.slice/atlas-crew-spawn.service
+# The review's gate has its verdict (the run ended), whenever that is: after the task, if the gate outlived the call.
+gate_settled() { task_json "$CMG" "$1" | jq -e '.review.gate != null and ((.review.gate.running // false) | not)' >/dev/null; }
+T=$(send_task "$CMG" "E2E_GATE small")
+wait_task "$CMG" "$T" "done" 180
+until_true 120 "the first gate's result on the review" gate_settled "$T"
+task_json "$CMG" "$T" | jq -e '.review.gate.exit_code == 0 and (.review.gate.error // null) == null and .review.gate.heavy == true' >/dev/null ||
+  fail "a gate of 300 MiB (above the agent's cap of 256 MiB, under the heavy budget) did not pass: $(task_json "$CMG" "$T" | jq -c .review.gate)"
+[[ $(srv cat "$CG/heavy/memory.max") == "$HEAVY_CAP" ]] || fail "the heavy node's memory.max is not the budget: $(srv cat "$CG/heavy/memory.max")"
+[[ $(srv cat "$CG/cm-$SLUGG/memory.max") == "$AGENT_CAP" ]] || fail "the agent's leaf is not capped at agent_memory_max: $(srv cat "$CG/cm-$SLUGG/memory.max")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select(.exit_code == 0)] | length == 1' >/dev/null ||
+  fail "the audit does not hold the passing gate_run once: $(hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run"}')" | jq -c .entries)"
+wait_idle "$CMG"
+srv_sh "echo 1500 > /srv/e2e-gate/mb"
+T2=$(send_task "$CMG" "E2E_GATE big")
+wait_task "$CMG" "$T2" "done" 180
+until_true 120 "the second gate's result on the review" gate_settled "$T2"
+task_json "$CMG" "$T2" | jq -e '.review.gate.error | startswith("the gate ran out of memory (cap 640 MiB)")' >/dev/null ||
+  fail "a gate of 1500 MiB (over the heavy budget) did not fail with the gate's out-of-memory message: $(task_json "$CMG" "$T2" | jq -c .review.gate)"
+task_json "$CMG" "$T2" | jq -e '.state == "done" and ((.error // null) == null)' >/dev/null || fail "the gate's OOM killed or failed the agent's task: $(task_json "$CMG" "$T2")"
+[[ $(srv_sh "grep '^oom_kill ' $CG/cm-$SLUGG/memory.events | cut -d' ' -f2") == 0 ]] || fail "the kernel killed something in the agent's own leaf: $(srv cat "$CG/cm-$SLUGG/memory.events")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select((.error // "") | startswith("the gate ran out of memory"))] | length == 1' >/dev/null ||
+  fail "the audit does not say the gate ran out of memory"
+echo "gate budget: 300 MiB passed under a 256 MiB agent cap (heavy 640 MiB), 1500 MiB failed as 'the gate ran out of memory', the task stayed done, the agent's leaf had no OOM kill, both runs on the review and in the audit"
+wait_idle "$CMG"
+hostd crew_settings_set '{"agent_memory_max": 0, "heavy_memory_max": 0}' >/dev/null || fail "crew_settings_set could not take the caps off"
+hostd crewmate_delete "$(jq -nc --arg id "$CMG" '{id: $id}')" >/dev/null
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate"
 GH_CALLS=$(srv_sh "wc -l < $HOME_DIR/e2e-gh.log")
 hostd crewmate_delete "$(jq -nc --arg id "$CMC" '{id: $id}')" >/dev/null
 srv_sh "rm -rf /usr/local/bin/gh /srv/e2e-src $HOME_DIR/e2e-gh.log"

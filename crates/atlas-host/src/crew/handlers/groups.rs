@@ -98,6 +98,8 @@ pub(crate) fn group_json(hub: &Hub, g: &Group, members: &[String]) -> Value {
     // What the group carries for its members (#805): the defaults. The instructions are `group_instructions`; a
     // secret is never here, its names are `group_secrets`.
     v["defaults"] = serde_json::to_value(hub.crew.store.group_defaults(&g.id)).unwrap_or_default();
+    // Its teams (#698), each with its members; empty for a group that has none.
+    v["teams"] = json!(super::org::teams_of(hub, &g.id));
     v
 }
 
@@ -130,6 +132,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             agent_io_read_bps_max,
             agent_io_write_bps_max,
             agent_heavy_hold_minutes,
+            mission,
         } => update(
             hub,
             &id,
@@ -143,11 +146,12 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
                 io_write_bps_max: agent_io_write_bps_max,
                 heavy_hold_minutes: agent_heavy_hold_minutes,
             },
+            mission,
         ),
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
         HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
-        HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref()),
+        HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref(), origin),
         cmd @ (HostCmd::GroupInstructions { .. }
         | HostCmd::GroupInstructionsSet { .. }
         | HostCmd::GroupSecrets { .. }
@@ -196,6 +200,7 @@ fn update(
     max_agents: Option<usize>,
     agent_memory_max: Option<u64>,
     rates: super::resources::RatesIn,
+    mission: Option<String>,
 ) -> Result<Value, Failure> {
     let rates = rates.check("agent_")?;
     // `0` takes a limit off, like `agent_memory_max` of the crew settings.
@@ -209,6 +214,8 @@ fn update(
             .map(super::super::memory_cap::parse_setting)
             .transpose()
             .map_err(|e| invalid_argument("agent_memory_max", "invalid", e))?,
+        // `""` takes it off (blank is none).
+        mission: mission.map(Some),
     };
     let (before, g) = hub
         .crew
@@ -227,6 +234,7 @@ fn update(
     changed("name", json!(before.name), json!(g.name));
     changed("projects", json!(before.projects), json!(g.projects));
     changed("max_agents", json!(before.max_agents), json!(g.max_agents));
+    changed("mission", json!(before.mission), json!(g.mission));
     changed(
         "agent_memory_max",
         json!(before.agent_memory_max),
@@ -269,10 +277,24 @@ fn update(
 /// `GroupDelete`: refused while the group has members (`crew.group.not_empty`).
 fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
     let g = hub.crew.store.load_group(id).map_err(failure)?;
+    // The group's directory, and the teams in it, go with it; a team's policy file is elsewhere and stays (team ids are
+    // never reused: what is left binds nobody).
+    let teams = hub.crew.store.list_teams(id);
     hub.crew.store.delete_group(id).map_err(|e| match e {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
+    // The group's own scope goes with it (it has no member, and no team to read it).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(g.id.clone()));
+    for t in &teams {
+        hub.crew.audit.record(
+            None,
+            "team_deleted",
+            json!({"id": t.id, "group": g.id, "name": t.name, "with_group": true}),
+        );
+    }
     hub.crew
         .audit
         .record(None, "group_deleted", json!({"id": g.id, "name": g.name}));
@@ -318,8 +340,13 @@ fn change_status(hub: &Hub, id: &str, to: Status, origin: &str) -> Result<Value,
 /// `CrewmateSetGroup`: `group` of `None` is the default group. Moving a crewmate into a paused group holds it at
 /// once (its running task is cancelled, error `paused`); moving it out of one lets its queue run, if its own
 /// status allows.
-fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure> {
+fn set_group(hub: &Hub, id: &str, group: Option<&str>, origin: &str) -> Result<Value, Failure> {
     let store = &hub.crew.store;
+    // A team is of one group: leaving the group leaves the team, and its rules stop binding. From a phone that is refused
+    // when the team has rules (`crew.org.policy_bound`).
+    if store.group_of(id).as_deref() != group {
+        super::org::leave_allowed(hub, id, origin)?;
+    }
     // A member's checkout and automations are inside its group's repositories: a move is no way around that.
     if let Some(g) = group {
         let g = store.load_group(g).map_err(failure)?;
@@ -329,6 +356,10 @@ fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure>
         if let Some(outside) = g.outside(crewmate.project.as_ref(), &crewmate.triggers) {
             return Err(project_outside(&g, &outside).into());
         }
+    }
+    // Its secrets, as its readers scrub with them, are about to change: what it wrote to shared scopes goes back to the owner.
+    if store.group_of(id).as_deref() != group {
+        super::super::knowledge::writer_removed(hub, id, super::super::knowledge::WRITER_MOVED);
     }
     let before = store.assign_group(id, group).map_err(failure)?;
     let crewmate = store

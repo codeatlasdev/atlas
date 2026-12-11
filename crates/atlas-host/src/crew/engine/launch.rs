@@ -75,6 +75,10 @@ impl Cmd {
 pub struct Exec {
     #[cfg(unix)]
     iso: Option<(Client, String)>,
+    /// A dry run: the engine's turn is this recorded stream and no process may start (`engine::dry`).
+    dry: Option<std::sync::Arc<super::dry::Replay>>,
+    /// What this turn prints is kept as a replay file (`crew::record`): the crewmate's recording is on.
+    rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
 }
 
 impl Exec {
@@ -88,7 +92,47 @@ impl Exec {
     pub fn isolated(client: Client, user: String) -> Self {
         Self {
             iso: Some((client, user)),
+            ..Self::default()
         }
+    }
+
+    /// The file at `path` as this turn's crewmate reads it (at most 64 KiB, a regular file, no more than the crewmate can read), or
+    /// an error (its text) when it is not an isolated turn or the file cannot be read that way: not a regular file, over the cap, not
+    /// readable by the crewmate, or a root helper that does not know the request. Blocking: call it from `spawn_blocking`.
+    pub fn read_file_as_crewmate(&self, path: &str) -> Result<String, String> {
+        #[cfg(unix)]
+        {
+            let (client, user) = self.iso.as_ref().ok_or("not an isolated turn")?;
+            let bytes = client.read_file(user, path).map_err(|e| e.to_string())?;
+            String::from_utf8(bytes).map_err(|_| "not UTF-8".to_string())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            Err("not an isolated turn".to_string())
+        }
+    }
+
+    /// A dry run: turns are answered from `replay`, and any other process is refused.
+    pub fn dry_run(replay: std::sync::Arc<super::dry::Replay>) -> Self {
+        Self {
+            dry: Some(replay),
+            ..Self::default()
+        }
+    }
+
+    /// This executor, and what the turn prints kept by `rec`.
+    pub(crate) fn with_recorder(
+        mut self,
+        rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
+    ) -> Self {
+        self.rec = rec;
+        self
+    }
+
+    /// The recorded turn of a dry run.
+    pub fn replay(&self) -> Option<&std::sync::Arc<super::dry::Replay>> {
+        self.dry.as_ref()
     }
 
     /// Whether the process runs as the crewmate's own user (through the helper).
@@ -112,6 +156,9 @@ pub struct Output {
     pub stdout: String,
     /// Empty through the helper (merged into `stdout`).
     pub stderr: String,
+    /// The kernel killed the process for memory under the heavy budget (a gate, `cgroup::CapSource::Heavy`). An agent's
+    /// own kill is an `Err` of [`output`] (its turn is dead); a gate's is its result, which the caller reports.
+    pub oom: Option<crate::crew::spawn::cgroup::Oom>,
 }
 
 impl Output {
@@ -143,6 +190,9 @@ pub struct TurnCtx<'a> {
     pub hook_token: &'a str,
     /// PTY pane key for permission prompts (`crew:<id>:<task_id>`).
     pub pane_key: &'a str,
+    /// What this turn's gate must say when it reports in (`approval::State::gate_begin`): a hook or plugin that did not start
+    /// from this turn's environment cannot (R16). Empty for an engine with no gate.
+    pub gate_nonce: &'a str,
     /// Crewmate-scoped secrets, forwarded as env vars (hostd's `ATLAS_*` always win over them).
     pub extra_env: &'a BTreeMap<String, String>,
     pub work_dir: &'a str,
@@ -152,6 +202,9 @@ pub struct TurnCtx<'a> {
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.
     pub exec: &'a Exec,
+    /// The crewmate's folder in hostd's store (`<store>/crew/<id>/`), where the `agui` engine keeps its files: the
+    /// one engine with no process, so none of the others read it.
+    pub agui_dir: Option<&'a Path>,
 }
 
 impl TurnCtx<'_> {
@@ -176,6 +229,9 @@ impl TurnCtx<'_> {
         }
         for (k, v) in self.atlas_env() {
             cmd.env(k, v);
+        }
+        if !self.gate_nonce.is_empty() {
+            cmd.env("ATLAS_GATE_NONCE", self.gate_nonce);
         }
         cmd
     }
@@ -232,7 +288,19 @@ pub async fn output(
     cancel: &TurnCancel,
     name: &str,
 ) -> Result<Output, String> {
+    refuse_in_dry_run(exec, name)?;
     output_lines(exec, cmd, cancel, name, None).await
+}
+
+/// A dry run starts no process: anything that is not the engine's own turn ends here.
+fn refuse_in_dry_run(exec: &Exec, name: &str) -> Result<(), String> {
+    if exec.dry.is_some() {
+        // i18n-ignore: error text of a dry run's refusal, shown in its report
+        return Err(format!(
+            "{name}: a dry run starts no process (crew.dry_run.spawn)"
+        ));
+    }
+    Ok(())
 }
 
 /// [`output`] that also tells `on_line` of each complete line of stdout as it is printed, while the
@@ -244,6 +312,29 @@ pub async fn output_lines(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    let Some(rec) = exec.rec.clone() else {
+        return output_lines_to(exec, cmd, cancel, name, on_line).await;
+    };
+    let mut inner = on_line;
+    let mut tee = move |line: &str| {
+        rec.push_line(line);
+        if let Some(f) = inner.as_deref_mut() {
+            f(line);
+        }
+    };
+    output_lines_to(exec, cmd, cancel, name, Some(&mut tee)).await
+}
+
+async fn output_lines_to(
+    exec: &Exec,
+    cmd: Cmd,
+    cancel: &TurnCancel,
+    name: &str,
+    on_line: Option<&mut LineSink<'_>>,
+) -> Result<Output, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(replay.play(&cmd, on_line));
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return output_isolated(client, user, &cmd, cancel, name, on_line).await;
@@ -260,6 +351,7 @@ pub async fn output_lines(
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        oom: None,
     })
 }
 
@@ -287,6 +379,46 @@ pub struct Rpc {
 /// Start `cmd` with its stdin and stdout connected to the caller. The process is not expected to exit
 /// by itself: the engine drops the handle when the turn is over.
 pub async fn rpc(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    let mut rpc = rpc_inner(exec, cmd, name).await?;
+    if let Some(rec) = exec.rec.clone() {
+        rpc.reader = Box::new(TeeRead {
+            inner: rpc.reader,
+            rec,
+        });
+    }
+    Ok(rpc)
+}
+
+/// A reader that tells a recorder what it reads (`crew::record`).
+struct TeeRead {
+    inner: Box<dyn AsyncRead + Unpin + Send>,
+    rec: std::sync::Arc<crate::crew::record::Recorder>,
+}
+
+impl AsyncRead for TeeRead {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &r {
+            self.rec.push(&buf.filled()[before..]);
+        }
+        r
+    }
+}
+
+async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(Rpc {
+            writer: Box::new(tokio::io::sink()),
+            reader: Box::new(std::io::Cursor::new(replay.stdout.clone().into_bytes())),
+            guard: Box::new(()),
+            oom: None,
+        });
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return rpc_isolated(client, user, &cmd, name).await;
@@ -416,10 +548,13 @@ async fn output_isolated(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    use tokio::io::AsyncWriteExt;
     let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
-    // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
-    // (headless engines do not read stdin), so only the read side matters.
+    // The child's stdin is the same socket and there is nothing to send: close hostd's write side so the engine gets its EOF.
+    // `opencode run` waits for the end of a stdin that is not a terminal before it starts (measured on 2.0.16), and codex
+    // reads one too; the read side stays open for what the engine prints.
+    let _ = s.shutdown().await;
     let read = tokio::select! {
         r = read_lines(&mut s, &mut buf, on_line) => Ok(r),
         () = cancel.fired() => Err(format!("{name}: cancelled")),
@@ -435,11 +570,12 @@ async fn output_isolated(
             {
                 return Err(format!("{name}: read failed: {e}"));
             }
-            let code = finish_isolated(session, name).await?;
+            let (code, oom) = finish_isolated(session, name).await?;
             Ok(Output {
                 code,
                 stdout: String::from_utf8_lossy(&buf).into_owned(),
                 stderr: String::new(),
+                oom,
             })
         }
     }
@@ -447,9 +583,14 @@ async fn output_isolated(
 
 /// The exit of a session whose output has ended: its code, or the memory cap the kernel killed it under (what it printed
 /// before is a partial turn, and "exited 137" does not say which setting to raise, #296). Its tree goes either way: a tool
-/// the CLI left behind must not outlive the turn.
+/// the CLI left behind must not outlive the turn. A kill under the heavy budget (a gate) is not an error: the code comes
+/// back with the cap, and the caller says it was the gate that ran out of memory.
 #[cfg(unix)]
-async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>, String> {
+async fn finish_isolated(
+    mut session: Session,
+    name: &str,
+) -> Result<(Option<i32>, Option<crate::crew::spawn::cgroup::Oom>), String> {
+    use crate::crew::spawn::cgroup::CapSource;
     let (c, sid) = (session.client.clone(), session.session);
     let code = tokio::task::spawn_blocking(move || c.wait_exit(sid))
         .await
@@ -457,13 +598,16 @@ async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>
     let c = session.client.clone();
     if let Ok(Ok((_, _, Some(oom)))) = tokio::task::spawn_blocking(move || c.wait_oom(sid)).await {
         session.end();
+        if oom.source == CapSource::Heavy {
+            return Ok((code, Some(oom)));
+        }
         return Err(format!(
             "{name}: {}",
             crate::crew::spawn::cgroup::oom_reason(oom)
         ));
     }
     session.end();
-    Ok(code)
+    Ok((code, None))
 }
 
 /// Run `cmd` as the crewmate through the helper with `input` on its stdin (closed after it, so a program that reads to the
@@ -498,11 +642,12 @@ pub(crate) async fn output_with_input(
     {
         return Err(format!("{name}: read failed: {e}"));
     }
-    let code = finish_isolated(session, name).await?;
+    let (code, oom) = finish_isolated(session, name).await?;
     Ok(Output {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),
         stderr: String::new(),
+        oom,
     })
 }
 

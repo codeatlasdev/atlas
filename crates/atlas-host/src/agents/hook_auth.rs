@@ -13,7 +13,7 @@ use crate::crew::pane;
 /// The crew routes (`POST /crew/<id>/<route>`) an agent's MCP server calls with its own token: the one
 /// list, read by [`authorize`]; `hook_server::route_crew` dispatches the same names (a test over a real
 /// socket keeps the two in step). The webhook route is not here: it is for outsiders.
-pub(crate) const AGENT_ROUTES: [&str; 13] = [
+pub(crate) const AGENT_ROUTES: &[&str] = &[
     "ask",
     "set_profile",
     "capture",
@@ -26,11 +26,19 @@ pub(crate) const AGENT_ROUTES: [&str; 13] = [
     "my_tasks",
     // What the task may use (`crew::resources`, #710).
     "my_limits",
-    // The project tools and the gate of the task's own work tree (`crew::devenv`): `atlas_start_service`... and `gate`.
+    // Organization memory (`crew::knowledge`): the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
+    "knowledge_add",
+    "knowledge_search",
+    "knowledge_retract",
+    // The project tools and the gate of the task's own work tree (`crew::devenv`): `atlas_start_service`..., `gate` and
+    // `gate_status` (a run that outlives the tool-call wait is polled with it).
     "dev",
     "gate",
+    "gate_status",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
+    // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
+    "gate_ready",
 ];
 
 /// Who the presented token says is calling.
@@ -149,7 +157,12 @@ mod tests {
                 "delegate",
                 "dev",
                 "gate",
+                "gate_ready",
+                "gate_status",
                 "git_credential",
+                "knowledge_add",
+                "knowledge_retract",
+                "knowledge_search",
                 "locate",
                 "my_limits",
                 "my_tasks",

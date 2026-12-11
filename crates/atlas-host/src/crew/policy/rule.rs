@@ -142,6 +142,13 @@ pub(crate) enum Builtin {
     /// A GraphQL `gh api` call whose query comes from a file or stdin (`-F query=@m.graphql`, `--input`): the
     /// matcher cannot read it, so it may be a merge. Meant to hold, for a person to decide.
     UnreadableGraphql,
+    /// A command that starts a program which executes what it is given on stdin: a shell or interpreter with no
+    /// script or `-c`/`-e` text, a database client with no query, `ssh host` with no remote command (`policy::stdin`).
+    /// For the engines that have a tool that types into a running process behind their gate (`stdin_tool`).
+    StdinInterpreter,
+    /// A command that starts a coding agent (`codex`, `opencode`, `claude`, `omp`), by its program name or through
+    /// `npx`, `bunx`, `pnpm dlx`... of its package (`policy::nested`).
+    NestedEngine,
 }
 
 /// `match`: see the module docs.

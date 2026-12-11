@@ -1512,7 +1512,7 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     r.held(&b, &orphan, "ls").await;
 }
 
-// F2. An engine that cannot ask (codex, opencode) always runs unattended: hostd cannot hold its calls, so it cannot apply
+// F2. An engine hostd does not stand behind (an unknown kind) always runs unattended: hostd cannot hold its calls, so it cannot apply
 // the parent's mode or rules to it. Work from a parent that is narrower than that is held for the owner, who is told why;
 // from a parent that is not narrower it goes as it always did.
 #[tokio::test(flavor = "multi_thread")]
@@ -1528,7 +1528,7 @@ async fn work_for_an_engine_that_cannot_ask_is_held_when_the_parent_is_narrower_
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]
@@ -2160,7 +2160,7 @@ async fn the_card_for_an_engine_that_cannot_ask_says_so_held_by_default_or_not()
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]

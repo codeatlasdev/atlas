@@ -24,7 +24,10 @@
     "key_env": "OPENROUTER_API_KEY",
     "can_ask": true,
     "suspend": true,
-    "reports_usd": true
+    "reports_usd": true,
+    "gate": null,
+    "stdin_tool": false,
+    "packages": ["@oh-my-pi/pi-coding-agent"]
   },
   {
     "id": "claude",
@@ -41,7 +44,10 @@
     "key_env": "ANTHROPIC_API_KEY",
     "can_ask": true,
     "suspend": true,
-    "reports_usd": true
+    "reports_usd": true,
+    "gate": null,
+    "stdin_tool": false,
+    "packages": ["@anthropic-ai/claude-code"]
   },
   {
     "id": "codex",
@@ -68,7 +74,10 @@
     "key_env": "OPENAI_API_KEY",
     "can_ask": false,
     "suspend": false,
-    "reports_usd": false
+    "reports_usd": false,
+    "gate": "pre_tool_use_hook",
+    "stdin_tool": true,
+    "packages": ["@openai/codex"]
   },
   {
     "id": "opencode",
@@ -85,6 +94,9 @@
     "key_env": "OPENAI_API_KEY",
     "can_ask": false,
     "suspend": false,
-    "reports_usd": true
+    "reports_usd": true,
+    "gate": "plugin",
+    "stdin_tool": false,
+    "packages": ["opencode-ai"]
   }
 ]

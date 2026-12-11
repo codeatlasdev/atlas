@@ -279,15 +279,15 @@ Each is a test in a real hostd with fake engines (`crew/tests/goals.rs`), red on
 
 ## Open questions for the maintainer
 
-Each has the recommendation this note follows if nobody decides. Numbered `R2.n` here; they take the next free `Q` numbers when merged into [open-questions.md](open-questions.md).
+Each has the recommendation this note follows if nobody decides. They are Q129 to Q136 in [open-questions.md](open-questions.md), where the maintainer's decision is recorded: the recommended defaults are adopted for now and stay open for review.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|
-| R2.1 | May an agent's reported number count as a goal's current value, or only a number the owner or hostd entered? | Counted when the task is untrusted-free, always labelled "reported by", never for `owner` and `hostd` metrics; tainted values shown, not counted. | R2 |
-| R2.2 | Where do goals live: a server-level `goals/` (this note) or inside the group's directory like R1's teams? | Server-level, so the default group, server-wide goals and a deleted group's history all work; `scope` says what a goal is about. | R2 |
-| R2.3 | Is an owner always a crewmate, or may a goal be owned by a team? | A crewmate in R2; `owner: {team}` additive once R5's `lead` exists. | R2, R5 |
-| R2.4 | Should R2 write a `system` knowledge record per review, as the R3 note suggests? | No: reviews call `knowledge_add` as any agent (provenance, policy and owner review of R3); evidence references records by id. | R2, R3 |
-| R2.5 | Default budget for a goal with none set: none (bounded by cadence, `wall_minutes_per_review` 30, the crewmate's budget and the queue cap), or a default of one review per period? | None, with the create reply saying "no budget set" and `wall_minutes_per_review` always on. | R2 |
-| R2.6 | Does a review skipped because its owner was over the crewmate's daily budget run later in the day, or is the occurrence lost? | Lost and recorded (`review_skipped {budget}`), like W1's skipped schedule; `goal_review_now` is the manual make-up. | R2 |
-| R2.7 | Should `goal_delete` exist on the phone? | No: it removes the history; the phone pauses or abandons. | R2 |
-| R2.8 | Notify the owner when a target is reached, or only mark it in the view? | One message per goal (category `done`, key per goal), through N1, so quiet hours hold it. | R2, N1 |
+| Q129 | May an agent's reported number count as a goal's current value, or only a number the owner or hostd entered? | Counted when the task is untrusted-free, always labelled "reported by", never for `owner` and `hostd` metrics; tainted values shown, not counted. | R2 |
+| Q130 | Where do goals live: a server-level `goals/` (this note) or inside the group's directory like R1's teams? | Server-level, so the default group, server-wide goals and a deleted group's history all work; `scope` says what a goal is about. | R2 |
+| Q131 | Is an owner always a crewmate, or may a goal be owned by a team? | A crewmate in R2; `owner: {team}` additive once R5's `lead` exists. | R2, R5 |
+| Q132 | Should R2 write a `system` knowledge record per review, as the R3 note suggests? | No: reviews call `knowledge_add` as any agent (provenance, policy and owner review of R3); evidence references records by id. | R2, R3 |
+| Q133 | Default budget for a goal with none set: none (bounded by cadence, `wall_minutes_per_review` 30, the crewmate's budget and the queue cap), or a default of one review per period? | None, with the create reply saying "no budget set" and `wall_minutes_per_review` always on. | R2 |
+| Q134 | Does a review skipped because its owner was over the crewmate's daily budget run later in the day, or is the occurrence lost? | Lost and recorded (`review_skipped {budget}`), like W1's skipped schedule; `goal_review_now` is the manual make-up. | R2 |
+| Q135 | Should `goal_delete` exist on the phone? | No: it removes the history; the phone pauses or abandons. | R2 |
+| Q136 | Notify the owner when a target is reached, or only mark it in the view? | One message per goal (category `done`, key per goal), through N1, so quiet hours hold it. | R2, N1 |

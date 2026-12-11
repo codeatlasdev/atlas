@@ -1142,6 +1142,7 @@ mod tests {
                 engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
                 cm_root: &root,
                 capture: crate::crew::spawn::layout::CAPTURE_DIR,
+                rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
             };
             let fake = format!(
                 "x=$(head -c {} /dev/zero | tr '\\0' a); echo allocated",

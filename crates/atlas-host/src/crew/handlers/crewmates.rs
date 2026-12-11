@@ -591,6 +591,13 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     // What it told its team or its crew goes back to the owner while its secrets are still there to scrub with.
     super::super::knowledge::writer_removed(hub, &id, super::super::knowledge::WRITER_DELETED);
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
+    // The last line of its audit goes into the crew-wide line that says it was deleted: an export taken before the
+    // deletion still binds to what came after, and a client that pinned the log can tell a deletion from a removal.
+    let audit_head = hub
+        .crew
+        .audit
+        .head(&hub.crew.audit.path(Some(&id)))
+        .map(|h| json!({"seq": h.seq, "hash": h.hash}));
     let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
     // (`deprovision`, purge), not out of a shared clone's worktree list.
@@ -633,9 +640,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         }
     }
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
-    hub.crew
-        .audit
-        .record(None, "crewmate_deleted", json!({"id": id, "name": name}));
+    hub.crew.audit.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": id, "name": name, "audit_head": audit_head}),
+    );
     // Its group loses a member with the directory.
     if let Some(group) = group {
         hub.broadcast(events::group_changed(&group));

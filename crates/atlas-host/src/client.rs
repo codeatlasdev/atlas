@@ -132,6 +132,9 @@ const QUICK: &[&str] = &[
     "agent_status_all",
     "crew_attention",
     "crew_audit",
+    "crew_audit_accept",
+    "crew_audit_head",
+    "crew_audit_key",
     "crew_replays",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
@@ -251,6 +254,8 @@ const LONG: &[&str] = &[
     "agent_tree",
     "agent_integrations",
     "agent_launch",
+    // Reads every file of the audit logs (and their archives) to check the hash chain.
+    "crew_audit_verify",
     // Talk to GitHub (a conversion, the installations of the app, revoking its tokens), and read or write the key file.
     "crew_github_app_convert",
     "crew_github_app_status",

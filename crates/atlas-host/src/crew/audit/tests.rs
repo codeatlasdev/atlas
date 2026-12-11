@@ -6,13 +6,13 @@ use serde_json::{Value, json};
 use super::*;
 use crate::crew::store::CrewStore;
 
-struct Fx {
+pub(super) struct Fx {
     _t: tempfile::TempDir,
-    base: std::path::PathBuf,
-    store: CrewStore,
+    pub(super) base: std::path::PathBuf,
+    pub(super) store: CrewStore,
 }
 
-fn fx() -> Fx {
+pub(super) fn fx() -> Fx {
     let t = tempfile::tempdir().unwrap();
     let base = t.path().to_path_buf();
     let store = CrewStore::new(&base);
@@ -23,7 +23,7 @@ fn fx() -> Fx {
     Fx { _t: t, base, store }
 }
 
-fn all() -> Query {
+pub(super) fn all() -> Query {
     Query {
         since: None,
         limit: 1000,

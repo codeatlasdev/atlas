@@ -48,6 +48,20 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | **Decided 2026-12-09 (#679).** Move to `testdata/crew/`: the Rust tests write every crew contract fixture there and the desktop (bun) and phone (Flutter) tests read it from the same path; a fixture only one client reads may stay in that client's tree, and no file exists in two places. Tests read fixtures, never Rust sources. | B6 |
 
+## Routing
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q120 | Should a candidate whose pair is `allow` outrank one whose pair is `hold`? | No. Rank by load only; the owner who wants a card-free path writes an allow rule for the role ([routing.md](routing.md), #702). | R5 |
+| Q121 | May the phone add and remove role labels, given that an allow rule applies to whoever carries the label? | Yes (`act`, as R1 lets it set a team); routing rules are desktop-only. | R5 |
+| Q122 | Should the charter's `owns` globs join the ranking or the eligibility? | Not in R5; add after R4's digests show misroutes. | R5, R4 |
+| Q123 | When nobody has the role, fall back to the caller's manager? | No. Refuse with `no_candidate` naming the manager; the agent chooses. | R5 |
+| Q124 | Defaults of `max_fanout` (5) and `max_tree` (12); does `max_tree` bound explicit `to` delegations too? | 5 and 12, routed calls only, so W2's behaviour is byte-identical. | R5 |
+| Q125 | Does a routing rule also decide an explicit `to`? | Yes: one question, one answer, whichever road the agent took. | R5 |
+| Q126 | Pull routing (a role queue members claim from) instead of push at send time? | Not now; measure imbalance from R4's digests first. | R4, later |
+| Q127 | Should "Allow and remember" on a routed card exist? | Yes, desktop only, audited. | R5 |
+| Q128 | Should `roster` show names and load to every agent of the group? | Yes, bounded to the group, names quoted, counts and state words only. | R5 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

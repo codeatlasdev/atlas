@@ -254,6 +254,34 @@ fn browsers_argv(
     a
 }
 
+/// argv of `atlas crew toolchain sync <target> --channel C [--component X]… [--target T]… [--sudo-password-stdin] [--port N]
+/// [--identity KEY]`: the names are hostd's (`crew_toolchain_status`), and the CLI checks them again.
+fn toolchain_sync_argv(
+    target: &str,
+    port: Option<u16>,
+    with_password: bool,
+    identity: Option<&str>,
+    channel: &str,
+    components: &[String],
+    targets: &[String],
+) -> Vec<String> {
+    let mut a: Vec<String> = ["crew", "toolchain", "sync", target, "--channel", channel]
+        .map(String::from)
+        .into();
+    for c in components {
+        a.extend(["--component".into(), c.clone()]);
+    }
+    for t in targets {
+        a.extend(["--target".into(), t.clone()]);
+    }
+    if with_password {
+        a.push("--sudo-password-stdin".into());
+    }
+    push_port(&mut a, port);
+    push_identity(&mut a, identity);
+    a
+}
+
 fn push_port(a: &mut Vec<String>, port: Option<u16>) {
     if let Some(p) = port.filter(|&p| p != 22) {
         a.extend(["--port".into(), p.to_string()]);
@@ -472,6 +500,33 @@ pub async fn crew_browsers_install(
         identity.as_deref(),
     );
     run_streamed(app, argv, sudo_password, "atlas crew browsers install")
+        .await
+        .map_err(|e| e.detail)
+}
+
+/// `atlas crew toolchain sync <target> --channel …`, streaming each line as `crew://install-line` like the browsers' install.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn crew_toolchain_sync(
+    app: AppHandle,
+    target: String,
+    port: Option<u16>,
+    sudo_password: Option<String>,
+    identity: Option<String>,
+    channel: String,
+    components: Vec<String>,
+    targets: Vec<String>,
+) -> Result<(), String> {
+    let argv = toolchain_sync_argv(
+        &target,
+        port,
+        sudo_password.is_some(),
+        identity.as_deref(),
+        &channel,
+        &components,
+        &targets,
+    );
+    run_streamed(app, argv, sudo_password, "atlas crew toolchain sync")
         .await
         .map_err(|e| e.detail)
 }
@@ -1031,6 +1086,47 @@ mod tests {
                 "2222",
                 "--browsers"
             ])
+        );
+    }
+
+    // What the toolchain row sends is a command the CLI parses: every name of the pin is its own flag, the password
+    // goes through stdin, never argv.
+    #[test]
+    fn toolchain_sync_names_every_part_of_the_pin_and_keeps_the_password_off_argv() {
+        let a = toolchain_sync_argv(
+            "ubuntu@srv",
+            Some(2222),
+            true,
+            Some("/k/id"),
+            "1.100.0",
+            &["rustfmt".into(), "clippy".into()],
+            &["aarch64-apple-darwin".into()],
+        );
+        assert_eq!(
+            a,
+            argv(&[
+                "crew",
+                "toolchain",
+                "sync",
+                "ubuntu@srv",
+                "--channel",
+                "1.100.0",
+                "--component",
+                "rustfmt",
+                "--component",
+                "clippy",
+                "--target",
+                "aarch64-apple-darwin",
+                "--sudo-password-stdin",
+                "--port",
+                "2222",
+                "--identity",
+                "/k/id",
+            ])
+        );
+        assert_eq!(
+            toolchain_sync_argv("u@h", None, false, None, "stable", &[], &[]),
+            argv(&["crew", "toolchain", "sync", "u@h", "--channel", "stable"])
         );
     }
 

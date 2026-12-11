@@ -36,6 +36,7 @@ mod gate;
 mod github;
 mod guard;
 pub(crate) mod isolation;
+mod org_block;
 mod outcome;
 mod profile;
 mod prompt;

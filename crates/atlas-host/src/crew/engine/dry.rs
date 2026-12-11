@@ -96,6 +96,7 @@ impl Replay {
             code: Some(0),
             stdout,
             stderr: String::new(),
+            oom: None,
         }
     }
 

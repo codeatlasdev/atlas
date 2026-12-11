@@ -19,7 +19,8 @@
 //! - **`atlas_status`, `atlas_start_service`, `atlas_stop_service`, `atlas_logs`, `atlas_logs_search`,
 //!   `atlas_wait_ready`, `atlas_url`** — the project's own tools, scoped to the task's work tree and, for a
 //!   service, to what the repository's profile lists (`crew::devenv`): hostd decides each call, this process runs it.
-//! - **`gate`**      — the profile's gate, run by hostd through the heavy queue; its exit code is recorded.
+//! - **`gate`**, **`gate_status`** — the profile's gate, run by hostd through the heavy queue; its exit code is recorded. A
+//!   run that outlives the tool-call wait answers `running` with a run id, and `gate_status` polls it.
 //!
 //! Reads from env:
 //!   `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`
@@ -173,7 +174,7 @@ async fn call_tool(
         // Hostd does the work: these only relay, as capture and locate do.
         "delegate" | "task_status" | "my_tasks" | "knowledge_add" | "knowledge_search"
         | "knowledge_retract" => post_task_tool(name, args, client, env).await,
-        "gate" => post_task_tool("gate", Value::Null, client, env).await,
+        "gate" | "gate_status" => post_task_tool(name, args, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
         }
@@ -262,8 +263,24 @@ fn project_tools() -> Vec<Value> {
         .collect();
     tools.push(json!({
         "name": "gate",
-        "description": "Run this repository's gate (`gate` in .atlas/crew.yaml) for your work: the server runs it in your work tree through its heavy queue (`atlas run --heavy`, shared by every build of the machine, so it may wait for a slot) and answers with the exit code and the end of its output. The exit code is recorded on your task's review. Run it before you call the work done, and report the exit code it gave.",
-        "inputSchema": { "type": "object", "properties": {} }
+        "description": "Run this repository's gate (`gate` in .atlas/crew.yaml) for your work: the server runs it in your work tree through its heavy queue (`atlas run --heavy`, shared by every build of the machine, so it may wait for a slot), in a memory budget of its own (a gate that runs out of memory fails as the gate, it does not kill you), and answers with the exit code and the end of its output. The exit code is recorded on your task's review. A gate can take longer than a tool call may wait: the call then answers `{run_id, state: \"running\"}` after about 45 seconds and the server goes on with the run, also after your turn ends; call gate_status with that run_id and wait true until it says finished. Run it before you call the work done, and report the exit code it gave. If a run is already going, this call joins it instead of starting another.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wait": { "type": "boolean", "description": "Hold the call up to about 45 seconds for the result (default true); false answers {run_id, state: \"running\"} at once." }
+            }
+        }
+    }));
+    tools.push(json!({
+        "name": "gate_status",
+        "description": "How a run of the gate stands: {run_id, state: \"running\"} or {state: \"finished\", exit_code, passed, error, output}. With wait true the call holds up to about 45 seconds for a run that is still going (call it again while the state is running). Without run_id it is your task's latest run. The result is also what your task's review shows.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_id": { "type": "string", "description": "The run_id the gate tool answered. Default: the latest run of this task." },
+                "wait": { "type": "boolean", "description": "Hold the call up to about 45 seconds for the run to end. Default false." }
+            }
+        }
     }));
     tools
 }
@@ -439,6 +456,73 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
     Ok(json!({
         "content": [{ "type": "text", "text": result.to_string() }]
     }))
+}
+
+// ─── the tools hostd runs for an AG-UI agent ──────────────────────────────────
+
+/// The tools hostd offers a remote AG-UI agent as frontend tools and runs itself (`crew::agui`): the ones whose work
+/// hostd does (`/crew/<id>/<route>`), never `approve` (claude's permission prompt) and never the project tools,
+/// which this process runs in the crewmate's work tree as its own Linux user: hostd must not.
+pub(crate) const FRONTEND: [&str; 10] = [
+    "ask_user",
+    "set_profile",
+    "capture",
+    "locate",
+    "ui_gate",
+    "set_ui",
+    "delegate",
+    "task_status",
+    "my_tasks",
+    "gate",
+];
+
+/// The schemas of [`FRONTEND`], as MCP lists them (`name`, `description`, `inputSchema`).
+pub(crate) fn frontend_tools() -> Vec<Value> {
+    tools_list()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["name"].as_str().is_some_and(|n| FRONTEND.contains(&n)))
+        .cloned()
+        .collect()
+}
+
+/// Run one of [`FRONTEND`] as crewmate `crewmate_id` in `pane_key`, through hostd's own hook route (the one the MCP
+/// server uses), and return the text it answers. The caller has asked `approval::decide` first.
+pub(crate) async fn call_frontend(
+    (hook_port, hook_token): (u16, &str),
+    crewmate_id: &str,
+    pane_key: &str,
+    name: &str,
+    args: Value,
+) -> Result<String, String> {
+    if !FRONTEND.contains(&name) {
+        return Err(format!("{name} is not a tool hostd runs for this agent"));
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .timeout(CREWMATE_DECISION_WAIT + Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let env = Env {
+        hook_port: hook_port.to_string(),
+        hook_token: hook_token.to_string(),
+        crewmate_id: crewmate_id.to_string(),
+        pane_key: pane_key.to_string(),
+    };
+    let out = call_tool(name, args, &client, &env).await?;
+    Ok(tool_text(&out))
+}
+
+/// The text blocks of an MCP tool result, joined.
+fn tool_text(result: &Value) -> String {
+    result["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // ─── Tool schemas ─────────────────────────────────────────────────────────────
@@ -758,6 +842,7 @@ mod tests {
                 "capture",
                 "delegate",
                 "gate",
+                "gate_status",
                 "knowledge_add",
                 "knowledge_retract",
                 "knowledge_search",

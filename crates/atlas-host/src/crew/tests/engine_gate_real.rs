@@ -609,6 +609,7 @@ impl Run {
             cancel: &TurnCancel::new(),
             exec,
             text: None,
+            agui_dir: None,
         })
         .await;
         crate::crew::engine::launch::TEST_MCP_SERVER.set(None);

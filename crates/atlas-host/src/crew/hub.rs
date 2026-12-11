@@ -83,6 +83,9 @@ pub(crate) struct CrewHub {
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
+    /// The runs of every task's gate (`devenv::gate`): hostd's, so a run goes on and is recorded after its task's turn
+    /// ended; `kill_running` ends the runs of a task that is cancelled, paused or out of time.
+    pub(crate) gates: super::devenv::gate::Runs,
     /// The kill switch, mirrored from `crew.json` (`paused`): no task runs, no automation fires.
     paused: std::sync::atomic::AtomicBool,
     /// How many agents run at once (`max_agents` in `crew.json`); a task past that waits "server busy".
@@ -110,6 +113,8 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
+    pub(crate) agui: Arc<super::agui::serve::Agui>,
     /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
     /// steps it reports.
     dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
@@ -155,6 +160,7 @@ impl CrewHub {
             sync: Default::default(),
             attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
+            gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
@@ -168,6 +174,7 @@ impl CrewHub {
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
         })
@@ -288,7 +295,10 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.
+            super::devenv::gate::recover(&hub_arc);
             // A codex home the last version never made is made now (the root helper provisions it again), before any
             // task asks whether codex may run unattended.
             let for_codex = hub_arc.clone();

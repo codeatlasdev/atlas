@@ -407,7 +407,10 @@ mod tests {
             0,
             1,
             0,
-            &crate::crew::run_events::RunEvent::Phase { phase: "running" },
+            &crate::crew::run_events::RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
         )
         .to_string();
         assert_eq!(crate::mobile::line_scope(&line), Some(Scope::Read));

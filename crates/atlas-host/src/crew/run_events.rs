@@ -12,7 +12,7 @@
 //! | `tool_ended`        | `call_id`, `tool`, `ok`, `duration_ms`, `summary`           | it ended                           |
 //! | `approval_held`     | `req`, `tool`, `expires_at`                                  | a call waits for a person          |
 //! | `approval_resolved` | `req`, `decision` (`allow`, `deny`, `timeout`), `source`     | it was answered, or nobody did     |
-//! | `phase`             | `phase`: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled` | the task's phase changed |
+//! | `phase`             | `phase`: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`; `on` (only with `waiting`): `card`, `call`, `question`, `child` | the task's phase changed |
 //! | `text`              | `text`                                                       | the final reply, once, as it settles |
 //!
 //! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
@@ -93,6 +93,11 @@ pub(crate) enum RunEvent {
     },
     Phase {
         phase: &'static str,
+        /// With `waiting`: what the task waits on. `card`: parked on a card, the agent's turn is over. `call`, `question`
+        /// and `child`: the turn is still open, held on a tool call, a question of the agent or a delegated task. Absent
+        /// for every other phase and for a client that knows nothing of it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<&'static str>,
     },
     Text {
         text: String,
@@ -102,6 +107,22 @@ pub(crate) enum RunEvent {
 /// The phases of a task that are over.
 fn settled(phase: &str) -> bool {
     matches!(phase, "done" | "failed" | "cancelled")
+}
+
+/// What a `waiting` task waits on (`Phase::on`): `card` for a parked task (its turn is over), else what holds the live
+/// turn. `None` for every other phase.
+pub(crate) fn wait_of(t: &Task) -> Option<&'static str> {
+    use crate::crew::store::WaitKind;
+    match (t.state, &t.run.waiting_on) {
+        (TaskState::WaitingAction, _) => Some("card"),
+        (TaskState::Running, Some(w)) => Some(match w.kind {
+            WaitKind::Approval => "call",
+            WaitKind::Input => "question",
+            WaitKind::Child => "child",
+            WaitKind::Budget => "card",
+        }),
+        _ => None,
+    }
 }
 
 /// The phase a task is in: what a client shows beside it. `waiting`: parked on a card, or held on a call or a question.
@@ -117,18 +138,36 @@ pub(crate) fn phase_of(t: &Task) -> &'static str {
     }
 }
 
+/// What [`RunLog::emit`] tells the in-process readers of a task's events (the AG-UI stream, `crew::agui::serve`).
+#[derive(Debug, Clone)]
+pub(crate) struct Fed {
+    pub task_id: String,
+    pub seq: u64,
+    pub event: Value,
+}
+
 #[derive(Default)]
 struct State {
     /// The `(gen, seq)` newest of each task that has events in this process.
     seq: HashMap<String, (u64, u64)>,
     /// The last phase pushed for each task.
-    phase: HashMap<String, &'static str>,
+    phase: HashMap<String, (&'static str, Option<&'static str>)>,
 }
 
 /// The writer: numbers a task's events, stores each, and pushes it to the connections that asked.
-#[derive(Default)]
 pub(crate) struct RunLog {
     state: Mutex<State>,
+    /// The same events, for readers inside this process. A reader too slow to keep up misses some and is told so.
+    feed: tokio::sync::broadcast::Sender<std::sync::Arc<Fed>>,
+}
+
+impl Default for RunLog {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            feed: tokio::sync::broadcast::channel(2048).0,
+        }
+    }
 }
 
 impl RunLog {
@@ -141,7 +180,10 @@ impl RunLog {
             // The numbers of tasks that ended are in their files; a task that still runs keeps its own (a full file
             // cannot give them back: it stopped storing, not numbering).
             let phases = std::mem::take(&mut st.phase);
-            st.phase = phases.into_iter().filter(|(_, p)| !settled(p)).collect();
+            st.phase = phases
+                .into_iter()
+                .filter(|(_, (p, _))| !settled(p))
+                .collect();
             let State { seq, phase } = &mut *st;
             seq.retain(|task, _| phase.contains_key(task));
         }
@@ -160,6 +202,18 @@ impl RunLog {
         }
         st.seq.insert(task_id.to_string(), (generation, seq));
         hub.broadcast_cap(PUSH_RUN_EVENTS, line);
+        // No reader is no error: the feed is for whoever listens.
+        let _ = self.feed.send(std::sync::Arc::new(Fed {
+            task_id: task_id.to_string(),
+            seq,
+            event: serde_json::to_value(&event).unwrap_or(Value::Null),
+        }));
+    }
+
+    /// Listen to every task's events from now on. Subscribe before reading the stored ones, then skip what the
+    /// stored read already held (`seq`): nothing is missed in between.
+    pub(crate) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<std::sync::Arc<Fed>> {
+        self.feed.subscribe()
     }
 
     /// [`emit`](Self::emit) for a task named by a pane key, which is the agent's own word: only a task `crewmate_id`
@@ -179,12 +233,13 @@ impl RunLog {
     /// A task of `crewmate_id` was broadcast: push its phase when it changed, and its final reply when it just ended.
     pub(crate) fn observe(&self, hub: &Hub, crewmate_id: &str, task: &Task) {
         let phase = phase_of(task);
+        let on = wait_of(task);
         {
             let mut st = self.state.lock();
-            if st.phase.get(task.id.as_str()) == Some(&phase) {
+            if st.phase.get(task.id.as_str()) == Some(&(phase, on)) {
                 return;
             }
-            st.phase.insert(task.id.clone(), phase);
+            st.phase.insert(task.id.clone(), (phase, on));
         }
         if settled(phase) {
             hub.crew.streams.forget(&task.id);
@@ -200,7 +255,7 @@ impl RunLog {
             let text: String = reply.chars().take(MAX_TEXT).collect();
             self.emit(hub, crewmate_id, &task.id, RunEvent::Text { text });
         }
-        self.emit(hub, crewmate_id, &task.id, RunEvent::Phase { phase });
+        self.emit(hub, crewmate_id, &task.id, RunEvent::Phase { phase, on });
     }
 
     /// The newest number a task has, stored or not yet (`after_seq` of a text chunk).

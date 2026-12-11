@@ -387,9 +387,15 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
         );
     }
     for _ in 0..5 {
-        hub.crew
-            .runs
-            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+        hub.crew.runs.emit_for_task(
+            &hub,
+            id,
+            task,
+            RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
+        );
     }
     while let Ok(ev) = events.try_recv() {
         if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
@@ -409,9 +415,15 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
     let mut events = again.events();
     let hub = hub_of(&ran.dir).await;
     for _ in 0..3 {
-        hub.crew
-            .runs
-            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+        hub.crew.runs.emit_for_task(
+            &hub,
+            id,
+            task,
+            RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
+        );
     }
     let after = run_events(&mut events, task, |e| e["seq"] == last_stored + 3).await;
     assert_eq!(

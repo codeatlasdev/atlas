@@ -3,6 +3,7 @@
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { Globe } from "@lucide/svelte";
 	import type { Crewmate } from "#lib/crew.ts";
+	import AguiEngineCard from "#lib/crew/settings/AguiEngineCard.svelte";
 	import ModelPicker from "#lib/crew/ModelPicker.svelte";
 	import type { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -23,6 +24,8 @@
 		<span class="row-value">{agentLabel}</span>
 	</div>
 </section>
+
+<AguiEngineCard {crewmate} />
 
 <!-- The provider is one unit (files written on the crewmate's crew server + a connection check), so it keeps an
      explicit Save and Test instead of saving field by field. -->

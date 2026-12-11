@@ -163,6 +163,7 @@ async fn run_kind_edited(
         text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -469,6 +470,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 text: None,
                 cancel: &cancel,
                 exec: &exec,
+                agui_dir: None,
             })
             .await
         })
@@ -607,6 +609,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await
     .unwrap();
@@ -673,6 +676,7 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         cancel: &TurnCancel::new(),
         exec: &exec,
         text: None,
+        agui_dir: None,
     })
     .await
     .err()
@@ -782,6 +786,7 @@ async fn replay_with(
         text,
         cancel: &TurnCancel::new(),
         exec: &Exec::local(),
+        agui_dir: None,
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -1214,6 +1219,7 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             cancel: &cancel,
             exec: &exec,
             text: None,
+            agui_dir: None,
         })
         .await;
         let Err(e) = out else {

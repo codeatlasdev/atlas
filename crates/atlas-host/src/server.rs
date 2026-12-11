@@ -235,6 +235,10 @@ impl Hub {
         if let Some(update) = crate::update::cached(&self.registry) {
             info["update"] = update;
         }
+        // A crew server also says what its gates may use together (`crew_settings_get.heavy_memory` has the helper's answer).
+        if self.crew_host {
+            info["crew"] = json!({"heavy_memory": crate::crew::memory_cap::heavy_figures(self)});
+        }
         info
     }
 
@@ -1039,11 +1043,13 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 // explicitly: open client connections and blocked reader threads must not
                 // keep a retired daemon alive, and nothing here may signal the children.
                 drop(listener);
+                hub.crew.agui.flush();
                 hub.stop_lsp().await;
                 std::process::exit(0);
             }
         }
     }
+    hub.crew.agui.flush();
     hub.kill_all().await;
     let _ = ipc::remove_stale(&sock);
     drop(listener);
@@ -1485,6 +1491,10 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
+        | HostCmd::CrewAguiSet { .. }
+        | HostCmd::CrewAguiTokenCreate { .. }
+        | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
@@ -1831,6 +1841,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewRunSince { .. }
         | HostCmd::CrewTextSince { .. }
         | HostCmd::CrewSync { .. }
+        | HostCmd::CrewAguiEngineGet { .. }
+        | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
@@ -1919,6 +1931,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
+        | HostCmd::CrewAguiSet { .. }
+        | HostCmd::CrewAguiTokenCreate { .. }
+        | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
         | HostCmd::CrewmateSecretSet { .. }

@@ -1,0 +1,47 @@
+{
+  "crewmates": [
+    {
+      "agent": "claude",
+      "approval": "auto",
+      "id": "crewmate-1",
+      "last": {
+        "state": "done",
+        "text": "ok",
+        "ts": 1700000000
+      },
+      "mode": "bypass",
+      "name": "Busy",
+      "queued": 0,
+      "role": "r",
+      "routines": [],
+      "spoken_replies": false,
+      "state": "idle",
+      "status": "active",
+      "triggers": []
+    }
+  ],
+  "cursor": "e1.6",
+  "groups": [],
+  "more": false,
+  "removed": [],
+  "state": "delta",
+  "tasks": [
+    {
+      "crewmate_id": "crewmate-1",
+      "task": {
+        "finished_at": 1700000000,
+        "id": "task-1",
+        "pane": "crew:crewmate-1:task-1",
+        "prompt": "go",
+        "result": "ok",
+        "source": "test",
+        "spoken": "ok",
+        "started_at": 1700000000,
+        "state": "done",
+        "summarized": false,
+        "ts": 1700000000
+      }
+    }
+  ],
+  "tasks_changed": []
+}

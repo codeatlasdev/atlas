@@ -157,6 +157,12 @@ impl Audit {
         v
     }
 
+    /// The `(name, value)` pairs the audit replaces for `crewmate`: what text written piece by piece has to keep out of
+    /// every piece (`crew::stream`).
+    pub(crate) fn secret_pairs(&self, crewmate: &str) -> Vec<(String, String)> {
+        redact::guarded(self.secrets_for(crewmate), &redact::hook_token(&self.base))
+    }
+
     /// `text` with the hook token replaced, **not cut**: what the owner wrote for the crew to read (organization memory
     /// records). The owner's text has no crewmate's secrets to hold back, and a token pasted into it is still a token.
     pub(crate) fn scrubbed_owner(&self, text: &str) -> String {

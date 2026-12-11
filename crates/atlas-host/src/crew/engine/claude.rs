@@ -7,7 +7,9 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
+use super::{
+    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text,
+};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mcp_config_path = write_mcp_config(&ctx)?;
@@ -21,6 +23,8 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         .arg("stream-json")
         // `-p` refuses `stream-json` without it.
         .arg("--verbose")
+        // The reply as it is written (`crew::stream`): `stream_event` lines, dropped as they are read.
+        .arg("--include-partial-messages")
         .arg("--mcp-config")
         .arg(&mcp_config_path)
         // Only this server: not the user's `~/.claude.json`, the project's `.mcp.json` or a plugin's. Those can carry
@@ -47,9 +51,21 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     let mut started = BTreeMap::new();
     let mut on_line = |line: &str| {
+        // A partial message is only for the live view: it never reaches the parse of the result below.
+        if let Some(streamed) = partial_text(line) {
+            if let Some(sink) = ctx.text {
+                match streamed {
+                    Partial::Delta(t) => sink(TextEvent::Delta(&t)),
+                    Partial::End => sink(TextEvent::End),
+                    Partial::Ignored => {}
+                }
+            }
+            return false;
+        }
         if let Some(sink) = ctx.tools {
             tool_calls(line, &mut started, sink);
         }
+        true
     };
     let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "claude", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
@@ -164,4 +180,47 @@ fn tool_calls(line: &str, started: &mut BTreeMap<String, (String, Value)>, sink:
         }
         _ => {}
     }
+}
+
+/// What a `stream_event` line (`--include-partial-messages`) says of the reply.
+enum Partial {
+    /// More text of the crewmate's own message.
+    Delta(String),
+    /// The API message is complete.
+    End,
+    /// A delta that is not the crewmate's words: thinking, the partial input of a tool call, a signature, a sub-agent.
+    Ignored,
+}
+
+/// `Some` for a `stream_event` line, whatever it says (the caller drops it); `None` for any other line. The check is on
+/// the start of the line, so a line that is not one is not parsed twice.
+fn partial_text(line: &str) -> Option<Partial> {
+    if !line.starts_with(r#"{"type":"stream_event""#) {
+        return None;
+    }
+    let Ok(ev) = serde_json::from_str::<Value>(line) else {
+        return Some(Partial::Ignored);
+    };
+    // A sub-agent's words are not the crewmate's.
+    if !ev["parent_tool_use_id"].is_null() {
+        return Some(Partial::Ignored);
+    }
+    Some(match ev["event"]["type"].as_str() {
+        Some("content_block_delta") if ev["event"]["delta"]["type"] == "text_delta" => ev["event"]
+            ["delta"]["text"]
+            .as_str()
+            .map_or(Partial::Ignored, |t| Partial::Delta(t.to_string())),
+        Some("message_stop") => Partial::End,
+        _ => Partial::Ignored,
+    })
+}
+
+/// [`partial_text`] as a test reads it: `None` for a line that is not a partial message, `Some(None)` for one that is
+/// said as nothing, `Some(Some(text))` for text.
+#[cfg(all(test, unix))]
+pub(super) fn partial_text_for_test(line: &str) -> Option<Option<String>> {
+    partial_text(line).map(|p| match p {
+        Partial::Delta(t) => Some(t),
+        Partial::End | Partial::Ignored => None,
+    })
 }

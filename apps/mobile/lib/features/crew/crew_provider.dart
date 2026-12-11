@@ -7,6 +7,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_sync.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -15,6 +16,7 @@ import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/features/crew/crew_sync_provider.dart';
 
 /// Result of `crewmate_list`: whether the server is a crew server, its crewmates, and whether
 /// the kill switch is on (`paused`: nothing runs, queues are held).
@@ -308,8 +310,17 @@ class CrewNotifier extends AsyncNotifier<CrewListResult> {
     // Re-fetch on push events for this device.
     ref.listen(devicePushEventsProvider(device), (_, ev) {
       if (!ev.hasValue) return;
-      if (isCrewListPush(ev.value!)) ref.invalidateSelf();
+      final e = ev.value!;
+      // A task push of a computer that keeps a cursor says what changed (`crew_sync` reads it): not a reason to read
+      // every crewmate again for each step.
+      if (e['ev'] == 'crewmate_task' &&
+          ref.read(crewSyncProvider(device)) != null) {
+        return;
+      }
+      if (isCrewListPush(e)) ref.invalidateSelf();
     });
+    // The cursor before the list: a change that races the read is delivered twice, never lost.
+    await ref.read(crewSyncProvider(device).notifier).begin();
     final mux = await requireMux(ref, device);
     final resp = await mux.call('crewmate_list', {});
     if (resp['ok'] != true) {
@@ -330,6 +341,18 @@ class CrewNotifier extends AsyncNotifier<CrewListResult> {
       device.name,
     );
   }
+
+  /// A `crew_sync` delta applied to the list the phone holds: the changed rows replaced, the removed ones gone.
+  void patch(List<CrewmateEntry> changed, List<String> removed, bool? paused) {
+    final held = state.value;
+    if (held == null) return;
+    state = AsyncData((
+      isCrewServer: held.isCrewServer,
+      hostName: held.hostName,
+      crewmates: mergeById(held.crewmates, changed, (c) => c.id, removed),
+      paused: paused ?? held.paused,
+    ));
+  }
 }
 
 /// Whether hostd push [e] is a task change for [crewmateId]. The shape is hostd's real
@@ -343,43 +366,65 @@ bool isTaskPushFor(Map<String, dynamic> e, String crewmateId) =>
 /// (and the screen reads it again behind it) instead of a spinner.
 const crewThreadKeepAlive = Duration(minutes: 5);
 
-/// Loads tasks for a single crewmate.
-final crewmateTasksProvider = FutureProvider.autoDispose
-    .family<List<CrewmateTask>, (MacDevice, String)>(
+/// Loads tasks for a single crewmate. A task push of a computer that keeps a cursor (`crew_sync`) does not read them
+/// again: the pull merges the changed task in ([CrewTasksNotifier.merge]).
+final crewmateTasksProvider = AsyncNotifierProvider.autoDispose
+    .family<CrewTasksNotifier, List<CrewmateTask>, (MacDevice, String)>(
+      CrewTasksNotifier.new,
       retry: noRetryWhenUnavailable,
-      (ref, arg) async {
-        final (device, crewmateId) = arg;
-        ref.listen(devicePushEventsProvider(device), (_, ev) {
-          if (ev.hasValue && isTaskPushFor(ev.value!, crewmateId)) {
-            ref.invalidateSelf();
-          }
-        });
-        // Kept after the chat closes, for a while; a failed read is not kept (the next open tries again).
-        final link = ref.keepAlive();
-        Timer? expiry;
-        ref.onCancel(() => expiry = Timer(crewThreadKeepAlive, link.close));
-        ref.onResume(() => expiry?.cancel());
-        ref.onDispose(() => expiry?.cancel());
-        try {
-          final mux = await requireMux(ref, device);
-          final resp = await mux.call('crewmate_tasks', {
-            'id': crewmateId,
-            'limit': 50,
-          });
-          if (resp['ok'] != true) {
-            throw StateError(resp['error'] as String? ?? 'the server refused');
-          }
-          final data = (resp['data'] as Map).cast<String, dynamic>();
-          return [
-            for (final t in (data['tasks'] as List<dynamic>?) ?? const [])
-              CrewmateTask.fromJson((t as Map).cast()),
-          ];
-        } catch (_) {
-          link.close();
-          rethrow;
-        }
-      },
     );
+
+class CrewTasksNotifier extends AsyncNotifier<List<CrewmateTask>> {
+  CrewTasksNotifier(this.arg);
+  final (MacDevice, String) arg;
+
+  @override
+  Future<List<CrewmateTask>> build() async {
+    final (device, crewmateId) = arg;
+    ref.listen(devicePushEventsProvider(device), (_, ev) {
+      if (ev.hasValue &&
+          isTaskPushFor(ev.value!, crewmateId) &&
+          ref.read(crewSyncProvider(device)) == null) {
+        ref.invalidateSelf();
+      }
+    });
+    // Its changed tasks come whole while this thread is open.
+    final sync = ref.read(crewSyncProvider(device).notifier);
+    sync.watching.add(crewmateId);
+    ref.onDispose(() => sync.watching.remove(crewmateId));
+    // Kept after the chat closes, for a while; a failed read is not kept (the next open tries again).
+    final link = ref.keepAlive();
+    Timer? expiry;
+    ref.onCancel(() => expiry = Timer(crewThreadKeepAlive, link.close));
+    ref.onResume(() => expiry?.cancel());
+    ref.onDispose(() => expiry?.cancel());
+    try {
+      final mux = await requireMux(ref, device);
+      final resp = await mux.call('crewmate_tasks', {
+        'id': crewmateId,
+        'limit': 50,
+      });
+      if (resp['ok'] != true) {
+        throw StateError(resp['error'] as String? ?? 'the server refused');
+      }
+      final data = (resp['data'] as Map).cast<String, dynamic>();
+      return [
+        for (final t in (data['tasks'] as List<dynamic>?) ?? const [])
+          CrewmateTask.fromJson((t as Map).cast()),
+      ];
+    } catch (_) {
+      link.close();
+      rethrow;
+    }
+  }
+
+  /// The tasks a `crew_sync` delta carried, in place of the ones held with the same id.
+  void merge(List<CrewmateTask> changed) {
+    final held = state.value;
+    if (held == null) return;
+    state = AsyncData(mergeTasks(held, changed, (t) => t.id, (t) => t.ts));
+  }
+}
 
 /// The bytes of one image sent with a task, fetched from the crew server (`crewmate_attachment`, in pieces) and
 /// kept for the session: the thread rebuilds on every push and an image is up to ten round trips. Not

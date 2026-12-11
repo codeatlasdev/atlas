@@ -1445,7 +1445,7 @@ impl From<Failure> for String {
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
-/// | `crew.approval.forbidden` | none | `only the owner can change a permission mode` |
+/// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
 /// | `crew.github_app.exists` | none | an app is already set up |
 /// | `crew.github_app.code_expired` | none | the manifest code is used or past its hour |
@@ -1766,7 +1766,7 @@ mod tests {
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
-            crate::crew::approval::forbidden(),
+            crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),

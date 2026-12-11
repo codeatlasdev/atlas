@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::crew::actor::Actor;
+use crate::crew::approval::owner_only;
 use crate::crew::budget::Limits as Budget;
 use crate::crew::notify::policy::Policy;
 use crate::crew::policy::delegation::Delegation;
@@ -14,9 +15,7 @@ use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
 
 fn refuse_crewmate(origin: &str) -> Result<(), Failure> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can read or change the policy".into());
-    }
+    owner_only(origin, "read or change the policy")?;
     Ok(())
 }
 

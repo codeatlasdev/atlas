@@ -1225,13 +1225,24 @@ fn notify_unanswered(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &str) {
 
 // ── changing the mode ────────────────────────────────────────────────────────
 
-/// `crew.approval.forbidden`: a crewmate's own process (or a task) asked to change a mode.
-pub(crate) fn forbidden() -> Coded {
+/// `crew.approval.forbidden`: a crewmate's own process (or a task) asked to do `what` (the owner's).
+pub(crate) fn refusal(what: &str) -> Coded {
     Coded::new(
         APPROVAL_FORBIDDEN,
         json!({}),
-        "only the owner can change a permission mode",
+        format!("only the owner can {what}"),
     )
+}
+
+/// The one owner-only check: a command that changes what a crewmate may do (its mode, engine, project, triggers,
+/// limits, secrets, whether it exists) is refused to a connection that names itself `crewmate:<id>` (an `atlas` run
+/// inside an agent, `Hub::origin_of`), with `crew.approval.forbidden` and `what` in the text. Every such command asks
+/// this first, so an agent cannot reach through one command what another refuses it (#1073).
+pub(crate) fn owner_only(origin: &str, what: &str) -> Result<(), Coded> {
+    if origin.starts_with("crewmate:") {
+        return Err(refusal(what));
+    }
+    Ok(())
 }
 
 /// `crew.approval.unsupported_engine`: `engine` has no approval channel, so only `bypass` is true of it.
@@ -1274,9 +1285,7 @@ pub(crate) fn set_approval(
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
-    if origin.starts_with("crewmate:") {
-        return Err(forbidden().into());
-    }
+    owner_only(origin, "change a permission mode")?;
     let mode = Mode::parse(mode)?;
     let mut c = hub
         .crew

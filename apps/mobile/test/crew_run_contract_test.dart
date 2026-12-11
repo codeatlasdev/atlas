@@ -9,7 +9,8 @@ import 'package:atlas_mobile/core/protocol/crew_run.dart';
 // own serializer writes them: the fixtures are produced by Rust (UPDATE_FIXTURES=1 cargo test -p atlas-host
 // crew::tests::run_events), never by hand; the desktop reads the same files.
 List<dynamic> list(String name) =>
-    jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as List<dynamic>;
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
+        as List<dynamic>;
 Map<String, dynamic> obj(String name) =>
     jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;

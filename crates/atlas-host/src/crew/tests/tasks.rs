@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::fixture::{Hooks, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state};
+use super::fixture::{
+    Hooks, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin, wait_task_state,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn task_with_fake_agent_ends_done() {
@@ -261,9 +263,7 @@ async fn queued_task_survives_restart() {
     let task_id = v["task"]["id"].as_str().unwrap().to_string();
 
     // Stop the daemon via shutdown.
-    let _ = client.call("shutdown", json!({})).await;
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
 
     // Restart: the task is still queued, with its prompt, not failed and not run.
     let client2 = daemon(&dir).await;
@@ -778,30 +778,8 @@ async fn crewmate_tasks_json_contract() {
 
     let fixture = json!({ "tasks": [fix, running_fix, busy_fix, held_fix, child_fix, waiting_fix, card_fix] });
 
-    let desktop_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/__fixtures__/crewmate_tasks.json");
-    let mobile_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_tasks.json");
-
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &desktop_fixture_path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &mobile_fixture_path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-
-    let stored: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&desktop_fixture_path).expect(
-            "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_tasks_json_contract",
-        ),
-    )
-    .unwrap();
+    super::contract::check("crewmate_tasks.json", &fixture);
+    let stored = super::contract::stored("crewmate_tasks.json");
 
     // Structural invariant: stored fixture has ts fields as numbers.
     let stored_tasks = stored["tasks"].as_array().unwrap();

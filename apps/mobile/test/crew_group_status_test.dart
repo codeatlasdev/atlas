@@ -1,6 +1,6 @@
 // A crew server that can pause a group (`group_status` in `info.caps`) lists `status` on each `group_list` entry and
 // answers `group_pause` / `group_resume`; one older sends neither. The Crew tab's group header shows "Paused" and the
-// button only then. The reply is the one the Rust serializer wrote (test/fixtures/crew_groups.json, `group_pause`);
+// button only then. The reply is the one the Rust serializer wrote (testdata/crew/crew_groups.json, `group_pause`);
 // the screen runs against the demo computer with a crew server wrapped around it that keeps the group's status.
 import 'dart:async';
 import 'dart:convert';
@@ -89,7 +89,7 @@ void main() {
     'the real group_list says active, the real group_pause reply says paused',
     () {
       final fixture = jsonDecode(
-        File('test/fixtures/crew_groups.json').readAsStringSync(),
+        File('../../testdata/crew/crew_groups.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       final listed = parseCrewGroups(fixture['group_list']);
       expect(listed.map((g) => g.status), ['active', 'active']);

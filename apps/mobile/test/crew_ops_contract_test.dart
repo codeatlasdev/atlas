@@ -12,7 +12,7 @@ import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 Map<String, dynamic> _fixture(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 void main() {
@@ -140,7 +140,7 @@ void main() {
     });
 
     test('a secret value never reaches the phone, only its name', () {
-      final raw = File('test/fixtures/crewmate_audit.json').readAsStringSync();
+      final raw = File('../../testdata/crew/crewmate_audit.json').readAsStringSync();
       expect(raw, isNot(contains('ghp_')));
     });
 

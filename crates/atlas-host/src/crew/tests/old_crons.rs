@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::fixture::{create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin};
+use super::fixture::{
+    create_crewmate, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin,
+};
 use crate::HostClient;
 use crate::crew::store::{CrewStore, Routine, Trigger, TriggerKind};
 
@@ -19,12 +21,6 @@ const PLUS: &str = "+5 * * * *";
 const QUESTION: &str = "? ?/2 * * *";
 /// `?` in the minute field, on the first of January only.
 const TRIGGER_QUESTION: &str = "? 3 1 1 *";
-
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
 
 fn routine(id: &str, cron: &str) -> Routine {
     Routine {
@@ -95,7 +91,7 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
     // A crewmate as the previous build left it: good, `?`, and refused crons, as routines and as triggers.
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "OldCrons").await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     let store = CrewStore::new(&dir);
     let mut crewmate = store.load_crewmate(&id).unwrap();
     crewmate.routines = vec![
@@ -180,23 +176,7 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         }
     }
     let fixture = json!({ "crewmates": [fix], "paused": false });
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_list_invalid_cron.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host automations_an_older_parser_accepted",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, fixture,
-        "the fixture of apps/mobile is stale: regenerate it"
-    );
+    super::contract::check("crewmate_list_invalid_cron.json", &fixture);
 
     // The scheduler ran at start: the parsable routines, never run, fired (`last_fired` set), the refused one never
     // does. The triggers were saved as just run, so they are not due.

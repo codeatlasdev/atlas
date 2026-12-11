@@ -1,6 +1,6 @@
 //! The push events a crew server broadcasts to every client (desktop, phone, the Mac's relay).
 //! The one place their JSON is built: clients read these keys, and the contract fixture
-//! `apps/mobile/test/fixtures/crewmate_task_event.json` is made from [`task`].
+//! `testdata/crew/crewmate_task_event.json` is made from [`task`].
 //!
 //! # Compile-time completeness
 //!
@@ -116,7 +116,7 @@ pub(crate) fn group_changed(group_id: &str) -> String {
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
-/// The contract fixture `apps/desktop/src/__fixtures__/crew_paused_event.json` is made from this.
+/// The contract fixture `testdata/crew/crew_paused_event.json` is made from this.
 pub(crate) fn crew_paused(paused: bool) -> String {
     json!({"ev": CrewEvent::CrewPaused.name(), "paused": paused}).to_string()
 }
@@ -165,17 +165,30 @@ pub(crate) fn push_cap(ev: &str) -> Option<&'static str> {
 }
 
 /// `{"ev":"crew_run","crewmate_id":…,"task_id":…,"seq":n,"ts":secs,"event":{"type":…}}`: one typed event of a task's
-/// run (`crew::run_events`). `seq` counts the task's events from 1, with no gap; `ts` is unix seconds. Pushed only to
-/// a connection that asked for `crew_run_events`; `crew_run_since` returns the same objects.
-pub(crate) fn run(crewmate_id: &str, task_id: &str, seq: u64, ts: u64, event: &RunEvent) -> Value {
-    json!({
+/// run (`crew::run_events`). `seq` counts the task's events from 1, with no gap; `ts` is unix seconds; `gen` is there
+/// only when the numbering started over (a run of events after a restart of hostd that found the events file full) and
+/// then names that run. Pushed only to a connection that asked for `crew_run_events`; `crew_run_since` returns the same
+/// objects.
+pub(crate) fn run(
+    crewmate_id: &str,
+    task_id: &str,
+    generation: u64,
+    seq: u64,
+    ts: u64,
+    event: &RunEvent,
+) -> Value {
+    let mut line = json!({
         "ev": CrewEvent::CrewRun.name(),
         "crewmate_id": crewmate_id,
         "task_id": task_id,
         "seq": seq,
         "ts": ts,
         "event": event,
-    })
+    });
+    if generation != 0 {
+        line["gen"] = generation.into();
+    }
+    line
 }
 
 /// `{"ev":"crew_attention","count":n}`: what needs a person changed, and `n` things do now. Clients read
@@ -282,6 +295,7 @@ mod tests {
         let line = super::run(
             "c1",
             "t1",
+            0,
             1,
             0,
             &crate::crew::run_events::RunEvent::Phase { phase: "running" },

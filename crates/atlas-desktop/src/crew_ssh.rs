@@ -666,26 +666,7 @@ mod tests {
             "error": ConnectError::new(ConnectErrorKind::NoKey, "/h/.ssh/id_work does not exist"),
         }));
         let fresh = serde_json::Value::Array(all);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/lib/__fixtures__/crew-connect-errors.json");
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
-            let mut buf = Vec::new();
-            let mut ser = serde_json::Serializer::with_formatter(
-                &mut buf,
-                serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-            );
-            serde::Serialize::serialize(&fresh, &mut ser).unwrap();
-            std::fs::write(&path, String::from_utf8(buf).unwrap() + "\n").unwrap();
-        }
-        let committed: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&path).expect("fixture missing: run with UPDATE_FIXTURES=1"),
-        )
-        .unwrap();
-        assert_eq!(
-            committed, fresh,
-            "stale fixture: re-run with UPDATE_FIXTURES=1"
-        );
+        crate::crew::contract_fixture("crew_connect_errors.json", &fresh);
     }
 
     // The key lookup the form reads, written from the real serializer (`UPDATE_FIXTURES=1 cargo test -p
@@ -709,25 +690,7 @@ mod tests {
         );
         assert_eq!(fresh["found"]["key"]["has_public"], true);
         assert_eq!(fresh["no_ssh"]["ssh_found"], false);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/lib/__fixtures__/crew-key-lookup.json");
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            let mut buf = Vec::new();
-            let mut ser = serde_json::Serializer::with_formatter(
-                &mut buf,
-                serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-            );
-            serde::Serialize::serialize(&fresh, &mut ser).unwrap();
-            std::fs::write(&path, String::from_utf8(buf).unwrap() + "\n").unwrap();
-        }
-        let committed: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&path).expect("fixture missing: run with UPDATE_FIXTURES=1"),
-        )
-        .unwrap();
-        assert_eq!(
-            committed, fresh,
-            "stale fixture: re-run with UPDATE_FIXTURES=1"
-        );
+        crate::crew::contract_fixture("crew_key_lookup.json", &fresh);
     }
 
     // The password login: no key, password methods only, the port before the target, the host key recorded, and

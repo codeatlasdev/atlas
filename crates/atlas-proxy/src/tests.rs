@@ -466,12 +466,111 @@ fn write_state(root: &std::path::Path, state: &str, exit: Option<i64>) {
     std::fs::write(root.join(".logs/.tui-status.json"), v.to_string()).unwrap();
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// A loopback port that is this test's alone while the value lives: from a range no OS hands out (20000-29999: Linux
+/// starts its ephemeral ports at 32768, macOS and Windows at 49152, so no outgoing connection and no `:0` bind takes
+/// one), claimed by a file in the temp dir so two tests (of this process or another, `atlas-cli`'s suites use the same
+/// claims) never get the same one. Nothing listens on it unless the test binds it itself.
+///
+/// A port read off a `:0` listener that was then dropped is neither: it is back in the pool, and a backend that
+/// another test binds there answers the proxy with a `200` where the test expects the `502` of a service that is down.
+/// Holding it bound is no way out: a bound socket that does not listen makes macOS drop the SYN, so a connect hangs
+/// until it times out (7.8 s measured) instead of being refused.
+struct Reserved {
+    port: u16,
+    claim: PathBuf,
+}
+
+impl Reserved {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join("atlas-test-ports");
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = u64::from(std::process::id())
+            .wrapping_mul(2_654_435_761)
+            .wrapping_add(u64::from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .subsec_nanos(),
+            ));
+        for i in 0..10_000u64 {
+            let port = 20_000 + (start.wrapping_add(i) % 10_000) as u16;
+            let claim = dir.join(port.to_string());
+            let mut held = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&claim);
+            if held.is_err() {
+                // Left by a process that is gone: take it over. A claim without a pid yet is a creator mid-write: held.
+                let gone = std::fs::read_to_string(&claim)
+                    .ok()
+                    .and_then(|t| t.trim().parse::<u32>().ok())
+                    .is_some_and(|pid| !atlas_core::sys::pid_alive(pid));
+                if !gone || std::fs::remove_file(&claim).is_err() {
+                    continue;
+                }
+                held = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&claim);
+            }
+            let Ok(mut file) = held else { continue };
+            std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes())
+                .unwrap();
+            // Software outside the tests can use this range too.
+            if std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
+                return Reserved { port, claim };
+            }
+            let _ = std::fs::remove_file(&claim);
+        }
+        panic!("no free port in 20000..30000");
+    }
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.claim);
+    }
+}
+
+// Regression: the proxy tests took their "service is down" port from a `:0` listener they released at once, and
+// `a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started` saw a `200` from another test's backend that
+// had been handed the same port (PR #958 CI, run 48374195981).
+#[tokio::test]
+async fn a_reserved_port_is_refused_until_its_test_binds_it_and_is_never_given_twice() {
+    let a = Reserved::new();
+    let b = Reserved::new();
+    assert_ne!(a.port, b.port, "two live reservations");
+    assert!(
+        (20_000..30_000).contains(&a.port),
+        "outside every OS's ephemeral range: {}",
+        a.port
+    );
+    let begun = Instant::now();
+    assert!(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, a.port))
+            .await
+            .is_err(),
+        "nothing listens on a reserved port"
+    );
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "refused, not dropped"
+    );
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, a.port))
+        .await
+        .unwrap();
+    assert!(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, a.port))
+            .await
+            .is_ok()
+    );
+    drop(l);
+    let freed = a.claim.clone();
+    drop(a);
+    assert!(
+        !freed.exists(),
+        "dropping the reservation releases the claim"
+    );
 }
 
 // #877: a crashed service's 502 says what the run knows, so an agent fixes it without a second lookup.
@@ -483,7 +582,8 @@ async fn a_crashed_services_502_carries_its_state_exit_code_last_lines_and_the_f
         .map(|i| format!("12:00:{i:02} [stderr] line {i}\n"))
         .collect();
     std::fs::write(root.path().join(".logs/api.log"), log).unwrap();
-    let p = proxy_into(root.path(), free_port(), Duration::from_secs(5)).await;
+    let down = Reserved::new();
+    let p = proxy_into(root.path(), down.port, Duration::from_secs(5)).await;
     let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
     assert_eq!(s, 502);
     let v = json(&body);
@@ -508,7 +608,8 @@ async fn a_crashed_services_502_carries_its_state_exit_code_last_lines_and_the_f
 async fn a_request_during_a_restart_waits_for_the_service_and_gets_its_answer() {
     let root = tempfile::tempdir().unwrap();
     write_state(root.path(), "starting", None);
-    let port = free_port();
+    let service = Reserved::new();
+    let port = service.port;
     let p = proxy_into(root.path(), port, Duration::from_secs(20)).await;
     let request = tokio::spawn({
         let p_port = p.port;
@@ -553,7 +654,8 @@ async fn a_request_during_a_restart_waits_for_the_service_and_gets_its_answer() 
 async fn a_service_that_never_finishes_starting_gets_a_502_naming_the_wait() {
     let root = tempfile::tempdir().unwrap();
     write_state(root.path(), "starting", None);
-    let p = proxy_into(root.path(), free_port(), Duration::from_millis(300)).await;
+    let down = Reserved::new();
+    let p = proxy_into(root.path(), down.port, Duration::from_millis(300)).await;
     let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
     assert_eq!(s, 502);
     assert!(
@@ -613,7 +715,8 @@ fn starter(
 async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_answer() {
     let root = tempfile::tempdir().unwrap();
     write_state(root.path(), "stopped", None);
-    let port = free_port();
+    let service = Reserved::new();
+    let port = service.port;
     let (start, asks) = starter(
         root.path().to_path_buf(),
         port,
@@ -659,7 +762,8 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
     for (state, on_request) in [("disabled", true), ("stopped", false)] {
         let root = tempfile::tempdir().unwrap();
         write_state(root.path(), state, None);
-        let port = free_port();
+        let service = Reserved::new();
+        let port = service.port;
         let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, false);
         let p = proxy_with(
             root.path(),
@@ -685,7 +789,8 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
 async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time() {
     let root = tempfile::tempdir().unwrap();
     write_state(root.path(), "stopped", None);
-    let port = free_port();
+    let service = Reserved::new();
+    let port = service.port;
     let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, true);
     let p = proxy_with(
         root.path(),
@@ -750,7 +855,8 @@ async fn each_forwarded_request_is_one_line_in_the_services_proxy_log_without_it
     assert_eq!(s, 200);
     let down = tempfile::tempdir().unwrap();
     write_state(down.path(), "failed", Some(1));
-    let q = proxy_into(down.path(), free_port(), Duration::from_millis(200)).await;
+    let closed = Reserved::new();
+    let q = proxy_into(down.path(), closed.port, Duration::from_millis(200)).await;
     let (s, _, _) = get(&q, "api.shop.localhost", "/health", "").await;
     assert_eq!(s, 502);
 

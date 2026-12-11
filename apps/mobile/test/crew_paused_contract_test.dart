@@ -14,7 +14,7 @@ void main() {
 
   setUpAll(() {
     fixture = jsonDecode(
-      File('test/fixtures/crewmate_list.json').readAsStringSync(),
+      File('../../testdata/crew/crewmate_list.json').readAsStringSync(),
     ) as Map<String, dynamic>;
   });
 
@@ -55,7 +55,7 @@ void main() {
     );
   });
 
-  // The same event hostd pushes on every change (desktop fixture crew_paused_event.json).
+  // The same event hostd pushes on every change (testdata/crew/crew_paused_event.json).
   test('crew_paused refreshes the crew list like the task events do', () {
     expect(isCrewListPush({'ev': 'crew_paused', 'paused': true}), isTrue);
     expect(isCrewListPush({'ev': 'crewmate_task'}), isTrue);

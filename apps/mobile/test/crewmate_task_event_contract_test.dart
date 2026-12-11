@@ -11,7 +11,7 @@ import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 void main() {
   final event = (jsonDecode(
-    File('test/fixtures/crewmate_task_event.json').readAsStringSync(),
+    File('../../testdata/crew/crewmate_task_event.json').readAsStringSync(),
   ) as Map).cast<String, dynamic>();
   final id = event['crewmate_id'] as String;
 

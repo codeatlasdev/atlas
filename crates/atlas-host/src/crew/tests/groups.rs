@@ -2,12 +2,11 @@
 //! rollback, the push, the audit, the phone scopes, and the payloads the desktop and the phone read.
 
 use std::path::Path;
-use std::time::Duration;
 
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::fixture::{create_crewmate, daemon};
+use super::fixture::{create_crewmate, daemon, stop_daemon};
 use crate::HostClient;
 use crate::crew::store::{CrewSettings, CrewStore};
 use crate::mobile::{Scope, line_scope, required_scope};
@@ -24,13 +23,6 @@ fn coded(e: &anyhow::Error) -> &Coded {
     e.chain()
         .find_map(|c| c.downcast_ref::<Coded>())
         .unwrap_or_else(|| panic!("not coded: {e:#}"))
-}
-
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
 }
 
 async fn create(client: &HostClient, name: &str, projects: &[&str]) -> Value {
@@ -112,7 +104,7 @@ async fn two_groups_with_their_members_survive_a_hostd_restart() {
         ]
     );
     assert_eq!(crewmate(&client, &a).await["group"], alpha_id);
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let client = daemon(&dir).await;
 
@@ -164,7 +156,7 @@ async fn a_rolled_back_hostd_leaves_the_group_files_and_every_member_intact() {
         .map(|rel| (rel.clone(), std::fs::read(dir.join(&rel)).unwrap()))
     };
     let before = files(&dir);
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let old = CrewStore::new(&dir);
     for id in [&a, &b] {
@@ -569,32 +561,7 @@ fn group_commands_have_phone_scopes_and_the_push_reaches_a_phone() {
     assert_eq!(line_scope(&wrapped), Some(Scope::Read));
 }
 
-// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!(
-                "{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups"
-            )
-        }))
-        .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
-/// The same bytes to both clients.
-fn fixture(name: &str, live: &Value) {
-    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
-    write_fixture("../../apps/mobile/test/fixtures", name, live);
-}
+// ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn group_fixtures_are_real_payloads() {
@@ -723,7 +690,7 @@ async fn group_fixtures_are_real_payloads() {
         };
         pin(&c)
     };
-    fixture(
+    super::contract::check(
         "crew_groups.json",
         &json!({
             "group_list": list,

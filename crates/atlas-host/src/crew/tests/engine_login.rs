@@ -268,24 +268,6 @@ echo '{"type":"result","is_error":true,"result":"Please run /login · API Error:
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }
 
-/// Compare `live` with `apps/mobile/test/fixtures/<name>`; `UPDATE_FIXTURES=1` rewrites the file first.
-fn fixture(name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::engine_login")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 // Contract with the phone (`apps/mobile/lib/core/protocol/crew_ops_models.dart` EngineStatus / EngineLogin): the
 // replies as a real hostd answers them, read by `test/crew_engine_signin_contract_test.dart`.
 #[tokio::test(flavor = "multi_thread")]
@@ -316,7 +298,7 @@ async fn engine_fixtures_are_real_payloads() {
         "needs_signin",
         "{status}"
     );
-    fixture("crew_engine_status.json", &status);
+    super::contract::check("crew_engine_status.json", &status);
 
     let mut login = client
         .call("crew_engine_login", json!({"engine": "codex"}))
@@ -328,7 +310,7 @@ async fn engine_fixtures_are_real_payloads() {
     );
     // The pty id is random: the phone only passes it on, so the fixture pins its shape, not its value.
     login["pty"] = json!("pty-fixture");
-    fixture("crew_engine_login.json", &login);
+    super::contract::check("crew_engine_login.json", &login);
     client.call("shutdown", json!({})).await.ok();
 }
 

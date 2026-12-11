@@ -19,6 +19,8 @@
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
 //! | `events`    | the push events broadcast to clients                                        |
+//! | `stream` | the reply of a running task as it is written: `crew_text` chunks, scrubbed, coalesced, held in memory (R12) |
+//! | `sync` | a cursor over what clients are told and `crew_sync`: unchanged, a delta or a snapshot (R12) |
 //! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
 //! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
@@ -82,6 +84,8 @@ pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod spawn;
 pub(crate) mod store;
+pub(crate) mod stream;
+pub(crate) mod sync;
 pub(crate) mod telegram;
 #[cfg(test)]
 pub(crate) mod test_scope;
@@ -484,6 +488,20 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             seq,
             limit,
         } => run_events::since(hub, &id, &task, seq, limit),
+        HostCmd::CrewSync {
+            since,
+            watch,
+            limit,
+        } => sync::read(hub, since.as_deref(), &watch, limit),
+        HostCmd::CrewTextSince {
+            id,
+            task,
+            message,
+            offset,
+        } => hub
+            .crew
+            .streams
+            .since(hub, &id, &task, message.as_deref().map(|m| (m, offset))),
         HostCmd::CrewmateCancel {
             id,
             task,

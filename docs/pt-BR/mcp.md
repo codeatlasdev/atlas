@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "a1ae2652da91bbb90e0a7c7acab83401e0f3bce1"
+source_sha: "016a2616aa8869565da4a046a3af6714716c2bcc"
 translation: machine
 ---
 
@@ -111,6 +111,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | não |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | não |
 | [`atlas_estimate`](#atlas_estimate) | `action` ou `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | não |
+| [`atlas_crew_dry_run`](#atlas_crew_dry_run) | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | não |
 
 ### `atlas_status`
 
@@ -405,6 +406,22 @@ Só leitura e não executa nada: quanto custaria rodar uma tarefa agora. Passe `
 - Uma ação sem bloco `cache:` tem durações, mas não tem chave e `run_with` é `null`; `note` diz como torná-la cacheável.
 
 Uma ação desconhecida, `action` e `command` juntos, ou um glob incorreto em `inputs` gera um resultado `isError` que nomeia o problema.
+
+### `atlas_crew_dry_run`
+
+Somente leitura: não inicia agente, não gasta token e não toca em repositório. Ensaia uma mudança de política ou de gatilho de um crewmate do [Atlas Crew](crew.md#dry-run-replay-e-a-suíte-de-cenários) contra uma tarefa gravada e devolve o que o servidor de crew decidiria, o mesmo relatório de `atlas crew dry-run --json`. Esta é a ferramenta do dono: as ferramentas de um crewmate vêm do servidor do hostd e nunca a listam.
+
+`crewmate` é o id do crewmate e `replay` uma gravação de um turno real (`task:<id>`, listada por `atlas crew replays <crewmate>`) ou o caminho de um arquivo de replay. `policy` é uma lista de argumentos de `crew_policy_set` e `triggers` os gatilhos do crewmate por inteiro; ambos valem só para uma cópia. `events` é uma linha do tempo (`{at, kind?, trigger?, text?, key?, repo?}`); sem ela, uma tarefa começa agora como `origin` diz (`owner`, `automatic`, `stranger`, `delegated`).
+
+```json
+{ "report": 1, "crewmate": "c1", "engine": "claude", "spent": { "tokens": 0, "usd": 0 },
+  "steps": [ { "n": 2, "kind": "call", "tool": "Bash", "input": "git push origin HEAD", "class": "external", "action": "git_push",
+               "decision": { "decision": "deny", "source": "policy", "rule": "org.no-push", "scope": "crew" },
+               "before": { "decision": "allow", "source": "mode" }, "changed": true } ],
+  "summary": { "events": {}, "calls": { "allow": 1, "deny": 1 }, "changed": 1, "after_stop": 0 } }
+```
+
+Um crewmate desconhecido, uma gravação que não existe, um replay de formato mais novo do que este atlas lê ou uma mudança que não valida é um resultado `isError` que diz o problema.
 
 ### Fluxo típico de um agente
 

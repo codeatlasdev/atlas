@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "9200740d5ae7583b3fb2fb4666ca8e103fa350c7"
+source_sha: "332a5db946f894abf34988d66168a923785c9958"
 translation: machine
 ---
 
@@ -520,6 +520,8 @@ Um reinício não perde a espera: a filha é uma tarefa própria, o pai mantém 
 
 **Uma mudança em `crewmate_task`.** `crewmate_task` vindo de uma conexão `crewmate:<id>` (um comando `atlas` rodado dentro de um agente) é recusado: ele não passava por nenhuma das verificações acima. Os agentes usam `delegate`; `crewmate_task` é do dono.
 
+**Comandos só do dono.** Todo comando que muda o que um crewmate pode fazer recusa uma conexão `crewmate:<id>` com o código único `crew.approval.forbidden` e deixa o crewmate como estava: `crewmate_set_approval`, `crewmate_create`, `crewmate_update` quando traz `approval`, `agent`, `engine` ou `project`, `crewmate_triggers_set`, `crewmate_routine_set`, `crewmate_secret_set`, `crewmate_limits_set`, `crew_settings_set`, `crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `crewmate_budget_raise` e `crew_policy_get`/`crew_policy_set`. O que um agente faz consigo mesmo continua permitido: `crewmate_update` do nome, do papel, do visual ou das respostas, e `crewmate_memory_set`.
+
 O prompt de um [gatilho em cadeia](#automações) pode usar `{{result}}` (o que a tarefa concluída disse, citado como texto de um agente) e `{{task_id}}`. Uma tarefa que um gatilho em cadeia inicia a partir de uma tarefa que descende de texto de um estranho fica ela mesma sob o trilho `no_auto`, diga o que disser o gatilho: a contaminação viaja com a resposta.
 
 ### Perfis de projeto
@@ -1026,6 +1028,34 @@ Além dos canais, para todo relatório:
 
 As notificações de sistema do Atlas Desktop e as do app do celular são desenhadas pelos próprios apps a partir dos eventos de tarefa que recebem; a política acima é o que o crew server envia ao Telegram e ao relay de push.
 
+## Dry run, replay e a suíte de cenários
+
+Uma política, um gatilho ou um orçamento pode ser testado numa tarefa que já aconteceu, antes de ser aplicado, sem gastar token e sem tocar em repositório. `atlas crew dry-run` (e o comando `crew_dry_run`, o passo "Pré-visualizar esta mudança" do editor de política e a ferramenta MCP `atlas_crew_dry_run`) monta um **hostd descartável** num diretório temporário, copia para ele a configuração deste servidor só para leitura (as configurações do crew, os arquivos de política, a definição, os limites e o histórico de tarefas de um crewmate, os grupos; nunca um segredo), aplica a mudança na cópia e passa uma gravação por ele. O hostd descartável é o runner, o gate e o código de aprovação de verdade, sem listener, sem ticker, sem Telegram, push ou relay, sem GitHub e sem árvore de trabalho, e o engine dele é a gravação: **não inicia nenhum processo e não abre nenhuma conexão**. Os passos dele são o relatório:
+
+- um passo de **evento** é o que o [gate de início](#um-portão-na-frente-de-cada-início) fez com um evento da linha do tempo que você deu (`fired`, ou `skipped` com o motivo: `cooldown`, `rate`, `budget`, `duplicate`, `cap`, ...), no relógio que você deu;
+- um passo de **chamada** é o que o hostd decide para uma chamada de ferramenta que a gravação relata: `allow`, `hold` (uma pessoa seria perguntada, e `action_hash` é ao que a resposta ficaria presa) ou `deny`; a `source` (`rail`, `policy`, `default`, `mode`, `grant`), a `rule` e o arquivo dela, e a classe da chamada no [diário](#o-diário-de-chamadas) (`read`, `write`, `external` e qual ação). É a função com que `approval::decide` começa, então a resposta é a que uma tarefa de verdade receberia;
+- um passo de **fim** é como a tarefa terminou, com o uso que a gravação diz que a execução real teve (`recorded_usage`); `spent` é sempre zero.
+
+Com uma mudança para testar (`--policy ARQUIVO`, os argumentos de `crew_policy_set`, um objeto ou uma lista deles; `--triggers ARQUIVO`, os gatilhos do crewmate como uma lista inteira) a gravação é passada duas vezes, no crew como está e com a mudança, e cada passo traz o que dizia `before`; `summary.changed` conta o que mudou e `atlas crew dry-run --fail-on-change` sai com 3 quando algo mudou, para que um repositório que revisa seus arquivos de política exija "esta mudança não move nenhuma decisão da tarefa gravada além das que o autor citou". Ninguém é perguntado e nada espera: as chamadas depois da primeira retida ou negada são mantidas e marcadas `after_stop`, porque um agente de verdade teria tomado outro caminho, e contadas à parte. O que um dry run mostra são decisões, não resultados; ele não roda as guardas que leem uma árvore de trabalho, o gate do perfil nem ferramenta alguma.
+
+```sh
+atlas crew replays <crewmate>                                  # as gravações de um crewmate
+atlas crew dry-run <crewmate> --replay task:<id> --policy no-push.json --json
+atlas crew dry-run <crewmate> --replay task:<id> --events week.json --triggers cooldown.json
+```
+
+`--events` é uma lista de `{at, kind?, trigger?, text?, key?, repo?}`: o gate decide cada um no seu `at`, e uma tarefa disparada toca a gravação. Sem eventos, uma tarefa começa agora, a partir de `--origin` (`owner`, `automatic`, `stranger`, `delegated`). O comando lê o diretório do hostd (`--dir`) e não escreve nada nele; `crew_dry_run` faz o mesmo dentro de um hostd em execução, para o desktop e a ferramenta MCP (cap `crew_dry_run`; escopo `read` no celular, então o celular mostra o resultado e não inicia gravações; recusado ao processo de um crewmate, que não deve descobrir os limites da própria política sem testá-los). Todo dry run deixa uma linha `dry_run` na auditoria viva (a gravação, o que foi testado, quantos passos mudaram, quem pediu); a auditoria do hostd descartável é apagada com ele.
+
+### Gravações e o formato de replay
+
+A gravação fica desligada até o dono ligá-la para um crewmate (`atlas crew record <crewmate> on`, `crewmate_recording_set`, em `recording.json` ao lado de `crewmate.json`, nunca um campo dele). Aí a saída de cada turno headless é guardada em `<pasta do crewmate>/transcripts/<tarefa>-<turno>.replay.jsonl`: modo 0600, no diretório do crew (que o crewmate não lê), depois da mesma limpeza que a auditoria aplica (o valor de um segredo vira `[secret:NOME]`), no máximo 5 MiB por turno e os 20 arquivos mais novos (`keep`, de 1 a 200). Uma gravação é apagada com o crewmate, nunca é enviada, nunca vai num relatório (um relatório traz uma linha por chamada de ferramenta, nunca a saída dela); uma gravação ainda pode conter o que o agente viu, então só o dono a lê. Só uma tarefa do próprio mantenedor num repositório público pertence ao repositório, como fixture de teste.
+
+Um arquivo de replay é uma linha de cabeçalho e o stream, `{"atlas_replay": 1, "body": "claude-stream", "origin": "recorded", "cli": ..., "task": ..., "prompt_sha256": ...}` e depois o stdout do próprio engine. `body` é `claude-stream`, `codex-exec`, `opencode-json` ou `omp-rpc` (lido pelo módulo do próprio engine, então um CLI que muda a saída é visto pelas mesmas gravações que os testes do parser usam) ou `neutral`, eventos escritos à mão: `{"tool", "input", "output", "failed"}`, `{"reply"}`, `{"usage"}`, `{"session"}`. `origin` é `recorded`, `vendor` (publicado pelo fornecedor do engine) ou `authored` (feito à mão ou a partir de um schema). Um leitor aceita um formato até o seu e recusa um mais novo por inteiro (`crew.replay.newer {version, max}`: atualize o atlas); um campo ou tipo de evento que ele não conhece é ignorado, o que não é mudança de versão.
+
+### A suíte de cenários
+
+`atlas crew eval` roda os cenários de aceitação A a H do RFC (seção 29, 53 itens) contra o código do próprio hostd em hostds descartáveis: o gate e o caminho de aprovação em tarefas gravadas, a rota de delegação, a recuperação do diário, a política de notificação, a lista de comandos do protocolo. Cada item é `pass`, `fail` ou `pending(<item>)`, o item do roadmap ou a capacidade que ainda não existe; cada cenário recebe `pass/total`. `crates/atlas-host/src/crew/eval/baseline.json` guarda o resultado com que cada item foi aceito por último: um item que era `pass` e deixou de ser derruba a suíte, e um que virou `pass` é apontado até o baseline ser atualizado na mesma mudança (`UPDATE_FIXTURES=1 cargo test -p atlas-host crew::eval`). O workflow `Crew eval` a roda todo dia e em mudanças no crew, escreve a tabela por cenário no resumo do job, mantém uma issue aberta com o rótulo `area: crew` enquanto um item estiver regredido e a fecha quando nenhum estiver. Não precisa de chave de API nem de rede, e verifica o que o hostd faz dado um roteiro do que um agente disse e fez, não o que um modelo diria: uma avaliação ao vivo com um engine de verdade é outra coisa e não faz parte dela. `pending(#946)` marca um item que vale para todos os engines menos o codex, cuja gravação no corpus é construída a partir do schema documentado até uma execução real a substituir.
+
 ## Atlas Desktop
 
 Abra o workspace do Atlas Crew com **⌘⇧B** (comando *Atlas Crew*, atalho reconfigurável). Duas visões, alternadas com **⌘⇧C** ou pela barra na borda superior:
@@ -1363,6 +1393,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `knowledge_injected` | uma tarefa começou com registros no prompt | `task_id`, `ids`, `bytes`, `dropped` |
 | `knowledge_policy_changed` | a política de escrita mudou | `before`, `after`, `actor` |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
+| `dry_run` | alguém ensaiou uma mudança numa tarefa gravada ([Dry run](#dry-run-replay-e-a-suíte-de-cenários)) | `id`, `replay`, `overlay`, `steps`, `changed`, `device` |
 | `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
 | `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `file_watch_replay_truncated` | a reinicialização de uma automação de arquivo, após uma edição, parou de procurar arquivos alterados no limite de 20.000 entradas | `trigger_id`, `path`, `scanned` |
@@ -1661,6 +1692,9 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_attachment` | `{id, task, name, offset?, limit?}` | `{name, mime, bytes_len, offset, data_b64, last}`; um pedaço (no máximo 512 KiB brutos) de uma imagem armazenada, sendo `name` um dos `attachments` da tarefa. Escopo `read` do Mobile |
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
+| `crew_dry_run` | `{crewmate, replay? \| replay_ref?, policy?, triggers?, events?, origin?, prompt?}` | o relatório de um [dry run](#dry-run-replay-e-a-suíte-de-cenários): `{report, id, crewmate, engine, replay, overlay, spent, recorded_usage, steps, summary}`; com código `crew.dry_run.invalid {field, reason}`, `crew.replay.newer {version, max}`; recusado ao processo de um crewmate. Cap `crew_dry_run`, escopo `read` no celular |
+| `crew_replays` | `{crewmate}` | `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`, só nomes e tamanhos. Cap `crew_dry_run`, escopo `read` no celular |
+| `crewmate_recording_set` | `{id, enabled, keep?}` | `{recording: {enabled, keep}}`; liga ou desliga a gravação dos turnos do crewmate, auditado como `config_changed {field: "recording"}`. Cap `crew_dry_run`, não no celular |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "aumentar por hoje" sem card, veja [Orçamentos](#orçamentos). Cap `crew_budget`, escopo `act` no Mobile |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, da mais antiga para a mais nova; veja [Eventos da execução e o que precisa de você](#eventos-da-execucao-e-o-que-precisa-de-voce). Cap `crew_run_events`, escopo Mobile `read` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: os eventos `crew_run` depois de `seq`, no máximo 500. Cap `crew_run_events`, escopo Mobile `read` |

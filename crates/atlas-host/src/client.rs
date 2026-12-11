@@ -135,6 +135,7 @@ const QUICK: &[&str] = &[
     "crew_audit_accept",
     "crew_audit_head",
     "crew_audit_key",
+    "crew_replays",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
     "crew_pause",
@@ -153,6 +154,7 @@ const QUICK: &[&str] = &[
     "crew_voice_set",
     "crew_voice_status",
     "crewmate_action_answer",
+    "crewmate_recording_set",
     "crewmate_action_answer_voice",
     "crewmate_answer",
     "crewmate_archive",
@@ -265,6 +267,8 @@ const LONG: &[&str] = &[
     "crew_engine_status",
     "crew_engine_login",
     "crewmate_delete",
+    // A rehearsal plays a recorded task through the real runner: a hostd, a task and its files, in a scratch directory.
+    "crew_dry_run",
     // Runs the speech engine over up to five minutes of audio, or waits for a hosted endpoint.
     "crewmate_transcribe",
     "fs_read",

@@ -63,7 +63,7 @@ From [routing.md](routing.md) (#702). These are open: the note builds on the rec
 | Q126 | Pull routing (a role queue members claim from) instead of push at send time? | Not now; measure imbalance from R4's digests first. | R4, later |
 | Q127 | Should "Allow and remember" on a routed card exist? | Yes, desktop only, audited. | R5 |
 | Q128 | Should `roster` show names and load to every agent of the group? | Yes, bounded to the group, names quoted, counts and state words only. | R5 |
-| Q129 | Should role labels travel with an export and import (R1's `from_archive` clears them today)? | No in R5: an archive must not be able to switch on an allow rule; the import report names the crewmates that had labels. | R5, R1 |
+| Q147 | Should role labels travel with an export and import (R1's `from_archive` clears them today)? | No in R5: an archive must not be able to switch on an allow rule; the import report names the crewmates that had labels. | R5, R1 |
 
 ## Questions the audits could not answer from code
 

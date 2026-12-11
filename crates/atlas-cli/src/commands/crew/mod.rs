@@ -95,6 +95,23 @@ pub enum CrewCommands {
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
+    #[command(hide = true)]
+    Gate(GateArgs),
+}
+
+/// `atlas crew gate <engine>`: a hook command of an engine that cannot ask by itself. The event is on stdin; the exit
+/// code is for the engine (2 blocks the call). Run by the engine, never by a person.
+#[derive(Debug, Args)]
+pub struct GateArgs {
+    /// The engine whose hook this is (`codex`)
+    pub engine: String,
+}
+
+impl AtlasCommand for GateArgs {
+    async fn run(self) -> Result<()> {
+        std::process::exit(atlas_host::crew::gate_cli::run(&self.engine))
+    }
 }
 
 /// `atlas crew git-credential <get|store|erase>`: git's credential helper protocol (stdin and stdout are git's).
@@ -133,6 +150,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Eval(a) => a.run().await,
             CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::Gate(a) => a.run().await,
         }
     }
 }
@@ -471,6 +489,9 @@ impl AtlasCommand for StatusArgs {
         let helpers = helpers::parse(&report);
         let binding = helpers::binding(&helpers, &report);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
+        let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
+        let unsealed = helpers::unsealed(hostd_json.as_ref());
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -483,7 +504,7 @@ impl AtlasCommand for StatusArgs {
                     "active": service.lines().next().unwrap_or_default().trim(),
                     "output": service,
                 },
-                "hostd": serde_json::from_str::<serde_json::Value>(hostd_out).ok(),
+                "hostd": hostd_json,
                 "atlas": {
                     "server": server,
                     "cli": cli,
@@ -497,8 +518,10 @@ impl AtlasCommand for StatusArgs {
                 "helpers": helpers::json(&helpers, server.as_deref()),
                 // Whether a hook call is bound to its task (#951), and the Yama setting that limits it.
                 "hook_binding": binding,
+                // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
+                "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
-                "fix": if behind { vec![fix] } else { vec![] },
+                "fix": if behind || !unsealed.is_empty() { vec![fix] } else { vec![] },
             });
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
@@ -521,6 +544,9 @@ impl AtlasCommand for StatusArgs {
             println!("{line}");
         }
         if let Some(line) = helpers::binding_line(&binding) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
             println!("{line}");
         }
         Ok(())

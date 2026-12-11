@@ -224,6 +224,40 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// R16's `gate_ready` route is bound like every other: the report that a turn's hooks run is only taken from the live task
+// whose pane it names, so a sibling or another crewmate's process holding the token cannot mark (or probe) another task's turn.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn gate_ready_is_served_only_to_the_task_it_names() {
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    let (t1, t2) = (
+        super::fixture::log_live_task(&hostd, &a, "t1"),
+        super::fixture::log_live_task(&hostd, &a, "t2"),
+    );
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    let path = format!("/crew/{a}/gate_ready");
+    let body = |t: &str| json!({"pane_key": crate::crew::pane::key(&a, t), "nonce": "n"});
+
+    assert_eq!(post_as_task(&r, &a, &t1, tok, &path, &body(&t1)).await, 204);
+    assert_eq!(post_as_task(&r, &a, &t2, tok, &path, &body(&t1)).await, 403);
+    // Another crewmate's process holding A's token is not A's task.
+    assert_eq!(
+        post_as_task(&r, &b, "t1", tok, &path, &body(&t1)).await,
+        403
+    );
+    // A process that is no task's at all.
+    assert_eq!(post(&port, &ta, &path, &body(&t1)).await, 403);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // The leftover case. A job a task started in a session of its own survives the end of the task and still holds the
 // crewmate's token: once the task's agent is gone it is refused, with the task's own pane key.
 #[cfg(target_os = "linux")]

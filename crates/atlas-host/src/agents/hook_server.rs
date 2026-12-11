@@ -476,7 +476,29 @@ async fn route_crew(
         "dev" => handle_dev(hub, crewmate_id, v),
         "gate" => handle_gate(hub, crewmate_id, v).await,
         "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
+        "gate_ready" => handle_gate_ready(hub, crewmate_id, v),
         _ => ("404 Not Found", String::new()),
+    }
+}
+
+/// Handle `POST /crew/<id>/gate_ready`: the engine's hooks (codex) or plugin (opencode) of this turn are running, so
+/// the tripwire of `crew::approval` need not end the turn for a call it sees. `204` when the pane is a task of this
+/// crewmate, else the `422` of any tool route.
+fn handle_gate_ready(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    v: &Value,
+) -> (&'static str, String) {
+    match task_of_pane(hub, crewmate_id, v, "gate_ready") {
+        Ok(_) => {
+            // Taken once per turn and only with the turn's nonce (`approval::State::gate_ready`): a refused report is not told apart.
+            hub.crew.approvals.gate_ready(
+                v["pane_key"].as_str().unwrap_or_default(),
+                v["nonce"].as_str().unwrap_or_default(),
+            );
+            ("204 No Content", String::new())
+        }
+        Err(e) => e,
     }
 }
 

@@ -34,6 +34,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "gate",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
+    // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
+    "gate_ready",
 ];
 
 /// Who the presented token says is calling.
@@ -234,6 +236,7 @@ mod tests {
                 "delegate",
                 "dev",
                 "gate",
+                "gate_ready",
                 "git_credential",
                 "knowledge_add",
                 "knowledge_retract",

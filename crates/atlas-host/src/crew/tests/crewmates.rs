@@ -363,12 +363,12 @@ async fn crewmate_list_json_contract() {
         "idle crewmate must have no running_task: {b}"
     );
 
-    // opencode crewmate: approval_supported must be false
+    // opencode crewmate: hostd's gate decides its calls, so approval_supported is true (R16)
     assert_eq!(c["state"], "idle", "crewmate C must be idle: {c}");
     assert_eq!(
         c["approval_supported"].as_bool(),
-        Some(false),
-        "opencode crewmate must have approval_supported:false in crewmate_list: {c}"
+        Some(true),
+        "opencode crewmate must have approval_supported:true in crewmate_list: {c}"
     );
     assert_eq!(
         c["engine"]["kind"].as_str(),
@@ -459,15 +459,15 @@ async fn crewmate_list_json_contract() {
         "running_task.pane must be string"
     );
 
-    // Structural invariant: stored fixture must include approval_supported:false for opencode.
+    // Structural invariant: stored fixture must include approval_supported:true for opencode.
     let sc = sb
         .iter()
         .find(|b| b["engine"]["kind"] == "opencode")
         .expect("opencode crewmate must be in fixture");
     assert_eq!(
         sc["approval_supported"].as_bool(),
-        Some(false),
-        "fixture opencode crewmate must have approval_supported:false: {sc}"
+        Some(true),
+        "fixture opencode crewmate must have approval_supported:true: {sc}"
     );
     // Structural invariant: stored fixture has triggers on crewmate-done.
     let sd = sb

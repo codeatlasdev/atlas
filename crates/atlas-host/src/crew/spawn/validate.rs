@@ -186,6 +186,13 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
                 .then_some(())
                 .ok_or(Refused::BadPeer)
         }
+        Request::ReadFile(r) => {
+            dir_in(root, &r.user)?;
+            if !r.path.starts_with('/') || r.path.len() > MAX_ITEM || r.path.contains('\0') {
+                return Err(Refused::BadArg("file path"));
+            }
+            Ok(())
+        }
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap

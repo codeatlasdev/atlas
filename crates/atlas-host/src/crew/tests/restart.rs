@@ -8,17 +8,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin,
+    wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::store::{AskRequest, CrewStore, Task, TaskAction, TaskState};
-
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
 
 /// The tasks of `crewmate` as the store has them.
 fn stored(dir: &Path, crewmate: &str, task: &str) -> Task {
@@ -81,7 +75,7 @@ async fn a_running_terminal_task_runs_again_after_a_restart() {
     let id = create_crewmate(&client, "Phoenix").await;
     let task = send(&client, &id, "ship it").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, running);
 
     let quick = fake_agent(tmp.path(), "claude", &Hooks::new().done("shipped").script());
@@ -105,6 +99,33 @@ async fn a_running_terminal_task_runs_again_after_a_restart() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A daemon that stops ends its agents; the runner of each sees its agent die. That is the stop, not the end of the task:
+// the task stays `running` as stored for the next daemon to resume. Written `failed: agent exited (code 1)` by the
+// dying daemon (as it was whenever the runner looked before the process was gone), the restart found a failed task
+// and did not resume it (a flake of `a_task_resumed_after_a_restart_keeps_its_own_tree`, PR #982).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_whose_agent_the_stop_ended_stays_running_for_the_next_daemon() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let hang = fake_agent(tmp.path(), "claude", "sleep 600\nexit 0");
+    use_agent_bin(&hang);
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Steady").await;
+    let task = send(&client, &id, "keep going").await;
+    wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
+    stop_daemon(client, &dir).await;
+    // Past the runner's 250 ms look at its agent, a few times over.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let t = stored(&dir, &id, &task);
+    assert_eq!(
+        t.state,
+        TaskState::Running,
+        "the stop ended the task: {t:?}"
+    );
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
 // Incident (CI of #339, 2026-11-14): a resumed task whose agent finished at once ended `failed: agent exited
 // (code 0)`. The new daemon resumed it before its hook server had bound and rewritten the endpoint file, so
 // the agent posted `done` to the previous daemon's dead port and token. Whatever the hook server's start
@@ -120,7 +141,7 @@ async fn a_resumed_task_reports_to_the_new_daemon_even_when_its_hook_server_is_s
     let id = create_crewmate(&client, "Early bird").await;
     let task = send(&client, &id, "quick one").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, running);
 
     let quick = fake_agent(tmp.path(), "claude", &Hooks::new().done("on time").script());
@@ -150,7 +171,7 @@ async fn a_resumed_task_runs_before_the_ones_queued_behind_it() {
     let first = send(&client, &id, "first").await;
     wait_task_state(&client, &id, &first, "running", atlas_core::scaling::HANG).await;
     let second = send(&client, &id, "second").await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     // Stopping killed the agent and the dying worker may already have started `second`: leave the
     // log as a daemon killed mid-`first` would, with `second` still waiting behind it.
     strand(&dir, &id, &second, |t| {
@@ -190,7 +211,7 @@ async fn a_task_interrupted_three_times_fails_with_a_clear_error() {
     let id = create_crewmate(&client, "Doomed").await;
     let task = send(&client, &id, "crash the box").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     // It was already resumed twice and was running again when the daemon died a third time.
     strand(&dir, &id, &task, |t| {
         running(t);
@@ -222,7 +243,7 @@ async fn a_task_interrupted_twice_is_still_resumed() {
     let id = create_crewmate(&client, "Stubborn").await;
     let task = send(&client, &id, "again").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, |t| {
         running(t);
         t.restarts = 1;
@@ -256,7 +277,7 @@ async fn a_paused_crew_holds_the_interrupted_task_until_resume() {
     let task = send(&client, &id, "hold me").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
     client.call("crew_pause", json!({})).await.unwrap();
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, running);
 
     let quick = fake_agent(tmp.path(), "claude", &Hooks::new().done("resumed").script());
@@ -312,7 +333,7 @@ async fn a_running_conversational_task_resumes_its_session_after_a_restart() {
     wait_task_state(&client, &id, &t1, "done", atlas_core::scaling::HANG).await;
     let t2 = send(&client, &id, "turn two").await;
     wait_task_state(&client, &id, &t2, "done", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     // The daemon died while turn two was running (its session was saved by turn one).
     strand(&dir, &id, &t2, |t| {
         running(t);
@@ -367,7 +388,7 @@ async fn a_waiting_action_task_can_be_answered_after_a_restart() {
     let id = create_crewmate(&client, "Patient").await;
     let task = send(&client, &id, "needs input").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, |t| {
         running(t);
         t.state = TaskState::WaitingAction;
@@ -414,7 +435,7 @@ async fn a_waiting_action_conversational_task_continues_its_session_when_answere
     let id = engine_crewmate(&client, "Chatty").await;
     let t1 = send(&client, &id, "ask me").await;
     wait_task_state(&client, &id, &t1, "done", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &t1, |t| {
         running(t);
         t.state = TaskState::WaitingAction;
@@ -463,7 +484,7 @@ async fn an_open_ask_is_closed_with_a_step_after_a_restart() {
     let id = create_crewmate(&client, "Asker").await;
     let task = send(&client, &id, "ask something").await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task, |t| {
         running(t);
         t.ask = Some(AskRequest {
@@ -505,7 +526,7 @@ async fn finished_tasks_are_not_resumed() {
     let id = create_crewmate(&client, "Tidy").await;
     let task = send(&client, &id, "one").await;
     wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let client = daemon(&dir).await;
     tokio::time::sleep(Duration::from_secs(1)).await;

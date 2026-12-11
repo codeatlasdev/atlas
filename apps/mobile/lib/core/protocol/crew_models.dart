@@ -4,6 +4,7 @@
 library;
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -234,6 +235,7 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.org,
   });
   final String id;
   final String name;
@@ -245,6 +247,9 @@ class CrewmateEntry {
 
   /// The crew group it is in (#804); null for the default group and on a crew server before groups.
   final String? group;
+
+  /// Its team, manager and charter (#698); null while it has none, and on a crew server before teams.
+  final CrewmateOrg? org;
   final String agent;
 
   /// What it may run without asking. Changes with `crewmate_set_approval`; every client sees it live.
@@ -358,6 +363,7 @@ class CrewmateEntry {
     spokenReplies: j['spoken_replies'] == true,
     look: (j['look'] as Map?)?.cast<String, dynamic>(),
     group: j['group'] as String?,
+    org: CrewmateOrg.tryParse(j['org']),
   );
 }
 

@@ -2,12 +2,11 @@
 //! rollback, the push, the audit, the phone scopes, and the payloads the desktop and the phone read.
 
 use std::path::Path;
-use std::time::Duration;
 
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::fixture::{create_crewmate, daemon};
+use super::fixture::{create_crewmate, daemon, stop_daemon};
 use crate::HostClient;
 use crate::crew::store::{CrewSettings, CrewStore};
 use crate::mobile::{Scope, line_scope, required_scope};
@@ -24,13 +23,6 @@ fn coded(e: &anyhow::Error) -> &Coded {
     e.chain()
         .find_map(|c| c.downcast_ref::<Coded>())
         .unwrap_or_else(|| panic!("not coded: {e:#}"))
-}
-
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
 }
 
 async fn create(client: &HostClient, name: &str, projects: &[&str]) -> Value {
@@ -112,7 +104,7 @@ async fn two_groups_with_their_members_survive_a_hostd_restart() {
         ]
     );
     assert_eq!(crewmate(&client, &a).await["group"], alpha_id);
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let client = daemon(&dir).await;
 
@@ -164,7 +156,7 @@ async fn a_rolled_back_hostd_leaves_the_group_files_and_every_member_intact() {
         .map(|rel| (rel.clone(), std::fs::read(dir.join(&rel)).unwrap()))
     };
     let before = files(&dir);
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let old = CrewStore::new(&dir);
     for id in [&a, &b] {

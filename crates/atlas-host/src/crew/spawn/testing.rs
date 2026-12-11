@@ -18,7 +18,11 @@ use super::server::{self, Config, Server};
 /// The user of the fixed crewmate the rig provisions (`3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b`).
 pub const USER: &str = "atlas-cm-3f2a9c1e5b7d";
 
-fn me(_: &str) -> io::Result<Ids> {
+/// The users the helper was asked about (`Config::resolve`), newest last: what a test of hostd's use of it reads.
+pub static RESOLVED: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+fn me(user: &str) -> io::Result<Ids> {
+    RESOLVED.lock().push(user.to_string());
     Ok(Ids {
         uid: atlas_core::sys::euid(),
         gid: atlas_core::sys::egid(),
@@ -196,6 +200,7 @@ pub struct Rig {
     pub hold_set_egress: Hold,
     root: String,
     capture: String,
+    rustup: String,
     spawn_sock: PathBuf,
     prov_sock: PathBuf,
 }
@@ -204,6 +209,11 @@ impl Rig {
     /// Where the rig's capture runtime lives (the helper lets `node` run `runner.mjs` from here only).
     pub fn capture_dir(&self) -> PathBuf {
         PathBuf::from(&self.capture)
+    }
+
+    /// Where the rig's shared `RUSTUP_HOME` is: what the helper gives every process and hostd checks a pin against.
+    pub fn rustup_home(&self) -> PathBuf {
+        PathBuf::from(&self.rustup)
     }
 
     /// The checkout of the fixed crewmate [`ID`] (exists after [`Rig::provision`]).
@@ -226,6 +236,7 @@ impl Rig {
             root: self.root.clone(),
             hook_port: 0,
             capture_dir: self.capture_dir(),
+            rustup_home: self.rustup_home(),
         }
     }
 
@@ -260,10 +271,12 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
     let cm = dir.path().join("cm/3f2a9c1e5b7d");
     std::fs::create_dir_all(&engines).unwrap();
     let capture = dir.path().join("capture").to_string_lossy().into_owned();
+    let rustup = dir.path().join("rustup").to_string_lossy().into_owned();
     let server = Server::new(Config {
         crew_uid: atlas_core::sys::euid(),
         cm_root: dir.path().join("cm").to_string_lossy().into(),
         capture_dir: capture.clone(),
+        rustup_home: rustup.clone(),
         engines: vec![engines.to_string_lossy().into()],
         resolve: me,
         memory: Arc::new(memory),
@@ -315,6 +328,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         hold_set_egress,
         root,
         capture: capture.clone(),
+        rustup,
         spawn_sock: sock,
         prov_sock,
         _dir: dir,

@@ -43,6 +43,7 @@
 	"cmd_hostd_imported_group_renamed": "Line of `atlas hostd --crew-import` for a crew group whose id or name changed on import (a clash with --rename): the name it was stored under, the new id and the id it had in the archive.",
 	"cmd_hostd_imported_group_renamed_name": "Line of `atlas hostd --crew-import` for a crew group whose name changed on import (a name clash with --rename) and whose id did not: the name it was stored under, its id and the name it had in the archive.",
 	"cmd_hostd_imported_renamed": "Line of `atlas hostd --crew-import` for a crewmate whose id changed on import (a clash, or --rename): the new id and the id it had in the archive.",
+	"cmd_hostd_imported_team_policy": "Line of `atlas hostd --crew-import` for each team of the archive that had a policy file where it was exported: its name and the id it has on this server",
 	"cmd_hostd_kept": "Last line of `atlas hostd --reconcile` when the person declined (or could not be asked) to end the running terminals. The two commands stay as typed.",
 	"cmd_hostd_login_no_terminal": "Context of `atlas hostd --crew-login`: hostd accepted the engine sign-in request but returned no terminal to attach. Shown after `caused by:`.",
 	"cmd_hostd_mode_ask": "Name of a crewmate's permission mode on Telegram: every tool call waits for the owner.",

@@ -125,6 +125,7 @@
 	"cmd_hostd_imported_group_renamed": "grupo {name} importado ({new_id}), era {old_id}",
 	"cmd_hostd_imported_group_renamed_name": "grupo {name} importado ({new_id}), se chamava {old_name}",
 	"cmd_hostd_imported_renamed": "{name} importado ({new_id}), era {old_id}",
+	"cmd_hostd_imported_team_policy": "equipe {name} importada ({new_id}); ela tinha regras de política onde foi exportada e elas não viajam: defina-as de novo com crew_policy_set",
 	"cmd_hostd_kept": "Mantido como está. Reinicie depois: atlas hostd --restart (ou feche os terminais e rode atlas hostd --reconcile).",
 	"cmd_hostd_login_no_terminal": "o hostd respondeu sem um terminal",
 	"cmd_hostd_mode_ask": "Perguntar",

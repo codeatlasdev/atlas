@@ -10,7 +10,9 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::wait_task_state;
-use super::fixture::{Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin};
+use super::fixture::{
+    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin,
+};
 use crate::HostClient;
 use crate::crew::capture::tests::{fake_runner, full_report};
 use crate::crew::capture::{self, TEST_RUNNER};
@@ -661,13 +663,6 @@ async fn the_crewmate_list_carries_the_waiting_card_and_only_the_agents_images()
 
 // ── a card parked when hostd restarted (#264 follow-up) ──────────────────────────────────────
 
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
-
 /// A ui task parked on `action` and left on disk as a daemon killed while it waited would have left it.
 async fn strand_parked(
     dir: &Path,
@@ -682,7 +677,7 @@ async fn strand_parked(
     let id = create_crewmate(&client, name).await;
     let task = send(&client, &id, "restyle the header", true).await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, dir).await;
     let store = CrewStore::new(dir);
     let mut t = store
         .read_tasks(&id, 10)
@@ -877,7 +872,7 @@ async fn after_a_restart_override_of_a_refused_card_on_a_plain_task_is_done() {
     let id = create_crewmate(&client, "PlainAfter").await;
     let task = send(&client, &id, "rename x", false).await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     let store = CrewStore::new(&dir);
     let mut t = store
         .read_tasks(&id, 10)

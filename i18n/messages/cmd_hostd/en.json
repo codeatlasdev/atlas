@@ -122,6 +122,7 @@
 	"cmd_hostd_imported_group_renamed": "imported group {name} ({new_id}), was {old_id}",
 	"cmd_hostd_imported_group_renamed_name": "imported group {name} ({new_id}), was named {old_name}",
 	"cmd_hostd_imported_renamed": "imported {name} ({new_id}), was {old_id}",
+	"cmd_hostd_imported_team_policy": "imported team {name} ({new_id}); it had policy rules where it was exported and they do not travel: set them again with crew_policy_set",
 	"cmd_hostd_kept": "Kept as is. Restart it later: atlas hostd --restart (or quit the terminals and run atlas hostd --reconcile).",
 	"cmd_hostd_login_no_terminal": "hostd answered without a terminal",
 	"cmd_hostd_mode_ask": "Ask",

@@ -163,6 +163,8 @@ const QUICK: &[&str] = &[
     "crewmate_list",
     "crewmate_memory",
     "crewmate_memory_set",
+    "crewmate_org_allow_delegation",
+    "crewmate_org_set",
     "crewmate_pause",
     "crewmate_resume",
     "crewmate_routine_set",
@@ -228,6 +230,9 @@ const QUICK: &[&str] = &[
     "push_unregister",
     "push_wants",
     "shutdown",
+    "team_create",
+    "team_delete",
+    "team_update",
 ];
 
 /// Everything not provably quick: its handler spawns a process, reads or writes files of unbounded size, waits for

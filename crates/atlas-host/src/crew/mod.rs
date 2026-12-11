@@ -54,6 +54,7 @@ pub(crate) mod handlers;
 pub(crate) mod journal;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
+pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;

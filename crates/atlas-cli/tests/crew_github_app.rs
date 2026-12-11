@@ -21,6 +21,23 @@ struct Hook {
     seen: Arc<Mutex<Vec<String>>>,
 }
 
+/// Whether a loopback connection to a listener of this test's own works. An isolated crewmate's egress chain drops
+/// loopback except hostd's ports (#968), and the helper only talks to `127.0.0.1:$ATLAS_HOOK_PORT` (which here must be
+/// the stand-in's own port), so there the stand-in cannot be reached. Prints one `SKIPPED` line naming the test so the
+/// skip shows in the run's output (`.config/nextest.toml` keeps this binary's passing output).
+fn loopback_reaches_a_test_server(test: &str) -> bool {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let ok =
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)).is_ok();
+    if !ok {
+        eprintln!(
+            "SKIPPED: {test}: loopback to a test server is blocked inside an isolated crewmate (#968)"
+        );
+    }
+    ok
+}
+
 fn hook() -> Hook {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -78,6 +95,11 @@ fn text(o: &Output) -> (String, String) {
 // git names (`useHttpPath`), answering the way git reads it.
 #[test]
 fn git_asks_the_helper_per_operation_and_gets_x_access_token_credentials() {
+    if !loopback_reaches_a_test_server(
+        "git_asks_the_helper_per_operation_and_gets_x_access_token_credentials",
+    ) {
+        return;
+    }
     let hook = hook();
     let mut git = Command::new("git");
     git.args(["credential", "fill"])
@@ -158,6 +180,11 @@ fn run_gh(shims: &Path, real: &Path, port: Option<u16>, args: &[&str]) -> (Strin
 
 #[test]
 fn atlas_run_as_gh_gives_the_real_gh_a_token_for_a_covered_repo_and_nothing_otherwise() {
+    if !loopback_reaches_a_test_server(
+        "atlas_run_as_gh_gives_the_real_gh_a_token_for_a_covered_repo_and_nothing_otherwise",
+    ) {
+        return;
+    }
     let hook = hook();
     let tmp = tempfile::tempdir().unwrap();
     let (shims, real): (PathBuf, PathBuf) = (tmp.path().join("shims"), tmp.path().join("real"));

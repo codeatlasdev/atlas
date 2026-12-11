@@ -195,7 +195,15 @@ fn append_capped(store: &CrewStore, crewmate: &str, line: Map<String, Value>, ma
     let lock = lock_for(&path);
     let _one_at_a_time = lock.lock();
     // A failure is logged, never raised: the record must not stop the work it records, nor fail silently.
-    let res = std::fs::create_dir_all(store.crewmate_dir(crewmate))
+    // Under the lock a delete holds while it moves the folder: a record for a deleted crewmate does not bring it back.
+    let res = store
+        .with_live_dir(crewmate, |dir| std::fs::create_dir_all(dir))
+        .unwrap_or_else(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "crewmate was deleted",
+            ))
+        })
         .and_then(|()| jsonl::append_line(&path, &text, true))
         .and_then(|len| {
             if len > max_bytes {

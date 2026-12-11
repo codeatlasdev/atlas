@@ -9,6 +9,7 @@
 	import Row from "#lib/settings/Row.svelte";
 	import PairQr from "#lib/components/PairQr.svelte";
 	import BrowsersRow from "#lib/crew/settings/BrowsersRow.svelte";
+	import ToolchainRow from "#lib/crew/settings/ToolchainRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
 	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
@@ -17,6 +18,7 @@
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
+	import KnowledgeCard from "#lib/crew/settings/KnowledgeCard.svelte";
 	import { secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
 	import { formatBytes } from "#lib/viewers/kind.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -322,6 +324,7 @@
 				/>
 			</Row>
 			<BrowsersRow hostKey={h.key} />
+			<ToolchainRow hostKey={h.key} />
 			<TelegramRow hostKey={h.key} />
 			<DigestRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
@@ -340,6 +343,7 @@
 
 	{#if online}
 		<GithubAppCard hostKey={h.key} serverName={h.name} />
+		<KnowledgeCard hostKey={h.key} />
 	{/if}
 {/each}
 

@@ -37,6 +37,63 @@ pub fn owner_only(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     o
 }
 
+/// Give `file` exactly these permission bits (Unix; a no-op elsewhere), whatever the umask was when it was
+/// created: the umask narrows the mode a file is created with, and a file that other users must open (a lock
+/// on a crew server) cannot take that.
+pub fn set_file_mode(file: &File, bits: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    return file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(bits));
+    #[cfg(not(unix))]
+    {
+        let _ = (file, bits);
+        Ok(())
+    }
+}
+
+/// The name of the account this process runs as (Unix: the user database's name for the effective uid, else
+/// `$USER`; Windows: `%USERNAME%`); `"?"` when nothing says.
+pub fn current_user() -> String {
+    #[cfg(unix)]
+    {
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut buf = vec![0 as libc::c_char; 4096];
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: buffers live for the call; `out` points into `pw` on success and `pw_name` is a NUL-terminated
+        // string inside `buf`.
+        unsafe {
+            let rc = libc::getpwuid_r(
+                libc::geteuid(),
+                &mut pw,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out,
+            );
+            if rc == 0 && !out.is_null() && !pw.pw_name.is_null() {
+                return std::ffi::CStr::from_ptr(pw.pw_name)
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
+    }
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "?".to_string())
+}
+
+/// Is `path` a directory with the sticky bit (Unix: `/tmp`'s `1777`): a place every user may create files in and
+/// nobody may remove or rename another user's. Always `false` elsewhere.
+pub fn is_sticky_dir(path: &Path) -> bool {
+    #[cfg(unix)]
+    return std::fs::metadata(path).is_ok_and(|m| {
+        m.is_dir() && std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o1000 != 0
+    });
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Our parent's pid (0 when unknown).
 pub fn parent_pid() -> u32 {
     imp::parent_pid()

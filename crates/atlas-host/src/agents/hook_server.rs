@@ -212,8 +212,10 @@ async fn serve(
                 Verdict::Forbidden
             }
         });
-        if verdict == Verdict::Forbidden
-            || unbound(
+        let bound = if verdict == Verdict::Forbidden {
+            None
+        } else {
+            bind_request(
                 caller.as_ref(),
                 crew_hub.as_ref(),
                 &path,
@@ -222,7 +224,8 @@ async fn serve(
                 local,
             )
             .await
-        {
+        };
+        if bound.is_none() {
             ("403 Forbidden", String::new())
         } else if path.starts_with("/crew/")
             || path.starts_with(crate::crew::triggers::webhook::LEGACY_PREFIX)
@@ -235,6 +238,7 @@ async fn serve(
                     webhook_delivery.as_deref(),
                     &body_bytes,
                     &parsed,
+                    bound == Some(true),
                 )
                 .await
             } else {
@@ -328,22 +332,23 @@ fn gateway_of(
     hub.crew.gateways.addr(&iso.user)
 }
 
-/// Whether a request of an isolated crewmate's token is refused because the process that made it is not the live task its
-/// pane key names (#951): see `crew::hook_binding`. The refusal is audited with its reason. The global token is never
-/// bound (hostd's own agents, the desktop's, a terminal's `atlas hook`).
-async fn unbound(
+/// How a request of an isolated crewmate's token stands with the binding (#951, see `crew::hook_binding`): `None` when it
+/// is refused because the process that made it is not the live task its pane key names (audited with its reason),
+/// else `Some(bound)`, `bound` being whether the kernel said which task made it. The global token is never bound (hostd's
+/// own agents, the desktop's, a terminal's `atlas hook`).
+async fn bind_request(
     caller: Option<&Caller>,
     crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
     path: &str,
     body: &Value,
     peer: std::net::SocketAddr,
     local: std::net::SocketAddr,
-) -> bool {
+) -> Option<bool> {
     let Some(Caller::Crewmate(id)) = caller else {
-        return false;
+        return Some(false);
     };
     let Some(hub) = crew_hub.and_then(|w| w.upgrade()) else {
-        return false;
+        return Some(false);
     };
     // A crewmate's agent always sends one JSON object. Anything else (bytes that are not UTF-8, truncated JSON, `null`, a
     // list) has no claim to compare, so it is refused here, before anything reads it another way (#951, F1).
@@ -358,7 +363,7 @@ async fn unbound(
                 "claimed": Value::Null,
             }),
         );
-        return true;
+        return None;
     }
     let claim = super::hook_auth::claim_of(id, body);
     match hub
@@ -367,7 +372,7 @@ async fn unbound(
         .check(&hub, id, claim, peer, local)
         .await
     {
-        crate::crew::hook_binding::Verdict::Serve => false,
+        crate::crew::hook_binding::Verdict::Serve { bound } => Some(bound),
         crate::crew::hook_binding::Verdict::Refuse(why) => {
             hub.crew.audit.record(
                 Some(id),
@@ -382,7 +387,7 @@ async fn unbound(
                     },
                 }),
             );
-            true
+            None
         }
     }
 }
@@ -488,6 +493,7 @@ async fn route_crew(
     webhook_delivery: Option<&str>,
     raw: &[u8],
     v: &Value,
+    bound: bool,
 ) -> (&'static str, String) {
     if let Some((crewmate_id, token)) = crate::crew::triggers::webhook::parse_webhook_path(path) {
         // A webhook's payload is the outsider's text, not JSON of ours: the one place the raw bytes are read as text.
@@ -518,13 +524,24 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
-        "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(hub, crewmate_id, v)),
-        "knowledge_search" => {
-            tool_reply(crate::crew::knowledge::agent::search(hub, crewmate_id, v))
-        }
-        "knowledge_retract" => {
-            tool_reply(crate::crew::knowledge::agent::retract(hub, crewmate_id, v))
-        }
+        "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
+        "knowledge_search" => tool_reply(crate::crew::knowledge::agent::search(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
+        "knowledge_retract" => tool_reply(crate::crew::knowledge::agent::retract(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
         "dev" => handle_dev(hub, crewmate_id, v),
         "gate" => handle_gate(hub, crewmate_id, v, false).await,
         "gate_status" => handle_gate(hub, crewmate_id, v, true).await,

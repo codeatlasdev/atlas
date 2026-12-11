@@ -187,6 +187,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_dry_run`, `crew_replays` and `crewmate_recording_set` (R11, #708): what hostd would decide for a recorded task or
         // a timeline of events, rehearsed in a scratch hub that starts no process and reaches nothing.
         v.push("crew_dry_run");
+        // `crew_value`, `crew_digest_get`, `crew_digest_set`, `crew_digest_list` (#701): digests and value reports.
+        v.push("crew_value");
         // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
         // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
         // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -1426,6 +1428,47 @@ pub enum HostCmd {
         seq: u64,
         #[serde(default)]
         limit: Option<usize>,
+    },
+    /// What a crew did in `[since, until)` (unix seconds; `until` defaults to now; at most 400 days), from what hostd
+    /// recorded and nothing else (cap `crew_value`, #701, `crew::digest`): the value report as JSON. `scope` is `crew`
+    /// (default), `group` or `crewmate` with `id` (`team` once teams exist: `hostd.invalid_argument` with `field: "scope"`
+    /// and `reason: "unsupported"`). A figure the records do not hold is left out of the reply, never `0`; the reply
+    /// names what it never claims in `not_measured`. `lookup` (default: the digest configuration's) asks GitHub, through
+    /// the crew's GitHub App token, what became of the pull requests the tasks opened. Refused for `crewmate:<id>`.
+    #[serde(rename = "crew_value")]
+    CrewValue {
+        since: u64,
+        #[serde(default)]
+        until: Option<u64>,
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        lookup: Option<bool>,
+    },
+    /// The digests configured (cap `crew_value`): `{digests: [{id, name?, cron, tz?, scope, enabled, next_fire?,
+    /// last_period_end?}], lookup, error?}`. `error` says why `digests/config.json` cannot be used (nothing is sent then).
+    #[serde(rename = "crew_digest_get")]
+    CrewDigestGet {},
+    /// Replace the digests and/or the lookup switch (cap `crew_value`); checked as a whole, `hostd.invalid_argument`
+    /// with `field: "digests"` when it does not check. A digest begins at the moment it is enabled. Owner clients only:
+    /// refused for `crewmate:<id>` and for a phone. Replies as `crew_digest_get`.
+    #[serde(rename = "crew_digest_set")]
+    CrewDigestSet {
+        #[serde(default)]
+        digests: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        lookup: Option<bool>,
+    },
+    /// The digests that were made (cap `crew_value`), newest first: `{entries: [{id, until, sent, reason?, report}]}`.
+    /// `before` is a period end (unix seconds) to page from.
+    #[serde(rename = "crew_digest_list")]
+    CrewDigestList {
+        #[serde(default)]
+        limit: Option<usize>,
+        #[serde(default)]
+        before: Option<u64>,
     },
     /// What hostd holds of a running task's reply as it is written, from a message and the characters of it the client
     /// has (cap `crew_stream`, #709): `{messages: [{message_id, start, text, ended, truncated}], settled, more}`. At most

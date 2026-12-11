@@ -679,6 +679,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewDryRun { .. } | C::CrewReplays { .. } => Scope::Read,
         C::CrewmateRecordingSet { .. } => return Err("not available on mobile"),
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
+        // Counts, names and URLs of what the crew did; no tool input, prompt or reply (#701). Changing where a digest goes
+        // is the owner's, at the computer.
+        C::CrewValue { .. } | C::CrewDigestGet {} | C::CrewDigestList { .. } => Scope::Read,
+        C::CrewDigestSet { .. } => return Err("not available on mobile"),
         C::CrewSettingsSet { .. } => Scope::Act,
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal

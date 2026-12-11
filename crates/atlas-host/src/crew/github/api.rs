@@ -33,6 +33,12 @@ pub(crate) trait GithubApi: Send + Sync {
     /// Any other read of the repo's REST API: `GET repos/<repo>/<path>` (the path may carry a query), the JSON body.
     /// The PR, check-run, status and branch-rule reads of `ci_passed` and `pr_synchronize` (`checks`) go through it.
     fn rest_get(&self, repo: &str, path: &str) -> Call<'_, Value>;
+    /// [`rest_get`](Self::rest_get) through the GitHub App's installation token and nothing else: an error when no
+    /// installation covers `repo`, never a silent switch to the `gh` login (the digest's pull request states, #701). Only
+    /// the app-backed implementation answers; the default says there is no app.
+    fn app_get(&self, _repo: &str, _path: &str) -> Call<'_, Value> {
+        Box::pin(async { Err("no GitHub App installation covers this repository".to_string()) })
+    }
     /// The output of `gh run view <run> --log-failed`, whole (the caller caps it).
     fn failed_log(&self, repo: &str, run_id: u64) -> Call<'_, String>;
     /// The open PR whose head is `branch`, if any (`gh pr list --head`).

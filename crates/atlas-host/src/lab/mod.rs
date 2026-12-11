@@ -235,6 +235,10 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewResume {}
         | C::CrewSettingsGet {}
         | C::CrewPolicyGet { .. }
+        | C::CrewValue { .. }
+        | C::CrewDigestGet {}
+        | C::CrewDigestSet { .. }
+        | C::CrewDigestList { .. }
         | C::CrewPolicySet { .. }
         | C::CrewDryRun { .. }
         | C::CrewReplays { .. }

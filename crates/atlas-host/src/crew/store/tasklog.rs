@@ -260,6 +260,11 @@ impl TaskLog {
         self.tasks.get(id)
     }
 
+    /// Every task, last state per id, in no order.
+    pub(super) fn for_each(&self, f: &mut dyn FnMut(&Task)) {
+        self.tasks.values().for_each(f);
+    }
+
     /// The tasks `trigger_id` started: how many were created at or after `since`, and when the newest was (whatever
     /// its age). Newest first, so it stops at the first one older than `since`.
     pub(super) fn trigger_fires(&self, trigger_id: &str, since: u64) -> (usize, Option<u64>) {
@@ -290,15 +295,26 @@ impl TaskLog {
             .collect()
     }
 
-    /// Append the full record of `task`.
+    /// Append the full record of `task`. The seconds the task waited for a person are the log's to count
+    /// ([`super::waiting::fold`]): whoever writes the task, the runner with its own copy or a route that holds a call,
+    /// the stored record says when a wait began and the new one says it ended, so no copy can lose or double a wait.
     pub(super) fn push_task(
         &mut self,
         path: &Path,
         task: &Task,
         compact_min: u64,
     ) -> io::Result<()> {
-        let line = serde_json::to_string(task)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let (waited_s, waiting_since) =
+            super::waiting::fold(self.tasks.get(&task.id), task, crate::crew::budget::now());
+        let line = if (waited_s, waiting_since) == (task.waited_s, task.waiting_since) {
+            serde_json::to_string(task)
+        } else {
+            let mut counted = task.clone();
+            counted.waited_s = waited_s;
+            counted.waiting_since = waiting_since;
+            serde_json::to_string(&counted)
+        }
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         self.push_line(path, &line, true)?;
         self.compact_if_due(path, compact_min);
         Ok(())

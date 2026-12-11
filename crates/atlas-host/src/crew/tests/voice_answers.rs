@@ -716,6 +716,9 @@ fn stable(v: &mut Value, ids: &[(&str, &str)]) {
                 ) && x.is_number()
                 {
                     *x = json!(1_700_000_000);
+                } else if k == "waited_s" && x.is_number() {
+                    // Seconds the task spent waiting on a person: the wall clock of the run, not of the reply.
+                    *x = json!(0);
                 } else {
                     stable(x, ids);
                 }

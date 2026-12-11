@@ -23,6 +23,7 @@
 //! | `sync` | a cursor over what clients are told and `crew_sync`: unchanged, a delta or a snapshot (R12) |
 //! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
 //! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
+//! | `digest`    | digests and value reports from measured data: `crew_value`, the digest job, its Telegram text (R4) |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
@@ -49,6 +50,7 @@ pub(crate) mod claims;
 pub(crate) mod containers;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
+pub(crate) mod digest;
 pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
@@ -133,6 +135,7 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+pub use digest::{since_from, value_from_files};
 pub use engine::gate_cli;
 pub use github::app::gh_shim;
 pub mod docker_shim;
@@ -294,6 +297,20 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewReplays { crewmate } => handlers::dry_run::replays(hub, &crewmate, origin),
         HostCmd::CrewmateRecordingSet { id, enabled, keep } => {
             handlers::dry_run::set_recording(hub, &id, enabled, keep, origin)
+        }
+        HostCmd::CrewValue {
+            since,
+            until,
+            scope,
+            id,
+            lookup,
+        } => digest::handlers::value(hub, since, until, scope, id, lookup, origin).await,
+        HostCmd::CrewDigestGet {} => digest::handlers::get(hub, origin),
+        HostCmd::CrewDigestSet { digests, lookup } => {
+            digest::handlers::set(hub, digests, lookup, origin)
+        }
+        HostCmd::CrewDigestList { limit, before } => {
+            digest::handlers::list(hub, limit, before, origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {

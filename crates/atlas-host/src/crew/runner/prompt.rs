@@ -72,6 +72,18 @@ pub(super) async fn prepare_task(
     // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
     let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     let memory = hub.crew.store.memory_path(&crewmate.id);
+    // What the crew knows (organization memory): chosen now, quoted, cut to a budget. A retraction applies from the next
+    // task's start; the audit says what this one was shown.
+    let knowledge = crate::crew::knowledge::prompt::block(hub, crewmate, task, now_s());
+    if !knowledge.ids.is_empty() || knowledge.dropped > 0 {
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "knowledge_injected",
+            serde_json::json!({
+                "task_id": task.id, "ids": knowledge.ids, "bytes": knowledge.bytes, "dropped": knowledge.dropped,
+            }),
+        );
+    }
     // The images sent with the task, copied where the agent works. Rewritten at every start, so a task
     // resumed after a restart or run on a fresh checkout still has them.
     let staged = attachments::stage(
@@ -115,6 +127,7 @@ pub(super) async fn prepare_task(
         crewmate,
         &work_dir,
         &memory,
+        &knowledge.text,
         &format!(
             "{beside}{profile}{}{commits}{}{}{}",
             attachments::prompt_block(&staged),
@@ -124,6 +137,7 @@ pub(super) async fn prepare_task(
         ),
         task.tz.as_deref(),
         hub.crew.store.instructions_of(&crewmate.id).as_deref(),
+        super::org_block::block(&hub.crew.store, crewmate).as_deref(),
     );
     Some(Prepared { work_dir, prompt })
 }
@@ -285,7 +299,14 @@ async fn prepare_work_dir(
         let Some(p) = p else {
             return Err("cancelled while the project was being checked out".into());
         };
-        let p = p.map_err(|e| format!("project prepare: {e}"))?;
+        let p = p.map_err(|e| {
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "project_prepare_failed",
+                serde_json::json!({"task_id": task.id, "error": e}),
+            );
+            format!("project prepare: {e}")
+        })?;
 
         p.to_string_lossy().to_string()
     } else {
@@ -336,13 +357,16 @@ fn tz_line(tz: Option<&str>, now_s: i64) -> String {
 
 /// The instructions every agent gets. It says where it runs: the crewmate lives on its own server, so the user's computer
 /// (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
+#[allow(clippy::too_many_arguments)]
 fn task_prompt(
     crewmate: &Crewmate,
     work_dir: &str,
     memory: &Path,
+    knowledge: &str,
     prompt: &str,
     tz: Option<&str>,
     group_instructions: Option<&str>,
+    org: Option<&str>,
 ) -> String {
     let project = match &crewmate.project {
         Some(ProjectRef::Git { url, branch }) => format!(
@@ -358,11 +382,17 @@ fn task_prompt(
         None => format!("Your working directory is {work_dir}.\n"),
     };
     let tz_line = tz_line(tz, now_s() as i64);
-    // The group's instructions come before the role, whole: they are not part of the role's 2000 characters.
-    let role = match group_instructions {
-        Some(g) => format!("{}\n\n{}", g.trim_end(), crewmate.role),
-        None => crewmate.role.clone(),
-    };
+    // The group's instructions come before the role, whole: they are not part of the role's 2000 characters. After them,
+    // where the crewmate sits in the organization (#698).
+    let role = [
+        group_instructions.map(str::trim_end),
+        org,
+        Some(crewmate.role.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n\n");
     format!(
         "You are {name}. {role}\n\
          You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
@@ -370,6 +400,7 @@ fn task_prompt(
          {project}\
          Your memory file is {mem}. Read it first. When you learn something durable \
          about this work or this user, append it there.\n\
+         {knowledge}\
          {tz_line}\
          Never use emojis in replies.\n\
          If you need the user to do something (connect to GitHub, provide a secret, answer a \

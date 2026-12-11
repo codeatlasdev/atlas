@@ -251,6 +251,7 @@ mod tests {
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let store = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));
         let c = Ctx::from_store(&store, "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b");
@@ -274,6 +275,7 @@ mod tests {
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
         let isolated = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));

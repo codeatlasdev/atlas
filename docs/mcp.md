@@ -348,7 +348,7 @@ Read-only and machine-wide (it needs no project and no `atlas dev`): the queue o
 ```json
 { "slots": 2, "load": 3.1, "mem_available_pct": 42,
   "running": [ { "label": "gate", "command": "bun run check", "cwd": "/work/atlas-wt-a", "project": "atlas-wt-a",
-                 "pid": 4242, "state": "running", "queued_at": 1763040000000, "started_at": 1763040004000,
+                 "pid": 4242, "user": "mvilacad", "state": "running", "queued_at": 1763040000000, "started_at": 1763040004000,
                  "slot": 0, "age_s": 61, "avg_s": 240, "eta_s": 179 } ],
   "queued":  [ { "label": "gate", "...": "...", "state": "queued", "age_s": 20, "avg_s": 240, "eta_s": 179 } ] }
 ```

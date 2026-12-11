@@ -551,13 +551,17 @@ fn a_tool_is_missing_unless_an_executable_of_that_name_is_in_the_path() {
     make("go", 0o644);
     let p = parse("toolchain: [air -v, go version, bun --version, 'cargo']\n").unwrap();
     let path = std::env::join_paths([&bin]).unwrap();
-    let missing: Vec<_> = p.missing_tools(&path).into_iter().map(|m| m.tool).collect();
+    let missing: Vec<_> = p
+        .missing_tools(&path, None)
+        .into_iter()
+        .map(|m| m.tool)
+        .collect();
     assert_eq!(missing, ["go", "bun", "cargo"]);
     // The command line it came from is kept for the card.
-    assert_eq!(p.missing_tools(&path)[0].command, "go version");
+    assert_eq!(p.missing_tools(&path, None)[0].command, "go version");
 
     // An empty PATH finds nothing.
-    assert_eq!(p.missing_tools(std::ffi::OsStr::new("")).len(), 4);
+    assert_eq!(p.missing_tools(std::ffi::OsStr::new(""), None).len(), 4);
 }
 
 #[cfg(unix)]

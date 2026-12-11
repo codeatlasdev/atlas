@@ -12,6 +12,7 @@
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
 //! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
+//! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
@@ -30,6 +31,7 @@ mod pair;
 mod privileged;
 #[cfg(all(test, unix))]
 mod server_sim;
+mod toolchain;
 mod transfer;
 mod update;
 mod voice;
@@ -88,6 +90,8 @@ pub enum CrewCommands {
     Record(dry_run::RecordArgs),
     /// Run the scenario suite (the RFC's acceptance scenarios A to H) and score each
     Eval(dry_run::EvalArgs),
+    /// Install the Rust toolchain a project pins into the server's shared home, once for every crewmate, or check it
+    Toolchain(toolchain::ToolchainArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
@@ -127,6 +131,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Replays(a) => a.run().await,
             CrewCommands::Record(a) => a.run().await,
             CrewCommands::Eval(a) => a.run().await,
+            CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
         }
     }

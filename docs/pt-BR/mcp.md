@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "7231b327dd28239ea7a52681b636ddf214588d8a"
+source_sha: "016a2616aa8869565da4a046a3af6714716c2bcc"
 translation: machine
 ---
 
@@ -350,7 +350,7 @@ Só leitura e vale para a máquina inteira (não precisa de projeto nem de `atla
 ```json
 { "slots": 2, "load": 3.1, "mem_available_pct": 42,
   "running": [ { "label": "gate", "command": "bun run check", "cwd": "/work/atlas-wt-a", "project": "atlas-wt-a",
-                 "pid": 4242, "state": "running", "queued_at": 1763040000000, "started_at": 1763040004000,
+                 "pid": 4242, "user": "mvilacad", "state": "running", "queued_at": 1763040000000, "started_at": 1763040004000,
                  "slot": 0, "age_s": 61, "avg_s": 240, "eta_s": 179 } ],
   "queued":  [ { "label": "gate", "...": "...", "state": "queued", "age_s": 20, "avg_s": 240, "eta_s": 179 } ] }
 ```

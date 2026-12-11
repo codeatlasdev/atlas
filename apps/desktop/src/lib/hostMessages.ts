@@ -197,6 +197,12 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				? undefined
 				: m.hostd_wire_group_slots_over_server({ sum, server });
 		}
+		case "crew.knowledge.not_found":
+			return m.hostd_wire_knowledge_not_found();
+		case "crew.knowledge.full":
+			return m.hostd_wire_knowledge_full();
+		case "crew.knowledge.forbidden":
+			return m.hostd_wire_knowledge_forbidden();
 		case "crew.group.project_outside": {
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
@@ -212,6 +218,30 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				? undefined
 				: m.hostd_wire_replay_newer({ version, max });
 		}
+		case "crew.team.not_found":
+			return m.hostd_wire_team_not_found();
+		case "crew.team.name_taken": {
+			const name = s("name");
+			return name === undefined ? undefined : m.hostd_wire_team_name_taken({ name });
+		}
+		case "crew.team.not_empty":
+			return m.hostd_wire_team_not_empty();
+		case "crew.org.forbidden":
+			return m.hostd_wire_org_forbidden();
+		case "crew.org.no_group":
+			return m.hostd_wire_org_no_group();
+		case "crew.org.cross_group":
+			return m.hostd_wire_org_cross_group();
+		case "crew.org.self":
+			return m.hostd_wire_org_self();
+		case "crew.org.cycle":
+			return m.hostd_wire_org_cycle();
+		case "crew.org.too_deep": {
+			const max = typeof args.max === "number" ? String(args.max) : undefined;
+			return max === undefined ? undefined : m.hostd_wire_org_too_deep({ max });
+		}
+		case "crew.org.policy_bound":
+			return m.hostd_wire_org_policy_bound();
 		default:
 			return undefined;
 	}

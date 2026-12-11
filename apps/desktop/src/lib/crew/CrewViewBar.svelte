@@ -7,7 +7,7 @@
 	 * Positioned to the right of col-left (270 px) so it never covers the
 	 * macOS traffic-light area or the left column's drag region.
 	 */
-	import { MessageSquare, Columns3, BellRing } from "@lucide/svelte";
+	import { MessageSquare, Columns3, BellRing, Network } from "@lucide/svelte";
 	import { SHOW_DELAY_MS, HIDE_DELAY_MS } from "#lib/shell/workspaceRail.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
@@ -64,7 +64,7 @@
 		clearTimeout(hideTimer);
 	}
 
-	function pick(v: "chat" | "board" | "attention") {
+	function pick(v: "chat" | "board" | "attention" | "organization") {
 		crewView.value = v;
 		visible = false;
 	}
@@ -130,6 +130,15 @@
 	>
 		<BellRing size={13} />
 		{m.crew_chat_header_needs_you()}
+	</button>
+	<button
+		class="seg"
+		class:active={crewView.value === "organization"}
+		onclick={() => pick("organization")}
+		aria-pressed={crewView.value === "organization"}
+	>
+		<Network size={13} />
+		{m.crew_org_title()}
 	</button>
 </div>
 

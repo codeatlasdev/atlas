@@ -63,7 +63,7 @@ Proposed in [architect.md](architect.md) (#703). Unanswered: each row has the de
 | Q143 | Retention: how long are declined and applied blueprints and their `raw.txt` kept? | 20 blueprints, declined ones 30 days, `raw.txt` deleted with its blueprint. | implementation |
 | Q144 | May a repository URL be scanned on a crew server, or only a local path? | Both: a URL through the mirror a task already uses, as the drafter's user. A server with no network access for the drafter gets `crew.blueprint.scan_unreachable` and can still draft from a description. | A4 |
 | Q145 | Is one blueprint one group, or can it span several? | One group (R1 decision 1; Q2): a plan that creates two groups is two blueprints. | R1 |
-| Q146 | Does a goals section (R2) wait for R2 in the format, or ship as an empty reserved section? | Wait: a section is added by the release that writes it; an older validator refuses an unknown key, which is the closed-format rule. | R2 |
+| Q146 | Do the goals section (R2) and a role-labels section (R5) wait for their items in the format, or ship as empty reserved sections? | Wait: a section is added by the release that writes it, as a later format version; an older validator refuses an unknown key, which is the closed-format rule. | R2, R5 |
 
 ## Questions the audits could not answer from code
 

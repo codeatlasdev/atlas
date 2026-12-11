@@ -1245,7 +1245,7 @@ mod tests {
         let engines_s = engines.to_string_lossy().into_owned();
         let root = t.path().join("cm").to_string_lossy().into_owned();
         let agent_leaf = pool.leaf(user).unwrap();
-        // A job of the crewmate in a heavy leaf that allocates `mb` MiB, answers `allocated` and ends.
+        // A job of the crewmate in a heavy leaf that allocates `mb` MiB and ends.
         let job = |mb: u64| {
             let w = Where {
                 engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
@@ -1253,10 +1253,10 @@ mod tests {
                 capture: crate::crew::spawn::layout::CAPTURE_DIR,
                 rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
             };
-            let fake = format!(
-                "x=$(head -c {} /dev/zero | tr '\\0' a); echo allocated",
-                mb << 20
-            );
+            // `dd` reads `mb` MiB into one buffer and exits: it touches `mb` MiB plus a few MiB of its own, whatever
+            // the allocator. (A shell variable made of that many bytes peaks at about twice that, and more
+            // with some allocators; #1096.) `exec` makes dd the job, so an OOM kill is the job's own SIGKILL.
+            let fake = format!("exec dd if=/dev/zero of=/dev/null bs={mb}M count=1 2>/dev/null");
             let req = SpawnReq {
                 user: user.into(),
                 argv: vec!["claude".into()],
@@ -1285,7 +1285,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(50));
             }
         };
-        // 96 MiB: over the agent's cap (64 MiB), under the budget (256 MiB, even with the shell's copy of it).
+        // 96 MiB: over the agent's cap (64 MiB) by 32 MiB, under the budget (256 MiB) by 160 MiB, which is the margin
+        // for the job's own few MiB and the page cache of its binaries charged to the leaf.
         let (mut fits, fits_leaf) = job(96);
         let node = fits_leaf.dir.parent().unwrap().to_path_buf();
         assert_eq!(node.file_name().unwrap(), HEAVY_NODE, "{}", node.display());
@@ -1296,7 +1297,14 @@ mod tests {
             "a gate under the heavy budget must finish: {st:?}"
         );
         assert_eq!(fits_leaf.oom_kills(), 0);
-        // 600 MiB: over the budget.
+        // It did hold more than the agent's cap, so the pass is not vacuous.
+        let peak: u64 = std::fs::read_to_string(fits_leaf.dir.join("memory.peak"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(peak > 64 << 20, "the gate's leaf peaked at {peak} bytes");
+        // 600 MiB: over the budget by 344 MiB.
         let (mut over, over_leaf) = job(600);
         let st = wait(&mut over.child);
         assert_eq!(st.signal(), Some(atlas_core::sys::SIGKILL), "{st:?}");

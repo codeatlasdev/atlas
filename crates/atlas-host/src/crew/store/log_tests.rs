@@ -304,24 +304,30 @@ fn a_record_added_to_the_file_behind_the_store_is_read() {
 // directory while `remove_dir_all` walks it is `ENOTEMPTY` ("Directory not empty") with the folder left half removed.
 #[test]
 fn deleting_a_crewmate_never_fails_while_its_task_log_is_in_use() {
+    // Few files: the cost of a round is the files made and removed, which a loaded disk makes slow (3000 per round
+    // took 8 s alone and over 3 minutes under load, for the same assertion).
+    const FILES: usize = 300;
+    const READERS: usize = 4;
     for round in 0..20 {
         let (t, s) = store();
         let id = format!("c{round}");
         let first = task("old");
         s.append_task(&id, &first).unwrap();
-        // A big folder: the removal takes long enough for the readers below to land in the middle of it.
+        // A folder with enough in it for the removal to take a few steps while the readers below keep going.
         let dir = s.crewmate_dir(&id);
-        for n in 0..3000 {
+        for n in 0..FILES {
             std::fs::write(dir.join(format!("f{n}")), "x").unwrap();
         }
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let readers: Vec<_> = (0..4)
+        let laps = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let readers: Vec<_> = (0..READERS)
             .map(|_| {
-                let (base, id, tid, stop) = (
+                let (base, id, tid, stop, laps) = (
                     t.path().to_path_buf(),
                     id.clone(),
                     first.id.clone(),
                     stop.clone(),
+                    laps.clone(),
                 );
                 std::thread::spawn(move || {
                     let s = CrewStore::new(&base);
@@ -334,11 +340,15 @@ fn deleting_a_crewmate_never_fails_while_its_task_log_is_in_use() {
                             t.title = Some("late".into());
                             Ok(())
                         });
+                        laps.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 })
             })
             .collect();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        // Delete once every reader is in its loop (a count, not a sleep: a loaded machine starts the threads late).
+        while laps.load(std::sync::atomic::Ordering::Relaxed) < READERS {
+            std::thread::yield_now();
+        }
         let deleted = s.delete_crewmate_dir(&id);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         readers.into_iter().for_each(|r| r.join().unwrap());

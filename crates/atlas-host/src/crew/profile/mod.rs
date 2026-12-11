@@ -327,7 +327,8 @@ impl Profile {
                 "Gate",
                 format!(
                     "`{g}`. Run it with the `gate` tool before you call the work done (the server runs it through its \
-                     heavy queue and records the exit code on your task's review), and report its exit code"
+                     heavy queue and records the exit code on your task's review; a gate that takes longer than a tool call \
+                     may wait answers a run_id, and you poll it with `gate_status` until it finishes), and report its exit code"
                 ),
             );
         }

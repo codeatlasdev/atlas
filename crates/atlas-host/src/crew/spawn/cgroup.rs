@@ -1596,20 +1596,32 @@ mod tests {
         let user = "atlas-cm-aaaaaaaaaaaa";
         let rig = Rig::new(&["aaaaaaaaaaaa"]);
         let file = dir.join("f");
+        // `dd`'s own words go to a file: a `dd` that failed at once (no direct I/O on this file system, no permission)
+        // would otherwise look like a write the cap did not slow down.
+        let err = dir.join("dd.err");
         let write = format!(
-            "dd if=/dev/zero of={} bs=1M count=32 oflag=direct 2>/dev/null",
-            file.display()
+            "dd if=/dev/zero of={} bs=1M count=32 oflag=direct 2>>{}",
+            file.display(),
+            err.display()
         );
         let read = format!(
-            "dd if={} of=/dev/null bs=1M iflag=direct 2>/dev/null",
-            file.display()
+            "dd if={} of=/dev/null bs=1M iflag=direct 2>>{}",
+            file.display(),
+            err.display()
         );
         let run = |limits: Limits, fake: &str| -> f64 {
             pool.set_user_limits(user, limits).unwrap();
-            let (mut s, _) = rig.start(&pool, user, &format!("exec sh -c '{fake}'"));
+            let (mut s, leaf) = rig.start(&pool, user, &format!("exec sh -c '{fake}'"));
             let t = Instant::now();
-            s.child.wait().unwrap();
-            t.elapsed().as_secs_f64()
+            let status = s.child.wait().unwrap();
+            let took = t.elapsed().as_secs_f64();
+            assert!(
+                status.success(),
+                "`{fake}` failed ({status}) after {took:.2} s: {}\ndisk {disk}, io.max: {}",
+                std::fs::read_to_string(&err).unwrap_or_default(),
+                std::fs::read_to_string(leaf.node().join("io.max")).unwrap_or_default()
+            );
+            took
         };
         let free_write = run(Limits::default(), &write);
         let capped_write = run(
@@ -1636,7 +1648,10 @@ mod tests {
         // 32 MiB at 8 MiB/s is 4 seconds; the kernel lets a little through at the start, so 2.5 s is the floor.
         assert!(
             capped_write >= 2.5,
-            "a write cap of 8 MiB/s: 32 MiB took {capped_write:.2} s (free: {free_write:.2} s)"
+            "a write cap of 8 MiB/s: 32 MiB took {capped_write:.2} s (free: {free_write:.2} s); disk {disk}, file on {:?}, io.max {line:?}, io.stat {:?}, dd said {:?}",
+            major_minor(std::fs::metadata(dir).unwrap().dev()),
+            std::fs::read_to_string(leaf.node().join("io.stat")).unwrap_or_default(),
+            std::fs::read_to_string(&err).unwrap_or_default()
         );
         assert!(
             capped_read >= 2.5,

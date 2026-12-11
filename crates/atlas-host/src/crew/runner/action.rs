@@ -177,6 +177,8 @@ pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action:
     }
     task.state = TaskState::WaitingAction;
     task.action = Some(action);
+    // A card with no answer yet: the one before it (a task that asks again after an answer) is not this card's.
+    task.answer = None;
     // A parked task the log does not know would come back as "running" after a restart; say so.
     let _ = persist(hub, &crewmate.id, task);
     broadcast_task(hub, &crewmate.id, task);

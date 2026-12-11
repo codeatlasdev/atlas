@@ -114,6 +114,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crewmate_org_allow_delegation`, `teams` and `mission` on a listed group, `org` on a listed crewmate, the `team`
         // scope of `crew_policy_get` and `crew_policy_set`, `team` in `crew_policy_get` of a crewmate.
         v.push("crew_org");
+        // `crew_audit_verify`, `crew_audit_head`, `crew_audit_key`: every audit line carries `prev_hash`, the chain is
+        // verified and its heads are signed and pinned by clients (R14, #711).
+        v.push("crew_audit_chain");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
         // `egress` on `crew_policy_set` and its reply, and on `crew_policy_get` (crewmate scope): what a crewmate may
@@ -1161,6 +1164,48 @@ pub enum HostCmd {
         #[serde(default)]
         kind: Option<String>,
     },
+    /// The hash chain of the audit logs, checked (cap `crew_audit_chain`, R14): `{logs: [{log, name, report}], isolated,
+    /// keys_exposed}`. `id` names one crewmate; none checks the crew-wide log, the phones' and every crewmate's.
+    /// `archives` reads the compressed files too.
+    CrewAuditVerify {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        archives: bool,
+    },
+    /// The heads of the named logs (`crew`, `mobile`, `crewmate:<id>`; none means `crew`) signed by the server, and the
+    /// status of each `pins` entry a client remembered (`{log, seq, hash}`): `{heads: [{log, seq, hash, ts, key_id,
+    /// sig}], pins: [{log, seq, status, proof: null | {lines, truncated}}]}`: `proof` is the raw lines from the pinned `seq` to
+    /// the head, for the client to check by itself.
+    CrewAuditHead {
+        #[serde(default)]
+        logs: Vec<String>,
+        #[serde(default)]
+        pins: Vec<atlas_core::audit_chain::Pin>,
+        /// Every log's head, in one call.
+        #[serde(default)]
+        all: bool,
+    },
+    /// The owner accepted a history that no longer matched a pin they held (`log`, the pinned `seq` and `hash`, and the
+    /// head they accepted): one durable `audit_history_accepted` line in the crew-wide audit; with `key_id`, an
+    /// `audit_key_accepted` line for the key the owner accepted. Owner connections only.
+    CrewAuditAccept {
+        #[serde(default)]
+        log: String,
+        #[serde(default)]
+        seq: u64,
+        #[serde(default)]
+        hash: String,
+        #[serde(default)]
+        new_seq: u64,
+        #[serde(default)]
+        new_hash: String,
+        /// The signing key the owner accepted instead of a history (`audit_key_accepted`): the other fields are not used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_id: Option<String>,
+    },
+    /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
+    CrewAuditKey {},
     EngineLimits {},
     /// `gh auth status` without secrets. snake_case of `GitHub` would be wrong.
     #[serde(rename = "crew_github_status")]
@@ -1514,6 +1559,8 @@ impl From<Failure> for String {
 /// | `crew.org.too_deep` | `max` | the change would make a chain of managers longer than `max` (8) |
 /// | `crew.org.policy_bound` | `team` | a phone asked to take a crewmate out of a team, or to delete a team, that has policy rules or a budget: the owner does that from the desktop |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
+/// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
+/// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -1559,6 +1606,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::org::CYCLE,
     crate::crew::org::TOO_DEEP,
     crate::crew::org::POLICY_BOUND,
+    crate::crew::audit_chain::FORBIDDEN,
+    crate::crew::audit_chain::KEY_UNAVAILABLE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1846,6 +1895,11 @@ mod tests {
             crate::crew::org::cycle(&["b".to_string(), "a".to_string(), "boss".to_string()]),
             crate::crew::org::too_deep(),
             crate::crew::org::policy_bound("t-9f"),
+            crate::crew::audit_chain::forbidden(),
+            crate::crew::audit_chain::key_unavailable(&os(
+                K::PermissionDenied,
+                "Permission denied (os error 13)",
+            )),
         ];
         let errors: Vec<Value> = samples
             .iter()

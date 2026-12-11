@@ -92,7 +92,9 @@ pub(super) async fn until_live(dir: &Path, members: &[&str], n: usize) {
                 .filter(|e| {
                     let pane = e.file_name();
                     let pane = pane.to_string_lossy();
-                    members.iter().any(|m| pane.starts_with(&format!("crew:{m}:")))
+                    members
+                        .iter()
+                        .any(|m| pane.starts_with(&format!("crew:{m}:")))
                 })
                 .count()
         });

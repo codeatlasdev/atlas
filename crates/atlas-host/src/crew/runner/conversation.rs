@@ -46,17 +46,19 @@ pub(super) async fn run_one_conversational(
     let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id);
 
     // The engines that can ask (claude, omp) are always launched in ask mode, with no bypass flag, and hostd decides
-    // each call from the crewmate's current mode (`crew::approval`). An engine that cannot ask (codex, opencode) has
-    // no such channel: it always runs unattended, so a task from a stranger's text (GitHub, webhook; unless its
-    // trigger said `allow_auto`) is refused, and so is any task when the crew does not allow Bypass.
-    let can_ask = engine::can_ask(&engine_cfg.kind);
-    let refusal = if task.untrusted() && !can_ask {
+    // each call from the crewmate's current mode (`crew::approval`). So are codex and opencode, through hostd's gate
+    // (`engine::gate`, R16): every call is decided, and a stranger's text (GitHub, webhook; unless its trigger said
+    // `allow_auto`) runs only where the agent cannot remove that gate (`approval::unattended_ok`), with every call held.
+    // An engine hostd does not see (an unknown kind) always runs unattended: that task is refused, and so is any task
+    // when the crew does not allow Bypass.
+    let decides = engine::decides(&engine_cfg.kind);
+    let refusal = if task.untrusted() && !crate::crew::approval::unattended_ok(hub, crewmate) {
         Some(format!(
-            "{} cannot ask for approval, and this task came from text anyone can write (a GitHub event or a webhook); \
+            "{} cannot ask for approval here, and this task came from text anyone can write (a GitHub event or a webhook); \
              set allow_auto on the trigger to run it without approval",
             engine_cfg.kind
         ))
-    } else if !can_ask && !hub.crew.store.load_crew_settings().allow_bypass {
+    } else if !decides && !hub.crew.store.load_crew_settings().allow_bypass {
         Some(format!(
             "{} has no approval channel: it always runs unattended, and this crew does not allow Bypass",
             engine_cfg.kind
@@ -252,7 +254,58 @@ impl Turn<'_> {
         // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.
         let live = parking_lot::Mutex::new(task.clone());
         let work_dir = std::path::Path::new(self.work_dir);
+        // R16: hostd's gate stands in front of codex and opencode. A fresh tally per turn (a new process, new call ids);
+        // codex fails open when its hook does not run, so the engine's own stream is checked against what the gate decided.
+        let gate_nonce = hub.crew.approvals.gate_begin(self.pane_key);
+        // A dry run replays a recorded stream: no engine ran, so no hook did either.
+        let live_engine = hub.crew.dry_run().is_none();
+        let watch_gate = live_engine
+            && engine::gate_of(&self.engine_cfg.kind) == Some("pre_tool_use_hook")
+            && engine::gate::tripwire_armed();
+        let tripped: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+        let finished_calls = std::sync::atomic::AtomicU64::new(0);
+        let trip = |why: &str, tool: &str| {
+            let mut t = tripped.lock();
+            if t.is_some() {
+                return;
+            }
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "gate_bypassed",
+                serde_json::json!({"task_id": task_id, "engine": self.engine_cfg.kind, "why": why, "tool": tool}),
+            );
+            *t = Some(format!(
+                "{} did not run hostd's hook before a tool call ({why}), so this task was stopped; update {} and try again",
+                self.engine_cfg.kind, self.engine_cfg.kind
+            ));
+            cancel.fire();
+        };
         let tools = |ev: engine::ToolEvent<'_>| {
+            // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
+            let ran = match &ev {
+                engine::ToolEvent::Started { tool, .. } => Some(*tool),
+                engine::ToolEvent::Finished { tool, .. } if *tool == "apply_patch" => Some(*tool),
+                _ => None,
+            };
+            if matches!(ev, engine::ToolEvent::Finished { .. }) {
+                finished_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            if watch_gate && let Some(tool) = ran {
+                let (name, input) = match &ev {
+                    engine::ToolEvent::Started { tool, input, .. }
+                    | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
+                };
+                match hub.crew.approvals.gate_seen(
+                    self.pane_key,
+                    true,
+                    engine::gate::fingerprint(name, input),
+                    self.work_dir,
+                ) {
+                    Some(crate::crew::approval::GateTrip::NotReady) => trip("not_ready", tool),
+                    Some(crate::crew::approval::GateTrip::Ungated) => trip("ungated_call", tool),
+                    None => {}
+                }
+            }
             // The journal first: a call that is about to run is on disk before it does (`crew::journal`).
             let (id, tool, args, output, is_error) = match ev {
                 engine::ToolEvent::Started { id, tool, input } => {
@@ -331,6 +384,7 @@ impl Turn<'_> {
             hook_port: self.hook.0,
             hook_token: self.hook.1,
             pane_key: self.pane_key,
+            gate_nonce: &gate_nonce,
             extra_env: &env,
             work_dir: self.work_dir,
             tools: Some(&tools),
@@ -344,6 +398,24 @@ impl Turn<'_> {
         drop(wall);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
+        // The tripwire fired: the gate was not there for a call the engine ran. That is the task's end, whatever the turn
+        // made of the process being killed.
+        if let Some(msg) = tripped.into_inner() {
+            return Err(msg);
+        }
+        // opencode's plugin reports in from `setup`: calls ran (or were refused by the floor) and it never did, so it did not load.
+        if live_engine
+            && engine::gate_of(&self.engine_cfg.kind) == Some("plugin")
+            && finished_calls.load(std::sync::atomic::Ordering::Relaxed) > 0
+            && !hub.crew.approvals.is_gate_ready(self.pane_key)
+            && engine::gate::tripwire_armed()
+        {
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "gate_not_loaded",
+                serde_json::json!({"task_id": task_id, "engine": self.engine_cfg.kind}),
+            );
+        }
         let turn = turn?;
         if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
             // The next turn would start a new conversation instead of continuing this one.

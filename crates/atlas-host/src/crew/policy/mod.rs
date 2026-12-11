@@ -67,7 +67,9 @@ pub(crate) mod defaults;
 pub(crate) mod delegation;
 pub(crate) mod egress;
 pub(crate) mod matching;
+pub(crate) mod nested;
 pub(crate) mod rule;
+pub(crate) mod stdin;
 #[cfg(test)]
 mod tests;
 

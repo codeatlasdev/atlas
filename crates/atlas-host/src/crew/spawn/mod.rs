@@ -40,6 +40,8 @@ pub mod protocol;
 #[cfg(unix)]
 pub mod provision;
 #[cfg(unix)]
+pub mod readfile;
+#[cfg(unix)]
 pub mod server;
 #[cfg(all(test, unix))]
 pub(crate) mod testing;

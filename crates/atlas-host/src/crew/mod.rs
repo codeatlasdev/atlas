@@ -125,6 +125,7 @@ pub fn import_archive(
 }
 
 pub use digest::{since_from, value_from_files};
+pub use engine::gate_cli;
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;

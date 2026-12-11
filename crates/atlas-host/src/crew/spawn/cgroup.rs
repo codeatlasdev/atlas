@@ -568,6 +568,9 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1 << 30;
+    /// A uid no process of this machine has.
+    #[cfg(target_os = "linux")]
+    const UNUSED_UID: u32 = 4_000_000_000;
 
     #[test]
     fn the_default_cap_is_three_quarters_of_memory_shared_by_the_agents() {
@@ -995,13 +998,19 @@ mod tests {
     #[test]
     #[ignore = "run inside a systemd unit by a_reap_ends_every_process_in_the_crewmates_leaf_whatever_its_uid_and_no_other_leaf"]
     fn inside_reap_leaf() {
-        use super::super::exec::{Ids, lookup};
+        use super::super::exec::Ids;
         use super::super::protocol::{Request, Response};
         use super::super::server::{Config, Memory, Server};
         use std::time::{Duration, Instant};
 
-        fn as_nobody(_: &str) -> std::io::Result<Ids> {
-            lookup("nobody")
+        // A uid nothing runs as. `Reap` also ends every process of the crewmate's uid, and the root tests of this module
+        // run in parallel on the one machine: resolving to `nobody` here SIGKILLed the jobs the other tests run as `nobody`
+        // (the "fits" gate of `inside_heavy_budget` died with no OOM kill and a 7 MiB peak: #1096).
+        fn a_uid_nothing_runs_as(_: &str) -> std::io::Result<Ids> {
+            Ok(Ids {
+                uid: UNUSED_UID,
+                gid: UNUSED_UID,
+            })
         }
         if !inside("inside_reap_leaf") {
             return;
@@ -1020,7 +1029,7 @@ mod tests {
             std::fs::write(dir.join("cgroup.procs"), child.id().to_string()).unwrap();
             child
         };
-        // Root-owned: a kill by the crewmate's uid (nobody here) cannot touch these two.
+        // Root-owned: a kill by the crewmate's uid (one nothing runs as here) cannot touch these two, only the leaf kill can.
         let (mut inside_leaf, mut inside_leaf2) = (put_in(&mine_dir), put_in(&mine_dir));
         let mut elsewhere = put_in(&other_dir);
         let cfg = Config {
@@ -1029,7 +1038,7 @@ mod tests {
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
             rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
-            resolve: as_nobody,
+            resolve: a_uid_nothing_runs_as,
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
             netns: |_| Ok(None),
@@ -1292,31 +1301,9 @@ mod tests {
         assert_eq!(node.file_name().unwrap(), HEAVY_NODE, "{}", node.display());
         assert!(!fits_leaf.dir.starts_with(&agent_leaf.dir));
         let st = wait(&mut fits.child);
-        let diag = || {
-            let f = |d: &Path, n: &str| {
-                std::fs::read_to_string(d.join(n)).unwrap_or_else(|e| format!("<{e}>"))
-            };
-            format!(
-                "leaf events {:?} peak {:?} current {:?} stat {:?} | node events {:?} peak {:?} max {:?} | thp {:?} | {:?}",
-                f(&fits_leaf.dir, "memory.events"),
-                f(&fits_leaf.dir, "memory.peak"),
-                f(&fits_leaf.dir, "memory.current"),
-                f(&fits_leaf.dir, "memory.stat"),
-                f(&node, "memory.events"),
-                f(&node, "memory.peak"),
-                f(&node, "memory.max"),
-                std::fs::read_to_string("/sys/kernel/mm/transparent_hugepage/enabled"),
-                std::fs::read_to_string("/proc/meminfo").map(|m| m
-                    .lines()
-                    .take(6)
-                    .collect::<Vec<_>>()
-                    .join(";")),
-            )
-        };
         assert!(
             st.success(),
-            "a gate under the heavy budget must finish: {st:?} {}",
-            diag()
+            "a gate under the heavy budget must finish: {st:?}"
         );
         assert_eq!(fits_leaf.oom_kills(), 0);
         // It did hold more than the agent's cap, so the pass is not vacuous.

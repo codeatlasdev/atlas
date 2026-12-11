@@ -180,7 +180,9 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         | Request::SetUserMemoryCap { user, .. }
         | Request::SetUserLimits { user, .. }
         | Request::LeafStats { user }
-        | Request::EndHeavy { user, .. } => slug_of(user).map(|_| ()),
+        | Request::EndHeavy { user, .. }
+        | Request::ContainersUp { user }
+        | Request::ContainersDown { user } => slug_of(user).map(|_| ()),
         Request::Git(g) => check_git_in(root, g),
         Request::PeerTask { user, peer, local } => {
             slug_of(user)?;
@@ -394,7 +396,7 @@ fn check_cwd(cwd: &str, dir: &str) -> Result<(), Refused> {
 }
 
 /// Variable names the child can never set: they change how any binary loads or what it trusts.
-fn env_forbidden(k: &str) -> bool {
+pub(crate) fn env_forbidden(k: &str) -> bool {
     k.starts_with("LD_")
         || k.starts_with("DYLD_")
         || matches!(

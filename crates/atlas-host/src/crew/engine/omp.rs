@@ -91,7 +91,8 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     write_approval_extension(&ext_path, ctx.hook_port, ctx.hook_token, ctx.pane_key)?;
     // The extension comes in a package that also brings the atlas MCP server (`capture`, `locate`, `ui_gate`,
     // `ask_user`), as claude, codex and opencode get it.
-    let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
+    let servers = ctx.mcp_servers();
+    let package = write_package(ctx.crewmate_dir, &servers)?;
     cmd.arg("--extension").arg(&package);
     // The atlas MCP server stays a child of this omp (#951): omp hosts MCP servers in a per-user daemon, shared by
     // every omp of the user, which outlives the task and has no task above it. hostd binds a hook call to the task its
@@ -103,7 +104,8 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // writes `atlas mcp` there, the project tools no profile decides. An omp older than the flag runs without it (the
     // runner decided before the turn whether this task may: `runner::exclusive`).
     if omp_mcp::support(ctx.exec, ctx.cancel).await.exclusive {
-        cmd.arg("--only-mcp").arg("atlas");
+        let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
+        cmd.arg("--only-mcp").arg(names.join(","));
     }
 
     if let Some(session_file) = &ctx.session.session_file {
@@ -353,11 +355,11 @@ fn add_usage(usage: &mut UsageRecord, message: &Value) {
 
 /// The extension package omp loads with `--extension`: `<crewmate_dir>/omp-atlas/`, whose `package.json` names the
 /// approval extension (`../omp-approval.ts`, written by [`write_approval_extension`]) and whose `.mcp.json` is the
-/// atlas MCP server ([`McpServer::omp_json`]). omp reads the MCP servers of an extension package from that file; a
+/// MCP servers ([`launch::omp_json`]): hostd's own and the granted external ones. omp reads the MCP servers of an extension package from that file; a
 /// bare extension file brings none. Returns the package directory.
-fn write_package(
+pub(crate) fn write_package(
     crewmate_dir: &std::path::Path,
-    mcp: &super::launch::McpServer,
+    mcp: &[super::launch::McpServer],
 ) -> Result<std::path::PathBuf, String> {
     let dir = crewmate_dir.join(PACKAGE);
     // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
@@ -366,7 +368,10 @@ fn write_package(
         "name": "atlas-crew", "private": true,
         "omp": { "extensions": ["../omp-approval.ts"] },
     });
-    for (name, body) in [("package.json", manifest), (".mcp.json", mcp.omp_json())] {
+    for (name, body) in [
+        ("package.json", manifest),
+        (".mcp.json", super::launch::omp_json(mcp)),
+    ] {
         // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
         std::fs::write(dir.join(name), body.to_string())
             .map_err(|e| format!("omp package {name}: {e}"))?;
@@ -431,6 +436,7 @@ fn write_approval_extension(
 // FAIL-CLOSED: any error, timeout, non-2xx, or malformed reply blocks the tool call.
 
 export default function atlasApproval(pi) {{
+    const HOST  = process.env.ATLAS_HOOK_HOST  || "127.0.0.1";
     const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
     const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
     const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
@@ -442,7 +448,7 @@ export default function atlasApproval(pi) {{
         let reason = "the approval request failed";
         try {{
             const resp = await fetch(
-                `http://127.0.0.1:${{PORT}}/hook/omp/decision`,
+                `http://${{HOST}}:${{PORT}}/hook/omp/decision`,
                 {{
                     method: "POST",
                     headers: {{
@@ -792,6 +798,8 @@ mod kill_tests {
                     text: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
+                    mcp: &[],
+                    health: None,
                     agui_dir: None,
                 })
                 .await

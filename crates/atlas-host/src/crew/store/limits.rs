@@ -51,6 +51,9 @@ pub struct Limits {
     /// Minutes one of its heavy-queue jobs may hold a slot; `0` is no limit, absent inherits (#710).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heavy_hold_minutes: Option<u32>,
+    /// Whether this crewmate has containers (its own rootless Docker, `containers`): off unless the owner turned them on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub containers: Option<bool>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }

@@ -207,32 +207,6 @@ fn audit_triggers(list: &[Trigger]) -> Value {
     v
 }
 
-/// `CrewmateSecretSet`
-pub(crate) fn set_secret(
-    hub: &Hub,
-    id: String,
-    key: String,
-    value: String,
-) -> Result<Value, String> {
-    // Validate crewmate exists before storing secret.
-    hub.crew
-        .store
-        .load_crewmate(&id)
-        .map_err(|_| format!("crewmate {id} not found"))?;
-    // What this crewmate wrote is scrubbed with the value it has now before it is replaced, and with the new one after.
-    super::super::knowledge::secrets_changing(hub, &id);
-    hub.crew
-        .store
-        .set_secret(&id, &key, &value)
-        .map_err(|e| format!("set_secret: {e}"))?;
-    super::super::knowledge::secrets_changing(hub, &id);
-    // The name only, never the value.
-    hub.crew
-        .audit
-        .record(Some(&id), "secret_set", json!({"name": key}));
-    Ok(json!({}))
-}
-
 /// `CrewTelegramSet`
 pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, String> {
     hub.crew
@@ -413,6 +387,7 @@ pub(crate) async fn set_limits(
     concurrency: Option<usize>,
     max_queued: Option<usize>,
     rates: super::resources::RatesIn,
+    containers: Option<bool>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
@@ -451,6 +426,16 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
+    // Containers are the crewmate's own rootless Docker. Until the daemons have a unit of their own (#1003) nothing starts one, so
+    // turning them on would only make every task of the crewmate fail: refused here, with the reason. Turning them off is allowed.
+    if containers == Some(true) {
+        return Err(invalid_argument(
+            "containers",
+            "invalid",
+            crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE,
+        )
+        .into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(
@@ -487,6 +472,9 @@ pub(crate) async fn set_limits(
             }
             if let Some(v) = rates.heavy_hold_minutes {
                 l.heavy_hold_minutes = v;
+            }
+            if let Some(c) = containers {
+                l.containers = Some(c).filter(|c| *c);
             }
         })
         .map_err(|e| format!("limits: {e}"))?;
@@ -526,6 +514,11 @@ pub(crate) async fn set_limits(
             json!(before.max_queued),
             json!(after.max_queued),
         ),
+        (
+            "containers",
+            json!(before.containers.unwrap_or(false)),
+            json!(after.containers.unwrap_or(false)),
+        ),
     ] {
         if from != to {
             hub.crew.audit.record(
@@ -534,6 +527,10 @@ pub(crate) async fn set_limits(
                 json!({"field": field, "from": from, "to": to}),
             );
         }
+    }
+    if before.containers == Some(true) && after.containers.is_none() {
+        // Turned off: its daemon and every container end now.
+        super::super::containers::stop(hub, id, "turned off").await;
     }
     if before != after {
         // A leaf that exists is rewritten at once (the cap is per task slot, so concurrency moves it too).

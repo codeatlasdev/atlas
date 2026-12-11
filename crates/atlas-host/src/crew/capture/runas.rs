@@ -97,6 +97,8 @@ pub(super) async fn run(
     input["proxy"] = json!(guard.url());
     input["sandbox"] = json!(true);
     input["firewalled"] = json!(true);
+    // Its loopback is its own: the browser reaches its dev server directly, and only the rest goes through the proxy.
+    input["netns"] = json!(reach.net.is_some());
     input["sandbox_required"] = json!(reach.sandbox_required);
     let mut cmd = Cmd::new("node", &r.home.to_string_lossy());
     cmd.arg(&script).env(

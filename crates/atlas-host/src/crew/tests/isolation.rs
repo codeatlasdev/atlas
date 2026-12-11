@@ -319,7 +319,7 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
+            json!({"mode": "env", "id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
         )
         .await
         .unwrap();
@@ -359,8 +359,10 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
     );
     assert!(!cfg.exists(), "nothing keeps the turn's secret after it");
     assert!(!hostd.join("crew").join(&id).join(name.as_ref()).exists());
-    // The secret reached the agent's environment (through the helper's socket, never a file).
-    assert!(reply.contains("secret=s3cr3t-value"), "{reply}");
+    // The secret reached the agent's environment (through the helper's socket, never a file): the reply that says so is
+    // stored with the value scrubbed.
+    assert!(reply.contains("secret=[secret:MY_SECRET]"), "{reply}");
+    assert!(!reply.contains("s3cr3t-value"), "{reply}");
     client.call("shutdown", json!({})).await.ok();
 }
 

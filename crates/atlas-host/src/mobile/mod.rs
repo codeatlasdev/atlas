@@ -575,7 +575,26 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::KnowledgeDecide { .. }
         | C::KnowledgePolicySet { .. } => Scope::Act,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
-        C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
+        C::GroupList {}
+        | C::GroupInstructions { .. }
+        | C::GroupSecrets { .. }
+        | C::CrewmateSecrets { .. } => Scope::Read,
+        // Revoking is the safe direction, from a pocket when a repository leaks; restoring and moving a secret to the
+        // environment are the owner's, at the computer.
+        C::CrewSecretRevoke { .. } => Scope::Act,
+        C::CrewSecretRestore { .. } | C::CrewSecretModeSet { .. } => {
+            return Err("not available on mobile");
+        }
+        // The phone may tighten, never loosen: a secret moved into every member's environment, or one an agent may print,
+        // is the owner's choice at the computer.
+        C::GroupSecretSet {
+            mode, allow_print, ..
+        } => {
+            if mode.as_deref() == Some("env") || *allow_print == Some(true) {
+                return Err("not available on mobile");
+            }
+            Scope::Act
+        }
         C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
@@ -585,7 +604,6 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // A group secret is typed on the phone after Face ID like the secret a card asks for; its value never
         // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
         | C::GroupInstructionsSet { .. }
-        | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
         | C::CrewmateLimitsSet { .. }
@@ -662,6 +680,18 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewDryRun { .. } | C::CrewReplays { .. } => Scope::Read,
         C::CrewmateRecordingSet { .. } => return Err("not available on mobile"),
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
+        // The registry of external MCP servers (#704): a phone reads it, and grants or revokes at one crewmate's scope.
+        // A server definition names a command that runs as a crewmate with the owner's secrets, and a grant at the crew,
+        // a project or a team reaches every crewmate under it: both are the owner's, on the computer.
+        C::CapabilityList { .. } => Scope::Read,
+        C::CrewmateCapabilitySet { .. } => Scope::Act,
+        C::CapabilitySet { .. } | C::CapabilityServerSet { .. } | C::CapabilityServerDelete { .. } => {
+            return Err("not available on mobile");
+        }
+        // Counts, names and URLs of what the crew did; no tool input, prompt or reply (#701). Changing where a digest goes
+        // is the owner's, at the computer.
+        C::CrewValue { .. } | C::CrewDigestGet {} | C::CrewDigestList { .. } => Scope::Read,
+        C::CrewDigestSet { .. } => return Err("not available on mobile"),
         C::CrewSettingsSet { .. } => Scope::Act,
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal

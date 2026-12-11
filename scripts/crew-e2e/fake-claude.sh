@@ -26,6 +26,9 @@
 #                            asks hostd's `ui_gate` to plan a change from it, then links `.atlas` to the work tree of
 #                            the crewmate whose directory slug is <slug> and asks `ui_gate` to register a regression, then
 #                            names that crewmate's `work/x` as its own task in the pane key and asks for a plan
+#   E2E_LEASE <NAME>         reads the leased secret NAME from hostd as `atlas crew secret exec` does (`POST .../secret`) and
+#                            answers `environ=<absent|present> value=<what hostd sent>`: whether NAME is in its own
+#                            /proc/self/environ, and the value (which hostd must scrub from the stored reply)
 #   E2E_HANG <n>             starts `sleep <n>` as a child and waits for it: a tool the agent started
 #   E2E_HANG_ONCE <n>        like E2E_HANG, but a run that hostd resumed after a restart ("was interrupted")
 #                            finishes at once
@@ -86,11 +89,21 @@ case "$prompt" in
     ;;
   *E2E_SERVE*)
     n=$(arg_of E2E_SERVE)
-    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" &
-    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" &
+    # What the servers say when they cannot start is kept (the e2e prints it when a server is missing).
+    { id; ip -o addr; } >"$HOME/e2e-serve.err" 2>&1
+    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" 2>>"$HOME/e2e-serve.err" &
+    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" 2>>"$HOME/e2e-serve.err" &
     wait
     reply "fake-claude served"
     exit 0
+    ;;
+  *E2E_LEASE*)
+    name=$(printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x E2E_LEASE | tail -n 1 | tr -cd 'A-Za-z0-9_')
+    if tr '\0' '\n' </proc/self/environ | grep -q "^$name="; then envs=present; else envs=absent; fi
+    got=$(curl -s -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"name\":\"$name\",\"via\":\"exec\"}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/secret" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+    reply "environ=$envs value=$got"
     ;;
   *E2E_CAPTURE_DENIED*)
     # What a capture of a host the crewmate's policy denies, and of port 22, gets (the refusals come before any runner starts).

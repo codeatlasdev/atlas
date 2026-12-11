@@ -927,3 +927,47 @@ fn a_corrupt_or_foreign_index_is_rebuilt_not_trusted() {
         );
     }
 }
+
+// A window that starts late reads the files from its first day on: a rotated file is named by the day of its newest
+// record, so one named for an earlier day holds nothing the window wants and is not opened (a damaged one costs nothing).
+#[test]
+fn a_late_window_does_not_open_rotated_files_of_earlier_days() {
+    let (_t, mut s) = store();
+    s.usage_max = 2 * 1024;
+    let day1 = 1_700_000_000;
+    for n in 0..150 {
+        s.append_usage("c", "claude", day1 + n, &usage(1)).unwrap();
+    }
+    for n in 0..150 {
+        s.append_usage("c", "claude", day1 + 3 * DAY + n, &usage(1))
+            .unwrap();
+    }
+    let old: Vec<String> = rotated(&s)
+        .into_iter()
+        .filter(|n| n.contains("2023-11-14"))
+        .collect();
+    assert!(!old.is_empty(), "fixture: day 1 rotated");
+    for n in &old {
+        std::fs::write(s.crewmate_dir("c").join(n), b"not a gzip").unwrap();
+    }
+    let since = day1 + 3 * DAY;
+    let got = s.read_usage(Some("c"), since);
+    assert_eq!(
+        got.len(),
+        150,
+        "every record of the window, none of the earlier days"
+    );
+    assert!(got.iter().all(|r| r["ts"].as_u64().unwrap() >= since));
+}
+
+// A usage record names the task whose turn it was; one written without a task (older records) has no `task_id`.
+#[test]
+fn a_usage_record_names_its_task_when_it_has_one() {
+    let (_t, s) = store();
+    s.append_usage_of_task("c", "claude", 10, "t1", &usage(1))
+        .unwrap();
+    s.append_usage("c", "claude", 20, &usage(2)).unwrap();
+    let rows = s.read_usage(Some("c"), 0);
+    assert_eq!(rows[0]["task_id"], "t1");
+    assert!(rows[1].get("task_id").is_none(), "{}", rows[1]);
+}

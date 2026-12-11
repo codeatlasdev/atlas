@@ -315,6 +315,11 @@
 		color: var(--ca-brand-main);
 	}
 	.kind-secret_set,
+	.kind-secret_read,
+	.kind-secret_denied,
+	.kind-secret_revoked,
+	.kind-secret_restored,
+	.kind-secret_mode_changed,
 	.kind-memory_changed,
 	.kind-profile_changed,
 	.kind-config_changed {

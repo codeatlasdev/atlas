@@ -190,6 +190,18 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_group_not_empty();
 		case "crew.group.forbidden":
 			return m.hostd_wire_group_forbidden();
+		case "crew.capability.forbidden":
+			return m.hostd_wire_capability_forbidden();
+		case "crew.capability.not_found":
+			return m.hostd_wire_capability_not_found();
+		case "crew.capability.invalid":
+			return m.hostd_wire_capability_invalid();
+		case "crew.capability.core":
+			return m.hostd_wire_capability_core();
+		case "crew.capability.limit": {
+			const max = typeof args.max === "number" ? String(args.max) : undefined;
+			return max === undefined ? undefined : m.hostd_wire_capability_limit({ max });
+		}
 		case "crew.audit.forbidden":
 			return m.hostd_wire_audit_forbidden();
 		case "crew.audit.key_unavailable":
@@ -210,6 +222,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		case "crew.group.project_outside": {
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
+		}
+		case "crew.secret.unknown": {
+			const name = s("name");
+			return name === undefined ? undefined : m.hostd_wire_secret_unknown({ name });
 		}
 		case "crew.dry_run.invalid": {
 			const reason = s("reason");

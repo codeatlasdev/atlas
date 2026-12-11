@@ -291,6 +291,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         resolve: me,
         memory: Arc::new(memory),
         egress,
+        netns: |_| Ok(None),
         sessions_file: Some(dir.path().join("sessions.json")),
     });
     let sock = dir.path().join("spawn.sock");

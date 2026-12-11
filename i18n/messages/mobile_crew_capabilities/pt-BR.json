@@ -1,0 +1,21 @@
+{
+	"mobile_crew_capabilities_core": "Sempre ligada: é por ela que {name} fala com você.",
+	"mobile_crew_capabilities_definition": "A definição não pôde ser lida, então ele não é iniciado.",
+	"mobile_crew_capabilities_engine": "{engine} ainda não pode usar servidores externos: as chamadas dele não passam pela checagem do servidor.",
+	"mobile_crew_capabilities_failed": "Não foi possível mudar: {error}",
+	"mobile_crew_capabilities_intro": "O que {name} pode usar. Uma ferramenta desligada é recusada pelo servidor.",
+	"mobile_crew_capabilities_not_granted": "Não foi dado a {name}. Ligue para {name} poder usar.",
+	"mobile_crew_capabilities_refused_crew": "Desligada para o crew inteiro. Mude no computador.",
+	"mobile_crew_capabilities_refused_crewmate": "Desligada para este crewmate.",
+	"mobile_crew_capabilities_refused_project": "Desligada para este repositório. Mude no computador.",
+	"mobile_crew_capabilities_refused_team": "Desligada para esta equipe. Mude no computador.",
+	"mobile_crew_capabilities_server_switch": "Deixar {name} usar {server}",
+	"mobile_crew_capabilities_servers_empty": "Nenhum ainda. O dono adiciona no computador.",
+	"mobile_crew_capabilities_servers_title": "Servidores de ferramentas externos",
+	"mobile_crew_capabilities_title": "Ferramentas",
+	"mobile_crew_capabilities_tool_external": "age fora",
+	"mobile_crew_capabilities_tool_reads": "lê",
+	"mobile_crew_capabilities_tool_switch": "Deixar {name} usar {tool}",
+	"mobile_crew_capabilities_trust_warning": "Um servidor de ferramentas é código de confiança que roda como {name}: ligue só se você confiar nele.",
+	"mobile_crew_capabilities_unreadable": "Um arquivo de capacidades não pôde ser lido, então isto fica desligado até o dono consertar."
+}

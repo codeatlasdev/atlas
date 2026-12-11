@@ -5,6 +5,8 @@
 //! | file          | what it covers                                                           |
 //! |---------------|--------------------------------------------------------------------------|
 //! | `tasks`       | a task from queue to done/failed/cancelled, steps, usage, JSON contracts |
+//! | `capabilities` | the capability registry (#704): an owner-added MCP server, grants, the route guard, owner-only writes, taint of an external result |
+//! | `capabilities_engines` | the registry against the real claude and omp (skipped when absent): the agent is shown the granted server only, an ungranted call is denied by name |
 //! | `capture`     | the `capture` tool through a real hostd with a fake runner                |
 //! | `locate`      | the `locate` tool through a real hostd with a fake runner                 |
 //! | `uigate`      | the `ui_gate` tool through a real hostd: plan, cache hit, regression replay |
@@ -36,8 +38,10 @@
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `approval_records` | approval records bound to the action (A5, #688): the hash, `crew.approval.stale`, `approvals.jsonl`, grant time to live, a re-ask after a restart |
 //! | `audit_fields` | what an audit line names (O1, #683): task, person, rule, result digest; `memory_changed` and `profile_changed` |
+//! | `digest`      | digests and value reports (R4, #701): the counts, no figure the records do not hold, the cadence across restarts, quiet hours, scopes, the PR lookup, and what the engine path records (task usage, task ids, waits) |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `resource_limits` | CPU, disk and heavy-job limits (#710): which setting applies, the refusals, what a server without a helper says, the older hostd, the fixture |
+//! | `secrets`     | secrets as leases (R8, #705): audited reads, revoke, policy, scrub, modes, the old hostd's view, no reader outside the broker |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
@@ -119,6 +123,10 @@ mod automations;
 #[cfg(unix)]
 mod budget;
 #[cfg(unix)]
+mod capabilities;
+#[cfg(unix)]
+mod capabilities_engines;
+#[cfg(unix)]
 mod capture;
 #[cfg(unix)]
 mod clean_tree;
@@ -138,6 +146,8 @@ mod crewmates;
 mod delegation;
 #[cfg(unix)]
 mod devenv;
+#[cfg(unix)]
+mod digest;
 #[cfg(unix)]
 mod dry_run;
 #[cfg(all(test, unix))]
@@ -229,11 +239,15 @@ mod run_events;
 #[cfg(unix)]
 mod run_record;
 #[cfg(unix)]
+mod secrets;
+#[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]
 mod start_gate;
 #[cfg(unix)]
 mod stream_sync;
+#[cfg(unix)]
+mod taint_per_task;
 #[cfg(unix)]
 mod tasks;
 #[cfg(unix)]

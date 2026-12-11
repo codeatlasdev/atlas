@@ -32,7 +32,9 @@
       "state": "running",
       "steps": [],
       "summarized": false,
-      "ts": 1700000000
+      "ts": 1700000000,
+      "waited_s": 0,
+      "waiting_since": 1700000010
     }
   ]
 }

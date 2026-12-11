@@ -204,6 +204,11 @@ pub struct TurnCtx<'a> {
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.
     pub exec: &'a Exec,
+    /// The external MCP servers the crewmate is granted besides `atlas` (`crew::capability::render`): only an engine
+    /// whose every call reaches hostd's decision is given any, so the list is empty for the others.
+    pub mcp: &'a [McpServer],
+    /// Told `(server, status)` of an MCP server the engine could not connect, when its own output says so.
+    pub health: Option<&'a HealthSink<'a>>,
     /// The crewmate's folder in hostd's store (`<store>/crew/<id>/`), where the `agui` engine keeps its files: the
     /// one engine with no process, so none of the others read it.
     pub agui_dir: Option<&'a Path>,
@@ -250,9 +255,7 @@ impl TurnCtx<'_> {
         if let Some(over) = TEST_MCP_SERVER.get() {
             return over;
         }
-        let command = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "atlas".into());
+        let command = atlas_exe();
         let args = vec![
             "mcp".to_string(),
             "--crewmate".into(),
@@ -265,6 +268,7 @@ impl TurnCtx<'_> {
     pub fn mcp_server(&self) -> McpServer {
         let (command, args) = self.mcp_command();
         McpServer {
+            name: crate::crew::capability::OWN.to_string(),
             command,
             args,
             // What `crew/mcp.rs` reads; the decision timeout is the agent's, not the server's.
@@ -278,6 +282,13 @@ impl TurnCtx<'_> {
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
         }
+    }
+
+    /// Every MCP server of this run: hostd's own, then the granted external ones.
+    pub fn mcp_servers(&self) -> Vec<McpServer> {
+        let mut all = vec![self.mcp_server()];
+        all.extend(self.mcp.iter().cloned());
+        all
     }
 }
 
@@ -688,6 +699,23 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
     })
 }
 
+/// This executable, which is the crew's `atlas`: what starts hostd's MCP server and `crew mcp-exec` for the engine.
+pub(crate) fn atlas_exe() -> String {
+    #[cfg(test)]
+    if let Some(over) = TEST_ATLAS_EXE.get() {
+        return over;
+    }
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "atlas".into())
+}
+
+/// Test-only: the program hostd renders for `crew mcp-exec` instead of the current executable (a test binary is not
+/// `atlas`). Per test runtime, like [`TEST_MCP_SERVER`].
+#[cfg(test)]
+pub(crate) static TEST_ATLAS_EXE: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`
 /// (the current executable is the test binary there). Per test runtime, like the engine program override.
 #[cfg(test)]
@@ -697,28 +725,47 @@ pub(crate) static TEST_MCP_SERVER: crate::crew::test_scope::PerRuntime<(String, 
 /// One MCP stdio server, engine-neutral. Each engine renders it in its own config language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
+    /// The name the engine knows it by: `atlas` for hostd's own, the registered name for an external one.
+    pub name: String,
     pub command: String,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
 }
 
+/// Told `(server, status)` of an MCP server an engine could not connect.
+pub type HealthSink<'a> = dyn Fn(&str, &str) + Sync + 'a;
+
+/// claude's `--mcp-config` file: `{"mcpServers": {"<name>": {command, args, env}}}`.
+pub fn claude_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
+/// omp's `.mcp.json` of an extension package: `{"mcpServers": {"<name>": {type, command, args, env}}}`. omp has no
+/// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
+/// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
+pub fn omp_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "type": "stdio", "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
 impl McpServer {
-    /// claude's `--mcp-config` file: `{"mcpServers": {"atlas": {command, args, env}}}`.
-    pub fn claude_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
-
-    /// omp's `.mcp.json` of an extension package: `{"mcpServers": {"atlas": {type, command, args, env}}}`. omp has no
-    /// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
-    /// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
-    pub fn omp_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "type": "stdio", "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
-
     /// codex's per-run `-c key=value` overrides (values are TOML). `default_tools_approval_mode =
     /// "approve"` is required: `codex exec` has nobody to ask, so without it every call of this
     /// server is cancelled with "user cancelled MCP tool call" (openai/codex#29857, #24135).
@@ -755,5 +802,61 @@ impl McpServer {
         json!({ "mcp": { "atlas": {
             "type": "local", "command": command, "environment": self.env,
         } } })
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    fn atlas() -> McpServer {
+        McpServer {
+            name: "atlas".into(),
+            command: "/usr/bin/atlas".into(),
+            args: vec!["mcp".into(), "--crewmate".into(), "c1".into()],
+            env: BTreeMap::from([("ATLAS_CREWMATE_ID".to_string(), "c1".to_string())]),
+        }
+    }
+
+    fn linear() -> McpServer {
+        McpServer {
+            name: "my-lin".into(),
+            command: "python3".into(),
+            args: vec!["srv.py".into()],
+            env: BTreeMap::from([("TEAM".to_string(), "ATL".to_string())]),
+        }
+    }
+
+    // A crewmate with no registry is rendered as before: what an older hostd wrote (compared as JSON values: the key
+    // order of an object depends on whether another crate of the build turns on serde_json's `preserve_order`).
+    #[test]
+    fn with_no_external_server_the_config_is_what_it_always_was() {
+        assert_eq!(
+            claude_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}}}})
+        );
+        assert_eq!(
+            omp_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}, "type": "stdio"}}})
+        );
+        assert_eq!(
+            atlas()
+                .codex_overrides()
+                .iter()
+                .filter(|a| a.starts_with("mcp_servers.atlas."))
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn an_external_server_is_one_more_entry_under_its_own_name() {
+        let both = [atlas(), linear()];
+        let claude = claude_json(&both);
+        assert_eq!(claude["mcpServers"]["my-lin"]["command"], "python3");
+        assert_eq!(claude["mcpServers"]["atlas"]["command"], "/usr/bin/atlas");
+        let omp = omp_json(&both);
+        assert_eq!(omp["mcpServers"]["my-lin"]["type"], "stdio");
+        assert_eq!(omp["mcpServers"]["my-lin"]["env"]["TEAM"], "ATL");
     }
 }

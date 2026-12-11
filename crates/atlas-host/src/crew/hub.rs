@@ -100,6 +100,10 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// Where hostd listens for each crewmate that runs in its own network namespace (`gateway`).
+    pub(crate) gateways: super::gateway::Gateways,
+    /// The container daemons hostd keeps up (`containers`).
+    pub(crate) containers: super::containers::Containers,
     /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
     /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
     pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
@@ -111,10 +115,15 @@ pub(crate) struct CrewHub {
     pub(crate) hook_binding: super::hook_binding::Binder,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
+    /// The live secret leases (`secrets`): memory only.
+    pub(crate) secrets: super::secrets::Broker,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The registry of external MCP servers and the grants that say who may use what (`capability`): files under
+    /// `<hostd dir>/capabilities/`.
+    pub(crate) capabilities: super::capability::CapabilityStore,
     /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
     pub(crate) agui: Arc<super::agui::serve::Agui>,
     /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
@@ -170,13 +179,17 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            gateways: super::gateway::Gateways::default(),
+            containers: super::containers::Containers::default(),
             unsealed: Default::default(),
             notifier: Default::default(),
             devenv: Default::default(),
             hook_binding: Default::default(),
             budget: Default::default(),
+            secrets: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            capabilities: super::capability::CapabilityStore::new(dir),
             agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
@@ -260,6 +273,9 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // Before anything that can start a task (telegram, the schedule): a crewmate left with containers on by the build that
+        // offered them has them off, with a line, so none of its tasks fails on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
@@ -297,10 +313,13 @@ impl CrewHub {
                     .map(|s| super::spawn::client::Client::at(&s.socket)),
             );
             super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
+            // Crewmates in their own network namespace report to hostd on their gateway address.
+            self.gateways.restore(&self.store);
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        super::digest::job::start(hub.clone());
         self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
             // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.

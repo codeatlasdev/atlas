@@ -23,6 +23,7 @@
 //! | `sync` | a cursor over what clients are told and `crew_sync`: unchanged, a delta or a snapshot (R12) |
 //! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
 //! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
+//! | `digest`    | digests and value reports from measured data: `crew_value`, the digest job, its Telegram text (R4) |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
@@ -44,16 +45,20 @@ pub(crate) mod attachments;
 pub(crate) mod attention;
 pub(crate) mod audit;
 pub(crate) mod budget;
+pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod containers;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
+pub(crate) mod digest;
 pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub mod eval;
 pub(crate) mod events;
+pub(crate) mod gateway;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
@@ -70,6 +75,7 @@ pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;
+pub mod mcp_exec;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;
@@ -86,6 +92,7 @@ pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod runner;
 pub(crate) mod schedule;
+pub mod secrets;
 pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod stream;
@@ -133,8 +140,21 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+/// `atlas hostd --crew-capabilities`: the registry of MCP servers and grants (and, with `crewmate`, what that crewmate has),
+/// read from the files directly, so it works with the daemon stopped.
+pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> anyhow::Result<Value> {
+    handlers::capability::list_value(
+        &capability::CapabilityStore::new(dir),
+        &store::CrewStore::new(dir),
+        crewmate,
+    )
+    .map_err(|e| anyhow::anyhow!(String::from(e)))
+}
+
+pub use digest::{since_from, value_from_files};
 pub use engine::gate_cli;
 pub use github::app::gh_shim;
+pub mod docker_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;
@@ -294,7 +314,61 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateRecordingSet { id, enabled, keep } => {
             handlers::dry_run::set_recording(hub, &id, enabled, keep, origin)
         }
+        HostCmd::CrewValue {
+            since,
+            until,
+            scope,
+            id,
+            lookup,
+        } => digest::handlers::value(hub, since, until, scope, id, lookup, origin).await,
+        HostCmd::CrewDigestGet {} => digest::handlers::get(hub, origin),
+        HostCmd::CrewDigestSet { digests, lookup } => {
+            digest::handlers::set(hub, digests, lookup, origin)
+        }
+        HostCmd::CrewDigestList { limit, before } => {
+            digest::handlers::list(hub, limit, before, origin)
+        }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
+        HostCmd::CapabilityList { crewmate } => handlers::capability::list(hub, crewmate, origin),
+        HostCmd::CapabilitySet {
+            scope,
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            &scope,
+            id,
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CrewmateCapabilitySet {
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            "crewmate",
+            Some(id),
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CapabilityServerSet { definition } => {
+            handlers::capability::server_set(hub, definition, origin)
+        }
+        HostCmd::CapabilityServerDelete { name } => {
+            handlers::capability::server_delete(hub, &name, origin)
+        }
         HostCmd::CrewPolicySet {
             scope,
             id,
@@ -333,6 +407,7 @@ pub(crate) async fn handle_coded(
             io_read_bps_max,
             io_write_bps_max,
             heavy_hold_minutes,
+            containers,
         } => {
             approval::owner_only(origin, "change a crewmate's limits")?;
             s::set_limits(
@@ -347,6 +422,7 @@ pub(crate) async fn handle_coded(
                     io_write_bps_max,
                     heavy_hold_minutes,
                 },
+                containers,
             )
             .await
         }
@@ -468,10 +544,6 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateRoutineSet { id, routines } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_routines(hub, id, routines).map_err(Into::into)
-        }
-        HostCmd::CrewmateSecretSet { id, key, value } => {
-            approval::owner_only(origin, "set a crewmate's secrets")?;
-            s::set_secret(hub, id, key, value).map_err(Into::into)
         }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),

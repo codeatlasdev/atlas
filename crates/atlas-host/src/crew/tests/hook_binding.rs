@@ -19,7 +19,7 @@ use crate::crew::spawn::testing::Rig;
 
 /// What an agent's tool does: POST `$BODY` to `$URL` of the hook server on `$PORT` with `$TOKEN`, and say the status.
 #[cfg(target_os = "linux")]
-const POST: &str = r#"import os,socket
+pub(super) const POST: &str = r#"import os,socket
 b=os.environ["BODY"].encode()
 s=socket.create_connection(("127.0.0.1",int(os.environ["PORT"])))
 s.sendall(("POST %s HTTP/1.1\r\nX-Atlas-Hook-Token: %s\r\nContent-Length: %d\r\n\r\n"%(os.environ["URL"],os.environ["TOKEN"],len(b))).encode()+b)
@@ -31,7 +31,7 @@ while True:
 "#;
 
 #[cfg(target_os = "linux")]
-fn spawn_req(r: &Rig, id: &str, task: &str, env: &[(&str, &str)]) -> SpawnReq {
+pub(super) fn spawn_req(r: &Rig, id: &str, task: &str, env: &[(&str, &str)]) -> SpawnReq {
     SpawnReq {
         user: user_of(id),
         argv: vec!["claude".into()],
@@ -48,7 +48,7 @@ fn spawn_req(r: &Rig, id: &str, task: &str, env: &[(&str, &str)]) -> SpawnReq {
 }
 
 #[cfg(target_os = "linux")]
-fn call_env<'a>(
+pub(super) fn call_env<'a>(
     port: &'a str,
     token: &'a str,
     path: &'a str,
@@ -65,7 +65,7 @@ fn call_env<'a>(
 /// POST as a process of task `task` of crewmate `id`, started through the helper with that label as an agent of the
 /// task is; the status line's code.
 #[cfg(target_os = "linux")]
-async fn post_as_task(
+pub(super) async fn post_as_task(
     r: &Rig,
     id: &str,
     task: &str,
@@ -118,11 +118,11 @@ pub(super) async fn post_from_task(
 }
 
 #[cfg(target_os = "linux")]
-fn python3() -> Option<String> {
+pub(super) fn python3() -> Option<String> {
     crate::crew::spawn::testing::tool("python3")
 }
 
-async fn hook_of(hostd: &Path, id: &str) -> (String, String) {
+pub(super) async fn hook_of(hostd: &Path, id: &str) -> (String, String) {
     let store = crate::crew::store::CrewStore::new(hostd);
     let token = store.ensure_hook_token(id).unwrap();
     let endpoint = std::fs::read_to_string(hostd.join("desktop/hook-endpoint.env")).unwrap();
@@ -134,7 +134,7 @@ async fn hook_of(hostd: &Path, id: &str) -> (String, String) {
     (port, token)
 }
 
-async fn audit(client: &crate::HostClient, id: Option<&str>, kind: &str) -> Vec<Value> {
+pub(super) async fn audit(client: &crate::HostClient, id: Option<&str>, kind: &str) -> Vec<Value> {
     let (method, params) = match id {
         Some(id) => (
             "crewmate_audit",
@@ -146,7 +146,7 @@ async fn audit(client: &crate::HostClient, id: Option<&str>, kind: &str) -> Vec<
     v["entries"].as_array().unwrap().clone()
 }
 
-fn reasons(entries: &[Value]) -> Vec<String> {
+pub(super) fn reasons(entries: &[Value]) -> Vec<String> {
     entries
         .iter()
         .filter_map(|e| e["reason"].as_str().map(str::to_string))

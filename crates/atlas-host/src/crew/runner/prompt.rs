@@ -105,6 +105,8 @@ pub(super) async fn prepare_task(
     } else {
         String::new()
     };
+    // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
+    let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
     // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
     let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
         &hub.crew.dir,
@@ -129,7 +131,7 @@ pub(super) async fn prepare_task(
         &memory,
         &knowledge.text,
         &format!(
-            "{beside}{profile}{}{commits}{}{}{}{}",
+            "{beside}{profile}{}{commits}{secrets}{}{}{}{}",
             attachments::prompt_block(&staged),
             crate::crew::resources::prompt_note(
                 hub,
@@ -225,7 +227,7 @@ async fn prepare_work_dir(
         }
         // Inside the task's own life: a cancel (the store says `cancelled`) ends the checkout at once, and the dropped
         // git calls take their process trees with them (`proc::run_bounded`); each call also has its own deadline.
-        let git = hub.crew.store.git_for_checkout(&crewmate.id, &work);
+        let git = crate::crew::secrets::git_for_checkout(hub, &crewmate.id, &work);
         let git = crate::crew::github::app::with_project_token(hub, &crewmate.id, git).await;
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
         let task_id = task.id.clone();

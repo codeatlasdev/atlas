@@ -151,7 +151,7 @@ exit 0"#,
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "PRIVATE_TOKEN", "value": "xyzSECRET123"}),
+            json!({"mode": "env", "id": id, "key": "PRIVATE_TOKEN", "value": "xyzSECRET123"}),
         )
         .await
         .expect("crewmate_secret_set failed");
@@ -407,6 +407,7 @@ exit 0
 // A fixed MCP server, so the argv under test does not depend on this test binary's own path.
 fn mcp() -> crate::crew::engine::McpServer {
     crate::crew::engine::McpServer {
+        name: "atlas".into(),
         command: "/usr/bin/atlas".into(),
         args: vec!["mcp".into(), "--crewmate".into(), "c1".into()],
         env: Default::default(),

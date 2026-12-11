@@ -169,6 +169,9 @@ const groupConfigCap = 'group_config';
 /// The `info.caps` entry of a crew server with CPU, disk and heavy-job limits (`crew_resources`, #710).
 const resourcesCap = 'crew_resources';
 
+/// The server has secrets as leases (`crewmate_secrets`, `crew_secret_revoke`, #705).
+const secretsCap = 'crew_secrets';
+
 /// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
 /// `budget` card, `crewmate_budget_raise`, #692).
 const crewBudgetCap = 'crew_budget';
@@ -248,11 +251,15 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.containers = false,
     this.org,
   });
   final String id;
   final String name;
   final String role;
+
+  /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
+  final bool containers;
 
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
@@ -350,6 +357,7 @@ class CrewmateEntry {
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
     engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
+    containers: (j['limits'] as Map?)?['containers'] == true,
     budget: j['budget'] == null
         ? null
         : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),

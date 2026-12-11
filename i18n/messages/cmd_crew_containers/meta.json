@@ -1,0 +1,6 @@
+{
+  "cmd_crew_containers_bad_name": "Error of atlas crew containers for a crewmate argument with other characters",
+  "cmd_crew_containers_failed": "Failure of atlas crew containers; reason is the server's own message",
+  "cmd_crew_containers_off": "Success line of atlas crew containers ... off",
+  "cmd_crew_containers_on": "Success line of atlas crew containers ... on"
+}

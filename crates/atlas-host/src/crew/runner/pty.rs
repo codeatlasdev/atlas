@@ -96,7 +96,8 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
         // Show what the agent said above the card while it waits (the card replaces the machine line).
-        task.result = Some(visible_reply(result_text)).filter(|s| !s.is_empty());
+        let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
+        task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
         park_task(hub, crewmate, &mut task, action.clone());
         match resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await {
             Some(answer) => {
@@ -134,6 +135,10 @@ async fn finish_summarized(
     agent_env: &BTreeMap<String, String>,
     work_dir: &str,
 ) {
+    // Whatever the agent printed, a leased value in it is `[secret:NAME]` before the guards, the summarizer, the spoken line
+    // and the stored reply see it (`conversation::settle_reply` does the same for a headless turn).
+    let scrub = |s: String| hub.crew.audit.scrubbed_full(&crewmate.id, &s);
+    let outcome = outcome.map(scrub).map_err(scrub);
     // A run that failed or was cancelled still leaves a tree, a branch and maybe a pull request to look at (a run that
     // succeeded gets its review in the gate, before the guards).
     if outcome.is_err() {
@@ -182,6 +187,9 @@ async fn run_pty_inner(
             Err(format!("cannot prepare the crewmate's runtime files: {e}")),
             vec![],
         );
+    }
+    if let Err(e) = crate::crew::containers::ensure(hub, &crewmate.id).await {
+        return (Err(e), vec![]);
     }
     // Resolve the agent definition.
     let Some(agent_def) = atlas_core::agents::get(&crewmate.agent) else {

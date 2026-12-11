@@ -141,7 +141,9 @@ echo "server up: $(srv sh -c '. /etc/os-release; echo $PRETTY_NAME, systemd $(sy
 # ── 1. install ────────────────────────────────────────────────────────────────────────────────────
 say "1. atlas crew install $TARGET --port $PORT"
 # --binary: the build under test, not the published release (this version may not be published yet).
-atlas crew install "$TARGET" --port "$PORT" --yes --binary "$ATLAS" 2>&1 | tee "$OUT/install-1.log"
+# --no-namespaces: the sections below test the server as it was before network namespaces (crewmates on the server's own
+# loopback behind the egress chain, the rollback mode); section 13 turns namespaces on over it and tests them.
+atlas crew install "$TARGET" --port "$PORT" --yes --no-namespaces --binary "$ATLAS" 2>&1 | tee "$OUT/install-1.log"
 grep -q 'Crew server ready' "$OUT/install-1.log" || fail "install did not report the crew server ready"
 [[ $(srv systemctl is-active atlas-crew) == active ]] || fail "atlas-crew.service is not active"
 for u in atlas-crew-spawn.socket atlas-crew-provision.socket; do
@@ -157,7 +159,7 @@ grep -q '(up to date)' "$OUT/status-1.log" || fail "status does not say the serv
 # A different binary (the same one with a byte appended: it runs the same), so the first one must be kept.
 cp "$ATLAS" "$WORK/atlas-second"
 printf '\n' >>"$WORK/atlas-second"
-atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-2.log"
+atlas crew install "$TARGET" --port "$PORT" --yes --no-namespaces --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-2.log"
 grep -q 'Crew server ready' "$OUT/install-2.log" || fail "a second install did not report the crew server ready"
 srv test -x /usr/local/lib/atlas-crew/atlas.prev || fail "the second install did not keep the first binary as atlas.prev"
 [[ $(srv stat -c %s /usr/local/lib/atlas-crew/atlas.prev) == "$(stat -c %s "$ATLAS")" ]] || fail "atlas.prev is not the first binary"
@@ -375,9 +377,27 @@ say "8. a second crewmate B: what crewmate A cannot do (isolation)"
 CMB=$(hostd crewmate_create '{"name":"Bee","role":"You are the second crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
 SLUGB=${CMB//-/}
 SLUGB=${SLUGB:0:12}
-hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret"}')" >/dev/null
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret", mode: "env"}')" >/dev/null
 TB=$(send_task "$CMB" "E2E_OK bee$RANDOM")
 wait_task "$CMB" "$TB" "done" 60
+
+# A leased secret (R8, #705): not in the agent's own environment, read from hostd for one operation, audited with the task,
+# and scrubbed from the reply the task stores. The env secret above is in it, as before.
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_LEASED", value: "bee-leased-9371"}')" >/dev/null
+TL=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TL" "done" 60
+LEASE_RESULT=$(task_json "$CMB" "$TL" | jq -r .result)
+[[ $LEASE_RESULT == *"environ=absent"* ]] || fail "a leased secret is in the agent's environment: $LEASE_RESULT"
+[[ $LEASE_RESULT == *"[secret:E2E_LEASED]"* ]] || fail "the agent did not get the leased value from hostd, or hostd did not scrub it from the stored reply: $LEASE_RESULT"
+[[ $LEASE_RESULT != *bee-leased-9371* ]] || fail "the leased value is in the stored reply: $LEASE_RESULT"
+hostd crewmate_audit "$(jq -nc --arg id "$CMB" '{id: $id, kind: "secret_read", limit: 5}')" |
+  jq -e --arg t "$TL" '.entries | map(select(.task_id == $t and .name == "E2E_LEASED" and .declared_via == "exec")) | length == 1' >/dev/null ||
+  fail "the read of E2E_LEASED is not in the audit with its task"
+hostd crew_secret_revoke "$(jq -nc --arg id "$CMB" '{crewmate: $id, name: "E2E_LEASED"}')" >/dev/null
+TR=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TR" "done" 60
+[[ $(task_json "$CMB" "$TR" | jq -r .result) == "environ=absent value=" ]] || fail "a revoked secret was handed out"
+echo "secrets: a leased secret is not in the agent's environment, was read once with its task in the audit, scrubbed from the stored reply, and refused after a revoke"
 DIRA=/var/lib/atlas-cm/$SLUG
 DIRB=/var/lib/atlas-cm/$SLUGB
 WORKA=$DIRA/work
@@ -1173,6 +1193,63 @@ T=$(send_task "$CM" "E2E_OK helper-back$RANDOM")
 wait_task "$CM" "$T" "done" 60
 echo "helper gone: task refused, nothing ran as the crew user; helper back: task done"
 
+# (13) #968: a network namespace per crewmate. Everything above ran in the rollback mode (`--no-namespaces`); this install turns
+# namespaces on over the same server and its existing crewmates. B serves on 127.0.0.1:47778: the listener is in B's namespace
+# (not in the server's table, not in A's), A cannot connect to it, and A can serve the same port itself at the same time.
+say "13. network namespaces: install over the server, a crewmate's own loopback"
+# A namespace made from now on takes IPv6 from `default` (a container may start with it off, as `lo` above): B's second listener is on ::1.
+srv sysctl -qw net.ipv6.conf.default.disable_ipv6=0 || true
+atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-3.log"
+grep -q 'Crew server ready' "$OUT/install-3.log" || fail "the install with namespaces did not report the crew server ready"
+# An install links the engines it just installed over `engines/claude`, which was the fake: put it back.
+srv rm -f /usr/local/lib/atlas-crew/engines/claude
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/engines/claude && chmod 0755 /usr/local/lib/atlas-crew/engines/claude' <scripts/crew-e2e/fake-claude.sh
+srv test -f /etc/atlas-crew/netns.json || fail "the install with namespaces wrote no /etc/atlas-crew/netns.json"
+[[ $(srv systemctl is-active atlas-crew-net) == active || $(srv systemctl is-enabled atlas-crew-net) == enabled ]] || fail "atlas-crew-net.service is not enabled"
+until_true 60 "hostd to answer again" hostd info
+in_ns_of() { local pid=$1; shift; srv nsenter -t "$pid" -n -- "$@"; }
+listening_in() { srv grep -q "$2" "/proc/$1/net/tcp"; }
+TBN=$(send_task "$CMB" "E2E_SERVE 47778")
+wait_task "$CMB" "$TBN" running 60
+b_node_up() { srv pgrep -u "$BUSER" -n node >/dev/null; }
+for _ in $(seq 20); do b_node_up && break; sleep 1; done
+b_node_up || {
+  task_json "$CMB" "$TBN" >&2 || true
+  srv cat "$DIRB/home/e2e-serve.err" >&2 || true
+  srv ip -o link >&2 || true
+  srv journalctl -u atlas-crew-spawn -u atlas-crew-provision -u atlas-crew --no-pager -n 40 >&2 || true
+  fail "B's node server did not start (above: the task, what its script said, the links, the journal)"
+}
+BPID=$(srv pgrep -u "$BUSER" -n node)
+until_true 20 "B's server in B's namespace" listening_in "$BPID" ':BAA2 00000000:0000 0A'
+! srv grep -q ':BAA2 00000000:0000 0A' /proc/net/tcp || fail "B's server is in the server's own network namespace"
+TAN=$(send_task "$CM" "E2E_HANG 31345")
+wait_task "$CM" "$TAN" running 60
+until_true 20 "A's sleep 31345 to exist" has_sleeper 31345
+APID=$(srv pgrep -u "$CMUSER" -f 'sleep 31345' | head -n1)
+[[ $(srv readlink "/proc/$APID/ns/net") != $(srv readlink "/proc/$BPID/ns/net") ]] || fail "A and B share a network namespace"
+[[ $(srv readlink "/proc/$APID/ns/net") != $(srv readlink /proc/1/ns/net) ]] || fail "A is in the server's network namespace"
+! listening_in "$APID" ':BAA2 00000000:0000 0A' || fail "B's server shows in A's namespace"
+if in_ns_of "$APID" timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/47778' 2>/dev/null; then fail "A reached B's loopback server"; fi
+hostd crewmate_cancel "$(jq -nc --arg id "$CM" --arg t "$TAN" '{id: $id, task: $t}')" >/dev/null
+wait_task "$CM" "$TAN" cancelled 30
+wait_idle "$CM"
+TAS=$(send_task "$CM" "E2E_SERVE 47778")
+wait_task "$CM" "$TAS" running 60
+a_node_up() { srv pgrep -u "$CMUSER" -n node >/dev/null; }
+until_true 20 "A's node server" a_node_up
+APID=$(srv pgrep -u "$CMUSER" -n node)
+until_true 20 "A's server on the same port, in A's namespace" listening_in "$APID" ':BAA2 00000000:0000 0A'
+until_true 20 "A's own server to answer A" in_ns_of "$APID" timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/47778'
+LINKS=$(srv ip -o link)
+[[ $LINKS == *" vh-"* ]] || fail "no veth for the crewmates' namespaces: $LINKS"
+for t in "$CM:$TAS" "$CMB:$TBN"; do
+  hostd crewmate_cancel "$(jq -nc --arg id "${t%%:*}" --arg t "${t##*:}" '{id: $id, task: $t}')" >/dev/null
+  wait_task "${t%%:*}" "${t##*:}" cancelled 30
+  wait_idle "${t%%:*}"
+done
+echo "namespaces: B's and A's servers on the same port each in its own namespace, absent from the server's and from each other's, A could not connect to B's"
+
 # ── 4. export, uninstall ──────────────────────────────────────────────────────────────────────────
 say "7. atlas crew export, then uninstall"
 atlas crew export "$TARGET" --port "$PORT" -o "$WORK/export.tar.gz" 2>&1 | tee "$OUT/export.log"
@@ -1216,10 +1293,12 @@ left=$(srv_sh "
     [ -e \"\$p\" ] && echo \"path: \$p\"
   done
   nft list tables 2>/dev/null | grep atlas | sed 's/^/nft: /'
+  ip -o link 2>/dev/null | grep -E ' vh-' | sed 's/^/link: /'
+  iptables -S DOCKER-USER 2>/dev/null | grep -E 'vh-' | sed 's/^/docker-user: /'
   ps -eo user:30,args | grep -E '^atlas-(crew|cm-)' | sed 's/^/process: /'
   true")
 if [[ -n $left ]]; then
   printf '%s\n' "$left" >&2
   fail "uninstall left things behind (above)"
 fi
-echo "clean: no user, group, unit, file, firewall table or process of the crew server remains"
+echo "clean: no user, group, unit, file, firewall table, veth or process of the crew server remains"

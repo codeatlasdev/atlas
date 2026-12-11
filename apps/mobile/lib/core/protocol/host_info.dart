@@ -9,7 +9,10 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         groupConfigCap,
         groupStatusCap,
         resourcesCap,
+        secretsCap,
         startGateCap;
+import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
+    show capabilitiesCap;
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart'
     show crewAuditChainCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
@@ -51,6 +54,8 @@ class HostInfo {
   /// This crew server has CPU, disk and heavy-job limits (`crewmate_resources`, #710).
   bool get hasResources => caps.contains(resourcesCap);
 
+  /// This crew server has secrets as leases (#705): the profile lists them and can revoke one.
+  bool get hasSecrets => caps.contains(secretsCap);
   /// This crew server has teams, charters and `reports_to` (#698).
   bool get hasOrg => caps.contains(crewOrgCap);
 
@@ -62,6 +67,9 @@ class HostInfo {
 
   /// This crew server pushes typed run events and lists what needs a person (`crew_run`, `crew_attention`).
   bool get hasRunEvents => caps.contains(runEventsCap);
+
+  /// This crew server has the registry of external MCP servers and per-crewmate tool grants (#704).
+  bool get hasCapabilities => caps.contains(capabilitiesCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

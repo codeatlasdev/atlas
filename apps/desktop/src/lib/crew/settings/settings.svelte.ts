@@ -33,6 +33,7 @@ export class CrewmateSettings {
 
 	shortReplies = $state<ShortReplies>("crew");
 	readonly shortRepliesField = new AutosaveField();
+	readonly containersField = new AutosaveField();
 
 	memory = $state("");
 	memorySaved = $state("");
@@ -57,7 +58,14 @@ export class CrewmateSettings {
 		this.roleSaved = crewmate.role ?? "";
 		this.mode = modeOf(crewmate);
 		this.shortReplies = shortRepliesOf(crewmate.short_replies);
-		for (const f of [this.roleField, this.modeField, this.shortRepliesField, this.memoryField]) f.reset();
+		for (const f of [
+			this.roleField,
+			this.modeField,
+			this.shortRepliesField,
+			this.containersField,
+			this.memoryField,
+		])
+			f.reset();
 		this.memory = "";
 		this.memorySaved = "";
 		this.usageData = [];
@@ -89,6 +97,13 @@ export class CrewmateSettings {
 		if (!hostKey || this.mode === modeOf(crewmate)) return;
 		const ok = await this.modeField.run(() => crew.setMode(hostKey, crewmate.id, this.mode));
 		if (!ok) this.mode = modeOf(crewmate);
+	}
+
+	/** Turn the crewmate's containers on or off (`crewmate_limits_set`). */
+	saveContainers(crewmate: Crewmate, on: boolean) {
+		const hostKey = crew.selected?.hostKey;
+		if (!hostKey) return Promise.resolve(false);
+		return this.containersField.run(() => crew.setContainers(hostKey, crewmate.id, on));
 	}
 
 	saveShortReplies(crewmate: Crewmate) {

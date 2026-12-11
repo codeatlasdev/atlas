@@ -114,9 +114,7 @@ pub(crate) enum Body {
     Ask { question: String },
     /// A crewmate used up a daily limit (`crew::budget`): the limit, with what was used and allowed in its unit.
     Budget { limit: String, used: f64, max: f64 },
-    /// Nothing typed: the report's `title` is the text. What a digest carries; nothing builds one yet outside the
-    /// tests (the notifier takes it so that producer adds no second path).
-    #[allow(dead_code)]
+    /// Nothing typed: the report's `title` is the text. What a digest carries (`Report::digest`).
     None,
 }
 
@@ -250,6 +248,21 @@ impl Report {
                 used: stop.used,
                 max: stop.max,
             },
+        }
+    }
+
+    /// The digest `id` for the period ending `until` (`crew::digest`): `title` is the whole text, already in the server's
+    /// language. Never a decision, so quiet hours hold it; one piece of news per digest and period.
+    pub(crate) fn digest(id: &str, until: u64, title: String) -> Self {
+        Self {
+            category: Category::Digest,
+            task_id: String::new(),
+            crewmate_id: String::new(),
+            crewmate: String::new(),
+            title,
+            decision_required: false,
+            key: format!("digest:{id}:{until}"),
+            body: Body::None,
         }
     }
 

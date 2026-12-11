@@ -1,0 +1,21 @@
+{
+	"mobile_crew_capabilities_core": "Hint under a tool that cannot be switched off. {name} is the crewmate",
+	"mobile_crew_capabilities_definition": "Hint under an external server whose definition is unreadable",
+	"mobile_crew_capabilities_engine": "Hint under an external server when the crewmate's engine does not route every call through the server's decision. {engine} is the engine",
+	"mobile_crew_capabilities_failed": "Snackbar when a tool or server switch was refused. {error} is the server's reason",
+	"mobile_crew_capabilities_intro": "Intro of the Tools group on a crewmate's profile. {name} is the crewmate",
+	"mobile_crew_capabilities_not_granted": "Hint under an external server no grant names for the crewmate. {name} is the crewmate",
+	"mobile_crew_capabilities_refused_crew": "Hint under a tool or server refused by the crew-wide grants",
+	"mobile_crew_capabilities_refused_crewmate": "Hint under a tool or server refused by the crewmate's own grants",
+	"mobile_crew_capabilities_refused_project": "Hint under a tool or server refused by the repository's grants",
+	"mobile_crew_capabilities_refused_team": "Hint under a tool or server refused by the team's grants",
+	"mobile_crew_capabilities_server_switch": "Accessible name of an external server's switch. {name} is the crewmate, {server} the server's label",
+	"mobile_crew_capabilities_servers_empty": "Empty state of the list of external MCP servers",
+	"mobile_crew_capabilities_servers_title": "Title of the group that lists the external MCP servers a crewmate can be given",
+	"mobile_crew_capabilities_title": "Title of the group on a crewmate's profile that lists what it can use",
+	"mobile_crew_capabilities_tool_external": "Label next to a tool of an external server that acts outside the work tree",
+	"mobile_crew_capabilities_tool_reads": "Label next to a tool of an external server that only reads",
+	"mobile_crew_capabilities_tool_switch": "Accessible name of a tool's switch. {name} is the crewmate, {tool} the tool",
+	"mobile_crew_capabilities_trust_warning": "Warning under the external servers list on a crewmate's profile. {name} is the crewmate",
+	"mobile_crew_capabilities_unreadable": "Hint when a grants file of the registry is unreadable"
+}

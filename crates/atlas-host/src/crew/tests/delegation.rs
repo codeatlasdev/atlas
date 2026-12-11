@@ -232,6 +232,15 @@ impl Rig {
         edit(&mut t);
         CrewStore::new(&self.dir).append_task(id, &t).unwrap();
         self.stored.lock().insert(t.id.clone());
+        // Its runner holds it, as it does a task whose agent is working (a delegation's standing reads those).
+        let hub = crate::crew::hub::TEST_HUBS
+            .lock()
+            .iter()
+            .rev()
+            .find(|(d, _)| *d == self.dir)
+            .and_then(|(_, h)| h.upgrade())
+            .expect("the rig's hostd is up");
+        hub.crew.runners.test_set_running(id, &t.id, true);
         t.id
     }
 
@@ -248,7 +257,7 @@ impl Rig {
         Ok(serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap())
     }
 
-    /// claude's `atlas:approve` for a command of `task` of `id`.
+    /// claude's `mcp__atlas__approve` for a command of `task` of `id`.
     fn approve(&self, id: &str, task: &str, command: &str) -> tokio::task::JoinHandle<Value> {
         let (dir, id, task) = (self.dir.clone(), id.to_string(), task.to_string());
         let args = json!({"tool_name": "Bash", "tool_input": {"command": command}});
@@ -1372,7 +1381,7 @@ impl Rig {
         self.client
             .call(
                 "crewmate_secret_set",
-                json!({"id": id, "key": key, "value": value}),
+                json!({"mode": "env", "id": id, "key": key, "value": value}),
             )
             .await
             .unwrap();

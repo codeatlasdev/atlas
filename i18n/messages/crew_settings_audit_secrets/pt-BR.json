@@ -1,0 +1,13 @@
+{
+	"crew_settings_audit_secrets_group": "Segredos",
+	"crew_settings_audit_secrets_kind_denied": "Segredo recusado",
+	"crew_settings_audit_secrets_kind_mode_changed": "Entrega do segredo alterada",
+	"crew_settings_audit_secrets_kind_read": "Segredo lido",
+	"crew_settings_audit_secrets_kind_restored": "Segredo restaurado",
+	"crew_settings_audit_secrets_kind_revoked": "Segredo revogado",
+	"crew_settings_audit_secrets_line_denied": "Recusou {name} na tarefa {task}: {reason}",
+	"crew_settings_audit_secrets_line_mode_changed": "Moveu {name} de {from} para {to}",
+	"crew_settings_audit_secrets_line_read": "Leu {name} na tarefa {task} ({via})",
+	"crew_settings_audit_secrets_line_restored": "Restaurou o segredo {name}",
+	"crew_settings_audit_secrets_line_revoked": "Revogou o segredo {name}"
+}

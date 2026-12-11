@@ -6,6 +6,7 @@
  */
 import { taskNotification } from "#lib/crew/notify.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
+import { hasCapabilities } from "#lib/crew/capabilities.ts";
 import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
 import {
 	applyRun,
@@ -112,6 +113,8 @@ interface ServerEntry {
 	startGateCap?: boolean;
 	/** The server lists `crew_run_events` (typed run events and the attention list, #696); read with `statusCap`. */
 	runCap?: boolean;
+	/** The server lists `crew_capabilities` (the registry of MCP servers and grants, #704); read with `statusCap`. */
+	capabilitiesCap?: boolean;
 	/** The server lists `crew_stream` (the reply as it is written, #709); read with `statusCap`. */
 	streamCap?: boolean;
 	/** The server lists `crew_sync` (a cursor over what changed, #709); read with `statusCap`. */
@@ -150,6 +153,8 @@ class CrewStore {
 	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
 	knowledgeRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
+	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
+	capabilitiesRev = $state(0);
 	servers = $state<ServerEntry[]>([{ key: "", name: "This computer", crewmates: [], ok: true }]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
@@ -312,6 +317,12 @@ class CrewStore {
 	/** Switch a crewmate's permission mode (`crewmate_set_approval`); a refusal rejects with hostd's coded error, read in the catalog. */
 	async setMode(hostKey: string, id: string, mode: PermissionMode): Promise<void> {
 		await hostCall("crewmate_set_approval", { ...hostArgs(hostKey), id, mode });
+		await this.refreshHost(hostKey);
+	}
+
+	/** Turn a crewmate's containers on or off (`crewmate_limits_set {containers}`); a refusal rejects with hostd's coded error. */
+	async setContainers(hostKey: string, id: string, containers: boolean): Promise<void> {
+		await hostCall("crewmate_limits_set", { ...hostArgs(hostKey), id, containers });
 		await this.refreshHost(hostKey);
 	}
 
@@ -1057,6 +1068,7 @@ class CrewStore {
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
 				runCap: undefined,
+				capabilitiesCap: undefined,
 				streamCap: undefined,
 				syncCap: undefined,
 				auditChainCap: undefined,
@@ -1070,6 +1082,7 @@ class CrewStore {
 		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
 		let runCap: boolean;
+		let capabilitiesCap: boolean;
 		let streamCap: boolean;
 		let syncCap: boolean;
 		let auditChainCap: boolean;
@@ -1079,6 +1092,7 @@ class CrewStore {
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 			runCap = hasRunEvents(caps);
+			capabilitiesCap = hasCapabilities(caps);
 			streamCap = hasStream(caps);
 			syncCap = hasSync(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
@@ -1093,6 +1107,7 @@ class CrewStore {
 			approvalRecordsCap,
 			startGateCap,
 			runCap,
+			capabilitiesCap,
 			streamCap,
 			syncCap,
 			auditChainCap,
@@ -1193,6 +1208,11 @@ class CrewStore {
 			return;
 		}
 
+		if (payload.ev === "capability_changed") {
+			// The registry or a grants file changed: the screens that show it read it again.
+			this.capabilitiesRev += 1;
+			return;
+		}
 		if (payload.ev === "knowledge_changed") {
 			// A record was added, decided or retracted (an agent, this client or another): the open card reads again.
 			this.knowledgeRevision++;

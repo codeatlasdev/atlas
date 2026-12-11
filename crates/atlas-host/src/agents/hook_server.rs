@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::AgentHub;
-use super::hook_auth::{Caller, Verdict, authorize, scrub};
+use super::hook_auth::{Caller, Verdict, authorize, scrub, via_gateway_ok};
 use crate::paths;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -95,16 +95,39 @@ pub(crate) async fn start(
     let token = paths::random_hex(24)?;
     *hub.port.lock() = port;
     write_endpoint(dir, port, &token)?;
+    let handle: Accept = Arc::new(move |stream| {
+        let Ok(peer) = stream.peer_addr() else {
+            return;
+        };
+        let (token, hub, mobile, bh) =
+            (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
+        tokio::spawn(async move {
+            let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
+        });
+    });
+    // The listeners on a crewmate's own address (`crew::gateway`) are served by this very server.
+    *ACCEPT.lock() = Some(handle.clone());
     tokio::spawn(async move {
-        while let Ok((stream, peer)) = listener.accept().await {
-            let (token, hub, mobile, bh) =
-                (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
-            tokio::spawn(async move {
-                let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
-            });
+        while let Ok((stream, _)) = listener.accept().await {
+            handle(stream);
         }
     });
     Ok(())
+}
+
+type Accept = Arc<dyn Fn(TcpStream) + Send + Sync>;
+
+/// How a connection is served: set by [`start`], used by the listeners on the crewmates' gateway addresses.
+static ACCEPT: parking_lot::Mutex<Option<Accept>> = parking_lot::Mutex::new(None);
+
+/// Serve a connection that came in on another listener (a crewmate's gateway address) as the hook server does its own.
+/// Dropped when the hook server has not started: a crewmate cannot report to a hostd that is not listening yet.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn accept_extra(stream: TcpStream) {
+    let handle = ACCEPT.lock().clone();
+    if let Some(h) = handle {
+        h(stream);
+    }
 }
 
 async fn serve(
@@ -115,6 +138,12 @@ async fn serve(
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
 ) -> std::io::Result<()> {
+    // Not loopback: the connection came in on a crewmate's gateway address.
+    let via = match stream.local_addr()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_loopback() => Some(a),
+        std::net::IpAddr::V6(_) => Some(std::net::Ipv4Addr::UNSPECIFIED),
+        _ => None,
+    };
     let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
@@ -176,11 +205,17 @@ async fn serve(
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
         // does not parse is `Null` here (and every rule that needs a field then refuses it).
         let parsed = serde_json::from_slice::<Value>(&body_bytes).unwrap_or(Value::Null);
-        let verdict = caller
-            .as_ref()
-            .map_or(Verdict::Forbidden, |c| authorize(c, &path, &parsed));
-        if verdict == Verdict::Forbidden
-            || unbound(
+        let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
+            if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
+                authorize(c, &path, &parsed)
+            } else {
+                Verdict::Forbidden
+            }
+        });
+        let bound = if verdict == Verdict::Forbidden {
+            None
+        } else {
+            bind_request(
                 caller.as_ref(),
                 crew_hub.as_ref(),
                 &path,
@@ -189,7 +224,8 @@ async fn serve(
                 local,
             )
             .await
-        {
+        };
+        if bound.is_none() {
             ("403 Forbidden", String::new())
         } else if path.starts_with("/crew/")
             || path.starts_with(crate::crew::triggers::webhook::LEGACY_PREFIX)
@@ -202,6 +238,7 @@ async fn serve(
                     webhook_delivery.as_deref(),
                     &body_bytes,
                     &parsed,
+                    bound == Some(true),
                 )
                 .await
             } else {
@@ -282,22 +319,36 @@ async fn github_webhook(
     .await)
 }
 
-/// Whether a request of an isolated crewmate's token is refused because the process that made it is not the live task its
-/// pane key names (#951): see `crew::hook_binding`. The refusal is audited with its reason. The global token is never
-/// bound (hostd's own agents, the desktop's, a terminal's `atlas hook`).
-async fn unbound(
+/// The gateway address of the crewmate a token belongs to, when it runs in a namespace.
+fn gateway_of(
+    caller: &Caller,
+    crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
+) -> Option<std::net::Ipv4Addr> {
+    let Caller::Crewmate(id) = caller else {
+        return None;
+    };
+    let hub = crew_hub?.upgrade()?;
+    let iso = hub.crew.store.isolated(id)?;
+    hub.crew.gateways.addr(&iso.user)
+}
+
+/// How a request of an isolated crewmate's token stands with the binding (#951, see `crew::hook_binding`): `None` when it
+/// is refused because the process that made it is not the live task its pane key names (audited with its reason),
+/// else `Some(bound)`, `bound` being whether the kernel said which task made it. The global token is never bound (hostd's
+/// own agents, the desktop's, a terminal's `atlas hook`).
+async fn bind_request(
     caller: Option<&Caller>,
     crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
     path: &str,
     body: &Value,
     peer: std::net::SocketAddr,
     local: std::net::SocketAddr,
-) -> bool {
+) -> Option<bool> {
     let Some(Caller::Crewmate(id)) = caller else {
-        return false;
+        return Some(false);
     };
     let Some(hub) = crew_hub.and_then(|w| w.upgrade()) else {
-        return false;
+        return Some(false);
     };
     // A crewmate's agent always sends one JSON object. Anything else (bytes that are not UTF-8, truncated JSON, `null`, a
     // list) has no claim to compare, so it is refused here, before anything reads it another way (#951, F1).
@@ -312,7 +363,7 @@ async fn unbound(
                 "claimed": Value::Null,
             }),
         );
-        return true;
+        return None;
     }
     let claim = super::hook_auth::claim_of(id, body);
     match hub
@@ -321,7 +372,7 @@ async fn unbound(
         .check(&hub, id, claim, peer, local)
         .await
     {
-        crate::crew::hook_binding::Verdict::Serve => false,
+        crate::crew::hook_binding::Verdict::Serve { bound } => Some(bound),
         crate::crew::hook_binding::Verdict::Refuse(why) => {
             hub.crew.audit.record(
                 Some(id),
@@ -336,7 +387,7 @@ async fn unbound(
                     },
                 }),
             );
-            true
+            None
         }
     }
 }
@@ -435,12 +486,15 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 ///   run id of a run that outlives the tool-call wait (`crew::devenv::gate`)
 /// - `POST /crew/<id>/gate_status`   — the gate_status tool: how a gate run stands, optionally waiting for it
 /// - `POST /crew/<id>/git_credential` — the git credential helper: an installation token for one git operation
+/// - `POST /crew/<id>/secret`         — a secret as a lease for one operation (`crew::secrets`)
+/// - `POST /crew/<id>/secrets`        — the secrets the task may use, by name (the `secrets` tool): never a value
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
     path: &str,
     webhook_delivery: Option<&str>,
     raw: &[u8],
     v: &Value,
+    bound: bool,
 ) -> (&'static str, String) {
     if let Some((crewmate_id, token)) = crate::crew::triggers::webhook::parse_webhook_path(path) {
         // A webhook's payload is the outsider's text, not JSON of ours: the one place the raw bytes are read as text.
@@ -461,6 +515,11 @@ async fn route_crew(
     };
     // `v` is the body parsed once for the whole request (the binding decided on this same value): no handler reads the
     // bytes again, so no byte sequence can make two parsers disagree about the pane key (#951, F1 of the review).
+    // The grants of the registry (`crew::capability`): a tool revoked for this crewmate is refused at its route, so an
+    // agent that posts the route with its own token meets the same answer as one that calls the tool.
+    if let Some(refused) = crate::crew::capability::guard(hub, crewmate_id, subpath, v) {
+        return refused;
+    }
     match subpath {
         "ask" => handle_ask(hub, crewmate_id, v).await,
         "set_profile" => handle_set_profile(hub, crewmate_id, v),
@@ -472,17 +531,41 @@ async fn route_crew(
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
         "my_limits" => tool_reply(crate::crew::resources::my_limits(hub, crewmate_id, v)),
-        "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(hub, crewmate_id, v)),
-        "knowledge_search" => {
-            tool_reply(crate::crew::knowledge::agent::search(hub, crewmate_id, v))
-        }
-        "knowledge_retract" => {
-            tool_reply(crate::crew::knowledge::agent::retract(hub, crewmate_id, v))
-        }
+        "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
+            Ok(c) => (
+                "200 OK",
+                crate::crew::capability::agent_view(hub, &c).to_string(),
+            ),
+            Err(_) => ("404 Not Found", String::new()),
+        },
+        "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
+        "knowledge_search" => tool_reply(crate::crew::knowledge::agent::search(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
+        "knowledge_retract" => tool_reply(crate::crew::knowledge::agent::retract(
+            hub,
+            crewmate_id,
+            v,
+            bound,
+        )),
         "dev" => handle_dev(hub, crewmate_id, v),
         "gate" => handle_gate(hub, crewmate_id, v, false).await,
         "gate_status" => handle_gate(hub, crewmate_id, v, true).await,
         "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
+        "secret" => crate::crew::secrets::route::reply(hub, crewmate_id, v).await,
+        "secrets" => crate::crew::secrets::route::list(hub, crewmate_id, v),
+        "containers_needed" => {
+            crate::crew::containers::needed(hub, crewmate_id, v);
+            ("200 OK", "{}".to_string())
+        }
         "gate_ready" => handle_gate_ready(hub, crewmate_id, v),
         _ => ("404 Not Found", String::new()),
     }

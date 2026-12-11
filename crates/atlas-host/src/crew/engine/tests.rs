@@ -7,6 +7,7 @@ use std::path::Path;
 use super::{Exec, TEST_ENGINE_PROGRAM, ToolEvent, TurnCancel, TurnCtx, run_turn};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
+mod claude_capability_tests;
 mod claude_settings_tests;
 
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
@@ -177,6 +178,8 @@ async fn run_kind_edited(
         text: None,
         cancel: &cancel,
         exec: &exec,
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await;
@@ -510,6 +513,8 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 text: None,
                 cancel: &cancel,
                 exec: &exec,
+                mcp: &[],
+                health: None,
                 agui_dir: None,
             })
             .await
@@ -649,6 +654,8 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await
@@ -715,6 +722,8 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        mcp: &[],
+        health: None,
         text: None,
         agui_dir: None,
     })
@@ -826,6 +835,8 @@ async fn replay_with(
         text,
         cancel: &TurnCancel::new(),
         exec: &Exec::local(),
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await;
@@ -953,6 +964,13 @@ async fn claude_loads_only_the_server_hostd_rendered() {
         seen.argv.get(config + 2).map(String::as_str),
         Some("--strict-mcp-config"),
         "right after the config it names: {:?}",
+        seen.argv
+    );
+    // The resource tools read a server's resources with no `mcp__` name and no prompt; the prompt (last) is not eaten.
+    assert!(
+        seen.argv
+            .contains(&"--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool".to_string()),
+        "{:?}",
         seen.argv
     );
 }
@@ -1318,6 +1336,8 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             tools: None,
             cancel: &cancel,
             exec: &exec,
+            mcp: &[],
+            health: None,
             text: None,
             agui_dir: None,
         })

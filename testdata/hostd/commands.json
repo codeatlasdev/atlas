@@ -93,6 +93,35 @@
       "optional": [],
       "required": []
     },
+    "capability_list": {
+      "optional": [
+        "crewmate"
+      ],
+      "required": []
+    },
+    "capability_server_delete": {
+      "optional": [],
+      "required": [
+        "name"
+      ]
+    },
+    "capability_server_set": {
+      "optional": [],
+      "required": [
+        "definition"
+      ]
+    },
+    "capability_set": {
+      "optional": [
+        "id",
+        "remove",
+        "replace",
+        "set"
+      ],
+      "required": [
+        "scope"
+      ]
+    },
     "crew_agui_engine_get": {
       "optional": [],
       "required": [
@@ -193,6 +222,24 @@
         "cmd",
         "server"
       ]
+    },
+    "crew_digest_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_digest_list": {
+      "optional": [
+        "before",
+        "limit"
+      ],
+      "required": []
+    },
+    "crew_digest_set": {
+      "optional": [
+        "digests",
+        "lookup"
+      ],
+      "required": []
     },
     "crew_dry_run": {
       "optional": [
@@ -328,6 +375,35 @@
         "task"
       ]
     },
+    "crew_secret_mode_set": {
+      "optional": [
+        "all",
+        "crewmate",
+        "group",
+        "name"
+      ],
+      "required": [
+        "mode"
+      ]
+    },
+    "crew_secret_restore": {
+      "optional": [
+        "crewmate",
+        "group"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "crew_secret_revoke": {
+      "optional": [
+        "crewmate",
+        "group"
+      ],
+      "required": [
+        "name"
+      ]
+    },
     "crew_servers": {
       "optional": [],
       "required": []
@@ -393,6 +469,17 @@
     "crew_toolchain_status": {
       "optional": [],
       "required": []
+    },
+    "crew_value": {
+      "optional": [
+        "id",
+        "lookup",
+        "scope",
+        "until"
+      ],
+      "required": [
+        "since"
+      ]
     },
     "crew_voice_set": {
       "optional": [
@@ -493,6 +580,16 @@
         "task"
       ]
     },
+    "crewmate_capability_set": {
+      "optional": [
+        "remove",
+        "replace",
+        "set"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_create": {
       "optional": [
         "agui",
@@ -520,6 +617,7 @@
     "crewmate_limits_set": {
       "optional": [
         "concurrency",
+        "containers",
         "cpu_max_pct",
         "heavy_hold_minutes",
         "io_read_bps_max",
@@ -600,11 +698,21 @@
       ]
     },
     "crewmate_secret_set": {
-      "optional": [],
+      "optional": [
+        "allow_print",
+        "description",
+        "mode"
+      ],
       "required": [
         "id",
         "key",
         "value"
+      ]
+    },
+    "crewmate_secrets": {
+      "optional": [],
+      "required": [
+        "id"
       ]
     },
     "crewmate_set_approval": {
@@ -889,7 +997,11 @@
       ]
     },
     "group_secret_set": {
-      "optional": [],
+      "optional": [
+        "allow_print",
+        "description",
+        "mode"
+      ],
       "required": [
         "id",
         "key",

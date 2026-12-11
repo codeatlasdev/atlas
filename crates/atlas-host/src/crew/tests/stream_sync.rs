@@ -28,9 +28,15 @@ async fn want(client: &HostClient, caps: &[&str]) {
         .expect("push_wants");
 }
 
-/// A headless claude that prints the first `head` lines of the recorded partial-message stream, waits for
-/// `<dir>/release`, and prints the rest.
-fn partial_claude(dir: &Path, head: usize) -> std::path::PathBuf {
+/// A delta the engine writes after the head of the stream, that no secret can start with: `Holdback` keeps the tail of
+/// the text back while it could be the start of one (the hook token of the run is random hex, so a reply that ends in
+/// `2` is cut there one run in sixteen). A test that reads what hostd holds while the engine waits waits for this
+/// to be heard, because the text up to it is then all released.
+const SETTLE: &str = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\n"}}}"#;
+
+/// A headless claude that prints the first `head` lines of the recorded partial-message stream, then `then` (a shell
+/// command, `:` for none), waits for `<dir>/release`, and prints the rest.
+fn partial_claude(dir: &Path, head: usize, then: &str) -> std::path::PathBuf {
     let file = dir.join("partial.jsonl");
     std::fs::write(&file, PARTIAL).unwrap();
     let release = dir.join("release");
@@ -38,7 +44,7 @@ fn partial_claude(dir: &Path, head: usize) -> std::path::PathBuf {
         dir,
         "claude",
         &format!(
-            "head -n {head} \"{f}\"\nwhile [ ! -f \"{r}\" ]; do sleep 0.05; done\ntail -n +{next} \"{f}\"",
+            "head -n {head} \"{f}\"\n{then}\nwhile [ ! -f \"{r}\" ]; do sleep 0.05; done\ntail -n +{next} \"{f}\"",
             f = file.display(),
             r = release.display(),
             next = head + 1,
@@ -46,8 +52,8 @@ fn partial_claude(dir: &Path, head: usize) -> std::path::PathBuf {
     )
 }
 
-async fn headless_claude(dir: &Path, head: usize) -> (HostClient, String) {
-    let bin = partial_claude(dir, head);
+async fn headless_claude(dir: &Path, head: usize, then: &str) -> (HostClient, String) {
+    let bin = partial_claude(dir, head, then);
     crate::crew::engine::TEST_ENGINE_PROGRAM
         .set(Some(("claude".into(), bin.to_string_lossy().into())));
     let client = daemon(&dir.join("hostd")).await;
@@ -99,7 +105,7 @@ async fn a_reply_streams_chunk_by_chunk_to_the_clients_that_asked() {
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("release"), "").unwrap();
-    let (client, id) = headless_claude(tmp.path(), 1 << 20).await;
+    let (client, id) = headless_claude(tmp.path(), 1 << 20, ":").await;
     let old = HostClient::connect_dir(&tmp.path().join("hostd"), "test")
         .await
         .unwrap();
@@ -177,7 +183,7 @@ async fn new_client_sees_the_end_in_order(events: &mut Receiver<HostEvent>, task
 async fn a_secret_the_engine_writes_never_reaches_a_chunk_however_its_deltas_split_it() {
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
-    let (client, id) = headless_claude(tmp.path(), 20).await;
+    let (client, id) = headless_claude(tmp.path(), 20, ":").await;
     const SECRET: &str = "120\n121\n122";
     client
         .call(
@@ -214,8 +220,8 @@ async fn a_secret_the_engine_writes_never_reaches_a_chunk_however_its_deltas_spl
 async fn crew_text_since_returns_what_a_late_client_missed_and_settled_when_the_task_is_over() {
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
-    // The first 20 lines: init, message_start, block start and about 16 deltas, then the engine waits.
-    let (client, id) = headless_claude(tmp.path(), 20).await;
+    // The first 20 lines: init, message_start, block start and about 16 deltas, then `SETTLE`, then the engine waits.
+    let (client, id) = headless_claude(tmp.path(), 20, &format!("printf '%s\\n' '{SETTLE}'")).await;
     want(&client, &["crew_stream"]).await;
     let mut events = client.events();
     let v = client
@@ -226,18 +232,25 @@ async fn crew_text_since_returns_what_a_late_client_missed_and_settled_when_the_
         .await
         .unwrap();
     let task = v["task"]["id"].as_str().unwrap().to_string();
-    // The first chunk comes when the timer flushes what the engine wrote.
-    let first = tokio::time::timeout(HANG, async {
+    // What the engine wrote is heard once the timer has flushed all of it, never before: the chunk that carries the
+    // `SETTLE` is the last one, whichever delta the first flush met.
+    let mut chunks = vec![];
+    tokio::time::timeout(HANG, async {
         loop {
             let ev = events.recv().await.unwrap();
             if ev["ev"] == "crew_text" && ev["task_id"] == task.as_str() {
-                return (*ev).clone();
+                chunks.push((*ev).clone());
+                if spoken(&chunks).ends_with("62\n") {
+                    return;
+                }
             }
         }
     })
     .await
-    .expect("a chunk before the engine ends");
+    .expect("the head of the reply before the engine ends");
+    let first = &chunks[0];
     assert_eq!(first["offset"], 0);
+    assert_contiguous(&chunks);
 
     let held = client
         .call("crew_text_since", json!({"id": id, "task": task}))
@@ -250,7 +263,7 @@ async fn crew_text_since_returns_what_a_late_client_missed_and_settled_when_the_
     assert_eq!(m["start"], 0);
     assert_eq!(m["ended"], false);
     let text = m["text"].as_str().unwrap().to_string();
-    assert!(text.starts_with(first["text"].as_str().unwrap()), "{held}");
+    assert_eq!(text, spoken(&chunks), "what it holds is what it pushed");
     let message = first["message_id"].as_str().unwrap();
     fixture(
         "crew_text_since.json",

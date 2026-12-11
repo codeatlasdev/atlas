@@ -6,6 +6,11 @@
 	"hostd_wire_audit_forbidden": "Only the owner can read the audit chain.",
 	"hostd_wire_audit_key_unavailable": "The server's audit key cannot be read or written, so it cannot sign.",
 	"hostd_wire_busy": "The terminal host is busy right now. Wait a moment and try again.",
+	"hostd_wire_capability_core": "This tool is always available to a crewmate: it is how it reaches you. It cannot be revoked.",
+	"hostd_wire_capability_forbidden": "Only the owner can read or change what crewmates may use.",
+	"hostd_wire_capability_invalid": "That tool server or grant is not valid. Check the fields and try again.",
+	"hostd_wire_capability_limit": "That is more than this crew server keeps: at most {max}. Remove one first.",
+	"hostd_wire_capability_not_found": "This crew server has no crewmate or tool server with that id. Reload the list.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [
@@ -81,6 +86,7 @@
 	"hostd_wire_remote_connecting": "{host} is still connecting; try again in a few seconds",
 	"hostd_wire_remote_unreachable": "{host} is not reachable: {why}",
 	"hostd_wire_replay_newer": "This replay is format {version}, and this Atlas reads up to {max}. Update Atlas.",
+	"hostd_wire_secret_unknown": "This crewmate or group has no secret named {name}. Reload the list.",
 	"hostd_wire_spawn_not_found": "{program} was not found. Install it or check that it is on your PATH.",
 	"hostd_wire_spawn_other": "{program} could not be started. Check that it works in a terminal and try again.",
 	"hostd_wire_spawn_permission_denied": "{program} cannot be run: permission denied. Check that the file is executable.",

@@ -239,6 +239,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             || limits.concurrency.is_some()
             || limits.max_queued.is_some()
             || limits.rates() != Default::default()
+            || limits.containers.is_some()
         {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
@@ -262,6 +263,9 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             }
             if let Some(n) = limits.heavy_hold_minutes {
                 l["heavy_hold_minutes"] = json!(n);
+            }
+            if let Some(c) = limits.containers {
+                l["containers"] = json!(c);
             }
             v["limits"] = l;
         }
@@ -661,8 +665,14 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
             .map_err(|e| format!("delete: {e}"))?;
         hub.crew.runners.forget(&id);
         hub.crew.egress.forget(&id);
+        // Its gateway listener and container daemon (the daemon's processes ended with the user's).
+        if let Some(user) = crate::crew::spawn::validate::user_for(&id) {
+            hub.crew.gateways.forget(&user);
+        }
+        hub.crew.containers.forget(&id);
         Ok::<(), String>(())
     })?;
+    hub.crew.secrets.end_crewmate(&id);
     // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
     hub.crew
         .knowledge
@@ -787,10 +797,11 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     };
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
-    let git = hub
-        .crew
-        .store
-        .git_for_checkout(&id, &project::task_tree(&dir, &id, None, iso.as_ref()));
+    let git = crate::crew::secrets::git_for_checkout(
+        hub,
+        &id,
+        &project::task_tree(&dir, &id, None, iso.as_ref()),
+    );
     tokio::spawn(async move {
         if let Err(e) = project::prepare(&project, &id, &dir, iso, &git).await {
             // i18n-ignore: log

@@ -1,0 +1,13 @@
+{
+	"crew_settings_audit_secrets_group": "Filter in a crewmate's Audit: reads, refusals, revokes and delivery changes of secrets.",
+	"crew_settings_audit_secrets_kind_denied": "Audit kind secret_denied: a read of a secret was refused (revoked, a rule, no task).",
+	"crew_settings_audit_secrets_kind_mode_changed": "Audit kind secret_mode_changed: a secret moved between lease and environment.",
+	"crew_settings_audit_secrets_kind_read": "Audit kind secret_read: an agent was handed a secret for one operation.",
+	"crew_settings_audit_secrets_kind_restored": "Audit kind secret_restored.",
+	"crew_settings_audit_secrets_kind_revoked": "Audit kind secret_revoked.",
+	"crew_settings_audit_secrets_line_denied": "One-line audit summary of a refused secret read. reason is a stable code such as crew.secret.revoked.",
+	"crew_settings_audit_secrets_line_mode_changed": "One-line audit summary of a delivery change; from and to are lease or env.",
+	"crew_settings_audit_secrets_line_read": "One-line audit summary of a secret read. via is get, exec, helper or hostd; the value is never shown.",
+	"crew_settings_audit_secrets_line_restored": "One-line audit summary of a restore.",
+	"crew_settings_audit_secrets_line_revoked": "One-line audit summary of a revoke."
+}

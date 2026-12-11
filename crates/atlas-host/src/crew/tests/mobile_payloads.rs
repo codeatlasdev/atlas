@@ -41,7 +41,7 @@ async fn audit_fixtures_are_real_payloads() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
+            json!({"mode": "env", "id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
         )
         .await
         .unwrap();
@@ -297,6 +297,9 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     waiting["tasks"][0]["started_at"] = json!(1700000005);
     waiting["tasks"][0]["pane"] = json!("crew:crewmate-fixture:task-asking");
     waiting["tasks"][0]["steps"] = json!([]);
+    // The moment the wait began is the clock of the run; the shape (a wait that has begun) is what the clients read.
+    assert!(waiting["tasks"][0]["waiting_since"].is_u64(), "{waiting}");
+    waiting["tasks"][0]["waiting_since"] = json!(1700000010);
     waiting["tasks"][0]["tz"] = Value::Null;
     if let Some(o) = waiting["tasks"][0].as_object_mut() {
         o.remove("tz");

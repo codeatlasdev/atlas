@@ -34,6 +34,8 @@ pub(crate) enum CrewEvent {
     CrewRun,
     /// What needs a person changed (`crew::attention`); pushed only to a connection that asked.
     CrewAttention,
+    /// The registry of MCP servers or a grants file changed (`crew::capability`): clients read `capability_list` again.
+    CapabilityChanged,
     /// More of the reply of a running task (`crew::stream`); pushed only to a connection that asked (`crew_stream`).
     CrewText,
     /// A client that asked for `crew_sync` missed pushes: it reads again (`crew::sync`).
@@ -54,6 +56,7 @@ impl CrewEvent {
             Self::CrewEngineAuth => "crew_engine_auth",
             Self::CrewRun => "crew_run",
             Self::CrewAttention => "crew_attention",
+            Self::CapabilityChanged => "capability_changed",
             Self::CrewText => "crew_text",
             Self::CrewResync => "crew_resync",
             Self::KnowledgeChanged => "knowledge_changed",
@@ -71,6 +74,7 @@ impl CrewEvent {
             "crew_engine_auth" => Self::CrewEngineAuth,
             "crew_run" => Self::CrewRun,
             "crew_attention" => Self::CrewAttention,
+            "capability_changed" => Self::CapabilityChanged,
             "crew_text" => Self::CrewText,
             "crew_resync" => Self::CrewResync,
             "knowledge_changed" => Self::KnowledgeChanged,
@@ -100,6 +104,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewRun => Some(Scope::Read),
         // A count: the list itself is read with `crew_attention`, which never carries a held call's content either.
         CrewEvent::CrewAttention => Some(Scope::Read),
+        // Which file changed, never what it says.
+        CrewEvent::CapabilityChanged => Some(Scope::Read),
         // The words of the reply, which the settled `text` event and `crewmate_task` carry at `read`: never thinking,
         // never the input of a call, scrubbed of the crewmate's secrets before they are written.
         CrewEvent::CrewText => Some(Scope::Read),
@@ -189,6 +195,7 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::GroupChanged
         | CrewEvent::CrewPaused
         | CrewEvent::CrewmateApprovalUnanswered
+        | CrewEvent::CapabilityChanged
         | CrewEvent::CrewEngineAuth
         | CrewEvent::KnowledgeChanged => None,
     }
@@ -304,6 +311,12 @@ pub(crate) fn attention(count: usize) -> String {
     json!({"ev": CrewEvent::CrewAttention.name(), "count": count}).to_string()
 }
 
+/// `{"ev":"capability_changed","scope":…,"id":…}`: a server definition (`scope: "server"`, `id` its name) or a grants file
+/// (`crew`, `project`, `team`, `crewmate`) changed (`crew::capability`). Clients read `capability_list` again.
+pub(crate) fn capability_changed(scope: &str, id: Option<&str>) -> String {
+    json!({"ev": CrewEvent::CapabilityChanged.name(), "scope": scope, "id": id}).to_string()
+}
+
 /// What a push line must say for the attention list to be worth reading again: a task changed (a card parked or
 /// answered, a failure), a held call came or went, a crewmate changed (a budget raised). A substring test on the
 /// compact JSON every builder here and `agents` writes, so the hot path of [`crate::server::Hub::broadcast`] parses
@@ -366,6 +379,7 @@ mod tests {
             CrewEvent::CrewEngineAuth,
             CrewEvent::CrewRun,
             CrewEvent::CrewAttention,
+            CrewEvent::CapabilityChanged,
             CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(CrewEvent::from_name(ev.name()), Some(ev), "{ev:?}");
@@ -395,6 +409,7 @@ mod tests {
             CrewEvent::CrewPaused,
             CrewEvent::CrewmateApprovalUnanswered,
             CrewEvent::CrewEngineAuth,
+            CrewEvent::CapabilityChanged,
             CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(crew_event_cap(ev), None, "{ev:?}");

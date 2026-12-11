@@ -15,10 +15,20 @@
 //! The installer runs the same steps with sudo for the first install and for crewmates that already
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
-use atlas_host::crew::spawn::layout::{EGRESS_FILE, PROVISION_SOCKET_PATH, SOCKET_PATH};
+use atlas_host::crew::spawn::layout::{
+    EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE,
+    NET_STATE_FILE, NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH,
+};
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
 use super::layout::{Account, INSTALL_DIR};
+
+/// The mount family, refused to the spawn helper and everything it starts (`SystemCallFilter=~`): the helper holds `CAP_SYS_ADMIN`
+/// (to join a crewmate's namespace), which could otherwise unmount or remount the read-only views `ProtectSystem=` and
+/// `ProtectHome=` are made of. `chroot` is left out on purpose: the capture runner's Chromium sandbox uses it, and every crewmate
+/// process inherits this filter.
+pub const MOUNT_SYSCALLS: &str =
+    "mount umount2 pivot_root move_mount fsopen fsmount fsconfig fspick open_tree mount_setattr";
 
 /// systemd unit names (without suffix) of the spawn helper.
 pub const SPAWN_UNIT: &str = "atlas-crew-spawn";
@@ -26,6 +36,11 @@ pub const SPAWN_UNIT: &str = "atlas-crew-spawn";
 pub const PROVISION_UNIT: &str = "atlas-crew-provision";
 /// ... of the oneshot that loads the egress rules at boot.
 pub const EGRESS_UNIT: &str = "atlas-crew-egress";
+/// ... of the oneshot that loads the crewmates' network namespace rules at boot (`inet atlas_crew_net`, the NAT, the
+/// accepts Docker's `FORWARD` policy needs).
+pub const NET_UNIT: &str = "atlas-crew-net";
+/// ... of the oneshot that adds the crewmates' accepts to Docker's firewall once Docker has made it ([`net_docker_unit`]).
+pub const NET_DOCKER_UNIT: &str = "atlas-crew-net-docker";
 
 /// The socket unit of `unit` (`atlas-crew-spawn` or `atlas-crew-provision`): a unix socket only the crew
 /// user (and root) can open. Its group is the crew user's: the service reads the crew user's name from it.
@@ -97,7 +112,7 @@ User=root\n\
 ExecStart={INSTALL_DIR}/atlas crew-spawn\n\
 KillMode=process\n\
 Restart=on-failure\n\
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_DAC_OVERRIDE CAP_SYS_PTRACE CAP_NET_ADMIN\n\
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_DAC_OVERRIDE CAP_SYS_PTRACE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SETPCAP\n\
 ProtectSystem=strict\n\
 ReadWritePaths={CM_ROOT} -{cg}\n\
 Delegate=memory pids cpu io\n\
@@ -105,12 +120,13 @@ DelegateSubgroup=helper\n\
 ProtectHome=yes\n\
 ProtectProc=invisible\n\
 PrivateTmp=yes\n\
-ProtectKernelTunables=yes\n\
 ProtectKernelModules=yes\n\
+ProtectKernelTunables=yes\n\
 ProtectControlGroups=yes\n\
 RestrictSUIDSGID=yes\n\
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
-LockPersonality=yes\n"
+LockPersonality=yes\n\
+SystemCallFilter=~{MOUNT_SYSCALLS}\n"
     )
 }
 
@@ -128,6 +144,10 @@ pub fn cgroup_path() -> String {
 ///   do not include the directory's, silently drops the bit: files the agent made then belonged to its own
 ///   group and hostd could not read them; found by the real-systemd E2E); `CAP_SETUID`/`CAP_SETGID` are what `useradd` and `userdel` need on `/etc/passwd`;
 ///   `CAP_KILL` ends a deleted crewmate's processes; `CAP_NET_ADMIN` loads the egress rules.
+/// - `CAP_SYS_ADMIN` (to make the crewmates' namespaces) would also let a compromised service undo `ProtectSystem=` and
+///   `ProtectHome=` by unmounting or remounting their read-only views, so the mount syscalls are filtered
+///   (`SystemCallFilter=~@mount`): nothing this service runs (`useradd`, `usermod`, `ip`, `nft`) mounts anything. `setns` and
+///   `unshare`, which it does need, are not in that group.
 /// - Writes only what account tools touch: `/etc`, `/var/lib/atlas-cm`, `/var/log` (lastlog), `/run`.
 ///   `ProtectSystem=strict`, not `full`: `full` keeps `/etc` read-only and a `ReadWritePaths=/etc` does not
 ///   open it again, so `useradd` could not lock `/etc/passwd`. `strict` makes everything read-only but the listed paths.
@@ -148,7 +168,9 @@ ExecStart={INSTALL_DIR}/atlas crew-spawn --provision\n\
 KillMode=process\n\
 Restart=on-failure\n\
 NoNewPrivileges=yes\n\
-CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_KILL CAP_NET_ADMIN\n\
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_KILL CAP_NET_ADMIN CAP_SYS_ADMIN CAP_NET_BIND_SERVICE\n\
+FileDescriptorStoreMax=4096\n\
+NotifyAccess=main\n\
 ProtectSystem=strict\n\
 ReadWritePaths=/etc {CM_ROOT} /var/log /run\n\
 ProtectHome=yes\n\
@@ -158,6 +180,7 @@ ProtectKernelModules=yes\n\
 ProtectControlGroups=yes\n\
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
 LockPersonality=yes\n\
+SystemCallFilter=~@mount\n\
 MemoryDenyWriteExecute=yes\n"
     )
 }
@@ -235,6 +258,63 @@ WantedBy=multi-user.target\n"
     )
 }
 
+/// `atlas-crew-net.service`: loads the namespace mode's rules at boot, before the network is up, like [`egress_unit`]. It does not
+/// know Docker: ordering it after `docker.service` while it is `Before=network.target` would be a cycle (Docker starts after
+/// `network-online.target`), and systemd would drop one of the two jobs at boot.
+///
+/// - `ConditionPathExists`: nothing to load on a server that does not run crewmates in namespaces.
+/// - `PartOf=`/`ReloadPropagatedFrom=nftables.service`: as [`egress_unit`], a flush of the ruleset loads the table again.
+pub fn net_unit() -> String {
+    format!(
+        "[Unit]\n\
+Description=Atlas Crew network rules for crewmate namespaces\n\
+After=network-pre.target nftables.service\n\
+PartOf=nftables.service\n\
+ReloadPropagatedFrom=nftables.service\n\
+Before=network.target\n\
+ConditionPathExists={NET_RULES_FILE}\n\
+[Service]\n\
+Type=oneshot\n\
+RemainAfterExit=yes\n\
+ExecStart=/usr/sbin/nft -f {NET_RULES_FILE}\n\
+ExecReload=/usr/sbin/nft -f {NET_RULES_FILE}\n\
+[Install]\n\
+WantedBy=multi-user.target\n"
+    )
+}
+
+/// `atlas-crew-net-docker.service`: makes room for the crewmates' namespaces in Docker's firewall, after Docker has made its.
+///
+/// Docker's `FORWARD` chain has policy drop, and a drop in any base chain is final, so what the `inet atlas_crew_net` table lets
+/// through is dropped again unless Docker's documented extension chain, `DOCKER-USER`, accepts it. It accepts only what our chains
+/// marked ([`NET_MARK`], a connection mark they set on every flow they accept) on a crewmate's interface, so with our table
+/// gone nothing carries the mark and Docker's own drop applies. The rules are inserted when the chain exists and only if they
+/// are not there (`-C`). `PartOf=`/`WantedBy=docker.service`: a restart of Docker (which rebuilds its chains) runs this again.
+pub fn net_docker_unit() -> String {
+    let ipt = net_docker_script();
+    format!(
+        "[Unit]\n\
+Description=Atlas Crew accepts in Docker's firewall for crewmate namespaces\n\
+After=docker.service\n\
+PartOf=docker.service\n\
+ConditionPathExists={NET_RULES_FILE}\n\
+[Service]\n\
+Type=oneshot\n\
+RemainAfterExit=yes\n\
+ExecStart=-/bin/sh -c '{ipt}'\n\
+[Install]\n\
+WantedBy=docker.service\n"
+    )
+}
+
+/// The shell of [`net_docker_unit`].
+fn net_docker_script() -> String {
+    format!(
+        "iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0; \
+for d in -i -o; do iptables -w 5 -C DOCKER-USER $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT; done"
+    )
+}
+
 /// Why a script was not built: the user is not an `atlas-cm-<12 hex>` name. Everything below
 /// interpolates it into shell, so it is checked with the helper's own rule first.
 #[derive(Debug, PartialEq, Eq)]
@@ -258,8 +338,7 @@ pub fn install_steps(a: &Account) -> Vec<String> {
     ]
 }
 
-/// The writes of the units, as `(file, contents)`; the caller writes each with [`super::layout::write_unit_script`].
-pub fn unit_files(a: &Account) -> [(String, String); 5] {
+pub fn unit_files(a: &Account) -> [(String, String); 7] {
     let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
     [
         f(&format!("{SPAWN_UNIT}.socket"), socket_unit(a)),
@@ -273,6 +352,8 @@ pub fn unit_files(a: &Account) -> [(String, String); 5] {
             provision_service_unit(),
         ),
         f(&format!("{EGRESS_UNIT}.service"), egress_unit()),
+        f(&format!("{NET_UNIT}.service"), net_unit()),
+        f(&format!("{NET_DOCKER_UNIT}.service"), net_docker_unit()),
     ]
 }
 
@@ -285,7 +366,9 @@ pub fn start_steps() -> Vec<String> {
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
         v.push(format!("sudo systemctl enable {u}.socket"));
     }
-    v.push(format!("sudo systemctl enable {EGRESS_UNIT}.service"));
+    v.push(format!(
+        "sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service"
+    ));
     // `restart` so a re-install over running helpers picks up new units; agents survive it
     // (`KillMode=process`).
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
@@ -330,18 +413,54 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 /// started alive, so every `atlas-cm-*` user's processes are killed explicitly first.
 pub fn uninstall_script() -> String {
     let release = release_ports_step();
+    let net_down = net_down_step();
+    // A container's processes run as ids of the crewmate's subuid range, not as the crewmate: they are in the crewmate's cgroup
+    // leaf (ended by `cgroup.kill`, which a kernel before 5.14 lacks) and, for what left it, in the range `/etc/subuid` names.
+    let kill_leaves = format!(
+        "for k in /sys/fs/cgroup/system.slice/{SPAWN_UNIT}.service/cm-*/cgroup.kill; do [ -e \"$k\" ] && echo 1 | sudo tee \"$k\" >/dev/null 2>&1; done"
+    );
+    let kill_range = "r=$(awk -F: -v u=\"$u\" '$1==u{print $2\" \"$3; exit}' /etc/subuid 2>/dev/null); \
+if [ -n \"$r\" ]; then set -- $r; ps -eo pid=,uid= | awk -v s=\"$1\" -v e=$(($1+$2)) '$2>=s && $2<e{print $1}' | xargs -r sudo kill -KILL 2>/dev/null; fi;";
+    let containers_down = format!(
+        "{}; sudo rm -f {ENGINES_DIR}/docker",
+        legacy_userns_cleanup()
+    );
     format!(
-        "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
+        "{kill_leaves}; for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
+{kill_range} \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
-sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service 2>/dev/null || true; \
-sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service 2>/dev/null || true; \
+sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
+sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
+{net_down}; \
 {release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service /etc/systemd/system/{NET_DOCKER_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE} {FORWARD_SYSCTL_FILE}; \
+{containers_down}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
+    )
+}
+
+/// What a build that offered `--containers` left on a server: the AppArmor profile that let `rootlesskit` create user namespaces
+/// (unloaded, then removed) and the sysctl file that allowed them to every local user. Run by install, update and uninstall, so a
+/// server that kept them does not keep that exposure. (The running sysctl stays as it is until the next boot: it may have been
+/// the admin's own choice too.)
+pub fn legacy_userns_cleanup() -> String {
+    "sudo apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit 2>/dev/null || true; \
+sudo rm -f /etc/apparmor.d/atlas-crew-rootlesskit /etc/sysctl.d/61-atlas-crew-userns.conf"
+        .to_string()
+}
+
+/// Shell that takes the namespace mode off a server: the tables, every crewmate's veth (its namespace goes with the last
+/// process in it, which `pkill` ended above, and with the stored descriptor when the provisioning service stops), and the two
+/// accepts in Docker's `DOCKER-USER`. Each part is best effort: a server that never ran namespace mode has none of it.
+pub fn net_down_step() -> String {
+    format!(
+        "sudo nft delete table inet {NET_TABLE} 2>/dev/null || true; sudo nft delete table ip {NAT_TABLE} 2>/dev/null || true; \
+for l in $(ls /sys/class/net 2>/dev/null | grep '^{HOST_IF_PREFIX}'); do sudo ip link del \"$l\" 2>/dev/null || true; done; \
+for d in -i -o; do sudo iptables -w 5 -D DOCKER-USER $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT 2>/dev/null || true; done"
     )
 }
 
@@ -352,6 +471,9 @@ pub const ENGINES_DIR: &str = "/usr/local/lib/atlas-crew/engines";
 /// by every crewmate user. Not a crewmate's home and not the crew user's: nobody's sign-in lives here.
 pub const ENGINE_HOME: &str = "/usr/local/lib/atlas-crew/engine-home";
 
+/// The `docker` every crewmate finds first is the same link (`atlas_host::crew::docker_shim`): the real `docker` for a crewmate whose
+/// owner turned containers on, a clear error and a notice to the owner for any other. It follows [`gh_shim_step`].
+///
 /// The `gh` every crewmate finds first: a link to the `atlas` binary in the helper's engine directory (the helper pins
 /// its `PATH`, so this is the one place a root-owned name can win over `/usr/bin/gh`). `atlas` run as `gh` asks hostd for
 /// an installation token of the GitHub App for the repo the command targets and runs the real `gh` with it
@@ -359,7 +481,7 @@ pub const ENGINE_HOME: &str = "/usr/local/lib/atlas-crew/engine-home";
 /// (it names the path, not the file).
 pub fn gh_shim_step() -> String {
     format!(
-        "sudo install -d -m 0755 {ENGINES_DIR} && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/gh"
+        "sudo install -d -m 0755 {ENGINES_DIR} && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/gh && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/docker"
     )
 }
 
@@ -477,7 +599,44 @@ pub enum Action {
 /// The order is the contract: the crew home is closed (0700) and the crewmates' parent opened **before**
 /// the helpers exist; the units are written before they are started; existing crewmates get their
 /// users **before** hostd restarts (the caller restarts it last, so it sees the socket and the users).
+#[cfg(test)]
 pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) -> Vec<Action> {
+    install_actions_with(a, ids, engines, &NetOpts::default())
+}
+
+/// What `atlas crew install` was told about crewmates' networks and containers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetOpts {
+    /// `--net-prefix`: the block of addresses for the crewmates (default `198.18.0.0/15`).
+    pub prefix: Option<String>,
+    /// `--no-namespaces`: keep crewmates on the host's loopback, as before.
+    pub off: bool,
+}
+
+/// Shell that decides, on the server, whether crewmates run in network namespaces (`atlas crew-spawn --net-setup`: a real
+/// self-test, see `netns::setup`) and records it. It uses the staged binary when there is one: the live one may be older
+/// than the units just written. Prints what it decided; fails only for an address block that overlaps a route.
+pub fn net_setup_step(o: &NetOpts) -> String {
+    let mut args = String::from("--net-setup");
+    if let Some(p) = &o.prefix {
+        // Checked as an address block by the program; quoted here so it can never be more than one word.
+        args.push_str(&format!(" --net-prefix '{}'", p.replace('\'', "")));
+    }
+    if o.off {
+        args.push_str(" --net-off");
+    }
+    format!(
+        "b={INSTALL_DIR}/atlas; [ -x {INSTALL_DIR}/atlas.new ] && b={INSTALL_DIR}/atlas.new; sudo \"$b\" crew-spawn {args}"
+    )
+}
+
+/// [`install_actions`] with the network options of this install.
+pub fn install_actions_with(
+    a: &Account,
+    ids: &[String],
+    engines: &[(&str, &str)],
+    net: &NetOpts,
+) -> Vec<Action> {
     let mut v: Vec<Action> = install_steps(a).into_iter().map(Action::Run).collect();
     for (file, contents) in unit_files(a) {
         v.push(Action::Write { file, contents });
@@ -489,6 +648,9 @@ pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) ->
         "sudo install -d -m 0755 -o root -g root {}",
         EGRESS_FILE.rsplit_once('/').map_or("/etc", |(d, _)| d)
     )));
+    // The namespace mode is decided before the helpers start and before any crewmate is provisioned: both read what it records.
+    v.push(Action::Run(net_setup_step(net)));
+    v.push(Action::Run(legacy_userns_cleanup()));
     v.extend(start_steps().into_iter().map(Action::Run));
     v.push(Action::Run(gh_shim_step()));
     for (agent, cmd) in engines {
@@ -598,11 +760,11 @@ mod tests {
         );
     }
 
-    // The bounding set is the whole point of "hardened as far as compatible": exactly these seven (CAP_SYS_PTRACE is what the
+    // The bounding set is the whole point of "hardened as far as compatible": exactly these nine (CAP_SYS_PTRACE is what the
     // helper needs to see crewmates' processes under `ProtectProc=invisible`, CAP_NET_ADMIN to check the egress table),
     // and none of the capabilities that would let a bug in the helper do more.
     #[test]
-    fn the_service_keeps_seven_capabilities_and_a_read_only_system() {
+    fn the_service_keeps_nine_capabilities_and_a_read_only_system() {
         let u = service_unit();
         let caps = u
             .lines()
@@ -618,11 +780,20 @@ mod tests {
                 "CAP_KILL",
                 "CAP_NET_ADMIN",
                 "CAP_SETGID",
+                "CAP_SETPCAP",
                 "CAP_SETUID",
+                "CAP_SYS_ADMIN",
                 "CAP_SYS_PTRACE"
             ]
         );
-        for bad in ["CAP_SYS_ADMIN", "CAP_FOWNER", "CAP_NET_RAW"] {
+        // CAP_SYS_ADMIN joins a crewmate's network namespace and CAP_SETPCAP empties its bounding set, in one step of the
+        // child before `setuid` (`exec::spawn_becoming`); nothing else was added.
+        for bad in [
+            "CAP_FOWNER",
+            "CAP_NET_RAW",
+            "CAP_SYS_MODULE",
+            "CAP_SYS_RAWIO",
+        ] {
             assert!(!caps.contains(bad));
         }
         for want in [
@@ -671,6 +842,62 @@ mod tests {
     // Every directive must exist in systemd 245 (Ubuntu 20.04), the install floor. Listing them
     // here makes adding a newer one a deliberate decision: ProtectProc 247, ProtectHome=tmpfs 242
     // would silently break the unit on focal.
+    // Security review of #980 (F1): the provisioning service holds CAP_SYS_ADMIN, which could unmount the read-only views that
+    // ProtectSystem= and ProtectHome= are made of. It runs no mounting command, so the mount syscalls are refused.
+    #[test]
+    fn the_provisioning_service_cannot_call_the_mount_syscalls_it_has_the_capability_for() {
+        let u = provision_service_unit();
+        let s = section(&u, "Service");
+        assert!(s.contains("SystemCallFilter=~@mount\n"), "{s}");
+        assert!(s.contains("CapabilityBoundingSet=") && s.contains("CAP_SYS_ADMIN"));
+        // setns and unshare (the namespaces) are not mount calls, and the filter is a deny list, never an allow list.
+        assert!(!s.contains("SystemCallFilter=@") && !s.contains("SystemCallFilter=setns"));
+    }
+
+    // Security review of #980 (F1): the helper holds CAP_SYS_ADMIN too, so it and everything it starts get the mount family denied
+    // (chroot is not in it: Chromium's sandbox uses it).
+    #[test]
+    fn the_spawn_helper_cannot_call_the_mount_syscalls_and_keeps_chroot() {
+        let u = service_unit();
+        let s = section(&u, "Service");
+        assert!(
+            s.contains("SystemCallFilter=~mount umount2 pivot_root move_mount fsopen fsmount fsconfig fspick open_tree mount_setattr\n"),
+            "{s}"
+        );
+        assert!(
+            !s.contains("chroot") && !s.contains("SystemCallFilter=@"),
+            "{s}"
+        );
+    }
+
+    // Security review of #980 (F2, F4, F10): the server that ran the build with `--containers` loses its AppArmor profile and
+    // sysctl at install, update and uninstall, and uninstall ends the crewmates' cgroups and subuid ranges before their users go.
+    #[test]
+    fn install_update_and_uninstall_remove_the_legacy_userns_profile_and_uninstall_kills_the_leaves_and_ranges()
+     {
+        let cleanup = legacy_userns_cleanup();
+        assert!(cleanup.contains("apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit"));
+        assert!(cleanup.contains("/etc/sysctl.d/61-atlas-crew-userns.conf"));
+        assert!(
+            install_actions(&acct(), &[], &[])
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if *sh == cleanup))
+        );
+        assert!(super::super::binary::swap_script(30).contains(&cleanup));
+        let sh = uninstall_script();
+        assert!(sh.contains(&cleanup));
+        let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n} in {sh}"));
+        assert!(
+            at("cgroup.kill") < at("userdel"),
+            "the leaves end before the users go"
+        );
+        assert!(
+            at("/etc/subuid") < at("userdel"),
+            "the ranges end before the users go"
+        );
+        assert!(sh.contains("kill -KILL"));
+    }
+
     #[test]
     fn every_directive_exists_in_systemd_245() {
         const KNOWN_245: &[&str] = &[
@@ -695,6 +922,8 @@ mod tests {
             "RestrictAddressFamilies",
             "LockPersonality",
             "MemoryDenyWriteExecute",
+            // 187 (`~@mount` is the group syntax of 187 too).
+            "SystemCallFilter",
             // 236; `DelegateSubgroup` is 254 and listed apart (see `delegate_subgroup_is_the_only_newer_directive`).
             "Delegate",
             "ListenStream",
@@ -711,6 +940,11 @@ mod tests {
             // 237 and 1: the egress unit follows a reload of nftables (security review 5, S-1).
             "ReloadPropagatedFrom",
             "ExecReload",
+            // 219 and 209: the namespaces' descriptors survive a restart of the provisioning service.
+            "FileDescriptorStoreMax",
+            "NotifyAccess",
+            // 231: the net unit's reload extends Docker's own chain (a second ExecReload is the same directive).
+            "ExecStartPost",
         ];
         for unit in [
             service_unit(),
@@ -718,6 +952,8 @@ mod tests {
             provision_service_unit(),
             provision_socket_unit(&acct()),
             egress_unit(),
+            net_unit(),
+            net_docker_unit(),
         ] {
             for line in unit.lines().filter(|l| l.contains('=')) {
                 let key = line.split('=').next().unwrap();
@@ -840,11 +1076,11 @@ mod tests {
         for want in [
             // The egress unit too: it stays active (RemainAfterExit) from boot, or from a PartOf= restart with nftables, and
             // `disable` leaves an active unit loaded after its file is gone ("not-found active exited" in the E2E's last check).
-            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service",
-            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service",
+            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
+            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
             "nft delete table inet atlas_crew",
             "/etc/systemd/system/atlas-crew-provision.service",
-            "/etc/systemd/system/atlas-crew-egress.service /etc/atlas-crew/egress.nft",
+            "/etc/systemd/system/atlas-crew-egress.service /etc/systemd/system/atlas-crew-net.service /etc/systemd/system/atlas-crew-net-docker.service /etc/atlas-crew/egress.nft",
             "rm -rf /var/lib/atlas-cm",
             "/etc/atlas-crew/egress.nft /etc/sysctl.d/60-atlas-crew-ports.conf",
         ] {
@@ -866,6 +1102,8 @@ mod tests {
                 "/etc/systemd/system/atlas-crew-provision.socket",
                 "/etc/systemd/system/atlas-crew-provision.service",
                 "/etc/systemd/system/atlas-crew-egress.service",
+                "/etc/systemd/system/atlas-crew-net.service",
+                "/etc/systemd/system/atlas-crew-net-docker.service",
             ]
         );
         assert_eq!(files[0].1, socket_unit(&acct()));
@@ -873,12 +1111,14 @@ mod tests {
         assert_eq!(files[2].1, provision_socket_unit(&acct()));
         assert_eq!(files[3].1, provision_service_unit());
         assert_eq!(files[4].1, egress_unit());
+        assert_eq!(files[5].1, net_unit());
+        assert_eq!(files[6].1, net_docker_unit());
         let steps = start_steps();
         assert!(steps[0].ends_with("daemon-reload"));
         for want in [
             "enable atlas-crew-spawn.socket",
             "enable atlas-crew-provision.socket",
-            "enable atlas-crew-egress.service",
+            "enable atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
             "restart atlas-crew-spawn.socket",
             "restart atlas-crew-provision.socket",
         ] {
@@ -943,12 +1183,15 @@ mod tests {
                 "CAP_FSETID",
                 "CAP_KILL",
                 "CAP_NET_ADMIN",
+                "CAP_NET_BIND_SERVICE",
                 "CAP_SETGID",
-                "CAP_SETUID"
+                "CAP_SETUID",
+                "CAP_SYS_ADMIN"
             ]
         );
+        // CAP_SYS_ADMIN makes the crewmates' namespaces and CAP_NET_BIND_SERVICE lets the DNS forwarder in them answer on port 53.
         for bad in [
-            "CAP_SYS_ADMIN",
+            "CAP_SETPCAP",
             "CAP_SYS_PTRACE",
             "CAP_SYS_MODULE",
             "CAP_NET_RAW",
@@ -1161,6 +1404,13 @@ mod tests {
                 ENGINE_DIRS[0]
             )),
             "{sh}"
+        );
+        assert!(
+            sh.contains(&format!(
+                "ln -sfn {INSTALL_DIR}/atlas {}/docker",
+                ENGINE_DIRS[0]
+            )),
+            "the docker shim is linked the same way: {sh}"
         );
         assert!(sh.starts_with("sudo install -d -m 0755 "), "{sh}");
     }
@@ -1390,6 +1640,177 @@ mod tests {
             !acts
                 .iter()
                 .any(|a| matches!(a, Action::Run(s) if s.contains("reboot")))
+        );
+    }
+    // ---- network namespaces and containers (#968, #969) ---------------------------------------------------------------
+
+    fn caps_of(unit: &str) -> Vec<&str> {
+        unit.lines()
+            .find_map(|l| l.strip_prefix("CapabilityBoundingSet="))
+            .unwrap()
+            .split_whitespace()
+            .collect()
+    }
+
+    // Joining a namespace needs CAP_SYS_ADMIN, and emptying the bounding set before the uid changes needs CAP_SETPCAP: the
+    // helper has both and nothing it does not use. The provisioning service makes the namespaces (SYS_ADMIN) and answers DNS
+    // in them on port 53 (NET_BIND_SERVICE), and keeps their descriptors across its own restarts.
+    #[test]
+    fn the_added_capabilities_are_the_ones_the_namespace_steps_use_and_the_store_keeps_the_namespaces()
+     {
+        let spawn = service_unit();
+        let caps = caps_of(&spawn);
+        for want in [
+            "CAP_SYS_ADMIN",
+            "CAP_SETPCAP",
+            "CAP_SETUID",
+            "CAP_NET_ADMIN",
+        ] {
+            assert!(caps.contains(&want), "{want} in {caps:?}");
+        }
+        let prov = provision_service_unit();
+        let caps = caps_of(&prov);
+        for want in ["CAP_SYS_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_ADMIN"] {
+            assert!(caps.contains(&want), "{want} in {caps:?}");
+        }
+        assert!(
+            !caps.contains(&"CAP_SETPCAP"),
+            "the provisioning service never drops a bounding set"
+        );
+        let s = section(&prov, "Service");
+        assert!(
+            s.contains("FileDescriptorStoreMax=4096\n") && s.contains("NotifyAccess=main\n"),
+            "{s}"
+        );
+        // Still hardened as before: no new privileges for the provisioning service, strict filesystem.
+        assert!(s.contains("NoNewPrivileges=yes\n") && s.contains("ProtectSystem=strict\n"));
+    }
+
+    // The rules of the namespace mode are replayed at boot like the egress rules, and know nothing of Docker: ordering them after
+    // `docker.service` while `Before=network.target` is a cycle (Docker starts after network-online), and systemd drops a job.
+    #[test]
+    fn the_net_unit_replays_the_rules_and_never_waits_for_docker() {
+        let u = net_unit();
+        let s = section(&u, "Service");
+        assert!(
+            s.contains("ExecStart=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"),
+            "{s}"
+        );
+        assert!(
+            s.contains("ExecReload=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"),
+            "{s}"
+        );
+        let unit = section(&u, "Unit");
+        assert!(unit.contains("ConditionPathExists=/etc/atlas-crew/netns.nft\n"));
+        assert!(unit.contains("Before=network.target\n"));
+        assert!(!u.contains("docker") && !u.contains("iptables"), "{u}");
+    }
+
+    // Docker's drop policy gets its accepts from a unit that runs after Docker (and not before the network), each checked before it
+    // is inserted, only when DOCKER-USER exists, and only for the connection mark the crewmates' chains set.
+    #[test]
+    fn the_docker_accepts_come_from_their_own_unit_after_docker_and_match_the_mark_not_the_interface()
+     {
+        let u = net_docker_unit();
+        let unit = section(&u, "Unit");
+        for want in [
+            "After=docker.service\n",
+            "PartOf=docker.service\n",
+            "ConditionPathExists=/etc/atlas-crew/netns.nft\n",
+        ] {
+            assert!(unit.contains(want), "{want} in {unit}");
+        }
+        assert!(!unit.contains("Before=network.target"), "{unit}");
+        assert!(section(&u, "Install").contains("WantedBy=docker.service\n"));
+        let s = section(&u, "Service");
+        assert!(
+            s.contains("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0"),
+            "{s}"
+        );
+        assert!(
+            s.contains("-C DOCKER-USER $d vh-+ -m connmark --mark 0xa71a -j ACCEPT"),
+            "{s}"
+        );
+        assert!(
+            s.contains("-I DOCKER-USER 1 $d vh-+ -m connmark --mark 0xa71a -j ACCEPT"),
+            "{s}"
+        );
+        assert!(
+            !s.contains("-i vh-+ -j ACCEPT"),
+            "an accept of a whole interface: {s}"
+        );
+    }
+
+    // Uninstall leaves no namespace, veth, table or accept behind.
+    #[test]
+    fn uninstall_takes_the_namespace_mode_out_with_its_tables_veths_and_docker_accepts() {
+        let sh = uninstall_script();
+        for want in [
+            "nft delete table inet atlas_crew_net",
+            "nft delete table ip atlas_crew_nat",
+            "ip link del",
+            "iptables -w 5 -D DOCKER-USER $d vh-+ -m connmark --mark 0xa71a -j ACCEPT",
+            "/etc/systemd/system/atlas-crew-net.service",
+            "/etc/systemd/system/atlas-crew-net-docker.service",
+            "apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit",
+            "/etc/sysctl.d/61-atlas-crew-userns.conf",
+            "/usr/local/lib/atlas-crew/engines/docker",
+            "/etc/atlas-crew/netns.nft",
+            "/etc/atlas-crew/netns.json",
+            "/etc/sysctl.d/62-atlas-crew-forward.conf",
+        ] {
+            assert!(sh.contains(want), "{want} in {sh}");
+        }
+        // The veths go after the users' processes end (a namespace is held by them) and before `/etc/atlas-crew` is removed.
+        let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n}"));
+        assert!(
+            at("pkill -KILL") < at("ip link del")
+                && at("ip link del") < at("rm -rf /var/lib/atlas-cm")
+        );
+    }
+
+    // The mode is decided on the server, after the units exist and before the helpers start and any crewmate is provisioned.
+    #[test]
+    fn the_namespace_mode_is_decided_before_the_helpers_start_and_the_crewmates_are_provisioned() {
+        let ids = vec!["3f2a9c1e-5b7d-4e0a-9d11-0123456789ab".to_string()];
+        let opts = NetOpts {
+            prefix: Some("10.77.0.0/16".into()),
+            off: false,
+        };
+        let acts = install_actions_with(&acct(), &ids, &[], &opts);
+        let run_at = |needle: &str| {
+            acts.iter()
+                .position(|a| matches!(a, Action::Run(sh) if sh.contains(needle)))
+                .unwrap_or_else(|| panic!("{needle}"))
+        };
+        let setup = run_at("crew-spawn --net-setup --net-prefix '10.77.0.0/16'");
+        assert!(setup < run_at("systemctl restart atlas-crew-spawn.socket"));
+        assert!(setup < run_at("--provision-user"));
+        // The staged binary is the one that decides (the live one may predate the units).
+        let Action::Run(sh) = &acts[setup] else {
+            unreachable!()
+        };
+        assert!(sh.contains("atlas.new"), "{sh}");
+        // Without the options: no package step, the plain self-test.
+        let plain = install_actions(&acct(), &[], &[]);
+        assert!(
+            !plain
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if sh.contains("uidmap")))
+        );
+        assert!(
+            plain
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if sh.ends_with("crew-spawn --net-setup")))
+        );
+        // A prefix is one quoted word whatever it contains.
+        let evil = net_setup_step(&NetOpts {
+            prefix: Some("1.2.3.4/8'; rm -rf / #".into()),
+            ..Default::default()
+        });
+        assert!(
+            evil.contains("--net-prefix '1.2.3.4/8; rm -rf / #'"),
+            "{evil}"
         );
     }
 }

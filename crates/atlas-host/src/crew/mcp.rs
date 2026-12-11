@@ -503,6 +503,8 @@ pub(crate) async fn call_frontend(
         hook_token: hook_token.to_string(),
         crewmate_id: crewmate_id.to_string(),
         pane_key: pane_key.to_string(),
+        // A frontend tool never asks for a permission (`approve`): the turn secret is that route's.
+        turn_secret: String::new(),
     };
     let out = call_tool(name, args, &client, &env).await?;
     Ok(tool_text(&out))

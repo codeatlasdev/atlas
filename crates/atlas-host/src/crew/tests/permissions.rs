@@ -511,7 +511,7 @@ async fn a_new_crewmate_starts_in_the_crews_default_mode() {
             .unwrap()["mode"],
         "ask"
     );
-    // An engine that cannot ask starts in bypass: that is what it does.
+    // codex has hostd's gate in front of it (R16): it starts in the crew's default mode like any engine that is decided for.
     let c = rig
         .client
         .call(
@@ -520,7 +520,7 @@ async fn a_new_crewmate_starts_in_the_crews_default_mode() {
         )
         .await
         .unwrap();
-    assert_eq!(c["mode"], "bypass");
+    assert_eq!(c["mode"], "edits", "the crew's default, set just above");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -544,18 +544,41 @@ async fn only_the_owner_switches_a_crewmate_never_a_crewmates_own_process() {
     assert_eq!(rig.set_mode("bypass").await.unwrap()["mode"], "bypass");
 }
 
+// R16 (#713): codex and opencode have hostd's gate in front of their calls, so every mode is real for them. An engine hostd
+// does not stand behind (an unknown kind) still has none and says so.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_engine_that_cannot_ask_has_no_modes_to_switch_to() {
+async fn an_engine_behind_the_gate_has_every_mode_and_one_hostd_does_not_see_has_none() {
     let rig = rig("claude", "ask").await;
-    let c = rig
-        .client
-        .call(
-            "crewmate_create",
-            json!({"name": "Oc", "role": "r", "agent": "opencode", "engine": {"kind": "opencode"}}),
-        )
-        .await
-        .unwrap();
-    let id = c["id"].as_str().unwrap();
+    let make = |kind: &'static str| {
+        let c = &rig.client;
+        async move {
+            c.call(
+                "crewmate_create",
+                json!({"name": kind, "role": "r", "agent": if atlas_core::agents::get(kind).is_some() { kind } else { "codex" }, "approval": "auto", "engine": {"kind": kind}}),
+            )
+            .await
+            .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    for kind in ["opencode", "codex"] {
+        let id = make(kind).await;
+        for mode in ["ask", "edits", "bypass"] {
+            let r = rig
+                .client
+                .call("crewmate_set_approval", json!({"id": id, "mode": mode}))
+                .await
+                .unwrap();
+            assert_eq!(
+                (r["mode"].as_str(), r["approval_supported"].as_bool()),
+                (Some(mode), Some(true)),
+                "{kind} {mode}: {r}"
+            );
+        }
+    }
+    let id = make("legacy-engine").await;
     let e = rig
         .client
         .call("crewmate_set_approval", json!({"id": id, "mode": "ask"}))
@@ -563,14 +586,13 @@ async fn an_engine_that_cannot_ask_has_no_modes_to_switch_to() {
         .unwrap_err();
     assert_eq!(code_of(&e), "crew.approval.unsupported_engine");
     let listed = rig.client.call("crewmate_list", json!({})).await.unwrap();
-    let oc = listed["crewmates"]
+    let it = listed["crewmates"]
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["id"] == id)
         .unwrap();
-    assert_eq!(oc["approval_supported"], false, "{oc}");
-    // The ones that can ask say so.
+    assert_eq!(it["approval_supported"], false, "{it}");
     assert_eq!(rig.listed().await["approval_supported"], true);
 }
 
@@ -1119,7 +1141,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap();

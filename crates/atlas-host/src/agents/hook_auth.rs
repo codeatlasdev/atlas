@@ -35,6 +35,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "git_credential",
     // What the crewmate may use (`crew::capability`): `tools/list` and the `my_capabilities` tool read it.
     "capabilities",
+    // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
+    "gate_ready",
 ];
 
 /// Who the presented token says is calling.
@@ -154,6 +156,7 @@ mod tests {
                 "delegate",
                 "dev",
                 "gate",
+                "gate_ready",
                 "git_credential",
                 "knowledge_add",
                 "knowledge_retract",

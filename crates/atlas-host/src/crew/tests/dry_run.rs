@@ -356,6 +356,31 @@ async fn a_raw_body_is_parsed_by_each_engines_own_module() {
     }
 }
 
+// R16: codex fails open when its hook does not run, so a real turn is stopped when a call the engine ran was never decided by
+// the gate (`engine_gate::a_call_that_never_reached_the_hook_fails_the_task_and_is_audited`). A dry run runs no engine and so
+// no hook: the recorded codex stream, with the check armed, must still be replayed to its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dry_run_of_a_codex_stream_is_not_stopped_for_a_hook_that_never_ran() {
+    use crate::crew::engine::gate::TEST_GATE_COMMAND;
+    TEST_GATE_COMMAND.set(Some("true".into()));
+    let rig = rig("codex", "bypass").await;
+    let text = format!(
+        "{}\n{}",
+        script::header(Body::Codex, "authored", None, None, "", 0),
+        include_str!("../engine/testdata/codex-from-schema.jsonl")
+    );
+    let report = dry_run::run(&rig.dir, &request(&rig, text)).await.unwrap();
+    TEST_GATE_COMMAND.set(None);
+    let end = report.steps.last().unwrap();
+    assert_eq!(end.state.as_deref(), Some("done"), "{end:?}");
+    assert_eq!(
+        report.steps.iter().filter(|s| s.kind == "call").count(),
+        4,
+        "{:#?}",
+        report.steps
+    );
+}
+
 // The decision the report gives for a call is the one `approval::decide` makes for the same call on a real pane: the
 // two are asked, not compared with constants.
 #[tokio::test(flavor = "multi_thread")]

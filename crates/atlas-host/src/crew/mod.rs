@@ -135,6 +135,7 @@ pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> any
     .map_err(|e| anyhow::anyhow!(String::from(e)))
 }
 
+pub use engine::gate_cli;
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;

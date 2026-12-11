@@ -679,6 +679,19 @@ pub(crate) async fn call_for_test(
     dispatch("tools/call", params, &reqwest::Client::new(), &env).await
 }
 
+/// A POST of `body` to hostd's hook route `path`, as an agent process of the crewmate would send it (what a gate
+/// command of an engine does): the reply body.
+#[cfg(all(test, unix))]
+pub(crate) async fn post_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    path: &str,
+    body: &Value,
+) -> Result<String, String> {
+    let env = env_for_test(hostd_dir, crewmate_id, "")?;
+    post_hook(&reqwest::Client::new(), &env, "test", path, body).await
+}
+
 /// The names `tools/list` offers this crewmate through hostd, as the agent's MCP client reads them.
 #[cfg(all(test, unix))]
 pub(crate) async fn offered_for_test(

@@ -101,6 +101,7 @@
 	"crew_permission_default_label": "Modo dos novos crewmates",
 	"crew_permission_deny": "Negar",
 	"crew_permission_deny_title": "Negar ({key})",
+	"crew_permission_engine_unsealed_warning": "Atenção: o engine deste crewmate não roda em um diretório de configuração do hostd neste servidor (uma atualização que não chegou ao helper), então tarefas que não são suas ficam retidas até allow_unattended_engines ser ativado. Rode atlas crew update para este servidor, em um terminal, para criá-lo.",
 	"crew_permission_fixed_reason": "Fixo: este engine não tem canal de aprovação.",
 	"crew_permission_held_by_rule": "Retida pela regra de política {rule}.",
 	"crew_permission_hint_ask": "Pergunta antes de cada chamada de ferramenta.",

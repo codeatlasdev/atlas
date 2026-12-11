@@ -47,17 +47,22 @@ fn code_of(e: &anyhow::Error) -> Coded {
 }
 
 /// An agent that holds until `<dir>/release` exists and, as it starts, writes the panes that are alive to
-/// `<dir>/seen` (one line per start): the test reads what ran at once from it, not from a poll that can miss.
+/// `<dir>/seen` (one line per start): the test reads what ran at once from it, not from a poll that can miss. Once its
+/// line is written it marks `<dir>/started/<pane>`, what `until_live` waits for.
 pub(super) fn holding_agent(dir: &Path) -> PathBuf {
     let live = dir.join("live");
+    let started = dir.join("started");
     std::fs::create_dir_all(&live).unwrap();
+    std::fs::create_dir_all(&started).unwrap();
     fake_agent(
         dir,
         "claude",
         &Hooks::new().done("ok").script_after(&format!(
             "touch \"{live}/$ATLAS_PANE_KEY\"\necho \"$(ls \"{live}\" | tr '\\n' ' ')\" >> \"{seen}\"\n\
+             touch \"{started}/$ATLAS_PANE_KEY\"\n\
              while [ ! -e \"{release}\" ]; do sleep 0.05; done\nrm -f \"{live}/$ATLAS_PANE_KEY\"",
             live = live.display(),
+            started = started.display(),
             seen = dir.join("seen").display(),
             release = dir.join("release").display(),
         )),
@@ -82,12 +87,13 @@ pub(super) fn peak_of(dir: &Path, members: &[&str]) -> usize {
         .unwrap_or(0)
 }
 
-/// Waits until `n` agents of `members` are alive at once (`<dir>/live`). A task is `running` a moment before its agent
-/// starts: released earlier, one agent can be gone before the next starts and `peak_of` reads less than ran (#887).
+/// Waits until `n` agents of `members` have started and written their `seen` line; none leaves before the release, so
+/// they are alive at once. A task is `running` a moment before its agent starts (#887), and an agent is in `live/` a
+/// moment before its line is written: released at either point, `peak_of` reads less than ran.
 pub(super) async fn until_live(dir: &Path, members: &[&str], n: usize) {
     let start = Instant::now();
     loop {
-        let live = std::fs::read_dir(dir.join("live")).map_or(0, |d| {
+        let live = std::fs::read_dir(dir.join("started")).map_or(0, |d| {
             d.filter_map(Result::ok)
                 .filter(|e| {
                     let pane = e.file_name();

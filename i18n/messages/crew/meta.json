@@ -113,6 +113,7 @@
 	"crew_permission_default_label": "Label of the crew setting that sets the permission mode a new crewmate starts in",
 	"crew_permission_deny": "Button of the approval prompt: refuses the call",
 	"crew_permission_deny_title": "Tooltip of the Deny button with its shortcut",
+	"crew_permission_engine_unsealed_warning": "Warning under a crewmate's permission mode when its engine (codex or opencode) does not run in a configuration directory hostd owns, because the root helper is older than hostd. allow_unattended_engines is the crew policy setting and atlas crew update a command, keep both as they are.",
 	"crew_permission_fixed_reason": "Shown next to the mode of a crewmate whose engine cannot ask (Codex, OpenCode); the mode cannot be changed",
 	"crew_permission_held_by_rule": "Approval prompt: the policy rule that held this call for a person",
 	"crew_permission_hint_ask": "One line under the Ask mode in the mode menu",

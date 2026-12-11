@@ -92,6 +92,54 @@ async fn an_owner_added_server_is_reachable_once_granted_and_refused_before() {
     assert_eq!(reply["behavior"], "deny", "{reply}");
 }
 
+// R16 (#962): codex and opencode reach hostd's decision through their gate (`POST /hook/<agent>/decision`, the route
+// `atlas crew gate` posts to), not through claude's `approve`. The registry is enforced in the same `decide`: a tool of
+// a server nobody registered or granted is denied there, in bypass, and a grant is what lets it through.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_of_codex_and_opencode_denies_a_tool_nobody_granted_and_a_grant_lets_it_through() {
+    for agent in ["codex", "opencode"] {
+        let rig = rig(agent, "bypass").await;
+        store_task(&rig, "t1", None);
+        add_server(
+            &rig,
+            "my-lin",
+            json!({"get_issue": {"class": "read"}}),
+            true,
+        )
+        .await;
+        let gate = |tool: &'static str| {
+            let (dir, id, pane) = (rig.dir.clone(), rig.id.clone(), rig.pane("t1"));
+            async move {
+                let reply = crate::crew::mcp::post_for_test(
+                    &dir,
+                    &id,
+                    &format!("/hook/{agent}/decision"),
+                    &json!({"pane_key": pane, "payload": {"tool_name": tool, "tool_input": {}}}),
+                )
+                .await
+                .unwrap();
+                serde_json::from_str::<Value>(&reply).unwrap()
+            }
+        };
+        for tool in ["mcp__ghost__x", "mcp__my-lin__get_issue"] {
+            let reply = gate(tool).await;
+            assert_eq!(reply["decision"], "deny", "{agent} {tool}: {reply}");
+            assert!(
+                reply["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("capability."),
+                "{agent} {tool}: {reply}"
+            );
+        }
+        grant(&rig, json!([allow("a", "my-lin")])).await.unwrap();
+        let reply = gate("mcp__my-lin__get_issue").await;
+        assert_eq!(reply["decision"], "allow", "{agent}: {reply}");
+        let reply = gate("mcp__ghost__x").await;
+        assert_eq!(reply["decision"], "deny", "{agent}: {reply}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_nobody_registered_is_denied_in_every_mode_whatever_a_policy_allows() {
     for mode in ["ask", "edits", "bypass"] {

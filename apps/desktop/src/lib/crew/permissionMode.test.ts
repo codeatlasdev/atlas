@@ -46,8 +46,8 @@ describe("modeOf: the mode of a real crewmate", () => {
 	});
 });
 
-describe("an engine that cannot ask", () => {
-	test("the real codex crewmate is fixed in bypass", () => {
+describe("an engine hostd does not stand behind", () => {
+	test("such a crewmate is fixed in bypass", () => {
 		expect(modeLocked(fx.crewmate_unsupported)).toBe(true);
 		expect(modeOf(fx.crewmate_unsupported)).toBe("bypass");
 	});

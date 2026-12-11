@@ -143,6 +143,7 @@ pub(super) async fn turn(
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &env,
         work_dir: work.to_str().unwrap(),
         tools: None,

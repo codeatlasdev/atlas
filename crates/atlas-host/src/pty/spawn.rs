@@ -215,6 +215,7 @@ fn spawn_isolated(
     let mut env: std::collections::BTreeMap<String, String> = env.into_iter().collect();
     // The helper sets TERM itself.
     env.remove("TERM");
+    let task = crate::crew::pane::task_of_env(&env);
     let wire = SpawnReq {
         user: user.to_string(),
         argv: argv.to_vec(),
@@ -223,6 +224,7 @@ fn spawn_isolated(
         mode: WireMode::Pty,
         cols: req.cols.max(1),
         rows: req.rows.max(1),
+        task,
     };
     let (sp, fd) = client
         .spawn(&wire)

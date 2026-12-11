@@ -118,14 +118,22 @@ fn helper_versions() -> serde_json::Value {
     let spawn = layout::socket_path();
     let provision = layout::provision_socket_path();
     let reachable = |p: &std::path::Path| std::os::unix::net::UnixStream::connect(p).is_ok();
+    let about = Client::at(&spawn).about().ok();
     serde_json::json!({
         "spawn": {
             "reachable": reachable(&spawn),
-            "version": Client::at(&spawn).version().ok(),
+            "version": about.as_ref().map(|a| a.version.clone()),
+            "caps": about.map(|a| a.caps).unwrap_or_default(),
         },
         "provision": {
             "reachable": reachable(&provision),
             "version": ProvClient::at(&provision).version().ok(),
+        },
+        // `kernel.yama.ptrace_scope`: 0 lets a process attach to any other of its user (#951).
+        "hook_binding": {
+            "ptrace_scope": std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope")
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok()),
         },
     })
 }

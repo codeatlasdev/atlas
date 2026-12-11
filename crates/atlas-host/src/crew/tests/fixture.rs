@@ -291,6 +291,17 @@ pub(super) fn log_task(dir: &Path, crewmate_id: &str, task_id: &str) -> String {
     task_id.to_string()
 }
 
+/// [`log_task`] for a task that is `running`: the tools an agent calls through the hook server need a live task (#951), and a
+/// bare one has no agent to end it.
+pub(super) fn log_live_task(dir: &Path, crewmate_id: &str, task_id: &str) -> String {
+    let store = crate::crew::store::CrewStore::new(dir);
+    let mut t = crate::crew::store::Task::new("test", "look");
+    t.id = task_id.to_string();
+    t.state = crate::crew::store::TaskState::Running;
+    store.append_task(crewmate_id, &t).unwrap();
+    task_id.to_string()
+}
+
 /// The running hub of the hostd in `dir`, to call a start path (a tick, a trigger, a task finishing) in process.
 pub(super) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
     for _ in 0..200 {

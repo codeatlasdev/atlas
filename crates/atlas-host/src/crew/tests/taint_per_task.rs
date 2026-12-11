@@ -86,7 +86,7 @@ async fn without_a_binding_helper_the_mark_and_the_reap_of_the_user_stay() {
     assert!(hub.crew.knowledge.mark_of(&a).is_some());
     // The helper cannot end the processes: the mark stays.
     crate::crew::knowledge::taint::task_ended(&hub, &a, "t1");
-    assert_eq!(*reaped.lock(), [user.clone()]);
+    assert_eq!(*reaped.lock(), vec![user.clone()]);
     assert!(hub.crew.knowledge.mark_of(&a).is_some());
     // It can: the mark goes.
     works.store(true, std::sync::atomic::Ordering::SeqCst);

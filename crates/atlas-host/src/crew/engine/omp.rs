@@ -618,6 +618,7 @@ mod kill_tests {
                     tools: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
+                    agui_dir: None,
                 })
                 .await
             })

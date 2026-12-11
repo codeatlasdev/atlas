@@ -24,6 +24,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [organization.md](organization.md) | Teams, charters, `reports_to` and the org graph inside a group: the files, the policy composition, the API R3, R5 and R6 call (#698) |
 | [audit-chain.md](audit-chain.md) | A hash chain per audit log (`prev_hash`), what the writer, rotation, restarts and an older hostd do to it, a verifier that names the line, one signing key per crew server, a signed one-file export that verifies offline, redaction before export, pins on the owner's machine (#711) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
+| [agui.md](agui.md) | AG-UI both ways (R9 #706, R10 #707): an AG-UI agent as a crewmate and crewmate runs as an AG-UI stream, one event model; who executes a tool call and so what hostd can enforce, auth, scopes, redaction and rate limits of the stream, pinned 1.0 schema, measured against the official client (Q85 to Q89) |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
 | [adr/](adr/README.md) | Proposed architecture decisions |

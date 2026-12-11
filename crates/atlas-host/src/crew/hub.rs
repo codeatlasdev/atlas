@@ -109,6 +109,8 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
+    pub(crate) agui: Arc<super::agui::serve::Agui>,
     /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
     /// steps it reports.
     dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
@@ -166,6 +168,7 @@ impl CrewHub {
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
         })
@@ -286,6 +289,7 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
             // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.
             super::devenv::gate::recover(&hub_arc);

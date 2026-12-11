@@ -1,0 +1,15 @@
+{
+  "auth": null,
+  "configured": true,
+  "host": "127.0.0.1",
+  "idle_secs": 120,
+  "max_history_bytes": 262144,
+  "state_bytes": 65536,
+  "status": {
+    "at": 1700000000,
+    "code": "ok",
+    "ok": true
+  },
+  "tools": "atlas",
+  "url": "http://127.0.0.1:4781/run"
+}

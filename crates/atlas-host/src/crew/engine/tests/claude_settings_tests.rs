@@ -134,6 +134,7 @@ async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Valu
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await;
     TEST_MCP_SERVER.set(None);

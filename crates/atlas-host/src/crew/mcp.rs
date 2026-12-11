@@ -458,6 +458,73 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
     }))
 }
 
+// ─── the tools hostd runs for an AG-UI agent ──────────────────────────────────
+
+/// The tools hostd offers a remote AG-UI agent as frontend tools and runs itself (`crew::agui`): the ones whose work
+/// hostd does (`/crew/<id>/<route>`), never `approve` (claude's permission prompt) and never the project tools,
+/// which this process runs in the crewmate's work tree as its own Linux user: hostd must not.
+pub(crate) const FRONTEND: [&str; 10] = [
+    "ask_user",
+    "set_profile",
+    "capture",
+    "locate",
+    "ui_gate",
+    "set_ui",
+    "delegate",
+    "task_status",
+    "my_tasks",
+    "gate",
+];
+
+/// The schemas of [`FRONTEND`], as MCP lists them (`name`, `description`, `inputSchema`).
+pub(crate) fn frontend_tools() -> Vec<Value> {
+    tools_list()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["name"].as_str().is_some_and(|n| FRONTEND.contains(&n)))
+        .cloned()
+        .collect()
+}
+
+/// Run one of [`FRONTEND`] as crewmate `crewmate_id` in `pane_key`, through hostd's own hook route (the one the MCP
+/// server uses), and return the text it answers. The caller has asked `approval::decide` first.
+pub(crate) async fn call_frontend(
+    (hook_port, hook_token): (u16, &str),
+    crewmate_id: &str,
+    pane_key: &str,
+    name: &str,
+    args: Value,
+) -> Result<String, String> {
+    if !FRONTEND.contains(&name) {
+        return Err(format!("{name} is not a tool hostd runs for this agent"));
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .timeout(CREWMATE_DECISION_WAIT + Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let env = Env {
+        hook_port: hook_port.to_string(),
+        hook_token: hook_token.to_string(),
+        crewmate_id: crewmate_id.to_string(),
+        pane_key: pane_key.to_string(),
+    };
+    let out = call_tool(name, args, &client, &env).await?;
+    Ok(tool_text(&out))
+}
+
+/// The text blocks of an MCP tool result, joined.
+fn tool_text(result: &Value) -> String {
+    result["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| b["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 // ─── Tool schemas ─────────────────────────────────────────────────────────────
 
 fn tools_list() -> Value {

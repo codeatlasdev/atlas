@@ -23,6 +23,7 @@ import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
+import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/crewmate_usage_screen.dart';
@@ -456,6 +457,13 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             ],
                           ),
                         ),
+                        if (crewmate.engineKind == 'agui')
+                          ProfileRow(
+                            child: AguiAgentRow(
+                              device: widget.device,
+                              crewmateId: widget.crewmateId,
+                            ),
+                          ),
                         ProfileRow(
                           label: 'Short replies',
                           child: ShortRepliesRow(

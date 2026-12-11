@@ -1609,20 +1609,52 @@ mod tests {
             file.display(),
             err.display()
         );
-        let run = |limits: Limits, fake: &str| -> f64 {
+        let attempt = |limits: Limits, fake: &str| -> Result<f64, String> {
             pool.set_user_limits(user, limits).unwrap();
             let (mut s, leaf) = rig.start(&pool, user, &format!("exec sh -c '{fake}'"));
             let t = Instant::now();
             let status = s.child.wait().unwrap();
             let took = t.elapsed().as_secs_f64();
-            assert!(
-                status.success(),
+            if status.success() {
+                return Ok(took);
+            }
+            Err(format!(
                 "`{fake}` failed ({status}) after {took:.2} s: {}\ndisk {disk}, io.max: {}",
                 std::fs::read_to_string(&err).unwrap_or_default(),
                 std::fs::read_to_string(leaf.node().join("io.max")).unwrap_or_default()
-            );
-            took
+            ))
         };
+        let run = |limits: Limits, fake: &str| -> f64 {
+            attempt(limits, fake).unwrap_or_else(|e| panic!("{e}"))
+        };
+        // The cap is on the block layer of `disk`, and only direct I/O that really reaches it is slowed or counted by it.
+        // A runner whose /var/tmp is on a file system that answers O_DIRECT some other way (found on a GitHub runner of
+        // the ubuntu-26.04 image: 32 MiB "written" at 3.4 GB/s, the direct read refused with EINVAL, `io.stat` empty)
+        // cannot show a cap at all. Without the cap, the leaf's own `io.stat` must count what `dd` moved on `disk`;
+        // when it does not, the test says so and stops, and when it does, a cap that does not slow it is a failure.
+        let counted = |l: &std::sync::Arc<Leaf>| {
+            let all = l.stats().io;
+            let d = all.iter().find(|d| d.dev == disk);
+            (d.map_or(0, |d| d.rbytes), d.map_or(0, |d| d.wbytes), all)
+        };
+        let probe = (|| -> Result<(), String> {
+            attempt(Limits::default(), &write)?;
+            attempt(Limits::default(), &read)?;
+            let (r, w, all) = counted(&pool.leaf(user).unwrap());
+            if r < 32 << 20 || w < 32 << 20 {
+                return Err(format!(
+                    "io.stat of the leaf counts {r} bytes read and {w} bytes written on {disk} for 32 MiB each way ({all:?})"
+                ));
+            }
+            Ok(())
+        })();
+        if let Err(why) = probe {
+            eprintln!(
+                "skipped: direct I/O on {} is not seen by the block layer of {disk}: {why}",
+                dir.display()
+            );
+            return;
+        }
         let free_write = run(Limits::default(), &write);
         let capped_write = run(
             Limits {

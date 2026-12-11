@@ -12,12 +12,13 @@ use tokio::sync::broadcast::Receiver;
 
 use super::engine_steps::{CLAUDE, engine_bin, new_crewmate};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_task, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use super::permissions::rig;
 use crate::HostClient;
 use crate::client::HostEvent;
+use crate::crew::run_events::RunEvent;
 
 const CAP: &str = "crew_run_events";
 const HANG: Duration = atlas_core::scaling::HANG;
@@ -103,6 +104,7 @@ fn pin_numbers(v: &mut Value) {
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
                     ("ts" | "since", Value::Number(_)) => *x = json!(1_700_000_000u64),
+                    ("gen", Value::Number(_)) => *x = json!(1_700_000_000_000u64),
                     ("duration_ms", Value::Number(_)) => *x = json!(1250),
                     ("age_s", Value::Number(_)) => *x = json!(42),
                     ("expires_at", Value::Number(_)) => *x = json!(1_700_001_800u64),
@@ -343,14 +345,96 @@ async fn crew_run_since_returns_what_a_client_missed_bounded_and_across_a_restar
     assert!(err.is_err(), "{err:?}");
 
     // The daemon restarts: the files have it.
-    ran.client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&ran.client, &ran.dir).await;
     let again = daemon(&ran.dir).await;
     let after = again
         .call("crew_run_since", json!({"id": id, "task": task, "seq": 0}))
         .await
         .unwrap();
     assert_eq!(after["events"], json!(all), "{after}");
+    again.call("shutdown", json!({})).await.ok();
+}
+
+// The events file stops at 512 KiB and the numbers do not: pushes go on past what is stored. A restart of hostd then
+// numbers on from the last stored line, below what clients already hold, and a client ignores a number it has passed
+// (#984). The run after the restart says so with a `gen` no earlier run had; before it, no event carries one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
+    let ran = terminal_run().await;
+    let (id, task) = (&ran.id, &ran.task);
+    assert!(
+        ran.pushed.iter().all(|e| e.get("gen").is_none()),
+        "a run that never restarted has no gen: {:#?}",
+        ran.pushed
+    );
+    let hub = hub_of(&ran.dir).await;
+    let mut events = ran.client.events();
+    // Push until the file is full and past it: the clients hold what was pushed, the file what fit.
+    let mut held = 0;
+    while !hub.crew.store.read_run_events(id, task).1 {
+        hub.crew.runs.emit_for_task(
+            &hub,
+            id,
+            task,
+            RunEvent::ApprovalHeld {
+                req: "r".into(),
+                tool: "Bash".into(),
+                expires_at: 1,
+            },
+        );
+    }
+    for _ in 0..5 {
+        hub.crew
+            .runs
+            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+    }
+    while let Ok(ev) = events.try_recv() {
+        if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
+            held = held.max(ev["seq"].as_u64().unwrap());
+            assert!(ev.get("gen").is_none(), "{ev}");
+        }
+    }
+    let (stored, _) = hub.crew.store.read_run_events(id, task);
+    let last_stored = serde_json::from_str::<Value>(stored.last().unwrap()).unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    assert!(held >= last_stored + 5, "pushes went past the file");
+
+    stop_daemon(&ran.client, &ran.dir).await;
+    let again = daemon(&ran.dir).await;
+    want(&again).await;
+    let mut events = again.events();
+    let hub = hub_of(&ran.dir).await;
+    for _ in 0..3 {
+        hub.crew
+            .runs
+            .emit_for_task(&hub, id, task, RunEvent::Phase { phase: "running" });
+    }
+    let after = run_events(&mut events, task, |e| e["seq"] == last_stored + 3).await;
+    assert_eq!(
+        seqs(&after),
+        [last_stored + 1, last_stored + 2, last_stored + 3]
+    );
+    assert!(
+        last_stored < held,
+        "the numbers went back: that is what a client ignores"
+    );
+    let generation = after[0]["gen"].as_u64().expect("a new generation says so");
+    assert!(generation > 0);
+    assert!(
+        after.iter().all(|e| e["gen"] == generation),
+        "one generation for the run: {after:#?}"
+    );
+    // What the clients read: the numbers a client holds before the restart are above these (their tests start from 300).
+    let mut lines = json!(after);
+    for (n, line) in lines.as_array_mut().unwrap().iter_mut().enumerate() {
+        line["seq"] = json!(101 + n);
+    }
+    fixture(
+        "crew_run_generation.json",
+        &lines,
+        &[(id, "crewmate-1"), (task, "task-1")],
+    );
     again.call("shutdown", json!({})).await.ok();
 }
 

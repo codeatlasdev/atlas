@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::fixture::{Hooks, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state};
+use super::fixture::{
+    Hooks, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin, wait_task_state,
+};
 use super::github_e2e::{tasks_of, until, watch_repo};
 use super::github_fake::FakeGithub;
 use crate::HostClient;
@@ -244,9 +246,7 @@ async fn a_task_resumed_after_a_restart_keeps_its_own_tree() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
     let store = crate::crew::store::CrewStore::new(&dir);
     let mut t = store
         .read_tasks(&id, 10)

@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::fixture::{Hooks, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state};
+use super::fixture::{
+    Hooks, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin, wait_task_state,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn task_with_fake_agent_ends_done() {
@@ -261,9 +263,7 @@ async fn queued_task_survives_restart() {
     let task_id = v["task"]["id"].as_str().unwrap().to_string();
 
     // Stop the daemon via shutdown.
-    let _ = client.call("shutdown", json!({})).await;
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
 
     // Restart: the task is still queued, with its prompt, not failed and not run.
     let client2 = daemon(&dir).await;

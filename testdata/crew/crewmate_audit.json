@@ -9,6 +9,7 @@
       "bytes": 30,
       "crewmate_id": "crewmate-fixture",
       "kind": "memory_changed",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 10,
       "sha": "00c4f6f0652c1e6720144044748ddc16c8dfcadad5861382960440705c91d92f",
       "ts": 1700000010
@@ -23,6 +24,7 @@
       "device": "desktop",
       "from": "bypass",
       "kind": "approval_mode_changed",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 9,
       "to": "ask",
       "ts": 1700000009
@@ -38,6 +40,7 @@
         "role"
       ],
       "kind": "profile_changed",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 8,
       "ts": 1700000008
     },
@@ -45,6 +48,7 @@
       "crewmate_id": "crewmate-fixture",
       "error": null,
       "kind": "task_finished",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 7,
       "source": "test",
       "state": "done",
@@ -56,6 +60,7 @@
       "field": "mode",
       "from": "bypass",
       "kind": "config_changed",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 6,
       "to": "ask",
       "ts": 1700000006
@@ -65,6 +70,7 @@
       "field": "role_chars",
       "from": 1,
       "kind": "config_changed",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 5,
       "to": 21,
       "ts": 1700000005
@@ -73,12 +79,14 @@
       "crewmate_id": "crewmate-fixture",
       "kind": "secret_set",
       "name": "GITHUB_TOKEN",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 4,
       "ts": 1700000004
     },
     {
       "crewmate_id": "crewmate-fixture",
       "kind": "task_queued",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "prompt": "run the tests",
       "seq": 3,
       "source": "test",
@@ -88,6 +96,7 @@
     {
       "crewmate_id": "crewmate-fixture",
       "kind": "task_started",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "prompt": "run the tests",
       "seq": 2,
       "source": "test",
@@ -97,6 +106,7 @@
     {
       "crewmate_id": "crewmate-fixture",
       "kind": "tool_call",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "seq": 1,
       "task_id": "task-fixture",
       "tool_input": {

@@ -14,10 +14,12 @@
 //! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
 //! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
+//! - `audit`     verify the hash chain of a server's audit, export it signed, show its signing key
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
 
 mod apt;
+mod audit;
 mod binary;
 mod browsers;
 mod dry_run;
@@ -83,6 +85,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// Tamper evidence for a server's audit: verify its hash chain, export it signed, show its signing key
+    Audit(audit::AuditArgs),
     /// Rehearse a policy, trigger or budget change on a recorded task: what hostd would decide, no token spent, nothing touched
     #[command(name = "dry-run")]
     DryRun(dry_run::DryRunArgs),
@@ -170,6 +174,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::Audit(a) => a.run().await,
             CrewCommands::DryRun(a) => a.run().await,
             CrewCommands::Replays(a) => a.run().await,
             CrewCommands::Record(a) => a.run().await,

@@ -151,6 +151,7 @@ pub(super) async fn turn(
         health: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        agui_dir: None,
     })
     .await;
     TEST_MCP_SERVER.set(None);

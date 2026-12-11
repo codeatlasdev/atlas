@@ -625,6 +625,7 @@ mod kill_tests {
                     exec: &crate::crew::engine::Exec::local(),
                     mcp: &[],
                     health: None,
+                    agui_dir: None,
                 })
                 .await
             })

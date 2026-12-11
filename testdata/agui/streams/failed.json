@@ -1,0 +1,13 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "code": "crew.budget.stopped",
+    "message": "agent exited 1",
+    "type": "RUN_ERROR"
+  }
+]

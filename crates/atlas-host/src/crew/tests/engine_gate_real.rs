@@ -610,6 +610,7 @@ impl Run {
             exec,
             mcp: &[],
             health: None,
+            agui_dir: None,
         })
         .await;
         crate::crew::engine::launch::TEST_MCP_SERVER.set(None);

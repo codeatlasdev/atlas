@@ -25,6 +25,18 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/agui/config.rs",
+        "a crewmate's AG-UI settings, thread and status files in its own crew store directory (the path comes from the store, never from the crewmate)",
+    ),
+    (
+        "crew/agui/serve.rs",
+        "the AG-UI endpoint's own listener settings file under the hostd dir",
+    ),
+    (
+        "crew/agui/tokens.rs",
+        "the AG-UI token file under the hostd dir",
+    ),
+    (
         "crew/dry_run/mod.rs",
         "a dry run's scratch directory under the temp dir, and a read of the live hostd directory's recordings by name",
     ),
@@ -47,6 +59,18 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/audit/changes.rs",
         "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
+    ),
+    (
+        "crew/audit/chain.rs",
+        "reads the end of hostd's own audit log files under the hostd dir",
+    ),
+    (
+        "crew/audit/key.rs",
+        "hostd's own audit signing key file under the hostd dir",
+    ),
+    (
+        "crew/audit/verify.rs",
+        "reads hostd's own audit log and archive files under the hostd dir",
     ),
     (
         "crew/audit/redact.rs",

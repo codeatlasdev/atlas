@@ -3,6 +3,8 @@
 	"hostd_wire_approval_forbidden": "Error (code crew.approval.forbidden): something other than the owner (a crewmate's own process, a task) tried to change a crewmate's permission mode.",
 	"hostd_wire_approval_stale": "Shown when an answer to an approval named a call that is no longer the one waiting (crew.approval.stale); the call still waits",
 	"hostd_wire_approval_unsupported_engine": "Error (code crew.approval.unsupported_engine): a permission mode other than Bypass was asked for a crewmate whose engine cannot pause for approval. {engine} is the engine's name (codex, opencode), shown as is.",
+	"hostd_wire_audit_forbidden": "Shown for the coded failure crew.audit.forbidden: a crewmate's own process asked for the audit chain (R14).",
+	"hostd_wire_audit_key_unavailable": "Shown for the coded failure crew.audit.key_unavailable (R14).",
 	"hostd_wire_busy": "Error (code hostd.busy): hostd refused the connection because it is overloaded. It is shown in the one toast that folds host failures.",
 	"hostd_wire_capability_core": "Shown for the coded failure crew.capability.core: a grant named approve, ask_user or my_capabilities (#704).",
 	"hostd_wire_capability_forbidden": "Shown for the coded failure crew.capability.forbidden: a phone asking for a server definition or a wider grant (#704).",

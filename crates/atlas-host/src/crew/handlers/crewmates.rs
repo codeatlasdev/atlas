@@ -330,6 +330,7 @@ pub(crate) fn create(
     project: Option<ProjectRef>,
     setup_step: Option<String>,
     group: Option<String>,
+    agui: Option<Value>,
     origin: &str,
 ) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
@@ -380,6 +381,25 @@ pub(crate) fn create(
     if let Some(l) = &look {
         l.validate()?;
     }
+    // A remote AG-UI agent's address is checked now, so one that would be refused makes no crewmate.
+    let agui = match agui {
+        None => None,
+        // Where a crewmate's prompts go is the owner's choice at a desktop or a terminal: not an agent's, and not a
+        // phone's (`crew_agui_engine_set` is not available to it either).
+        Some(_) if origin.starts_with("crewmate:") || origin.starts_with("phone:") => {
+            return Err(
+                "only the owner at a desktop or a terminal chooses where a crewmate's prompts go"
+                    .to_string()
+                    .into(),
+            );
+        }
+        Some(spec) => {
+            if engine.as_ref().map(|e| e.kind.as_str()) != Some(crate::crew::agui::engine::KIND) {
+                return Err("agui needs engine {kind: \"agui\"}".to_string().into());
+            }
+            Some(super::agui::spec_check(hub, &spec)?)
+        }
+    };
     let id = paths::new_id();
     // Its own Linux user and directories come first: a crewmate that cannot be isolated is not made
     // (a definition whose every task fails is worse than a clear refusal now).
@@ -415,6 +435,14 @@ pub(crate) fn create(
     // codex's and opencode's configuration directories are rendered now, so the crewmate is sealed before its first task and
     // the list does not warn about a directory nobody has made yet.
     crate::crew::engine::sealed_home::prepare(hub, &crewmate);
+    if let Some(a) = agui
+        && let Err(e) = super::agui::spec_apply(hub, &id, a, origin)
+    {
+        // The same as a crewmate that was never saved: no half-made one is left behind.
+        let _ = deprovision(hub, &id, true);
+        let _ = hub.crew.store.delete_crewmate_dir(&id);
+        return Err(e.into());
+    }
     if let Some(g) = &group {
         let placed = hub
             .crew
@@ -591,6 +619,13 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     // What it told its team or its crew goes back to the owner while its secrets are still there to scrub with.
     super::super::knowledge::writer_removed(hub, &id, super::super::knowledge::WRITER_DELETED);
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
+    // The last line of its audit goes into the crew-wide line that says it was deleted: an export taken before the
+    // deletion still binds to what came after, and a client that pinned the log can tell a deletion from a removal.
+    let audit_head = hub
+        .crew
+        .audit
+        .head(&hub.crew.audit.path(Some(&id)))
+        .map(|h| json!({"seq": h.seq, "hash": h.hash}));
     let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
     // (`deprovision`, purge), not out of a shared clone's worktree list.
@@ -633,9 +668,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         }
     }
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
-    hub.crew
-        .audit
-        .record(None, "crewmate_deleted", json!({"id": id, "name": name}));
+    hub.crew.audit.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": id, "name": name, "audit_head": audit_head}),
+    );
     // Its group loses a member with the directory.
     if let Some(group) = group {
         hub.broadcast(events::group_changed(&group));

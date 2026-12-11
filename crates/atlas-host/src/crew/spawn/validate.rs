@@ -183,7 +183,8 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         | Request::Cwd { .. }
         | Request::MemoryCap
         | Request::Version
-        | Request::SetMemoryCap { .. } => Ok(()),
+        | Request::SetMemoryCap { .. }
+        | Request::SetHeavyMemory { .. } => Ok(()),
     }
 }
 

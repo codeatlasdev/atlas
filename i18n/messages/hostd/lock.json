@@ -4,6 +4,8 @@
     "hostd_wire_approval_forbidden": "74cfd42f26da",
     "hostd_wire_approval_stale": "18e276ded8c3",
     "hostd_wire_approval_unsupported_engine": "080c28fca28a",
+    "hostd_wire_audit_forbidden": "c9819d78bf8e",
+    "hostd_wire_audit_key_unavailable": "e4b2182549d3",
     "hostd_wire_busy": "6543c1cf9099",
     "hostd_wire_capability_core": "df71b560410b",
     "hostd_wire_capability_forbidden": "917abc5888a5",

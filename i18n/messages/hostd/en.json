@@ -3,6 +3,8 @@
 	"hostd_wire_approval_forbidden": "Only you can change a permission mode, from Atlas Desktop, Atlas Mobile or your linked Telegram chat.",
 	"hostd_wire_approval_stale": "This approval is for a call that has changed. Look at it again.",
 	"hostd_wire_approval_unsupported_engine": "{engine} has no approval channel, so it always runs without asking. Only Bypass applies to it.",
+	"hostd_wire_audit_forbidden": "Only the owner can read the audit chain.",
+	"hostd_wire_audit_key_unavailable": "The server's audit key cannot be read or written, so it cannot sign.",
 	"hostd_wire_busy": "The terminal host is busy right now. Wait a moment and try again.",
 	"hostd_wire_capability_core": "This tool is always available to a crewmate: it is how it reaches you. It cannot be revoked.",
 	"hostd_wire_capability_forbidden": "Only the owner can read or change what crewmates may use.",

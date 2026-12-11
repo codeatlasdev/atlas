@@ -19,6 +19,11 @@ fn pin_machine(settings: &mut Value) {
     assert!(b["caps_sum"].is_u64(), "{b}");
     assert!(b["over"].is_boolean(), "{b}");
     *b = json!({"caps_sum": 3u64 << 30, "mem_total": 16u64 << 30, "over": false});
+    // The heavy budget follows the machine's memory too: what it computes on 16 GiB with 4 agents.
+    let h = &mut settings["heavy_memory"];
+    assert!(h["bytes"].is_u64() && h["applied"].is_boolean(), "{h}");
+    h["bytes"] = json!(13u64 << 30);
+    h["mem_total"] = json!(16u64 << 30);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -154,8 +159,12 @@ async fn audit_fixtures_are_real_payloads() {
             if e["task_id"].is_string() {
                 e["task_id"] = json!("task-fixture");
             }
+            if e["key_id"].is_string() {
+                e["key_id"] = json!("SHA256:fixture"); // a fresh random key per run
+            }
             e["ts"] = json!(0);
             e["seq"] = json!(0);
+            e["prev_hash"] = json!("0".repeat(64)); // varies with the clock and the ids
         }
         entries.sort_by_cached_key(canon);
         let n = entries.len() as u64;

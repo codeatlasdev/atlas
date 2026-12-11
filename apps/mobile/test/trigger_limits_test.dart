@@ -11,8 +11,10 @@ import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.da
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/start_gate.rs, UPDATE_FIXTURES=1):
 // a crewmate's automations as `crewmate_list` sends them, with the limits each one can carry.
 List<Map<String, dynamic>> _fixture() =>
-    ((jsonDecode(File('../../testdata/crew/trigger_limits.json').readAsStringSync())
-                as Map)['triggers']
+    ((jsonDecode(
+              File('../../testdata/crew/trigger_limits.json')
+                  .readAsStringSync(),
+            ) as Map)['triggers']
             as List)
         .cast<Map<String, dynamic>>();
 

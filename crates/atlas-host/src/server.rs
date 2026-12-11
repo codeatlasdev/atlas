@@ -1378,6 +1378,15 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::groups::handle(hub, cmd, &origin)
         }
+        // Teams, a crewmate's place and the delegation pairs of an edge (`crew.team.*`, `crew.org.*`).
+        cmd @ (HostCmd::TeamCreate { .. }
+        | HostCmd::TeamUpdate { .. }
+        | HostCmd::TeamDelete { .. }
+        | HostCmd::CrewmateOrgSet { .. }
+        | HostCmd::CrewmateOrgAllowDelegation { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::org::handle(hub, cmd, &origin)
+        }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
 }
@@ -1770,6 +1779,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewSecretRevoke { .. }
         | HostCmd::CrewSecretRestore { .. }
         | HostCmd::CrewSecretModeSet { .. }
+        | HostCmd::TeamCreate { .. }
+        | HostCmd::TeamUpdate { .. }
+        | HostCmd::TeamDelete { .. }
+        | HostCmd::CrewmateOrgSet { .. }
+        | HostCmd::CrewmateOrgAllowDelegation { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

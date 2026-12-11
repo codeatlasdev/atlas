@@ -53,7 +53,8 @@
     "projects": [
       "https://github.com/acme/alpha"
     ],
-    "status": "active"
+    "status": "active",
+    "teams": []
   },
   "group_instructions": {
     "id": "group-fixture-a",
@@ -82,7 +83,8 @@
         "projects": [
           "https://github.com/acme/alpha"
         ],
-        "status": "active"
+        "status": "active",
+        "teams": []
       },
       {
         "created_at": 1700000000,
@@ -91,7 +93,8 @@
         "members": [],
         "name": "Beta",
         "projects": [],
-        "status": "active"
+        "status": "active",
+        "teams": []
       }
     ]
   },
@@ -116,7 +119,8 @@
     "projects": [
       "https://github.com/acme/alpha"
     ],
-    "status": "paused"
+    "status": "paused",
+    "teams": []
   },
   "group_secrets": {
     "names": [

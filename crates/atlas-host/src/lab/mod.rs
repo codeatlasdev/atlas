@@ -163,6 +163,11 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
+        | C::TeamCreate { .. }
+        | C::TeamUpdate { .. }
+        | C::TeamDelete { .. }
+        | C::CrewmateOrgSet { .. }
+        | C::CrewmateOrgAllowDelegation { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }

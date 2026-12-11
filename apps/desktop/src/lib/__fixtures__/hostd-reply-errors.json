@@ -27,7 +27,17 @@
 		"crew.group.slots_over_server",
 		"crew.group.project_outside",
 		"crew.secret.forbidden",
-		"crew.secret.unknown"
+		"crew.secret.unknown",
+		"crew.team.not_found",
+		"crew.team.name_taken",
+		"crew.team.not_empty",
+		"crew.org.forbidden",
+		"crew.org.no_group",
+		"crew.org.cross_group",
+		"crew.org.self",
+		"crew.org.cycle",
+		"crew.org.too_deep",
+		"crew.org.policy_bound"
 	],
 	"errors": [
 		{
@@ -288,6 +298,78 @@
 			},
 			"code": "crew.secret.unknown",
 			"message": "no secret named NPM_TOKEN for this crewmate"
+		},
+		{
+			"args": {
+				"id": "t-9f"
+			},
+			"code": "crew.team.not_found",
+			"message": "team t-9f not found"
+		},
+		{
+			"args": {
+				"name": "Builders"
+			},
+			"code": "crew.team.name_taken",
+			"message": "a team named Builders already exists in the group"
+		},
+		{
+			"args": {
+				"id": "t-9f",
+				"members": 2
+			},
+			"code": "crew.team.not_empty",
+			"message": "team t-9f still has 2 member(s); move them out first"
+		},
+		{
+			"args": {},
+			"code": "crew.org.forbidden",
+			"message": "only the owner can change teams and where a crewmate sits"
+		},
+		{
+			"args": {
+				"id": "crewmate-1"
+			},
+			"code": "crew.org.no_group",
+			"message": "crewmate crewmate-1 is in no group: create a group to use teams, then move it in"
+		},
+		{
+			"args": {
+				"field": "reports_to",
+				"id": "crewmate-2"
+			},
+			"code": "crew.org.cross_group",
+			"message": "reports_to: crewmate-2 is not a crewmate of this crewmate's group"
+		},
+		{
+			"args": {},
+			"code": "crew.org.self",
+			"message": "a crewmate cannot report to itself"
+		},
+		{
+			"args": {
+				"chain": [
+					"b",
+					"a",
+					"boss"
+				]
+			},
+			"code": "crew.org.cycle",
+			"message": "that would make a cycle: b -> a -> boss"
+		},
+		{
+			"args": {
+				"max": 8
+			},
+			"code": "crew.org.too_deep",
+			"message": "a chain of managers is at most 8 long"
+		},
+		{
+			"args": {
+				"team": "t-9f"
+			},
+			"code": "crew.org.policy_bound",
+			"message": "team t-9f has policy rules or a budget: change this on the desktop"
 		}
 	]
 }

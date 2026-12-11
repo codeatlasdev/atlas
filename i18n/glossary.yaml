@@ -162,6 +162,16 @@
   gender:
     pt-BR: m
   note: 'a crew group, the project-sized unit inside one crew server (docs/crew.md, #804); in the UI just "group", never "organization" or "crew" for it. "o grupo"'
+- term: team
+  pt-BR: equipe
+  gender:
+    pt-BR: f
+  note: 'a subset of one crew group with its own policy (docs/crew.md, #698); "a equipe". A crewmate is in at most one'
+- term: charter
+  pt-BR: carta
+  gender:
+    pt-BR: f
+  note: 'what one crewmate is for: its mission, the paths it owns and when to escalate (docs/crew.md, #698); text the owner writes, never a permission. "a carta"'
 - term: project
   pt-BR: projeto
 - term: service

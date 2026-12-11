@@ -57,6 +57,12 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q42 | GitHub App tokens: keep one shared token per repository (up to an hour) with audit and scrub added, or mint one per task and revoke it at the task's end (`DELETE /installation/token`)? | **Decided 2026-12-09 (#705).** Shared, as today, every helper request audited with the task. Per-task tokens cost a mint per task and a revoke that would break a concurrent task of the same repository; choose them only if a leaked token's hour matters more than that. | R8 |
 | Q43 | Storage at rest: a file at 0600 in a 0700 directory (as today), `systemd-creds` for a data key outside the crew home (systemd 250, optional), or an OS keychain? | **Decided 2026-12-09 (#705).** File at 0600 in v1. `systemd-creds` as a later option on servers that have it (it protects a disk image or a backup, not a running host). No keychain: crew servers are Linux and hostd is headless. | R8 |
 | Q44 | May an agent print a leased value (`atlas crew secret get`), or only hand it to a process (`exec`)? | **Decided 2026-12-09 (#705), changed from the first recommendation.** `exec` only by default: a printed value is in the agent's transcript and so in its model provider's logs. `get` is an owner opt-in per secret (`allow_print`), audited with `via: get`. | R8 |
+## Organization
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q26 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
+| Q27 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
 
 ## Questions the audits could not answer from code
 

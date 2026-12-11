@@ -1,3 +1,4 @@
+import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
@@ -47,6 +48,8 @@ class HostInfo {
 
   /// This crew server has secrets as leases (#705): the profile lists them and can revoke one.
   bool get hasSecrets => caps.contains(secretsCap);
+  /// This crew server has teams, charters and `reports_to` (#698).
+  bool get hasOrg => caps.contains(crewOrgCap);
 
   /// This crew server has the limits of an automation, and routines are schedule automations (#690).
   bool get hasStartGate => caps.contains(startGateCap);

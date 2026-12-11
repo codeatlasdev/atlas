@@ -4,6 +4,8 @@ import { m } from "#lib/i18n/m.ts";
 export interface HeavyJob {
 	id: string;
 	pid: number;
+	/** The account that runs the job. */
+	user: string;
 	label: string;
 	command: string;
 	cwd: string;

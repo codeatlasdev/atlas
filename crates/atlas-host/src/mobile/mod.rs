@@ -589,7 +589,14 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupInstructionsSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
-        | C::CrewmateLimitsSet { .. } => Scope::Act,
+        | C::CrewmateLimitsSet { .. }
+        // Teams and a crewmate's place (#698): the same grant as the groups they live in.
+        | C::TeamCreate { .. }
+        | C::TeamUpdate { .. }
+        | C::TeamDelete { .. }
+        | C::CrewmateOrgSet { .. } => Scope::Act,
+        // A policy write: the owner's, from the computer.
+        C::CrewmateOrgAllowDelegation { .. } => return Err("not available on mobile"),
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

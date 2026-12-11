@@ -277,6 +277,19 @@
       "optional": [],
       "required": []
     },
+    "crew_toolchain_record": {
+      "optional": [
+        "components",
+        "targets"
+      ],
+      "required": [
+        "channel"
+      ]
+    },
+    "crew_toolchain_status": {
+      "optional": [],
+      "required": []
+    },
     "crew_voice_set": {
       "optional": [
         "enabled",

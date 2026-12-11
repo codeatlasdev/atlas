@@ -13,3 +13,4 @@ pub(crate) mod secrets;
 pub(super) mod settings;
 pub(crate) mod status;
 pub(super) mod tasks;
+pub(super) mod toolchain;

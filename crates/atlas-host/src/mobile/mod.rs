@@ -622,6 +622,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewVoiceSet { .. } | C::CrewmateVoicePut { .. } | C::CrewmateTranscribe { .. } => {
             return Err("not available on mobile");
         }
+        // What the shared toolchain holds and lacks is read on a phone; installing it is the owner's, from a computer
+        // (`atlas crew toolchain sync`, which also records it).
+        C::CrewToolchainStatus {} => Scope::Read,
+        C::CrewToolchainRecord { .. } => return Err("not available on mobile"),
         C::CrewmateTriggersSet { .. } => Scope::Act,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,

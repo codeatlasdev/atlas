@@ -87,7 +87,7 @@ pub struct HostdArgs {
     pub login_as: Option<String>,
     /// List, revoke, restore or move the secrets of a crew and print the reply as JSON (`atlas crew secrets` runs this
     /// on a crew server)
-    #[arg(long, value_name = "ACTION", hide = true, value_parser = ["list", "revoke", "restore", "mode"], conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    #[arg(long, value_name = "ACTION", hide = true, value_parser = ["list", "revoke", "restore", "mode"], conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_toolchain_record"])]
     pub crew_secrets: Option<String>,
     /// With `--crew-secrets`: whose secrets, `crewmate:<id>` or `group:<id>` (`list` without it lists every owner's)
     #[arg(long, value_name = "OWNER", hide = true, requires = "crew_secrets")]
@@ -101,6 +101,10 @@ pub struct HostdArgs {
     /// With `--crew-secrets mode`: every secret of the owner
     #[arg(long, hide = true, requires = "crew_secrets")]
     pub secret_all: bool,
+    /// Tell the running daemon what `atlas crew toolchain sync` installed (`{"channel","components","targets"}`), for its
+    /// audit: `atlas crew toolchain sync` runs this on a server after it installs
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_secrets"])]
+    pub crew_toolchain_record: Option<String>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
     /// files live in `<main dir>/lab` (override with --dir); combine with --stop/--status to manage it
@@ -301,6 +305,14 @@ impl AtlasCommand for HostdArgs {
                 .await
                 .map_err(|_| not_running(&dir))?;
             println!("{}", pair_invite(&c).await?);
+            return Ok(());
+        }
+        if let Some(record) = &self.crew_toolchain_record {
+            let args: Value = serde_json::from_str(record)?;
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            c.call("crew_toolchain_record", args).await?;
             return Ok(());
         }
         if self.crew_pause || self.crew_resume {

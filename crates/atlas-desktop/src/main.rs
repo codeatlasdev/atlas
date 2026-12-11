@@ -287,6 +287,7 @@ macro_rules! handlers {
             crew::crew_server_install,
             crew::crew_browsers_status,
             crew::crew_browsers_install,
+            crew::crew_toolchain_sync,
             crew_ssh::ssh_key_resolve,
             crew::ssh_hosts_list,
             crew_ssh::ssh_keygen,

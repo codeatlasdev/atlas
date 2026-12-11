@@ -1,0 +1,23 @@
+{
+	"crew_secrets_description": "What it is for (optional)",
+	"crew_secrets_env_banner": "{count} of these are in the agents' environment, where any command can read them. Move them to leases unless an engine needs them at start.",
+	"crew_secrets_env_option": "Put it in the agent's environment",
+	"crew_secrets_hint_crewmate": "A new secret is leased: the agent reads it for one command with atlas crew secret exec, each read is recorded with its task, and it ends with the task. Values are never shown.",
+	"crew_secrets_hint_group": "Every member can read these. A member's own secret of the same name wins. A new secret is leased; values are never shown.",
+	"crew_secrets_in_use": "{count} in use",
+	"crew_secrets_inherited": "From the group",
+	"crew_secrets_may_print": "May print",
+	"crew_secrets_mode_env": "Environment",
+	"crew_secrets_mode_lease": "Lease",
+	"crew_secrets_move_all": "Move all to leases",
+	"crew_secrets_name": "Name, such as NPM_TOKEN",
+	"crew_secrets_print_option": "Let the agent print it",
+	"crew_secrets_restore": "Restore",
+	"crew_secrets_revoke": "Revoke",
+	"crew_secrets_revoke_confirm": "Revoke {name}? Agents can no longer read it. The value stays valid at its provider: rotate it there.",
+	"crew_secrets_revoked": "Revoked",
+	"crew_secrets_to_env": "Move to environment",
+	"crew_secrets_to_lease": "Move to lease",
+	"crew_secrets_unsupported": "This crew server is older than secret leases: update it with atlas crew update.",
+	"crew_secrets_value": "Value"
+}

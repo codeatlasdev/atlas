@@ -52,14 +52,7 @@
 	// ─── section nav ──────────────────────────────────────────────────────────
 
 	type SectionId =
-		| "general"
-		| "automations"
-		| "engine"
-		| "organization"
-		| "memory"
-		| "usage"
-		| "audit"
-		| "preview";
+		"general" | "automations" | "engine" | "organization" | "memory" | "usage" | "audit" | "preview";
 
 	let dryRunCap = $state(false);
 	$effect(() => {

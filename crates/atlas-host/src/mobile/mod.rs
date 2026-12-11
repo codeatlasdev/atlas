@@ -557,6 +557,13 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
+        // Organization memory (#699): the records are what crewmates are told, so changing them is `act`; reading them
+        // (their text, who wrote them, the policy) is `read`, like a crewmate's own memory.
+        C::KnowledgeList { .. } => Scope::Read,
+        C::KnowledgeAdd { .. }
+        | C::KnowledgeUpdate { .. }
+        | C::KnowledgeDecide { .. }
+        | C::KnowledgePolicySet { .. } => Scope::Act,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
         C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
         C::GroupCreate { .. }

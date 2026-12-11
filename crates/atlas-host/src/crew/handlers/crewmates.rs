@@ -575,6 +575,8 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         // i18n-ignore: log
         eprintln!("atlas crew: delete {id}: a turn is still running after {DELETE_WAITS:?}");
     }
+    // What it told its team or its crew goes back to the owner while its secrets are still there to scrub with.
+    super::super::knowledge::writer_removed(hub, &id, super::super::knowledge::WRITER_DELETED);
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
     let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
@@ -599,6 +601,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.egress.forget(&id);
         Ok::<(), String>(())
     })?;
+    // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Crewmate(id.clone()));
+    hub.crew.knowledge.unmark(&id);
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(

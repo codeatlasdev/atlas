@@ -62,6 +62,18 @@ pub struct InstallArgs {
     /// The model `--voice` fetches: `small` (about 470 MB, the default) or `base` (about 140 MB, faster).
     #[arg(long, default_value = atlas_host::crew::voice::DEFAULT_MODEL, value_parser = super::voice::model_name)]
     pub voice_model: String,
+    /// The block of addresses the crewmates' network namespaces use (a /30 each): `198.18.0.0/15` unless named. The install
+    /// refuses one that overlaps a route of the server. Not changeable while crewmates have addresses.
+    #[arg(long, value_name = "CIDR")]
+    pub net_prefix: Option<String>,
+    /// Keep crewmates on the server's own loopback (the way before network namespaces): their servers on `localhost` are then
+    /// out of their reach, and two crewmates share one port space.
+    #[arg(long)]
+    pub no_namespaces: bool,
+    /// Refused for now: crewmates' own rootless Docker needs its daemons in a unit of their own, tracked in
+    /// <https://github.com/codeatlasdev/atlas/issues/1003>. Kept so the refusal can say why.
+    #[arg(long, hide = true)]
+    pub containers: bool,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
     #[arg(long, value_enum, default_value_t = Progress::Text)]
@@ -186,7 +198,17 @@ pub(super) fn swap_outcome(code: i32, stderr: &str, target: &str) -> Result<()> 
     }
 }
 
+/// `--containers` is refused until the container daemons have a unit of their own (#1003): the one unit that exists would have to
+/// give up three of the helper's protections for every crewmate of the server.
+fn refuse_containers(args: &InstallArgs) -> Result<()> {
+    if args.containers {
+        bail!("{}", t!("cmd_crew_install_containers_unavailable"));
+    }
+    Ok(())
+}
+
 async fn run_install(args: InstallArgs) -> Result<()> {
+    refuse_containers(&args)?;
     let host = host_from_target(&args.ssh_target).to_owned();
     let r = Remote::crew(&args.ssh_target, args.port).with_identity(args.identity.clone());
     // The key is looked up first: a person without one is told before anything is installed.
@@ -333,13 +355,18 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     let ids = list_crewmates(&p, &account).await?;
     step(&t!("cmd_crew_step_isolation", count = ids.len()));
     let engines = isolation_engines();
-    for action in isolation::install_actions(
+    let net_opts = isolation::NetOpts {
+        prefix: args.net_prefix.clone(),
+        off: args.no_namespaces,
+    };
+    for action in isolation::install_actions_with(
         &account,
         &ids,
         &engines
             .iter()
             .map(|(a, c)| (*a, c.as_str()))
             .collect::<Vec<_>>(),
+        &net_opts,
     ) {
         run_action(&p, &action).await?;
     }
@@ -665,6 +692,33 @@ sudo chown {user}:{user} "$f""#,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn install_with_containers_is_refused_with_the_cause_and_the_issue_before_anything_is_touched()
+    {
+        let mut args = InstallArgs {
+            ssh_target: "ubuntu@example.com".into(),
+            yes: true,
+            port: 22,
+            identity: None,
+            sudo_password_stdin: true,
+            binary: None,
+            browsers: false,
+            voice: false,
+            voice_model: "small".into(),
+            net_prefix: None,
+            no_namespaces: false,
+            containers: false,
+            progress: Progress::Text,
+        };
+        assert!(refuse_containers(&args).is_ok());
+        args.containers = true;
+        let e = refuse_containers(&args).unwrap_err().to_string();
+        assert!(
+            e.contains("issues/1003") && e.contains("unit of their own"),
+            "{e}"
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -752,6 +806,9 @@ mod tests {
             browsers: false,
             voice: false,
             voice_model: "small".into(),
+            net_prefix: None,
+            no_namespaces: false,
+            containers: false,
             progress: Progress::Text,
         };
     }

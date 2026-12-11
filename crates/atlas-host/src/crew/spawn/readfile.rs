@@ -77,6 +77,8 @@ fn run_inner(cfg: &Config, req: &ReadReq) -> io::Result<(Response, OwnedFd)> {
         &mut cmd,
         Becoming {
             identity,
+            // `head` opens one file: it needs no network, so it stays out of the crewmate's namespace.
+            netns: None,
             leaf: procs,
             tty: false,
             cwd: &dir,
@@ -219,6 +221,7 @@ mod tests {
             resolve: super::super::exec::lookup,
             memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),
             egress: || Ok(()),
+            netns: |_| Ok(None),
             sessions_file: None,
         };
         let ask = |p: &std::path::Path| {

@@ -315,6 +315,12 @@ class CrewStore {
 		await this.refreshHost(hostKey);
 	}
 
+	/** Turn a crewmate's containers on or off (`crewmate_limits_set {containers}`); a refusal rejects with hostd's coded error. */
+	async setContainers(hostKey: string, id: string, containers: boolean): Promise<void> {
+		await hostCall("crewmate_limits_set", { ...hostArgs(hostKey), id, containers });
+		await this.refreshHost(hostKey);
+	}
+
 	/** The crew policy of a server, or the defaults while it is not read yet (or its hostd predates modes). */
 	policyOf(hostKey: string): CrewPolicy {
 		return this.servers.find((h) => h.key === hostKey)?.policy ?? DEFAULT_POLICY;

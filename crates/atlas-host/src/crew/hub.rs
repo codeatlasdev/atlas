@@ -100,6 +100,10 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// Where hostd listens for each crewmate that runs in its own network namespace (`gateway`).
+    pub(crate) gateways: super::gateway::Gateways,
+    /// The container daemons hostd keeps up (`containers`).
+    pub(crate) containers: super::containers::Containers,
     /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
     /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
     pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
@@ -170,6 +174,8 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            gateways: super::gateway::Gateways::default(),
+            containers: super::containers::Containers::default(),
             unsealed: Default::default(),
             notifier: Default::default(),
             devenv: Default::default(),
@@ -260,6 +266,9 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // Before anything that can start a task (telegram, the schedule): a crewmate left with containers on by the build that
+        // offered them has them off, with a line, so none of its tasks fails on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
@@ -294,6 +303,8 @@ impl CrewHub {
                     .map(|s| super::spawn::client::Client::at(&s.socket)),
             );
             super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
+            // Crewmates in their own network namespace report to hostd on their gateway address.
+            self.gateways.restore(&self.store);
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());

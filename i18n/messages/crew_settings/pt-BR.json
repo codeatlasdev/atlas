@@ -93,6 +93,8 @@
 	"crew_settings_browsers_row_screenshots_for_ui_work": "Capturas de tela para trabalho em UI",
 	"crew_settings_browsers_row_sudo_password": "Senha do sudo",
 	"crew_settings_browsers_row_why": "Os crewmates olham a UI que constroem: as ferramentas de captura, de UI gate e de localização precisam deles.",
+	"crew_settings_containers_hint": "Dá a este crewmate o próprio Docker, em uma rede própria: inicia quando uma tarefa precisa e para quando fica ocioso. Nunca toca no Docker deste servidor.",
+	"crew_settings_containers_label": "Containers",
 	"crew_settings_crewmate_dialog_audit": "Auditoria",
 	"crew_settings_crewmate_dialog_automations": "Automações",
 	"crew_settings_crewmate_dialog_delete_confirm": "Excluir \"{name}\"? Esta ação não pode ser desfeita.",

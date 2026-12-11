@@ -100,7 +100,7 @@ enum Commands {
 
     /// Execution daemon behind Atlas Desktop (terminals, exec, fs); started by the app
     #[command(hide = true)]
-    Hostd(commands::hostd::HostdArgs),
+    Hostd(Box<commands::hostd::HostdArgs>),
 
     /// The root services behind one Linux user per crewmate (spawn helper, provisioning); run by systemd
     #[command(hide = true, name = "crew-spawn")]
@@ -165,6 +165,11 @@ async fn main() {
     // reads like an `atlas` command line.
     if atlas_host::crew::gh_shim::invoked_as(std::env::args_os().next().as_deref()) {
         std::process::exit(atlas_host::crew::gh_shim::run());
+    }
+
+    // The same for `docker`: a crewmate with no containers gets a clear error, one with them gets the real `docker`.
+    if atlas_host::crew::docker_shim::invoked_as(std::env::args_os().next().as_deref()) {
+        std::process::exit(atlas_host::crew::docker_shim::run());
     }
 
     if let Err(e) = run().await {

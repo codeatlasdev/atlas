@@ -697,6 +697,11 @@ pub struct CrewSettings {
     /// 75 % of the machine's memory shared by `max_agents`, at least 1 GiB (`spawn::cgroup::compute_cap`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_memory_max: Option<u64>,
+    /// Memory every heavy job (the `gate` tool's runs) may use together, in bytes, before the kernel kills the gate
+    /// alone: its own cgroup under the crew's heavy node, outside every agent's leaf. `None` computes it: what the machine
+    /// has left after hostd and the agents (`spawn::cgroup::compute_heavy_cap`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy_memory_max: Option<u64>,
     /// The mode a new crewmate starts in (`crewmate_create` without `mode`).
     #[serde(default = "default_mode")]
     pub default_approval: Mode,
@@ -784,6 +789,7 @@ impl Default for CrewSettings {
             paused: false,
             max_agents: DEFAULT_MAX_AGENTS,
             agent_memory_max: None,
+            heavy_memory_max: None,
             default_approval: Mode::Ask,
             allow_bypass: true,
             voice: Default::default(),

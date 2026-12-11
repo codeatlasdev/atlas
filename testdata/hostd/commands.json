@@ -345,6 +345,7 @@
         "agent_memory_max",
         "allow_bypass",
         "default_approval",
+        "heavy_memory_max",
         "max_agents",
         "public_url",
         "short_replies",

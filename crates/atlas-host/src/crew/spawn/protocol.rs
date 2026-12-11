@@ -134,6 +134,12 @@ pub enum Request {
     /// The version of this helper: `atlas crew status` compares it with hostd's, because a helper that was not
     /// restarted after an update keeps running the old code (#693).
     Version,
+    /// The memory budget of every heavy job together (bytes; the `heavy_memory_max` setting, or the computed default,
+    /// `cgroup::compute_heavy_cap`): the `memory.max` of the crew-wide heavy node, where the `gate` tool's
+    /// `atlas run --heavy` runs outside the crewmate's own leaf. Answered with `MemoryCap` (the budget now).
+    SetHeavyMemory {
+        bytes: u64,
+    },
 }
 
 /// The helper's answer. A successful `Spawn` carries one fd next to this message.

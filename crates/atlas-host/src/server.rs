@@ -231,6 +231,10 @@ impl Hub {
         if let Some(update) = crate::update::cached(&self.registry) {
             info["update"] = update;
         }
+        // A crew server also says what its gates may use together (`crew_settings_get.heavy_memory` has the helper's answer).
+        if self.crew_host {
+            info["crew"] = json!({"heavy_memory": crate::crew::memory_cap::heavy_figures(self)});
+        }
         info
     }
 

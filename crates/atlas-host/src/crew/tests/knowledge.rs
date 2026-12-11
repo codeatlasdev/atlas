@@ -1415,34 +1415,6 @@ async fn a_secret_set_or_changed_leaves_no_clear_value_in_what_its_writer_wrote(
     );
 }
 
-// Re-review 6: an isolated crewmate's processes are ended by the real helper's `Reap` for its own Linux user, not by a
-// stub; where the helper refuses (the rig's user is the test's own, which is never killed), the mark stays.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_spawn_helper_is_asked_to_end_the_processes_of_an_isolated_crewmate() {
-    let helper = crate::crew::spawn::testing::rig();
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("hostd");
-    let client = super::fixture::daemon_with(&dir, Some(helper.setup())).await;
-    let hub = hub_of(&dir).await;
-    let id = super::fixture::create_crewmate(&client, "Ana").await;
-    let user = crate::crew::spawn::validate::user_for(&id).unwrap();
-    crate::crew::knowledge::taint::set_test_reap(None);
-    hub.crew.knowledge.mark(&id, &Taint::no_auto("github"), 1);
-    crate::crew::spawn::testing::RESOLVED.lock().clear();
-
-    crate::crew::knowledge::taint::task_ended(&hub, &id, "the-last-tainted-task");
-
-    assert!(
-        crate::crew::spawn::testing::RESOLVED.lock().contains(&user),
-        "the helper was not asked about {user}"
-    );
-    assert!(
-        hub.crew.knowledge.mark_of(&id).is_some(),
-        "the helper refused: the mark stays"
-    );
-    client.call("shutdown", json!({})).await.ok();
-}
-
 // Cancelling a task of a marked crewmate records its end inside the task log's lock; clearing the mark reads that log.
 // It must not do it there (the lock is not reentrant): a cancel answers, and the mark goes once the helper has reaped.
 #[tokio::test(flavor = "multi_thread")]

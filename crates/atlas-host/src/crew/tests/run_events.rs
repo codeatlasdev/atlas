@@ -87,7 +87,7 @@ fn seqs(evs: &[Value]) -> Vec<u64> {
 
 /// `live` as the clients' fixture holds it: what changes from run to run (ids, the clock, how long a call took) is
 /// pinned, the shape is what the producer wrote (`contract::check` writes it with `UPDATE_FIXTURES=1`).
-fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
+pub(super) fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
     let mut text = live.to_string();
     for (real, pinned) in ids {
         text = text.replace(real, pinned);
@@ -103,7 +103,10 @@ fn pin_numbers(v: &mut Value) {
         Value::Object(m) => {
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
-                    ("ts" | "since", Value::Number(_)) => *x = json!(1_700_000_000u64),
+                    ("ts" | "since" | "started_at" | "finished_at", Value::Number(_)) => {
+                        *x = json!(1_700_000_000u64)
+                    }
+                    ("rev", Value::Number(_)) => *x = json!(7),
                     ("gen", Value::Number(_)) => *x = json!(1_700_000_000_000u64),
                     ("duration_ms", Value::Number(_)) => *x = json!(1250),
                     ("age_s", Value::Number(_)) => *x = json!(42),
@@ -654,6 +657,31 @@ async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
     // `crew_attention` is a read, too, and says only which call waits, never what it is.
     let r = phone.call("crew_attention", json!({})).await.unwrap();
     assert_eq!(r["ok"], true, "{r}");
+
+    // The reply as it is written and the cursor (R12, #709) are reads: a phone that may only read asks for both pushes
+    // and for both commands.
+    let r = phone
+        .call(
+            "push_wants",
+            json!({"caps": [CAP, "crew_stream", "crew_sync", "unknown_cap"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(
+        r["data"]["caps"],
+        json!(["crew_run_events", "crew_stream", "crew_sync"]),
+        "the ones hostd knows, and no other: {r}"
+    );
+    let r = phone.call("crew_sync", json!({})).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["data"]["state"], "snapshot", "{r}");
+    let r = phone
+        .call("crew_text_since", json!({"id": rig.id, "task": "t1"}))
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["data"]["settled"], false, "{r}");
 }
 
 /// A fake omp that parks its task on a `choose` card when the prompt says "pick one", and, given an answer,

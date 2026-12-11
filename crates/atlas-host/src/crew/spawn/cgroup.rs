@@ -568,6 +568,9 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1 << 30;
+    /// A uid no process of this machine has.
+    #[cfg(target_os = "linux")]
+    const UNUSED_UID: u32 = 4_000_000_000;
 
     #[test]
     fn the_default_cap_is_three_quarters_of_memory_shared_by_the_agents() {
@@ -995,13 +998,19 @@ mod tests {
     #[test]
     #[ignore = "run inside a systemd unit by a_reap_ends_every_process_in_the_crewmates_leaf_whatever_its_uid_and_no_other_leaf"]
     fn inside_reap_leaf() {
-        use super::super::exec::{Ids, lookup};
+        use super::super::exec::Ids;
         use super::super::protocol::{Request, Response};
         use super::super::server::{Config, Memory, Server};
         use std::time::{Duration, Instant};
 
-        fn as_nobody(_: &str) -> std::io::Result<Ids> {
-            lookup("nobody")
+        // A uid nothing runs as. `Reap` also ends every process of the crewmate's uid, and the root tests of this module
+        // run in parallel on the one machine: resolving to `nobody` here SIGKILLed the jobs the other tests run as `nobody`
+        // (the "fits" gate of `inside_heavy_budget` died with no OOM kill and a 7 MiB peak: #1096).
+        fn a_uid_nothing_runs_as(_: &str) -> std::io::Result<Ids> {
+            Ok(Ids {
+                uid: UNUSED_UID,
+                gid: UNUSED_UID,
+            })
         }
         if !inside("inside_reap_leaf") {
             return;
@@ -1020,7 +1029,7 @@ mod tests {
             std::fs::write(dir.join("cgroup.procs"), child.id().to_string()).unwrap();
             child
         };
-        // Root-owned: a kill by the crewmate's uid (nobody here) cannot touch these two.
+        // Root-owned: a kill by the crewmate's uid (one nothing runs as here) cannot touch these two, only the leaf kill can.
         let (mut inside_leaf, mut inside_leaf2) = (put_in(&mine_dir), put_in(&mine_dir));
         let mut elsewhere = put_in(&other_dir);
         let cfg = Config {
@@ -1029,7 +1038,7 @@ mod tests {
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
             rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
-            resolve: as_nobody,
+            resolve: a_uid_nothing_runs_as,
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
             netns: |_| Ok(None),
@@ -1245,7 +1254,7 @@ mod tests {
         let engines_s = engines.to_string_lossy().into_owned();
         let root = t.path().join("cm").to_string_lossy().into_owned();
         let agent_leaf = pool.leaf(user).unwrap();
-        // A job of the crewmate in a heavy leaf that allocates `mb` MiB, answers `allocated` and ends.
+        // A job of the crewmate in a heavy leaf that allocates `mb` MiB and ends.
         let job = |mb: u64| {
             let w = Where {
                 engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
@@ -1253,10 +1262,10 @@ mod tests {
                 capture: crate::crew::spawn::layout::CAPTURE_DIR,
                 rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
             };
-            let fake = format!(
-                "x=$(head -c {} /dev/zero | tr '\\0' a); echo allocated",
-                mb << 20
-            );
+            // `dd` reads `mb` MiB into one buffer and exits: it touches `mb` MiB plus a few MiB of its own, whatever
+            // the allocator. (A shell variable made of that many bytes peaks at about twice that, and more
+            // with some allocators; #1096.) `exec` makes dd the job, so an OOM kill is the job's own SIGKILL.
+            let fake = format!("exec dd if=/dev/zero of=/dev/null bs={mb}M count=1 2>/dev/null");
             let req = SpawnReq {
                 user: user.into(),
                 argv: vec!["claude".into()],
@@ -1285,7 +1294,8 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(50));
             }
         };
-        // 96 MiB: over the agent's cap (64 MiB), under the budget (256 MiB, even with the shell's copy of it).
+        // 96 MiB: over the agent's cap (64 MiB) by 32 MiB, under the budget (256 MiB) by 160 MiB, which is the margin
+        // for the job's own few MiB and the page cache of its binaries charged to the leaf.
         let (mut fits, fits_leaf) = job(96);
         let node = fits_leaf.dir.parent().unwrap().to_path_buf();
         assert_eq!(node.file_name().unwrap(), HEAVY_NODE, "{}", node.display());
@@ -1296,7 +1306,14 @@ mod tests {
             "a gate under the heavy budget must finish: {st:?}"
         );
         assert_eq!(fits_leaf.oom_kills(), 0);
-        // 600 MiB: over the budget.
+        // It did hold more than the agent's cap, so the pass is not vacuous.
+        let peak: u64 = std::fs::read_to_string(fits_leaf.dir.join("memory.peak"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(peak > 64 << 20, "the gate's leaf peaked at {peak} bytes");
+        // 600 MiB: over the budget by 344 MiB.
         let (mut over, over_leaf) = job(600);
         let st = wait(&mut over.child);
         assert_eq!(st.signal(), Some(atlas_core::sys::SIGKILL), "{st:?}");

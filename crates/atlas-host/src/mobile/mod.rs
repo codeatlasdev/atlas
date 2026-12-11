@@ -550,6 +550,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        // Where a crewmate's AG-UI agent is, and how its last run went; never the credential.
+        | C::CrewAguiEngineGet { .. }
+        // The endpoint's address and its tokens by name and prefix: never a secret or a hash.
+        | C::CrewAguiGet {}
         | C::PushWants { .. }
         | C::CrewmateMemory { .. }
         // The bytes of an image sent with a task: reading what the thread shows.
@@ -640,6 +644,13 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewmateBudgetRaise { .. } => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
         C::CrewSettingsGet {} => Scope::Read,
+        // Where a crewmate's prompts go is the owner's to choose, on the computer: a phone could send a task's text and
+        // a thread's history to any address (#706).
+        C::CrewAguiEngineSet { .. } | C::CrewAguiSet { .. } | C::CrewAguiTokenCreate { .. } => {
+            return Err("not available on mobile");
+        }
+        // A phone that lost its owner's trust in a client can cut the client off: revoking only ever narrows.
+        C::CrewAguiTokenRevoke { .. } => Scope::Act,
         // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift
         // what the owner put on a crewmate (#681).
         C::CrewPolicyGet { .. } => Scope::Read,

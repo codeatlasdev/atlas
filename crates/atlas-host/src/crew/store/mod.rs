@@ -31,7 +31,10 @@ mod usage;
 mod waiting;
 pub use origin::{GithubOrigin, GithubOriginKind, GithubUser};
 
-/// `<hostd dir>/crew/<id>/`: where a crewmate keeps everything (definition, tasks, memory, work tree).
+/// `<hostd dir>/crew/<id>/`: hostd's own record of a crewmate (definition, tasks, memory, AG-UI files). Hostd's alone: an
+/// isolated crewmate runs as its own Linux user and cannot enter the hostd dir (0700); its home, work tree, task
+/// worktrees and what its agent may read live under `<cm root>/<slug>/` (`spawn::layout::Isolated`, `ATLAS_CREW_CM_ROOT`).
+/// Without isolation (a Mac or a Windows hostd) the agent runs as hostd's own user, which already has this dir.
 pub(crate) fn crewmate_dir_in(base: &Path, id: &str) -> PathBuf {
     base.join(DIR).join(id)
 }

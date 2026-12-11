@@ -45,7 +45,7 @@ impl Drop for Engine {
 
 /// A task of the crewmate in the store, as the runner would have made it (shaped by `f`), and its pane key.
 /// It is running, and its runner holds it: the only kind of task a read is for.
-async fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
+pub(super) async fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
     let mut t = Task::new("test", "look");
     t.id = id.to_string();
     t.state = crate::crew::store::TaskState::Running;
@@ -62,7 +62,7 @@ async fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
 }
 
 /// A secret as the owner sets it, through the command every client sends.
-async fn set(client: &HostClient, id: &str, key: &str, value: &str, mode: Option<&str>) {
+pub(super) async fn set(client: &HostClient, id: &str, key: &str, value: &str, mode: Option<&str>) {
     let mut args = json!({"id": id, "key": key, "value": value});
     if let Some(m) = mode {
         args["mode"] = json!(m);
@@ -70,12 +70,12 @@ async fn set(client: &HostClient, id: &str, key: &str, value: &str, mode: Option
     client.call("crewmate_secret_set", args).await.unwrap();
 }
 
-async fn hub(rig: &Rig) -> Arc<Hub> {
+pub(super) async fn hub(rig: &Rig) -> Arc<Hub> {
     hub_of(&rig.dir).await
 }
 
 /// `POST /crew/<id>/<route>` with the hook endpoint's token, as the agent's `atlas` does: `(status, body)`.
-async fn post(dir: &Path, id: &str, route: &str, body: Value) -> (u16, Value) {
+pub(super) async fn post(dir: &Path, id: &str, route: &str, body: Value) -> (u16, Value) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let get = |k: &str| {
@@ -103,7 +103,7 @@ async fn post(dir: &Path, id: &str, route: &str, body: Value) -> (u16, Value) {
     )
 }
 
-async fn read_secret(rig: &Rig, pane: &str, name: &str, via: &str) -> (u16, Value) {
+pub(super) async fn read_secret(rig: &Rig, pane: &str, name: &str, via: &str) -> (u16, Value) {
     post(
         &rig.dir,
         &rig.id,
@@ -1270,7 +1270,7 @@ async fn a_line_of_a_multi_line_secret_is_scrubbed() {
 #[test]
 fn no_code_reads_secrets_outside_the_broker() {
     // (the method, the files allowed to call it)
-    let readers: [(&str, &[&str]); 5] = [
+    let readers: [(&str, &[&str]); 6] = [
         (
             ".secret_env(",
             &["runner/conversation.rs", "devenv/gate.rs"],
@@ -1285,6 +1285,11 @@ fn no_code_reads_secrets_outside_the_broker() {
             &["voice/mod.rs", "store/mod.rs", "store/secrets.rs"],
         ),
         (".visible_secrets(", &["secrets/mod.rs", "secrets/route.rs"]),
+        // Whether a name can be leased, never its value: the registry checks a server's secrets against it.
+        (
+            ".can_lease_secret(",
+            &["capability/mod.rs", "store/secrets.rs"],
+        ),
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/crew");
     let mut files = vec![];

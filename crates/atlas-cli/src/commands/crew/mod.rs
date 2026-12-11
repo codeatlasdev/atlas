@@ -547,6 +547,16 @@ impl AtlasCommand for CapabilitiesArgs {
     }
 }
 
+/// Secret names, comma separated: the definition lists them as strings, a crewmate's view as `{name, available}`.
+fn names(list: &serde_json::Value) -> String {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().or_else(|| x["name"].as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The registry as lines a person reads. The state words are machine words (`granted`, `revoked`, ...): the same ones
 /// `--json` carries, so nobody has to translate one to find the other.
 fn capabilities_text(v: &serde_json::Value) -> String {
@@ -562,6 +572,13 @@ fn capabilities_text(v: &serde_json::Value) -> String {
                 s["label"].as_str().unwrap_or_default(),
                 s["command"].as_str().unwrap_or_default()
             )),
+        }
+        let needs = names(&s["secrets"]);
+        if !needs.is_empty() {
+            out.push(format!(
+                "    {}",
+                t!("cmd_crew_caps_needs", secrets = needs)
+            ));
         }
     }
     if let Some(eff) = v.get("effective") {
@@ -591,6 +608,21 @@ fn capabilities_text(v: &serde_json::Value) -> String {
                 },
                 s["code"].as_str().unwrap_or_default()
             ));
+            let missing = names(&serde_json::Value::Array(
+                s["secrets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|x| x["available"] == false)
+                    .map(|x| x["name"].clone())
+                    .collect(),
+            ));
+            if !missing.is_empty() {
+                out.push(format!(
+                    "    {}",
+                    t!("cmd_crew_caps_missing", secrets = missing)
+                ));
+            }
         }
     }
     for e in v["errors"].as_array().into_iter().flatten() {
@@ -1049,6 +1081,10 @@ mod capabilities_tests {
             }
         });
         let text = capabilities_text(&v);
+        assert!(
+            !text.contains("secrets"),
+            "a server with none lists none: {text}"
+        );
         assert!(text.contains("docs  Docs  npx"), "{text}");
         assert!(text.contains("bad: not json"), "{text}");
         assert!(text.contains("capture  revoked  crew"), "{text}");
@@ -1058,5 +1094,30 @@ mod capabilities_tests {
         );
         assert!(text.contains("docs  granted"), "{text}");
         assert!(text.contains("servers/bad"), "{text}");
+    }
+
+    // #991: `--json` carries a server's secrets and which one a crewmate cannot use; the table says the same, names only.
+    #[test]
+    fn the_text_names_the_secrets_a_server_needs_and_the_one_the_crewmate_cannot_use() {
+        let v = json!({
+            "servers": [{"name": "linear", "label": "Linear", "command": "npx", "secrets": ["LINEAR_API_KEY", "TEAM_KEY"]}],
+            "effective": {
+                "engine": "claude",
+                "tools": [],
+                "servers": [{"name": "linear", "granted": true, "code": "secret",
+                             "secrets": [{"name": "LINEAR_API_KEY", "available": true},
+                                         {"name": "TEAM_KEY", "available": false}]}]
+            }
+        });
+        let text = capabilities_text(&v);
+        assert!(text.contains("LINEAR_API_KEY, TEAM_KEY"), "{text}");
+        assert!(
+            text.contains("this crewmate cannot use: TEAM_KEY"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("cannot use: LINEAR_API_KEY"),
+            "an available secret is not listed as missing: {text}"
+        );
     }
 }

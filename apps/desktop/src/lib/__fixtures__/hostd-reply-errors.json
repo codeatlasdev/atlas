@@ -31,6 +31,7 @@
 		"crew.capability.invalid",
 		"crew.capability.core",
 		"crew.capability.limit",
+		"crew.capability.secret",
 		"crew.secret.unknown",
 		"crew.dry_run.invalid",
 		"crew.replay.newer",
@@ -328,6 +329,14 @@
 			},
 			"code": "crew.capability.limit",
 			"message": "at most 64 entries or servers"
+		},
+		{
+			"args": {
+				"name": "LINEAR_API_KEY",
+				"server": "linear"
+			},
+			"code": "crew.capability.secret",
+			"message": "the server linear needs the secret LINEAR_API_KEY and this crewmate cannot lease it: set it for the crewmate or its group (or restore it) first"
 		},
 		{
 			"args": {

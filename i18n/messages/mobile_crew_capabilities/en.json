@@ -9,6 +9,7 @@
 	"mobile_crew_capabilities_refused_crewmate": "Switched off for this crewmate.",
 	"mobile_crew_capabilities_refused_project": "Switched off for this repository. Change it on the computer.",
 	"mobile_crew_capabilities_refused_team": "Switched off for this team. Change it on the computer.",
+	"mobile_crew_capabilities_secret": "Not started: {name} cannot use the secret {secrets}. Set it for {name} or its group on the computer.",
 	"mobile_crew_capabilities_server_switch": "Let {name} use {server}",
 	"mobile_crew_capabilities_servers_empty": "None yet. The owner adds them on the computer.",
 	"mobile_crew_capabilities_servers_title": "External tool servers",

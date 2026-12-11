@@ -12,6 +12,7 @@
     "hostd_wire_capability_invalid": "278eaba19193",
     "hostd_wire_capability_limit": "1441c6487494",
     "hostd_wire_capability_not_found": "8552856eb781",
+    "hostd_wire_capability_secret": "d8b41e742171",
     "hostd_wire_cli_not_found": "82db0e86538a",
     "hostd_wire_closed": "9c77acba29da",
     "hostd_wire_crewmate_archived": "4cea99973e72",

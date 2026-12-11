@@ -57,6 +57,14 @@ class ExternalTool {
 }
 
 /// One registered external MCP server, as one crewmate has it.
+/// A secret a server needs and whether the crewmate can lease it now.
+class ServerSecret {
+  const ServerSecret({required this.name, required this.available});
+
+  final String name;
+  final bool available;
+}
+
 class ServerView {
   const ServerView({
     required this.name,
@@ -64,6 +72,7 @@ class ServerView {
     required this.granted,
     required this.rendered,
     required this.tools,
+    this.secrets = const [],
     this.code,
     this.scope,
   });
@@ -75,10 +84,19 @@ class ServerView {
   /// Handed to the engine at the next turn.
   final bool rendered;
 
-  /// `not_granted`, `revoked`, `unreadable`, `definition` or `engine`.
+  /// `not_granted`, `revoked`, `unreadable`, `definition`, `engine` or `secret`.
   final String? code;
   final GrantScope? scope;
   final List<ExternalTool> tools;
+
+  /// The secrets the server needs, by name (never a value), and whether this crewmate can lease each one now.
+  final List<ServerSecret> secrets;
+
+  /// The names of the secrets this crewmate cannot lease.
+  List<String> get missingSecrets => [
+    for (final x in secrets)
+      if (!x.available) x.name,
+  ];
 
   bool get locked =>
       code == 'unreadable' ||
@@ -91,6 +109,13 @@ class ServerView {
     rendered: j['rendered'] == true,
     code: j['code'] as String?,
     scope: j['scope'] as String?,
+    secrets: [
+      for (final x in (j['secrets'] as List?) ?? const [])
+        ServerSecret(
+          name: (x as Map)['name'] as String? ?? '',
+          available: x['available'] == true,
+        ),
+    ],
     tools: [
       for (final t in (j['tools'] as List?) ?? const [])
         ExternalTool(

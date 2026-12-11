@@ -1558,9 +1558,41 @@ mod tests {
     #[test]
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn an_io_cap_throttles_reads_and_writes_of_the_leaf_on_the_whole_disk() {
-        if let Err(why) = in_delegated_unit("inside_io_cap") {
-            eprintln!("skipped: {why}");
+        match in_delegated_unit("inside_io_cap") {
+            Err(why) => eprintln!("skipped: {why}"),
+            Ok(text) => {
+                if let Some(line) = text.lines().find(|l| l.contains(IO_CAP_SKIP)) {
+                    annotate_io_cap_skip(line);
+                }
+            }
         }
+    }
+
+    /// What the inside test prints, with the reason, when this machine cannot show an `io.max` cap.
+    #[cfg(target_os = "linux")]
+    const IO_CAP_SKIP: &str = "io cap not exercised:";
+
+    /// Say in the PR's checks that the io cap was not exercised: a GitHub annotation (`::warning`) with the disk, the runner
+    /// image and the evidence. Written to the real stdout, which the test harness does not capture, so a pass shows it too.
+    #[cfg(target_os = "linux")]
+    fn annotate_io_cap_skip(evidence: &str) {
+        use std::io::Write;
+        let image = format!(
+            "{} {}",
+            std::env::var("ImageOS").unwrap_or_else(|_| "unknown image".into()),
+            std::env::var("ImageVersion").unwrap_or_default()
+        );
+        let line = format!("{} (runner image {})", evidence.trim(), image.trim());
+        let mut out = std::io::stdout();
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            // The annotation's message is one line: `%0A` is a newline in it.
+            let msg = line
+                .replace('%', "%25")
+                .replace('\r', "%0D")
+                .replace('\n', "%0A");
+            let _ = writeln!(out, "::warning title=io cap not exercised::{msg}");
+        }
+        let _ = writeln!(out, "{line}");
     }
 
     #[cfg(target_os = "linux")]
@@ -1580,7 +1612,7 @@ mod tests {
         let disk = match io_device_for_path(dir) {
             Ok(d) => d,
             Err(why) => {
-                eprintln!("skipped: {why}");
+                eprintln!("{IO_CAP_SKIP} {why}");
                 return;
             }
         };
@@ -1650,8 +1682,10 @@ mod tests {
         })();
         if let Err(why) = probe {
             eprintln!(
-                "skipped: direct I/O on {} is not seen by the block layer of {disk}: {why}",
-                dir.display()
+                "{IO_CAP_SKIP} direct I/O on {} is not seen by the block layer of {disk}: {}",
+                dir.display(),
+                // One line: the outer test lifts it into a GitHub annotation.
+                why.lines().collect::<Vec<_>>().join("; ")
             );
             return;
         }

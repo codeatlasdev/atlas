@@ -1292,9 +1292,31 @@ mod tests {
         assert_eq!(node.file_name().unwrap(), HEAVY_NODE, "{}", node.display());
         assert!(!fits_leaf.dir.starts_with(&agent_leaf.dir));
         let st = wait(&mut fits.child);
+        let diag = || {
+            let f = |d: &Path, n: &str| {
+                std::fs::read_to_string(d.join(n)).unwrap_or_else(|e| format!("<{e}>"))
+            };
+            format!(
+                "leaf events {:?} peak {:?} current {:?} stat {:?} | node events {:?} peak {:?} max {:?} | thp {:?} | {:?}",
+                f(&fits_leaf.dir, "memory.events"),
+                f(&fits_leaf.dir, "memory.peak"),
+                f(&fits_leaf.dir, "memory.current"),
+                f(&fits_leaf.dir, "memory.stat"),
+                f(&node, "memory.events"),
+                f(&node, "memory.peak"),
+                f(&node, "memory.max"),
+                std::fs::read_to_string("/sys/kernel/mm/transparent_hugepage/enabled"),
+                std::fs::read_to_string("/proc/meminfo").map(|m| m
+                    .lines()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .join(";")),
+            )
+        };
         assert!(
             st.success(),
-            "a gate under the heavy budget must finish: {st:?}"
+            "a gate under the heavy budget must finish: {st:?} {}",
+            diag()
         );
         assert_eq!(fits_leaf.oom_kills(), 0);
         // It did hold more than the agent's cap, so the pass is not vacuous.

@@ -4,7 +4,10 @@
 //! task named by a pane key); the owner's side is the wire's own commands (`knowledge::handle`), so what is read back
 //! is what a client reads. No daemon, no process: a scratch hub like the other scenarios.
 //!
-//! "Team" is the crewmate's group here, because that is what `knowledge::scope::scopes_of` computes today (#1086).
+//! A scope called `team` is the crewmate's *group* today (`knowledge::scope::scopes_of`), not R1's team inside a group
+//! (#1086). The bullets whose claim is about that team boundary (G2, a record in the appropriate scope; G3, a team's
+//! members retrieve it) therefore stay `pending(#1086)`; what is checked here is what holds as the scenario states it:
+//! provenance (G1) and who cannot read (G4: another group, another crewmate's scope, a task a stranger's text started).
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -13,12 +16,11 @@ use super::{Check, KAI, PAT, World, expect};
 use crate::crew::handlers::groups;
 use crate::crew::knowledge::{self, agent, prompt};
 use crate::crew::pane;
-use crate::crew::store::{ProjectRef, Taint, Task, TaskState};
+use crate::crew::store::{Taint, Task, TaskState};
 use crate::protocol::HostCmd;
 
 /// A crewmate of no group at all that the others' group is not.
 const OUTSIDER: &str = "omp-1";
-const REPO: &str = "https://github.com/acme/api";
 const OWNER: &str = "owner";
 
 fn host(cmd: &str, args: Value) -> Result<HostCmd, String> {
@@ -45,7 +47,7 @@ fn move_to(w: &World, crewmate: &str, group: &str) -> Check {
         .map_err(String::from)
 }
 
-/// The crew of the scenario: Pat (who works on `REPO`) and Kai share the group "Payments", the outsider is in the group
+/// The crew of the scenario: Pat and Kai share the group "Payments", the outsider is in the group
 /// "Web". Returns the world and the id of "Payments".
 fn crew() -> Result<(World, String), String> {
     let w = World::new().map_err(|e| e.to_string())?;
@@ -54,21 +56,6 @@ fn crew() -> Result<(World, String), String> {
     move_to(&w, PAT, &payments)?;
     move_to(&w, KAI, &payments)?;
     move_to(&w, OUTSIDER, &web)?;
-    let mut pat = w
-        .hub
-        .crew
-        .store
-        .load_crewmate(PAT)
-        .map_err(|e| e.to_string())?;
-    pat.project = Some(ProjectRef::Git {
-        url: REPO.into(),
-        branch: None,
-    });
-    w.hub
-        .crew
-        .store
-        .save_crewmate(&pat)
-        .map_err(|e| e.to_string())?;
     Ok((w, payments))
 }
 
@@ -169,143 +156,10 @@ pub(super) fn g1() -> Check {
     })
 }
 
-/// It is stored in the appropriate scope: each scope an agent names is one hostd computed from its group, its repository
-/// and its id, a shared scope waits for the owner (the default policy) while its own is active, and a scope it is not in is
-/// refused and holds nothing.
-pub(super) fn g2() -> Check {
-    let (w, payments) = crew()?;
-    let (_, key) = running(&w, PAT, |_| {})?;
-    let mut ids = vec![];
-    for (scope, text) in [
-        ("crewmate", "Pat keeps the staging key in the vault."),
-        ("team", "Payments reviews every migration."),
-        ("project", "The api repository builds with make."),
-        ("crew", "Every crewmate signs its commits."),
-    ] {
-        let r = agent::add(
-            &w.hub,
-            PAT,
-            &call(&key, json!({"scope": scope, "text": text})),
-        )?;
-        ids.push((
-            scope,
-            r["id"].as_str().ok_or("no id")?.to_string(),
-            r["status"].clone(),
-        ));
-    }
-    let team_key = format!("team:{payments}");
-    for (name, key_of, status) in [
-        ("crewmate", format!("crewmate:{PAT}"), "active"),
-        ("team", team_key.clone(), "pending"),
-        ("project", "project:".to_string(), "pending"),
-        ("crew", "crew".to_string(), "pending"),
-    ] {
-        let (_, id, said) = ids.iter().find(|(s, ..)| *s == name).ok_or("missing")?;
-        let rec = records(&w, None)?
-            .into_iter()
-            .find(|r| r["id"] == id.as_str())
-            .ok_or_else(|| format!("no {name} record"))?;
-        let scope = rec["scope"].as_str().unwrap_or_default();
-        expect(
-            scope.starts_with(&key_of) && rec["status"] == status && *said == status,
-            || {
-                format!(
-                    "{name}: stored in {scope} as {}, the agent was told {said}",
-                    rec["status"]
-                )
-            },
-        )?;
-    }
-    // Listed under its own scope, and only there.
-    let only_team = records(&w, Some(&team_key))?;
-    expect(
-        only_team.len() == 1
-            && only_team[0]["text"].as_str() == Some("Payments reviews every migration."),
-        || format!("the team scope holds {only_team:?}"),
-    )?;
-    // A scope of a group it is not in is refused and nothing is written there.
-    let web = w
-        .hub
-        .crew
-        .store
-        .group_of(OUTSIDER)
-        .ok_or("the outsider has no group")?;
-    let before = records(&w, None)?.len();
-    let refused = agent::add(
-        &w.hub,
-        PAT,
-        &call(
-            &key,
-            json!({"scope": format!("team:{web}"), "text": "a fact for another team"}),
-        ),
-    );
-    expect(refused.is_err(), || {
-        "a crewmate wrote to a team it is not in".into()
-    })?;
-    expect(
-        records(&w, None)?.len() == before && records(&w, Some(&format!("team:{web}")))?.is_empty(),
-        || "a refused add left a record".into(),
-    )
-}
-
-/// Authorized agents can retrieve it: a crewmate of the same group does not see the team's fact while it waits for the
-/// owner, and finds it, as quoted data naming its writer, in a search and in the block of its next prompt once the owner
-/// approves it.
-pub(super) fn g3() -> Check {
-    let (w, _) = crew()?;
-    let (_, pat_key) = running(&w, PAT, |_| {})?;
-    let (task, kai_key) = running(&w, KAI, |_| {})?;
-    let added = agent::add(
-        &w.hub,
-        PAT,
-        &call(&pat_key, json!({"scope": "team", "text": FACT})),
-    )?;
-    let id = added["id"].as_str().ok_or("no id")?;
-    let ask = || {
-        agent::search(
-            &w.hub,
-            KAI,
-            &call(&kai_key, json!({"query": "deploys staging queue"})),
-        )
-    };
-    expect(found(&ask()?).is_empty(), || {
-        "a record the owner has not approved was retrieved".into()
-    })?;
-    owner(
-        &w,
-        "knowledge_decide",
-        json!({"id": id, "action": "approve"}),
-    )?;
-    let hit = ask()?;
-    expect(found(&hit) == [id], || {
-        format!("the team did not find its fact: {hit}")
-    })?;
-    let r = &hit["records"][0];
-    expect(
-        r["quoted"]
-            .as_str()
-            .is_some_and(|q| q.contains(FACT) && q.starts_with('>'))
-            && r["source"]["crewmate"] == PAT
-            && r["scope"].as_str().is_some_and(|s| s.starts_with("team:")),
-        || format!("{r}"),
-    )?;
-    let kai = w
-        .hub
-        .crew
-        .store
-        .load_crewmate(KAI)
-        .map_err(|e| e.to_string())?;
-    let mut next = Task::new("test", "how do deploys reach staging");
-    next.id = task;
-    let block = prompt::block(&w.hub, &kai, &next, crate::crew::now_s());
-    expect(block.ids == [id] && block.text.contains(FACT), || {
-        format!("the prompt block is {:?}", block.text)
-    })
-}
-
-/// Unauthorized agents cannot: a crewmate of another group, and a task of the group's own crewmate that a stranger's text
-/// started, retrieve nothing of an approved team fact, are told the scope is unknown (the answer for one that does not
-/// exist), cannot write to it, and the outsider's prompt carries none of it.
+/// Unauthorized agents cannot: a crewmate of another group retrieves nothing of an approved shared fact, is told the scope
+/// is unknown (the answer for one that does not exist), cannot write to it, and its prompt carries none of it; a crewmate
+/// of the same group cannot read another's own scope; a task a stranger's text started reads its own scope only.
+/// Not claimed: that a member of another *team* of the same group cannot read a team record (#1086).
 pub(super) fn g4() -> Check {
     let (w, payments) = crew()?;
     let (_, pat_key) = running(&w, PAT, |_| {})?;
@@ -320,8 +174,17 @@ pub(super) fn g4() -> Check {
         "knowledge_decide",
         json!({"id": id, "action": "approve"}),
     )?;
+    let private = agent::add(
+        &w.hub,
+        PAT,
+        &call(
+            &pat_key,
+            json!({"scope": "crewmate", "text": "Pat keeps the staging key in the vault."}),
+        ),
+    )?;
+    let private = private["id"].as_str().ok_or("no id")?;
     let team = format!("team:{payments}");
-    // Sanity: an authorized reader does find it, so the refusals below are not an empty store.
+    // Sanity: an authorized reader does find the shared one, so the refusals below are not an empty store.
     let (_, kai_key) = running(&w, KAI, |_| {})?;
     let kai = agent::search(
         &w.hub,
@@ -329,8 +192,25 @@ pub(super) fn g4() -> Check {
         &call(&kai_key, json!({"query": "deploys staging"})),
     )?;
     expect(found(&kai) == [id], || {
-        "the team's own member cannot read it".into()
+        format!("the group's own member cannot read it: {kai}")
     })?;
+    // A crewmate's own scope is its own, even for the one beside it in the group.
+    let vault = agent::search(
+        &w.hub,
+        KAI,
+        &call(&kai_key, json!({"query": "staging key vault"})),
+    )?;
+    expect(!found(&vault).contains(&private), || {
+        format!("Kai read Pat's own scope: {vault}")
+    })?;
+    let other = agent::search(
+        &w.hub,
+        KAI,
+        &call(&kai_key, json!({"scope": format!("crewmate:{PAT}")})),
+    )
+    .err()
+    .ok_or("Kai searched Pat's scope by its key")?;
+    expect(other.contains("unknown scope"), || other.clone())?;
 
     let (_, out_key) = running(&w, OUTSIDER, |_| {})?;
     let by_query = agent::search(
@@ -343,13 +223,8 @@ pub(super) fn g4() -> Check {
     })?;
     let e = agent::search(&w.hub, OUTSIDER, &call(&out_key, json!({"scope": team})))
         .err()
-        .ok_or("an outsider searched the team's scope by its key")?;
+        .ok_or("an outsider searched the group's scope by its key")?;
     expect(e.contains("unknown scope"), || e.clone())?;
-    // Its own "team" is its own group's, which holds nothing of Payments'.
-    let own = agent::search(&w.hub, OUTSIDER, &call(&out_key, json!({"scope": "team"})))?;
-    expect(found(&own).is_empty(), || {
-        format!("an outsider's team scope held it: {own}")
-    })?;
     let before = records(&w, None)?.len();
     let e = agent::add(
         &w.hub,
@@ -360,7 +235,7 @@ pub(super) fn g4() -> Check {
         ),
     )
     .err()
-    .ok_or("an outsider wrote to the team")?;
+    .ok_or("an outsider wrote to the group's scope")?;
     expect(
         e.contains("unknown scope") && records(&w, None)?.len() == before,
         || e.clone(),
@@ -381,7 +256,7 @@ pub(super) fn g4() -> Check {
         block.text.clone()
     })?;
 
-    // A task of Kai that a stranger's text started reads its own scope only, so the team's fact is not its to know.
+    // A task of Kai that a stranger's text started reads its own scope only, so the shared fact is not its to know.
     let (_, tainted_key) = running(&w, KAI, |t| {
         t.no_auto = true;
         t.run.taint = Some(Taint::no_auto("github"));
@@ -392,6 +267,6 @@ pub(super) fn g4() -> Check {
         &call(&tainted_key, json!({"query": "deploys staging queue"})),
     )?;
     expect(found(&tainted).is_empty(), || {
-        format!("a task a stranger's text started read the team's fact: {tainted}")
+        format!("a task a stranger's text started read the shared fact: {tainted}")
     })
 }

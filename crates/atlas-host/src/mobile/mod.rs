@@ -635,6 +635,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift
         // what the owner put on a crewmate (#681).
         C::CrewPolicyGet { .. } => Scope::Read,
+        // The result of a rehearsal and the list of recordings: nothing a `crewmate_audit` read does not show. Recording itself
+        // is the owner's choice at their own computer.
+        C::CrewDryRun { .. } | C::CrewReplays { .. } => Scope::Read,
+        C::CrewmateRecordingSet { .. } => return Err("not available on mobile"),
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
         // The registry of external MCP servers (#704): a phone reads it, and grants or revokes at one crewmate's scope.
         // A server definition names a command that runs as a crewmate with the owner's secrets, and a grant at the crew,

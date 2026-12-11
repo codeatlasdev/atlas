@@ -162,6 +162,12 @@ const TOOLS: &[ToolDef] = &[
         schema: schema_estimate,
         control: None,
     },
+    ToolDef {
+        name: "atlas_crew_dry_run",
+        description: "Read-only; starts no agent, spends no token and touches no repository. Rehearses a policy or trigger change of an Atlas Crew crewmate against a recorded task, and says what the crew server would decide: {report, id, crewmate, engine, replay, overlay, spent, recorded_usage, steps, summary}. Each step is an `event` (what the start gate did with an event: fired or skipped, and why), a `call` (the decision on a tool call of the recording: `decision` allow, hold or deny, its `source` (rail, policy, default, mode, grant), the `rule` and its file, the journal `class`) or an `end`. With `policy` or `triggers` the recording is played twice, on the crew as it is and with your change applied to a copy, and each step carries what it said `before`; `summary.changed` counts the decisions that moved. Calls after the first held or denied one are marked `after_stop`: a real agent would have taken another path. Use it after you edit a policy file or a trigger, before the owner applies it. Reads the hostd directory (default: this computer's) and writes nothing in it.",
+        schema: super::crew_dry_run::schema,
+        control: None,
+    },
 ];
 
 fn schema_no_args() -> Value {
@@ -368,6 +374,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
             &atlas_core::taskcache::Cache::default_cache(),
             &atlas_core::heavy::Dir::default_dir(),
         ),
+        "atlas_crew_dry_run" => super::crew_dry_run::call(args).await,
         _ => wait_ready(root, args).await,
     }
 }
@@ -1156,7 +1163,8 @@ mod tests {
                 "atlas_heavy_status",
                 "atlas_last_result",
                 "atlas_affected",
-                "atlas_estimate"
+                "atlas_estimate",
+                "atlas_crew_dry_run"
             ]
         );
         for t in c.as_array().unwrap() {

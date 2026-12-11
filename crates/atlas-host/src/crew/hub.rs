@@ -106,6 +106,9 @@ pub(crate) struct CrewHub {
     /// The registry of external MCP servers and the grants that say who may use what (`capability`): files under
     /// `<hostd dir>/capabilities/`.
     pub(crate) capabilities: super::capability::CapabilityStore,
+    /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
+    /// steps it reports.
+    dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
     /// Organization memory: the records of every scope and their write policy (`knowledge`).
     pub(crate) knowledge: super::knowledge::Knowledge,
 }
@@ -159,8 +162,24 @@ impl CrewHub {
             delegations: Default::default(),
             delegation_book: Default::default(),
             capabilities: super::capability::CapabilityStore::new(dir),
+            dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
         })
+    }
+
+    /// Give a hub that was never started (the scratch hub of a dry run) its back reference, which the runner needs to
+    /// run a task. `start` does the same for a live one, and then goes on to start everything else.
+    pub(crate) fn attach(&self, hub: std::sync::Weak<Hub>) {
+        let _ = self.hub_ref.set(hub);
+    }
+
+    /// The dry run this hub is, if it is one.
+    pub(crate) fn dry_run(&self) -> Option<&Arc<super::dry_run::Session>> {
+        self.dry.get()
+    }
+
+    pub(crate) fn set_dry_run(&self, session: Arc<super::dry_run::Session>) {
+        let _ = self.dry.set(session);
     }
 
     /// Whether the kill switch is on. Every path that would start a task or fire an automation asks.

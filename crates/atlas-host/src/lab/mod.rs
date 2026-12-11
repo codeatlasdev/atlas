@@ -225,6 +225,9 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateCapabilitySet { .. }
         | C::CapabilityServerSet { .. }
         | C::CapabilityServerDelete { .. }
+        | C::CrewDryRun { .. }
+        | C::CrewReplays { .. }
+        | C::CrewmateRecordingSet { .. }
         | C::CrewEngineLogin { .. }
         | C::CrewEngineStatus { .. }
         | C::CrewSettingsSet { .. } => Route::Refuse("lab hostd does not run crewmates"),

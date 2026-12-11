@@ -6,6 +6,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod dry;
 pub(crate) mod launch;
 pub mod omp;
 pub(crate) mod omp_mcp;
@@ -268,6 +269,17 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } else {
         ctx
     };
+
+    // A dry run: the recorded stream is parsed by the module of the engine that printed it, whatever the crewmate's
+    // engine is (`dry`); nothing is started.
+    if let Some(replay) = ctx.exec.replay() {
+        return match replay.body {
+            dry::Body::Claude => claude::run(ctx).await,
+            dry::Body::Codex => codex::run(ctx).await,
+            dry::Body::Opencode => opencode::run(ctx).await,
+            dry::Body::Omp => omp::run(ctx).await,
+        };
+    }
 
     // In tests, a fake binary overrides all engine dispatch.
     // Clone out of the lock before awaiting so the guard is not held across an await point.

@@ -23,6 +23,9 @@
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
 	import CapabilitiesSection from "#lib/crew/settings/CapabilitiesSection.svelte";
+	import DryRunSection from "#lib/crew/settings/DryRunSection.svelte";
+	import { hasDryRun } from "#lib/crew/dryRun.ts";
+	import { hostCall } from "#lib/host.ts";
 	import OrgSection from "#lib/crew/settings/OrgSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
@@ -50,7 +53,24 @@
 	// ─── section nav ──────────────────────────────────────────────────────────
 
 	type SectionId =
-		"general" | "automations" | "engine" | "organization" | "tools" | "memory" | "usage" | "audit";
+		| "general"
+		| "automations"
+		| "engine"
+		| "organization"
+		| "tools"
+		| "memory"
+		| "usage"
+		| "audit"
+		| "preview";
+
+	let dryRunCap = $state(false);
+	$effect(() => {
+		if (!open || !crew.selected) return;
+		const key = crew.selected.hostKey;
+		hostCall("info", key ? { host: key } : {})
+			.then((info) => (dryRunCap = hasDryRun(info)))
+			.catch(() => (dryRunCap = false));
+	});
 
 	const sections = $derived([
 		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },
@@ -68,6 +88,8 @@
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
 		{ id: "audit" as SectionId, label: m.crew_settings_crewmate_dialog_audit() },
+		// Only on a crew server that can rehearse a change (`crew_dry_run`).
+		...(dryRunCap ? [{ id: "preview" as SectionId, label: m.crew_dry_run_title() }] : []),
 	]);
 	let activeSection = $state<SectionId>("general");
 	const activeLabel = $derived(
@@ -175,6 +197,8 @@
 					<MemorySection {crewmate} {settings} />
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
+				{:else if activeSection === "preview"}
+					<DryRunSection {crewmate} />
 				{:else}
 					<UsageSection {crewmate} {settings} />
 				{/if}

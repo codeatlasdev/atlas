@@ -744,7 +744,7 @@ pub(crate) fn who_of<'a>(
 
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
-fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
+pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
     let work = crewmate
         .as_ref()
@@ -1211,7 +1211,7 @@ async fn decide_call(
 }
 
 /// The [`approval_records::action_hash`] of a call of `pane`, relative paths taken against its work tree.
-fn action_hash_of(hub: &Hub, pane: &str, tool: &str, input: &Value) -> String {
+pub(crate) fn action_hash_of(hub: &Hub, pane: &str, tool: &str, input: &Value) -> String {
     let work = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
         .map(|c| work_dir_of(hub, &c, pane::task_id(pane, &c.id)));

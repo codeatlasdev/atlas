@@ -31,6 +31,8 @@
 		"crew.capability.invalid",
 		"crew.capability.core",
 		"crew.capability.limit",
+		"crew.dry_run.invalid",
+		"crew.replay.newer",
 		"crew.knowledge.not_found",
 		"crew.knowledge.full",
 		"crew.knowledge.forbidden",
@@ -323,6 +325,22 @@
 			},
 			"code": "crew.capability.limit",
 			"message": "at most 64 entries or servers"
+		},
+		{
+			"args": {
+				"field": "events",
+				"reason": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
+			},
+			"code": "crew.dry_run.invalid",
+			"message": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
+		},
+		{
+			"args": {
+				"max": 1,
+				"version": 2
+			},
+			"code": "crew.replay.newer",
+			"message": "this replay is format 2; this atlas reads up to 1: update atlas"
 		},
 		{
 			"args": {

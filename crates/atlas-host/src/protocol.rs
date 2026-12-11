@@ -158,6 +158,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`,
         // `capability_server_delete` and the `capability_changed` push (#704).
         v.push("crew_capabilities");
+        // `crew_dry_run`, `crew_replays` and `crewmate_recording_set` (R11, #708): what hostd would decide for a recorded task or
+        // a timeline of events, rehearsed in a scratch hub that starts no process and reaches nothing.
+        v.push("crew_dry_run");
         // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
         // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
         // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
@@ -1095,6 +1098,45 @@ pub enum HostCmd {
         #[serde(default)]
         command_id: Option<String>,
     },
+    /// A dry run (cap `crew_dry_run`, R11): what hostd would decide for a recorded task or a timeline of events, in a scratch
+    /// hub on a read-only copy of this server's configuration, with the change under test applied to the copy. It starts no
+    /// process, opens no connection and writes nothing outside the scratch directory (`crew::dry_run`). `replay` is the
+    /// replay file's text, or `replay_ref` (`task:<id>[:<turn>]`) names a recording of the crewmate's; `policy` is a list
+    /// of `crew_policy_set` arguments (`scope`, `id`, `rules`, `budget`, ...) and `triggers` the crewmate's triggers as a
+    /// whole, both applied to the copy only; `events` is `[{at, kind?, trigger?, text?, key?, repo?}]` (left out, one task
+    /// starts now as `origin` says: `owner`, `automatic`, `stranger` or `delegated`). Replies with the report: its `steps`
+    /// say, per event and per tool call, what the gate and the approval path decide and why. Not for a `crewmate:<id>`
+    /// connection. Audited as `dry_run`.
+    CrewDryRun {
+        crewmate: String,
+        #[serde(default)]
+        replay: Option<String>,
+        #[serde(default)]
+        replay_ref: Option<String>,
+        #[serde(default)]
+        policy: Vec<serde_json::Value>,
+        #[serde(default)]
+        triggers: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        events: Vec<serde_json::Value>,
+        #[serde(default)]
+        origin: Option<String>,
+        #[serde(default)]
+        prompt: Option<String>,
+    },
+    /// The recordings of a crewmate (cap `crew_dry_run`): `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`,
+    /// newest first. Names and sizes only.
+    CrewReplays {
+        crewmate: String,
+    },
+    /// Turn the recording of a crewmate's headless turns on or off (cap `crew_dry_run`, `recording.json`; `keep` is how many
+    /// files stay, 1 to 200, default 20). Owner only, and not from a phone. Audited as `config_changed {field: "recording"}`.
+    CrewmateRecordingSet {
+        id: String,
+        enabled: bool,
+        #[serde(default)]
+        keep: Option<usize>,
+    },
     CrewmateUsage {
         #[serde(default)]
         id: Option<String>,
@@ -1515,6 +1557,8 @@ impl From<Failure> for String {
 /// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
 /// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
 /// | `crew.capability.limit` | `max` | more grants in a file, or more servers, than hostd keeps |
+/// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
+/// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
 /// | `crew.knowledge.not_found` | `id` | no knowledge record with this id |
 /// | `crew.knowledge.full` | `scope` | the scope holds 200 live records: retract or delete some first |
 /// | `crew.knowledge.forbidden` | none | a crewmate's own connection used a knowledge command |
@@ -1564,6 +1608,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::handlers::capability::INVALID,
     crate::crew::handlers::capability::CORE_TOOL,
     crate::crew::handlers::capability::LIMIT,
+    crate::crew::dry_run::INVALID,
+    crate::crew::dry_run::script::NEWER,
     crate::crew::knowledge::NOT_FOUND,
     crate::crew::knowledge::FULL,
     crate::crew::knowledge::FORBIDDEN,
@@ -1854,6 +1900,11 @@ mod tests {
             ),
             crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
             crate::crew::handlers::capability::limit_coded(64),
+            crate::crew::dry_run::invalid(
+                "events",
+                "event 2: the crewmate has no enabled trigger of kind webhook to give it to",
+            ),
+            crate::crew::dry_run::script::newer(2),
             crate::crew::knowledge::not_found("k-1a2b"),
             crate::crew::knowledge::full("team:g-1a2b"),
             crate::crew::knowledge::forbidden(),

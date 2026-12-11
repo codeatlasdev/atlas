@@ -139,6 +139,8 @@ mod delegation;
 mod devenv;
 #[cfg(unix)]
 mod dry_run;
+#[cfg(all(test, unix))]
+mod durable_approvals;
 #[cfg(unix)]
 mod egress;
 #[cfg(unix)]

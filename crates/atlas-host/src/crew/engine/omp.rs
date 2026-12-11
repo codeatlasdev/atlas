@@ -118,7 +118,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } = launch::rpc(ctx.exec, cmd, "omp").await?;
 
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -162,7 +162,15 @@ pub(super) async fn drive_rpc_for_test(
     stdout: impl tokio::io::AsyncRead + Unpin,
     text: &super::TextSink<'_>,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
-    drive_rpc(stdin, stdout, "go", None, Some(text)).await
+    drive_rpc(
+        stdin,
+        stdout,
+        "go",
+        None,
+        Some(text),
+        &super::TurnCancel::new(),
+    )
+    .await
 }
 
 /// Send the prompt, collect the reply, obtain the session file path.
@@ -172,6 +180,7 @@ async fn drive_rpc(
     prompt: &str,
     tools: Option<&super::ToolSink<'_>>,
     text: Option<&super::TextSink<'_>>,
+    cancel: &super::TurnCancel,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
@@ -203,8 +212,22 @@ async fn drive_rpc(
         duration_ms: None,
     };
     let mut prompt_done = false;
+    // The turn was asked to stop (a held call suspends the run, `runner::suspend`): omp is told to abort, and the session is
+    // read once it has ended what it was doing, so the file holds the call.
+    let mut aborted = false;
 
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+    loop {
+        let next = tokio::select! {
+            l = lines.next_line() => l.map_err(|e| e.to_string())?,
+            () = cancel.stop_asked(), if !aborted => {
+                aborted = true;
+                let abort = serde_json::json!({"id": "a", "type": "abort"}).to_string();
+                let _ = stdin.write_all(format!("{abort}\n").as_bytes()).await;
+                let _ = stdin.flush().await;
+                continue;
+            }
+        };
+        let Some(line) = next else { break };
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -246,6 +269,13 @@ async fn drive_rpc(
                             break;
                         }
                     }
+                }
+                // Aborted, and the agent ended: nothing more comes, the session is complete now.
+                if aborted && !prompt_done {
+                    prompt_done = true;
+                    let get_state = serde_json::json!({"id": "g", "type": "get_state"}).to_string();
+                    let _ = stdin.write_all(format!("{get_state}\n").as_bytes()).await;
+                    let _ = stdin.flush().await;
                 }
             }
             // The usage of a model call is on the assistant's message (`message.usage`, recorded in
@@ -404,6 +434,8 @@ export default function atlasApproval(pi) {{
     const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
     const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
     const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
+    // This turn's own secret, from its env only (a file of the crewmate's is shared by its tasks).
+    const TURN  = process.env.ATLAS_TURN_SECRET || "";
 
     pi.on("tool_call", async (event) => {{
         // Fail-closed: the tool runs only on an explicit "allow"; every other end blocks it and says which.
@@ -419,6 +451,7 @@ export default function atlasApproval(pi) {{
                     }},
                     body: JSON.stringify({{
                         pane_key: PANE,
+                        turn: TURN,
                         payload: {{ tool_name: event.toolName, tool_input: event.input }},
                     }}),
                     // Longer than hostd's own wait, which answers first (and audits it).
@@ -626,10 +659,16 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) =
-            drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
-                .await
-                .unwrap();
+        let (reply, session_file, _) = drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
         assert_eq!(session_file.as_deref(), Some("/s.jsonl"));
         let seen = seen.into_inner().unwrap();
@@ -660,9 +699,16 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
-            .await
-            .unwrap();
+        drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         let ran = tape.of("t1");
         assert_eq!(ran.len(), 2, "the read is no command: {ran:?}");
         let (kept, removed) = guard_strip_unproven("All tests pass.", &ran);

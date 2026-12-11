@@ -90,6 +90,8 @@ fn pre_tool_use(
     };
     let body = json!({
         "pane_key": ep.pane_key,
+        // This turn's own secret: the decision route accepts a pane's calls only with it (`runner::suspend::turn_is_calling`).
+        "turn": env("ATLAS_TURN_SECRET"),
         "payload": {"tool_name": event["tool_name"], "tool_input": event["tool_input"]},
     })
     .to_string();
@@ -190,6 +192,7 @@ mod tests {
             "ATLAS_HOOK_PORT" => Some("4000".into()),
             "ATLAS_HOOK_TOKEN" => Some("tok".into()),
             "ATLAS_PANE_KEY" => Some(PANE.into()),
+            "ATLAS_TURN_SECRET" => Some("turn-secret".into()),
             "ATLAS_CREWMATE_ID" => Some("3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b".into()),
             _ => None,
         }
@@ -232,6 +235,7 @@ mod tests {
         assert_eq!(seen[0].0, "/hook/codex/decision");
         let body: Value = serde_json::from_str(&seen[0].1).unwrap();
         assert_eq!(body["pane_key"], PANE);
+        assert_eq!(body["turn"], "turn-secret");
         assert_eq!(body["payload"]["tool_name"], "Bash");
         assert_eq!(body["payload"]["tool_input"]["command"], "ls");
     }

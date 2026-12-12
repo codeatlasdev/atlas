@@ -363,6 +363,7 @@ impl Audit {
     /// line is written. So the order on disk is the order of the chain. The flush, which can take a disk's time, is
     /// after the locks, on the file that was written. The cursor moves only once the write succeeded: a failed write
     /// leaves no hole in `seq` and no hash nobody wrote.
+    #[allow(unused_assignments)]
     fn append(
         &self,
         path: &Path,

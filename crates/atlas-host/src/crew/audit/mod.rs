@@ -834,9 +834,9 @@ fn archive_files(log: &Path) -> Vec<(u64, PathBuf, Archive)> {
     out
 }
 
-/// Compress every rotated file of `log` that waits, then keep the newest `cap` archives. Each archive is written
-/// under a temporary name, flushed and renamed, then its source goes: a crash leaves a whole archive or none, and a
-/// file that fails stays for the next rotation to try again (and is logged).
+/// Compress every rotated file of `log` that waits, then keep the newest `cap` archives (by the time they were
+/// written). Each archive is written under a temporary name, flushed and renamed, then its source goes: a crash leaves
+/// a whole archive or none, and a file that fails stays for the next rotation to try again (and is logged).
 fn archive_pending(log: &Path, cap: usize) {
     for (_, file, state) in archive_files(log) {
         match state {
@@ -853,8 +853,21 @@ fn archive_pending(log: &Path, cap: usize) {
             eprintln!("atlas crew: audit: cannot archive {}: {e}", file.display());
         }
     }
-    let all = archive_files(log);
-    for (_, file, _) in all.iter().take(all.len().saturating_sub(cap)) {
+    // The oldest archives go, by the time each was written (its modification time, then its number): a number is a
+    // segment's first `seq`, which is low for the newest segment of a chain that began again. A file still waiting
+    // for its archive holds entries nothing else has and is never dropped.
+    let mut done: Vec<(std::time::SystemTime, u64, PathBuf)> = archive_files(log)
+        .into_iter()
+        .filter(|(_, _, state)| *state == Archive::Done)
+        .map(|(n, file, _)| {
+            let written = std::fs::metadata(&file)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (written, n, file)
+        })
+        .collect();
+    done.sort();
+    for (_, _, file) in done.iter().take(done.len().saturating_sub(cap)) {
         let _ = std::fs::remove_file(file);
     }
 }

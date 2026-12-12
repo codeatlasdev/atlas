@@ -913,6 +913,51 @@ fn a_file_whose_first_seq_is_the_largest_number_still_gets_a_free_name() {
     assert!(!next.exists() && next != taken, "{next:?}");
 }
 
+// Archives are pruned by age, not by number: a number is a segment's first `seq`, so a segment of a chain that began
+// again from 1 has a low one though it is the newest. The age is the archive's modification time (when it was
+// written): the audit never reads the archives back to prune them (a gunzip of up to 100 files per rotation), and an
+// edited `ts` inside one is no harder to forge than an edited time, which only moves what is dropped first. A file
+// still waiting for its archive is never pruned, whatever its number.
+#[test]
+fn archives_are_pruned_oldest_first_by_age_and_a_waiting_file_is_never_pruned() {
+    use std::io::Write;
+    let f = fx();
+    let dir = f.store.crewmate_dir("c1");
+    let log = dir.join("audit.jsonl");
+    let t0 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let gz = |name: &str, seq: u64, age: u64| {
+        let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+        writeln!(e, "{{\"seq\":{seq},\"ts\":{age},\"kind\":\"tool_call\"}}").unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, e.finish().unwrap()).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(t0 + std::time::Duration::from_secs(age))
+            .unwrap();
+    };
+    // Three archives of one chain, the oldest first, then a segment of a chain that began again from 1 (the newest).
+    gz("audit.jsonl.100.gz", 100, 1);
+    gz("audit.jsonl.200.gz", 200, 2);
+    gz("audit.jsonl.300.gz", 300, 3);
+    gz("audit.jsonl.1.gz", 1, 4);
+    // A file waiting for its archive that cannot be read (a folder in its place) stays waiting, and so stays.
+    std::fs::create_dir(dir.join("audit.jsonl.2.archiving")).unwrap();
+    archive_pending(&log, 3);
+    let names: Vec<String> = listing(&dir);
+    assert_eq!(
+        names,
+        [
+            "audit.jsonl.1.gz",
+            "audit.jsonl.2.archiving",
+            "audit.jsonl.200.gz",
+            "audit.jsonl.300.gz"
+        ],
+        "the oldest archive goes, the newest stays whatever its number, a waiting file stays"
+    );
+}
+
 // An archive does not take a name another segment has. The first `seq` of a file names it, and two files can have
 // the same one: a chain that started again from 1 (its tail was planted or cut), or a file with no numbered line (0).
 // A rename over a waiting file replaces it, and a waiting file whose `.gz` exists is dropped as already archived:
@@ -946,6 +991,7 @@ fn a_segment_never_takes_the_name_of_one_that_is_archived_or_waiting() {
             line["seq"].as_u64().unwrap()
         };
         while first_of_rotated() == 1 {
+            assert!(n < 400, "no rotation set `.1` aside: {:?}", listing(&dir));
             record_n(&a, "c1", n, n + 1);
             n += 1;
             a.flush_archives();

@@ -178,3 +178,53 @@ async fn a_restart_deletes_the_endpoint_files_a_crash_left() {
     assert!(!stale.exists(), "the file of a task whose token is gone");
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A live upgrade hands the terminals to the new hostd with their agents untouched. The agent of a task the old hostd was running is
+// then an orphan of the run recovery replaces: its token died with the old hostd, and the resumed run starts an agent of its own with a
+// token and endpoint file of its own. Recovery ends the old one, so two agents never act on one task.
+#[tokio::test(flavor = "multi_thread")]
+async fn recovery_ends_an_agent_the_old_hostd_left_running_and_the_resumed_run_has_a_working_token()
+{
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Upgraded").await;
+    let task = log_live_task(&dir, &id, "t-upgrade");
+    // The old agent: a process of the old run in the task's pane, as the takeover leaves it in `hub.sessions`.
+    let pane = crate::crew::pane::key(&id, &task);
+    let old = client
+        .call(
+            "pty_create",
+            json!({"cwd": tmp.path(), "argv": ["sleep", "600"], "scope": {"pane_key": pane}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hub = super::fixture::hub_of(&dir).await;
+    let session = hub.sessions.lock().get(&old).cloned().unwrap();
+    assert!(session.exited().is_none(), "the old agent is alive");
+
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("resumed").script(),
+    ));
+    crate::crew::runner::recover(&hub);
+
+    // The resumed run reports with its own token and endpoint file, and finishes.
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["result"], "resumed", "{done}");
+    crate::crew::runner::set_test_agent_bin(None);
+    let start = std::time::Instant::now();
+    while session.exited().is_none() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the agent of the replaced run is still running"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

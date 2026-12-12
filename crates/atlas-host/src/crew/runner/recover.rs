@@ -96,7 +96,13 @@ pub(crate) fn recover(hub: &Hub) {
         for t in tasks.into_iter().rev() {
             match t.state {
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
-                TaskState::Running => resumed.push(interrupted_and_stored(hub, crewmate, t)),
+                TaskState::Running => {
+                    // An agent a live upgrade handed over (`handoff`: the terminals move to the new hostd, children untouched)
+                    // belongs to the run being replaced. Its token died with the old hostd, and the resumed run starts an agent of
+                    // its own: two agents on one task would both act (a second pull request) and one would answer for the other.
+                    super::kill_running(hub, &crewmate.id, &t.id);
+                    resumed.push(interrupted_and_stored(hub, crewmate, t))
+                }
                 // The card of a dropped start or of a delegation the owner has not answered has no run behind it: it stays
                 // a card until the owner answers.
                 TaskState::WaitingAction

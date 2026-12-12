@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "c5cc2f6bbc3c0dc8523370ac4c25e3b0a974b4f4"
+source_sha: "861233047e6a1900194188a24a2ead26387b0a66"
 translation: machine
 ---
 
@@ -677,7 +677,7 @@ Reiniciar o serviço (uma atualização, um reboot, uma queda) não perde nada q
 | `waiting_action` | continua esperando com o card; a resposta (`crewmate_action_answer`) ainda a continua |
 | segurando uma pergunta `ask_user` | a pergunta é descartada (o agente dela se foi) e um passo avisa |
 
-Uma tarefa retomada leva `resumed: true`, uma contagem `restarts` e um passo "The server restarted; running this task again". Depois de 2 reinícios a tarefa não é retomada de novo: o terceiro a falha com um erro que cita os reinícios, então uma tarefa que derruba o servidor não entra em loop. Um crew pausado não retoma nada até você clicar em **Retomar**. Uma chamada retida ao vivo não sobrevive: o prompt pertencia ao processo do agente que morreu, e a tarefa retomada pergunta de novo. Uma chamada já [suspensa](#aprovacoes-duraveis) sobrevive: é um card, e seu prompt é anunciado de novo.
+Uma tarefa retomada leva `resumed: true`, uma contagem `restarts` e um passo "The server restarted; running this task again". Depois de 2 reinícios a tarefa não é retomada de novo: o terceiro a falha com um erro que cita os reinícios, então uma tarefa que derruba o servidor não entra em loop. Depois de um upgrade ao vivo do hostd (os terminais passam ao novo com seus agentes intactos), a recuperação encerra o agente de cada tarefa que retoma, então dois agentes nunca trabalham na mesma tarefa. Um crew pausado não retoma nada até você clicar em **Retomar**. Uma chamada retida ao vivo não sobrevive: o prompt pertencia ao processo do agente que morreu, e a tarefa retomada pergunta de novo. Uma chamada já [suspensa](#aprovacoes-duraveis) sobrevive: é um card, e seu prompt é anunciado de novo.
 
 ### O diário de chamadas
 

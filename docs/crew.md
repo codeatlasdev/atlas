@@ -730,7 +730,7 @@ Restarting the service (an upgrade, a reboot, a crash) loses nothing a user star
 | `waiting_action` | still waiting with its card; the answer (`crewmate_action_answer`) still continues it |
 | holding an `ask_user` question | the question is dropped (its agent is gone) and a step says so |
 
-A resumed task carries `resumed: true`, a `restarts` count and a step "The server restarted; running this task again". After 2 restarts a task is not resumed again: the third one fails it with an error that names the restarts, so a task that takes the server down cannot loop. A paused crew resumes nothing until **Resume**. A tool call held live does not survive: the prompt belonged to the dead agent process, and the resumed task asks again. A call already [suspended](#durable-approvals) does: it is a card, and its prompt is announced again.
+A resumed task carries `resumed: true`, a `restarts` count and a step "The server restarted; running this task again". After 2 restarts a task is not resumed again: the third one fails it with an error that names the restarts, so a task that takes the server down cannot loop. After a live upgrade of hostd (the terminals move to the new one with their agents untouched), recovery ends the agent of every task it resumes, so two agents never work on one task. A paused crew resumes nothing until **Resume**. A tool call held live does not survive: the prompt belonged to the dead agent process, and the resumed task asks again. A call already [suspended](#durable-approvals) does: it is a card, and its prompt is announced again.
 
 ### The tool-call journal
 

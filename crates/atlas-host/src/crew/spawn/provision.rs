@@ -553,6 +553,8 @@ pub struct System {
     pub smb_conf: PathBuf,
     /// `extrausers`' passwd and group files (libnss-extrausers), whose accounts `nsswitch.conf` may add to the local ones.
     pub extrausers: PathBuf,
+    /// The directories of systemd userdb's JSON records ([`super::layout::USERDB_DIRS`]): a record can carry any uid or gid.
+    pub userdb: Vec<PathBuf>,
     /// The network namespaces this service holds.
     pub nets: netns::Namespaces,
 }
@@ -583,6 +585,10 @@ impl System {
             sssd_conf: PathBuf::from("/etc/sssd/sssd.conf"),
             smb_conf: PathBuf::from("/etc/samba/smb.conf"),
             extrausers: PathBuf::from("/var/lib/extrausers"),
+            userdb: super::layout::USERDB_DIRS
+                .iter()
+                .map(PathBuf::from)
+                .collect(),
             nets: Default::default(),
         }
     }
@@ -923,13 +929,19 @@ impl System {
             &netns::read_smb(&self.smb_conf),
         ));
         // Accounts a file cannot list: the default base is given only where all of them are local. With a directory service in
-        // NSS the admin names a base (`atlas crew install --containers --subid-base`) that lies outside its ids.
+        // NSS, NIS accounts behind a `+` line of a compat file, or systemd userdb records, the admin names a base
+        // (`atlas crew install --containers --subid-base`) that lies outside their ids.
         if net.subid_base.is_none()
             && !net.subid_ranges.contains_key(user)
-            && let Some(source) = netns::remote_accounts(&read(&self.nsswitch))
+            && let Some(why) = netns::unlisted_accounts(
+                &read(&self.nsswitch),
+                &read(&self.passwd),
+                &read(&self.group),
+                &self.userdb,
+            )
         {
             return Err(io::Error::other(format!(
-                "this server takes accounts from a source other than files ({source} in nsswitch.conf), whose ids cannot be proved free of \
+                "this server takes accounts from {why}, whose ids cannot be proved free of \
                  the default subuid base {:#x}: name a base outside them with `atlas crew install <server> --containers --subid-base <N>` \
                  (a multiple of 65536, below 2^31)",
                 netns::SUBID_BASE
@@ -2211,6 +2223,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.sssd_conf = dir.path().join("sssd.conf");
         system.smb_conf = dir.path().join("smb.conf");
         system.extrausers = dir.path().join("extrausers");
+        system.userdb = vec![dir.path().join("userdb-etc"), dir.path().join("userdb-run")];
         system.resolv = dir.path().join("resolv.conf");
         system.net_state = dir.path().join("netns.json");
         system.net_rules = dir.path().join("netns.nft");
@@ -3017,6 +3030,112 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         .unwrap();
         sb.system.subids(A).unwrap();
         assert_eq!(range_of(&sb), Some((0x6002_0000, netns::SUBID_COUNT)));
+    }
+
+    // #1127: with `compat`, a line starting with `+` in /etc/passwd or /etc/group pulls in NIS accounts no file lists, so the
+    // default base is not given; `files` ignores that line, and a base the admin names lifts the refusal.
+    #[test]
+    fn a_plus_line_behind_compat_needs_a_base() {
+        let give = |nsswitch: &str, passwd: &str, group: &str| {
+            let sb = with_account(1);
+            std::fs::write(&sb.system.nsswitch, nsswitch).unwrap();
+            let p = std::fs::read_to_string(&sb.system.passwd).unwrap();
+            std::fs::write(&sb.system.passwd, format!("{p}{passwd}")).unwrap();
+            std::fs::write(&sb.system.group, group).unwrap();
+            let r = sb.system.subids(A);
+            (sb, r)
+        };
+        let compat = "passwd: compat systemd\ngroup: compat systemd\n";
+        for (passwd, group, db) in [
+            ("+::::::\n", "", "passwd"),
+            ("+@staff::::::\n", "", "passwd"),
+            ("", "staff:x:50:\n+:::\n", "group"),
+            ("", "+@netgroup:::\n", "group"),
+        ] {
+            let (sb, r) = give(compat, passwd, group);
+            let e = r.unwrap_err().to_string();
+            assert!(
+                e.contains("--subid-base") && e.contains(&format!("in {db}")),
+                "{passwd}{group}: {e}"
+            );
+            assert_eq!(range_of(&sb), None, "{passwd}{group}");
+            // The admin's base, recorded at the install, is what lets it through.
+            let mut net = netns::NetState::load(&sb.system.net_state).unwrap();
+            net.subid_base = Some(0x6000_0000);
+            net.save(&sb.system.net_state).unwrap();
+            sb.system.subids(A).unwrap();
+            assert_eq!(
+                range_of(&sb).map(|r| r.0 >= 0x6000_0000),
+                Some(true),
+                "{passwd}{group}"
+            );
+        }
+        // Not NIS: `files` does not read the line, compat with no `+` line has none, and a `+` that does not start a line is
+        // part of a field.
+        for (nsswitch, passwd) in [
+            ("passwd: files\ngroup: files\n", "+::::::\n"),
+            (compat, "bob:x:2000:100:+:/h:/bin/sh\n"),
+            (compat, " +::::::\n"),
+            (compat, ""),
+        ] {
+            let (sb, r) = give(nsswitch, passwd, "");
+            r.unwrap_or_else(|e| panic!("{nsswitch}{passwd}: {e}"));
+            assert!(range_of(&sb).is_some(), "{nsswitch}{passwd}");
+        }
+    }
+
+    // #1127: a systemd userdb record can carry any uid or gid, and is not parsed: any `*.user` or `*.group` file in one of the
+    // userdb directories makes the install name a base; other files, and a directory that is not there, do not.
+    #[test]
+    fn a_systemd_userdb_record_needs_a_base() {
+        let sb = with_account(1);
+        std::fs::write(
+            &sb.system.nsswitch,
+            "passwd: files systemd\ngroup: files systemd\n",
+        )
+        .unwrap();
+        for (i, noise) in [
+            "README",
+            "alice.user.bak",
+            "user",
+            ".group.swp",
+            "alice.users",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let dir = &sb.system.userdb[i % 2];
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(noise), "{}").unwrap();
+        }
+        sb.system.subids(A).unwrap();
+        assert!(range_of(&sb).is_some(), "no record: the default base");
+        for (dir, record) in [
+            (0, "alice.user"),
+            (1, "1610612736.user"),
+            (1, "staff.group"),
+        ] {
+            let sb = with_account(1);
+            std::fs::write(&sb.system.nsswitch, "passwd: files systemd\n").unwrap();
+            let d = &sb.system.userdb[dir];
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(
+                d.join(record),
+                r#"{"userName":"alice","uid":1610612736,"gid":1610612736}"#,
+            )
+            .unwrap();
+            let e = sb.system.subids(A).unwrap_err().to_string();
+            assert!(
+                e.contains("--subid-base") && e.contains(record),
+                "{record}: {e}"
+            );
+            assert_eq!(range_of(&sb), None, "{record}");
+            let mut net = netns::NetState::load(&sb.system.net_state).unwrap();
+            net.subid_base = Some(0x6000_0000);
+            net.save(&sb.system.net_state).unwrap();
+            sb.system.subids(A).unwrap();
+            assert!(range_of(&sb).is_some(), "{record}: with a base");
+        }
     }
 
     // F1: the crewmates' tables are checked where `nft list` can run (this service has `CAP_NET_ADMIN`): a namespace is not handed

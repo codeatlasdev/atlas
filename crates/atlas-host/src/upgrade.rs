@@ -62,7 +62,7 @@ pub(crate) struct Takeover {
 
 #[cfg(windows)]
 impl Takeover {
-    pub fn confirm(self) -> anyhow::Result<()> {
+    pub fn confirm(self, _released: tokio::sync::oneshot::Sender<()>) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -128,6 +128,24 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         let _ = child.wait();
     });
 
+    let moved = match hand_over(hub, stream).await {
+        Ok(moved) => moved,
+        Err(e) => {
+            // SAFETY: the child is ours (spawned above) and never took over; stop it.
+            unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
+            return Err(e);
+        }
+    };
+    // Let the reply reach the client, then stop serving without killing the ptys.
+    hub.handed_off_later(Duration::from_millis(300));
+    Ok(json!({"handed_off": moved, "pid": child_pid}))
+}
+
+/// The old daemon's side once the successor is connected: freeze the sessions, send them with the agents and the crew's hook
+/// tokens, wait for the successor's `R`, end the headless turns it ran and tell it so. Returns how many ptys moved. On an `Err`
+/// the sessions are thawed and the daemon is authoritative again.
+#[cfg(unix)]
+pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
     let sessions = hub.sessions_snapshot();
     let mut states = Vec::new();
     let mut fds = Vec::new();
@@ -147,24 +165,35 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         sessions: states,
         lock: true,
         agents: hub.agents.snapshot(),
+        // The tokens of the crew's terminal agents that move with their ptys: their next hook call is served as before.
+        crew_hooks: crate::crew::runner::handoff::tokens_to_hand(hub),
     };
     let lock_fd = hub.lock_fd();
     let moved = frozen.len();
     let res =
         tokio::task::spawn_blocking(move || send_and_ack(stream, &bundle, &fds, lock_fd)).await?;
-    if let Err(e) = res {
-        // Successor never confirmed: we stay authoritative.
-        for s in &frozen {
-            s.thaw();
+    let mut stream = match res {
+        Ok(stream) => stream,
+        Err(e) => {
+            // Successor never confirmed: we stay authoritative.
+            for s in &frozen {
+                s.thaw();
+            }
+            // The successor may have rewritten the endpoint files with its own port before it failed: the agents of this daemon
+            // read them for every call.
+            let _ = crate::agents::hook_server::republish(&hub.dir, &hub.agents);
+            hub.crew
+                .task_hooks
+                .republish(&hub.crew.store, *hub.agents.port.lock());
+            // i18n-ignore: the cause of a failed hand-over: the reply of `upgrade`, shown as the detail of the coded `hostd.upgrade_failed` and in logs
+            return Err(e.context("takeover failed; the old host keeps running"));
         }
-        // SAFETY: the child is ours (spawned above) and never took over; stop it.
-        unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
-        // i18n-ignore: the cause of a failed hand-over: the reply of `upgrade`, shown as the detail of the coded `hostd.upgrade_failed` and in logs
-        return Err(e.context("takeover failed; the old host keeps running"));
-    }
-    // Let the reply reach the client, then stop serving without killing the ptys.
-    hub.handed_off_later(Duration::from_millis(300));
-    Ok(json!({"handed_off": moved, "pid": child_pid}))
+    };
+    // The exit that follows skips `kill_on_drop`: a headless engine turn would run on, orphaned, while the successor resumes its
+    // task in a turn of its own. End them now, then tell the successor its recovery may start (`TURNS_ENDED`).
+    crate::crew::runner::handoff::end_turns(hub).await;
+    let _ = stream.write_all(&[TURNS_ENDED]);
+    Ok(moved)
 }
 
 #[cfg(unix)]
@@ -190,6 +219,14 @@ fn accept_timeout(
     loop {
         match l.accept() {
             Ok((s, _)) => {
+                // Only the process this daemon started may take over: a process of the same user that found the socket first
+                // would otherwise be handed the terminals and the agents' tokens. (macOS gives no pid: the user alone.)
+                let peer = atlas_core::sys::peer_cred(&s)?;
+                if peer.uid != atlas_core::sys::euid() || (peer.pid != 0 && peer.pid != child.id())
+                {
+                    // Dropped: the new hostd is still to come (or the wait ends with its own error).
+                    continue;
+                }
                 s.set_nonblocking(false)?;
                 return Ok(s);
             }
@@ -209,13 +246,19 @@ fn accept_timeout(
     }
 }
 
+/// What the old hostd writes on the handoff stream once the headless turns it ran are ended, after the successor's `R`.
+/// The successor's recovery waits for it (or the stream's end, which an older daemon's exit is).
+#[cfg(unix)]
+const TURNS_ENDED: u8 = b'E';
+
+/// Send the bundle and wait for the successor's `R`; the stream goes on being the old hostd's, for [`TURNS_ENDED`].
 #[cfg(unix)]
 fn send_and_ack(
     mut s: UnixStream,
     bundle: &Bundle,
     fds: &[std::os::fd::RawFd],
     lock_fd: std::os::fd::RawFd,
-) -> Result<()> {
+) -> Result<UnixStream> {
     for (payload, chunk_fds) in encode_chunks(bundle, fds, lock_fd) {
         send_with_fds(s.as_raw_fd(), &payload, &chunk_fds)?;
     }
@@ -228,7 +271,7 @@ fn send_and_ack(
         // i18n-ignore: the cause of a failed hand-over: the reply of `upgrade`, shown as the detail of the coded `hostd.upgrade_failed` and in logs
         return Err(anyhow!("the new hostd rejected the handoff"));
     }
-    Ok(())
+    Ok(s)
 }
 
 /// What the successor got: the sessions, the already-locked pid file, and the open
@@ -239,15 +282,26 @@ pub(crate) struct Takeover {
     pub lock: Option<std::fs::File>,
     /// The predecessor's agent state, for `AgentHub::restore`.
     pub agents: serde_json::Value,
+    /// The live hook tokens of the crew's terminal agents, for `TaskHooks::restore`.
+    pub crew_hooks: serde_json::Value,
     stream: UnixStream,
 }
 
 #[cfg(unix)]
 impl Takeover {
     /// Tell the old daemon we serve now (it may exit). Until this, it stays authoritative
-    /// and takes the ptys back if we die.
-    pub fn confirm(mut self) -> Result<()> {
+    /// and takes the ptys back if we die. `released` is sent once the old daemon has ended the headless turns it ran
+    /// (`TURNS_ENDED`) or has gone: the crew's recovery waits for it, so a task is never resumed beside its old turn.
+    pub fn confirm(mut self, released: tokio::sync::oneshot::Sender<()>) -> Result<()> {
         self.stream.write_all(b"R")?;
+        let mut stream = self.stream;
+        std::thread::spawn(move || {
+            let _ = stream.set_read_timeout(Some(crate::crew::runner::handoff::HOLD_MAX));
+            let mut b = [0u8; 1];
+            // A byte, the end of the stream and a timeout all end the wait: never hold recovery for what cannot come.
+            let _ = stream.read(&mut b);
+            let _ = released.send(());
+        });
         Ok(())
     }
 }
@@ -267,6 +321,7 @@ fn receive_blocking(sock: &Path) -> Result<Takeover> {
     let mut sessions = Vec::new();
     let lock;
     let agents;
+    let crew_hooks;
     let mut pending: Vec<u8> = Vec::new();
     let mut buf = vec![0u8; 256 * 1024];
     let mut chunk_fds: Vec<Option<OwnedFd>> = Vec::new();
@@ -288,6 +343,7 @@ fn receive_blocking(sock: &Path) -> Result<Takeover> {
             // with no session: alpha.26 sends one first when no terminal runs (#670).
             if b.sessions.is_empty() && b.lock {
                 agents = b.agents;
+                crew_hooks = b.crew_hooks;
                 lock = chunk_fds
                     .first_mut()
                     .and_then(Option::take)
@@ -319,6 +375,7 @@ fn receive_blocking(sock: &Path) -> Result<Takeover> {
         sessions,
         lock,
         agents,
+        crew_hooks,
         stream: s,
     })
 }
@@ -868,6 +925,25 @@ mod handoff_wire {
 
     /// What the current encoder sends is what the current successor reads, from no terminal up to more than one
     /// message of fds (the chunk boundary), with the agents and the lock arriving whatever the count.
+    // The first connection to the handoff socket is the new hostd's only when its process is the one this daemon started (Linux
+    // says which; macOS gives the user alone).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_is_not_the_started_hostd_is_not_handed_the_terminals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("h.sock");
+        let l = UnixListener::bind(&sock).unwrap();
+        let _intruder = UnixStream::connect(&sock).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let r = accept_timeout(&l, &mut child, Duration::from_millis(600));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(r.is_err(), "the intruder was taken for the successor");
+    }
+
     #[test]
     fn the_encoder_and_the_successor_agree_for_any_number_of_terminals() {
         for n in [0usize, 1, 31, 32, 33, 70] {
@@ -876,6 +952,7 @@ mod handoff_wire {
                 sessions: (0..n).map(|i| state(&format!("s{i}"), Some(i))).collect(),
                 lock: true,
                 agents: json!({"panes": {}, "by_cwd": {"omp|/w": "p1"}}),
+                crew_hooks: json!([{"crewmate": "c", "task": "t", "token": "x"}]),
             };
             let fds: Vec<_> = (0..n as i32).collect();
             let sent = encode_chunks(&bundle, &fds, 99)
@@ -890,6 +967,7 @@ mod handoff_wire {
             );
             assert!(t.lock.is_some(), "{n} terminals");
             assert_eq!(t.agents["by_cwd"]["omp|/w"], "p1", "{n} terminals");
+            assert_eq!(t.crew_hooks[0]["task"], "t", "{n} terminals");
         }
     }
 }

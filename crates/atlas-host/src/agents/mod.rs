@@ -151,6 +151,8 @@ pub struct AgentHub {
     by_cwd: Mutex<HashMap<String, String>>,
     /// Hook server port (0 until bound).
     pub port: Mutex<u16>,
+    /// The token of the global hook endpoint, for writing the file again (a handover that failed, `upgrade::hand_over`).
+    pub token: Mutex<String>,
     /// Push events for clients (`agent_status`, `agent_approval`, `agent_approval_done`).
     tx: broadcast::Sender<Value>,
     /// Permission prompts waiting for a remote answer: `req` → (pane, the `agent_approval`
@@ -173,6 +175,7 @@ impl Default for AgentHub {
             panes: Mutex::default(),
             by_cwd: Mutex::default(),
             port: Mutex::new(0),
+            token: Mutex::new(String::new()),
             tx: broadcast::channel(256).0,
             pending: Mutex::default(),
             crewmate_pane_can_answer: Mutex::new(None),

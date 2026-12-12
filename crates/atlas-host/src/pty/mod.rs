@@ -72,6 +72,20 @@ pub struct Meta {
     #[serde(default)]
     pub scope: Scope,
     pub created_at: u64,
+    /// `created_at` in milliseconds (0 from a daemon that predates it: `created_at` then says it, to the second).
+    #[serde(default)]
+    pub created_ms: u64,
+}
+
+impl Meta {
+    /// When the session started, in milliseconds.
+    pub fn started_ms(&self) -> u64 {
+        if self.created_ms > 0 {
+            self.created_ms
+        } else {
+            self.created_at * 1000
+        }
+    }
 }
 
 struct Io {
@@ -230,6 +244,13 @@ fn now_s() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 /// Connections dropped for not reading fast enough since this daemon started (shown by `info`).

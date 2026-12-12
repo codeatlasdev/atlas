@@ -229,6 +229,9 @@ pub(super) async fn run_one_conversational(
     triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
 }
 
+/// The error of a turn that did not start because this hostd has handed over (never recorded: the successor resumes the task).
+const HANDING_OVER: &str = "hostd is handing over to a new version";
+
 /// What one engine turn of this task needs, so the first turn and the one after an answered action
 /// are the same call.
 struct Turn<'a> {
@@ -256,6 +259,10 @@ impl Turn<'_> {
         prompt: &str,
     ) -> Result<(String, BTreeMap<String, String>), String> {
         let (hub, crewmate) = (self.hub, self.crewmate);
+        // A hostd that handed over starts no turn: it would be orphaned by the exit while the successor resumes the task.
+        if hub.crew.handoff.is_over() {
+            return Err(HANDING_OVER.into());
+        }
         let session = self
             .pinned
             .lock()
@@ -296,7 +303,9 @@ impl Turn<'_> {
         // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
         hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());
-        if was_cancelled(hub, &crewmate.id, &task_id) {
+        // Registered first, looked at after: the handover that began between the check above and here sees this turn or this
+        // sees the handover.
+        if was_cancelled(hub, &crewmate.id, &task_id) || hub.crew.handoff.is_over() {
             cancel.fire();
         }
         // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.

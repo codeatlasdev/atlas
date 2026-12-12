@@ -207,13 +207,19 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
     }
 }
 
-pub(super) fn finish_task(
+pub(crate) fn finish_task(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &mut Task,
     outcome: Result<String, String>,
     steps: Vec<Step>,
 ) {
+    // A hostd that handed over ends no task, whatever the outcome (an `Ok` that was in its gate or its summary when the successor
+    // took over included): nothing is written and nothing is announced (no comment, notification, audit line or chained task), the
+    // successor resumes the task and its run is the only completion (`handoff`).
+    if hub.crew.handoff.is_over() {
+        return;
+    }
     task.finished_at = Some(now_s());
     // Every ending lands here: the commands of this run are no evidence for any other.
     hub.crew.tape.forget(&task.id);

@@ -35,6 +35,9 @@ pub struct SessionState {
     #[serde(default)]
     pub scope: Scope,
     pub created_at: u64,
+    /// `created_at` in milliseconds; 0 from a daemon that predates it.
+    #[serde(default)]
+    pub created_ms: u64,
     pub title: String,
     pub cols: u16,
     pub rows: u16,
@@ -65,6 +68,10 @@ pub struct Bundle {
     /// daemon that predates it.
     #[serde(default)]
     pub agents: serde_json::Value,
+    /// The live hook tokens of the crew's terminal agents (`crew::task_hooks`), on the terminator line only. Null from a
+    /// daemon that predates it: its agents are ended and their tasks resumed (`crew::runner::recover`).
+    #[serde(default)]
+    pub crew_hooks: serde_json::Value,
 }
 
 /// Where the old daemon listens for its successor.
@@ -183,7 +190,7 @@ pub fn recv_with_fds(sock: RawFd, buf: &mut [u8]) -> io::Result<(usize, Vec<Owne
 /// line per chunk of ≤ [`MAX_FDS`] fd-carrying sessions (no line at all when there is no
 /// session; alpha.26 sent one empty line first, and receivers still accept it).
 /// `fd` indices are relative to the chunk. The last chunk is the one empty-sessions line
-/// with `lock: true`, carrying the pid-file fd and the agents, so the receiver knows it
+/// with `lock: true`, carrying the pid-file fd, the agents and the crew's hook tokens, so the receiver knows it
 /// is done.
 pub fn encode_chunks(bundle: &Bundle, fds: &[RawFd], lock_fd: RawFd) -> Vec<(Vec<u8>, Vec<RawFd>)> {
     let mut out = Vec::new();
@@ -192,6 +199,7 @@ pub fn encode_chunks(bundle: &Bundle, fds: &[RawFd], lock_fd: RawFd) -> Vec<(Vec
         sessions: Vec::new(),
         lock: false,
         agents: serde_json::Value::Null,
+        crew_hooks: serde_json::Value::Null,
     };
     let mut cur_fds: Vec<RawFd> = Vec::new();
     for s in &bundle.sessions {
@@ -213,6 +221,7 @@ pub fn encode_chunks(bundle: &Bundle, fds: &[RawFd], lock_fd: RawFd) -> Vec<(Vec
     cur.sessions.clear();
     cur.lock = true;
     cur.agents = bundle.agents.clone();
+    cur.crew_hooks = bundle.crew_hooks.clone();
     out.push((line(&cur), vec![lock_fd]));
     out
 }
@@ -338,6 +347,7 @@ mod tests {
                 pane_key: Some("p".into()),
             },
             created_at: 7,
+            created_ms: 7000,
             title: "π title".into(),
             cols: 120,
             rows: 40,
@@ -356,6 +366,7 @@ mod tests {
             from_version: "0.5.13".into(),
             lock: false,
             agents: serde_json::Value::Null,
+            crew_hooks: serde_json::Value::Null,
             sessions: vec![
                 state("a", Some(0)),
                 {
@@ -383,6 +394,7 @@ mod tests {
             from_version: "x".into(),
             lock: false,
             agents: serde_json::Value::Null,
+            crew_hooks: serde_json::Value::Null,
             sessions: (0..n)
                 .map(|i| state(&format!("s{i}"), Some(i)))
                 .chain([state("dead", None)])
@@ -422,6 +434,7 @@ mod tests {
             from_version: "x".into(),
             lock: false,
             agents: serde_json::json!({"panes": {}}),
+            crew_hooks: serde_json::Value::Null,
             sessions: Vec::new(),
         };
         let chunks = encode_chunks(&b, &[], 1000);

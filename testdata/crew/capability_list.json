@@ -109,6 +109,28 @@
         "tools": []
       },
       {
+        "code": "secret",
+        "granted": true,
+        "label": "linear",
+        "name": "linear",
+        "rendered": false,
+        "scope": "crew",
+        "secrets": [
+          {
+            "available": false,
+            "name": "LINEAR_API_KEY"
+          }
+        ],
+        "tools": [
+          {
+            "class": "read",
+            "granted": true,
+            "name": "get_issue",
+            "scope": "crew"
+          }
+        ]
+      },
+      {
         "granted": true,
         "label": "my-lin",
         "name": "my-lin",
@@ -270,6 +292,11 @@
             "effect": "allow",
             "id": "docs-for-all",
             "server": "docs"
+          },
+          {
+            "effect": "allow",
+            "id": "linear-for-all",
+            "server": "linear"
           }
         ],
         "version": 1
@@ -309,6 +336,28 @@
       "created_at": 1,
       "label": "docs",
       "name": "docs",
+      "transport": "stdio",
+      "trusted_output": true,
+      "updated_at": 1,
+      "version": 1,
+      "warnings": []
+    },
+    {
+      "args": [
+        "srv.py"
+      ],
+      "command": "/usr/bin/python3",
+      "created_at": 1,
+      "label": "linear",
+      "name": "linear",
+      "secrets": [
+        "LINEAR_API_KEY"
+      ],
+      "tools": {
+        "get_issue": {
+          "class": "read"
+        }
+      },
       "transport": "stdio",
       "trusted_output": true,
       "updated_at": 1,

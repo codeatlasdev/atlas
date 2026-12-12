@@ -9,6 +9,7 @@
 	"mobile_crew_capabilities_refused_crewmate": "Hint under a tool or server refused by the crewmate's own grants",
 	"mobile_crew_capabilities_refused_project": "Hint under a tool or server refused by the repository's grants",
 	"mobile_crew_capabilities_refused_team": "Hint under a tool or server refused by the team's grants",
+	"mobile_crew_capabilities_secret": "Under a tool server on a crewmate's Tools page that is given but not started because a secret it needs is missing or revoked (#991). {name} is the crewmate, {secrets} a comma-separated list of secret names.",
 	"mobile_crew_capabilities_server_switch": "Accessible name of an external server's switch. {name} is the crewmate, {server} the server's label",
 	"mobile_crew_capabilities_servers_empty": "Empty state of the list of external MCP servers",
 	"mobile_crew_capabilities_servers_title": "Title of the group that lists the external MCP servers a crewmate can be given",

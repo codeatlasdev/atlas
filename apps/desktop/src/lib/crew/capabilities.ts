@@ -48,15 +48,23 @@ export interface ExternalToolView {
 	granted: boolean;
 }
 
+/** A secret a server needs (R8's broker leases it when the server starts) and whether this crewmate can lease it now. */
+export interface ServerSecret {
+	name: string;
+	available: boolean;
+}
+
 export interface ServerView {
 	name: string;
 	label: string;
 	granted: boolean;
 	/** Handed to the engine at the next turn. */
 	rendered: boolean;
-	/** `not_granted`, `revoked`, `unreadable`, `definition` or `engine`. */
+	/** `not_granted`, `revoked`, `unreadable`, `definition`, `engine` or `secret`. */
 	code?: string;
 	scope?: Scope;
+	/** The secrets the server needs, by name; never a value. */
+	secrets: ServerSecret[];
 	tools: ExternalToolView[];
 	locked: boolean;
 }
@@ -75,6 +83,8 @@ export interface ServerDef {
 	command: string;
 	args: string[];
 	env: Record<string, string>;
+	/** Names of the secrets the server needs; hostd leases each one when the server starts. */
+	secrets: string[];
 	tools: Record<string, "read" | "external">;
 	trustedOutput: boolean;
 	/** Said by hostd (`unpinned_version`). */
@@ -128,6 +138,7 @@ function parseServerDef(raw: unknown): ServerDef {
 		command: str(o.command),
 		args: arr(o.args).filter((a): a is string => typeof a === "string"),
 		env,
+		secrets: arr(o.secrets).filter((n): n is string => typeof n === "string"),
 		tools,
 		trustedOutput: o.trusted_output === true,
 		warnings: arr(o.warnings).filter((w): w is string => typeof w === "string"),
@@ -165,6 +176,7 @@ function parseEffective(raw: unknown, ownScope: Scope = "crewmate"): Effective {
 			code: str(x.code) || undefined,
 			scope,
 			locked: (!granted && scope !== undefined && scope !== ownScope) || x.code === "unreadable",
+			secrets: arr(x.secrets).map((n) => ({ name: str(obj(n).name), available: obj(n).available === true })),
 			tools: arr(x.tools).map((t) => {
 				const y = obj(t);
 				return {
@@ -251,7 +263,8 @@ export function serverEdit(server: string, on: boolean): Edit {
 }
 
 /** The words of a server's state for a person, as a code to a message the screen picks (`not_granted`, ...). */
-export type ServerNotice = "not_granted" | "revoked" | "unreadable" | "definition" | "engine" | null;
+export type ServerNotice =
+	"not_granted" | "revoked" | "unreadable" | "definition" | "engine" | "secret" | null;
 
 export function serverNotice(s: ServerView): ServerNotice {
 	switch (s.code) {
@@ -260,6 +273,7 @@ export function serverNotice(s: ServerView): ServerNotice {
 		case "unreadable":
 		case "definition":
 		case "engine":
+		case "secret":
 			return s.code;
 		default:
 			return null;
@@ -284,6 +298,8 @@ export interface ServerForm {
 	command: string;
 	args: string;
 	env: string;
+	/** Names of secrets, one per line. */
+	secrets: string;
 	tools: string;
 	trustedOutput: boolean;
 }
@@ -294,6 +310,7 @@ export const emptyForm = (): ServerForm => ({
 	command: "",
 	args: "",
 	env: "",
+	secrets: "",
 	tools: "",
 	trustedOutput: false,
 });
@@ -307,6 +324,7 @@ export function formOf(d: ServerDef): ServerForm {
 		env: Object.entries(d.env)
 			.map(([k, v]) => `${k}=${v}`)
 			.join("\n"),
+		secrets: d.secrets.join("\n"),
 		tools: Object.entries(d.tools)
 			.map(([k, v]) => (v === "read" ? `${k}:read` : k))
 			.join("\n"),
@@ -340,6 +358,7 @@ export function definitionOf(f: ServerForm): Record<string, unknown> {
 		command: f.command.trim(),
 		args: f.args.split("\n").filter((a) => a.trim() !== ""),
 		env,
+		secrets: lines(f.secrets),
 		tools,
 		trusted_output: f.trustedOutput,
 	};

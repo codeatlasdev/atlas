@@ -11,6 +11,7 @@
 	"hostd_wire_capability_invalid": "Esse servidor de ferramentas ou permissão não é válido. Confira os campos e tente de novo.",
 	"hostd_wire_capability_limit": "É mais do que este crew server guarda: no máximo {max}. Remova um antes.",
 	"hostd_wire_capability_not_found": "Este crew server não tem um crewmate ou servidor de ferramentas com esse id. Recarregue a lista.",
+	"hostd_wire_capability_secret": "Este servidor de ferramentas precisa de um segredo que este crewmate não pode usar: {name}. Defina-o para o crewmate ou para o grupo (ou restaure-o) e tente de novo.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [

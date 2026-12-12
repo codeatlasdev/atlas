@@ -384,6 +384,12 @@ async fn a_second_answer_while_the_runner_has_not_taken_the_first_is_refused() {
 
     let other = answer(&client, &id, &task, "B").await.unwrap_err();
     assert!(other.contains("not waiting for an answer"), "{other}");
+    // What the clients read to show this refusal (`{"ok":false,"error":..}`, a plain text: no code): the reply as
+    // hostd's own client took it off the wire. The desktop and the phone tests run their card against this text.
+    super::contract::check(
+        "crew_action_answer_refused.json",
+        &json!({"ok": false, "error": other}),
+    );
     // The same value again is refused the same way: a card takes one answer.
     let again = answer(&client, &id, &task, "A").await.unwrap_err();
     assert!(again.contains("not waiting for an answer"), "{again}");

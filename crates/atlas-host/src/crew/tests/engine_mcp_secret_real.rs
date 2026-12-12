@@ -5,7 +5,7 @@
 //! * the engine's own environment is the hook endpoint of the turn and nothing else, so the wrapper reaches hostd from it;
 //! * the server is started with the value, the definition's own variables and none of hostd's;
 //! * the value is in no file the engine, hostd or the work tree holds, and in no process above the server (the wrappers and the
-//!   engine: read from `/proc` by the server itself, on Linux).
+//!   engine: read by the server itself, from `/proc` on Linux and with `ps -E` (`KERN_PROCARGS2`) on macOS).
 //!
 //! No sign-in is needed: both engines talk to `engine/testdata/fake_anthropic.mjs` (`ANTHROPIC_BASE_URL`, a dummy key).
 //! Each test skips, saying so, where its engine, `node` or the atlas binary (`ATLAS_REAL_BIN`, `cargo build -p atlas-cli`) is
@@ -328,7 +328,7 @@ impl Setup {
         assert!(found.is_empty(), "the value is in {found:?}");
 
         // No process above the server holds it: the wrappers hold their own part, the engine is the one the endpoint was
-        // handed to. Linux only (`/proc`): the server walks up from its parent.
+        // handed to. The server walks up from its parent (Linux and macOS: `env_dump_mcp.mjs`).
         if let Some(ancestors) = seen["__ancestors"].as_array() {
             let environ = |a: &Value| a["environ"].as_str().unwrap_or_default().to_string();
             assert!(
@@ -346,7 +346,9 @@ impl Setup {
                 );
             }
         } else {
-            eprintln!("note: no /proc here, the engine's environment was not read");
+            panic!(
+                "the server did not read the environment of the processes above it (`__ancestors`)"
+            );
         }
     }
 }

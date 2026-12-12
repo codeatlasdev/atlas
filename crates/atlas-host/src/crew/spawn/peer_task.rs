@@ -845,9 +845,11 @@ mod tests {
         }
         let mut holder = c.spawn().unwrap();
         let mut line = String::new();
-        io::BufReader::new(holder.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
+        let mut rd = io::BufReader::new(holder.stdout.take().unwrap());
+        rd.read_line(&mut line).unwrap();
+        eprintln!("DBG {line:?}");
+        line.clear();
+        rd.read_line(&mut line).unwrap();
         let inode: u64 = line.trim().parse().unwrap_or_else(|_| panic!("{line:?}"));
         let owner = std::os::unix::fs::MetadataExt::uid(
             &std::fs::metadata(format!("/proc/{}", holder.id())).unwrap(),
@@ -855,6 +857,7 @@ mod tests {
         let found = holders_of(CREWMATE, inode, Budget::standard());
         let _ = holder.kill();
         let _ = holder.wait();
+        eprintln!("DBG owner={owner} status={}", std::fs::read_to_string(format!("/proc/{}/status", holder.id())).unwrap_or_default().lines().filter(|l| l.starts_with("Uid")||l.starts_with("Name")).collect::<Vec<_>>().join("|"));
         assert_eq!(owner, 0, "a non-dumpable process is root's in /proc");
         assert_eq!(found.unwrap().0, vec![holder.id()]);
     }

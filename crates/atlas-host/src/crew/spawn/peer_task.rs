@@ -394,13 +394,12 @@ fn connection_in_any_namespace(
 ///
 /// What a lookup costs is the work per process of the machine, so each process is let go as early as it can be: the owner
 /// of `/proc/<pid>` comes from the directory entry (one `fstatat`, no file read), and `status` is read only where it can
-/// change the answer. That owner is the process's effective uid while it is dumpable; once it is not (the process cleared
-/// its dumpable flag, as a hardened one does) it is root of the process's user namespace, which is root, or the crewmate's
-/// own uid for one that made a user namespace of its own (`unshare -r`). So:
+/// change the answer. That owner is the process's effective uid (the directory is world-readable, so the dumpable flag, which
+/// makes the files inside it root's, does not touch it: a process that cleared the flag is still its user's here). So:
 /// - owned by the crewmate: its descriptors are read first, and its `Uid:` is confirmed only if it holds the socket (a read of
 ///   `status` per process was the larger half of the cost);
-/// - owned by root: it may be a crewmate's process that is not dumpable, so its `Uid:` is read before its descriptors (I1 of
-///   the review);
+/// - owned by root: it may be a crewmate's process whose effective uid is root (real uid the crewmate's), so its `Uid:` is read
+///   before its descriptors (I1 of the review: the owner is not the real uid);
 /// - owned by anyone else: skipped. This is sound only for processes with euid == ruid, which `spawn_becoming` ensures by
 ///   setting `no_new_privs`: a crewmate process started without it (a setuid helper of a container daemon, say) that execs a
 ///   setuid binary owned by another non-root user would be missed here. Reviewed (#1116) as fail-closed: `status_uid` reads
@@ -812,13 +811,15 @@ mod tests {
         let _ = flooder.wait();
     }
 
-    // I1, with the real /proc: a crewmate's process that cleared its dumpable flag is shown in `/proc` as root's, whatever its
-    // uid, and the lookup still finds it by its `Uid:`. Needs root (the holder runs as another uid): the root tests job.
+    // I1, with the real /proc: the owner of `/proc/<pid>` is the effective uid, not the real one the crewmate is known by. A
+    // holder that cleared its dumpable flag (still its user's there), and one whose effective uid is root and real uid the
+    // crewmate's (shown as root's), are both found. Needs root (the holders run as another uid): the root tests job.
     #[cfg(target_os = "linux")]
     #[test]
-    #[ignore = "needs root on Linux: runs a process as another uid (see docs/contributing.md)"]
-    fn a_holder_that_is_not_dumpable_is_still_found_by_its_real_uid() {
+    #[ignore = "needs root on Linux: runs processes as another uid (see docs/contributing.md)"]
+    fn a_holder_is_found_by_its_real_uid_whatever_its_effective_uid_or_dumpable_flag() {
         use std::io::BufRead;
+        use std::os::unix::fs::MetadataExt;
         use std::os::unix::process::CommandExt;
         if atlas_core::sys::euid() != 0 {
             eprintln!("skipped: needs root");
@@ -829,38 +830,48 @@ mod tests {
         };
         const CREWMATE: u32 = 65_433;
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut c = std::process::Command::new(py);
-        c.args([
-            "-c",
-            &format!(
-                "import ctypes,os,socket,time\nctypes.CDLL(None).prctl(4,0,0,0,0)\ns=socket.create_connection(('127.0.0.1',{}))\nprint(os.fstat(s.fileno()).st_ino,flush=True)\ntime.sleep(60)",
-                l.local_addr().unwrap().port()
-            ),
-        ])
-        .stdout(std::process::Stdio::piped());
-        // SAFETY: only async-signal-safe calls between fork and exec (setgid, setuid).
-        unsafe {
-            c.pre_exec(|| {
-                if libc::setgid(CREWMATE) != 0 || libc::setuid(CREWMATE) != 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
+        let port = l.local_addr().unwrap().port();
+        // (the effective uid it runs with, whether it clears the dumpable flag)
+        for (euid, clears_dumpable) in [(CREWMATE, true), (0, false)] {
+            let flag = if clears_dumpable {
+                "ctypes.CDLL(None).prctl(4,0,0,0,0)"
+            } else {
+                "0"
+            };
+            let mut c = std::process::Command::new(&py);
+            c.args([
+                "-c",
+                &format!(
+                    "import ctypes,os,socket,time\n{flag}\ns=socket.create_connection(('127.0.0.1',{port}))\nprint(os.fstat(s.fileno()).st_ino,flush=True)\ntime.sleep(60)"
+                ),
+            ])
+            .stdout(std::process::Stdio::piped());
+            // SAFETY: only async-signal-safe calls between fork and exec (setresgid, setresuid).
+            unsafe {
+                c.pre_exec(move || {
+                    if libc::setresgid(CREWMATE, CREWMATE, CREWMATE) != 0
+                        || libc::setresuid(CREWMATE, euid, euid) != 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            let mut holder = c.spawn().unwrap();
+            let mut line = String::new();
+            io::BufReader::new(holder.stdout.take().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let inode: u64 = line.trim().parse().unwrap_or_else(|_| panic!("{line:?}"));
+            let shown = std::fs::metadata(format!("/proc/{}", holder.id()))
+                .unwrap()
+                .uid();
+            let found = holders_of(CREWMATE, inode, Budget::standard());
+            let _ = holder.kill();
+            let _ = holder.wait();
+            assert_eq!(shown, euid, "/proc/<pid> is owned by the effective uid");
+            assert_eq!(found.unwrap().0, vec![holder.id()], "euid {euid}");
         }
-        let mut holder = c.spawn().unwrap();
-        let mut line = String::new();
-        io::BufReader::new(holder.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let inode: u64 = line.trim().parse().unwrap_or_else(|_| panic!("{line:?}"));
-        let owner = std::os::unix::fs::MetadataExt::uid(
-            &std::fs::metadata(format!("/proc/{}", holder.id())).unwrap(),
-        );
-        let found = holders_of(CREWMATE, inode, Budget::standard());
-        let _ = holder.kill();
-        let _ = holder.wait();
-        assert_eq!(owner, 0, "a non-dumpable process is root's in /proc");
-        assert_eq!(found.unwrap().0, vec![holder.id()]);
     }
 
     /// A `/proc/net/tcp` of `n` listening loopback sockets (what a crewmate that `listen`s without limit leaves), then the

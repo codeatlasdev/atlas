@@ -149,3 +149,43 @@ async fn the_spawn_helper_never_serves_the_container_requests() {
     assert!(e.contains("atlas-crew-containers.service"), "{e}");
     assert!(r.client.containers_down("atlas-cm-3f2a9c1e5b7d").is_err());
 }
+
+// F7: a crewmate a build before the unit left with containers on is turned off once, with an audit line, where there is no
+// containers unit (its every task would fail), and left alone where the unit is.
+#[tokio::test(flavor = "multi_thread")]
+async fn containers_left_on_by_an_earlier_build_are_turned_off_once_only_where_there_is_no_unit() {
+    for (with_unit, expect_off) in [(false, true), (true, false)] {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let hostd = tmp.path().join("hostd");
+        let setup = r.setup();
+        let _seen = with_unit.then(|| containers_helper(&setup.containers_socket));
+        let client = daemon_with(&hostd, Some(setup)).await;
+        let hub = hub_of(&hostd).await;
+        let id = create(&client, "A").await;
+        hub.crew
+            .store
+            .update_crewmate_limits(&id, |l| l.containers = Some(true))
+            .unwrap();
+        crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
+        crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
+        assert_eq!(
+            hub.crew.store.crewmate_limits(&id).containers.is_none(),
+            expect_off,
+            "unit: {with_unit}"
+        );
+        let v: serde_json::Value = client
+            .call(
+                "crewmate_audit",
+                json!({"id": id, "kind": "containers_disabled"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            v["entries"].as_array().unwrap().len(),
+            usize::from(expect_off),
+            "{v}"
+        );
+        client.call("shutdown", json!({})).await.ok();
+    }
+}

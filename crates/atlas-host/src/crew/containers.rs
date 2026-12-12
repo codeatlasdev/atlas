@@ -94,7 +94,11 @@ const NO_USERS: &str = "containers need a crew server with one Linux user per cr
 /// Why this server cannot give a crewmate containers, if it cannot: no per-crewmate users, or no containers unit
 /// (`atlas crew install --containers` makes `atlas-crew-containers.socket`).
 pub(crate) fn unavailable(hub: &Hub) -> Option<String> {
-    let setup = hub.crew.store.isolation()?;
+    unavailable_in(&hub.crew.store)
+}
+
+fn unavailable_in(store: &crate::crew::store::CrewStore) -> Option<String> {
+    let setup = store.isolation()?;
     (!crate::crew::spawn::layout::active_at(&setup.containers_socket)).then(|| {
         format!(
             "this server has no containers unit ({} is missing): `atlas crew install <server> --containers` adds it",
@@ -105,10 +109,14 @@ pub(crate) fn unavailable(hub: &Hub) -> Option<String> {
 
 /// [`unavailable`], or the missing per-crewmate users: the reason the owner cannot turn containers on.
 pub(crate) fn refusal(hub: &Hub) -> Option<String> {
-    if hub.crew.store.isolation().is_none() {
+    refusal_in(&hub.crew.store)
+}
+
+fn refusal_in(store: &crate::crew::store::CrewStore) -> Option<String> {
+    if store.isolation().is_none() {
         return Some(NO_USERS.into());
     }
-    unavailable(hub)
+    unavailable_in(store)
 }
 
 /// A crewmate ran `docker` with containers off (`docker_shim`, `containers_needed`): the owner is told, once per crewmate until
@@ -147,6 +155,34 @@ pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
             body: crate::crew::notify::Body::None,
         },
     );
+}
+
+/// A crewmate whose limits say containers are on, on a server that cannot give them (a build that offered them before the
+/// containers unit existed left the setting, and this server has no unit), has them turned off: nothing could start its daemon,
+/// so every task of it would fail. One `containers_disabled` audit line says why, once: the setting is gone afterwards. Where the
+/// unit is there nothing is touched.
+pub(crate) fn clear_unavailable(
+    store: &crate::crew::store::CrewStore,
+    audit: &crate::crew::audit::Audit,
+) {
+    let Some(why) = refusal_in(store) else {
+        return;
+    };
+    for crewmate in store.list_crewmates() {
+        if store.crewmate_limits(&crewmate.id).containers != Some(true) {
+            continue;
+        }
+        if store
+            .update_crewmate_limits(&crewmate.id, |l| l.containers = None)
+            .is_ok()
+        {
+            audit.record(
+                Some(&crewmate.id),
+                "containers_disabled",
+                json!({"reason": why}),
+            );
+        }
+    }
 }
 
 /// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle).

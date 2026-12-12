@@ -289,12 +289,11 @@ impl Config {
 }
 
 impl Config {
-    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree, no sessions file, and no check of
-    /// the egress table here: the namespace it asks the provisioning service for is handed out only while that table is loaded.
+    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree and no sessions file. It checks
+    /// the firewall tables like the spawn helper does, before every daemon it starts (`Containers::handle`).
     pub fn production_containers(crew_uid: u32) -> Self {
         Self {
             memory: Arc::new(Memory::detect_delegating()),
-            egress: || Ok(()),
             sessions_file: None,
             ..Self::production(crew_uid)
         }
@@ -1060,8 +1059,44 @@ pub fn pids_of_uid(_uid: u32) -> io::Result<Vec<u32>> {
     ))
 }
 
+/// The name of the account with this uid (`getpwuid_r`: the passwd file and whatever NSS adds, SSSD and LDAP included).
+pub fn user_name(uid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: zeroed passwd is a valid out-parameter for getpwuid_r.
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: all pointers are live for the call; the buffer length is passed.
+    let rc =
+        unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() {
+        return None;
+    }
+    // SAFETY: pw_name points into `buf`, NUL terminated, alive here.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// Whether some account or group of this machine, local or from NSS, has this id.
+pub fn id_resolves(id: u32) -> bool {
+    user_name(id).is_some() || group_name(id).is_ok()
+}
+
+/// Whether a process of `uid` may be ended as part of a crewmate's subuid range: not when the id belongs to a real account that
+/// is not a crewmate's (a range that overlaps a person's uid must never take that person's processes).
+fn range_kill_allowed(uid: u32, name_of: impl Fn(u32) -> Option<String>) -> bool {
+    name_of(uid).is_none_or(|n| slug_of_name_ok(&n))
+}
+
+fn slug_of_name_ok(name: &str) -> bool {
+    validate::slug_of(name).is_ok()
+}
+
 /// SIGKILL every process whose uid is in `start..start + count`: the ids a crewmate's containers run as (its subuid range),
-/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user.
+/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user, and never a
+/// process of an id that resolves to an account that is not a crewmate's.
 pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     let end = start.saturating_add(count);
     if start == 0 || (start..end).contains(&atlas_core::sys::euid()) {
@@ -1072,7 +1107,7 @@ pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     }
     let me = std::process::id();
     let mut n = 0;
-    for pid in pids_where(|u| (start..end).contains(&u))? {
+    for pid in pids_where(|u| (start..end).contains(&u) && range_kill_allowed(u, user_name))? {
         if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
             n += 1;
         }
@@ -1323,6 +1358,20 @@ mod tests {
         let _ = sibling.kill();
         let _ = sibling.wait();
         assert!(alive);
+    }
+
+    // F3: a range that overlaps a real account's uid must never take that account's processes; ids that resolve to nobody, and
+    // to a crewmate, may be ended.
+    #[test]
+    fn a_range_kill_spares_the_ids_that_belong_to_real_accounts() {
+        let names = |u: u32| match u {
+            1000 => Some("alice".to_string()),
+            1001 => Some("atlas-cm-3f2a9c1e5b7d".to_string()),
+            _ => None,
+        };
+        assert!(!range_kill_allowed(1000, names), "a person");
+        assert!(range_kill_allowed(1001, names), "a crewmate");
+        assert!(range_kill_allowed(1002, names), "nobody");
     }
 
     #[test]

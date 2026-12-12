@@ -273,6 +273,9 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // A crewmate left with containers on by a build that offered them before the containers unit, on a server that has no unit,
+        // has them off, with a line, so none of its tasks fails on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next

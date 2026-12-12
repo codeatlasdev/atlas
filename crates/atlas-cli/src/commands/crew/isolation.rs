@@ -502,15 +502,20 @@ exit $bad"
 }
 
 /// Shell that restricts `rootlesskit` to the group only a daemon's tree has ([`CONTAINERS_GROUP`]): the group, and a
-/// `dpkg-statoverride` of `root:<group> 0750` on the binary (`--list` prints the mode as `750`), which survives upgrades of its package. An override someone else made
-/// for that file is never replaced: the step says so and fails.
+/// `dpkg-statoverride` of `root:<group> 0750` on **every** `rootlesskit` the daemon's `PATH` can find (the `PATH` of
+/// `containers::DAEMON_PATH`) and always on `/usr/bin/rootlesskit`: the AppArmor profile that allows user namespaces attaches by
+/// that path, so a second, unrestricted copy elsewhere, or the profile's path left at 0755, would be the way round the group. An
+/// override someone else made for a file is never replaced (the step says so and fails), and a group of that name that already
+/// has members is refused: it would give them `rootlesskit`.
 pub fn containers_group_step() -> String {
     format!(
-        "getent group {CONTAINERS_GROUP} >/dev/null || sudo groupadd --system {CONTAINERS_GROUP}; \
-rk=$(readlink -f \"$(command -v rootlesskit)\") && [ -n \"$rk\" ] || {{ echo 'rootlesskit not found' >&2; exit 1; }}; \
-cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); want=\"root {CONTAINERS_GROUP} 750 $rk\"; \
-if [ -z \"$cur\" ]; then sudo dpkg-statoverride --update --add root {CONTAINERS_GROUP} 0750 \"$rk\"; \
-elif [ \"$cur\" != \"$want\" ]; then echo \"$rk has a dpkg-statoverride already ($cur): not replacing it\" >&2; exit 1; fi"
+        "g={CONTAINERS_GROUP}; if getent group $g >/dev/null; then [ -z \"$(getent group $g | cut -d: -f4)\" ] || {{ echo \"the group $g exists and has members: not reusing it\" >&2; exit 1; }}; else sudo groupadd --system $g; fi; \
+all=/usr/bin/rootlesskit; for d in /usr/local/bin /usr/bin /usr/sbin /bin /sbin; do [ -e $d/rootlesskit ] && all=\"$all $(readlink -f $d/rootlesskit)\"; done; \
+[ -n \"$(command -v rootlesskit)\" ] && all=\"$all $(readlink -f \"$(command -v rootlesskit)\")\"; \
+for rk in $(printf '%s\\n' $all | sort -u); do \
+cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); want=\"root $g 750 $rk\"; \
+if [ -z \"$cur\" ]; then if [ -e \"$rk\" ]; then sudo dpkg-statoverride --update --add root $g 0750 \"$rk\" || exit 1; else sudo dpkg-statoverride --add root $g 0750 \"$rk\" || exit 1; fi; \
+elif [ \"$cur\" != \"$want\" ]; then echo \"$rk has a dpkg-statoverride already ($cur): not replacing it\" >&2; exit 1; fi; done"
     )
 }
 
@@ -2081,11 +2086,7 @@ mod tests {
                 .position(|a| matches!(a, Action::Write { file, .. } if file.ends_with(name)))
         };
         // The group and the restriction of rootlesskit come before the daemons can run; the units before they start.
-        let group = run_at(
-            &on,
-            "dpkg-statoverride --update --add root atlas-crew-ctr 0750",
-        )
-        .unwrap();
+        let group = run_at(&on, "dpkg-statoverride --update --add root $g 0750").unwrap();
         let sock = write_at(&on, "atlas-crew-containers.socket").unwrap();
         let svc = write_at(&on, "atlas-crew-containers.service").unwrap();
         let enable = run_at(&on, "enable atlas-crew-containers.socket").unwrap();
@@ -2184,7 +2185,7 @@ mod tests {
     fn run_script(script: &str, stubs: &[(&str, &str)]) -> (i32, String, tempfile::TempDir) {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        for tool in ["cat", "ls", "awk", "readlink", "id"] {
+        for tool in ["cat", "ls", "awk", "readlink", "id", "sort", "cut"] {
             let real = ["/bin", "/usr/bin"]
                 .iter()
                 .map(|d| std::path::Path::new(d).join(tool))
@@ -2274,6 +2275,17 @@ mod tests {
                 .display()
         );
         assert!(logged.lines().any(|l| l == add), "{logged}");
+        // F6: and always the path the AppArmor profile names, whether or not a copy is there on this machine.
+        assert!(
+            logged
+                .lines()
+                .any(|l| l.ends_with("--add root atlas-crew-ctr 0750 /usr/bin/rootlesskit")),
+            "{logged}"
+        );
+        // Every directory the daemon looks `rootlesskit` up in is looked at.
+        for dir in atlas_host::crew::spawn::containers::DAEMON_PATH.split(':') {
+            assert!(containers_group_step().contains(dir), "{dir}");
+        }
         // Somebody's own override on the binary: neither replaced nor reported as done.
         let foreign = format!("{log}; [ \"$1\" = --list ] && echo \"root docker 0750 $2\"; exit 0");
         let (code, said, d) = run_script(&containers_group_step(), &tools(&foreign));
@@ -2290,6 +2302,26 @@ mod tests {
             !std::fs::read_to_string(d.path().join("log"))
                 .unwrap()
                 .contains("--add")
+        );
+    }
+
+    // F6: a group of that name that somebody is in would be given rootlesskit by the override: refused, nothing changed.
+    #[cfg(unix)]
+    #[test]
+    fn a_group_of_that_name_with_members_is_refused_before_anything_changes() {
+        let stubs = [
+            ("sudo", "echo sudo \"$@\" >> \"$LOG\"; exit 0"),
+            ("getent", "echo 'atlas-crew-ctr:x:988:alice'"),
+            ("rootlesskit", "exit 0"),
+            ("dpkg-statoverride", "echo \"$@\" >> \"$LOG\""),
+        ];
+        let (code, said, d) = run_script(&containers_group_step(), &stubs);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("has members"), "{said}");
+        assert!(
+            !d.path().join("log").exists(),
+            "nothing ran: {:?}",
+            std::fs::read_to_string(d.path().join("log"))
         );
     }
 

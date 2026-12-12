@@ -617,9 +617,10 @@ mod linux {
         /// that only while the node holds no process), the node and the child `daemon` are chowned together with the three
         /// files a delegatee writes, and the child is where the processes go; returns it with its open `cgroup.procs`.
         ///
-        /// The helper has no `CAP_DAC_OVERRIDE`: once a file is the crewmate's it cannot open it, so everything is taken back
-        /// first (a helper that restarted finds the leaf already handed over), done, and handed over again, with the file the
-        /// processes join opened in between and kept open (an open descriptor stays good after the chown).
+        /// This does not rely on `CAP_DAC_OVERRIDE` (the containers unit has it in its bounding set, but root's way into a file
+        /// that belongs to the crewmate should not depend on it): everything is taken back first (a helper that restarted finds
+        /// the leaf already handed over), done, and handed over again, with the file the processes join opened in between and
+        /// kept open (an open descriptor stays good after the chown).
         fn delegate_leaf(
             &self,
             dir: &Path,

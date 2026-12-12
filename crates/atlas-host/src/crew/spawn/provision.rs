@@ -540,6 +540,8 @@ pub struct System {
     pub subgid: PathBuf,
     /// The ranges are written through `usermod`; a test turns that off.
     pub subids_enabled: bool,
+    /// Whether an account or group of this machine (NSS: SSSD, LDAP, ...) has this id: a block that holds one is never given.
+    pub id_in_use: fn(u32) -> bool,
     /// The network namespaces this service holds.
     pub nets: netns::Namespaces,
 }
@@ -565,6 +567,7 @@ impl System {
             subuid: PathBuf::from("/etc/subuid"),
             subgid: PathBuf::from("/etc/subgid"),
             subids_enabled: true,
+            id_in_use: super::server::id_resolves,
             nets: Default::default(),
         }
     }
@@ -890,7 +893,9 @@ impl System {
         let mut taken = netns::subid_ranges_of(&uids, user);
         taken.extend(netns::subid_ranges_of(&gids, user));
         let had = net.subid_ranges.contains_key(user);
-        let (start, count) = net.subids_for(user, &taken).map_err(io::Error::other)?;
+        let (start, count) = net
+            .subids_for(user, &taken, &self.id_in_use)
+            .map_err(io::Error::other)?;
         if !had {
             // Recorded before `usermod` runs: a range is never given twice, whatever happens next.
             net.save(&self.net_state)?;
@@ -2840,6 +2845,22 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
             std::fs::read_to_string(&log)
                 .unwrap()
                 .contains(&format!("{}-", next + netns::SUBID_COUNT))
+        );
+    }
+
+    // F3: the block is chosen against the machine's accounts, not only against /etc/subuid and /etc/subgid.
+    #[test]
+    fn a_range_is_not_given_over_an_id_the_machine_resolves() {
+        let mut sb = sandbox(&[A]);
+        sb.system.subids_enabled = false;
+        sb.system.id_in_use = |id| id == netns::SUBID_BASE + 3 * 4096;
+        turn_on(&sb);
+        sb.system.net(A).unwrap();
+        sb.system.subids(A).unwrap();
+        let net = netns::NetState::load(&sb.system.net_state).unwrap();
+        assert_eq!(
+            net.subids_of(A),
+            Some((netns::SUBID_BASE + netns::SUBID_COUNT, netns::SUBID_COUNT))
         );
     }
 

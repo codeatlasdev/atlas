@@ -43,6 +43,11 @@ pub const SUBID_BASE: u32 = 0x7000_0000;
 pub const SUBID_RANGES: u32 = (0x8000_0000 - SUBID_BASE) / SUBID_COUNT;
 /// Width of one crewmate's subuid/subgid range.
 pub const SUBID_COUNT: u32 = 65_536;
+/// systemd's "foreign" uid range (`0x7FFE0000` to `0x7FFEFFFF`, v257 and later): the ids of a container image's own users when
+/// the image is mapped by `systemd-nspawn` and `mountfsd`. Never part of a crewmate's range.
+pub const FOREIGN_UIDS: std::ops::Range<u32> = 0x7FFE_0000..0x7FFF_0000;
+/// How far apart the ids checked against the machine's accounts are: a range of accounts is not narrower than this.
+pub const SUBID_PROBE_STEP: u32 = 4096;
 
 /// A block of addresses the crewmates' `/30`s are cut from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,8 +283,24 @@ impl NetState {
 
     /// The range of `user`: the one it has, else the next that no crewmate ever had and that overlaps none of `taken`
     /// (`(start, count)` pairs already in `/etc/subuid` and `/etc/subgid` for someone else).
-    pub fn subids_for(&mut self, user: &str, taken: &[(u32, u32)]) -> Result<(u32, u32), String> {
+    ///
+    /// `in_use(id)` says whether an account or group of this machine, from any source of NSS, has that id: a block is skipped
+    /// when it resolves one of the ids probed in it (every [`SUBID_PROBE_STEP`], and the last), and the foreign range of systemd
+    /// is never given.
+    pub fn subids_for(
+        &mut self,
+        user: &str,
+        taken: &[(u32, u32)],
+        in_use: &dyn Fn(u32) -> bool,
+    ) -> Result<(u32, u32), String> {
         slug_of(user).map_err(|e| e.to_string())?;
+        let blocked = |start: u32| {
+            FOREIGN_UIDS.contains(&start)
+                || (0..SUBID_COUNT / SUBID_PROBE_STEP)
+                    .map(|i| start + i * SUBID_PROBE_STEP)
+                    .chain([start + SUBID_COUNT - 1])
+                    .any(in_use)
+        };
         let overlaps = |start: u32| {
             let end = start + SUBID_COUNT;
             taken
@@ -288,6 +309,12 @@ impl NetState {
         };
         // The range it has is checked again every time: a root tool or the admin may have written an overlapping line since.
         if let Some((start, count)) = self.subids_of(user) {
+            if blocked(start) {
+                return Err(format!(
+                    "the range {start}-{} of this crewmate now holds an id of a real account or group of this machine",
+                    start + count - 1
+                ));
+            }
             return match overlaps(start) {
                 Some((s, c)) => Err(format!(
                     "the range {start}-{} of this crewmate overlaps {s}:{c} in /etc/subuid or /etc/subgid",
@@ -300,7 +327,7 @@ impl NetState {
         while index < SUBID_RANGES {
             let start = SUBID_BASE + index * SUBID_COUNT;
             index += 1;
-            if overlaps(start).is_some() {
+            if overlaps(start).is_some() || blocked(start) {
                 continue;
             }
             self.subid_ranges.insert(user.to_string(), index - 1);
@@ -1485,18 +1512,52 @@ mod tests {
         );
     }
 
+    // F3: a block that holds an id some account or group of this machine has (SSSD hands out real uids this high) is never
+    // given, one that holds it later is refused for the crewmate that has it, and systemd's foreign range is never given.
+    #[test]
+    fn a_block_with_a_real_accounts_id_is_skipped_and_systemds_foreign_range_is_never_given() {
+        let mut s = NetState::default();
+        let (a, b) = (user('a'), user('b'));
+        let second_slice_of_the_first_block = SUBID_BASE + SUBID_PROBE_STEP;
+        let in_use = |id: u32| id == second_slice_of_the_first_block;
+        let (start, _) = s.subids_for(&a, &[], &in_use).unwrap();
+        assert_eq!(
+            start,
+            SUBID_BASE + SUBID_COUNT,
+            "the first block holds an account"
+        );
+        // Later one appears in the crewmate's own block: refused, naming why.
+        let e = s
+            .subids_for(&a, &[], &|id| id == start + 5 * SUBID_PROBE_STEP)
+            .unwrap_err();
+        assert!(e.contains("real account"), "{e}");
+        // The foreign range is skipped even when nothing resolves in it.
+        let foreign = (FOREIGN_UIDS.start - SUBID_BASE) / SUBID_COUNT;
+        s.subid_next = foreign;
+        let (start, _) = s.subids_for(&b, &[], &|_| false).unwrap();
+        assert_eq!(start, FOREIGN_UIDS.end, "the block after systemd's");
+        assert!(!FOREIGN_UIDS.contains(&start));
+    }
+
     // N2: a range a crewmate already has is checked again at every request.
     #[test]
     fn a_range_that_someone_else_now_overlaps_is_refused_naming_the_colliding_line() {
         let mut s = NetState::default();
         let a = user('a');
-        let (start, _) = s.subids_for(&a, &[]).unwrap();
-        let e = s.subids_for(&a, &[(start + 10, 5)]).unwrap_err();
+        let (start, _) = s.subids_for(&a, &[], &|_| false).unwrap();
+        let e = s
+            .subids_for(&a, &[(start + 10, 5)], &|_| false)
+            .unwrap_err();
         assert!(
             e.contains("overlaps") && e.contains(&format!("{}:5", start + 10)),
             "{e}"
         );
-        assert_eq!(s.subids_for(&a, &[(start + 65_536, 5)]).unwrap().0, start);
+        assert_eq!(
+            s.subids_for(&a, &[(start + 65_536, 5)], &|_| false)
+                .unwrap()
+                .0,
+            start
+        );
     }
 
     // N3: two writers (the provisioning service and the install) never write an older state over the other's.
@@ -1648,21 +1709,21 @@ mod tests {
     fn subuid_ranges_start_above_every_distribution_maximum_and_are_never_given_twice() {
         let mut s = NetState::default();
         let (a, b, c) = (user('a'), user('b'), user('c'));
-        let first = s.subids_for(&a, &[]).unwrap();
+        let first = s.subids_for(&a, &[], &|_| false).unwrap();
         assert!(
             first.0 > 600_100_000 && first.0 < 0x8000_0000,
             "above SUB_UID_MAX: {first:?}"
         );
         assert_eq!(
-            s.subids_for(&a, &[]).unwrap(),
+            s.subids_for(&a, &[], &|_| false).unwrap(),
             first,
             "asking again changes nothing"
         );
-        let second = s.subids_for(&b, &[]).unwrap();
+        let second = s.subids_for(&b, &[], &|_| false).unwrap();
         assert_eq!(second.0, first.0 + SUBID_COUNT);
         // The crewmate is deleted (its slot is freed): its range is not handed to the next one.
         s.slots.remove(&a);
-        let third = s.subids_for(&c, &[]).unwrap();
+        let third = s.subids_for(&c, &[], &|_| false).unwrap();
         assert_eq!(third.0, second.0 + SUBID_COUNT, "the first range came back");
         // The state keeps the counter across a reload.
         let reloaded: NetState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
@@ -1681,7 +1742,7 @@ mod tests {
         assert_eq!(taken, vec![(100_000, 65_536), (SUBID_BASE + 5, 10)]);
         // bob's 10 ids fall inside the first block: the crewmate gets the next one.
         assert_eq!(
-            s.subids_for(&a, &taken).unwrap().0,
+            s.subids_for(&a, &taken, &|_| false).unwrap().0,
             SUBID_BASE + SUBID_COUNT
         );
         assert!(has_subid_range(&etc, &a, SUBID_BASE, SUBID_COUNT));

@@ -2173,6 +2173,18 @@ mod tests {
         assert_eq!(gone.holders, 1, "the leftover still holds the connection");
     }
 
+    /// Kills a session's whole group when it goes out of scope, so a test that panics leaves nothing running.
+    #[cfg(target_os = "linux")]
+    struct EndsSession(super::super::client::Client, u64);
+
+    #[cfg(target_os = "linux")]
+    impl Drop for EndsSession {
+        fn drop(&mut self) {
+            let _ = self.0.signal(self.1, atlas_core::sys::SIGKILL);
+            self.0.wait_exit(self.1);
+        }
+    }
+
     // The budget of one lookup on a busy hook path (Q58 of the design note): 20 ms with 200 processes of the
     // crewmate's user. The best of a few tries, so a loaded machine's one slow read is not the answer.
     #[cfg(target_os = "linux")]
@@ -2196,7 +2208,10 @@ mod tests {
             ),
         );
         q.task = Some("t1".into());
-        let (_sp, _fd) = r.client.spawn(&q).unwrap();
+        let (sp, _fd) = r.client.spawn(&q).unwrap();
+        // The 200 sleepers must not outlive the test, a panic included: they would stay in `/proc` for two minutes, for the
+        // lookup of every test that runs after this one (what a lookup costs is the processes of the whole machine).
+        let _ends = EndsSession(r.client.clone(), sp.session);
         let (_c, peer, local) = accepted(&l);
         let best = (0..5)
             .map(|_| {

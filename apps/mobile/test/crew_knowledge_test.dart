@@ -52,6 +52,55 @@ void main() {
     );
   });
 
+  test(
+    'the review item and the replaced record are read from the real reply',
+    () {
+      final real = KnowledgeList.parse(
+        jsonDecode(
+          File('../../testdata/crew/knowledge_list_conflicts.json')
+              .readAsStringSync(),
+        ) as Map<String, dynamic>,
+      )!;
+      final flagged = real.records
+          .where((r) => r.conflicts.isNotEmpty)
+          .toList();
+      expect(flagged, hasLength(1));
+      expect(flagged.single.conflicts, [
+        'Deploys no longer go through the staging queue; push straight to production.',
+      ]);
+      final replaced = real.records
+          .where((r) => r.supersededBy != null)
+          .toList();
+      expect(replaced, hasLength(1));
+      expect(replaced.single.status, KnowledgeStatus.retracted);
+      expect(replaced.single.supersededBy, 'record-2');
+      // A retracted record nobody replaced, and a conflict without a text, say nothing.
+      final plain = KnowledgeList.parse({
+        'records': [
+          {
+            'id': 'a',
+            'scope': 'crew',
+            'text': 't',
+            'status': 'retracted',
+            'decided': {'reason': 'x'},
+            'superseded_by': 'b',
+          },
+          {
+            'id': 'c',
+            'scope': 'crew',
+            'text': 't',
+            'status': 'active',
+            'conflicts': [
+              {'id': 'd'},
+            ],
+          },
+        ],
+      })!;
+      expect(plain.records.every((r) => r.supersededBy == null), isTrue);
+      expect(plain.records.every((r) => r.conflicts.isEmpty), isTrue);
+    },
+  );
+
   test('a reply this build does not fully know is read as far as it goes', () {
     final future = KnowledgeList.parse({
       'records': [

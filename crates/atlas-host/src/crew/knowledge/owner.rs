@@ -6,6 +6,7 @@
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
+use super::conflict;
 use super::record::{
     Confidence, Decided, Record, Source, SourceKind, Status, TextError, VERSION, clean, digest,
     same_fact_key,
@@ -27,10 +28,40 @@ fn active_live(records: &[Record], now: u64) -> usize {
 
 /// A record as the owner reads it: its text with the writer's secrets replaced as of now (one set after the record was
 /// written is covered), like every other reader's.
+///
+/// `conflicts` is the owner's review item: the records this one overlapped that crewmates still read, with their text
+/// (`conflict`); absent once none is, so deciding either of the pair closes it.
 fn view(hub: &Hub, r: &Record, now: u64) -> Value {
     let mut v = r.view(now);
     v["text"] = json!(shown_text(hub, r));
+    let open = open_conflicts(hub, r, now);
+    if open.is_empty() {
+        v.as_object_mut().map(|o| o.remove("conflicts"));
+    } else {
+        v["conflicts"] = json!(
+            open.iter()
+                .map(|c| json!({"id": c.id, "text": shown_text(hub, c)}))
+                .collect::<Vec<_>>()
+        );
+    }
     v
+}
+
+/// The records `r` overlapped that are still read, while `r` itself is not retracted.
+fn open_conflicts(hub: &Hub, r: &Record, now: u64) -> Vec<Record> {
+    let ids = r.conflicts();
+    if ids.is_empty() || r.status == Status::Retracted {
+        return vec![];
+    }
+    let Ok(scope) = Scope::parse(&r.scope) else {
+        return vec![];
+    };
+    hub.crew
+        .knowledge
+        .read(&scope)
+        .into_iter()
+        .filter(|o| ids.contains(&o.id.as_str()) && o.readable(now))
+        .collect()
 }
 
 /// Records one `knowledge_list` answers, at most.
@@ -144,12 +175,19 @@ fn list(
         "pending": count(Status::Pending), "active": count(Status::Active), "retracted": count(Status::Retracted),
     });
     records.retain(|r| status.is_none_or(|s| r.status == s));
-    // What needs a decision first, then what is read, then what is hidden; the newest first within each.
+    // What needs a decision first (a record waiting, then one that overlaps another), then what is read, then what is
+    // hidden; the newest first within each.
+    let flagged: std::collections::HashSet<String> = records
+        .iter()
+        .filter(|r| !open_conflicts(hub, r, now).is_empty())
+        .map(|r| r.id.clone())
+        .collect();
     records.sort_by(|a, b| {
         let rank = |r: &Record| match r.status {
             Status::Pending => 0,
-            Status::Active => 1,
-            Status::Retracted => 2,
+            Status::Active if flagged.contains(&r.id) => 1,
+            Status::Active => 2,
+            Status::Retracted => 3,
         };
         (rank(a), std::cmp::Reverse(a.updated), &a.id).cmp(&(
             rank(b),
@@ -225,7 +263,7 @@ fn add(
         if active_live(&here, now) >= MAX_LIVE {
             return Err(full(&key).into());
         }
-        let rec = Record {
+        let mut rec = Record {
             v: VERSION,
             id: crate::paths::new_id(),
             rev: 1,
@@ -242,6 +280,7 @@ fn add(
             decided: None,
             extra: Default::default(),
         };
+        rec.set_conflicts(&conflict::against(&here, &rec.id, None, &text, now));
         tx.append(&rec, now)
             .map_err(|e| Failure::from(format!("knowledge: {e}")))?;
         Ok((rec, true))
@@ -319,6 +358,16 @@ fn update(
             rec.taint = None;
             rec.sha = digest(t);
             rec.text = t.clone();
+            // Another text, another pair: what it overlapped is looked at again.
+            let skip = rec.supersedes().map(str::to_string);
+            let others = tx.read(&scope);
+            rec.set_conflicts(&conflict::against(
+                &others,
+                &rec.id,
+                skip.as_deref(),
+                t,
+                now,
+            ));
         }
         if let Some(c) = confidence {
             rec.confidence = c;
@@ -340,7 +389,8 @@ fn decide(hub: &Hub, id: &str, action: &str, actor: &Actor) -> Result<Value, Fai
     let now = now_s();
     let (found, scope) = find(hub, id)?;
     enum Done {
-        Version(Box<Record>),
+        /// The record, and the one it replaced when the owner's approval was what retracted it.
+        Version(Box<Record>, Option<Box<Record>>),
         Deleted(Box<Record>),
     }
     let done = hub.crew.knowledge.write(|tx| {
@@ -394,13 +444,47 @@ fn decide(hub: &Hub, id: &str, action: &str, actor: &Actor) -> Result<Value, Fai
         });
         rec.rev += 1;
         rec.updated = now;
+        // It starts to be read now: the one it replaces stops, and what it overlaps is looked at against what is read.
+        let mut retired = None;
+        if to == Status::Active {
+            let here = tx.read(&scope);
+            let old = rec.supersedes().and_then(|id| {
+                // Still the writer's own record: one the owner rewrote since is the owner's, and stays.
+                here.iter().find(|r| {
+                    r.id == id
+                        && r.status != Status::Retracted
+                        && r.source.kind == SourceKind::Agent
+                        && r.writer() == rec.writer()
+                })
+            });
+            rec.set_conflicts(&conflict::against(
+                &here,
+                &rec.id,
+                rec.supersedes(),
+                &rec.text,
+                now,
+            ));
+            tx.append(&rec, now)
+                .map_err(|e| Failure::from(format!("knowledge: {e}")))?;
+            if action == "approve"
+                && let Some(old) = old
+            {
+                let old = conflict::retire(tx, old.clone(), actor.clone(), &rec.id, now)
+                    .map_err(|e| Failure::from(format!("knowledge: {e}")))?;
+                retired = Some(Box::new(old));
+            }
+            return Ok(Done::Version(Box::new(rec), retired));
+        }
         tx.append(&rec, now)
             .map_err(|e| Failure::from(format!("knowledge: {e}")))?;
-        Ok(Done::Version(Box::new(rec)))
+        Ok(Done::Version(Box::new(rec), retired))
     })?;
     match done {
-        Done::Version(rec) => {
+        Done::Version(rec, retired) => {
             changed(hub, &rec, action, actor);
+            if let Some(old) = retired {
+                changed(hub, &old, super::SUPERSEDED, actor);
+            }
             Ok(view(hub, &rec, now))
         }
         Done::Deleted(rec) => {

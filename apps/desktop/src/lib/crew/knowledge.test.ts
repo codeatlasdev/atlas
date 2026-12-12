@@ -5,6 +5,7 @@
 import "../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
+import conflicts from "../../../../../testdata/crew/knowledge_list_conflicts.json" with { type: "json" };
 import {
 	MAX_TEXT_BYTES,
 	byteLength,
@@ -62,6 +63,28 @@ describe("organization memory as hostd serializes it", () => {
 		expect(read(rec("pending", "writer_moved")).resetReason).toBe("writer_moved");
 		expect(read(rec("active", "writer_moved")).resetReason).toBeUndefined();
 		expect(read(rec("pending", "something else")).resetReason).toBeUndefined();
+	});
+
+	test("the review item of overlapping records and the link of a replaced one come as hostd serializes them", () => {
+		const { records } = parseKnowledge(conflicts);
+		const flagged = records.filter((r) => r.conflicts);
+		expect(flagged).toHaveLength(1);
+		expect(flagged[0].conflicts).toEqual([
+			{
+				id: "record-2",
+				text: "Deploys no longer go through the staging queue; push straight to production.",
+			},
+		]);
+		const replaced = records.find((r) => r.status === "retracted");
+		expect(replaced.supersededBy).toBe("record-2");
+		expect(records.filter((r) => r.supersededBy)).toHaveLength(1);
+		// A retracted record that was not replaced, and a conflict without a text, say nothing.
+		const read = (r) => parseKnowledge({ records: [r] }).records[0];
+		const base = { id: "a", scope: "crew", text: "t", source: { kind: "agent" } };
+		expect(
+			read({ ...base, status: "retracted", decided: { reason: "x" }, superseded_by: "b" }).supersededBy,
+		).toBeUndefined();
+		expect(read({ ...base, status: "active", conflicts: [{ id: "b" }] }).conflicts).toBeUndefined();
 	});
 
 	test("a scope is named by the team or crewmate it resolves to, and one that is gone says so", () => {

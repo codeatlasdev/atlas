@@ -2130,40 +2130,21 @@ mod tests {
         q.task = Some("t1".into());
         let (sp, _fd) = r.client.spawn(&q).unwrap();
         let (_c, peer, local) = accepted(&l);
-        let mut all: Vec<Duration> = (0..50) // TEMPMEASURE
+        let best = (0..5)
             .map(|_| {
                 let t = Instant::now();
                 let f = r.client.peer_task(USER, peer, local).unwrap();
                 assert_eq!(f.tasks, vec![task_ref("t1")]);
                 t.elapsed()
             })
-            .collect();
-        all.sort();
-        let procs = std::fs::read_dir("/proc")
-            .unwrap()
-            .flatten()
-            .filter(|e| {
-                e.file_name()
-                    .to_str()
-                    .is_some_and(|n| n.parse::<u32>().is_ok())
-            })
-            .count();
-        eprintln!(
-            "TEMPMEASURE dist procs={procs} min={:?} p50={:?} p90={:?} p95={:?} max={:?} all={all:?}",
-            all[0], all[25], all[45], all[47], all[49]
-        );
-        let mut h: std::collections::BTreeMap<String, usize> = Default::default();
-        for e in std::fs::read_dir("/proc").unwrap().flatten() {
-            if let Ok(c) = std::fs::read_to_string(e.path().join("comm")) {
-                *h.entry(c.trim().to_string()).or_default() += 1;
-            }
-        }
-        eprintln!("TEMPMEASURE comm {h:?}");
+            .min()
+            .unwrap();
+        // The 200 sleepers must not outlive the test: they would stay in `/proc` for two minutes, for the lookup of every test
+        // that runs after this one (what a lookup costs is the processes of the whole machine).
         r.client
             .signal(sp.session, atlas_core::sys::SIGKILL)
             .unwrap();
         r.client.wait_exit(sp.session);
-        let best = all[0];
         assert!(best < Duration::from_millis(20), "{best:?}");
     }
 

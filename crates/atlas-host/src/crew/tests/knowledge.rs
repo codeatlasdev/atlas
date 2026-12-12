@@ -1842,6 +1842,365 @@ async fn the_list_puts_what_needs_a_decision_first_and_counts_each_state() {
     );
 }
 
+// ── contradictions (#1085) ──────────────────────────────────────────────────
+
+const OLD: &str = "Deploys go through the staging queue first.";
+const NEW: &str = "Deploys no longer go through the staging queue; push straight to production.";
+
+// A writer that says its record replaces an older one takes the older out of every search and prompt at once, whatever
+// the order the two were written in, and the owner still sees it (retracted, with the record that replaced it).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_superseded_record_reaches_no_search_and_no_prompt() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    r.policy(json!({"crew": "allow"})).await;
+    let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
+    let old = r.add(&a, &ta, "crew", OLD).await.unwrap();
+    let old_id = old["id"].as_str().unwrap();
+    let before = r
+        .prompt_of(&b, "how do deploys reach the staging queue")
+        .await;
+    assert!(
+        before.contains(OLD),
+        "the older fact is read first: {before}"
+    );
+
+    let new = r
+        .tool(
+            &a,
+            &ta,
+            "knowledge_add",
+            json!({"scope": "crew", "text": NEW, "supersedes": old_id}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(new["superseded"], old_id, "{new}");
+    assert!(
+        new.get("overlaps").is_none(),
+        "a replaced record is no overlap: {new}"
+    );
+    let new_id = new["id"].as_str().unwrap();
+
+    let found = r
+        .search(&b, &tb, json!({"query": "deploys staging queue"}))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = found["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [new_id], "{found}");
+    assert!(!found.to_string().contains(OLD), "{found}");
+    let after = r
+        .prompt_of(&b, "how do deploys reach the staging queue")
+        .await;
+    assert!(after.contains(NEW) && !after.contains(OLD), "{after}");
+
+    let (old_now, new_now) = (r.record(old_id).await, r.record(new_id).await);
+    assert_eq!(old_now["status"], "retracted");
+    assert_eq!(old_now["decided"]["reason"], "superseded");
+    assert_eq!(old_now["superseded_by"], new_id);
+    assert_eq!(new_now["supersedes"], old_id);
+    assert!(new_now.get("conflicts").is_none(), "{new_now}");
+    assert_eq!(
+        r.list(json!({})).await["counts"],
+        json!({"pending": 0, "active": 1, "retracted": 1})
+    );
+}
+
+// Replacing is retracting: only a record the caller wrote, in the new record's scope, still standing, from a task no
+// stranger's text stands behind. Every refusal writes nothing and changes nothing anyone reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_that_is_not_the_callers_cannot_be_superseded() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    r.policy(json!({"crew": "allow", "crewmate": "allow"}))
+        .await;
+    let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
+    let mine = r.add(&a, &ta, "crew", OLD).await.unwrap();
+    let mine = mine["id"].as_str().unwrap().to_string();
+    let owners = r
+        .owner_add("crew", "The owner's own rule about releases.")
+        .await;
+    let private = r
+        .add(&a, &ta, "crewmate", "Alice keeps a private note")
+        .await
+        .unwrap();
+    let gone = r
+        .add(&a, &ta, "crew", "Alice said this and withdrew it")
+        .await
+        .unwrap();
+    r.tool(&a, &ta, "knowledge_retract", json!({"id": gone["id"]}))
+        .await
+        .unwrap();
+    let count = r.records().await.len();
+    let add_over = |who: &str, task: &str, scope: &str, id: Value| {
+        let args = json!({"scope": scope, "text": NEW, "supersedes": id});
+        let (who, task) = (who.to_string(), task.to_string());
+        let r = &r;
+        async move { r.tool(&who, &task, "knowledge_add", args).await }
+    };
+    for (what, got) in [
+        (
+            "another crewmate's",
+            add_over(&b, &tb, "crew", json!(mine)).await,
+        ),
+        (
+            "the owner's",
+            add_over(&a, &ta, "crew", owners["id"].clone()).await,
+        ),
+        (
+            "another scope's",
+            add_over(&a, &ta, "crew", private["id"].clone()).await,
+        ),
+        (
+            "a retracted one",
+            add_over(&a, &ta, "crew", gone["id"].clone()).await,
+        ),
+        (
+            "one that does not exist",
+            add_over(&a, &ta, "crew", json!("nope")).await,
+        ),
+        ("an empty id", add_over(&a, &ta, "crew", json!("")).await),
+        ("a number", add_over(&a, &ta, "crew", json!(7)).await),
+    ] {
+        assert!(got.is_err(), "replaced {what}: {got:?}");
+    }
+    // A task a stranger's text started cannot retract, so it cannot replace either.
+    let tainted = r.tainted(&a);
+    let got = add_over(&a, &tainted, "crewmate", private["id"].clone()).await;
+    assert!(got.is_err(), "{got:?}");
+    assert_eq!(r.records().await.len(), count, "a refusal wrote a record");
+    assert_eq!(r.record(&mine).await["status"], "active");
+    assert_eq!(
+        r.record(private["id"].as_str().unwrap()).await["status"],
+        "active"
+    );
+    let refused = r.audit(Some(&a), "knowledge_refused").await;
+    assert!(
+        refused.iter().any(|l| l["reason"] == "supersedes"),
+        "{refused:?}"
+    );
+}
+
+// A replacement that waits for the owner leaves the older record read until the owner approves it; approving it is what
+// retracts the older one, by the owner's hand in the audit, and a rewritten older record (the owner's now) stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pending_replacement_retracts_the_older_record_when_the_owner_approves_it() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    let ta = r.running(&a, |_| {});
+    r.policy(json!({"crew": "allow"})).await;
+    let old = r.add(&a, &ta, "crew", OLD).await.unwrap();
+    let old_id = old["id"].as_str().unwrap();
+    r.policy(json!({"crew": "review"})).await;
+    let new = r
+        .tool(
+            &a,
+            &ta,
+            "knowledge_add",
+            json!({"scope": "crew", "text": NEW, "supersedes": old_id}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(new["status"], "pending", "{new}");
+    assert!(new.get("superseded").is_none(), "{new}");
+    let new_id = new["id"].as_str().unwrap();
+    assert_eq!(
+        r.record(old_id).await["status"],
+        "active",
+        "nobody read the new one yet"
+    );
+
+    r.decide(new_id, "approve").await;
+    assert_eq!(r.record(old_id).await["status"], "retracted");
+    assert_eq!(r.record(old_id).await["superseded_by"], new_id);
+    assert_eq!(r.record(new_id).await["status"], "active");
+    let changes = r.audit(None, "knowledge_changed").await;
+    let line = changes
+        .iter()
+        .find(|c| c["action"] == "superseded")
+        .unwrap();
+    assert_eq!(
+        (line["id"].as_str(), line["actor"]["kind"].as_str()),
+        (Some(old_id), Some("person"))
+    );
+
+    // Restoring the older one is the owner's call, and approving again is not asked of a record already active.
+    r.decide(old_id, "restore").await;
+    assert_eq!(r.record(old_id).await["status"], "active");
+
+    // The owner rewrote the older record before approving: it is theirs now and stays.
+    r.policy(json!({"crew": "allow"})).await;
+    let keep = r
+        .add(&a, &ta, "crew", "Alice says releases are on Fridays.")
+        .await
+        .unwrap();
+    let keep_id = keep["id"].as_str().unwrap();
+    r.policy(json!({"crew": "review"})).await;
+    let again = r
+        .tool(
+            &a,
+            &ta,
+            "knowledge_add",
+            json!({"scope": "crew", "text": "Releases moved to Wednesdays, Alice says.", "supersedes": keep_id}),
+        )
+        .await
+        .unwrap();
+    r.client
+        .call(
+            "knowledge_update",
+            json!({"id": keep_id, "text": "The owner: releases are on Fridays, no exceptions."}),
+        )
+        .await
+        .unwrap();
+    r.decide(again["id"].as_str().unwrap(), "approve").await;
+    assert_eq!(r.record(keep_id).await["status"], "active");
+}
+
+// Without the writer saying so, a new record that says something close to a record that is read stays readable, the
+// writer is told what it overlaps, and the owner gets an item with the text of the other one; deciding either closes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_that_overlaps_an_active_one_is_put_in_front_of_the_owner() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    r.policy(json!({"crew": "allow"})).await;
+    let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
+    let old = r.add(&a, &ta, "crew", OLD).await.unwrap();
+    let old_id = old["id"].as_str().unwrap().to_string();
+    let unrelated = r
+        .add(
+            &a,
+            &ta,
+            "crew",
+            "The billing service owns the invoices table.",
+        )
+        .await
+        .unwrap();
+    assert!(unrelated.get("overlaps").is_none(), "{unrelated}");
+    assert!(
+        r.record(unrelated["id"].as_str().unwrap())
+            .await
+            .get("conflicts")
+            .is_none()
+    );
+
+    let said = r.add(&b, &tb, "crew", NEW).await.unwrap();
+    let said_id = said["id"].as_str().unwrap().to_string();
+    assert_eq!(said["overlaps"], json!([old_id]), "{said}");
+    assert_eq!(
+        said["status"], "active",
+        "a flag holds nothing back: {said}"
+    );
+    let found = r
+        .search(&b, &tb, json!({"query": "deploys staging queue"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        found["records"].as_array().unwrap().len(),
+        2,
+        "both are still read: {found}"
+    );
+
+    let item = r.record(&said_id).await;
+    assert_eq!(
+        item["conflicts"],
+        json!([{"id": old_id, "text": OLD}]),
+        "{item}"
+    );
+    // The owner's list puts the item before the records that need nothing, and after what waits for a decision.
+    let order: Vec<String> = r
+        .records()
+        .await
+        .iter()
+        .map(|x| x["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(order[0], said_id, "{order:?}");
+    assert!(r.audit(Some(&b), "knowledge_added").await[0]["conflicts"] == json!([old_id]));
+
+    // Closing it: retracting either of the pair.
+    r.decide(&old_id, "retract").await;
+    assert!(r.record(&said_id).await.get("conflicts").is_none());
+    // Restoring it opens it again: the item is a fact about what is read.
+    r.decide(&old_id, "restore").await;
+    assert!(r.record(&said_id).await.get("conflicts").is_some());
+    r.decide(&said_id, "retract").await;
+    assert!(r.record(&said_id).await.get("conflicts").is_none());
+}
+
+// What a tainted task cannot read it is not told about: the answer to its add is the same with or without an overlap,
+// and the owner's item exists all the same (the record waits for the owner anyway).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overlap_is_not_told_to_a_caller_that_cannot_read_the_other_record() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    let ta = r.running(&a, |_| {});
+    r.owner_add("crew", OLD).await;
+    r.policy(json!({"crew": "allow"})).await;
+    let clean = r
+        .add(
+            &a,
+            &ta,
+            "crew",
+            "Deploys never reach production without the staging queue.",
+        )
+        .await
+        .unwrap();
+    // Unbound calls read a live tainted task of the crewmate as their own taint: the clean call comes first.
+    let tainted = r.tainted(&a);
+    let said = r.add(&a, &tainted, "crew", NEW).await.unwrap();
+    assert!(said.get("overlaps").is_none(), "{said}");
+    assert!(
+        clean["overlaps"].is_array(),
+        "a caller that reads the scope is told: {clean}"
+    );
+}
+
+// The owner's own writes are checked the same way, and rewriting a text checks it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_records_and_rewrites_are_checked_for_overlap_too() {
+    let r = Rig::new().await;
+    let old = r.owner_add("crew", OLD).await;
+    let said = r.owner_add("crew", NEW).await;
+    assert_eq!(said["conflicts"][0]["id"], old["id"], "{said}");
+    let other = r
+        .owner_add("crew", "Invoices are issued by the billing service.")
+        .await;
+    assert!(other.get("conflicts").is_none(), "{other}");
+    let rewritten = r
+        .client
+        .call(
+            "knowledge_update",
+            json!({"id": other["id"], "text": "Deploys wait in the staging queue until a person releases them."}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        !rewritten["conflicts"].as_array().unwrap().is_empty(),
+        "{rewritten}"
+    );
+    let back = r
+        .client
+        .call(
+            "knowledge_update",
+            json!({"id": other["id"], "text": "Invoices are issued by the billing service."}),
+        )
+        .await
+        .unwrap();
+    assert!(back.get("conflicts").is_none(), "{back}");
+}
+
 // ── who may call what ───────────────────────────────────────────────────────
 
 // A crewmate's own connection (`crewmate:<id>`) uses none of the owner's commands: it could review its own records.
@@ -2060,4 +2419,59 @@ async fn knowledge_fixtures_are_real_payloads() {
         &mut records,
     );
     super::contract::check("knowledge_list.json", &listed);
+}
+
+// The review item and the replaced record, as the desktop and the phone read them
+// (`testdata/crew/knowledge_list_conflicts.json`).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_conflict_fixture_is_a_real_payload() {
+    let r = Rig::new().await;
+    let a = r.crewmate("fixture-a", None).await;
+    let t = r.running(&a, |_| {});
+    r.policy(json!({"crew": "allow"})).await;
+    let old = r.add(&a, &t, "crew", OLD).await.unwrap();
+    let new = r
+        .tool(
+            &a,
+            &t,
+            "knowledge_add",
+            json!({"scope": "crew", "text": NEW, "supersedes": old["id"]}),
+        )
+        .await
+        .unwrap();
+    let close = r
+        .add(
+            &a,
+            &t,
+            "crew",
+            "Deploys skip the staging queue and go through production directly.",
+        )
+        .await
+        .unwrap();
+    assert!(close["overlaps"].is_array(), "{close}");
+    let mut listed = r.list(json!({})).await;
+    listed["records"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(|r| r["text"].as_str().unwrap_or_default().to_string());
+    // Ids as fixed names, in the order of the sorted records, everywhere they stand (a conflict names a record by id).
+    let ids: Vec<String> = listed["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap().to_string())
+        .collect();
+    let mut text = listed.to_string();
+    for (i, id) in ids.iter().enumerate() {
+        text = text.replace(id.as_str(), &format!("record-{}", i + 1));
+    }
+    // The crewmate also stands as `decided.by.id`, a key `stable` leaves alone.
+    let text = text
+        .replace(a.as_str(), "crewmate-1")
+        .replace(t.as_str(), "task-1");
+    let mut listed: Value = serde_json::from_str(&text).unwrap();
+    let mut records = 0;
+    stable(&mut listed, &[], &mut records);
+    let _ = (old, new);
+    super::contract::check("knowledge_list_conflicts.json", &listed);
 }

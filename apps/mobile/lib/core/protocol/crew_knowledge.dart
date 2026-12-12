@@ -44,6 +44,8 @@ class KnowledgeRecord {
     this.expires,
     this.taintSource,
     this.resetReason,
+    this.conflicts = const [],
+    this.supersededBy,
   });
 
   final String id;
@@ -64,6 +66,12 @@ class KnowledgeRecord {
 
   /// Why hostd set a record back to pending (`writer_deleted`, `writer_moved`); null once the owner decided.
   final String? resetReason;
+
+  /// Review item: texts of the records this one overlaps (said close to it in other words) that crewmates still read.
+  final List<String> conflicts;
+
+  /// The record that replaced this retracted one (its writer said so); null otherwise.
+  final String? supersededBy;
 
   ScopeKind? get kind => scopeKindOf(scope);
 }
@@ -169,6 +177,21 @@ KnowledgeRecord? _record(Object? v) {
           (reason == 'writer_deleted' || reason == 'writer_moved')
       ? reason as String
       : null;
+  final others = v['conflicts'];
+  final conflicts = others is List
+      ? [
+          for (final c in others)
+            if (c is Map && c['id'] is String && c['text'] is String)
+              c['text'] as String,
+        ]
+      : <String>[];
+  final supersededBy =
+      status == KnowledgeStatus.retracted &&
+          decided is Map &&
+          decided['reason'] == 'superseded' &&
+          v['superseded_by'] is String
+      ? v['superseded_by'] as String
+      : null;
   return KnowledgeRecord(
     id: id,
     scope: scope,
@@ -188,5 +211,7 @@ KnowledgeRecord? _record(Object? v) {
         ? null
         : (taint['source'] as String? ?? 'unknown'),
     resetReason: reset,
+    conflicts: conflicts,
+    supersededBy: supersededBy,
   );
 }

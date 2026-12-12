@@ -43,6 +43,10 @@ export interface KnowledgeRecord {
 	taint?: { source: string };
 	/** Why hostd set the record back to pending (`writer_deleted`, `writer_moved`); absent after the owner decided. */
 	resetReason?: "writer_deleted" | "writer_moved";
+	/** Review item: records of the same scope this one overlaps (said close to it in other words) that crewmates still read. */
+	conflicts?: { id: string; text: string }[];
+	/** The record that replaced this retracted one (its writer said so with `supersedes`). */
+	supersededBy?: string;
 }
 
 export interface KnowledgeScope {
@@ -87,6 +91,14 @@ function parseRecord(v: unknown): KnowledgeRecord | undefined {
 	const decided = (o.decided ?? null) as Record<string, unknown> | null;
 	const reason = o.status === "pending" ? decided?.reason : undefined;
 	const prev = (src.previous ?? null) as Record<string, unknown> | null;
+	const conflicts = (Array.isArray(o.conflicts) ? o.conflicts : [])
+		.map((c) => {
+			const x = (c ?? {}) as Record<string, unknown>;
+			return { id: str(x.id), text: typeof x.text === "string" ? x.text : undefined };
+		})
+		.filter((c): c is { id: string; text: string } => c.id !== undefined && c.text !== undefined);
+	const supersededBy =
+		o.status === "retracted" && decided?.reason === "superseded" ? str(o.superseded_by) : undefined;
 	const confidence = o.confidence === "low" || o.confidence === "high" ? o.confidence : "medium";
 	return {
 		id,
@@ -101,6 +113,8 @@ function parseRecord(v: unknown): KnowledgeRecord | undefined {
 		...(prev ? { previous: { crewmate: str(prev.crewmate) } } : {}),
 		...(taint ? { taint: { source: str(taint.source) ?? "unknown" } } : {}),
 		...(reason === "writer_deleted" || reason === "writer_moved" ? { resetReason: reason } : {}),
+		...(conflicts.length > 0 ? { conflicts } : {}),
+		...(supersededBy ? { supersededBy } : {}),
 	};
 }
 

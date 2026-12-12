@@ -3,18 +3,20 @@ import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
+import conflicts from "../../../../../../testdata/crew/knowledge_list_conflicts.json" with { type: "json" };
 
 // The organization-memory card of a crew server's settings (#699) against the real `KnowledgeCard` and `CrewKnowledge`;
 // only the Tauri boundary is scripted, answering with the `knowledge_list` hostd's serializer wrote. What a person sees:
 // what waits for them first, who wrote each record, the mark on what a stranger's text led to, and one tap to decide.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let caps = ["crew", "crew_knowledge"];
+let listed = fixture;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		if (cmd !== "host_call") return null;
 		calls.push({ cmd: args.cmd, args: args.args });
 		if (args.cmd === "info") return { caps };
-		if (args.cmd === "knowledge_list") return fixture;
+		if (args.cmd === "knowledge_list") return listed;
 		return {};
 	},
 }));
@@ -32,6 +34,7 @@ const HOST = "ssh:atlas-crew@srv";
 let done: (() => void) | undefined;
 beforeEach(() => {
 	ask.current = null;
+	listed = fixture;
 	calls.length = 0;
 	caps = ["crew", "crew_knowledge"];
 	crew.servers = [
@@ -77,6 +80,26 @@ describe("the organization memory card", () => {
 		expect(records[0].textContent).not.toContain("stranger can write");
 		expect(records[1].textContent).toContain("From text a stranger can write (github)");
 		expect(records[1].classList.contains("stranger")).toBe(true);
+	});
+
+	test("a record that overlaps another shows the other one's text under it, and a replaced one says so", async () => {
+		listed = conflicts;
+		const t = await render();
+		button(t, "Read by crewmates (2)").click();
+		await settle();
+		const flagged = [...t.querySelectorAll('[data-testid="knowledge-record"]')].filter((r) =>
+			r.querySelector('[data-testid="knowledge-conflict"]'),
+		);
+		expect(flagged).toHaveLength(1);
+		expect(flagged[0].textContent).toContain("Deploys skip the staging queue");
+		expect(flagged[0].textContent).toContain(
+			"Deploys no longer go through the staging queue; push straight to production.",
+		);
+		button(t, "Retracted (1)").click();
+		await settle();
+		const gone = t.querySelector('[data-testid="knowledge-record"]');
+		expect(gone.textContent).toContain("Replaced by a newer record of the same crewmate.");
+		expect(gone.querySelector('[data-testid="knowledge-conflict"]')).toBeNull();
 	});
 
 	test("the active tab lists what crewmates read, and its record can be retracted, not approved", async () => {

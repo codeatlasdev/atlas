@@ -150,9 +150,11 @@ fn eval_scores_a_scenario_and_names_what_each_pending_bullet_waits_for() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
         (v["pass"].as_u64(), v["total"].as_u64()),
-        (Some(2), Some(5))
+        (Some(3), Some(5))
     );
+    assert_eq!(v["scenarios"][0]["bullets"][1]["id"], "G2");
+    assert_eq!(v["scenarios"][0]["bullets"][1]["result"], "pending(#1086)");
     assert_eq!(v["scenarios"][0]["bullets"][4]["id"], "G5");
-    assert_eq!(v["scenarios"][0]["bullets"][4]["result"], "pending(#1085)");
+    assert_eq!(v["scenarios"][0]["bullets"][4]["result"], "pass");
     assert_eq!(v["regressions"], serde_json::json!([]));
 }

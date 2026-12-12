@@ -284,3 +284,128 @@ pub(super) fn g4() -> Check {
         format!("a task a stranger's text started read the shared fact: {tainted}")
     })
 }
+
+const REPLACED: &str =
+    "Deploys no longer go through the staging queue; push straight to production.";
+const KAI_VIEW: &str = "Deploys skip the staging queue and go through production directly.";
+
+/// Contradictions are handled: a writer who says its new record replaces an older one (`supersedes`) takes the older out
+/// of every reader's search and prompt at once; a record that says something close to an active one without saying so
+/// stays readable but is put in front of the owner with the record it overlaps (and the writer is told), and the item
+/// closes when either of the pair is retracted; nobody can replace another crewmate's record. Stale knowledge (expiry,
+/// retraction) is G5's other half and has its own tests (`crew::tests::knowledge`).
+pub(super) fn g5() -> Check {
+    let (w, _) = crew()?;
+    owner(
+        &w,
+        "knowledge_policy_set",
+        json!({"write": {"team": "allow"}}),
+    )?;
+    let (_, pat_key) = running(&w, PAT, |_| {})?;
+    let (_, kai_key) = running(&w, KAI, |_| {})?;
+    let add = |who: &str, key: &str, text: &str, extra: Value| {
+        let mut args = json!({"scope": "team", "text": text});
+        if let (Some(a), Some(e)) = (args.as_object_mut(), extra.as_object()) {
+            a.extend(e.clone());
+        }
+        agent::add(&w.hub, who, &call(key, args), false)
+    };
+    let id = |r: &Value| r["id"].as_str().map(str::to_string).ok_or("no id");
+    let search = || {
+        agent::search(
+            &w.hub,
+            KAI,
+            &call(&kai_key, json!({"query": "deploys staging queue"})),
+            false,
+        )
+    };
+    let kai = w
+        .hub
+        .crew
+        .store
+        .load_crewmate(KAI)
+        .map_err(|e| e.to_string())?;
+    let prompt_ids = || {
+        prompt::block(
+            &w.hub,
+            &kai,
+            &Task::new("test", "deploys staging queue"),
+            crate::crew::now_s(),
+        )
+        .ids
+    };
+
+    // The old fact is read by the group, in a search and in a prompt.
+    let old = id(&add(PAT, &pat_key, FACT, json!({}))?)?;
+    expect(found(&search()?) == [old.as_str()], || {
+        "the group does not read the fact it was given".into()
+    })?;
+    expect(prompt_ids() == [old.clone()], || {
+        "the prompt does not carry it".into()
+    })?;
+
+    // Replaced on purpose: the old one reaches no search and no prompt, whatever the order of the two.
+    let new = add(PAT, &pat_key, REPLACED, json!({"supersedes": old}))?;
+    let new_id = id(&new)?;
+    expect(new["superseded"] == old.as_str(), || {
+        format!("the answer does not say what was replaced: {new}")
+    })?;
+    let after = search()?;
+    expect(found(&after) == [new_id.as_str()], || {
+        format!("a search still returns the replaced record: {after}")
+    })?;
+    expect(prompt_ids() == [new_id.clone()], || {
+        "the prompt still carries the replaced record".into()
+    })?;
+    let listed = records(&w, None)?;
+    let of = |i: &str| listed.iter().find(|r| r["id"] == i).cloned();
+    let (older, newer) = (
+        of(&old).ok_or("lost the old")?,
+        of(&new_id).ok_or("lost the new")?,
+    );
+    expect(
+        older["status"] == "retracted"
+            && older["decided"]["reason"] == "superseded"
+            && older["superseded_by"] == new_id.as_str()
+            && newer["supersedes"] == old.as_str()
+            && newer.get("conflicts").is_none(),
+        || format!("the pair is {older} / {newer}"),
+    )?;
+
+    // Nobody replaces what another crewmate wrote, and the refusal changes nothing.
+    let refused = add(KAI, &kai_key, KAI_VIEW, json!({"supersedes": new_id}))
+        .err()
+        .ok_or("Kai replaced Pat's record")?;
+    expect(refused.contains("no record of yours"), || refused.clone())?;
+    expect(found(&search()?) == [new_id.as_str()], || {
+        "a refused replacement changed what is read".into()
+    })?;
+
+    // Said otherwise, without saying it replaces: both stay read, the writer is told and the owner has an item.
+    let said = add(KAI, &kai_key, KAI_VIEW, json!({}))?;
+    let said_id = id(&said)?;
+    expect(said["overlaps"] == json!([new_id]), || {
+        format!("the writer is not told: {said}")
+    })?;
+    expect(found(&search()?).len() == 2, || {
+        "an overlapping record was held back".into()
+    })?;
+    let item = |w: &World| -> Result<Option<Value>, String> {
+        Ok(records(w, None)?
+            .into_iter()
+            .find(|r| r["id"] == said_id.as_str())
+            .and_then(|r| r.get("conflicts").cloned()))
+    };
+    expect(
+        item(&w)? == Some(json!([{"id": new_id, "text": REPLACED}])),
+        || format!("the owner's item is {:?}", item(&w)),
+    )?;
+    owner(
+        &w,
+        "knowledge_decide",
+        json!({"id": new_id, "action": "retract"}),
+    )?;
+    expect(item(&w)?.is_none(), || {
+        "the item stays after one of the pair was retracted".into()
+    })
+}

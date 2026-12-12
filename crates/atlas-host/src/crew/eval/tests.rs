@@ -35,7 +35,7 @@ async fn all_scenarios_run_and_none_regresses_below_the_baseline() {
 async fn the_report_names_the_item_every_pending_bullet_waits_for() {
     let suite = run(Some('G')).await.unwrap();
     assert_eq!(suite.scenarios.len(), 1);
-    assert_eq!((suite.pass, suite.total), (2, 5));
+    assert_eq!((suite.pass, suite.total), (3, 5));
     let result = |id: &str| {
         suite.scenarios[0]
             .bullets
@@ -47,7 +47,6 @@ async fn the_report_names_the_item_every_pending_bullet_waits_for() {
     };
     assert_eq!(result("G2"), "pending(#1086)");
     assert_eq!(result("G3"), "pending(#1086)");
-    assert_eq!(result("G5"), "pending(#1085)");
     assert!(suite.table().contains("G2 (#1086)"), "{}", suite.table());
 }
 

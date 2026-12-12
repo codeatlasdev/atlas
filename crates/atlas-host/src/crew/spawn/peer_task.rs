@@ -327,7 +327,6 @@ pub fn lookup(
     local: SocketAddrV4,
     budget: Budget,
 ) -> io::Result<Found> {
-    let t0 = std::time::Instant::now(); // TEMPMEASURE
     let mine: Table = table
         .values()
         .filter(|b| b.user == user && alive(&Proc, b))
@@ -337,26 +336,15 @@ pub fn lookup(
     // has ended (no live agent is left to read it through) is in the helper's, unless the crewmate has a namespace of its
     // own, where it is not found and so refused all the same.
     let views: Vec<u32> = mine.keys().copied().chain([std::process::id()]).collect();
-    let t1 = std::time::Instant::now(); // TEMPMEASURE
     let Some((row_uid, inode)) = connection_in_any_namespace(&views, peer, local, budget)? else {
         return Ok(Found::default());
     };
-    let t2 = std::time::Instant::now(); // TEMPMEASURE
     if row_uid != uid {
         return Ok(Found::default());
     }
     let (holders, scanned) = holders_of(uid, inode, budget)?;
-    let t3 = std::time::Instant::now(); // TEMPMEASURE
     let mut found = tasks_of(&Proc, &mine, &holders);
     found.scanned = scanned;
-    eprintln!(
-        "TEMPMEASURE stage alive_us={} net_us={} holders_us={} tasks_us={} scanned={}",
-        (t1 - t0).as_micros(),
-        (t2 - t1).as_micros(),
-        (t3 - t2).as_micros(),
-        t3.elapsed().as_micros(),
-        scanned
-    ); // TEMPMEASURE
     Ok(found)
 }
 
@@ -441,223 +429,6 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
         }
     }
     Ok((out, scanned))
-}
-
-/// TEMPMEASURE candidate: the same scan with one `readlinkat` per descriptor on the open `fd` directory.
-#[cfg(target_os = "linux")]
-fn holders_of_at(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
-    use std::ffi::CString;
-    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
-    let want = format!("socket:[{inode}]");
-    let (mut out, mut scanned) = (vec![], 0usize);
-    for e in std::fs::read_dir("/proc")?.flatten() {
-        if std::time::Instant::now() > budget.deadline {
-            return Err(over("time"));
-        }
-        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
-            continue;
-        };
-        let owner = std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .ok()
-            .and_then(|s| super::server::status_uid(&s));
-        if owner != Some(uid) {
-            continue;
-        }
-        let Ok(path) = CString::new(format!("/proc/{pid}/fd")) else {
-            continue;
-        };
-        // SAFETY: a NUL-terminated path; the descriptor is handed to `fdopendir`, which owns it from then on.
-        let dir = unsafe {
-            let fd = libc::open(
-                path.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-            );
-            if fd < 0 {
-                continue;
-            }
-            let d = libc::fdopendir(fd);
-            if d.is_null() {
-                libc::close(fd);
-                continue;
-            }
-            d
-        };
-        let mut buf = [0u8; 64];
-        let mut hit = false;
-        loop {
-            // SAFETY: `dir` is open until `closedir` below; the entry is read before the next call.
-            let ent = unsafe { libc::readdir(dir) };
-            if ent.is_null() {
-                break;
-            }
-            // SAFETY: `d_name` of a returned entry is NUL-terminated.
-            let name = unsafe { std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) };
-            if name.to_bytes().first() == Some(&b'.') {
-                continue;
-            }
-            scanned += 1;
-            if scanned > budget.max_fds {
-                // SAFETY: `dir` is open.
-                unsafe { libc::closedir(dir) };
-                return Err(over("descriptors"));
-            }
-            if scanned.is_multiple_of(256) && std::time::Instant::now() > budget.deadline {
-                // SAFETY: `dir` is open.
-                unsafe { libc::closedir(dir) };
-                return Err(over("time"));
-            }
-            // SAFETY: `dir` is open, `name` is NUL-terminated and `buf` has the room it is told.
-            let n = unsafe {
-                libc::readlinkat(
-                    libc::dirfd(dir),
-                    name.as_ptr(),
-                    buf.as_mut_ptr().cast(),
-                    buf.len(),
-                )
-            };
-            if n >= 0 && &buf[..n as usize] == want.as_bytes() {
-                hit = true;
-                break;
-            }
-        }
-        // SAFETY: `dir` is open and not used again.
-        unsafe { libc::closedir(dir) };
-        if hit {
-            out.push(pid);
-        }
-    }
-    Ok((out, scanned))
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod tempmeasure {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    fn dist(name: &str, mut v: Vec<Duration>) {
-        v.sort();
-        eprintln!(
-            "TEMPMEASURE {name} min={:?} p50={:?} p90={:?} max={:?}",
-            v[0],
-            v[v.len() / 2],
-            v[v.len() * 9 / 10],
-            v[v.len() - 1]
-        );
-    }
-
-    fn many(f: impl Fn()) -> Vec<Duration> {
-        (0..50)
-            .map(|_| {
-                let t = Instant::now();
-                f();
-                t.elapsed()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn tempmeasure_variants() {
-        let Some(sleep) = super::super::testing::tool("sleep") else {
-            return;
-        };
-        let mut kids: Vec<_> = (0..200)
-            .map(|_| {
-                std::process::Command::new(&sleep)
-                    .arg("30")
-                    .stdin(std::process::Stdio::null())
-                    .spawn()
-                    .unwrap()
-            })
-            .collect();
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let _c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
-        let (_a, _) = l.accept().unwrap();
-        let inode = {
-            use std::os::unix::fs::MetadataExt;
-            std::fs::metadata(format!(
-                "/proc/self/fd/{}",
-                std::os::fd::AsRawFd::as_raw_fd(&_c)
-            ))
-            .unwrap()
-            .ino()
-        };
-        let uid = unsafe { libc::geteuid() };
-        let procs = std::fs::read_dir("/proc")
-            .unwrap()
-            .flatten()
-            .filter(|e| {
-                e.file_name()
-                    .to_str()
-                    .is_some_and(|n| n.parse::<u32>().is_ok())
-            })
-            .count();
-        eprintln!("TEMPMEASURE variants procs={procs}");
-        let b = || Budget::standard();
-        let (old, so) = holders_of(uid, inode, b()).unwrap();
-        let (new, sn) = holders_of_at(uid, inode, b()).unwrap();
-        eprintln!("TEMPMEASURE same old={old:?}/{so} new={new:?}/{sn}");
-        dist("old", many(|| drop(holders_of(uid, inode, b()))));
-        dist("at", many(|| drop(holders_of_at(uid, inode, b()))));
-        let pids: Vec<u32> = std::fs::read_dir("/proc")
-            .unwrap()
-            .flatten()
-            .filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok()))
-            .collect();
-        dist(
-            "readdir_proc",
-            many(|| drop(std::fs::read_dir("/proc").unwrap().flatten().count())),
-        );
-        dist(
-            "status_all",
-            many(|| {
-                for p in &pids {
-                    drop(std::fs::read_to_string(format!("/proc/{p}/status")));
-                }
-            }),
-        );
-        dist(
-            "stat_dir_all",
-            many(|| {
-                for p in &pids {
-                    drop(std::fs::metadata(format!("/proc/{p}")));
-                }
-            }),
-        );
-        dist(
-            "stat_file_all",
-            many(|| {
-                for p in &pids {
-                    drop(std::fs::read_to_string(format!("/proc/{p}/stat")));
-                }
-            }),
-        );
-        dist(
-            "fd_readdir_all",
-            many(|| {
-                for p in &pids {
-                    if let Ok(d) = std::fs::read_dir(format!("/proc/{p}/fd")) {
-                        drop(d.flatten().count());
-                    }
-                }
-            }),
-        );
-        dist(
-            "fd_readlink_path_all",
-            many(|| {
-                for p in &pids {
-                    if let Ok(d) = std::fs::read_dir(format!("/proc/{p}/fd")) {
-                        for f in d.flatten() {
-                            drop(std::fs::read_link(f.path()));
-                        }
-                    }
-                }
-            }),
-        );
-        for k in &mut kids {
-            k.kill().ok();
-            k.wait().ok();
-        }
-    }
 }
 
 #[cfg(test)]

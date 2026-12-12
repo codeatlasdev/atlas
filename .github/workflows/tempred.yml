@@ -1,0 +1,14 @@
+name: tempred
+on:
+  push:
+    branches: [tmp/lookup-red2]
+jobs:
+  root:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test -p atlas-host --lib --locked --no-run
+      - run: sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked a_holder_is_found_by_its_real_uid -- --ignored 2>&1 | tail -15

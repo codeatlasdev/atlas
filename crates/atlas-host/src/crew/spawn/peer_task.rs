@@ -428,7 +428,7 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
         let Ok(owner) = e.metadata().map(|m| m.uid()) else {
             continue;
         };
-        if owner != uid && owner != 0 {
+        if owner != uid {
             continue;
         }
         // Shown as root's: its `Uid:` tells whose it is, before its descriptors are read (most are the system's).

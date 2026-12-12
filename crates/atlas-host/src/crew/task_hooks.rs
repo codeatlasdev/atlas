@@ -72,12 +72,39 @@ impl TaskHooks {
     }
 }
 
+impl TaskHooks {
+    /// Delete the endpoint files of every task with no live token: a crash leaves them behind (`revoke` never ran), and
+    /// their tokens are dead. At hostd start nothing is live, so every file goes.
+    pub(crate) fn sweep(&self, store: &CrewStore) {
+        let live: std::collections::HashSet<String> = self.tokens.lock().keys().cloned().collect();
+        for crewmate in store.list_crewmates() {
+            // tree-access: hostd's own files in the crewmate's store directory
+            let Ok(dir) = std::fs::read_dir(store.crewmate_dir(&crewmate.id)) else {
+                continue;
+            };
+            for entry in dir.flatten() {
+                let name = entry.file_name();
+                let task = name.to_str().and_then(|n| {
+                    n.strip_prefix(ENDPOINT_PREFIX)?
+                        .strip_suffix(ENDPOINT_SUFFIX)
+                });
+                if task.is_some_and(|t| !live.contains(t)) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+const ENDPOINT_PREFIX: &str = "hook-endpoint-";
+const ENDPOINT_SUFFIX: &str = ".env";
+
 /// Where a terminal agent of a task that is not isolated reads its hook endpoint (`ATLAS_HOOK_ENDPOINT`): the port and the
 /// task's own token, in the format `atlas hook` and the status extensions already read.
 pub(crate) fn endpoint_file(store: &CrewStore, crewmate: &str, task: &str) -> PathBuf {
     store
         .crewmate_dir(crewmate)
-        .join(format!("hook-endpoint-{task}.env"))
+        .join(format!("{ENDPOINT_PREFIX}{task}{ENDPOINT_SUFFIX}"))
 }
 
 /// Write [`endpoint_file`] (0600).
@@ -99,6 +126,42 @@ pub(crate) fn write_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sweep_deletes_the_endpoint_files_of_tasks_with_no_live_token_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CrewStore::new(dir.path());
+        store
+            .save_crewmate(&crate::crew::store::Crewmate {
+                id: "c1".into(),
+                name: "n".into(),
+                role: String::new(),
+                agent: "omp".into(),
+                workdir: None,
+                mode: crate::crew::store::Mode::Bypass,
+                routines: vec![],
+                triggers: vec![],
+                look: None,
+                engine: None,
+                project: None,
+                setup_step: None,
+                short_replies: None,
+                spoken_replies: false,
+                created_at: 0,
+                name_changed_at: None,
+            })
+            .unwrap();
+        let hooks = TaskHooks::default();
+        let live = hooks.issue("c1", "live").unwrap();
+        write_endpoint(&store, "c1", "live", 1, &live).unwrap();
+        let stale = write_endpoint(&store, "c1", "stale", 1, "dead-token-dead-token").unwrap();
+        let other = store.crewmate_dir("c1").join("hook-token");
+        std::fs::write(&other, "keep").unwrap();
+        hooks.sweep(&store);
+        assert!(!stale.exists(), "a crash left it with a dead token");
+        assert!(endpoint_file(&store, "c1", "live").exists());
+        assert!(other.exists());
+    }
 
     #[test]
     fn a_token_belongs_to_one_task_is_stable_and_dies_with_it() {

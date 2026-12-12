@@ -86,6 +86,8 @@ pub(crate) fn interrupted_for_fixture(t: Task) -> Task {
 /// Bring back the in-flight tasks of every crewmate. Runs once, when hostd starts.
 pub(crate) fn recover(hub: &Hub) {
     let store = &hub.crew.store;
+    // The endpoint files a crash left for tasks whose tokens died with hostd (`task_hooks`); the resumed ones write theirs again.
+    hub.crew.task_hooks.sweep(store);
     for crewmate in &store.list_crewmates() {
         let tasks = store.read_tasks(&crewmate.id, crate::crew::store::default_task_limit());
         // Oldest first, so queued tasks keep their order; interrupted ones go to the head, last

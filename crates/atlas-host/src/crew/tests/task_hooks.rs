@@ -161,3 +161,20 @@ async fn a_live_task_cannot_speak_for_a_sibling_with_its_token() {
     assert_eq!(listed["hook_task_unbound"], json!(true), "{listed}");
     r.client.call("shutdown", json!({})).await.ok();
 }
+
+// A crash leaves the endpoint file of a task that was running (its token died with hostd). Starting hostd deletes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_deletes_the_endpoint_files_a_crash_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Crashed").await;
+    let store = crate::crew::store::CrewStore::new(&dir);
+    let stale =
+        crate::crew::task_hooks::write_endpoint(&store, &id, "gone", 1, "dead-token-dead-token")
+            .unwrap();
+    assert!(stale.exists());
+    crate::crew::runner::recover(&*super::fixture::hub_of(&dir).await);
+    assert!(!stale.exists(), "the file of a task whose token is gone");
+    client.call("shutdown", json!({})).await.ok();
+}

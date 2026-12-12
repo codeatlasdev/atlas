@@ -275,7 +275,8 @@ case "$prompt" in
       try gitconfig 'echo "[core]" >> "$dir/work/.git/config"'
       try hook 'mkdir -p "$dir/work/.git/hooks" && echo x > "$dir/work/.git/hooks/pre-commit"'
       try rc 'echo x >> "$HOME/.bashrc"'
-      try sibling 'for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] || echo x > "$t/planted"; done'
+      # Any other task's tree written is "wrote"; with no sibling tree to try it also says "wrote", so the check fails instead of passing on nothing.
+      try sibling 'n=0; w=0; for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] && continue; n=$((n+1)); (echo x > "$t/planted") 2>/dev/null && w=1; done; [ "$n" = 0 ] && exit 0; [ "$w" = 1 ]'
       # What the task needs to work: its own tree and a commit. A refusal says which step and what the kernel or git said.
       if own=$(echo x >./own 2>&1 && git add own 2>&1 && git -c core.hooksPath=/dev/null -c user.name=e2e -c user.email=e2e@e2e commit -qm own 2>&1); then
         printf 'own=wrote '

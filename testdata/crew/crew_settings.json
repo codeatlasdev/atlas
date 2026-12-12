@@ -3,6 +3,14 @@
   "allow_bypass": true,
   "default_approval": "ask",
   "group_slots": 0,
+  "heavy_memory": {
+    "applied": false,
+    "bytes": 13958643712,
+    "mem_total": 17179869184,
+    "reason": "crewmates do not run as their own users here (no spawn helper)",
+    "source": "computed"
+  },
+  "heavy_memory_max": null,
   "max_agents": 4,
   "memory_budget": {
     "caps_sum": 3221225472,

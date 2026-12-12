@@ -94,6 +94,15 @@ impl AgentSlots {
         self.counts.lock().limit
     }
 
+    /// A slot for an agent that is running already (one a live upgrade left running), taken whatever the limit says: it holds the
+    /// place it holds, and cannot wait for it (`runner::handoff`).
+    fn force_take(self: &Arc<Self>, pool: &Pool) -> Slot {
+        let mut c = self.counts.lock();
+        c.running += 1;
+        *c.pools.entry(pool.key.clone()).or_default() += 1;
+        Slot(self.clone(), pool.key.clone())
+    }
+
     /// A slot of the server and one of `pool`, or the word a task shows for the one that is full. A group's is
     /// named only when it is the group that holds the task back: a pool as large as the server's limit (a server
     /// with no limited group) is the server's.
@@ -133,6 +142,12 @@ pub(crate) fn pool_of(hub: &Hub, crewmate_id: &str) -> Pool {
     }
 }
 
+/// The slot of the agent a live upgrade left running for a task of `crewmate_id`: taken at once, over the limit if need be, and
+/// never a `queued` task (an agent that is running is a task that is running: its hook calls are served only then).
+pub(super) fn take_adopted(hub: &Hub, crewmate_id: &str) -> Slot {
+    hub.crew.agent_slots.force_take(&pool_of(hub, crewmate_id))
+}
+
 /// A slot for `task`'s agent, waiting for one when all are taken (the task says "server busy"
 /// meanwhile). `None` when the store says the task was cancelled, before or while it waited: the
 /// store is the arbiter, so an agent is never started for a cancelled task.
@@ -144,6 +159,10 @@ pub(super) async fn take(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Opt
         let freed = slots.freed.notified();
         tokio::pin!(freed);
         freed.as_mut().enable();
+        // A hostd that handed over starts nothing: the slot an ended turn gave back is not for this task (the successor resumes it).
+        if hub.crew.handoff.is_over() {
+            return None;
+        }
         if was_cancelled(hub, &crewmate.id, &task.id) {
             clear_busy(hub, crewmate, task, told.is_some());
             return None;

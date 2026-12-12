@@ -1,0 +1,494 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+// Contract (R14, #711): the Audit section and the store read the real `crew_audit_verify` and `crew_audit_head` replies.
+// The fixture is written by the Rust serializer (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::audit_chain),
+// never by hand.
+import { createHash } from "node:crypto";
+import { describe, expect, test } from "bun:test";
+import fixture from "../../../../../../testdata/crew/crew_audit_chain.json" with { type: "json" };
+import proofFixture from "../../../../../../testdata/crew/crew_audit_proof.json" with { type: "json" };
+import {
+	acceptHistory,
+	applyHead,
+	checkProof,
+	deletedIn,
+	isBehind,
+	judgePins,
+	provenDeletions,
+	updateBehind,
+	keyState,
+	hasAuditChainCap,
+	headArgs,
+	loadPins,
+	parseVerify,
+	savePins,
+} from "./auditChain.ts";
+
+const NOW = 1_800_000_000;
+const sha = (t) => createHash("sha256").update(t).digest("hex");
+
+/** A chain of `n` lines the way the writer leaves it, and what hostd answers for a pin: a page of 400 lines. */
+function longChain(n, extra = {}) {
+	const chain = [];
+	let prev = "0".repeat(64);
+	for (let i = 1; i <= n; i++) {
+		const l = JSON.stringify({ kind: "k", seq: i, prev_hash: prev, ...(extra[i] ?? {}) });
+		chain.push(l);
+		prev = sha(l);
+	}
+	const head = { log: "crew", seq: n, hash: prev };
+	const page = (p, size = 400) => {
+		const lines = chain.slice(p.seq - 1, p.seq - 1 + size);
+		return {
+			heads: [head],
+			pins: [{ log: p.log, seq: p.seq, status: "ok", proof: { lines, truncated: p.seq - 1 + size < n } }],
+		};
+	};
+	return { chain, head, page };
+}
+
+describe("the real replies", () => {
+	test("parseVerify reads the report of a crewmate's log", () => {
+		const v = parseVerify(fixture.verify);
+		expect(v.logs).toHaveLength(1);
+		expect(v.logs[0].status).toBe("ok");
+		expect(v.logs[0].completeFromStart).toBe(true);
+		expect(v.logs[0].lines).toBeGreaterThan(0);
+		expect(v.keysExposed).toBe(fixture.verify.keys_exposed === true);
+	});
+
+	test("a reply from a server without the command gives no logs", () => {
+		expect(parseVerify(undefined).logs).toEqual([]);
+		expect(parseVerify({ logs: [{ log: 1 }] }).logs).toEqual([]);
+	});
+
+	test("the capability is read from info.caps", () => {
+		expect(hasAuditChainCap(["crew", "crew_audit_chain"])).toBe(true);
+		expect(hasAuditChainCap(["crew"])).toBe(false);
+		expect(hasAuditChainCap(undefined)).toBe(false);
+	});
+});
+
+// M2: the pin is judged from the lines the server returned, never from the verdict it states.
+describe("the proof is checked on this computer", () => {
+	const { pin, lines, head } = proofFixture;
+	const proof = { lines, truncated: false };
+	const status = async (p, pr, h) => (await checkProof(p, pr, h)).status;
+
+	test("the real lines from the pin to the head prove it", async () => {
+		expect(await status(pin, proof, head)).toBe("ok");
+		expect(await status(pin, { lines: [], truncated: false }, pin)).toBe("ok");
+		// The log grew while the proof was read: lines after the head are not looked at.
+		expect(await status(pin, { lines: [...lines, lines[lines.length - 1]], truncated: false }, head)).toBe(
+			"ok",
+		);
+	});
+
+	test("an edited, dropped or re-chained line is a change, whatever the server says", async () => {
+		const edited = [lines[0], lines[1].replace('"seq"', '"x":1,"seq"'), ...lines.slice(2)];
+		expect(await status(pin, { lines: edited, truncated: false }, head)).toBe("changed");
+		expect(await status(pin, { lines: [lines[0], lines[2]], truncated: false }, head)).toBe("changed");
+		expect(await status({ ...pin, hash: "0".repeat(64) }, proof, head)).toBe("changed");
+		expect(await status(pin, proof, { ...head, hash: "0".repeat(64) })).toBe("changed");
+		expect(await status(pin, { lines: [], truncated: false }, head)).toBe("changed");
+	});
+
+	// L-a: the link cannot be taken off a line that follows a chained one.
+	test("a line without prev_hash after a chained pin is a change", async () => {
+		const stripped = lines.map((l, i) => {
+			if (i !== 1) return l;
+			const v = JSON.parse(l);
+			delete v.prev_hash;
+			return JSON.stringify(v);
+		});
+		expect(await status(pin, { lines: stripped, truncated: false }, head)).toBe("changed");
+	});
+
+	// N3: a page that stops short is asked to go on, from its last line; one that gets nowhere is too long.
+	test("a good full page that stops short of the head is more, a page that gets nowhere is too_long", async () => {
+		const { chain, head: big } = longChain(1000);
+		const start = { seq: 1, hash: sha(chain[0]) };
+		const step = await checkProof(start, { lines: chain.slice(0, 400), truncated: true }, big);
+		expect(step.more.seq).toBe(400);
+		expect(await status(start, { lines: chain.slice(0, 1), truncated: true }, big)).toBe("too_long");
+		expect(await status(start, { lines: [], truncated: true }, big)).toBe("too_long");
+		// R5-1: a short page that says there is more is no progress, however far it gets.
+		expect(await status(start, { lines: chain.slice(0, 399), truncated: true }, big)).toBe("too_long");
+		expect(await status(start, { lines: chain.slice(0, 10), truncated: true }, big)).toBe("too_long");
+	});
+
+	const asked = (pins, reply, more = async () => ({ heads: [], pins: [] })) => judgePins(reply, pins, more);
+	const held = [{ ...pin, seen: NOW }];
+	const heads = [{ log: pin.log, seq: head.seq, hash: head.hash }];
+	const one = (st, p) => ({ heads, pins: [{ log: pin.log, seq: pin.seq, status: st, proof: p }] });
+
+	test("judgePins replaces an ok that has no proof, keeps aged_out and reads pages", async () => {
+		expect((await asked(held, one("ok", proof))).pins[0].status).toBe("ok");
+		expect((await asked(held, one("ok", null))).pins[0].status).toBe("changed");
+		expect(
+			(await asked(held, one("ok", { lines: lines.slice(0, 2), truncated: false }))).pins[0].status,
+		).toBe("changed");
+		expect((await asked(held, one("ok", { lines: [], truncated: true }))).pins[0].status).toBe("too_long");
+		expect((await asked(held, one("aged_out", null))).pins[0].status).toBe("aged_out");
+		const cut = await asked(held, {
+			heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }],
+			pins: [{ log: pin.log, seq: pin.seq, status: "ok" }],
+		});
+		expect(cut.pins[0].status).toBe("shorter");
+		// A page at a time: the next page is asked for with the last line of the one before.
+		const { chain, head: big, page } = longChain(1000);
+		const pages = [];
+		const start = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		const paged = await judgePins(page(start[0]), start, async (next) => {
+			pages.push(next.seq);
+			return page(next);
+		});
+		expect(paged.pins[0].status).toBe("ok");
+		expect(pages).toEqual([400, 799]);
+		expect(big.seq).toBe(1000);
+	});
+
+	// N1: a server that wants a pin to vanish only has to leave it out, or answer no_log.
+	test("a pin the server left out, or gave no head for, is a change; no_log needs the crew log's deletion line", async () => {
+		expect((await asked(held, { heads, pins: [] })).pins[0].status).toBe("changed");
+		expect(
+			(await asked(held, { heads: [], pins: [{ log: pin.log, seq: pin.seq, status: "ok", proof }] })).pins[0]
+				.status,
+		).toBe("changed");
+		const gone = { log: "crewmate:c9", seq: 4, hash: "e".repeat(64), seen: NOW };
+		const noLog = { log: gone.log, seq: gone.seq, status: "no_log" };
+		// Nothing says it was deleted: a log that went missing.
+		expect(
+			(
+				await asked([...held, gone], {
+					heads,
+					pins: [{ log: pin.log, seq: pin.seq, status: "ok", proof }, noLog],
+				})
+			).pins[1].status,
+		).toBe("changed");
+		// The checked proof of the crew log ends with a deletion line that names the pinned line: the pin may go.
+		const last = lines[lines.length - 1];
+		const deletion = (audit_head, seq = head.seq + 1) =>
+			JSON.stringify({
+				kind: "crewmate_deleted",
+				id: "c9",
+				seq,
+				audit_head,
+				prev_hash: createHash("sha256").update(last).digest("hex"),
+			});
+		const sha = (t) => createHash("sha256").update(t).digest("hex");
+		const decide = async (del) =>
+			(
+				await asked([...held, gone], {
+					heads: [{ log: "crew", seq: head.seq + 1, hash: sha(del) }],
+					pins: [
+						{ log: "crew", seq: pin.seq, status: "ok", proof: { lines: [...lines, del], truncated: false } },
+						noLog,
+					],
+				})
+			).pins.map((p) => p.status);
+		expect(await decide(deletion({ seq: gone.seq, hash: gone.hash }))).toEqual(["ok", "no_log"]);
+		expect(await decide(deletion({ seq: gone.seq + 5, hash: "f".repeat(64) }))).toEqual(["ok", "no_log"]);
+		// R3-2: a deletion the crew user wrote does not do it: it names another line, or no line, or is not ok.
+		expect(await decide(deletion({ seq: gone.seq, hash: "f".repeat(64) }))).toEqual(["ok", "changed"]);
+		expect(await decide(deletion({ seq: gone.seq - 1, hash: gone.hash }))).toEqual(["ok", "changed"]);
+		expect(await decide(deletion(null))).toEqual(["ok", "changed"]);
+		expect(deletedIn([deletion({ seq: gone.seq, hash: gone.hash })], "c9", gone, head.seq)).toBe(false);
+		expect(deletedIn([deletion({ seq: gone.seq, hash: gone.hash })], "c8", gone, head.seq + 1)).toBe(false);
+	});
+
+	// M1 on the client: a log re-chained from just past the pin is reported, not re-pinned in silence.
+	test("aged_out and too_long are reported and keep the pin", () => {
+		const { pins } = applyHead({ heads: fixture.head.heads, pins: [] }, [], NOW);
+		for (const status of ["aged_out", "too_long"]) {
+			const r = applyHead(
+				{
+					heads: fixture.head.heads,
+					pins: [{ log: "crew", seq: pins.find((p) => p.log === "crew").seq, status }],
+				},
+				pins,
+				NOW + 1,
+			);
+			expect(r.changes[0]).toMatchObject({ log: "crew", status, fresh: true });
+			expect(r.pins.find((p) => p.log === "crew").hash).toBe(pins.find((p) => p.log === "crew").hash);
+		}
+	});
+});
+
+test("the signing key is pinned: another key is a change, no key is nothing", () => {
+	expect(keyState(null, undefined)).toBe("none");
+	expect(keyState(null, "SHA256:a")).toBe("first");
+	expect(keyState("SHA256:a", "SHA256:a")).toBe("same");
+	expect(keyState("SHA256:a", "SHA256:b")).toBe("changed");
+});
+
+describe("owner-side pins", () => {
+	const heads = fixture.head.heads;
+
+	test("the first sync pins every head and reports nothing", () => {
+		const r = applyHead({ heads, pins: [] }, [], NOW);
+		expect(r.changes).toEqual([]);
+		expect(r.pins.map((p) => p.log).sort()).toEqual(heads.map((h) => h.log).sort());
+		expect(r.pins.every((p) => p.seen === NOW && p.hash.length === 64)).toBe(true);
+	});
+
+	// L6: every log is pinned on every sync, in batches of what the server answers.
+	test("the arguments ask for every head with the first batch of pins", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const first = headArgs(pins, true);
+		expect(first.all).toBe(true);
+		expect(Object.keys(first.pins[0]).sort()).toEqual(["hash", "log", "seq"]);
+		const next = headArgs(pins, false);
+		expect(next.all).toBeUndefined();
+		expect(next.logs.sort()).toEqual(pins.map((p) => p.log).sort());
+	});
+
+	test("a pin the server holds moves to the new head", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const grown = heads.map((h) => ({ ...h, seq: h.seq + 3, hash: "f".repeat(64) }));
+		const answer = { heads: grown, pins: pins.map((p) => ({ log: p.log, seq: p.seq, status: "ok" })) };
+		const r = applyHead(answer, pins, NOW + 60);
+		expect(r.changes).toEqual([]);
+		expect(r.pins.find((p) => p.log === grown[0].log).seq).toBe(grown[0].seq);
+	});
+
+	// Acceptance: a re-chained or cut log against a stored pin is reported, once loudly, and the warning stays.
+	test("a log the server changed is reported, notifies once and keeps its pin until accepted", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const rewritten = {
+			heads: heads.map((h) => ({ ...h, hash: "e".repeat(64) })),
+			pins: pins.map((p) => ({ log: p.log, seq: p.seq, status: p.log === "crew" ? "changed" : "ok" })),
+		};
+		const first = applyHead(rewritten, pins, NOW + 100);
+		expect(first.changes).toEqual([
+			{
+				log: "crew",
+				seq: pins.find((p) => p.log === "crew").seq,
+				hash: pins.find((p) => p.log === "crew").hash,
+				status: "changed",
+				head: { seq: heads[0].seq, hash: "e".repeat(64) },
+				since: NOW,
+				fresh: true,
+			},
+		]);
+		const kept = first.pins.find((p) => p.log === "crew");
+		expect(kept.hash).toBe(pins.find((p) => p.log === "crew").hash);
+		expect(kept.alerted).toBe(true);
+		// The next sync still says so, without notifying again.
+		const second = applyHead(rewritten, first.pins, NOW + 200);
+		expect(second.changes[0]).toMatchObject({ log: "crew", fresh: false, since: NOW });
+		// A cut tail is the other failure.
+		const cut = applyHead(
+			{ heads, pins: [{ log: "crew", seq: kept.seq, status: "shorter" }] },
+			first.pins,
+			NOW + 300,
+		);
+		expect(cut.changes[0].status).toBe("shorter");
+		// Accepting forgets the failed pin; the next sync pins what the server has now.
+		// R3-3: accepting pins the head they were shown, so the next sync proves from it (no unchecked re-pin).
+		const accepted = acceptHistory(first.pins, first.changes, NOW + 350);
+		expect(accepted.find((p) => p.log === "crew")).toMatchObject({ seq: heads[0].seq, hash: "e".repeat(64) });
+		expect(accepted.length).toBe(first.pins.length);
+		const after = applyHead({ heads: rewritten.heads, pins: [] }, accepted, NOW + 400);
+		expect(after.changes).toEqual([]);
+		expect(after.pins.find((p) => p.log === "crew").hash).toBe("e".repeat(64));
+	});
+
+	test("a deleted crewmate loses its pin without a warning", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const gone = pins.find((p) => p.log !== "crew") ?? pins[0];
+		const r = applyHead(
+			{ heads: [], pins: [{ log: gone.log, seq: gone.seq, status: "no_log" }] },
+			pins,
+			NOW + 1,
+		);
+		expect(r.changes).toEqual([]);
+		expect(r.pins.some((p) => p.log === gone.log && p.seq === gone.seq)).toBe(false);
+	});
+
+	// R3-2: a log that was dropped on a deletion and comes back is a change, not a new log to pin.
+	test("a tombstoned log that has a head again is a change and is not pinned", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const victim = pins.find((p) => p.log !== "crew");
+		const dropped = applyHead(
+			{ heads: [], pins: [{ log: victim.log, seq: victim.seq, status: "no_log" }] },
+			pins,
+			NOW + 1,
+		);
+		expect(dropped.gone).toEqual([victim.log]);
+		const back = applyHead({ heads, pins: [] }, dropped.pins, NOW + 2, dropped.gone);
+		expect(back.changes.find((c) => c.log === victim.log)).toMatchObject({ status: "changed", fresh: true });
+		expect(back.pins.some((p) => p.log === victim.log)).toBe(false);
+		expect(back.gone).toContain(victim.log);
+	});
+
+	// R4-2: a history far past the pin is proven over a few syncs, each keeping what it proved: no Accept.
+	test("a log thousands of lines past the pin is proven over a few syncs", async () => {
+		const sha = (t) => createHash("sha256").update(t).digest("hex");
+		const N = 14_000;
+		const chain = [];
+		let prev = "0".repeat(64);
+		for (let i = 1; i <= N; i++) {
+			const l = JSON.stringify({ kind: "k", seq: i, prev_hash: prev });
+			chain.push(l);
+			prev = sha(l);
+		}
+		const head = { log: "crew", seq: N, hash: prev };
+		// What hostd answers for a pin: a page of 400 lines from it, `truncated` when more follows.
+		const page = (p) => {
+			const lines = chain.slice(p.seq - 1, p.seq - 1 + 400);
+			return {
+				heads: [head],
+				pins: [
+					{
+						log: p.log,
+						seq: p.seq,
+						status: "ok",
+						proof: { lines, truncated: p.seq - 1 + 400 < N },
+					},
+				],
+			};
+		};
+		let pins = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		let syncs = 0;
+		while (pins[0].seq < N) {
+			syncs++;
+			expect(syncs).toBeLessThan(6);
+			const judged = await judgePins(page(pins[0]), pins, async (next) => page(next));
+			const r = applyHead(judged, pins, NOW + syncs);
+			expect(r.changes).toEqual([]);
+			expect(r.pins[0].seq).toBeGreaterThan(pins[0].seq);
+			pins = r.pins;
+		}
+		expect(syncs).toBe(2);
+		expect(pins[0].hash).toBe(prev);
+		// A forged line in the second part is still found.
+		chain[13_500] = chain[13_500].replace('"k"', '"x"');
+		const start = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		const first = applyHead(await judgePins(page(start[0]), start, async (n) => page(n)), start, NOW);
+		const second = await judgePins(page(first.pins[0]), first.pins, async (n) => page(n));
+		expect(second.pins[0].status).toBe("changed");
+	});
+
+	// Info: a pin dropped by a deletion is said, and says when lines never checked went with it.
+	test("a pin dropped by a deletion leaves a notice, loud when the deletion names a later line", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const victim = pins.find((p) => p.log !== "crew");
+		const drop = (unproven) =>
+			applyHead(
+				{ heads: [], pins: [{ log: victim.log, seq: victim.seq, status: "no_log", unproven }] },
+				pins,
+				NOW + 1,
+			);
+		expect(drop(false).notices).toEqual([{ log: victim.log, unproven: false, at: NOW + 1 }]);
+		expect(drop(true).notices[0].unproven).toBe(true);
+	});
+
+	// R5-2: a deletion found in the lines proven so far answers the no_log even while the crew log is only `more`.
+	test("a deletion in the part of the crew log proven so far answers the no_log while it is still more", async () => {
+		const N = 20_000;
+		const H = "e".repeat(64);
+		const { chain, page } = longChain(N, {
+			4: { kind: "crewmate_deleted", id: "c9", audit_head: { seq: 4, hash: H } },
+		});
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const reply = page(crewPin);
+		// Its log is gone: no head, `no_log`.
+		reply.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+		const first = await judgePins(reply, [crewPin, mate], async (n) => page(n));
+		expect(first.pins.map((p) => p.status)).toEqual(["more", "no_log"]);
+		expect(first.pins[1].unproven).toBe(false);
+		expect(first.keep).toEqual([]);
+		const r = applyHead(first, [crewPin, mate], NOW + 1);
+		expect(r.notices).toEqual([{ log: mate.log, unproven: false, at: NOW + 1 }]);
+		expect(r.changes).toEqual([]);
+	});
+
+	// R6-1: a deletion planted while the crewmate's log is alive is not kept, is said, and cannot answer a later no_log.
+	test("a deletion planted while the log is alive is not kept and is said", async () => {
+		const H = "e".repeat(64);
+		const { chain, page } = longChain(1000, {
+			4: { kind: "crewmate_deleted", id: "c9", audit_head: { seq: 999_999, hash: "f".repeat(64) } },
+		});
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const reply = page(crewPin);
+		reply.heads.push({ log: mate.log, seq: 4, hash: H });
+		reply.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
+		const first = await judgePins(reply, [crewPin, mate], async (n) => page(n));
+		expect(first.contradicted).toEqual(["c9"]);
+		expect(first.keep).toEqual([]);
+		// Later its log goes: with nothing kept, that is a change.
+		const moved = applyHead(first, [crewPin, mate], NOW + 1).pins;
+		const gone = page(moved.find((p) => p.log === "crew"));
+		gone.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+		const later = await judgePins(gone, moved, async (n) => page(n), first.keep);
+		expect(later.pins.find((p) => p.log === mate.log).status).toBe("changed");
+	});
+
+	// R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.
+	test("a kept deletion line is dropped when its id is seen again and cannot match the reused id", async () => {
+		const stale = JSON.stringify({
+			kind: "crewmate_deleted",
+			id: "ghost",
+			seq: 2,
+			audit_head: { seq: 1, hash: "a".repeat(64) },
+		});
+		const { chain, page } = longChain(10);
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const reply = page(crewPin);
+		reply.heads.push({ log: "crewmate:ghost", seq: 3, hash: "b".repeat(64) });
+		const seen = await judgePins(reply, [crewPin], async (n) => page(n), [stale]);
+		expect(seen.keep).toEqual([]);
+		// The reused id's log goes without a deletion line: the old line must not answer for it.
+		const ghost = { log: "crewmate:ghost", seq: 3, hash: "b".repeat(64), seen: NOW };
+		const gone = page(crewPin);
+		gone.pins.push({ log: ghost.log, seq: 3, status: "no_log" });
+		const later = await judgePins(gone, [crewPin, ghost], async (n) => page(n), seen.keep);
+		expect(later.pins[1].status).toBe("changed");
+		// A line that has not been contradicted is kept, and one that matched is spent.
+		const kept = await judgePins(page(crewPin), [crewPin], async (n) => page(n), [stale]);
+		expect(kept.keep).toEqual([stale]);
+	});
+
+	// R5-1: a writer that outpaces the syncs leaves the log in `more` with a gap that does not shrink: a chip says so.
+	test("a log that stays in more with a gap that does not shrink is called behind", async () => {
+		const first = longChain(20_000);
+		let pins = [{ log: "crew", seq: 1, hash: sha(first.chain[0]), seen: NOW }];
+		const j1 = await judgePins(first.page(pins[0]), pins, async (n) => first.page(n));
+		expect(j1.pins[0]).toMatchObject({ status: "more", gap: 20_000 - 12_769 });
+		const b1 = updateBehind([], j1.pins, NOW);
+		expect(b1.shown).toEqual([]);
+		pins = applyHead(j1, pins, NOW).pins;
+		// The writer appends another 20,000 lines before the next sync.
+		const second = longChain(40_000);
+		const j2 = await judgePins(second.page(pins[0]), pins, async (n) => second.page(n));
+		expect(j2.pins[0].status).toBe("more");
+		const b2 = updateBehind(b1.recs, j2.pins, NOW + 60);
+		expect(b2.shown).toEqual([{ log: "crew", gap: j2.pins[0].gap }]);
+		// R6: told once, when it first becomes behind.
+		expect(b2.fresh).toEqual(b2.shown);
+		expect(updateBehind(b2.recs, j2.pins, NOW + 120).fresh).toEqual([]);
+		expect(j2.pins[0].gap).toBeGreaterThan(j1.pins[0].gap);
+		// Caught up: it drops out.
+		expect(updateBehind(b2.recs, [{ log: "crew", status: "ok" }], NOW + 120)).toEqual({
+			recs: [],
+			shown: [],
+			fresh: [],
+		});
+		expect(isBehind(1, NOW, NOW + 90_000, 1)).toBe(true);
+	});
+
+	test("pins round-trip through storage and a damaged entry is ignored", () => {
+		const store = new Map();
+		const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		savePins(storage, "ssh:a@b", pins);
+		expect(loadPins(storage, "ssh:a@b")).toEqual(pins);
+		expect(loadPins(storage, "other")).toEqual([]);
+		store.set("crew:audit-pins:x", "{not json");
+		expect(loadPins(storage, "x")).toEqual([]);
+		store.set("crew:audit-pins:y", JSON.stringify([{ log: "crew" }, ...pins]));
+		expect(loadPins(storage, "y")).toEqual(pins);
+	});
+});

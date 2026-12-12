@@ -25,12 +25,57 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/agui/config.rs",
+        "a crewmate's AG-UI settings, thread and status files in its own crew store directory (the path comes from the store, never from the crewmate)",
+    ),
+    (
+        "crew/agui/serve.rs",
+        "the AG-UI endpoint's own listener settings file under the hostd dir",
+    ),
+    (
+        "crew/agui/tokens.rs",
+        "the AG-UI token file under the hostd dir",
+    ),
+    (
+        "crew/dry_run/mod.rs",
+        "a dry run's scratch directory under the temp dir, and a read of the live hostd directory's recordings by name",
+    ),
+    (
+        "crew/dry_run/snapshot.rs",
+        "copies regular files (never links) of the live crew store into the scratch hostd directory; never a work tree",
+    ),
+    (
+        "crew/eval/mod.rs",
+        "reads the approvals file of a crewmate of the suite's own scratch hostd directory",
+    ),
+    (
+        "crew/record.rs",
+        "a crewmate's recordings and recording.json in the crew store, never in its tree; the reference is checked to be a name",
+    ),
+    (
+        "crew/heavy_guard.rs",
+        "the machine's heavy queue directory (a path of the server's own, never one a crewmate names) and /proc; a crewmate's \
+         job records in it are read only as non-symlink regular files, and the helper proves a holder before it signals",
+    ),
+    (
         "crew/audit/mod.rs",
         "hostd's own audit log under the hostd dir",
     ),
     (
         "crew/audit/changes.rs",
         "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
+    ),
+    (
+        "crew/audit/chain.rs",
+        "reads the end of hostd's own audit log files under the hostd dir",
+    ),
+    (
+        "crew/audit/key.rs",
+        "hostd's own audit signing key file under the hostd dir",
+    ),
+    (
+        "crew/audit/verify.rs",
+        "reads hostd's own audit log and archive files under the hostd dir",
     ),
     (
         "crew/audit/redact.rs",
@@ -132,12 +177,28 @@ const STORE_ONLY: &[(&str, &str)] = &[
 /// through the helper for an isolated crewmate, or hostd's own tool with hostd's own arguments (relative to `src/`).
 const PROGRAMS: &[(&str, &str)] = &[
     (
+        "crew/mcp_exec.rs",
+        "the owner's registered MCP server, started as the crewmate by the engine's own `atlas crew mcp-exec`, never by hostd",
+    ),
+    (
+        "crew/mcp_gate.rs",
+        "`atlas crew secret exec` (which leases the secret and starts the owner's MCP server), started as the crewmate by the engine's own `atlas crew mcp-gate`, never by hostd",
+    ),
+    (
         "crew/voice/engine.rs",
         "whisper-cli and ffmpeg from hostd's own voice dir (installed by `atlas crew voice install`) or the server's ffmpeg, on files hostd wrote in its own scratch dir, with hostd's own arguments",
     ),
     (
+        "crew/secrets/agent.rs",
+        "`atlas crew secret exec`: the command the agent itself asked for, started by the process that is the crewmate (never by hostd), with the value in its environment alone",
+    ),
+    (
         "crew/github/app/gh_shim.rs",
         "the crewmate's own `gh`, started by the process that is the crewmate (never by hostd), with a token for that call",
+    ),
+    (
+        "crew/docker_shim.rs",
+        "the crewmate's own `docker`, started by the process that is the crewmate (never by hostd), against the crewmate's own daemon",
     ),
     (
         "agents/integrations.rs",

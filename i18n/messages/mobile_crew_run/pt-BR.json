@@ -15,6 +15,7 @@
 	"mobile_crew_run_attention_approval": "Quer executar {tool}",
 	"mobile_crew_run_attention_budget": "Parou pelo orçamento",
 	"mobile_crew_run_attention_card_add_trigger": "Propõe uma automação",
+	"mobile_crew_run_attention_card_approval": "Esperando sua aprovação",
 	"mobile_crew_run_attention_card_choose": "Precisa de uma escolha",
 	"mobile_crew_run_attention_card_connect_github": "Precisa do GitHub conectado",
 	"mobile_crew_run_attention_card_delegation": "Outro crewmate pede que ele trabalhe",

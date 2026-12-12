@@ -285,3 +285,88 @@ fn task_words_fixture_is_real_payload() {
         }),
     );
 }
+
+// R15 (#712, #1093): a call of a codex crewmate held for the owner with nothing running: the card on its task, and the prompt
+// every client lists (`pending_approvals`) with `suspended`. The clients render the card and answer the prompt the same way
+// whatever the engine is, which this fixture, read by both apps' tests, pins for an engine behind hostd's gate.
+// Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host suspended_approval_fixtures_are_real_payloads
+#[test]
+fn suspended_approval_fixtures_are_real_payloads() {
+    use crate::agents::AgentHub;
+    use crate::crew::approval_records::{EventFields, event_fields};
+    use crate::crew::store::{ApprovalCard, SessionPin, TaskAction};
+
+    let command = "rm build/old.log";
+    let input = json!({ "command": command });
+    let pane = "crew:crewmate-working:task-codex-1";
+    let hash = "9f2c1d7a4b8e3f60a1c5d2e7b94f0386";
+    let mut task = Task::new("desktop", "clean the build directory");
+    task.id = "task-codex-1".to_string();
+    task.ts = 1700000000;
+    task.state = TaskState::WaitingAction;
+    task.action = Some(TaskAction::Approval(Box::new(ApprovalCard {
+        req: "c0ffee000001".into(),
+        tool: "Bash".into(),
+        tool_input: input.clone(),
+        action_hash: hash.into(),
+        rail: None,
+        rule: None,
+        created_at: 1700000010,
+        suspended_at: 1700000130,
+        expires_at: 1700259210,
+        session: SessionPin {
+            engine: "codex".into(),
+            id: Some("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into()),
+            file: None,
+        },
+        tree: Some("head:digest".into()),
+        holds_queue: false,
+        decision: None,
+        code: crate::crew::runner::suspend::CODE_SUSPENDED.into(),
+        reason: "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered."
+            .into(),
+    })));
+
+    let hub = AgentHub::default();
+    let _prompt = hub
+        .open_as(
+            Some("c0ffee000001"),
+            pane,
+            "codex",
+            &json!({"tool_name": "Bash", "tool_input": input}),
+            true,
+            None,
+            None,
+            Some(event_fields(&EventFields {
+                action_hash: hash,
+                expires_at: 1700259210,
+                created_at: 1700000010,
+                reasked_of: None,
+                suspendable: true,
+                suspended: false,
+            })),
+        )
+        .expect("someone can answer");
+    hub.mark_suspended("c0ffee000001");
+    let pending = hub.pending_approvals();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0]["suspended"], true);
+    assert_eq!(pending[0]["agent"], "codex");
+
+    let live = json!({
+        "task": task.to_client(),
+        "event": serde_json::from_str::<Value>(&events::task("crewmate-working", Some(&task))).unwrap(),
+        "pending": pending[0],
+    });
+    assert_eq!(live["task"]["action"]["kind"], "approval");
+    assert_eq!(live["task"]["action"]["tool"], "Bash");
+    assert_eq!(live["task"]["action"]["expires_at"], 1700259210);
+    // What only hostd resumes with never reaches a client.
+    for card in [&live["task"]["action"], &live["event"]["task"]["action"]] {
+        assert!(
+            card.get("session").is_none() && card.get("tree").is_none(),
+            "{card}"
+        );
+    }
+    super::contract::check("crew_approval_suspended_codex.json", &live);
+}

@@ -1,4 +1,6 @@
 {
+	"cmd_hostd_approval_expired": "Nobody answered the approval request in time, so the call was not run and the task ended.",
+	"cmd_hostd_approval_session_gone": "The agent's session for this task could not be found, so it could not continue after the owner's answer.",
 	"cmd_hostd_approval_unanswered": "{crewmate} waited for approval to run {tool}, but nobody answered. The call was denied.",
 	"cmd_hostd_ask_restart": [
 		{

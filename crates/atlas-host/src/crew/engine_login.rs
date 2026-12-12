@@ -264,7 +264,13 @@ pub(crate) async fn login(
     // As a crewmate the helper pins PATH, HOME and USER (a request cannot name them): the engine is found in
     // its pinned directories and signs in under the crewmate's own home.
     let cwd = match reach.isolated() {
-        Some(iso) => iso.home(),
+        Some(iso) => {
+            // The sign-in lands in the CODEX_HOME the turns read (`engine::codex_home`).
+            if let Some((k, v)) = crate::crew::engine::codex_home::env_for(e.id, iso) {
+                env.insert(k.to_string(), v);
+            }
+            iso.home()
+        }
         None => {
             env.insert(
                 "PATH".to_string(),
@@ -445,6 +451,9 @@ async fn probe_as_crewmate(ctx: &crate::crew::runner::isolation::Ctx, e: &'stati
     };
     let mut cmd = launch::Cmd::new(e.status[0], &iso.home().to_string_lossy());
     cmd.args(e.status[1..].iter().map(|s| s.to_string()));
+    if let Some((k, v)) = crate::crew::engine::codex_home::env_for(e.id, iso) {
+        cmd.env(k, v);
+    }
     let cancel = crate::crew::engine::TurnCancel::new();
     let run = tokio::time::timeout(
         Duration::from_secs(20),

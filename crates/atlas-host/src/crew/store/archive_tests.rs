@@ -2,8 +2,8 @@
 //! non-empty) store. These tests use real stores and the real tar.gz bytes, never a mock.
 
 use super::archive::{
-    self, FORMAT_GROUPS, FORMAT_ORG, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported,
-    plan_ids, remap_crewmate,
+    self, FORMAT_GROUPS, FORMAT_ORG, FORMAT_SECRETS, FORMAT_VERSION, ImportError, MANIFEST,
+    Manifest, is_exported, plan_ids, remap_crewmate,
 };
 use super::groups::Group;
 use super::org::OrgChange;
@@ -219,7 +219,8 @@ fn only_the_allowed_files_are_exported() {
                     "memory.md",
                     "tasks.jsonl",
                     "usage.jsonl",
-                    "secrets.json"
+                    "secrets.json",
+                    "secret-meta.json"
                 ]
                 .iter()
                 .any(|f| n.ends_with(&format!("/{f}")))
@@ -311,14 +312,14 @@ fn the_manifest_records_version_format_crewmates_and_time() {
 fn an_unknown_format_version_is_refused_and_nothing_is_written() {
     let (_t, src) = populated();
     let good = export_bytes(&src, &[], false);
-    let future = rewrite_manifest(&good, |m| m.format = FORMAT_ORG + 1);
+    let future = rewrite_manifest(&good, |m| m.format = FORMAT_SECRETS + 1);
     let t2 = tempfile::tempdir().unwrap();
     let dst = CrewStore::new(t2.path());
 
     let e = archive::import(&dst, &future[..], false).unwrap_err();
 
     assert!(
-        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_ORG + 1),
+        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_SECRETS + 1),
         "{e}"
     );
     assert!(dst.list_crewmates().is_empty());

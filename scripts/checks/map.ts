@@ -57,6 +57,8 @@ export const AREAS: Record<string, string[]> = {
 	// The repo's own scripts, release helpers and everything their tests read.
 	scripts: [
 		"scripts/**",
+		"crates/atlas-host/data/agui/**", // scripts/agui validates hostd's AG-UI streams against the pinned schema
+		"testdata/agui/**",
 		".claude/**", // agent guard wiring, read by scripts/agent-guard*.test.ts; .claude/skills is checked by agents-md.test.ts
 		"AGENTS.md", // scripts/agents-md.test.ts bounds it and checks the skills and paths it names
 		".agents/**",
@@ -189,6 +191,13 @@ export const CHECKS: Check[] = [
 		ci: ["rust-linux"],
 		ciRun: "bun scripts/term-parser-gate.ts",
 		why: "times Vt::feed on eight corpora and fails when a corpus's MB/s-over-calibration ratio falls under docs/perf/terminal-linux-baseline.json by more than its tolerance; run bun scripts/term-parser-gate.ts on x86-64 Linux (--absolute adds the MB/s floors, valid on the machine the baseline names)",
+	},
+	{
+		id: "agui-client",
+		area: "rust",
+		ci: ["rust-linux"],
+		ciRun: "bun run agui:test",
+		why: "runs the official @ag-ui/client (pinned in scripts/agui) against a real hostd endpoint: the run, its interrupt, the answer, a watch and a reconnect; needs bun, run bun run agui:test",
 	},
 	{
 		id: "root-tests",

@@ -20,7 +20,7 @@
       "expires": 1800000000,
       "id": "record-1",
       "rev": 1,
-      "scope": "team:group-1",
+      "scope": "team:team-1",
       "sha": "0000000000000000000000000000000000000000000000000000000000000000",
       "source": {
         "crewmate": "crewmate-1",
@@ -86,8 +86,8 @@
     },
     {
       "kind": "team",
-      "label": "fixture-group",
-      "scope": "team:group-1"
+      "label": "fixture-team",
+      "scope": "team:team-1"
     },
     {
       "kind": "crewmate",

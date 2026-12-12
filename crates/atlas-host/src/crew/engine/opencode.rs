@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
+use super::{TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("opencode"));
@@ -18,23 +18,105 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         cmd.arg("--session").arg(ses_id);
     }
 
-    cmd.arg("--auto").arg(ctx.prompt);
+    // No `--auto`: every call is decided by hostd's plugin (`engine::gate`), and a call nobody decided is rejected by the
+    // permission floor of the config below instead of run.
+    cmd.arg(ctx.prompt);
 
-    // The crew tools, for this run only and never written into the user's repo. Set after the
-    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace it.
-    cmd.env(
-        "OPENCODE_CONFIG_CONTENT",
-        ctx.mcp_server().opencode_config().to_string(),
-    );
+    // The crew tools and hostd's gate, for this run only and never written into the user's repo. Set after the
+    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace them.
+    let plugin = super::gate::write_opencode_plugin(ctx.crewmate_dir)?;
+    let mut config = ctx.mcp_server().opencode_config();
+    if let (Some(base), Value::Object(gate)) = (
+        config.as_object_mut(),
+        super::gate::opencode_config(&plugin),
+    ) {
+        base.extend(gate);
+    }
+    cmd.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+    // A repository's own `opencode.json` and `.opencode/plugins/` are not loaded: a plugin there would run in the
+    // engine's process before ours (measured), and the owner never chose it for this crewmate.
+    cmd.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+    // opencode 2 takes its working directory from `PWD`, not from the process's (measured, 2.0.16): hostd's own `PWD` would
+    // run the crewmate's shell, and look for its project, wherever hostd was started.
+    cmd.env("PWD", ctx.work_dir);
+    // An isolated crewmate's opencode loads plugins and config only from a directory hostd owns (`opencode_home`): a plugin in
+    // its own `~/.config/opencode` runs in opencode's process before ours and could answer for it. A directory hostd cannot
+    // render is no reason to run in the crewmate's own: the turn fails and says why.
+    // The owner's `OPENCODE_CONFIG` secret (a custom provider) is never handed over: the file may sit where the crewmate can write
+    // it, and a `plugin` entry in it would run in opencode's process. hostd keeps its model and providers in the directory it
+    // owns (`opencode_home::owner_config`). `OPENCODE_CONFIG_DIR` would replace that directory, so it never reaches the engine.
+    cmd.env.remove("OPENCODE_CONFIG_DIR");
+    let owner_file = if ctx.exec.is_isolated() {
+        cmd.env.remove("OPENCODE_CONFIG")
+    } else {
+        None
+    };
+    if ctx.exec.is_isolated() {
+        let owner = match owner_file {
+            Some(file) => {
+                // As the crewmate, through the helper: a path it controls (a link to another crewmate's sealed config, a FIFO, a
+                // device) can reach no more than the crewmate's own user reaches, and never stalls or fills hostd.
+                // The owner named a provider file, so a turn that cannot read it fails and says why (an older root helper does not know
+                // the request: `atlas crew update`) instead of running without the owner's provider.
+                let exec = ctx.exec.clone();
+                let path = file.clone();
+                let raw = tokio::task::spawn_blocking(move || exec.read_file_as_crewmate(&path))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r)
+                    .map_err(|e| {
+                        format!(
+                            "opencode: hostd could not read the OPENCODE_CONFIG file {file} as the crewmate ({e}); it must be a regular file of at most 64 KiB the crewmate can read, and an older root helper does not know the request: run atlas crew update; the turn did not start"
+                        )
+                    })?;
+                Some(super::opencode_home::owner_config(&raw))
+            }
+            None => None,
+        };
+        let home = super::opencode_home::dir(ctx.crewmate_dir);
+        if !super::opencode_home::ensure(&home, ctx.engine, owner.as_ref()) {
+            return Err(format!(
+                "opencode: hostd could not make the sealed config directory {}; the turn did not start",
+                home.display()
+            ));
+        }
+        cmd.env("XDG_CONFIG_HOME", home.to_string_lossy());
+    }
 
+    // The session, as soon as opencode prints it (every event carries it): a turn hostd cuts at a held call never prints its end.
+    let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
+        if printed.is_none() && line.contains("sessionID") {
+            printed = serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|ev| ev["sessionID"].as_str().map(str::to_string));
+            if let Some(id) = &printed {
+                ctx.cancel.note_session(id);
+            }
+        }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink);
         }
+        // A `text` part arrives whole: no deltas to stream, only an earlier arrival than the end of the turn.
+        if let Some(sink) = ctx.text
+            && let Some(text) = text_part(line)
+        {
+            sink(TextEvent::Delta(&text));
+            sink(TextEvent::End);
+        }
+        true
     };
-    let out =
-        launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await;
     let (engine, session) = (ctx.engine, ctx.session);
+    let out = match out {
+        Ok(out) => out,
+        // A held call suspended the run (`runner::suspend`): opencode cannot end its turn itself (a plugin that throws gives the
+        // model an error to work around), so hostd killed it. Its session is in opencode's database with the call and no result,
+        // and `--session` continues it.
+        Err(e) => {
+            return super::cut_at_hold(ctx.cancel, printed, &session).ok_or(e);
+        }
+    };
 
     if !out.success() {
         return Err(launch::exit_error("opencode", &out));
@@ -106,6 +188,29 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
+/// When opencode created the session `id`, in unix milliseconds modulo 2^36 (about 795 days): its ids are descending, 6 bytes of
+/// `!(time_ms * 4096 + counter)` in hex after `ses_` and 14 random letters and digits (measured on 2.0.16: the id of a session
+/// the `session list` of the same install dates 44 ms before its `created`). `None` for anything that is not such an id.
+pub(crate) fn session_created_ms36(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix("ses_")?;
+    if rest.len() != 26 || !rest.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let bits = u64::from_str_radix(rest.get(..12)?, 16).ok()?;
+    Some(((!bits) & 0xffff_ffff_ffff) >> 12)
+}
+
+/// Whether the session `id` was created between `start_ms` and `end_ms` (unix milliseconds, `start_ms` before `end_ms`, less than
+/// 2^35 ms apart): the session a turn made is not one that existed before it.
+pub(crate) fn session_created_within(id: &str, start_ms: u64, end_ms: u64) -> bool {
+    const WRAP: u64 = 1 << 36;
+    let Some(created) = session_created_ms36(id) else {
+        return false;
+    };
+    let after_start = (created + WRAP - start_ms % WRAP) % WRAP;
+    after_start <= end_ms.saturating_sub(start_ms)
+}
+
 /// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the
 /// tool's name, its input, and what it printed or the error it ended with).
 fn tool_call(line: &str, sink: &ToolSink<'_>) {
@@ -132,4 +237,13 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
         output: output.unwrap_or_default(),
         failed,
     });
+}
+
+/// The text of a `text` event line.
+fn text_part(line: &str) -> Option<String> {
+    if !line.starts_with(r#"{"type":"text""#) {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    ev["part"]["text"].as_str().map(str::to_string)
 }

@@ -1,4 +1,6 @@
 {
+	"cmd_hostd_approval_expired": "Error of a task whose suspended tool call was not answered before it expired",
+	"cmd_hostd_approval_session_gone": "Error of a task whose engine session was missing when it had to continue after a held call",
 	"cmd_hostd_approval_unanswered": "Telegram message and push text when a crewmate's tool call waited for approval and nobody answered in time (it is denied). {crewmate} is the crewmate's name, {tool} the tool the agent tried to run, both shown as is.",
 	"cmd_hostd_ask_restart": "Question of `atlas hostd --reconcile` in a terminal, before [y/N]; only asked when terminals are running, so {count} is at least 1.",
 	"cmd_hostd_budget_stopped": "The error text of a task the owner stopped on its budget card (the machine name is crew.budget.stopped).",

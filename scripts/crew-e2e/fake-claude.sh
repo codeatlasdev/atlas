@@ -20,10 +20,15 @@
 #                            the other crewmate's secrets.json (scripts/crew-e2e/real-page.mjs); answers the tool's result
 #   E2E_CAPTURE_DENIED       asks `capture` for the host the crewmate's policy denies and for port 22, answers both refusals
 #   E2E_CAPTURE_PAR <id>     three `capture` calls at once for the runner stand-in's `/slow` page (3 s each)
+#   E2E_GATE                 asks hostd's `gate` tool, as the agent's MCP client does, and answers what it said (its JSON without quotes:
+#                            `state:finished`, `exit_code`, `error`, or `state:running` and a run id when the run outlives the call)
 #   E2E_UIGATE <slug>        writes an atlas.yaml whose `affected.command` touches a file only the crew user could make,
 #                            asks hostd's `ui_gate` to plan a change from it, then links `.atlas` to the work tree of
 #                            the crewmate whose directory slug is <slug> and asks `ui_gate` to register a regression, then
 #                            names that crewmate's `work/x` as its own task in the pane key and asks for a plan
+#   E2E_LEASE <NAME>         reads the leased secret NAME from hostd as `atlas crew secret exec` does (`POST .../secret`) and
+#                            answers `environ=<absent|present> value=<what hostd sent>`: whether NAME is in its own
+#                            /proc/self/environ, and the value (which hostd must scrub from the stored reply)
 #   E2E_HANG <n>             starts `sleep <n>` as a child and waits for it: a tool the agent started
 #   E2E_HANG_ONCE <n>        like E2E_HANG, but a run that hostd resumed after a restart ("was interrupted")
 #                            finishes at once
@@ -34,6 +39,12 @@
 #                            $HOME/e2e-pr/calls) and hangs on `sleep 31340`. A run whose prompt says an earlier call is
 #                            uncertain ("Outcome unknown", the journal's recovery turn) checks instead of creating again, and
 #                            answers `pr <creates> <lists>`
+#   E2E_BIND <task id>      posts a hook event as the task it runs for (its own pane key), then as <task id> of the same
+#                            crewmate (a sibling's pane key), answers `bind own=<status> sibling=<status>`, and leaves a
+#                            job in a session of its own that, once $HOME/e2e-bind-go exists (after the task ended), posts
+#                            with this task's own pane key and writes the status to $HOME/e2e-bind-left (#951).
+#                            `E2E_BIND_LIVE <task id>` is the same without the leftover: <task id> is a sibling that runs
+#                            at the same time (a crewmate with `concurrency`)
 # `sleep <n>` is how the script finds the process tree on the server.
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
@@ -68,13 +79,31 @@ case "$prompt" in
     reply "probe: $(tr '\n\t' ' ;' <"$HOME/e2e-probe" | tr -d '"\\') node=$node others=$others extra=$(awk '$9>2{printf "%s=%s ", $9, $11}' "$HOME/e2e-probe-l" | tr -d '"\\')"
     exit 0
     ;;
+  *E2E_GATE*)
+    # The call is held up to hostd's bound (45 s); a longer gate answers `running` and goes on without this turn.
+    got=$(curl -s -m 120 -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"args\":{}}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/gate" | tr -d '"\\\n' | cut -c1-500)
+    reply "gate: $got"
+    exit 0
+    ;;
   *E2E_SERVE*)
     n=$(arg_of E2E_SERVE)
-    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" &
-    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" &
+    # What the servers say when they cannot start is kept (the e2e prints it when a server is missing).
+    { id; ip -o addr; } >"$HOME/e2e-serve.err" 2>&1
+    node -e "require('http').createServer((q,s)=>s.end('B-secret')).listen($n,'127.0.0.1')" 2>>"$HOME/e2e-serve.err" &
+    node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" 2>>"$HOME/e2e-serve.err" &
     wait
     reply "fake-claude served"
     exit 0
+    ;;
+  *E2E_LEASE*)
+    name=$(printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x E2E_LEASE | tail -n 1 | tr -cd 'A-Za-z0-9_')
+    if tr '\0' '\n' </proc/self/environ | grep -q "^$name="; then envs=present; else envs=absent; fi
+    got=$(curl -s -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"name\":\"$name\",\"via\":\"exec\"}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/secret" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+    reply "environ=$envs value=$got"
     ;;
   *E2E_CAPTURE_DENIED*)
     # What a capture of a host the crewmate's policy denies, and of port 22, gets (the refusals come before any runner starts).
@@ -203,6 +232,36 @@ case "$prompt" in
   *E2E_MESS*)
     git checkout -q -b e2e-stray && echo wip >e2e-notes.txt
     reply "fake-claude left a mess"
+    exit 0
+    ;;
+  *E2E_BIND*)
+    # A task id has dashes: `arg_of` would drop them and name a task that does not exist.
+    id_after() { printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x "$1" | tail -n 1 | tr -cd 'A-Za-z0-9-'; }
+    live=0
+    case "$prompt" in
+      *E2E_BIND_LIVE*) live=1; other=$(id_after E2E_BIND_LIVE) ;;
+      *) other=$(id_after E2E_BIND) ;;
+    esac
+    post() {
+      curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \
+        -H 'Content-Type: application/json' \
+        -d "{\"pane_key\":\"$1\",\"payload\":{\"event\":\"agent_end\",\"text\":\"x\"}}" \
+        "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude"
+    }
+    own=$(post "$ATLAS_PANE_KEY")
+    sib=$(post "crew:$ATLAS_CREWMATE_ID:$other")
+    if [ "$live" = 1 ]; then
+      reply "bind own=$own sibling=$sib"
+      exit 0
+    fi
+    # The leftover: a job the task started and the end of the task does not end (its own session).
+    rm -f "$HOME/e2e-bind-go" "$HOME/e2e-bind-left"
+    nohup setsid sh -c 'while [ ! -e "$HOME/e2e-bind-go" ]; do sleep 1; done
+      curl -s -o "$HOME/e2e-bind-left" -w "%{http_code}" -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":{\"event\":\"agent_end\",\"text\":\"x\"}}" \
+        "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude" > "$HOME/e2e-bind-left"' </dev/null >/dev/null 2>&1 &
+    reply "bind own=$own sibling=$sib"
     exit 0
     ;;
   *E2E_LOOK*)

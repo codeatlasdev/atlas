@@ -6,18 +6,22 @@
 
 pub mod claude;
 pub mod codex;
+pub(crate) mod codex_home;
+pub mod dry;
+pub(crate) mod gate;
+pub mod gate_cli;
 pub(crate) mod launch;
 pub mod omp;
 pub(crate) mod omp_mcp;
 pub mod opencode;
+pub(crate) mod opencode_home;
+pub(crate) mod sealed_home;
 
-pub use launch::{Exec, TurnCtx};
-// The codex argv tests (crew/tests/engines.rs, unix-only) build their own server.
-#[cfg(all(test, unix))]
 pub(crate) use launch::McpServer;
+pub use launch::{Exec, TurnCtx};
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(crate) mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -66,25 +70,149 @@ pub(crate) fn can_ask(kind: &str) -> bool {
     atlas_core::agents::get(kind).is_some_and(|a| a.can_ask)
 }
 
+/// Whether a headless crewmate of engine `kind` can end its run at a held tool call and continue the same session after the
+/// answer (`suspend` in `data/agents.json`). An unknown kind cannot.
+pub(crate) fn suspends(kind: &str) -> bool {
+    atlas_core::agents::get(kind).is_some_and(|a| a.suspend)
+}
+
+/// Whether the engine of `kind` ends its own turn when hostd answers a held call with a suspension: claude through the
+/// permission tool's `interrupt`, omp through the RPC abort, both because they ask by themselves (`can_ask`). One that
+/// only has hostd's gate in front of it (codex's hook, opencode's plugin) can only be denied the call, and the model goes on
+/// (measured: a hook's `continue: false` does not end a codex turn, a plugin that throws gives opencode's model an error it
+/// works around), so hostd ends its turn by killing the process tree. Its session is whole by then (the call is in the store
+/// before the hook or the plugin runs) and `resume` continues it.
+pub(crate) fn ends_its_own_turn(kind: &str) -> bool {
+    can_ask(kind)
+}
+
+/// The turn of an engine that hostd cut at a held call (`ends_its_own_turn` false), as a finished one: the session it printed
+/// before it was killed, no reply and no usage (the engines print their totals at the end, which never came). A turn that was
+/// resuming a session continues it even when it was cut before it printed anything. `None` for a turn that was cancelled for
+/// another reason, or that never printed a session on its first turn: nothing to continue.
+pub(super) fn cut_at_hold(
+    cancel: &TurnCancel,
+    printed: Option<String>,
+    session: &CrewmateSession,
+) -> Option<TurnResult> {
+    if !cancel.stop_requested() {
+        return None;
+    }
+    Some(TurnResult {
+        reply: String::new(),
+        session: CrewmateSession {
+            session_id: Some(printed.or_else(|| session.session_id.clone())?),
+            session_file: None,
+            created_at: session.created_at,
+        },
+        usage: None,
+    })
+}
+
+/// How hostd decides the tool calls of a headless engine that cannot ask (`gate` in `data/agents.json`): `None` for
+/// an engine that asks itself or that hostd does not see.
+pub(crate) fn gate_of(kind: &str) -> Option<&'static str> {
+    atlas_core::agents::get(kind).and_then(|a| a.gate.as_deref())
+}
+
+/// Whether every tool call of a headless crewmate's engine reaches hostd's decision (`approval::decide`): it asks by
+/// itself (`can_ask`) or a gate in front of it does (`gate_of`). What the mode, `approval_supported` and the rails
+/// mean for it. Whether an agent can *remove* its gate is another question: `approval::unattended_ok`.
+pub(crate) fn decides(kind: &str) -> bool {
+    can_ask(kind) || gate_of(kind).is_some()
+}
+
 /// A turn's cancel handle: whoever holds a clone can end the turn (`fire`), and the turn sees it
-/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs.
+/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs. `stop` asks the engine to end
+/// the turn itself, which flushes its session (`stop_asked`: a held call was suspended, `crew::suspend`); `fire` is the
+/// backstop that kills it.
 #[derive(Clone)]
-pub(crate) struct TurnCancel(tokio::sync::watch::Sender<bool>);
+pub(crate) struct TurnCancel {
+    kill: tokio::sync::watch::Sender<bool>,
+    stop: tokio::sync::watch::Sender<bool>,
+    /// What only this turn's own hook channel knows (`ATLAS_TURN_SECRET` of its engine and MCP server): the decision route
+    /// accepts a call under this task's pane only with it, so another task of the crewmate, which holds the same hook token,
+    /// cannot speak for this turn. `None`: a handle that is not a turn's (a stop, a login, a test's).
+    secret: Option<std::sync::Arc<str>>,
+    /// When the turn began (unix ms): a session a gate names for this turn must have been created after it.
+    started_ms: u64,
+    /// The session the engine printed for this turn, as soon as it did (opencode), for the checks that a session named by
+    /// the gate is this turn's own and nobody else's (`runner::suspend`).
+    printed: std::sync::Arc<parking_lot::Mutex<Option<String>>>,
+}
 
 impl TurnCancel {
     pub(crate) fn new() -> Self {
-        Self(tokio::sync::watch::channel(false).0)
+        Self {
+            kill: tokio::sync::watch::channel(false).0,
+            stop: tokio::sync::watch::channel(false).0,
+            secret: None,
+            started_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            printed: std::sync::Arc::default(),
+        }
+    }
+
+    /// When the turn began, in unix milliseconds.
+    pub(crate) fn started_ms(&self) -> u64 {
+        self.started_ms
+    }
+
+    /// The engine printed this turn's session.
+    pub(crate) fn note_session(&self, id: &str) {
+        *self.printed.lock() = Some(id.to_string());
+    }
+
+    /// The session the engine printed for this turn, if it did yet.
+    pub(crate) fn printed_session(&self) -> Option<String> {
+        self.printed.lock().clone()
+    }
+
+    /// The handle of one turn of a task: with a secret of its own.
+    pub(crate) fn for_turn() -> Self {
+        let secret = crate::paths::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
+        Self {
+            secret: Some(secret.into()),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn secret(&self) -> Option<&str> {
+        self.secret.as_deref()
     }
 
     /// End the turn: its process tree is killed.
     pub(crate) fn fire(&self) {
-        self.0.send_replace(true);
+        self.kill.send_replace(true);
+    }
+
+    /// Ask the engine to end the turn by itself (an engine that cannot is killed by [`fire`](Self::fire) after a grace).
+    pub(crate) fn stop(&self) {
+        self.stop.send_replace(true);
+    }
+
+    /// Whether [`stop`](Self::stop) was called.
+    pub(super) fn stop_requested(&self) -> bool {
+        *self.stop.borrow()
+    }
+
+    /// Whether [`fire`](Self::fire) was called: a turn that is about to start looks first (a handover that ended the turns while
+    /// this one was preparing must not leave a process behind).
+    pub(super) fn is_fired(&self) -> bool {
+        *self.kill.borrow()
     }
 
     /// Resolves once [`fire`](Self::fire) was called (also when it was before this call).
     pub(super) async fn fired(&self) {
-        let mut rx = self.0.subscribe();
+        let mut rx = self.kill.subscribe();
         let _ = rx.wait_for(|fired| *fired).await;
+    }
+
+    /// Resolves once [`stop`](Self::stop) was called.
+    pub(super) async fn stop_asked(&self) {
+        let mut rx = self.stop.subscribe();
+        let _ = rx.wait_for(|asked| *asked).await;
     }
 }
 
@@ -156,11 +284,13 @@ impl Drop for TurnProc {
     }
 }
 
-/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`).
-pub(crate) type LineSink<'a> = dyn FnMut(&str) + Send + 'a;
+/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`). It answers whether
+/// the line stays in the output the engine parses when the process ends: a line that only fed a live view (a partial
+/// message, 67 times the reply it spells) is dropped as it is read.
+pub(crate) type LineSink<'a> = dyn FnMut(&str) -> bool + Send + 'a;
 
 /// Read `r` to its end into `all`, telling `on_line` of every complete line as it arrives (the last one
-/// without its newline too, when the stream ends). Like `read_to_end`, what was read stays in `all` when
+/// without its newline too, when the stream ends); a line it does not keep is removed from `all`. Like `read_to_end`, what was read stays in `all` when
 /// the read fails.
 pub(crate) async fn read_lines(
     mut r: impl tokio::io::AsyncRead + Unpin,
@@ -179,15 +309,19 @@ pub(crate) async fn read_lines(
         }
         if let Some(f) = on_line.as_deref_mut() {
             while let Some(i) = all[done..].iter().position(|b| *b == b'\n') {
-                f(&String::from_utf8_lossy(&all[done..done + i]));
-                done += i + 1;
+                if f(&String::from_utf8_lossy(&all[done..done + i])) {
+                    done += i + 1;
+                } else {
+                    all.drain(done..done + i + 1);
+                }
             }
         }
     };
     if let Some(f) = on_line
         && done < all.len()
+        && !f(&String::from_utf8_lossy(&all[done..]))
     {
-        f(&String::from_utf8_lossy(&all[done..]));
+        all.truncate(done);
     }
     end
 }
@@ -271,6 +405,17 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         ctx
     };
 
+    // A dry run: the recorded stream is parsed by the module of the engine that printed it, whatever the crewmate's
+    // engine is (`dry`); nothing is started.
+    if let Some(replay) = ctx.exec.replay() {
+        return match replay.body {
+            dry::Body::Claude => claude::run(ctx).await,
+            dry::Body::Codex => codex::run(ctx).await,
+            dry::Body::Opencode => opencode::run(ctx).await,
+            dry::Body::Omp => omp::run(ctx).await,
+        };
+    }
+
     // In tests, a fake binary overrides all engine dispatch.
     // Clone out of the lock before awaiting so the guard is not held across an await point.
     #[cfg(test)]
@@ -285,6 +430,7 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         "codex" => codex::run(ctx).await,
         "opencode" => opencode::run(ctx).await,
         "omp" => omp::run(ctx).await,
+        crate::crew::agui::engine::KIND => crate::crew::agui::engine::run(ctx).await,
         other => Err(format!("unknown engine kind '{other}'")),
     }
 }
@@ -311,6 +457,17 @@ pub(crate) enum ToolEvent<'a> {
 }
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;
+
+/// What a turn's output says of the reply while it is written (`crew::stream`). Only the crewmate's own words: never a
+/// model's thinking, never the partial input of a tool call, never a sub-agent's text.
+pub(crate) enum TextEvent<'a> {
+    /// More of the message being written. A message opens with its first delta.
+    Delta(&'a str),
+    /// The message is complete (the engine's own end of a message, or the end of the turn).
+    End,
+}
+
+pub(crate) type TextSink<'a> = dyn Fn(TextEvent<'_>) + Send + Sync + 'a;
 
 /// Test-only: override all engine dispatching with a fake binary.
 /// Acquire `runner::TEST_BIN_LOCK` before setting to serialise tests.
@@ -389,7 +546,10 @@ mod read_tests {
             w.write_all(sent.as_bytes()).await.unwrap();
         });
         let (mut all, mut seen) = (Vec::new(), Vec::<String>::new());
-        let mut on_line = |l: &str| seen.push(l.to_string());
+        let mut on_line = |l: &str| {
+            seen.push(l.to_string());
+            true
+        };
         read_lines(r, &mut all, Some(&mut on_line)).await.unwrap();
         writer.await.unwrap();
         assert_eq!(

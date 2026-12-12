@@ -93,9 +93,10 @@ pub struct RunParent {
 /// Why a run is not trusted: where the text came from, and the rule that made it untrusted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Taint {
-    /// Where the untrusted text entered: `github`, `webhook`.
+    /// Where the untrusted text entered: `github`, `webhook`, `mcp` (the result of an external MCP server's tool).
     pub source: String,
-    /// The rule that taints it: [`NO_AUTO`] for a trigger that did not opt in to `allow_auto`.
+    /// The rule that taints it: [`NO_AUTO`] for a trigger that did not opt in to `allow_auto`, `mcp_output` for a task
+    /// that received what an external MCP server returned (`crew::capability`).
     pub reason: String,
 }
 
@@ -107,6 +108,14 @@ impl Taint {
         Taint {
             source: source.to_string(),
             reason: NO_AUTO.to_string(),
+        }
+    }
+
+    /// A task that received the result of a tool of an external MCP server (`crew::capability`; the audit names it).
+    pub fn mcp() -> Taint {
+        Taint {
+            source: "mcp".to_string(),
+            reason: "mcp_output".to_string(),
         }
     }
 }

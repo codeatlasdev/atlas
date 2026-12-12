@@ -18,7 +18,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::read_lines;
 #[cfg(unix)]
 use super::turn_timeout;
-use super::{LineSink, ToolSink, TurnCancel, TurnProc};
+use super::{LineSink, TextSink, ToolSink, TurnCancel, TurnProc};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
 #[cfg(unix)]
@@ -75,6 +75,10 @@ impl Cmd {
 pub struct Exec {
     #[cfg(unix)]
     iso: Option<(Client, String)>,
+    /// A dry run: the engine's turn is this recorded stream and no process may start (`engine::dry`).
+    dry: Option<std::sync::Arc<super::dry::Replay>>,
+    /// What this turn prints is kept as a replay file (`crew::record`): the crewmate's recording is on.
+    rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
 }
 
 impl Exec {
@@ -88,7 +92,47 @@ impl Exec {
     pub fn isolated(client: Client, user: String) -> Self {
         Self {
             iso: Some((client, user)),
+            ..Self::default()
         }
+    }
+
+    /// The file at `path` as this turn's crewmate reads it (at most 64 KiB, a regular file, no more than the crewmate can read), or
+    /// an error (its text) when it is not an isolated turn or the file cannot be read that way: not a regular file, over the cap, not
+    /// readable by the crewmate, or a root helper that does not know the request. Blocking: call it from `spawn_blocking`.
+    pub fn read_file_as_crewmate(&self, path: &str) -> Result<String, String> {
+        #[cfg(unix)]
+        {
+            let (client, user) = self.iso.as_ref().ok_or("not an isolated turn")?;
+            let bytes = client.read_file(user, path).map_err(|e| e.to_string())?;
+            String::from_utf8(bytes).map_err(|_| "not UTF-8".to_string())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            Err("not an isolated turn".to_string())
+        }
+    }
+
+    /// A dry run: turns are answered from `replay`, and any other process is refused.
+    pub fn dry_run(replay: std::sync::Arc<super::dry::Replay>) -> Self {
+        Self {
+            dry: Some(replay),
+            ..Self::default()
+        }
+    }
+
+    /// This executor, and what the turn prints kept by `rec`.
+    pub(crate) fn with_recorder(
+        mut self,
+        rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
+    ) -> Self {
+        self.rec = rec;
+        self
+    }
+
+    /// The recorded turn of a dry run.
+    pub fn replay(&self) -> Option<&std::sync::Arc<super::dry::Replay>> {
+        self.dry.as_ref()
     }
 
     /// Whether the process runs as the crewmate's own user (through the helper).
@@ -112,6 +156,9 @@ pub struct Output {
     pub stdout: String,
     /// Empty through the helper (merged into `stdout`).
     pub stderr: String,
+    /// The kernel killed the process for memory under the heavy budget (a gate, `cgroup::CapSource::Heavy`). An agent's
+    /// own kill is an `Err` of [`output`] (its turn is dead); a gate's is its result, which the caller reports.
+    pub oom: Option<crate::crew::spawn::cgroup::Oom>,
 }
 
 impl Output {
@@ -143,27 +190,48 @@ pub struct TurnCtx<'a> {
     pub hook_token: &'a str,
     /// PTY pane key for permission prompts (`crew:<id>:<task_id>`).
     pub pane_key: &'a str,
+    /// What this turn's gate must say when it reports in (`approval::State::gate_begin`): a hook or plugin that did not start
+    /// from this turn's environment cannot (R16). Empty for an engine with no gate.
+    pub gate_nonce: &'a str,
     /// Crewmate-scoped secrets, forwarded as env vars (hostd's `ATLAS_*` always win over them).
     pub extra_env: &'a BTreeMap<String, String>,
     pub work_dir: &'a str,
     /// Told of every finished tool call as the engine's own output reports it (each engine's stream carries them).
     pub tools: Option<&'a ToolSink<'a>>,
+    /// Told of the reply's text as the engine writes it, for the engines whose stream says it (`crew::stream`).
+    pub text: Option<&'a TextSink<'a>>,
     /// Fires when the task is cancelled or the crew paused: the turn's process tree ends.
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.
     pub exec: &'a Exec,
+    /// The external MCP servers the crewmate is granted besides `atlas` (`crew::capability::render`): only an engine
+    /// whose every call reaches hostd's decision is given any, so the list is empty for the others.
+    pub mcp: &'a [McpServer],
+    /// Told `(server, status)` of an MCP server the engine could not connect, when its own output says so.
+    pub health: Option<&'a HealthSink<'a>>,
+    /// The crewmate's folder in hostd's store (`<store>/crew/<id>/`), where the `agui` engine keeps its files: the
+    /// one engine with no process, so none of the others read it.
+    pub agui_dir: Option<&'a Path>,
 }
 
 impl TurnCtx<'_> {
     /// The env hostd owns for this turn. The one list of these names and values: the agent, the
     /// approval extension and the MCP server all read them, so a crewmate secret must never replace them.
-    pub fn atlas_env(&self) -> [(&'static str, String); 5] {
+    pub fn atlas_env(&self) -> [(&'static str, String); 7] {
         [
+            // Never a file: what reads the endpoint file before the environment (the crew MCP server, the git helper) must find none
+            // here and use the per-task values below, whatever hostd inherited or a secret of the crewmate names.
+            ("ATLAS_HOOK_ENDPOINT", String::new()),
             ("ATLAS_HOOK_PORT", self.hook_port.to_string()),
             ("ATLAS_HOOK_TOKEN", self.hook_token.to_string()),
             ("ATLAS_CREWMATE_ID", self.crewmate_id.to_string()),
             ("ATLAS_PANE_KEY", self.pane_key.to_string()),
             ("ATLAS_HOOK_DECISION_SECS", "1800".to_string()),
+            // This turn's own: its decisions are tied to it (`TurnCancel::for_turn`). Empty for a handle that is not a turn's.
+            (
+                "ATLAS_TURN_SECRET",
+                self.cancel.secret().unwrap_or_default().to_string(),
+            ),
         ]
     }
 
@@ -177,6 +245,9 @@ impl TurnCtx<'_> {
         for (k, v) in self.atlas_env() {
             cmd.env(k, v);
         }
+        if !self.gate_nonce.is_empty() {
+            cmd.env("ATLAS_GATE_NONCE", self.gate_nonce);
+        }
         cmd
     }
 
@@ -187,9 +258,7 @@ impl TurnCtx<'_> {
         if let Some(over) = TEST_MCP_SERVER.get() {
             return over;
         }
-        let command = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "atlas".into());
+        let command = atlas_exe();
         let args = vec![
             "mcp".to_string(),
             "--crewmate".into(),
@@ -202,6 +271,7 @@ impl TurnCtx<'_> {
     pub fn mcp_server(&self) -> McpServer {
         let (command, args) = self.mcp_command();
         McpServer {
+            name: crate::crew::capability::OWN.to_string(),
             command,
             args,
             // What `crew/mcp.rs` reads; the decision timeout is the agent's, not the server's.
@@ -209,9 +279,19 @@ impl TurnCtx<'_> {
                 .atlas_env()
                 .into_iter()
                 .filter(|(k, _)| *k != "ATLAS_HOOK_DECISION_SECS")
+                // The turn's secret is never written to a file a sibling task of the crewmate can read: the engine's own env has
+                // it, and claude passes its env to its stdio MCP servers (measured on 2.1.340).
+                .filter(|(k, _)| *k != "ATLAS_TURN_SECRET")
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
         }
+    }
+
+    /// Every MCP server of this run: hostd's own, then the granted external ones.
+    pub fn mcp_servers(&self) -> Vec<McpServer> {
+        let mut all = vec![self.mcp_server()];
+        all.extend(self.mcp.iter().cloned());
+        all
     }
 }
 
@@ -232,7 +312,19 @@ pub async fn output(
     cancel: &TurnCancel,
     name: &str,
 ) -> Result<Output, String> {
+    refuse_in_dry_run(exec, name)?;
     output_lines(exec, cmd, cancel, name, None).await
+}
+
+/// A dry run starts no process: anything that is not the engine's own turn ends here.
+fn refuse_in_dry_run(exec: &Exec, name: &str) -> Result<(), String> {
+    if exec.dry.is_some() {
+        // i18n-ignore: error text of a dry run's refusal, shown in its report
+        return Err(format!(
+            "{name}: a dry run starts no process (crew.dry_run.spawn)"
+        ));
+    }
+    Ok(())
 }
 
 /// [`output`] that also tells `on_line` of each complete line of stdout as it is printed, while the
@@ -244,6 +336,31 @@ pub async fn output_lines(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    let Some(rec) = exec.rec.clone() else {
+        return output_lines_to(exec, cmd, cancel, name, on_line).await;
+    };
+    let mut inner = on_line;
+    let mut tee = move |line: &str| {
+        rec.push_line(line);
+        inner.as_deref_mut().is_none_or(|f| f(line))
+    };
+    output_lines_to(exec, cmd, cancel, name, Some(&mut tee)).await
+}
+
+async fn output_lines_to(
+    exec: &Exec,
+    cmd: Cmd,
+    cancel: &TurnCancel,
+    name: &str,
+    on_line: Option<&mut LineSink<'_>>,
+) -> Result<Output, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(replay.play(&cmd, on_line));
+    }
+    // Ended before it started (the handover of a live upgrade fires every turn, and this one was still preparing): no process.
+    if cancel.is_fired() {
+        return Err(format!("{name}: cancelled"));
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return output_isolated(client, user, &cmd, cancel, name, on_line).await;
@@ -260,6 +377,7 @@ pub async fn output_lines(
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        oom: None,
     })
 }
 
@@ -287,6 +405,46 @@ pub struct Rpc {
 /// Start `cmd` with its stdin and stdout connected to the caller. The process is not expected to exit
 /// by itself: the engine drops the handle when the turn is over.
 pub async fn rpc(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    let mut rpc = rpc_inner(exec, cmd, name).await?;
+    if let Some(rec) = exec.rec.clone() {
+        rpc.reader = Box::new(TeeRead {
+            inner: rpc.reader,
+            rec,
+        });
+    }
+    Ok(rpc)
+}
+
+/// A reader that tells a recorder what it reads (`crew::record`).
+struct TeeRead {
+    inner: Box<dyn AsyncRead + Unpin + Send>,
+    rec: std::sync::Arc<crate::crew::record::Recorder>,
+}
+
+impl AsyncRead for TeeRead {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &r {
+            self.rec.push(&buf.filled()[before..]);
+        }
+        r
+    }
+}
+
+async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(Rpc {
+            writer: Box::new(tokio::io::sink()),
+            reader: Box::new(std::io::Cursor::new(replay.stdout.clone().into_bytes())),
+            guard: Box::new(()),
+            oom: None,
+        });
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return rpc_isolated(client, user, &cmd, name).await;
@@ -340,6 +498,7 @@ fn wire_req(user: &str, cmd: &Cmd) -> SpawnReq {
         mode: Mode::Pipe,
         cols: 120,
         rows: 40,
+        task: crate::crew::pane::task_of_env(&cmd.env),
     }
 }
 
@@ -349,6 +508,17 @@ fn stream(fd: std::os::fd::OwnedFd) -> std::io::Result<tokio::net::UnixStream> {
     let s = std::os::unix::net::UnixStream::from(fd);
     s.set_nonblocking(true)?;
     tokio::net::UnixStream::from_std(s)
+}
+
+/// How many helper sessions are being ended (signalled, and not yet seen gone).
+#[cfg(unix)]
+static ENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many helper-run turns are being ended and are not gone yet: the old hostd of a live upgrade waits for none
+/// before it tells its successor to go on (`runner::handoff::end_turns`).
+#[cfg(unix)]
+pub(crate) fn ending() -> usize {
+    ENDING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// A helper session that is ended (SIGKILL of its process group) when this is dropped: the helper's
@@ -371,9 +541,14 @@ impl Session {
             return;
         }
         let (client, session) = (self.client.clone(), self.session);
+        // Counted until the process is gone, so a handover can wait for it (`ending`) before its exit takes this thread.
+        ENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Off the caller's thread: the helper answers quickly, but this may run in a runtime.
         std::thread::spawn(move || {
-            let _ = client.signal(session, atlas_core::sys::SIGKILL);
+            if client.signal(session, atlas_core::sys::SIGKILL).is_ok() {
+                client.wait_exit(session);
+            }
+            ENDING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
 }
@@ -416,10 +591,13 @@ async fn output_isolated(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    use tokio::io::AsyncWriteExt;
     let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
-    // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
-    // (headless engines do not read stdin), so only the read side matters.
+    // The child's stdin is the same socket and there is nothing to send: close hostd's write side so the engine gets its EOF.
+    // `opencode run` waits for the end of a stdin that is not a terminal before it starts (measured on 2.0.16), and codex
+    // reads one too; the read side stays open for what the engine prints.
+    let _ = s.shutdown().await;
     let read = tokio::select! {
         r = read_lines(&mut s, &mut buf, on_line) => Ok(r),
         () = cancel.fired() => Err(format!("{name}: cancelled")),
@@ -435,11 +613,12 @@ async fn output_isolated(
             {
                 return Err(format!("{name}: read failed: {e}"));
             }
-            let code = finish_isolated(session, name).await?;
+            let (code, oom) = finish_isolated(session, name).await?;
             Ok(Output {
                 code,
                 stdout: String::from_utf8_lossy(&buf).into_owned(),
                 stderr: String::new(),
+                oom,
             })
         }
     }
@@ -447,9 +626,14 @@ async fn output_isolated(
 
 /// The exit of a session whose output has ended: its code, or the memory cap the kernel killed it under (what it printed
 /// before is a partial turn, and "exited 137" does not say which setting to raise, #296). Its tree goes either way: a tool
-/// the CLI left behind must not outlive the turn.
+/// the CLI left behind must not outlive the turn. A kill under the heavy budget (a gate) is not an error: the code comes
+/// back with the cap, and the caller says it was the gate that ran out of memory.
 #[cfg(unix)]
-async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>, String> {
+async fn finish_isolated(
+    mut session: Session,
+    name: &str,
+) -> Result<(Option<i32>, Option<crate::crew::spawn::cgroup::Oom>), String> {
+    use crate::crew::spawn::cgroup::CapSource;
     let (c, sid) = (session.client.clone(), session.session);
     let code = tokio::task::spawn_blocking(move || c.wait_exit(sid))
         .await
@@ -457,13 +641,16 @@ async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>
     let c = session.client.clone();
     if let Ok(Ok((_, _, Some(oom)))) = tokio::task::spawn_blocking(move || c.wait_oom(sid)).await {
         session.end();
+        if oom.source == CapSource::Heavy {
+            return Ok((code, Some(oom)));
+        }
         return Err(format!(
             "{name}: {}",
             crate::crew::spawn::cgroup::oom_reason(oom)
         ));
     }
     session.end();
-    Ok(code)
+    Ok((code, None))
 }
 
 /// Run `cmd` as the crewmate through the helper with `input` on its stdin (closed after it, so a program that reads to the
@@ -498,11 +685,12 @@ pub(crate) async fn output_with_input(
     {
         return Err(format!("{name}: read failed: {e}"));
     }
-    let code = finish_isolated(session, name).await?;
+    let (code, oom) = finish_isolated(session, name).await?;
     Ok(Output {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),
         stderr: String::new(),
+        oom,
     })
 }
 
@@ -534,6 +722,23 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
     })
 }
 
+/// This executable, which is the crew's `atlas`: what starts hostd's MCP server and `crew mcp-exec` for the engine.
+pub(crate) fn atlas_exe() -> String {
+    #[cfg(test)]
+    if let Some(over) = TEST_ATLAS_EXE.get() {
+        return over;
+    }
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "atlas".into())
+}
+
+/// Test-only: the program hostd renders for `crew mcp-exec` instead of the current executable (a test binary is not
+/// `atlas`). Per test runtime, like [`TEST_MCP_SERVER`].
+#[cfg(test)]
+pub(crate) static TEST_ATLAS_EXE: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`
 /// (the current executable is the test binary there). Per test runtime, like the engine program override.
 #[cfg(test)]
@@ -543,28 +748,47 @@ pub(crate) static TEST_MCP_SERVER: crate::crew::test_scope::PerRuntime<(String, 
 /// One MCP stdio server, engine-neutral. Each engine renders it in its own config language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
+    /// The name the engine knows it by: `atlas` for hostd's own, the registered name for an external one.
+    pub name: String,
     pub command: String,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
 }
 
+/// Told `(server, status)` of an MCP server an engine could not connect.
+pub type HealthSink<'a> = dyn Fn(&str, &str) + Sync + 'a;
+
+/// claude's `--mcp-config` file: `{"mcpServers": {"<name>": {command, args, env}}}`.
+pub fn claude_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
+/// omp's `.mcp.json` of an extension package: `{"mcpServers": {"<name>": {type, command, args, env}}}`. omp has no
+/// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
+/// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
+pub fn omp_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "type": "stdio", "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
 impl McpServer {
-    /// claude's `--mcp-config` file: `{"mcpServers": {"atlas": {command, args, env}}}`.
-    pub fn claude_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
-
-    /// omp's `.mcp.json` of an extension package: `{"mcpServers": {"atlas": {type, command, args, env}}}`. omp has no
-    /// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
-    /// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
-    pub fn omp_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "type": "stdio", "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
-
     /// codex's per-run `-c key=value` overrides (values are TOML). `default_tools_approval_mode =
     /// "approve"` is required: `codex exec` has nobody to ask, so without it every call of this
     /// server is cancelled with "user cancelled MCP tool call" (openai/codex#29857, #24135).
@@ -601,5 +825,61 @@ impl McpServer {
         json!({ "mcp": { "atlas": {
             "type": "local", "command": command, "environment": self.env,
         } } })
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    fn atlas() -> McpServer {
+        McpServer {
+            name: "atlas".into(),
+            command: "/usr/bin/atlas".into(),
+            args: vec!["mcp".into(), "--crewmate".into(), "c1".into()],
+            env: BTreeMap::from([("ATLAS_CREWMATE_ID".to_string(), "c1".to_string())]),
+        }
+    }
+
+    fn linear() -> McpServer {
+        McpServer {
+            name: "my-lin".into(),
+            command: "python3".into(),
+            args: vec!["srv.py".into()],
+            env: BTreeMap::from([("TEAM".to_string(), "ATL".to_string())]),
+        }
+    }
+
+    // A crewmate with no registry is rendered as before: what an older hostd wrote (compared as JSON values: the key
+    // order of an object depends on whether another crate of the build turns on serde_json's `preserve_order`).
+    #[test]
+    fn with_no_external_server_the_config_is_what_it_always_was() {
+        assert_eq!(
+            claude_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}}}})
+        );
+        assert_eq!(
+            omp_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}, "type": "stdio"}}})
+        );
+        assert_eq!(
+            atlas()
+                .codex_overrides()
+                .iter()
+                .filter(|a| a.starts_with("mcp_servers.atlas."))
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn an_external_server_is_one_more_entry_under_its_own_name() {
+        let both = [atlas(), linear()];
+        let claude = claude_json(&both);
+        assert_eq!(claude["mcpServers"]["my-lin"]["command"], "python3");
+        assert_eq!(claude["mcpServers"]["atlas"]["command"], "/usr/bin/atlas");
+        let omp = omp_json(&both);
+        assert_eq!(omp["mcpServers"]["my-lin"]["type"], "stdio");
+        assert_eq!(omp["mcpServers"]["my-lin"]["env"]["TEAM"], "ATL");
     }
 }

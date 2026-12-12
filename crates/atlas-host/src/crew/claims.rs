@@ -94,7 +94,7 @@ impl Claims {
     fn append(&self, keys: &[&str]) -> io::Result<()> {
         // Created even for no keys: an empty feed's baseline is the file existing.
         jsonl::append_lines(&self.path, keys, true)?;
-        let _ = jsonl::trim_to_tail(&self.path, self.max_bytes, self.max_bytes / 2);
+        let _ = jsonl::trim_to_tail(&self.path, self.max_bytes, self.max_bytes / 2, None);
         Ok(())
     }
 }

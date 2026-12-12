@@ -1,6 +1,8 @@
 {
 	"mobile_crew_approval_allow_once": "Primary button of a tool approval: allows this one call only.",
 	"mobile_crew_approval_allow_task": "Allows the same kind of call for the rest of this task only. The next task asks again.",
+	"mobile_crew_approval_card_body": "Body of the suspended tool-call card: what happens next and when it expires",
+	"mobile_crew_approval_card_title": "Title of the card of a task suspended at a tool call that waits for the owner",
 	"mobile_crew_approval_comment_hint": "Hint inside the comment field of the answer sheet.",
 	"mobile_crew_approval_comment_label": "Label of the comment field in the answer sheet; the agent receives it with the answer.",
 	"mobile_crew_approval_deny": "Button that refuses a tool call.",
@@ -12,6 +14,7 @@
 	"mobile_crew_approval_reasked": "Approval card: the same call that was waiting when the crew server restarted is asked again",
 	"mobile_crew_approval_sheet_title": "Title of the answer sheet of a tool approval. {name} is the crewmate.",
 	"mobile_crew_approval_stale": "Shown when an answer to an approval named a call that is no longer the one waiting (crew.approval.stale); the call still waits",
+	"mobile_crew_approval_suspended": "Line under a tool-call approval whose run ended: nothing runs until the owner answers; time is when it expires",
 	"mobile_crew_approval_task_note": "Note in the answer sheet explaining the scope of Allow for this task.",
 	"mobile_crew_approval_wants_to_run": "First line of a tool approval from a crewmate. {tool} is the tool name, such as Bash.",
 	"mobile_crew_approval_wants_to_run_unknown": "First line of a tool approval when hostd sent no tool name."

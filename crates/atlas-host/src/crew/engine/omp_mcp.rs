@@ -78,6 +78,13 @@ pub(crate) static TEST_PROBE: crate::crew::test_scope::PerRuntime<()> =
 
 /// Ask the omp binary `exec` would start, once per binary.
 pub(crate) async fn support(exec: &Exec, cancel: &TurnCancel) -> Support {
+    // A dry run starts no process, so it asks no omp.
+    if exec.replay().is_some() {
+        return Support {
+            exclusive: true,
+            version: "dry run".into(),
+        };
+    }
     #[cfg(test)]
     if TEST_PROBE.get().is_none() {
         return Support {

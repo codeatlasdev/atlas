@@ -567,6 +567,78 @@ class EngineLogin {
       EngineLogin(engine: j['engine'] as String, pty: j['pty'] as String);
 }
 
+// ─── AG-UI ────────────────────────────────────────────────────────────────────
+
+/// One token of the AG-UI endpoint, as a list shows it: never its secret.
+class AguiToken {
+  const AguiToken({
+    required this.id,
+    required this.name,
+    required this.prefix,
+    required this.canAct,
+    required this.trusted,
+    this.lastUsed,
+  });
+  final String id;
+  final String name;
+  final String prefix;
+
+  /// The `act` scope (start runs, answer cards); else it only watches.
+  final bool canAct;
+  final bool trusted;
+
+  /// Seconds since the epoch; null while no client used it.
+  final int? lastUsed;
+
+  factory AguiToken.fromJson(Map<String, dynamic> j) => AguiToken(
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    prefix: j['prefix'] as String? ?? '',
+    canAct: (j['scopes'] as List?)?.contains('act') ?? false,
+    trusted: j['trusted'] == true,
+    lastUsed: (j['last_used'] as num?)?.toInt(),
+  );
+}
+
+/// The `crew_agui_get` reply: where the endpoint listens (null `addr` while it does not) and its live tokens.
+class AguiEndpoint {
+  const AguiEndpoint({this.addr, this.tokens = const []});
+  final String? addr;
+  final List<AguiToken> tokens;
+
+  factory AguiEndpoint.fromJson(Map<String, dynamic> j) {
+    final l = (j['listener'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return AguiEndpoint(
+      addr: l['running'] == true ? l['addr'] as String? : null,
+      tokens: [
+        for (final t in (j['tokens'] as List? ?? const []))
+          if (t is Map && t['revoked'] != true)
+            AguiToken.fromJson(t.cast<String, dynamic>()),
+      ],
+    );
+  }
+}
+
+/// The `crew_agui_engine_get` reply: the host of a crewmate's remote agent and how its last run went. Never the
+/// credential, never the full address (a path can carry a secret).
+class AguiEngine {
+  const AguiEngine({this.host, this.ok, this.code});
+  final String? host;
+
+  /// Null while it never ran.
+  final bool? ok;
+  final String? code;
+
+  factory AguiEngine.fromJson(Map<String, dynamic> j) {
+    final s = (j['status'] as Map?)?.cast<String, dynamic>();
+    return AguiEngine(
+      host: j['configured'] == true ? j['host'] as String? : null,
+      ok: s?['ok'] as bool?,
+      code: s?['code'] as String?,
+    );
+  }
+}
+
 // ─── routines ─────────────────────────────────────────────────────────────────
 
 /// A cron routine of a crewmate: a prompt it runs on a schedule (`source: "routine"`).

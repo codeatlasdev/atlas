@@ -20,6 +20,7 @@
 	"crew_workspace_art_how_your_server": "Chip of the onboarding animation: the machine the crewmate works on. Lowercase.",
 	"crew_workspace_attachment_incomplete": "Error when an image attached to a task could not be fetched completely from the crew server; {name} is the file name.",
 	"crew_workspace_board_add_trigger": "Line of a board card where the crewmate proposes an automation trigger for the user to add.",
+	"crew_workspace_board_approval_needs_ok": "Board card text of a task suspended at a tool call",
 	"crew_workspace_board_clear_filters": "Button of the empty board state: removes every filter.",
 	"crew_workspace_board_column_done": {
 		"description": "Title of the last board column: tasks that finished, failed or were cancelled.",

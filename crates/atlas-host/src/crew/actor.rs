@@ -99,7 +99,7 @@ impl Actor {
         match (source, rule) {
             ("policy", Some(rule)) => Self::rule(rule),
             ("timeout", _) => Self::timeout(),
-            ("mode" | "grant" | "rail", _) => Self::system(source, by),
+            ("mode" | "grant" | "rail" | "inert", _) => Self::system(source, by),
             // A person, and the sources a person-less path never sets.
             _ => Self::from_origin(by.unwrap_or_default()),
         }

@@ -78,6 +78,11 @@ impl Out {
         })
     }
 
+    /// The pending bytes past which [`send`](Self::send) refuses.
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
     /// Bytes queued and not yet taken by the writer.
     pub fn pending(&self) -> usize {
         self.pending.load(Ordering::Relaxed)

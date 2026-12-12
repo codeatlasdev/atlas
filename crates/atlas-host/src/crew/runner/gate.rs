@@ -196,7 +196,8 @@ async fn park_and_wait(
     card: Card,
 ) -> Gate {
     // What the agent said stays above the card.
-    task.result = Some(super::action::visible_reply(kept)).filter(|s| !s.is_empty());
+    let kept = hub.crew.audit.scrubbed_full(&crewmate.id, kept);
+    task.result = Some(super::action::visible_reply(&kept)).filter(|s| !s.is_empty());
     // Parking tells the owner: Telegram gets the agent's images, then the buttons (`notify`).
     park_task(hub, crewmate, task, action);
     refresh_from_store(hub, crewmate, task);

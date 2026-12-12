@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::approval::owner_only;
 use super::super::attachments::{self, Sent};
 use super::super::budget;
 use super::super::store::receipts::Done;
@@ -47,7 +48,7 @@ pub(crate) fn send_task(
             attachments::discard_uploads(store, &id, &images);
             let task = store
                 .task(&id, &task_id)
-                .and_then(|t| serde_json::to_value(t).ok())
+                .map(|t| t.to_client())
                 .ok_or_else(|| {
                     format!(
                         "task {task_id} of command {} is gone",
@@ -105,7 +106,7 @@ fn queue_task(
         let _ = std::fs::remove_dir_all(attachments::task_dir(store, id, &task.id));
         return Err(format!("append_task: {e}").into());
     }
-    let task_val = serde_json::to_value(&task).map_err(|e| e.to_string())?;
+    let task_val = task.to_client();
     let task_id = task.id.clone();
     runner::enqueue(hub, store, &crewmate, task);
     hub.broadcast(events::task(id, None));
@@ -153,7 +154,13 @@ pub(crate) fn attachment(
 
 /// `CrewmateTasks`
 pub(crate) fn tasks(hub: &Hub, id: String, limit: usize) -> Result<Value, String> {
-    let tasks = hub.crew.store.read_tasks(&id, limit);
+    let tasks: Vec<Value> = hub
+        .crew
+        .store
+        .read_tasks(&id, limit)
+        .iter()
+        .map(Task::to_client)
+        .collect();
     Ok(json!({ "tasks": tasks }))
 }
 
@@ -178,12 +185,10 @@ pub(crate) fn budget_raise(
     id: String,
     command_id: Option<&str>,
     origin: &str,
-) -> Result<Value, String> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can raise a budget".into());
-    }
+) -> Result<Value, Failure> {
+    owner_only(origin, "raise a budget")?;
     if hub.crew.store.load_crewmate(&id).is_err() {
-        return Err(format!("crewmate {id} not found"));
+        return Err(format!("crewmate {id} not found").into());
     }
     let raised = hub
         .crew
@@ -370,10 +375,15 @@ fn answer_action_card(
     match &task.action {
         Some(TaskAction::ProvideSecret { name, .. }) => {
             let name = name.clone();
-            hub.crew
-                .store
-                .set_secret(id, &name, &value)
-                .map_err(|e| format!("set_secret: {e}"))?;
+            // A card's secret is a lease like any other: the agent reads it with `atlas crew secret exec`.
+            super::secrets::put(
+                hub,
+                &crate::crew::store::secrets::Owner::Crewmate(id.to_string()),
+                &name,
+                &value,
+                (None, None, None),
+            )
+            .map_err(|e| format!("set_secret: {}", String::from(e)))?;
             deliver_action(hub, task_id, name)?;
         }
         Some(TaskAction::ConnectGithub { .. }) => {

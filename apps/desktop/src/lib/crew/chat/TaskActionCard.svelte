@@ -19,6 +19,7 @@
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import TaskImages from "./TaskImages.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import { dateTime } from "#lib/i18n/fmt.ts";
 
 	interface Props {
 		/** The task's images (`Task.attachments`); the card shows the agent's. */
@@ -165,6 +166,14 @@
 		<div class="action-title">{m.crew_unknown_update()}</div>
 		<div class="action-btns">
 			<Button variant="ghost" size="sm" onclick={cancel}>{m.common_action_cancel()}</Button>
+		</div>
+	{:else if action.kind === "approval"}
+		<div class="action-title">{m.crew_chat_task_action_card_approval_title({ tool: action.tool })}</div>
+		<div class="action-reason">
+			{m.crew_chat_task_action_card_approval_body({ time: dateTime(action.expires_at * 1000) })}
+		</div>
+		<div class="action-btns">
+			<Button variant="ghost" size="sm" onclick={cancel}>{m.crew_chat_task_action_card_cancel_task()}</Button>
 		</div>
 	{:else if action.kind === "unattended_engine"}
 		<div class="action-title">{m.crew_chat_task_action_card_unattended_title({ engine: action.engine })}</div>

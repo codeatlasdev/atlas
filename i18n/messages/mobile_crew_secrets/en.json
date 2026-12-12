@@ -1,0 +1,14 @@
+{
+	"mobile_crew_secrets_env": "Environment",
+	"mobile_crew_secrets_hint": "A leased secret is read by the agent for one command and ends with its task. Values are never shown. Restoring a revoked secret is done on the computer.",
+	"mobile_crew_secrets_in_use": "{count} in use",
+	"mobile_crew_secrets_inherited": "From the group",
+	"mobile_crew_secrets_lease": "Lease",
+	"mobile_crew_secrets_may_print": "May print",
+	"mobile_crew_secrets_none": "No secrets",
+	"mobile_crew_secrets_revoke": "Revoke {name}",
+	"mobile_crew_secrets_revoke_confirm": "Revoke {name}? Agents can no longer read it. The value stays valid at its provider: rotate it there.",
+	"mobile_crew_secrets_revoked": "Revoked",
+	"mobile_crew_secrets_title": "Secrets",
+	"mobile_crew_secrets_unsupported": "This crew server does not have secret leases yet."
+}

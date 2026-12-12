@@ -12,6 +12,7 @@ import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, updateSavedRef } from "#lib/crew/settings/autosave.ts";
 import { upsertTrigger, withTriggerEnabled, withoutTrigger } from "#lib/crew/settings/triggers.ts";
 import type { AuditEntry } from "#lib/crew/settings/audit.ts";
+import type { VerifyReply } from "#lib/crew/settings/auditChain.ts";
 import { EMPTY_USAGE_TOTALS, usageBuckets, usageTotals } from "#lib/crew/settings/usage.ts";
 
 export type ShortReplies = "crew" | "on" | "off";
@@ -32,6 +33,7 @@ export class CrewmateSettings {
 
 	shortReplies = $state<ShortReplies>("crew");
 	readonly shortRepliesField = new AutosaveField();
+	readonly containersField = new AutosaveField();
 
 	memory = $state("");
 	memorySaved = $state("");
@@ -42,6 +44,10 @@ export class CrewmateSettings {
 	auditLoading = $state(false);
 	/** Set when the last load failed (an older crew server has no `crewmate_audit`): the section says so instead of "empty". */
 	auditError = $state("");
+	/** The last `crew_audit_verify` of this crewmate's log (null until Verify ran); `chainError` when it could not run. */
+	chain = $state<VerifyReply | null>(null);
+	chainBusy = $state(false);
+	chainError = $state("");
 
 	usageData = $state<number[]>([]);
 	usageTotals = $state({ ...EMPTY_USAGE_TOTALS });
@@ -52,13 +58,22 @@ export class CrewmateSettings {
 		this.roleSaved = crewmate.role ?? "";
 		this.mode = modeOf(crewmate);
 		this.shortReplies = shortRepliesOf(crewmate.short_replies);
-		for (const f of [this.roleField, this.modeField, this.shortRepliesField, this.memoryField]) f.reset();
+		for (const f of [
+			this.roleField,
+			this.modeField,
+			this.shortRepliesField,
+			this.containersField,
+			this.memoryField,
+		])
+			f.reset();
 		this.memory = "";
 		this.memorySaved = "";
 		this.usageData = [];
 		this.usageTotals = { ...EMPTY_USAGE_TOTALS };
 		this.auditEntries = [];
 		this.auditError = "";
+		this.chain = null;
+		this.chainError = "";
 		void this.loadMemory();
 		void this.loadUsage();
 	}
@@ -82,6 +97,13 @@ export class CrewmateSettings {
 		if (!hostKey || this.mode === modeOf(crewmate)) return;
 		const ok = await this.modeField.run(() => crew.setMode(hostKey, crewmate.id, this.mode));
 		if (!ok) this.mode = modeOf(crewmate);
+	}
+
+	/** Turn the crewmate's containers on or off (`crewmate_limits_set`). */
+	saveContainers(crewmate: Crewmate, on: boolean) {
+		const hostKey = crew.selected?.hostKey;
+		if (!hostKey) return Promise.resolve(false);
+		return this.containersField.run(() => crew.setContainers(hostKey, crewmate.id, on));
 	}
 
 	saveShortReplies(crewmate: Crewmate) {
@@ -114,11 +136,28 @@ export class CrewmateSettings {
 		this.auditError = "";
 		try {
 			this.auditEntries = await crew.getAudit();
+			// Every sync pins the head of what is shown (R14): a history the server changed since is reported at once.
+			if (crew.selected) void crew.checkAuditChain(crew.selected.hostKey, true);
 		} catch (e) {
 			this.auditEntries = [];
 			this.auditError = errText(e);
 		}
 		this.auditLoading = false;
+	}
+
+	/** Ask the server to verify the hash chain of this crewmate's audit (`crew_audit_verify`). */
+	async verifyChain() {
+		this.chainBusy = true;
+		this.chainError = "";
+		try {
+			this.chain = (await import("#lib/crew/settings/auditChain.ts")).parseVerify(
+				await crew.verifyAuditChain(),
+			);
+		} catch (e) {
+			this.chain = null;
+			this.chainError = errText(e);
+		}
+		this.chainBusy = false;
 	}
 
 	async loadUsage() {

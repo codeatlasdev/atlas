@@ -33,7 +33,9 @@ pub(super) async fn prepare_task(
     super::profile::template(hub, crewmate);
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
-    if !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
+    // A dry run reaches no GitHub: there is no login to wait for.
+    if hub.crew.dry_run().is_none()
+        && !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
@@ -103,6 +105,8 @@ pub(super) async fn prepare_task(
     } else {
         String::new()
     };
+    // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
+    let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
     // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
     let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
         &hub.crew.dir,
@@ -127,8 +131,14 @@ pub(super) async fn prepare_task(
         &memory,
         &knowledge.text,
         &format!(
-            "{beside}{profile}{}{commits}{}{}{}",
+            "{beside}{profile}{}{commits}{secrets}{}{}{}{}",
             attachments::prompt_block(&staged),
+            crate::crew::resources::prompt_note(
+                hub,
+                &crewmate.id,
+                &task.id,
+                task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+            ),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),
             with_branch_instruction(task)
@@ -159,10 +169,18 @@ async fn prepare_work_dir(
     crewmate: &Crewmate,
     task: &mut Task,
 ) -> Result<String, String> {
+    // A dry run checks nothing out: its crewmate works in an empty folder of the scratch hub's own.
+    if hub.crew.dry_run().is_some() {
+        let dir = hub.crew.store.crewmate_dir(&crewmate.id).join("work");
+        // tree-access: the scratch hub's own directory, never a crewmate's tree
+        let _ = std::fs::create_dir_all(&dir);
+        return Ok(dir.to_string_lossy().into_owned());
+    }
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let resume = task.resumed || super::recover::recovered_wait(task);
+        let resume =
+            task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
         // The crewmate's own tree, and the task's: the same, unless the crewmate runs several tasks at once (#802), when
         // each works in a worktree of its own. A task that already has one keeps it (a restart); a resumed task that
         // has none was started in the crewmate's tree and finishes there.
@@ -173,7 +191,9 @@ async fn prepare_work_dir(
         let own_tree = own_existed
             || (matches!(proj, ProjectRef::Git { .. })
                 && !resume
-                && super::tree::tasks_at_once(hub, &crewmate.id) > 1);
+                && (super::tree::tasks_at_once(hub, &crewmate.id) > 1
+                    // A task suspended at a held call keeps the crewmate's own tree: this one works in a tree of its own.
+                    || super::suspend::tree_taken(hub, &crewmate.id, &task.id)));
         // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
         let resume = resume || own_existed;
         if own_tree {
@@ -207,7 +227,7 @@ async fn prepare_work_dir(
         }
         // Inside the task's own life: a cancel (the store says `cancelled`) ends the checkout at once, and the dropped
         // git calls take their process trees with them (`proc::run_bounded`); each call also has its own deadline.
-        let git = hub.crew.store.git_for_checkout(&crewmate.id, &work);
+        let git = crate::crew::secrets::git_for_checkout(hub, &crewmate.id, &work);
         let git = crate::crew::github::app::with_project_token(hub, &crewmate.id, git).await;
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
         let task_id = task.id.clone();

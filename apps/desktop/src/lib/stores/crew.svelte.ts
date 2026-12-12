@@ -6,6 +6,7 @@
  */
 import { taskNotification } from "#lib/crew/notify.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
+import { hasCapabilities } from "#lib/crew/capabilities.ts";
 import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
 import {
 	applyRun,
@@ -16,12 +17,23 @@ import {
 	type RunState,
 	type ToolRow,
 } from "#lib/crew/runEvents.ts";
+import {
+	applyChunk,
+	applySince as applyTextSince,
+	hasStream,
+	parseTextChunk,
+	parseTextSince,
+	resumePoint,
+	type TaskText,
+} from "#lib/crew/streamText.ts";
+import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
 import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
+import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
 import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
@@ -101,6 +113,19 @@ interface ServerEntry {
 	startGateCap?: boolean;
 	/** The server lists `crew_run_events` (typed run events and the attention list, #696); read with `statusCap`. */
 	runCap?: boolean;
+	/** The server lists `crew_capabilities` (the registry of MCP servers and grants, #704); read with `statusCap`. */
+	capabilitiesCap?: boolean;
+	/** The server lists `crew_stream` (the reply as it is written, #709); read with `statusCap`. */
+	streamCap?: boolean;
+	/** The server lists `crew_sync` (a cursor over what changed, #709); read with `statusCap`. */
+	syncCap?: boolean;
+	/** The cursor of the last `crew_sync` answer: what this desktop holds is current as of it. Kept across a failed
+	 * refresh, so a reconnect asks for what changed instead of reading everything. */
+	syncCursor?: string;
+	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
+	auditChainCap?: boolean;
+	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
+	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -128,6 +153,8 @@ class CrewStore {
 	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
 	knowledgeRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
+	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
+	capabilitiesRev = $state(0);
 	servers = $state<ServerEntry[]>([{ key: "", name: "This computer", crewmates: [], ok: true }]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
@@ -146,6 +173,8 @@ class CrewStore {
 	boardOpen = $state(false);
 	/** What the run events of each task say (tool rows, phase, held calls), by task id (`runEvents.ts`). */
 	runs = $state<Record<string, RunState>>({});
+	/** The reply of each running task as hostd writes it (`crew_text`), by task id (`streamText.ts`); gone when it settles. */
+	texts = $state<Record<string, TaskText>>({});
 	/** What needs a person, by server (`crew_attention`); `error` when the last read failed (the old list is kept). */
 	attention = $state<Record<string, { entries: AttentionEntry[]; readAt: number; error?: string }>>({});
 
@@ -153,8 +182,14 @@ class CrewStore {
 	/** Tasks whose events are being read back (`crew_run_since`), and those that missed another while it ran. */
 	#resyncing = new Set<string>();
 	#regap = new Set<string>();
+	/** Tasks whose text is being read back (`crew_text_since`). */
+	#textResyncing = new Set<string>();
+	/** Servers being caught up (`crew_sync`), and those that were told of another change while it ran. */
+	#pulling = new Set<string>();
+	#repull = new Set<string>();
 	private refreshTimers = new Map<string, TimerHandle>();
 	/** key = `crewmateKey`, value = last-seen task ts (ms) */
+	#chainChecked = new Map<string, number>();
 	#lastSeen = $state<Map<string, number>>(new Map());
 
 	// ─── lifecycle ────────────────────────────────────────────────────────────
@@ -244,6 +279,13 @@ class CrewStore {
 			approval?: string;
 			look?: CrewmateLook;
 			setup_step?: string;
+			/** `{kind: "agui"}` makes a crewmate on a remote AG-UI agent, with `agui` saying where it is. */
+			engine?: { kind: string };
+			agui?: {
+				url: string;
+				auth?: { header: string; scheme?: string; secret: string } | null;
+				tools?: "atlas" | "none";
+			};
 		},
 	): Promise<string> {
 		const p = params.agent ? params : { ...params, agent: undefined };
@@ -275,6 +317,12 @@ class CrewStore {
 	/** Switch a crewmate's permission mode (`crewmate_set_approval`); a refusal rejects with hostd's coded error, read in the catalog. */
 	async setMode(hostKey: string, id: string, mode: PermissionMode): Promise<void> {
 		await hostCall("crewmate_set_approval", { ...hostArgs(hostKey), id, mode });
+		await this.refreshHost(hostKey);
+	}
+
+	/** Turn a crewmate's containers on or off (`crewmate_limits_set {containers}`); a refusal rejects with hostd's coded error. */
+	async setContainers(hostKey: string, id: string, containers: boolean): Promise<void> {
+		await hostCall("crewmate_limits_set", { ...hostArgs(hostKey), id, containers });
 		await this.refreshHost(hostKey);
 	}
 
@@ -453,6 +501,9 @@ class CrewStore {
 			this.tasks = await this.fetchTasks(hostKey, crewmateId, 100);
 			// The newest few show their tool rows: read them back when the desktop did not see them run.
 			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
+			// A reply being written when the chat opens: read what hostd holds of it, the pushes carry the rest.
+			for (const t of this.tasks.filter((x) => x.state === "running").slice(0, 2))
+				this.ensureText(crewmateId, t.id);
 		} catch {
 			// keep stale tasks on error
 		} finally {
@@ -474,6 +525,10 @@ class CrewStore {
 		const prior = this.runs[line.task_id];
 		const out = applyRun(prior, line);
 		if (out.state !== prior) this.runs[line.task_id] = out.state;
+		// The reply as it was written gives way to the task's own once it settles.
+		if (["done", "failed", "cancelled"].includes(out.state.phase ?? "") && this.texts[line.task_id]) {
+			delete this.texts[line.task_id];
+		}
 		if (!out.gap) return;
 		if (this.#resyncing.has(line.task_id)) this.#regap.add(line.task_id);
 		else await this.resyncRun(line.crewmate_id, line.task_id);
@@ -553,6 +608,173 @@ class CrewStore {
 				const run = this.runs[crewmate.running_task?.id ?? ""];
 				return { hostKey, crewmate, row: currentRow(run) };
 			});
+	}
+
+	// ─── the reply as it is written, and what changed while away (R12, #709) ─────────────────────────────
+
+	/** One `crew_text` push: appended to its task's text; a hole reads the rest back. */
+	private async onText(raw: unknown): Promise<void> {
+		const chunk = parseTextChunk(raw);
+		if (!chunk) return;
+		const out = applyChunk(this.texts[chunk.task_id], chunk);
+		if (out.state !== this.texts[chunk.task_id]) this.texts[chunk.task_id] = out.state;
+		if (out.gap) await this.resyncText(chunk.crewmate_id, chunk.task_id, chunk.message_id);
+	}
+
+	/** Read what hostd holds of a running task's text from where this desktop is (`crew_text_since`). */
+	async resyncText(crewmateId: string, taskId: string, messageId?: string): Promise<void> {
+		const hostKey = this.hostKeyOf(crewmateId);
+		if (hostKey === undefined || !this.servers.find((h) => h.key === hostKey)?.streamCap) return;
+		if (this.#textResyncing.has(taskId)) return;
+		this.#textResyncing.add(taskId);
+		try {
+			for (;;) {
+				const held = this.texts[taskId];
+				const from = messageId ? resumePoint(held, messageId) : undefined;
+				const reply = parseTextSince(
+					await hostCall<unknown>("crew_text_since", {
+						...hostArgs(hostKey),
+						id: crewmateId,
+						task: taskId,
+						...(from ? { message: from.message, offset: from.offset } : {}),
+					}),
+				);
+				if (!reply) return;
+				const next = applyTextSince(held, reply);
+				if (next) this.texts[taskId] = next;
+				else delete this.texts[taskId];
+				if (!reply.more) return;
+				messageId = reply.messages.at(-1)?.message_id ?? messageId;
+			}
+		} catch {
+			/* keep what the pushes gave */
+		} finally {
+			this.#textResyncing.delete(taskId);
+		}
+	}
+
+	/** Load what hostd holds of a task's text when this desktop has none of it (a chat opened while the reply is written). */
+	ensureText(crewmateId: string, taskId: string): void {
+		if (!this.texts[taskId]) void this.resyncText(crewmateId, taskId);
+	}
+
+	/** Whether `key`'s server can be caught up with `crew_sync` and this desktop holds a cursor for it. */
+	private syncing(key: string): boolean {
+		const h = this.servers.find((s) => s.key === key);
+		return h?.syncCap === true && h.syncCursor !== undefined;
+	}
+
+	/** Take the first cursor of a server, then read its data: a change in between is delivered twice, never lost. */
+	private async startSync(key: string): Promise<void> {
+		try {
+			const first = parseSync(await hostCall<unknown>("crew_sync", hostArgs(key)));
+			if (!first) return;
+			this.#patchServer(key, { syncCursor: first.cursor });
+		} catch {
+			return;
+		}
+		await this.refreshHost(key);
+		if (this.selected?.hostKey === key) await this.loadTasks();
+	}
+
+	/** The crewmates whose tasks this desktop shows: the one open, and (while the board is open) the others, at most 8. */
+	private watched(key: string): string[] {
+		const ids: string[] = [];
+		if (this.selected?.hostKey === key) ids.push(this.selected.crewmateId);
+		if (this.boardOpen) {
+			for (const b of this.allCrewmates)
+				if (b.hostKey === key && !ids.includes(b.crewmate.id)) ids.push(b.crewmate.id);
+		}
+		return ids.slice(0, 8);
+	}
+
+	/** Catch `key`'s server up from the cursor: what changed comes back (rows, tasks), never every crewmate and every task. */
+	async pullSync(key: string): Promise<void> {
+		if (this.#pulling.has(key)) {
+			this.#repull.add(key);
+			return;
+		}
+		this.#pulling.add(key);
+		try {
+			do {
+				this.#repull.delete(key);
+				await this.pullOnce(key);
+			} while (this.#repull.has(key));
+		} finally {
+			this.#pulling.delete(key);
+		}
+	}
+
+	private async pullOnce(key: string): Promise<void> {
+		for (;;) {
+			const since = this.servers.find((s) => s.key === key)?.syncCursor;
+			let reply;
+			try {
+				reply = parseSync(
+					await hostCall<unknown>("crew_sync", { ...hostArgs(key), since, watch: this.watched(key) }),
+				);
+			} catch {
+				// Unreachable: the crewmate list says so, and the cursor stays for the reconnect.
+				await this.refreshHost(key);
+				return;
+			}
+			if (!reply) return;
+			if (reply.state === "unchanged") {
+				this.#patchServer(key, { syncCursor: reply.cursor });
+				return;
+			}
+			if (reply.state === "snapshot") {
+				// hostd restarted, or this cursor is older than what it keeps: read everything as before, from the new cursor.
+				this.#patchServer(key, { syncCursor: reply.cursor });
+				await this.refreshHost(key);
+				if (this.selected?.hostKey === key) await this.loadTasks();
+				if (this.boardOpen) await this.loadBoardTasks();
+				return;
+			}
+			this.applyDelta(key, reply);
+			this.#patchServer(key, { syncCursor: reply.cursor });
+			if (!reply.more) return;
+		}
+	}
+
+	private applyDelta(
+		key: string,
+		d: Extract<NonNullable<ReturnType<typeof parseSync>>, { state: "delta" }>,
+	): void {
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx < 0) return;
+		const { crewmates } = parseCrewList({ crewmates: d.crewmates as Crewmate[] });
+		this.servers[idx] = {
+			...this.servers[idx],
+			crewmates: mergeRows(this.servers[idx].crewmates, crewmates, d.removed),
+			...(d.crew ? { paused: d.crew.paused } : {}),
+			ok: true,
+			error: undefined,
+		};
+		// The tasks that came whole replace what is held; a crewmate whose other tasks changed is read again.
+		const byCrewmate = new Map<string, CrewmateTask[]>();
+		for (const t of d.tasks) {
+			const list = byCrewmate.get(t.crewmate_id) ?? [];
+			list.push(normalizeTask(t.task as unknown as CrewmateTask));
+			byCrewmate.set(t.crewmate_id, list);
+		}
+		const selected = this.selected;
+		for (const [crewmateId, tasks] of byCrewmate) {
+			if (selected?.hostKey === key && selected.crewmateId === crewmateId) {
+				this.tasks = mergeTasks(this.tasks, tasks);
+			}
+			const bk = crewmateKey(key, crewmateId);
+			if (this.boardTasks.has(bk)) {
+				const next = new Map(this.boardTasks);
+				next.set(bk, mergeTasks(this.boardTasks.get(bk) ?? [], tasks));
+				this.boardTasks = next;
+			}
+		}
+		for (const crewmateId of d.tasks_changed) {
+			if (selected?.hostKey === key && selected.crewmateId === crewmateId) void this.loadTasks();
+			if (this.boardOpen) void this.refreshCrewmateBoardTasks(crewmateId);
+		}
+		if (d.groups.length > 0) void this.loadGroups(key);
 	}
 
 	// ─── board tasks ──────────────────────────────────────────────────────────
@@ -677,6 +899,53 @@ class CrewStore {
 		return parseAudit(reply);
 	}
 
+	// ─── audit chain (R14) ─────────────────────────────────────────────────────
+
+	/**
+	 * The owner-side pins of the audit: on every sync, ask for the head of every log, give back the heads this computer
+	 * remembers, check the lines the server returns for each (`judgePins`) and keep the heads. A log the server no
+	 * longer proves a pinned line of is a loud chip and one notification: the history was cut or rewritten.
+	 */
+	async checkAuditChain(key: string, force = false): Promise<void> {
+		if (!this.servers.find((h) => h.key === key)?.auditChainCap) return;
+		// Reading a log to check a pin costs the server a file read: a sync that is not a person opening the audit
+		// does it at most once a minute per server.
+		const at = Date.now();
+		if (!force && at - (this.#chainChecked.get(key) ?? 0) < 60_000) return;
+		this.#chainChecked.set(key, at);
+		// The pin logic is loaded on first use: the startup bundle does not carry it.
+		const { syncAuditChain } = await import("#lib/crew/settings/auditChain.ts");
+		const changes = await syncAuditChain(key, (cmd, args) => hostCall(cmd, { ...hostArgs(key), ...args }));
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (!changes || idx < 0) return;
+		this.servers[idx] = { ...this.servers[idx], auditChanges: changes };
+	}
+
+	/**
+	 * The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`), then this
+	 * computer forgets the failed pins; the next sync pins the current heads. A server that cannot record it is not
+	 * accepted (the warning stays).
+	 */
+	async acceptAuditHistory(key: string): Promise<void> {
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx < 0) return;
+		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
+		await acceptAuditChain(key, this.servers[idx].auditChanges ?? [], (cmd, args) =>
+			hostCall(cmd, { ...hostArgs(key), ...args }),
+		);
+		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
+		await this.checkAuditChain(key, true);
+	}
+
+	/** `crew_audit_verify` for the selected crewmate's log (and its key custody), for the Audit section. */
+	async verifyAuditChain(): Promise<unknown> {
+		if (!this.selected) return null;
+		return hostCall("crew_audit_verify", {
+			...hostArgs(this.selected.hostKey),
+			id: this.selected.crewmateId,
+		});
+	}
+
 	// ─── approvals ────────────────────────────────────────────────────────────
 
 	async approve(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
@@ -786,6 +1055,7 @@ class CrewStore {
 			if (!this.servers[idx].policy) void this.loadPolicy(key);
 			if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
 			void this.loadGroups(key);
+			if (this.servers[idx].auditChainCap) void this.checkAuditChain(key);
 		} catch (e) {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
@@ -798,6 +1068,10 @@ class CrewStore {
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
 				runCap: undefined,
+				capabilitiesCap: undefined,
+				streamCap: undefined,
+				syncCap: undefined,
+				auditChainCap: undefined,
 			};
 		}
 	}
@@ -808,19 +1082,40 @@ class CrewStore {
 		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
 		let runCap: boolean;
+		let capabilitiesCap: boolean;
+		let streamCap: boolean;
+		let syncCap: boolean;
+		let auditChainCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 			runCap = hasRunEvents(caps);
+			capabilitiesCap = hasCapabilities(caps);
+			streamCap = hasStream(caps);
+			syncCap = hasSync(caps);
+			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap };
+		this.servers[idx] = {
+			...this.servers[idx],
+			statusCap,
+			approvalRecordsCap,
+			startGateCap,
+			runCap,
+			capabilitiesCap,
+			streamCap,
+			syncCap,
+			auditChainCap,
+		};
 		if (runCap) void this.loadAttention(key);
+		// Back after a restart or a failure with a cursor: ask what changed. The first time: take one, then read.
+		if (syncCap) void (this.servers[idx].syncCursor === undefined ? this.startSync(key) : this.pullSync(key));
+		if (auditChainCap) void this.checkAuditChain(key);
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
@@ -879,6 +1174,15 @@ class CrewStore {
 			await this.onRun(payload);
 			return;
 		}
+		if (payload.ev === "crew_text") {
+			await this.onText(payload);
+			return;
+		}
+		if (payload.ev === "crew_resync") {
+			// This desktop was cut off (its queue was full): ask every server that keeps a cursor what changed.
+			for (const h of this.servers) if (this.syncing(h.key)) void this.pullSync(h.key);
+			return;
+		}
 		if (parseAttentionPush(payload) !== null) {
 			// Like every crew event it names no server: read the lists again.
 			void this.loadAttention();
@@ -892,12 +1196,23 @@ class CrewStore {
 				if (note) void invoke("agent_notify", { ...note, sound: true }).catch(() => {});
 			}
 			const ownerKey = this.allCrewmates.find((b) => b.crewmate.id === crewmateId)?.hostKey ?? "";
+			// A server that keeps a cursor says what changed: the crewmate's row and the changed task, not every crewmate
+			// and every task again for each step.
+			if (this.syncing(ownerKey)) {
+				void this.pullSync(ownerKey);
+				return;
+			}
 			this.scheduleRefresh(ownerKey, 200);
 			if (this.selected?.crewmateId === crewmateId) void this.loadTasks();
 			if (this.boardOpen && crewmateId) void this.refreshCrewmateBoardTasks(crewmateId);
 			return;
 		}
 
+		if (payload.ev === "capability_changed") {
+			// The registry or a grants file changed: the screens that show it read it again.
+			this.capabilitiesRev += 1;
+			return;
+		}
 		if (payload.ev === "knowledge_changed") {
 			// A record was added, decided or retracted (an agent, this client or another): the open card reads again.
 			this.knowledgeRevision++;

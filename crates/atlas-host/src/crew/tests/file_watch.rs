@@ -129,6 +129,15 @@ fn naming(tasks: &[Value], file: &str) -> usize {
         .count()
 }
 
+/// Wait until a task names `file`.
+async fn wait_naming(client: &HostClient, id: &str, file: &str) {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while naming(&fired(client, id).await, file) == 0 {
+        assert!(std::time::Instant::now() < deadline, "{file} never fired");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// A quiet window in which nothing may fire: a slow machine only makes it quieter.
 async fn quiet(secs: u64) {
     tokio::time::sleep(Duration::from_secs(secs)).await;
@@ -500,13 +509,14 @@ async fn a_write_around_a_watcher_restart_starts_at_most_one_task() {
             started > before && alive == 1
         })
         .await;
+        // The race write has its own debounce window, and it ends with its task. A probe written inside that window is
+        // the same burst: one task, naming whichever of the two the backend reported last (macOS reports a write in
+        // batches, and a late one of the race write lands after the probe's), so the probe is no proof that the new
+        // watcher fires. Written once the race write fired, it is a change of its own.
+        wait_naming(&client, &id, &race).await;
         let probe = format!("probe{i}.txt");
         touch(&watched, &probe);
-        let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-        while naming(&fired(&client, &id).await, &probe) == 0 {
-            assert!(std::time::Instant::now() < deadline, "{probe} never fired");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        wait_naming(&client, &id, &probe).await;
         quiet(1).await;
         let ts = fired(&client, &id).await;
         assert!(

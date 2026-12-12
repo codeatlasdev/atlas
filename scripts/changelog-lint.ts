@@ -9,7 +9,9 @@
 export type Problem = { line: number; message: string };
 
 /**
- * - an entry title or a `###` heading twice in one `## [version]` section (a union merge kept both sides);
+ * - an entry title or a `###` heading twice in one `## [version]` section (a union merge kept both sides); an
+ *   entry without a bold title is keyed by its first sentence (up to the first `. `), since the copies a merge
+ *   keeps differ after it;
  * - a link whose label is `#N` while its URL points to another issue or pull request number.
  */
 export function changelogProblems(text: string): Problem[] {
@@ -24,8 +26,11 @@ export function changelogProblems(text: string): Problem[] {
       return;
     }
     // A heading starts a new subsection, but a repeated one in the same version is a merge leftover; an entry
-    // is keyed by its bold lead (`- **Title.** body`).
-    const key = line.startsWith("### ") ? line.trim() : (/^- \*\*(.+?)\*\*/.exec(line)?.[1] ?? null);
+    // is keyed by its bold lead (`- **Title.** body`), else by its first sentence (`- Crew: audit lines name
+    // the task. body`; a period inside a name like `crew.rs` does not end it).
+    const key = line.startsWith("### ")
+      ? line.trim()
+      : (/^- \*\*(.+?)\*\*/.exec(line)?.[1] ?? /^- (.+?)(?:\. |\.$)/.exec(line)?.[1] ?? null);
     if (key !== null && section) {
       const first = seen.get(key);
       if (first !== undefined) {

@@ -8,6 +8,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::approval::owner_only;
 use super::super::store::Status;
 use super::super::{events, runner};
 use crate::protocol::Failure;
@@ -40,9 +41,7 @@ pub(crate) fn change(hub: &Hub, id: &str, change: Change, origin: &str) -> Resul
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can pause, resume or archive a crewmate".into());
-    }
+    owner_only(origin, "pause, resume or archive a crewmate")?;
     let store = &hub.crew.store;
     if store.load_crewmate(id).is_err() {
         return Err(format!("crewmate {id} not found").into());

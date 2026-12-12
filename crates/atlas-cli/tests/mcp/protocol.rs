@@ -253,6 +253,7 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_last_result",
         "atlas_affected",
         "atlas_estimate",
+        "atlas_crew_dry_run",
     ] {
         assert!(names.contains(&want), "missing tool {want}");
     }
@@ -270,6 +271,7 @@ fn tools_list_schemas_are_valid_and_described() {
         ("atlas_url", &["service"]),
         ("atlas_run_action", &["action"]),
         ("atlas_last_result", &["name"]),
+        ("atlas_crew_dry_run", &["crewmate", "replay"]),
     ];
     // atlas_affected and atlas_estimate have no required key (files/base default to git; action
     // or command is checked by the tool, which names the missing one).

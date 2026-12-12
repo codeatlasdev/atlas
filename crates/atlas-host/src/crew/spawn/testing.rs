@@ -87,7 +87,8 @@ impl Host for TreeHost {
     }
     fn dir(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         std::fs::create_dir_all(path)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o777))
+        // The sticky bit is kept (codex's home is sealed by it); setgid stays off, it needs the group of a real account.
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o1777))
     }
     fn file(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         if !path.exists() {
@@ -232,6 +233,7 @@ impl Rig {
         Setup {
             socket: self.spawn_sock.clone(),
             provision_socket: self.prov_sock.clone(),
+            containers_socket: self.spawn_sock.with_file_name("containers.sock"),
             root: self.root.clone(),
             hook_port: 0,
             capture_dir: self.capture_dir(),
@@ -245,6 +247,16 @@ impl Rig {
         std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+}
+
+/// The absolute path of `name` on this machine, if it is installed: a fake engine runs with a `PATH` of the rig's engine
+/// directory alone (the helper pins it), so a script names the tools it needs by path.
+#[cfg(target_os = "linux")]
+pub fn tool(name: &str) -> Option<String> {
+    ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .iter()
+        .map(|d| format!("{d}/{name}"))
+        .find(|p| std::path::Path::new(p).is_file())
 }
 
 pub fn rig() -> Rig {
@@ -280,6 +292,8 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         resolve: me,
         memory: Arc::new(memory),
         egress,
+        netns: |_| Ok(None),
+        sessions_file: Some(dir.path().join("sessions.json")),
     });
     let sock = dir.path().join("spawn.sock");
     let listener = server::bind(&sock).unwrap();

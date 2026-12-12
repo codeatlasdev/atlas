@@ -28,8 +28,16 @@ export interface BuiltinAgent {
 	key_env: string;
 	/** Whether a headless crewmate can pause a tool call for approval. */
 	can_ask: boolean;
+	/** Whether a headless crewmate can end its run at a held tool call and continue the same session after the answer (#712). */
+	suspend: boolean;
 	/** Whether a headless crewmate records the cost of its turns in US dollars: only these count for `usd_per_day`. */
 	reports_usd: boolean;
+	/** How hostd decides a headless crewmate's tool calls when the agent cannot ask: `pre_tool_use_hook`, `plugin`, or null. */
+	gate: string | null;
+	/** Whether the agent has a tool that feeds a running process behind its gate (hostd holds the start of a stdin interpreter). */
+	stdin_tool: boolean;
+	/** The package names the agent is published under, which `npx`, `bunx` and `pnpm dlx` run (hostd holds starting one from a gated engine). */
+	packages: string[];
 }
 
 /** Every built-in agent, in display order. */

@@ -207,32 +207,6 @@ fn audit_triggers(list: &[Trigger]) -> Value {
     v
 }
 
-/// `CrewmateSecretSet`
-pub(crate) fn set_secret(
-    hub: &Hub,
-    id: String,
-    key: String,
-    value: String,
-) -> Result<Value, String> {
-    // Validate crewmate exists before storing secret.
-    hub.crew
-        .store
-        .load_crewmate(&id)
-        .map_err(|_| format!("crewmate {id} not found"))?;
-    // What this crewmate wrote is scrubbed with the value it has now before it is replaced, and with the new one after.
-    super::super::knowledge::secrets_changing(hub, &id);
-    hub.crew
-        .store
-        .set_secret(&id, &key, &value)
-        .map_err(|e| format!("set_secret: {e}"))?;
-    super::super::knowledge::secrets_changing(hub, &id);
-    // The name only, never the value.
-    hub.crew
-        .audit
-        .record(Some(&id), "secret_set", json!({"name": key}));
-    Ok(json!({}))
-}
-
 /// `CrewTelegramSet`
 pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, String> {
     hub.crew
@@ -261,11 +235,14 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "short_replies_model": settings.short_replies_model,
         "max_agents": settings.max_agents,
         "agent_memory_max": settings.agent_memory_max,
+        "heavy_memory_max": settings.heavy_memory_max,
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
         "public_url": settings.public_url,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
+        // What every gate's run may use together (its own cgroup, outside the agents' leaves), and whether the helper applies it.
+        "heavy_memory": super::super::memory_cap::heavy_report(hub),
         // What the caps of the agents that can run at once add up to, next to the machine's memory (#807).
         "memory_budget": super::super::memory_cap::budget(hub),
         // What the limited groups take of `max_agents`; the other crewmates share the rest.
@@ -280,6 +257,8 @@ pub(crate) struct SettingsIn {
     pub short_replies_model: Option<Option<String>>,
     pub max_agents: Option<usize>,
     pub agent_memory_max: Option<u64>,
+    /// Bytes every heavy job may use together (at least 64 MiB); absent leaves it, `0` goes back to the computed default.
+    pub heavy_memory_max: Option<u64>,
     pub default_approval: Option<String>,
     pub allow_bypass: Option<bool>,
     /// Absent leaves it, `""` clears it (webhooks off).
@@ -294,6 +273,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         short_replies_model,
         max_agents,
         agent_memory_max,
+        heavy_memory_max,
         default_approval,
         allow_bypass,
         public_url,
@@ -310,6 +290,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     let memory_max = agent_memory_max
         .map(super::super::memory_cap::parse_setting)
+        .transpose()?;
+    let heavy_max = heavy_memory_max
+        .map(super::super::memory_cap::parse_heavy_setting)
         .transpose()?;
     let public_url = public_url
         .as_deref()
@@ -328,6 +311,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     if let Some(m) = memory_max {
         settings.agent_memory_max = m;
+    }
+    if let Some(m) = heavy_max {
+        settings.heavy_memory_max = m;
     }
     if let Some(allow) = allow_bypass {
         settings.allow_bypass = allow;
@@ -375,6 +361,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     }
     Ok(json!({
         "memory_cap": cap,
+        "heavy_memory": super::super::memory_cap::heavy_report(hub),
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
         "public_url": settings.public_url,
@@ -399,11 +386,14 @@ pub(crate) async fn set_limits(
     memory_max: Option<u64>,
     concurrency: Option<usize>,
     max_queued: Option<usize>,
+    rates: super::resources::RatesIn,
+    containers: Option<bool>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
         .load_crewmate(id)
         .map_err(|_| format!("crewmate {id} not found"))?;
+    let rates = rates.check("")?;
     let memory = memory_max
         .map(super::super::memory_cap::parse_setting)
         .transpose()
@@ -436,6 +426,14 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
+    // Containers are the crewmate's own rootless Docker, started by the containers unit: a server without it (or without
+    // per-crewmate users) cannot honour the setting, which would only make every task of the crewmate fail. Turning them off is
+    // always allowed.
+    if containers == Some(true)
+        && let Some(why) = super::super::containers::refusal(hub)
+    {
+        return Err(invalid_argument("containers", "invalid", why).into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(
@@ -461,9 +459,44 @@ pub(crate) async fn set_limits(
             if let Some(q) = queued {
                 l.max_queued = q;
             }
+            if let Some(v) = rates.cpu_max_pct {
+                l.cpu_max_pct = v;
+            }
+            if let Some(v) = rates.io_read_bps_max {
+                l.io_read_bps_max = v;
+            }
+            if let Some(v) = rates.io_write_bps_max {
+                l.io_write_bps_max = v;
+            }
+            if let Some(v) = rates.heavy_hold_minutes {
+                l.heavy_hold_minutes = v;
+            }
+            if let Some(c) = containers {
+                l.containers = Some(c).filter(|c| *c);
+            }
         })
         .map_err(|e| format!("limits: {e}"))?;
     for (field, from, to) in [
+        (
+            "cpu_max_pct",
+            json!(before.cpu_max_pct),
+            json!(after.cpu_max_pct),
+        ),
+        (
+            "io_read_bps_max",
+            json!(before.io_read_bps_max),
+            json!(after.io_read_bps_max),
+        ),
+        (
+            "io_write_bps_max",
+            json!(before.io_write_bps_max),
+            json!(after.io_write_bps_max),
+        ),
+        (
+            "heavy_hold_minutes",
+            json!(before.heavy_hold_minutes),
+            json!(after.heavy_hold_minutes),
+        ),
         (
             "memory_max",
             json!(before.memory_max),
@@ -479,6 +512,11 @@ pub(crate) async fn set_limits(
             json!(before.max_queued),
             json!(after.max_queued),
         ),
+        (
+            "containers",
+            json!(before.containers.unwrap_or(false)),
+            json!(after.containers.unwrap_or(false)),
+        ),
     ] {
         if from != to {
             hub.crew.audit.record(
@@ -487,6 +525,10 @@ pub(crate) async fn set_limits(
                 json!({"field": field, "from": from, "to": to}),
             );
         }
+    }
+    if before.containers == Some(true) && after.containers.is_none() {
+        // Turned off: its daemon and every container end now.
+        super::super::containers::stop(hub, id, "turned off").await;
     }
     if before != after {
         // A leaf that exists is rewritten at once (the cap is per task slot, so concurrency moves it too).

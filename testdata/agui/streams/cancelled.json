@@ -1,0 +1,42 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "toolCallId": "c2",
+    "toolCallName": "Read",
+    "type": "TOOL_CALL_START"
+  },
+  {
+    "delta": "{\"summary\":\"src/lib.rs\"}",
+    "toolCallId": "c2",
+    "type": "TOOL_CALL_ARGS"
+  },
+  {
+    "toolCallId": "c2",
+    "type": "TOOL_CALL_END"
+  },
+  {
+    "content": "unfinished",
+    "messageId": "r-c2",
+    "metadata": {
+      "dev.atlas": {
+        "unfinished": true
+      }
+    },
+    "role": "tool",
+    "toolCallId": "c2",
+    "type": "TOOL_CALL_RESULT"
+  },
+  {
+    "outcome": {
+      "type": "cancelled"
+    },
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED"
+  }
+]

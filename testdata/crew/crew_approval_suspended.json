@@ -1,0 +1,14 @@
+{
+  "action_hash": "0123456789abcdef0123456789abcdef",
+  "code": "crew.approval.suspended",
+  "created_at": 1761213000,
+  "expires_at": 1761472201,
+  "kind": "approval",
+  "reason": "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered.",
+  "req": "req-1",
+  "suspended_at": 1761213001,
+  "tool": "Bash",
+  "tool_input": {
+    "command": "echo r15 >> README.md"
+  }
+}

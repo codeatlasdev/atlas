@@ -3,7 +3,15 @@
 	"hostd_wire_approval_forbidden": "Only you can change a permission mode, from Atlas Desktop, Atlas Mobile or your linked Telegram chat.",
 	"hostd_wire_approval_stale": "This approval is for a call that has changed. Look at it again.",
 	"hostd_wire_approval_unsupported_engine": "{engine} has no approval channel, so it always runs without asking. Only Bypass applies to it.",
+	"hostd_wire_audit_forbidden": "Only the owner can read the audit chain.",
+	"hostd_wire_audit_key_unavailable": "The server's audit key cannot be read or written, so it cannot sign.",
 	"hostd_wire_busy": "The terminal host is busy right now. Wait a moment and try again.",
+	"hostd_wire_capability_core": "This tool is always available to a crewmate: it is how it reaches you. It cannot be revoked.",
+	"hostd_wire_capability_forbidden": "Only the owner can read or change what crewmates may use.",
+	"hostd_wire_capability_invalid": "That tool server or grant is not valid. Check the fields and try again.",
+	"hostd_wire_capability_limit": "That is more than this crew server keeps: at most {max}. Remove one first.",
+	"hostd_wire_capability_not_found": "This crew server has no crewmate or tool server with that id. Reload the list.",
+	"hostd_wire_capability_secret": "This tool server needs a secret this crewmate cannot use: {name}. Set it for the crewmate or its group (or restore it), then try again.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [
@@ -21,6 +29,7 @@
 	"hostd_wire_closed": "hostd closed the connection",
 	"hostd_wire_crewmate_archived": "This crewmate is archived. Restore it to send it a task.",
 	"hostd_wire_disconnected": "hostd disconnected",
+	"hostd_wire_dry_run_invalid": "The dry run cannot be rehearsed: {reason}",
 	"hostd_wire_events_dropped": "Terminal events were dropped under load. Terminals were resynced.",
 	"hostd_wire_feature_agents": "agent status",
 	"hostd_wire_feature_lsp": "language features",
@@ -77,6 +86,8 @@
 	"hostd_wire_refused": "hostd: {why}",
 	"hostd_wire_remote_connecting": "{host} is still connecting; try again in a few seconds",
 	"hostd_wire_remote_unreachable": "{host} is not reachable: {why}",
+	"hostd_wire_replay_newer": "This replay is format {version}, and this Atlas reads up to {max}. Update Atlas.",
+	"hostd_wire_secret_unknown": "This crewmate or group has no secret named {name}. Reload the list.",
 	"hostd_wire_spawn_not_found": "{program} was not found. Install it or check that it is on your PATH.",
 	"hostd_wire_spawn_other": "{program} could not be started. Check that it works in a terminal and try again.",
 	"hostd_wire_spawn_permission_denied": "{program} cannot be run: permission denied. Check that the file is executable.",

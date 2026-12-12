@@ -17,6 +17,7 @@
 	"crew_workspace_art_how_your_server": "seu servidor",
 	"crew_workspace_attachment_incomplete": "Não foi possível carregar {name}: o crew server parou de enviá-lo. Tente novamente.",
 	"crew_workspace_board_add_trigger": "Adicionar gatilho",
+	"crew_workspace_board_approval_needs_ok": "Precisa de aprovação para executar {tool}",
 	"crew_workspace_board_clear_filters": "Limpar filtros",
 	"crew_workspace_board_column_done": "Concluídas",
 	"crew_workspace_board_column_task_count": [

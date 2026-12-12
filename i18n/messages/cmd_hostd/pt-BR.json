@@ -1,4 +1,6 @@
 {
+	"cmd_hostd_approval_expired": "Ninguém respondeu ao pedido de aprovação a tempo; a chamada não foi executada e a tarefa terminou.",
+	"cmd_hostd_approval_session_gone": "A sessão do agente desta tarefa não foi encontrada, então ela não pôde continuar depois da resposta do dono.",
 	"cmd_hostd_approval_unanswered": "{crewmate} aguardou aprovação para executar {tool}, mas ninguém respondeu. A chamada foi negada.",
 	"cmd_hostd_ask_restart": [
 		{

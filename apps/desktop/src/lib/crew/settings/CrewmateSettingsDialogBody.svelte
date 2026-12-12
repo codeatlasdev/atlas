@@ -22,6 +22,11 @@
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import CapabilitiesSection from "#lib/crew/settings/CapabilitiesSection.svelte";
+	import SecretsSection from "#lib/crew/settings/SecretsSection.svelte";
+	import DryRunSection from "#lib/crew/settings/DryRunSection.svelte";
+	import { hasDryRun } from "#lib/crew/dryRun.ts";
+	import { hostCall } from "#lib/host.ts";
 	import OrgSection from "#lib/crew/settings/OrgSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
@@ -48,7 +53,26 @@
 
 	// ─── section nav ──────────────────────────────────────────────────────────
 
-	type SectionId = "general" | "automations" | "engine" | "organization" | "memory" | "usage" | "audit";
+	type SectionId =
+		| "general"
+		| "automations"
+		| "engine"
+		| "organization"
+		| "tools"
+		| "memory"
+		| "secrets"
+		| "usage"
+		| "audit"
+		| "preview";
+
+	let dryRunCap = $state(false);
+	$effect(() => {
+		if (!open || !crew.selected) return;
+		const key = crew.selected.hostKey;
+		hostCall("info", key ? { host: key } : {})
+			.then((info) => (dryRunCap = hasDryRun(info)))
+			.catch(() => (dryRunCap = false));
+	});
 
 	const sections = $derived([
 		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },
@@ -60,9 +84,15 @@
 		...(crew.orgCapOf(crew.selected?.hostKey ?? "")
 			? [{ id: "organization" as SectionId, label: m.crew_org_settings_title() }]
 			: []),
+		...(crew.servers.find((h) => h.key === (crew.selected?.hostKey ?? ""))?.capabilitiesCap
+			? [{ id: "tools" as SectionId, label: m.crew_capabilities_nav() }]
+			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
+		{ id: "secrets" as SectionId, label: m.crew_settings_crewmate_dialog_secrets() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
 		{ id: "audit" as SectionId, label: m.crew_settings_crewmate_dialog_audit() },
+		// Only on a crew server that can rehearse a change (`crew_dry_run`).
+		...(dryRunCap ? [{ id: "preview" as SectionId, label: m.crew_dry_run_title() }] : []),
 	]);
 	let activeSection = $state<SectionId>("general");
 	const activeLabel = $derived(
@@ -164,10 +194,16 @@
 					<EngineSection {crewmate} {agentLabel} {provider} />
 				{:else if activeSection === "organization"}
 					<OrgSection {crewmate} />
+				{:else if activeSection === "tools"}
+					<CapabilitiesSection {crewmate} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
+				{:else if activeSection === "secrets"}
+					<SecretsSection {crewmate} />
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
+				{:else if activeSection === "preview"}
+					<DryRunSection {crewmate} />
 				{:else}
 					<UsageSection {crewmate} {settings} />
 				{/if}

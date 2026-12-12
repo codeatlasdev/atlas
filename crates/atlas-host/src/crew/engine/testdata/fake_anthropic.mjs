@@ -1,0 +1,68 @@
+// Stands in for api.anthropic.com in a real-claude test (`ANTHROPIC_BASE_URL`, with a dummy `ANTHROPIC_API_KEY`), so
+// the real `claude` binary runs without any sign-in. argv[2] is a JSON list of `{name, input}`: the tool calls the
+// "model" makes, one per request, in order; after the last one it answers with text and the turn ends. claude, not
+// this file, decides what happens to each call (runs it, asks the permission-prompt tool, denies it). It prints its
+// port on the first line of stdout. argv[3], when given, is a file that gets one JSON line for each request of the agent: the
+// names of the tools it offered and what came back for each call so far (`results`: id, is_error, text), so a test can tell
+// whether the tool of a call was there to call and what it returned. The agent's request is the one that offers `Bash` (claude)
+// or `bash` (omp). argv[4], when it is more than 0, is a model that keeps at it: a call whose result is an error (an engine that has
+// not mounted a server's tools yet answers "not found") is made again, argv[4] milliseconds later and up to 40 times, until one
+// returns; then the model ends its turn.
+import fs from "node:fs";
+import http from "node:http";
+
+const calls = JSON.parse(process.argv[2]);
+const log = process.argv[3];
+const retry = Number(process.argv[4] || 0);
+const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+
+http
+  .createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", async () => {
+      if (req.method !== "POST" || !req.url.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(req.url.includes("count_tokens") ? '{"input_tokens":1}' : "{}");
+      }
+      let j = {};
+      try {
+        j = JSON.parse(body);
+      } catch {}
+      // The agent's own request carries the built-in tools; claude's side requests (titles, summaries) do not.
+      const agent = (j.tools || []).some((t) => t.name === "Bash" || t.name === "bash");
+      const results = (j.messages || [])
+        .flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+        .filter((b) => b.type === "tool_result");
+      const done = retry > 0 ? results.filter((r) => r.is_error !== true).length : results.length;
+      const again = retry > 0 && results.length > done && results.length < 40;
+      if (agent && log) {
+        const text = (c) => (typeof c === "string" ? c : (c || []).map((x) => x.text ?? "").join(""));
+        const entry = {
+          offered: (j.tools || []).map((t) => t.name),
+          results: results.map((r) => ({ id: r.tool_use_id, is_error: r.is_error === true, text: text(r.content) })),
+        };
+        fs.appendFileSync(log, JSON.stringify(entry) + "\n");
+      }
+      const call = agent ? calls[done] : undefined;
+      if (call && again) await new Promise((r) => setTimeout(r, retry));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      sse(res, "message_start", {
+        message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } },
+      });
+      if (call) {
+        sse(res, "content_block_start", { index: 0, content_block: { type: "tool_use", id: `toolu_${results.length}`, name: call.name, input: {} } });
+        sse(res, "content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
+      } else {
+        sse(res, "content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+        sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } });
+      }
+      sse(res, "content_block_stop", { index: 0 });
+      sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+      sse(res, "message_stop", {});
+      res.end();
+    });
+  })
+  .listen(0, "127.0.0.1", function () {
+    console.log(this.address().port);
+  });

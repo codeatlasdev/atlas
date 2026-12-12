@@ -128,15 +128,27 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             projects,
             max_agents,
             agent_memory_max,
+            agent_cpu_max_pct,
+            agent_io_read_bps_max,
+            agent_io_write_bps_max,
+            agent_heavy_hold_minutes,
             mission,
         } => update(
             hub,
             &id,
             name.as_deref(),
             projects.as_deref(),
-            max_agents,
-            agent_memory_max,
-            mission,
+            LimitsIn {
+                max_agents,
+                agent_memory_max,
+                rates: super::resources::RatesIn {
+                    cpu_max_pct: agent_cpu_max_pct,
+                    io_read_bps_max: agent_io_read_bps_max,
+                    io_write_bps_max: agent_io_write_bps_max,
+                    heavy_hold_minutes: agent_heavy_hold_minutes,
+                },
+                mission,
+            },
         ),
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
@@ -181,18 +193,35 @@ fn create(hub: &Hub, name: &str, projects: &[String]) -> Result<Value, Failure> 
     Ok(group_json(hub, &g, &[]))
 }
 
+/// What `GroupUpdate` changes beside the name and the projects, as the wire says it.
+struct LimitsIn {
+    max_agents: Option<usize>,
+    agent_memory_max: Option<u64>,
+    rates: super::resources::RatesIn,
+    mission: Option<String>,
+}
+
 /// `GroupUpdate`
 fn update(
     hub: &Hub,
     id: &str,
     name: Option<&str>,
     projects: Option<&[String]>,
-    max_agents: Option<usize>,
-    agent_memory_max: Option<u64>,
-    mission: Option<String>,
+    change: LimitsIn,
 ) -> Result<Value, Failure> {
+    let LimitsIn {
+        max_agents,
+        agent_memory_max,
+        rates,
+        mission,
+    } = change;
+    let rates = rates.check("agent_")?;
     // `0` takes a limit off, like `agent_memory_max` of the crew settings.
     let limits = GroupLimits {
+        agent_cpu_max_pct: rates.cpu_max_pct,
+        agent_io_read_bps_max: rates.io_read_bps_max,
+        agent_io_write_bps_max: rates.io_write_bps_max,
+        agent_heavy_hold_minutes: rates.heavy_hold_minutes,
         max_agents: max_agents.map(|n| (n > 0).then_some(n)),
         agent_memory_max: agent_memory_max
             .map(super::super::memory_cap::parse_setting)
@@ -224,10 +253,34 @@ fn update(
         json!(before.agent_memory_max),
         json!(g.agent_memory_max),
     );
-    // The group's share of the slots, and of the memory its agents may use, change for the tasks that wait and
-    // for the agents that run.
+    for (field, from, to) in [
+        (
+            "agent_cpu_max_pct",
+            json!(before.agent_cpu_max_pct),
+            json!(g.agent_cpu_max_pct),
+        ),
+        (
+            "agent_io_read_bps_max",
+            json!(before.agent_io_read_bps_max),
+            json!(g.agent_io_read_bps_max),
+        ),
+        (
+            "agent_io_write_bps_max",
+            json!(before.agent_io_write_bps_max),
+            json!(g.agent_io_write_bps_max),
+        ),
+        (
+            "agent_heavy_hold_minutes",
+            json!(before.agent_heavy_hold_minutes),
+            json!(g.agent_heavy_hold_minutes),
+        ),
+    ] {
+        changed(field, from, to);
+    }
+    // The group's share of the slots, and of the memory, CPU and disk its agents may use, change for the tasks that
+    // wait and for the agents that run.
     hub.crew.agent_slots.wake();
-    if before.agent_memory_max != g.agent_memory_max {
+    if before.agent_memory_max != g.agent_memory_max || before.rates() != g.rates() {
         super::super::memory_cap::apply(hub);
     }
     hub.broadcast(events::group_changed(&g.id));
@@ -244,10 +297,13 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
-    // The group's own scope goes with it (it has no member, and no team to read it).
-    hub.crew
-        .knowledge
-        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(g.id.clone()));
+    // The scope of each of its teams goes with them (nobody is left to read it), and so does a record that was stored
+    // under the group's own id when `team` meant the group (#1086): no team is called by it any more.
+    for key in teams.iter().map(|t| &t.id).chain([&g.id]) {
+        hub.crew
+            .knowledge
+            .drop_scope(&crate::crew::knowledge::scope::Scope::Team(key.clone()));
+    }
     for t in &teams {
         hub.crew.audit.record(
             None,

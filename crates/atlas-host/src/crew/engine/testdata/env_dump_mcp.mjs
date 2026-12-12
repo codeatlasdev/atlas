@@ -62,6 +62,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   } catch {
     return;
   }
+  log({ event: "request", method: m.method });
   if (m.method === "initialize") {
     send({
       jsonrpc: "2.0",

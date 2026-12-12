@@ -203,6 +203,19 @@ impl Setup {
                 .collect::<Vec<_>>()
                 .join("\n")
         );
+        // What the engine itself says of its MCP servers (omp logs under `$HOME/.omp/logs`), for the log of a run.
+        if let Ok(logs) = std::fs::read_dir(self.tmp.path().join("home/.omp/logs")) {
+            for log in logs.flatten() {
+                for line in std::fs::read_to_string(log.path())
+                    .unwrap_or_default()
+                    .lines()
+                {
+                    if line.to_lowercase().contains("mcp") {
+                        eprintln!("omp log: {}", line.chars().take(400).collect::<String>());
+                    }
+                }
+            }
+        }
         let pids: Vec<u32> = lines
             .iter()
             .filter(|l| l["event"] == "start")

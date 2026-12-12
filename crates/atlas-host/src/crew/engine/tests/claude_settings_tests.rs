@@ -19,10 +19,10 @@ use serde_json::json;
 use super::*;
 use crate::crew::engine::launch::TEST_MCP_SERVER;
 
-pub(super) const STUB: &str = include_str!("../testdata/stub_mcp.mjs");
+pub(crate) const STUB: &str = include_str!("../testdata/stub_mcp.mjs");
 const FAKE_API: &str = include_str!("../testdata/fake_anthropic.mjs");
 
-pub(super) fn installed(bin: &str) -> bool {
+pub(crate) fn installed(bin: &str) -> bool {
     Command::new(bin)
         .arg("--version")
         .output()
@@ -31,13 +31,13 @@ pub(super) fn installed(bin: &str) -> bool {
 }
 
 /// The fake Anthropic API, killed when dropped. `calls` are the tool calls its "model" makes, in order.
-pub(super) struct FakeApi {
+pub(crate) struct FakeApi {
     child: Child,
-    pub(super) url: String,
+    pub(crate) url: String,
 }
 
 impl FakeApi {
-    pub(super) fn start(dir: &Path, calls: &serde_json::Value) -> Self {
+    pub(crate) fn start(dir: &Path, calls: &serde_json::Value) -> Self {
         let script = dir.join("fake_anthropic.mjs");
         std::fs::write(&script, FAKE_API).unwrap();
         let mut child = Command::new("node")
@@ -171,7 +171,7 @@ pub(super) fn approved(calls: &[serde_json::Value], tool: &str) -> bool {
         .any(|c| c["tool"] == "approve" && c["args"]["tool_name"] == tool)
 }
 
-pub(super) fn skip_without_claude() -> bool {
+pub(crate) fn skip_without_claude() -> bool {
     if !installed("node") || !installed("claude") {
         eprintln!("SKIP: node or claude is not installed");
         return true;

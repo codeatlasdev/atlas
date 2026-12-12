@@ -22,6 +22,7 @@
 //! | `engine_stop` | pause, cancel and the task timeout end an engine turn and its child process |
 //! | `engine_mcp`  | an omp without `--only-mcp` (#695): an owner task runs, audited once and warned; a task that is not the owner's parks on a card naming the version and the fix; two fake omp binaries |
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
+//! | `engine_mcp_secret_real` | an external MCP server that needs a secret on the real claude and omp with the real atlas binary (#1101): the server gets the value, the agent never holds it (skipped without the engine or `ATLAS_REAL_BIN`; `engines-real.yml` runs it) |
 //! | `agui_inbound` | the `agui` engine (R9, #706) against a real hostd and an HTTP producer: a remote AG-UI agent as a crewmate, interrupts as cards and `resume`, the tools hostd runs after `decide`, the lifecycle rules, the credential, the unattended opt-in |
 //! | `agui_outbound` | the outbound AG-UI endpoint (R10, #707) through a real hostd: its own listener, tokens, scopes, the stream of a run as a verified AG-UI run, interrupts and `resume`, redaction, watch and `Last-Event-ID`, limits |
 //! | `agui_real_agents` | a real LangGraph (`ag-ui-langgraph`) and a real Mastra (`@ag-ui/mastra`) agent as crewmates, ignored by default: the interrupt, the card, the resume, and LangGraph's legacy interrupt failing by name |
@@ -165,6 +166,8 @@ mod engine_gate_real;
 mod engine_login;
 #[cfg(unix)]
 mod engine_mcp;
+#[cfg(unix)]
+mod engine_mcp_secret_real;
 #[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]

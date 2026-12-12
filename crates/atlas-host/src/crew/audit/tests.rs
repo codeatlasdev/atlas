@@ -914,47 +914,67 @@ fn a_file_whose_first_seq_is_the_largest_number_still_gets_a_free_name() {
 }
 
 // Archives are pruned by age, not by number: a number is a segment's first `seq`, so a segment of a chain that began
-// again from 1 has a low one though it is the newest. The age is the archive's modification time (when it was
-// written): the audit never reads the archives back to prune them (a gunzip of up to 100 files per rotation), and an
-// edited `ts` inside one is no harder to forge than an edited time, which only moves what is dropped first. A file
-// still waiting for its archive is never pruned, whatever its number.
+// again from 1 has a low one though it is the newest. The age is the `ts` of the segment's first line, inside the
+// archive and so in the chain: a file's modification time is not (a backup restore, a copy or a `touch` resets it, and
+// the newest segment would go first). The time only stands in for a first line that cannot be read. A file still
+// waiting for its archive is never pruned, whatever its number.
 #[test]
-fn archives_are_pruned_oldest_first_by_age_and_a_waiting_file_is_never_pruned() {
+fn archives_are_pruned_oldest_first_by_their_own_ts_and_a_waiting_file_is_never_pruned() {
     use std::io::Write;
     let f = fx();
     let dir = f.store.crewmate_dir("c1");
     let log = dir.join("audit.jsonl");
-    let t0 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let gz = |name: &str, seq: u64, age: u64| {
-        let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
-        writeln!(e, "{{\"seq\":{seq},\"ts\":{age},\"kind\":\"tool_call\"}}").unwrap();
-        let path = dir.join(name);
-        std::fs::write(&path, e.finish().unwrap()).unwrap();
+    let t0 = 1_700_000_000u64;
+    let at = |secs: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    let touch = |name: &str, secs: u64| {
         std::fs::File::options()
             .write(true)
-            .open(&path)
+            .open(dir.join(name))
             .unwrap()
-            .set_modified(t0 + std::time::Duration::from_secs(age))
+            .set_modified(at(secs))
             .unwrap();
     };
+    // A segment whose first line has `ts` t0 + age; its file was last touched at `touched` (a restore sets them all).
+    let gz = |name: &str, seq: u64, age: u64, touched: u64| {
+        let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+        writeln!(
+            e,
+            "{{\"seq\":{seq},\"ts\":{},\"kind\":\"tool_call\"}}",
+            t0 + age
+        )
+        .unwrap();
+        writeln!(
+            e,
+            "{{\"seq\":{},\"ts\":{},\"kind\":\"tool_call\"}}",
+            seq + 1,
+            t0 + age + 1
+        )
+        .unwrap();
+        std::fs::write(dir.join(name), e.finish().unwrap()).unwrap();
+        touch(name, touched);
+    };
     // Three archives of one chain, the oldest first, then a segment of a chain that began again from 1 (the newest).
-    gz("audit.jsonl.100.gz", 100, 1);
-    gz("audit.jsonl.200.gz", 200, 2);
-    gz("audit.jsonl.300.gz", 300, 3);
-    gz("audit.jsonl.1.gz", 1, 4);
+    // Every file was touched in the reverse order of its age, as a restore from a backup does.
+    gz("audit.jsonl.100.gz", 100, 1, t0 + 50);
+    gz("audit.jsonl.200.gz", 200, 2, t0 + 40);
+    gz("audit.jsonl.300.gz", 300, 3, t0 + 30);
+    gz("audit.jsonl.1.gz", 1, 4, t0 + 20);
+    // One whose first line cannot be read: its modification time stands in (the oldest here).
+    std::fs::write(dir.join("audit.jsonl.50.gz"), b"not a gzip").unwrap();
+    touch("audit.jsonl.50.gz", t0 - 100);
     // A file waiting for its archive that cannot be read (a folder in its place) stays waiting, and so stays.
     std::fs::create_dir(dir.join("audit.jsonl.2.archiving")).unwrap();
     archive_pending(&log, 3);
-    let names: Vec<String> = listing(&dir);
     assert_eq!(
-        names,
+        listing(&dir),
         [
             "audit.jsonl.1.gz",
             "audit.jsonl.2.archiving",
             "audit.jsonl.200.gz",
             "audit.jsonl.300.gz"
         ],
-        "the oldest archive goes, the newest stays whatever its number, a waiting file stays"
+        "the two oldest go (the unreadable one by its time, the first of the chain by its ts), the newest stays \
+         whatever its number and its file's time, a waiting file stays"
     );
 }
 

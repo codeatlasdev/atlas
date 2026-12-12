@@ -834,8 +834,8 @@ fn archive_files(log: &Path) -> Vec<(u64, PathBuf, Archive)> {
     out
 }
 
-/// Compress every rotated file of `log` that waits, then keep the newest `cap` archives (by the time they were
-/// written). Each archive is written under a temporary name, flushed and renamed, then its source goes: a crash leaves
+/// Compress every rotated file of `log` that waits, then keep the newest `cap` archives (by the `ts` of their first
+/// line). Each archive is written under a temporary name, flushed and renamed, then its source goes: a crash leaves
 /// a whole archive or none, and a file that fails stays for the next rotation to try again (and is logged).
 fn archive_pending(log: &Path, cap: usize) {
     for (_, file, state) in archive_files(log) {
@@ -853,23 +853,41 @@ fn archive_pending(log: &Path, cap: usize) {
             eprintln!("atlas crew: audit: cannot archive {}: {e}", file.display());
         }
     }
-    // The oldest archives go, by the time each was written (its modification time, then its number): a number is a
-    // segment's first `seq`, which is low for the newest segment of a chain that began again. A file still waiting
-    // for its archive holds entries nothing else has and is never dropped.
-    let mut done: Vec<(std::time::SystemTime, u64, PathBuf)> = archive_files(log)
+    // The oldest archives go, by the `ts` of each one's first line (then its number): that is in the chain, where a
+    // file's modification time is not (a backup restore, a copy or a `touch` resets it, and the newest segment would
+    // go first), and a number is a segment's first `seq`, which is low for the newest segment of a chain that began
+    // again. A file still waiting for its archive holds entries nothing else has and is never dropped.
+    let mut done: Vec<(u64, u64, PathBuf)> = archive_files(log)
         .into_iter()
         .filter(|(_, _, state)| *state == Archive::Done)
-        .map(|(n, file, _)| {
-            let written = std::fs::metadata(&file)
-                .and_then(|m| m.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
-            (written, n, file)
-        })
+        .map(|(n, file, _)| (archive_age(&file), n, file))
         .collect();
     done.sort();
     for (_, _, file) in done.iter().take(done.len().saturating_sub(cap)) {
         let _ = std::fs::remove_file(file);
     }
+}
+
+/// The age of the archive `file`, in unix seconds: the `ts` of its first line, which only the first block of the
+/// gzip has to be read for. When that line cannot be read (a torn archive, a first line without a `ts`) the file's
+/// modification time stands in, which is the weaker signal and is only a fallback.
+fn archive_age(file: &Path) -> u64 {
+    use std::io::{BufRead, Read};
+    let first_ts = || -> Option<u64> {
+        let gz = flate2::read::GzDecoder::new(std::fs::File::open(file).ok()?);
+        // A first line is far under this; stopping at it keeps a damaged archive from being read whole.
+        let mut lines = std::io::BufReader::new(gz.take(64 * 1024));
+        let mut line = String::new();
+        lines.read_line(&mut line).ok()?;
+        serde_json::from_str::<Value>(&line).ok()?["ts"].as_u64()
+    };
+    first_ts().unwrap_or_else(|| {
+        std::fs::metadata(file)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs())
+    })
 }
 
 fn archive_one(file: &Path) -> std::io::Result<()> {

@@ -289,27 +289,23 @@ impl Setup {
             assert!(seen[hostd].is_null(), "{hostd} reached the server: {seen}");
         }
 
-        // The lease is the broker's: audited with the task, as `exec`, and made once for the turn. omp 19.5.1 probes the protocol by
-        // starting the server up to three times (`initialize`, then `server/discover` after its answer; `server/discover` alone; then
-        // `initialize` and `tools/list`). `crew mcp-gate` (#1117) never starts it for the bare `server/discover`, and the starts that
-        // do initialize it share one lease. claude starts it once.
+        // The lease is the broker's: audited with the task, as `exec`, one for each start that initializes the server. omp 19.5.1
+        // probes the protocol by starting it up to three times (`initialize` and, once answered, `server/discover`; `server/discover`
+        // alone; then `initialize` and `tools/list`). `crew mcp-gate` (#1117) never starts the server for the bare `server/discover`,
+        // so omp leases twice (its first start sends `initialize` to the real server: only omp can stop that) and claude, which starts
+        // it once, leases once.
+        let expected = if self.kind == "omp" { 2 } else { 1 };
         let reads = self.rig.audit("secret_read").await;
-        let most = if self.kind == "omp" { 2 } else { 1 };
-        assert!(
-            (1..=most).contains(&starts),
-            "{starts} starts of the server, at most {most} for {}: {events:?}",
-            self.kind
-        );
-        assert_eq!(reads.len(), 1, "one lease for the turn: {reads:?}");
+        assert_eq!(starts, expected, "starts of the server: {events:?}");
+        assert_eq!(reads.len(), expected, "one lease for each start: {reads:?}");
         for read in &reads {
             assert_eq!(
                 (
                     read["task_id"].as_str(),
                     read["name"].as_str(),
-                    read["declared_via"].as_str(),
-                    read["server"].as_str()
+                    read["declared_via"].as_str()
                 ),
-                (Some("t1"), Some(KEY), Some("exec"), Some("linear")),
+                (Some("t1"), Some(KEY), Some("exec")),
                 "{reads:?}"
             );
         }
@@ -393,9 +389,9 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_omp_a
     s.starts_end_with_the_turn().await;
 }
 
-// #1117: under a rule that holds secret reads the owner is asked once for a turn, whatever number of times the engine starts the
-// server to negotiate the protocol: one card, one lease, and the served start still has the value. (omp 19.5.1 starts it three
-// times; claude once.)
+// #1117: under a rule that holds secret reads the owner is asked once for each start that initializes the server: omp 19.5.1 starts
+// it three times and the gate keeps the bare `server/discover` probe from asking, so two cards (was three); claude starts it once,
+// one card. The served start still has the value.
 async fn one_card_for_the_turn(kind: &str) {
     let Some(atlas) = real_atlas() else { return };
     if !have("node") || !have(kind) {
@@ -418,14 +414,18 @@ async fn one_card_for_the_turn(kind: &str) {
         .await
         .unwrap();
     let (folders, asked) = s.turn_answering(kind).await;
-    assert_eq!(asked, 1, "the owner was asked {asked} times for one turn");
-    // What the owner approved is what the served start got (`check` also counts the one lease).
+    let expected = if kind == "omp" { 2 } else { 1 };
+    assert_eq!(
+        asked, expected,
+        "the owner was asked {asked} times for one {kind} turn"
+    );
+    // What the owner approved is what the served start got (`check` also counts the leases).
     s.check(&folders).await;
     s.starts_end_with_the_turn().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_hold_rule_on_secret_reads_asks_the_owner_once_for_an_omp_turn() {
+async fn a_hold_rule_on_secret_reads_asks_the_owner_twice_for_an_omp_turn() {
     one_card_for_the_turn("omp").await;
 }
 
@@ -501,7 +501,8 @@ fn gate_start(
 
 // #1117: what starts the server, and so leases the value, is a start that sends `initialize`. `server/discover` alone, a start that
 // never initializes and one that sends nothing lease nothing: the value is in no process of theirs. The starts that do initialize
-// (omp's first and third), `server/discover` before or after, share one lease and are sent what they said, in the order they said it.
+// (omp's first and third), `server/discover` before or after, each lease for themselves and are sent what they said, in the order they
+// said it.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_real_gate_leases_only_for_the_start_that_initializes_the_server() {
     let Some(atlas) = real_atlas() else { return };
@@ -547,8 +548,8 @@ async fn the_real_gate_leases_only_for_the_start_that_initializes_the_server() {
     assert_eq!(seen[KEY], VALUE, "{seen}");
     assert_eq!(leases().await, 1);
 
-    // The classic start, `server/discover` before `initialize` (claude's order), a beat apart: served, with the lease the first
-    // start made (no second `secret_read`), and the server never sees the discover the gate answered.
+    // The classic start, `server/discover` before `initialize` (claude's order), a beat apart: served, with a lease of its own, and
+    // the server never sees the discover the gate answered.
     let (out, code) = run(
         vec![discover, init, initialized, tools],
         std::time::Duration::from_millis(100),
@@ -561,7 +562,11 @@ async fn the_real_gate_leases_only_for_the_start_that_initializes_the_server() {
     let ids: Vec<&Value> = answers.iter().map(|a| &a["id"]).collect();
     assert_eq!(ids, [&json!(2), &json!(1), &json!(3)], "{out}");
     assert_eq!(answers[0]["error"]["code"], -32601, "{out}");
-    assert_eq!(leases().await, 1, "the second start leased again");
+    assert_eq!(
+        leases().await,
+        2,
+        "each start that initializes the server is a lease"
+    );
     let methods: Vec<String> = s
         .events()
         .iter()

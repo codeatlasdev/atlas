@@ -577,10 +577,9 @@ async fn exec_puts_the_value_in_the_commands_environment_only() {
         let mut err = Vec::new();
         let lookup = |k: &str| env.get(k).cloned();
         let vars = [("TOKEN".to_string(), "NPM_TOKEN".to_string())];
-        let ok = secrets::agent::prepare(&vars, None, &["env".to_string()], &mut err, &lookup);
+        let ok = secrets::agent::prepare(&vars, &["env".to_string()], &mut err, &lookup);
         let missing = secrets::agent::prepare(
             &[("X".to_string(), "NOT_THERE".to_string())],
-            None,
             &["env".to_string()],
             &mut err,
             &lookup,
@@ -917,93 +916,6 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
     secrets::issue(&hub, &rig.id, &pane, "OTHER", Via::Exec)
         .await
         .unwrap();
-}
-
-// #1117: an engine that starts an MCP server several times in a turn (omp probes the protocol) reads its secret once: the first
-// start is decided and audited as any read, a later start of the same server by the same task shares that lease, with no second
-// card and no second `secret_read` line. Nothing else shares it.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_starts_of_one_mcp_server_in_a_turn_share_one_lease_and_one_card() {
-    let rig = rig("claude", "bypass").await;
-    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let pane = task(&rig, "t1", |_| {}).await;
-    policy(
-        &rig,
-        json!([{"id": "ask-npm", "label": "ask for npm", "match": {"tool": ["secret.read"], "paths": ["NPM_*"]},
-                "effect": "hold", "reason": "publishing needs a person"}]),
-    )
-    .await;
-    let hub = hub(&rig).await;
-    let read = |server: Option<&'static str>, via: Via| {
-        let (hub, id, pane) = (hub.clone(), rig.id.clone(), pane.clone());
-        tokio::spawn(async move {
-            secrets::issue_for_server(&hub, &id, &pane, "NPM_TOKEN", via, server).await
-        })
-    };
-
-    // The first start asks the owner, once.
-    let first = read(Some("registry"), Via::Exec);
-    let card = rig.wait_pending().await;
-    rig.answer(&card, true, None, None).await;
-    let first = first.await.unwrap().unwrap();
-    assert_eq!(first.value, LEASED);
-
-    // The next starts of that server are not asked again: same value, same lease.
-    for _ in 0..2 {
-        let again = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            read(Some("registry"), Via::Exec),
-        )
-        .await
-        .expect("a later start of the same server waited for a card")
-        .unwrap()
-        .unwrap();
-        assert_eq!((again.value.as_str(), &again.lease), (LEASED, &first.lease));
-    }
-    assert!(rig.pending().await.is_empty());
-    let reads = rig.audit("secret_read").await;
-    assert_eq!(reads.len(), 1, "{reads:?}");
-    assert_eq!(reads[0]["server"], "registry", "{reads:?}");
-    assert_eq!(reads[0]["lease"], first.lease, "{reads:?}");
-
-    // Another server and a read that names no server are decisions of their own: each asks.
-    for server in [Some("other"), None] {
-        let held = read(server, Via::Exec);
-        let card = rig.wait_pending().await;
-        rig.answer(&card, false, None, Some("no")).await;
-        assert_eq!(
-            held.await.unwrap().map(|_| ()).unwrap_err().code,
-            "crew.secret.denied"
-        );
-    }
-
-    // The share ends with the window, with the task and with a revoke.
-    let now = hub.crew.audit.now();
-    let book = &hub.crew.secrets;
-    assert!(book.reusable(now, "t1", "NPM_TOKEN", "registry").is_some());
-    assert!(book.reusable(now, "t2", "NPM_TOKEN", "registry").is_none());
-    assert!(
-        book.reusable(
-            now + secrets::SERVER_REUSE_S + 1,
-            "t1",
-            "NPM_TOKEN",
-            "registry"
-        )
-        .is_none()
-    );
-    rig.client
-        .call(
-            "crew_secret_revoke",
-            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
-        )
-        .await
-        .unwrap();
-    let err = read(Some("registry"), Via::Exec)
-        .await
-        .unwrap()
-        .map(|_| ())
-        .unwrap_err();
-    assert_eq!(err.code, "crew.secret.revoked");
 }
 
 // A read needs no card in any mode when no rule says so (unattended work keeps working).
@@ -1888,7 +1800,6 @@ async fn a_lease_made_as_its_secret_is_revoked_is_not_handed_out() {
         holder: rig.id.clone(),
         issued_at: now,
         expires_at: now + 60,
-        server: None,
     };
     let err = secrets::record_read(
         &hub,

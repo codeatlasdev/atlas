@@ -21,18 +21,10 @@ struct Lease {
     expires_at: u64,
 }
 
-fn fetch(
-    env: &impl Fn(&str) -> Option<String>,
-    name: &str,
-    via: &str,
-    server: Option<&str>,
-) -> Result<Lease, String> {
+fn fetch(env: &impl Fn(&str) -> Option<String>, name: &str, via: &str) -> Result<Lease, String> {
     let ep = Endpoint::from_env(env)
         .ok_or("not running inside a crewmate task (no hostd endpoint in the environment)")?;
-    let mut body = json!({"pane_key": ep.pane_key, "name": name, "via": via});
-    if let Some(server) = server {
-        body["server"] = json!(server);
-    }
+    let body = json!({"pane_key": ep.pane_key, "name": name, "via": via});
     // A held read waits for the owner: as long as an approval does.
     let v = ask_route(&ep, "secret", &body.to_string(), Duration::from_secs(1810))?;
     Ok(Lease {
@@ -53,7 +45,7 @@ pub fn get(
     mut err: impl Write,
     env: impl Fn(&str) -> Option<String>,
 ) -> i32 {
-    match fetch(&env, name, "get", None) {
+    match fetch(&env, name, "get") {
         Ok(l) => {
             let text = if json {
                 json!({"name": name, "value": l.value, "lease": {"id": l.id, "expires_at": l.expires_at}})
@@ -79,7 +71,6 @@ pub fn get(
 /// reason already on `err`.
 pub fn prepare(
     vars: &[(String, String)],
-    server: Option<&str>,
     command: &[String],
     mut err: impl Write,
     env: &impl Fn(&str) -> Option<String>,
@@ -93,7 +84,7 @@ pub fn prepare(
     let mut cmd = std::process::Command::new(program);
     cmd.args(args);
     for (var, name) in vars {
-        match fetch(env, name, "exec", server) {
+        match fetch(env, name, "exec") {
             Ok(l) => {
                 cmd.env(var, l.value);
             }
@@ -112,12 +103,11 @@ pub fn prepare(
 /// ends it before anything runs, with the reason on stderr.
 pub fn exec(
     vars: &[(String, String)],
-    server: Option<&str>,
     command: &[String],
     mut err: impl Write,
     env: impl Fn(&str) -> Option<String>,
 ) -> i32 {
-    let mut cmd = match prepare(vars, server, command, &mut err, &env) {
+    let mut cmd = match prepare(vars, command, &mut err, &env) {
         Ok(c) => c,
         Err(code) => return code,
     };

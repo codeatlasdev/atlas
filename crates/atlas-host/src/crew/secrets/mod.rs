@@ -41,11 +41,6 @@ pub(crate) const TOOL: &str = "secret.read";
 /// How long after a lease ends its value is still scrubbed from the crewmate's outputs.
 pub(crate) const MARGIN_S: u64 = 3600;
 
-/// How long after an MCP server's start was leased a later start of the same server, by the same task, shares that lease
-/// (#1117), in seconds: an engine that probes the protocol by starting the server again (omp) does it within moments of the
-/// first start, and a server may take a few seconds to boot. Past it, a start is a read of its own.
-pub(crate) const SERVER_REUSE_S: u64 = 30;
-
 pub const UNKNOWN: &str = "crew.secret.unknown";
 pub const REVOKED: &str = "crew.secret.revoked";
 pub const DENIED: &str = "crew.secret.denied";
@@ -155,9 +150,6 @@ pub(crate) struct Lease {
     pub holder: String,
     pub issued_at: u64,
     pub expires_at: u64,
-    /// The external MCP server whose start this lease is for (`secret exec --server`), when it is one: another start of the same
-    /// server by the same task shares it for [`SERVER_REUSE_S`].
-    pub server: Option<String>,
 }
 
 /// A secret handed out.
@@ -214,22 +206,6 @@ impl Broker {
         let (n, _) = m.entry(format!("~{key}")).or_insert((0, now));
         *n += 1;
         *n
-    }
-
-    /// The live lease of `task` on `name` made for a start of MCP server `server` less than [`SERVER_REUSE_S`] ago, if there is one:
-    /// what a later start of that server shares instead of asking again.
-    pub(crate) fn reusable(&self, now: u64, task: &str, name: &str, server: &str) -> Option<Lease> {
-        self.leases
-            .lock()
-            .iter()
-            .find(|l| {
-                l.expires_at > now
-                    && l.task == task
-                    && l.name == name
-                    && l.server.as_deref() == Some(server)
-                    && now.saturating_sub(l.issued_at) <= SERVER_REUSE_S
-            })
-            .cloned()
     }
 
     fn drop_lease(&self, id: &str) {
@@ -385,20 +361,6 @@ pub(crate) async fn issue(
     name: &str,
     via: Via,
 ) -> Result<Issued, Coded> {
-    issue_for_server(hub, crewmate_id, pane_key, name, via, None).await
-}
-
-/// [`issue`] for the start of an external MCP server (`secret exec --server NAME`, #1117): the first start of the turn is decided
-/// and audited as any read; another start of the same server by the same task within [`SERVER_REUSE_S`] gets the same lease, with
-/// no second decision, no second card and no second `secret_read` line. Only an `exec` read can be shared.
-pub(crate) async fn issue_for_server(
-    hub: &Arc<Hub>,
-    crewmate_id: &str,
-    pane_key: &str,
-    name: &str,
-    via: Via,
-    server: Option<&str>,
-) -> Result<Issued, Coded> {
     let task = match live_task(hub, crewmate_id, pane_key) {
         Ok(t) => t,
         Err(e) => {
@@ -406,8 +368,7 @@ pub(crate) async fn issue_for_server(
             return Err(e);
         }
     };
-    let server = server.filter(|_| via == Via::Exec);
-    let result = issue_for(hub, crewmate_id, pane_key, &task, name, (via, server)).await;
+    let result = issue_for(hub, crewmate_id, pane_key, &task, name, via).await;
     if let Err(e) = &result {
         deny_line(hub, crewmate_id, Some(&task), name, e);
     }
@@ -420,7 +381,7 @@ async fn issue_for(
     pane_key: &str,
     task: &str,
     name: &str,
-    (via, server): (Via, Option<&str>),
+    via: Via,
 ) -> Result<Issued, Coded> {
     if hub.crew.may_start(crewmate_id).is_err() {
         return Err(paused());
@@ -447,23 +408,6 @@ async fn issue_for(
     if via == Via::Get && !found.allow_print {
         return Err(print_not_allowed(name));
     }
-    if let Some(server) = server
-        && let Some(lease) = hub
-            .crew
-            .secrets
-            .reusable(hub.crew.audit.now(), task, name, server)
-    {
-        // The lease of an earlier start of this server in this turn (the owner decided it, the audit has it): this start shares it.
-        // The value is looked up just now, so a revoke or a new value since is seen; it is scrubbed as long as the lease lives.
-        hub.crew
-            .audit
-            .note_minted(crewmate_id, name, &found.value, lease.expires_at + MARGIN_S);
-        return Ok(Issued {
-            value: found.value,
-            lease: lease.id,
-            expires_at: lease.expires_at,
-        });
-    }
     let rule = authorize(hub, &crewmate.agent, pane_key, name, via).await?;
     // The secret may have been revoked while a held card waited for the owner.
     if matches!(
@@ -489,7 +433,6 @@ async fn issue_for(
             holder,
             issued_at: now,
             expires_at,
-            server: server.map(str::to_string),
         },
         &found.value,
         (via, found.delivery, rule.as_deref()),
@@ -554,7 +497,6 @@ pub(crate) async fn issue_github(
             holder: String::new(),
             issued_at: now,
             expires_at,
-            server: None,
         },
         &token.value,
         (via, Delivery::Lease, rule.as_deref()),
@@ -665,10 +607,6 @@ pub(crate) fn record_read(
     });
     if let Some(r) = rule {
         line["rule"] = Value::from(r);
-    }
-    if let Some(server) = &lease.server {
-        // The lease of the server's starts in this turn: a later start shares it (`SERVER_REUSE_S`).
-        line["server"] = Value::from(server.as_str());
     }
     if hub
         .crew

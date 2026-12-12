@@ -33,9 +33,6 @@ pub enum SecretCommands {
         /// `VAR=NAME`: the secret NAME as the variable VAR of the command (a bare NAME is NAME=NAME); repeat
         #[arg(long = "env", value_name = "VAR=NAME")]
         env: Vec<String>,
-        /// The external MCP server this command starts: another start of it by the same task shortly after shares the lease
-        #[arg(long, value_name = "SERVER")]
-        server: Option<String>,
         /// Secrets to give the command under their own names
         #[arg(value_name = "NAME")]
         names: Vec<String>,
@@ -59,7 +56,6 @@ impl AtlasCommand for SecretArgs {
             ),
             SecretCommands::Exec {
                 env: vars,
-                server,
                 names,
                 command,
             } => {
@@ -70,13 +66,7 @@ impl AtlasCommand for SecretArgs {
                         None => bail!("{}", t!("cmd_crew_secrets_bad_var", value = v.as_str())),
                     }
                 }
-                agent::exec(
-                    &pairs,
-                    server.as_deref(),
-                    &command,
-                    std::io::stderr().lock(),
-                    env,
-                )
+                agent::exec(&pairs, &command, std::io::stderr().lock(), env)
             }
         };
         if code != 0 {

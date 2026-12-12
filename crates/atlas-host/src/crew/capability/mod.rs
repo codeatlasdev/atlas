@@ -468,9 +468,6 @@ pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
     args.extend(def.args.iter().cloned());
     if !def.secrets.is_empty() {
         let mut outer = vec!["crew".to_string(), "secret".into(), "exec".into()];
-        // The server's name lets its starts within a turn share one lease (#1117).
-        outer.push("--server".into());
-        outer.push(def.name.clone());
         for name in &def.secrets {
             outer.push("--env".into());
             outer.push(format!("{name}={name}"));

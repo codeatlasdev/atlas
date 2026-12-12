@@ -84,10 +84,7 @@ async fn start(server: &McpServer, env: BTreeMap<String, String>) -> Result<Stri
     server.args.drain(..4);
     tokio::task::spawn_blocking(move || {
         let split = server.args.iter().position(|a| a == "--").unwrap();
-        // The server's name, for the lease its starts share (#1117).
-        assert_eq!(server.args[3], "--server", "{server:?}");
-        let server_name = Some(server.args[4].clone());
-        let vars: Vec<(String, String)> = server.args[5..split]
+        let vars: Vec<(String, String)> = server.args[3..split]
             .chunks(2)
             .map(|p| {
                 assert_eq!(p[0], "--env");
@@ -97,7 +94,7 @@ async fn start(server: &McpServer, env: BTreeMap<String, String>) -> Result<Stri
         let nested = &server.args[split + 1..];
         let mut err = Vec::new();
         let lookup = |k: &str| env.get(k).cloned();
-        let cmd = agent::prepare(&vars, server_name.as_deref(), nested, &mut err, &lookup)
+        let cmd = agent::prepare(&vars, nested, &mut err, &lookup)
             .map_err(|code| (code, String::from_utf8_lossy(&err).into_owned()))?;
         // `exec` replaces itself with the nested command: its environment is the engine's plus the leased values.
         let mut inherited = env.clone();

@@ -403,7 +403,11 @@ fn connection_in_any_namespace(
 ///   the review);
 /// - owned by anyone else: skipped. This is sound only for processes with euid == ruid, which `spawn_becoming` ensures by
 ///   setting `no_new_privs`: a crewmate process started without it (a setuid helper of a container daemon, say) that execs a
-///   setuid binary owned by another non-root user would be missed here.
+///   setuid binary owned by another non-root user would be missed here. Reviewed (#1116) as fail-closed: `status_uid` reads
+///   the real uid, the only processes of a crewmate's daemon tree with euid != ruid are the setuid `newuidmap`/`newgidmap`
+///   (which still show the crewmate's real uid), a container's sockets have a subuid owner and are refused, and a socket
+///   `slirp4netns` holds descends from the containers helper, not from a bound agent, so it maps to no task. A holder
+///   missed here becomes a refusal, never a wrong attribution.
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
     use std::os::unix::fs::MetadataExt;

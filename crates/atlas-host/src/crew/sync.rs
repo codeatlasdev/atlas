@@ -286,7 +286,7 @@ pub(crate) fn read(
     let mut whole = vec![];
     for (c, t) in &tasks {
         if let Some(task) = hub.crew.store.task(c, t) {
-            whole.push(json!({ "crewmate_id": c, "task": task }));
+            whole.push(json!({ "crewmate_id": c, "task": task.to_client() }));
         } else {
             changed.insert(c.clone());
         }

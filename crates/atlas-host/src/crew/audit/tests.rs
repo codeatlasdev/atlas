@@ -1330,3 +1330,155 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
         );
     }
 }
+
+/// A rotated file of `log` named `.<n>.archiving` whose entries start at `ts`, one line each.
+fn waiting_file(dir: &std::path::Path, n: u64, ts: u64) {
+    let line =
+        |seq: u64, ts: u64| format!("{{\"seq\":{seq},\"ts\":{ts},\"kind\":\"tool_call\"}}\n");
+    std::fs::write(
+        dir.join(format!("audit.jsonl.{n}.archiving")),
+        line(n, ts) + &line(n + 1, ts + 1),
+    )
+    .unwrap();
+}
+
+// A clock set far back (a dead battery, a snapshot restored without time sync) gives the segment that continues the
+// chain a first `ts` below every other archive's. By `ts` alone it would go in the pass that wrote it, once the cap is
+// reached. The archive with the highest number is never pruned: the oldest by `ts` goes instead.
+#[test]
+fn a_segment_written_after_the_clock_went_back_survives_the_pass_that_wrote_it() {
+    let f = fx();
+    let dir = f.store.crewmate_dir("c1");
+    let log = dir.join("audit.jsonl");
+    let t0 = 1_700_000_000u64;
+    for (n, ts) in [(1, t0), (101, t0 + 100), (201, t0 + 200)] {
+        waiting_file(&dir, n, ts);
+    }
+    archive_pending(&log, 3);
+    assert_eq!(
+        listing(&dir),
+        [
+            "audit.jsonl.1.gz",
+            "audit.jsonl.101.gz",
+            "audit.jsonl.201.gz"
+        ]
+    );
+    // The clock went back a year: the next segment (number 301) is the newest of the chain and the oldest by `ts`.
+    waiting_file(&dir, 301, t0 - 365 * 86_400);
+    archive_pending(&log, 3);
+    assert_eq!(
+        listing(&dir),
+        [
+            "audit.jsonl.101.gz",
+            "audit.jsonl.201.gz",
+            "audit.jsonl.301.gz"
+        ],
+        "the new segment stays, the oldest by ts goes"
+    );
+    // The clock is still back: the next segment (401) is the newest, and the one before it (301, the lowest ts and no
+    // longer the highest number) is the one pruned, not 401.
+    waiting_file(&dir, 401, t0 - 365 * 86_400 + 60);
+    archive_pending(&log, 3);
+    assert_eq!(
+        listing(&dir),
+        [
+            "audit.jsonl.101.gz",
+            "audit.jsonl.201.gz",
+            "audit.jsonl.401.gz"
+        ]
+    );
+}
+
+/// `log`'s archive lock, held as another process's archiver holds it.
+fn hold_archive_lock(log: &std::path::Path) -> std::fs::File {
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(log.with_extension("archive-lock"))
+        .unwrap();
+    assert!(atlas_core::sys::try_lock(&f).unwrap());
+    f
+}
+
+// A live upgrade (Unix) has two hostd processes archiving one log for a moment. The temporary file of the one that is
+// writing is not a crash's leftover: the other must not delete it, nor archive the file the first is archiving.
+#[test]
+fn an_archiver_leaves_the_temporary_file_of_another_one_that_is_writing() {
+    let f = fx();
+    let dir = f.store.crewmate_dir("c1");
+    let log = dir.join("audit.jsonl");
+    waiting_file(&dir, 1, 1_700_000_000);
+    std::fs::write(dir.join("audit.jsonl.1.tmp"), b"half").unwrap();
+    let other = hold_archive_lock(&log);
+    archive_pending(&log, 10);
+    assert_eq!(
+        listing(&dir),
+        ["audit.jsonl.1.archiving", "audit.jsonl.1.tmp"],
+        "the other archiver's files are untouched while it holds the lock"
+    );
+    // It is gone (finished or crashed: the lock goes with the process): what it left is a crash's and is cleaned.
+    drop(other);
+    archive_pending(&log, 10);
+    assert_eq!(listing(&dir), ["audit.jsonl.1.gz"]);
+}
+
+// Two archiver threads on one log with many files waiting: every file is archived whole, none is lost to the other's
+// cleanup, and none is left torn.
+#[test]
+fn two_archivers_on_one_log_lose_no_segment() {
+    use std::io::Read;
+    let f = fx();
+    let dir = f.store.crewmate_dir("c1");
+    let log = dir.join("audit.jsonl");
+    for n in 0..40u64 {
+        waiting_file(&dir, 1 + n * 10, 1_700_000_000 + n);
+    }
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let threads: Vec<_> = (0..2)
+        .map(|_| {
+            let (log, barrier) = (log.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                archive_pending(&log, 1000);
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    // What the pass that lost the lock left is done by the next one, as a rotation does.
+    archive_pending(&log, 1000);
+    let names = listing(&dir);
+    assert!(
+        names.iter().all(|n| n.ends_with(".gz")),
+        "nothing waiting or torn is left: {names:?}"
+    );
+    for n in 0..40u64 {
+        let mut text = String::new();
+        flate2::read::MultiGzDecoder::new(
+            std::fs::File::open(dir.join(format!("audit.jsonl.{}.gz", 1 + n * 10))).unwrap(),
+        )
+        .read_to_string(&mut text)
+        .unwrap();
+        assert_eq!(text.lines().count(), 2, "segment {n} is whole");
+    }
+}
+
+// The age of an archive is its first line's `ts` for any first line a rotated file can have (the file is rotated at
+// 1 MiB), not only the first 64 KiB of one: a longer line would fall back to the file's time, which a restore resets.
+#[test]
+fn an_archive_whose_first_line_is_long_is_still_aged_by_its_ts() {
+    use std::io::Write;
+    let f = fx();
+    let path = f.store.crewmate_dir("c1").join("audit.jsonl.1.gz");
+    let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+    writeln!(
+        e,
+        "{{\"seq\":1,\"ts\":1700000000,\"pad\":\"{}\"}}",
+        "p".repeat(512 * 1024)
+    )
+    .unwrap();
+    std::fs::write(&path, e.finish().unwrap()).unwrap();
+    assert_eq!(archive_age(&path), 1_700_000_000);
+}

@@ -834,14 +834,35 @@ fn archive_files(log: &Path) -> Vec<(u64, PathBuf, Archive)> {
     out
 }
 
+/// `audit.archive-lock` beside `audit.jsonl` (as `audit.lock` is the writers'): held by whoever archives `log`. Two
+/// hostd processes hold the same log for a moment in a live upgrade (Unix), and each has an archive thread: without it
+/// one deletes the other's temporary file as a crash's. Not a name `archive_files` lists.
+fn lock_archive(log: &Path) -> Option<std::fs::File> {
+    let name = log.with_extension("archive-lock");
+    let f = atlas_core::sys::owner_only(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true),
+    )
+    .open(name)
+    .ok()?;
+    atlas_core::sys::try_lock(&f).ok()?.then_some(f)
+}
+
 /// Compress every rotated file of `log` that waits, then keep the newest `cap` archives (by the `ts` of their first
 /// line). Each archive is written under a temporary name, flushed and renamed, then its source goes: a crash leaves
-/// a whole archive or none, and a file that fails stays for the next rotation to try again (and is logged).
+/// a whole archive or none, and a file that fails stays for the next rotation to try again (and is logged). Another
+/// process archiving the same log at the moment (see [`lock_archive`]) is not waited for: its pass is the one that
+/// runs, and what it missed waits for the next rotation.
 fn archive_pending(log: &Path, cap: usize) {
+    let Some(_archiver) = lock_archive(log) else {
+        return;
+    };
     for (_, file, state) in archive_files(log) {
         match state {
             Archive::Done => continue,
-            // Only one archiver runs at a time, so a temporary file nobody is writing is a crash's.
+            // The lock makes this archiver the only one, so a temporary file nobody is writing is a crash's.
             Archive::Torn => {
                 let _ = std::fs::remove_file(&file);
                 continue;
@@ -863,8 +884,14 @@ fn archive_pending(log: &Path, cap: usize) {
         .map(|(n, file, _)| (archive_age(&file), n, file))
         .collect();
     done.sort();
-    for (_, _, file) in done.iter().take(done.len().saturating_sub(cap)) {
-        let _ = std::fs::remove_file(file);
+    // A clock that went back (a dead battery, a restored snapshot) gives the newest segment of a chain that goes on a
+    // `ts` below every other archive's, and by `ts` alone it would go in the pass that wrote it. The archive with the
+    // highest number is the newest segment of a chain that goes on, so it is never pruned.
+    if let Some(newest) = (0..done.len()).max_by_key(|&i| done[i].1) {
+        done.remove(newest);
+        for (_, _, file) in done.iter().take((done.len() + 1).saturating_sub(cap)) {
+            let _ = std::fs::remove_file(file);
+        }
     }
 }
 
@@ -875,8 +902,9 @@ fn archive_age(file: &Path) -> u64 {
     use std::io::{BufRead, Read};
     let first_ts = || -> Option<u64> {
         let gz = flate2::read::GzDecoder::new(std::fs::File::open(file).ok()?);
-        // A first line is far under this; stopping at it keeps a damaged archive from being read whole.
-        let mut lines = std::io::BufReader::new(gz.take(64 * 1024));
+        // A first line is far under this (a line is capped, and a file is rotated at [`MAX_BYTES`]); stopping at it
+        // keeps a damaged archive from being read whole.
+        let mut lines = std::io::BufReader::new(gz.take(MAX_BYTES));
         let mut line = String::new();
         lines.read_line(&mut line).ok()?;
         serde_json::from_str::<Value>(&line).ok()?["ts"].as_u64()

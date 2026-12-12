@@ -586,6 +586,41 @@ async fn the_real_gate_leases_only_for_the_start_that_initializes_the_server() {
     );
 }
 
+// N1: the real `atlas crew mcp-gate` whose command ends while the engine is still sending reports the command's exit code; it is not
+// killed by SIGPIPE on the pipe it was writing to (the default disposition of a short-lived command).
+#[test]
+fn the_real_gate_reports_its_commands_exit_code_when_the_command_ends_while_it_writes() {
+    use std::io::Write;
+    let Some(atlas) = real_atlas() else { return };
+    // The command reads nothing, so the gate's writes fill the pipe and block; it ends after a moment, and the blocked write fails.
+    for _ in 0..5 {
+        let mut child = std::process::Command::new(&atlas)
+            .args(["crew", "mcp-gate", "--", "sh", "-c", "sleep 0.3; exit 3"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n");
+            let line = vec![b'z'; 60 * 1024];
+            for _ in 0..64 {
+                if stdin.write_all(&line).is_err() {
+                    break;
+                }
+            }
+        });
+        let code = child.wait().unwrap().code();
+        let _ = writer.join();
+        assert_eq!(
+            code,
+            Some(3),
+            "killed by a signal instead of reporting the command's exit code"
+        );
+    }
+}
+
 /// Run the real wrapper as an engine would, from `env`, around `env` (prints the variable the server would see).
 fn wrapper(atlas: &Path, env: &BTreeMap<String, String>) -> std::process::Output {
     std::process::Command::new(atlas)

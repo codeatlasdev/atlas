@@ -26,6 +26,8 @@
 
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -117,25 +119,27 @@ fn serve(
             return Ok(0);
         }
     }
-    // A signal between the spawn and the child's pid being known would be lost: hold them for that moment.
     #[cfg(unix)]
-    let held_signals = HeldSignals::new();
+    SIGNALS.spawning.store(true, Ordering::SeqCst);
     // tree-access: starts the engine's own wrapper (`atlas crew secret exec`) as the crewmate, by the owner's definition
-    let mut child = Command::new(program)
+    let spawned = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("mcp-gate: cannot start {program}: {e}"))?;
+        .spawn();
+    let mut child = match spawned {
+        Ok(c) => c,
+        Err(e) => {
+            #[cfg(unix)]
+            SIGNALS.spawning.store(false, Ordering::SeqCst);
+            return Err(format!("mcp-gate: cannot start {program}: {e}"));
+        }
+    };
+    // A signal that arrived before the pid was known is forwarded now.
     #[cfg(unix)]
-    {
-        CHILD.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
-        drop(held_signals);
-    }
+    SIGNALS.child_started(child.id() as i32);
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let Gate { held, partial, .. } = gate;
     std::thread::spawn(move || {
-        #[cfg(unix)]
-        block_signals();
         // The child may end first (a lease refused): its end is the exit code, a broken pipe is not news.
         if stdin.write_all(&held).is_err() || stdin.write_all(&partial).is_err() {
             return;
@@ -160,77 +164,82 @@ fn serve(
 #[cfg(unix)]
 const FORWARDED: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
-/// Block the forwarded signals in this thread: only the main thread takes them, so the handler never runs where a lost signal
-/// could matter.
+/// What the signal handler sees. A handler runs on any thread (the gate lives in a multi-thread runtime), so it cannot count on a
+/// thread's signal mask: while the command is being spawned and its pid is not known, a signal is parked in `pending` and forwarded
+/// the moment the pid is stored.
 #[cfg(unix)]
-fn block_signals() {
-    // SAFETY: a signal set is plain memory; `pthread_sigmask` only changes this thread's mask.
-    unsafe {
-        let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        for sig in FORWARDED {
-            libc::sigaddset(&mut set, sig);
+struct Signals {
+    /// The command the gate started, once known (0 before).
+    child: AtomicI32,
+    /// The gate is between starting to spawn the command and having stored its pid.
+    spawning: AtomicBool,
+    /// A signal that arrived meanwhile (0 for none).
+    pending: AtomicI32,
+}
+
+#[cfg(unix)]
+impl Signals {
+    const fn new() -> Self {
+        Signals {
+            child: AtomicI32::new(0),
+            spawning: AtomicBool::new(false),
+            pending: AtomicI32::new(0),
         }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
     }
-}
 
-/// The forwarded signals blocked in this thread until it is dropped, which delivers what arrived meanwhile (to the handler, with
-/// the child's pid known).
-#[cfg(unix)]
-struct HeldSignals;
-
-#[cfg(unix)]
-impl HeldSignals {
-    fn new() -> Self {
-        block_signals();
-        HeldSignals
-    }
-}
-
-#[cfg(unix)]
-impl Drop for HeldSignals {
-    fn drop(&mut self) {
-        // SAFETY: as in `block_signals`.
+    /// The handler's body; async-signal-safe (atomics, `kill`, `_exit`).
+    fn on_signal(&self, sig: libc::c_int) {
+        let spawning = self.spawning.load(Ordering::SeqCst);
+        let pid = self.child.load(Ordering::SeqCst);
+        // SAFETY: `kill` and `_exit` are async-signal-safe.
         unsafe {
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            for sig in FORWARDED {
-                libc::sigaddset(&mut set, sig);
+            if pid > 0 {
+                libc::kill(pid, sig);
+            } else if spawning {
+                self.pending.store(sig, Ordering::SeqCst);
+                // The pid may have been stored (and `pending` swept) between the two loads: look again, so it is not lost.
+                let pid = self.child.load(Ordering::SeqCst);
+                if pid > 0 {
+                    let parked = self.pending.swap(0, Ordering::SeqCst);
+                    if parked != 0 {
+                        libc::kill(pid, parked);
+                    }
+                }
+            } else {
+                libc::_exit(128 + sig);
             }
-            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, std::ptr::null_mut());
+        }
+    }
+
+    /// The command is running as `pid`: from now on signals go to it, and the one that came first goes now.
+    fn child_started(&self, pid: i32) {
+        self.child.store(pid, Ordering::SeqCst);
+        self.spawning.store(false, Ordering::SeqCst);
+        let parked = self.pending.swap(0, Ordering::SeqCst);
+        if parked != 0 {
+            // SAFETY: `kill` on the pid of our own child.
+            unsafe { libc::kill(pid, parked) };
         }
     }
 }
 
-/// The command the gate started, for the handlers below.
 #[cfg(unix)]
-static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+static SIGNALS: Signals = Signals::new();
 
 #[cfg(unix)]
 extern "C" fn forward(sig: libc::c_int) {
-    let pid = CHILD.load(std::sync::atomic::Ordering::Relaxed);
-    // SAFETY: `kill` and `_exit` are async-signal-safe.
-    unsafe {
-        if pid > 0 {
-            libc::kill(pid, sig);
-        } else {
-            libc::_exit(128 + sig);
-        }
-    }
+    SIGNALS.on_signal(sig);
 }
 
 /// Run it: `args` is the command after `--`.
 pub fn run(args: &[String]) -> Result<i32, String> {
     #[cfg(unix)]
     for sig in FORWARDED {
-        // SAFETY: the handler only calls `kill` and `_exit`.
+        // SAFETY: the handler only touches atomics and calls `kill` and `_exit`.
         unsafe { libc::signal(sig, forward as *const () as libc::sighandler_t) };
     }
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        #[cfg(unix)]
-        block_signals();
         let mut stdin = io::stdin().lock();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -374,6 +383,52 @@ mod tests {
         gate.feed(&chunk, &mut vec![]).unwrap();
         gate.feed(&chunk, &mut vec![]).unwrap();
         assert_eq!(gate.scanned, 2 * chunk.len());
+    }
+
+    // F5: a signal that lands while the command is being spawned (its pid not yet known) is not lost and does not end the gate: it is
+    // forwarded once the pid is stored.
+    #[test]
+    fn a_signal_during_the_spawn_is_forwarded_once_the_pid_is_known() {
+        let state = Signals::new();
+        state.spawning.store(true, Ordering::SeqCst);
+        // Were it to take the exit path, this test process would end here.
+        state.on_signal(libc::SIGTERM);
+        assert_eq!(state.pending.load(Ordering::SeqCst), libc::SIGTERM);
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        state.child_started(child.id() as i32);
+        let status = child.wait().unwrap();
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(libc::SIGTERM)
+        );
+        assert_eq!(state.pending.load(Ordering::SeqCst), 0);
+        // Once the pid is known a signal goes straight to it.
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        state.child_started(child.id() as i32);
+        state.on_signal(libc::SIGHUP);
+        let status = child.wait().unwrap();
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(libc::SIGHUP)
+        );
+    }
+
+    // N1 (in the library's reach): the command ending first is its exit code, whatever the engine keeps sending.
+    #[test]
+    fn a_command_that_ends_first_is_its_exit_code() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(lines(&[INIT]).into_bytes()).unwrap();
+        let feeder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            for _ in 0..8 {
+                if tx.send(vec![b'y'; 64 * 1024]).is_err() {
+                    break;
+                }
+            }
+        });
+        let code = serve(&s(&["sh", "-c", "exit 3"]), rx, &mut vec![]).unwrap();
+        assert_eq!(code, 3);
+        feeder.join().unwrap();
     }
 
     // What the engine sends after the command started goes on to it, and its exit code is the gate's.

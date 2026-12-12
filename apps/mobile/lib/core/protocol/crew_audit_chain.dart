@@ -75,14 +75,16 @@ String encodePins(List<AuditPin> pins) =>
     jsonEncode([for (final p in pins) p.toJson()]);
 
 /// Why a pin failed: `changed` (edited or re-chained), `shorter` (cut), `aged_out` (older than anything the server
-/// keeps: retention, or a log rewritten from just past the pin), `too_long` (more lines than a proof carries) or
-/// `key_changed` (another signing key than the first one seen).
+/// keeps: retention, or a log rewritten from just past the pin), `too_long` (more lines than a proof carries),
+/// `key_changed` (another signing key than the first one seen) or `contradicted` (the crew log says the crewmate was
+/// deleted while its log was still there: someone wrote that line).
 const chainChangeStatuses = {
   'changed',
   'shorter',
   'aged_out',
   'too_long',
   'key_changed',
+  'contradicted',
 };
 
 /// A log whose pinned line is not provably in the server's log any more.
@@ -128,22 +130,13 @@ class ChainNotice {
     required this.log,
     required this.unproven,
     required this.at,
-    this.contradicted = false,
   });
 
   final String log;
   final bool unproven;
   final int at;
 
-  /// The crew log says the crewmate was deleted, but its log is still there: someone wrote that line.
-  final bool contradicted;
-
-  Map<String, dynamic> toJson() => {
-    'log': log,
-    'unproven': unproven,
-    'at': at,
-    if (contradicted) 'contradicted': true,
-  };
+  Map<String, dynamic> toJson() => {'log': log, 'unproven': unproven, 'at': at};
 
   static ChainNotice? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -781,6 +774,62 @@ applyHead(
 
 /// Tombstoned logs this session already told the person about.
 final _alertedGone = <String>{};
+
+/// A crewmate the crew log called deleted while its log was still there, since when. The planted line is proven in one
+/// read only (the next ones start past it), so this is what keeps the alert until the person accepts it.
+class ContradictedRec {
+  const ContradictedRec({required this.id, required this.since});
+
+  final String id;
+  final int since;
+
+  Map<String, dynamic> toJson() => {'id': id, 'since': since};
+
+  static ContradictedRec? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = j['id'], since = j['since'];
+    if (id is! String || since is! num) return null;
+    return ContradictedRec(id: id, since: since.toInt());
+  }
+}
+
+/// The alerts of the crewmates whose deletion the crew log claims falsely: those kept from earlier reads and those
+/// [found] now, each with the head the server shows (what accepting would pin). They stay until accepted.
+({List<ContradictedRec> kept, List<ChainChange> changes}) contradictedChanges(
+  List<ContradictedRec> held,
+  List<String> found,
+  Map<String, dynamic> reply,
+  int now,
+) {
+  final kept = [
+    ...held,
+    for (final id in found)
+      if (!held.any((h) => h.id == id)) ContradictedRec(id: id, since: now),
+  ];
+  final heads = (reply['heads'] as List? ?? const []).whereType<Map>();
+  final changes = <ChainChange>[];
+  for (final r in kept) {
+    final log = 'crewmate:${r.id}';
+    final head = heads.where((h) => h['log'] == log);
+    final h = head.isEmpty ? null : head.first;
+    changes.add(
+      ChainChange(
+        log: log,
+        seq: 0,
+        hash: '',
+        status: 'contradicted',
+        headSeq: (h?['seq'] as num?)?.toInt(),
+        headHash: h?['hash'] as String?,
+        since: r.since,
+        fresh: _alertedLies.add(log),
+      ),
+    );
+  }
+  return (kept: kept, changes: changes);
+}
+
+/// Crewmates whose false deletion line this session already told the person about.
+final _alertedLies = <String>{};
 
 /// The person accepted [changes]: the pin of each log becomes the head they were shown (not whatever the head is by
 /// the next look: that one is proven from this one on the next read), and a log without a head to show loses its pin.

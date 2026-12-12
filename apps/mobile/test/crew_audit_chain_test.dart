@@ -665,6 +665,33 @@ void main() {
     },
   );
 
+  // #1054: the planted line is proven in one read only; the alert stays, with the head to accept, until accepted.
+  test('a contradicted deletion stays an alert after the read that proved it, until it is accepted', () {
+    final reply = _answer([
+      {'log': 'crewmate:c9', 'seq': 4, 'hash': 'e' * 64},
+    ], const []);
+    final first = contradictedChanges(const [], ['c9'], reply, now);
+    expect(first.changes.single.status, 'contradicted');
+    expect(first.changes.single.log, 'crewmate:c9');
+    expect(first.changes.single.headSeq, 4);
+    expect(first.changes.single.fresh, isTrue);
+    // Later reads start past the planted line: nothing found, the kept one is still reported, not fresh again.
+    final later = contradictedChanges(first.kept, const [], reply, now + 500);
+    expect(later.changes.single.status, 'contradicted');
+    expect(later.changes.single.since, now);
+    expect(later.changes.single.fresh, isFalse);
+    // Accepting pins the head the person was shown.
+    final pins = acceptHistory(const [], later.changes, now + 600);
+    expect(pins.single.log, 'crewmate:c9');
+    expect(pins.single.seq, 4);
+    // The kept record survives a round trip through preferences.
+    final back = ContradictedRec.fromJson(
+      jsonDecode(jsonEncode(first.kept.single.toJson())),
+    );
+    expect(back?.id, 'c9');
+    expect(back?.since, now);
+  });
+
   // R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.
   test('a kept deletion line is dropped when its id is seen again and cannot match the reused id', () async {
     final stale = jsonEncode({

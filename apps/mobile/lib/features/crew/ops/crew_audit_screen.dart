@@ -267,13 +267,16 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
   bool _confirming = false;
   String? _acceptError;
 
-  String _statusLabel(String status) {
+  String _statusLabel(ChainChange x) {
     final l = context.l10n;
-    return switch (status) {
+    return switch (x.status) {
       'changed' => l.mobile_crew_audit_chain_status_changed,
       'shorter' => l.mobile_crew_audit_chain_status_shorter,
       'aged_out' => l.mobile_crew_audit_chain_status_aged_out,
       'too_long' => l.mobile_crew_audit_chain_status_too_long,
+      'contradicted' => l.mobile_crew_audit_chain_notice_deleted_alive(
+        x.log.replaceFirst('crewmate:', ''),
+      ),
       _ => l.mobile_crew_audit_chain_status_key_changed,
     };
   }
@@ -341,11 +344,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: Text(
-                n.contradicted
-                    ? context.l10n.mobile_crew_audit_chain_notice_deleted_alive(
-                        n.log.replaceFirst('crewmate:', ''),
-                      )
-                    : n.unproven
+                n.unproven
                     ? context.l10n
                           .mobile_crew_audit_chain_notice_deleted_unproven(
                             n.log.replaceFirst('crewmate:', ''),
@@ -386,7 +385,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     ),
                     for (final x in changes)
                       Text(
-                        '${x.headSeq == null ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x.status)}',
+                        '${x.headSeq == null || x.status == 'contradicted' ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x)}',
                         style: TextStyle(color: c.muted),
                       ),
                     Text(

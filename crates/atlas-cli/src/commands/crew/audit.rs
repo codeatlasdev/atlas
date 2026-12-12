@@ -196,6 +196,11 @@ struct ServerPins {
     /// Logs proven only part of the way (`more`) and how long they have been.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     behind: Vec<BehindRec>,
+    /// Crewmates the crew log says were deleted although their log was still there when it was proven: someone wrote
+    /// that line. Evidence of tampering that outlives the sync that saw it: verify keeps saying it (exit 1) until the
+    /// owner accepts it (`accept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    contradicted: Vec<String>,
 }
 
 /// A log that is in `more`: since when, for how many runs, and how far from its head it was the run before.
@@ -369,6 +374,10 @@ fn pin_sentence(status: &str, log: &str, seq: u64, since: u64) -> String {
             seq = seq,
             since = since
         ),
+        "contradicted" => t!(
+            "cmd_crew_audit_deleted_alive",
+            id = log.strip_prefix("crewmate:").unwrap_or(log)
+        ),
         _ => t!(
             "cmd_crew_audit_pin_changed",
             log = log,
@@ -432,25 +441,37 @@ where
                 && wanted(&c.rec.log)
         })
         .collect();
-    // A log that was deleted and is back.
-    for log in known.gone.clone().into_iter().filter(|l| wanted(l)) {
+    // A log that was deleted and is back, and a log the crew log called deleted while it was alive: both are held
+    // against the head the server shows now, as if pinned at nothing.
+    let nothing = |log: String, status: &'static str, head: Option<ac::Head>| Checked {
+        rec: PinRec {
+            log,
+            seq: 0,
+            hash: "0".repeat(64),
+            seen: now(),
+        },
+        status,
+        head,
+        progress: None,
+        unproven: false,
+        gap: 0,
+    };
+    let head_now = |log: String| async move {
         let reply =
             ask(json!({"op": "proof", "pins": [{"log": log, "seq": 0, "hash": "0".repeat(64)}]}))
                 .await?;
-        if let Some(head) = head_of(&reply, &log) {
-            failed.push(Checked {
-                rec: PinRec {
-                    log,
-                    seq: 0,
-                    hash: "0".repeat(64),
-                    seen: now(),
-                },
-                status: "changed",
-                head: Some(head),
-                progress: None,
-                unproven: false,
-                gap: 0,
-            });
+        Ok::<_, anyhow::Error>(head_of(&reply, &log))
+    };
+    for log in known.gone.clone().into_iter().filter(|l| wanted(l)) {
+        if let Some(head) = head_now(log.clone()).await? {
+            failed.push(nothing(log, "changed", Some(head)));
+        }
+    }
+    for id in known.contradicted.clone() {
+        let log = format!("crewmate:{id}");
+        if wanted(&log) {
+            let head = head_now(log.clone()).await?;
+            failed.push(nothing(log, "contradicted", head));
         }
     }
     let key_changed = !known.key_id.is_empty() && known.key_id != key_id && wanted("key");
@@ -503,6 +524,9 @@ where
     for c in &failed {
         known.pins.retain(|p| p.log != c.rec.log);
         known.gone.retain(|g| g != &c.rec.log);
+        known
+            .contradicted
+            .retain(|id| format!("crewmate:{id}") != c.rec.log);
         // The accepted head becomes the pin (not whatever the head is by the next look): the next sync proves from it.
         if let Some(h) = &c.head {
             known.pins.push(PinRec {
@@ -803,8 +827,16 @@ where
     // A deletion line for a crewmate whose log is still there is false (or its id was reused): it is not kept and not
     // used, and it is said.
     let is_alive = |id: &str| alive.contains(&format!("crewmate:{id}"));
+    // Only lines past the crew pin are new: the pinned line itself is the head an earlier sync proved (and said), and it
+    // comes back as the first line of the next proof, so it must not be reported again (not even after an accept).
+    let crew_pin = crew.map_or(0, |(r, ..)| r.seq);
     let mut contradicted: Vec<String> = proven_now
         .iter()
+        .filter(|l| {
+            serde_json::from_str::<Value>(l)
+                .ok()
+                .is_some_and(|v| v["seq"].as_u64().is_some_and(|q| q > crew_pin))
+        })
         .filter_map(|l| ac::deletion_id(l))
         .filter(|id| is_alive(id))
         .collect();
@@ -892,7 +924,8 @@ struct Judged {
     notices: Vec<Notice>,
     /// Logs proven only part of the way for too long (or whose gap does not shrink): a sync that cannot catch up.
     behind: Vec<(String, u64)>,
-    /// Crewmates the crew log says were deleted although their log is still there.
+    /// Crewmates the crew log says were deleted although their log is still there: this sync's and the ones remembered
+    /// until accepted.
     contradicted: Vec<String>,
 }
 
@@ -965,6 +998,15 @@ where
             unproven: c.unproven,
         })
         .collect();
+    // The contradictions found now and the ones remembered from earlier syncs: said until the owner accepts them.
+    let mut contradicted: Vec<String> = known
+        .contradicted
+        .iter()
+        .chain(&deletions.contradicted)
+        .cloned()
+        .collect();
+    contradicted.sort();
+    contradicted.dedup();
     let at = now();
     let mut behind = vec![];
     if save {
@@ -987,6 +1029,7 @@ where
             known.behind.push(rec);
         }
         // What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
+        known.contradicted = contradicted.clone();
         known.deletions = deletions.keep.clone();
         let extra = known.deletions.len().saturating_sub(MAX_DELETIONS);
         known.deletions.drain(..extra);
@@ -1040,7 +1083,7 @@ where
         alerts,
         notices,
         behind,
-        contradicted: deletions.contradicted,
+        contradicted,
     })
 }
 
@@ -1967,6 +2010,55 @@ mod tests {
         );
     }
 
+    // #1054: the planted line is proven in one sync only; the contradiction outlives it, and every later verify says
+    // so (and fails) until the owner accepts it. Accepting records it on the server and clears it.
+    #[tokio::test]
+    async fn a_contradicted_deletion_stays_an_alert_until_it_is_accepted() {
+        let mut h = Hostd::new(2);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        let (id, _) = clone_parts(&h.mates[0]);
+        let target = format!("crewmate:{id}");
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999_999, "hash": "f".repeat(64)}}),
+        );
+        let first = sync(&h, &mut known).await;
+        assert_eq!(first.contradicted, std::slice::from_ref(&id));
+        assert_eq!(known.contradicted, std::slice::from_ref(&id));
+        // The next syncs no longer carry the planted line in their proven range: the alert is still there.
+        for _ in 0..2 {
+            let again = sync(&h, &mut known).await;
+            assert_eq!(again.contradicted, std::slice::from_ref(&id));
+            assert_eq!(
+                pin_exit(0, !again.contradicted.is_empty(), &again.checked),
+                1
+            );
+        }
+        // Accepting is by that log, and an unrelated log selection leaves it alone.
+        let other = format!("crewmate:{}", h.mates[1].0);
+        assert_eq!(
+            accept_flow(&h.tool(), &mut known, &[other], true)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(known.contradicted.len(), 1);
+        assert_eq!(
+            accept_flow(&h.tool(), &mut known, &[], true).await.unwrap(),
+            Some(1)
+        );
+        assert!(known.contradicted.is_empty());
+        let crew = std::fs::read_to_string(&h.crew.path).unwrap();
+        assert!(
+            crew.contains("audit_history_accepted") && crew.contains(&target),
+            "the server records who accepted it: {crew}"
+        );
+        let after = sync(&h, &mut known).await;
+        assert!(after.contradicted.is_empty(), "{:?}", after.contradicted);
+        assert!(after.alerts.is_empty(), "{:?}", after.alerts);
+    }
+
     // R6-1: a kept line does not match a reused id: it is dropped when that log shows a head again.
     #[tokio::test]
     async fn a_kept_deletion_line_is_dropped_when_its_id_is_seen_again_and_cannot_match_the_reused_id()
@@ -2019,6 +2111,7 @@ mod tests {
                     seen: 9,
                 }],
                 gone: vec!["crewmate:x".into()],
+                contradicted: vec!["y".into()],
                 deletions: vec!["{}".into()],
                 behind: vec![BehindRec {
                     log: "crew".into(),
@@ -2031,6 +2124,7 @@ mod tests {
         save_pins(&p, &f).unwrap();
         assert_eq!(load_pins(&p).servers["me@srv"].pins[0].seq, 4);
         assert_eq!(load_pins(&p).servers["me@srv"].gone, ["crewmate:x"]);
+        assert_eq!(load_pins(&p).servers["me@srv"].contradicted, ["y"]);
         assert_eq!(load_pins(&p).servers["me@srv"].behind[0].gap, 7);
         assert_eq!(load_pins(&p).servers["me@srv"].deletions, ["{}"]);
         std::fs::write(&p, "{not json").unwrap();

@@ -221,6 +221,7 @@ final capabilitiesProvider = FutureProvider.autoDispose
       });
       return CrewmateCapabilities.fromList(data);
     });
+
 /// Where this phone keeps the heads it saw of [device]'s audit logs.
 String _pinsKey(MacDevice device) =>
     'audit-pins:${device.nodeId}|${device.crewServer ?? ''}';
@@ -315,27 +316,31 @@ final auditChainProvider = FutureProvider.autoDispose
       final r = applyHead(judged, held, now, goneBefore);
       await prefs?.setString(key, encodePins(r.pins));
       await prefs?.setString(goneKey, jsonEncode(r.gone));
-      // A deletion the crew log claims for a crewmate whose log is still there: loud.
-      final lies = [
-        for (final id in judged['contradicted'] as List)
-          ChainNotice(
-            log: 'crewmate:$id',
-            unproven: true,
-            contradicted: true,
-            at: now,
-          ),
-      ];
-      final newNotices = [...r.notices, ...lies];
+      // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
+      // the person accepts it.
+      final contradictedKey = _contradictedKey(scope.device);
+      final lies = contradictedChanges(
+        [
+          for (final c in jsonDecodeList(
+            await prefs?.getString(contradictedKey),
+          ))
+            ?ContradictedRec.fromJson(c),
+        ],
+        [for (final id in judged['contradicted'] as List) '$id'],
+        reply,
+        now,
+      );
+      await prefs?.setString(
+        contradictedKey,
+        jsonEncode([for (final c in lies.kept) c.toJson()]),
+      );
+      final newNotices = r.notices;
       if (newNotices.isNotEmpty) {
         final noticesKey = _noticesKey(scope.device);
         final before = decodeNotices(await prefs?.getString(noticesKey), now);
         final all = <ChainNotice>[];
         for (final n in [...newNotices, ...before]) {
-          if (!all.any(
-            (x) => x.log == n.log && x.contradicted == n.contradicted,
-          )) {
-            all.add(n);
-          }
+          if (!all.any((x) => x.log == n.log)) all.add(n);
         }
         await prefs?.setString(
           noticesKey,
@@ -349,12 +354,13 @@ final auditChainProvider = FutureProvider.autoDispose
       if (state == 'first') {
         await prefs?.setString(_keyIdKey(scope.device), keyId!);
       }
-      if (state != 'changed') return r.changes;
+      final changes = [...r.changes, ...lies.changes];
+      if (state != 'changed') return changes;
       final alertedKey = _keyAlertedKey(scope.device);
       final fresh = await prefs?.getString(alertedKey) != keyId;
       await prefs?.setString(alertedKey, keyId!);
       return [
-        ...r.changes,
+        ...changes,
         ChainChange(
           log: 'key',
           seq: 0,
@@ -375,6 +381,8 @@ String _behindShownKey(MacDevice device) =>
     'audit-behind-shown:${device.nodeId}|${device.crewServer ?? ''}';
 String _noticesKey(MacDevice device) =>
     'audit-notices:${device.nodeId}|${device.crewServer ?? ''}';
+String _contradictedKey(MacDevice device) =>
+    'audit-contradicted:${device.nodeId}|${device.crewServer ?? ''}';
 String _goneKey(MacDevice device) =>
     'audit-gone:${device.nodeId}|${device.crewServer ?? ''}';
 String _keyIdKey(MacDevice device) =>
@@ -463,6 +471,15 @@ Future<void> acceptAuditHistory(
     jsonEncode([
       for (final g in jsonDecodeList(await prefs.getString(goneKey)))
         if (!changes.any((c) => c.log == g)) g,
+    ]),
+  );
+  final contradictedKey = _contradictedKey(scope.device);
+  await prefs?.setString(
+    contradictedKey,
+    jsonEncode([
+      for (final c in jsonDecodeList(await prefs.getString(contradictedKey)))
+        if (!changes.any((x) => x.log == 'crewmate:${c is Map ? c['id'] : ''}'))
+          c,
     ]),
   );
   if (changes.any((c) => c.status == 'key_changed')) {

@@ -39,14 +39,15 @@ export type PinStatus = "ok" | "changed" | "shorter" | "aged_out" | "too_long" |
 /**
  * A pinned line that is not provably in the server's log any more: `changed` (re-chained or edited), `shorter` (cut),
  * `aged_out` (older than anything the server keeps: retention, or a log rewritten from just past the pin), `too_long`
- * (more lines than a proof carries) or `key_changed` (another signing key than the one first seen).
+ * (more lines than a proof carries), `key_changed` (another signing key than the one first seen) or `contradicted` (the
+ * crew log says the crewmate was deleted while its log was still there: someone wrote that line).
  */
 export interface ChainChange {
 	log: string;
 	seq: number;
 	/** The pinned hash (empty for `key_changed`). */
 	hash: string;
-	status: "changed" | "shorter" | "aged_out" | "too_long" | "key_changed";
+	status: "changed" | "shorter" | "aged_out" | "too_long" | "key_changed" | "contradicted";
 	/** The head the server reports now, what accepting would pin. */
 	head?: { seq: number; hash: string };
 	/** For `key_changed`: the key the server signs with now. */
@@ -65,8 +66,6 @@ export interface ChainChange {
 export interface ChainNotice {
 	log: string;
 	unproven: boolean;
-	/** The crew log says the crewmate was deleted, but its log is still there: someone wrote that line. */
-	contradicted?: boolean;
 	/** Unix seconds. */
 	at: number;
 }
@@ -488,6 +487,15 @@ const alertedGone = new Set<string>();
 /** Crewmates whose false deletion line this session already told the person about. */
 const alertedLies = new Set<string>();
 
+/**
+ * A crewmate the crew log called deleted while its log was still there, since when. The planted line is proven in one
+ * sync only (the next ones start past it), so this is what keeps the alert until the person accepts it.
+ */
+export interface Contradicted {
+	id: string;
+	since: number;
+}
+
 const NOTICES = (host: string) => `crew:audit-notices:${host}`;
 /** How long a notice of a deletion stays on the Audit section (seconds). */
 const NOTICE_TTL = 7 * 86400;
@@ -504,6 +512,7 @@ export function loadNotices(host: string, nowSeconds: number): ChainNotice[] {
 }
 
 const DELETIONS = (host: string) => `crew:audit-deletions:${host}`;
+const CONTRADICTED = (host: string) => `crew:audit-contradicted:${host}`;
 const BEHIND = (host: string) => `crew:audit-behind:${host}`;
 const BEHIND_SHOWN = (host: string) => `crew:audit-behind-shown:${host}`;
 /** The most proven deletion lines kept. */
@@ -540,6 +549,42 @@ export function loadBehind(host: string): BehindLog[] {
 		(x): x is BehindLog =>
 			!!x && typeof (x as BehindLog).log === "string" && typeof (x as BehindLog).gap === "number",
 	);
+}
+
+function loadContradicted(host: string): Contradicted[] {
+	return loadList(
+		CONTRADICTED(host),
+		(x): x is Contradicted =>
+			!!x && typeof (x as Contradicted).id === "string" && typeof (x as Contradicted).since === "number",
+	);
+}
+
+/** The alerts of the crewmates whose deletion the crew log claims falsely: they stay until accepted. */
+export function contradictedChanges(
+	held: Contradicted[],
+	found: string[],
+	heads: { log: string; seq: number; hash: string }[],
+	nowSeconds: number,
+): { kept: Contradicted[]; changes: ChainChange[] } {
+	const kept = [
+		...held,
+		...found.filter((id) => !held.some((h) => h.id === id)).map((id) => ({ id, since: nowSeconds })),
+	];
+	const changes = kept.map(({ id, since }): ChainChange => {
+		const log = `crewmate:${id}`;
+		const h = heads.find((x) => x.log === log);
+		return {
+			log,
+			seq: 0,
+			hash: "",
+			status: "contradicted",
+			head: h && { seq: h.seq, hash: h.hash },
+			since,
+			fresh: !alertedLies.has(log),
+		};
+	});
+	for (const c of changes) alertedLies.add(c.log);
+	return { kept, changes };
 }
 
 const GONE = (host: string) => `crew:audit-gone:${host}`;
@@ -728,6 +773,8 @@ export function changeStatusLabel(status: ChainChange["status"]): string {
 			return m.crew_settings_audit_chain_status_aged_out();
 		case "too_long":
 			return m.crew_settings_audit_chain_status_too_long();
+		case "contradicted":
+			return m.crew_settings_audit_chain_status_contradicted();
 		default:
 			return m.crew_settings_audit_chain_status_key_changed();
 	}
@@ -735,6 +782,12 @@ export function changeStatusLabel(status: ChainChange["status"]): string {
 
 /** The notification of a changed history. */
 export function changeText(c: ChainChange, locale: string): { title: string; body: string } {
+	if (c.status === "contradicted") {
+		return {
+			title: m.crew_settings_audit_chain_contradicted_title(),
+			body: m.crew_settings_audit_chain_notice_deleted_alive({ id: c.log.slice("crewmate:".length) }),
+		};
+	}
 	const when = new Date(c.since * 1000).toLocaleString(locale);
 	return {
 		title: m.crew_settings_audit_chain_changed_title(),
@@ -777,17 +830,14 @@ export async function syncAuditChain(
 		contradicted: string[];
 	};
 	const { pins, changes, gone, notices } = applyHead(judged, loadPins(localStorage, key), now, loadGone(key));
-	// A deletion the crew log claims for a crewmate whose log is still there: loud, once.
-	const lies: ChainNotice[] = judged.contradicted.map((id) => ({
-		log: `crewmate:${id}`,
-		unproven: true,
-		contradicted: true,
-		at: now,
-	}));
-	notices.push(...lies);
+	// A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
+	// the person accepts it.
+	const lies = contradictedChanges(loadContradicted(key), judged.contradicted, reply.heads, now);
+	changes.push(...lies.changes);
 	savePins(localStorage, key, pins);
 	try {
 		localStorage.setItem(GONE(key), JSON.stringify(gone));
+		localStorage.setItem(CONTRADICTED(key), JSON.stringify(lies.kept));
 		// What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
 		localStorage.setItem(DELETIONS(key), JSON.stringify(judged.keep.slice(-MAX_DELETIONS)));
 		// Logs in `more`: for how long, and whether the gap to the head shrinks (`isBehind`).
@@ -804,10 +854,7 @@ export async function syncAuditChain(
 				NOTICES(key),
 				JSON.stringify(
 					[...notices, ...loadNotices(key, now)]
-						.filter(
-							(n, i, all) =>
-								all.findIndex((x) => x.log === n.log && !!x.contradicted === !!n.contradicted) === i,
-						)
+						.filter((n, i, all) => all.findIndex((x) => x.log === n.log) === i)
 						.slice(0, 20),
 				),
 			);
@@ -828,18 +875,7 @@ export async function syncAuditChain(
 		const body = m.crew_settings_audit_chain_behind({ log: b.log, gap: b.gap });
 		toast.error(body);
 		void invoke("agent_notify", {
-			title: m.crew_settings_audit_chain_changed_title(),
-			body,
-			sound: false,
-		}).catch(() => {});
-	}
-	for (const n of lies.filter((n) => !alertedLies.has(n.log))) {
-		alertedLies.add(n.log);
-		const id = n.log.slice("crewmate:".length);
-		const body = m.crew_settings_audit_chain_notice_deleted_alive({ id });
-		toast.error(body);
-		void invoke("agent_notify", {
-			title: m.crew_settings_audit_chain_changed_title(),
+			title: m.crew_settings_audit_chain_behind_title(),
 			body,
 			sound: false,
 		}).catch(() => {});
@@ -892,6 +928,10 @@ export async function acceptAuditChain(
 	try {
 		const logs = changes.map((c) => c.log);
 		localStorage.setItem(GONE(key), JSON.stringify(loadGone(key).filter((g) => !logs.includes(g))));
+		localStorage.setItem(
+			CONTRADICTED(key),
+			JSON.stringify(loadContradicted(key).filter((c) => !logs.includes(`crewmate:${c.id}`))),
+		);
 	} catch {
 		// An extra, like the pins.
 	}

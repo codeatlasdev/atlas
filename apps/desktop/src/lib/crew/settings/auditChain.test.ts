@@ -7,8 +7,10 @@ import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../../testdata/crew/crew_audit_chain.json" with { type: "json" };
 import proofFixture from "../../../../../../testdata/crew/crew_audit_proof.json" with { type: "json" };
 import {
+	acceptAuditChain,
 	acceptHistory,
 	applyHead,
+	contradictedChanges,
 	checkProof,
 	deletedIn,
 	isBehind,
@@ -424,6 +426,34 @@ describe("owner-side pins", () => {
 		gone.pins.push({ log: mate.log, seq: 4, status: "no_log" });
 		const later = await judgePins(gone, moved, async (n) => page(n), first.keep);
 		expect(later.pins.find((p) => p.log === mate.log).status).toBe("changed");
+	});
+
+	// #1054: the planted line is proven in one sync only; the alert stays, with the head to accept, until accepted.
+	test("a contradicted deletion stays an alert after the sync that proved it, until it is accepted", async () => {
+		const heads = [{ log: "crewmate:c9", seq: 4, hash: "e".repeat(64) }];
+		const first = contradictedChanges([], ["c9"], heads, NOW);
+		expect(first.changes).toMatchObject([
+			{ log: "crewmate:c9", status: "contradicted", head: { seq: 4 }, since: NOW, fresh: true },
+		]);
+		// Later syncs start past the planted line: nothing found, the stored one is still reported (not fresh again).
+		const later = contradictedChanges(first.kept, [], heads, NOW + 500);
+		expect(later.changes).toMatchObject([
+			{ log: "crewmate:c9", status: "contradicted", since: NOW, fresh: false },
+		]);
+		// Accepting records it on the server by name, pins the shown head and clears the stored alert.
+		const store = new Map([["crew:audit-contradicted:h", JSON.stringify(first.kept)]]);
+		globalThis.localStorage.setItem("crew:audit-contradicted:h", store.get("crew:audit-contradicted:h"));
+		const calls = [];
+		await acceptAuditChain("h", later.changes, async (cmd, args) => calls.push([cmd, args]));
+		expect(calls).toEqual([
+			[
+				"crew_audit_accept",
+				{ log: "crewmate:c9", seq: 0, hash: "0".repeat(64), new_seq: 4, new_hash: "e".repeat(64) },
+			],
+		]);
+		expect(globalThis.localStorage.getItem("crew:audit-contradicted:h")).toBe("[]");
+		expect(loadPins(globalThis.localStorage, "h")).toMatchObject([{ log: "crewmate:c9", seq: 4 }]);
+		expect(contradictedChanges([], [], heads, NOW + 900).changes).toEqual([]);
 	});
 
 	// R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.

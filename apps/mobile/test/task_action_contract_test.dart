@@ -95,6 +95,22 @@ void main() {
       ]);
     });
 
+    test('approval, as a client gets it, has the call to read and not the engine session', () {
+      final j = jsonDecode(
+        File('../../testdata/crew/crew_approval_suspended.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final a = TaskAction.fromJson(j);
+      expect(a.known, isTrue);
+      expect(a.kind, 'approval');
+      expect(a.approvalTool, 'Bash');
+      expect(a.approvalExpiresAt, 1761472201);
+      expect(j['action_hash'], isNotEmpty);
+      expect(j['tool_input'], {'command': 'echo r15 >> README.md'});
+      expect(j.containsKey('session'), isFalse);
+      expect(j.containsKey('tree'), isFalse);
+    });
+
     test('CrewmateTask with waiting_action state parses action', () {
       final j = <String, dynamic>{
         'id': 'task-1',

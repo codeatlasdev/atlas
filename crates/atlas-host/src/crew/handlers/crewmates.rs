@@ -219,7 +219,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
                 .collect();
             v["waiting_task"] = json!({
                 "id": t.id,
-                "action": t.action,
+                "action": t.action.as_ref().map(crate::crew::store::TaskAction::to_client),
                 "result": t.result,
                 "attachments": agent,
             });

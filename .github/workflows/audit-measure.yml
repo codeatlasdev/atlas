@@ -1,0 +1,28 @@
+name: audit-measure
+on:
+  push:
+    branches: ["fix/audit-archive-windows"]
+permissions:
+  contents: read
+jobs:
+  alone:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+        shell: bash
+      - name: Measure alone (one test binary run, one thread)
+        shell: bash
+        env:
+          AUDIT_MEASURE_LABEL: alone
+        run: |
+          cargo test -p atlas-host --lib --locked zz_measure_audit_latency -- --test-threads=1 --nocapture 2>&1 | grep -v "^   Compiling\|^warning" | tail -150
+      - name: Measure alone, 2 runs again
+        shell: bash
+        env:
+          AUDIT_MEASURE_LABEL: alone2
+        run: |
+          cargo test -p atlas-host --lib --locked zz_measure_audit_latency -- --test-threads=1 --nocapture 2>&1 | grep "AUDITMEASURE\|AUDITARCHIVEERR\|AUDITSLOW" | tail -100

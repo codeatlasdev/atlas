@@ -879,3 +879,149 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
         );
     }
 }
+
+// THROWAWAY (issue #1136): per-append latency distribution, for Windows CI. Reverted before the final push.
+static REPORT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn measure_out(line: &str) {
+    eprintln!("AUDITMEASURE {line}");
+    REPORT.lock().unwrap().push(line.to_string());
+}
+
+fn pct(v: &mut [std::time::Duration]) -> String {
+    v.sort();
+    let at = |q: f64| v[((v.len() as f64 - 1.0) * q) as usize].as_micros();
+    format!(
+        "n={} p50={}us p90={}us p99={}us max={}us",
+        v.len(),
+        at(0.5),
+        at(0.9),
+        at(0.99),
+        v[v.len() - 1].as_micros()
+    )
+}
+
+fn every_append(a: &std::sync::Arc<Audit>, who: &str, n: usize) -> Vec<std::time::Duration> {
+    let mut out = vec![];
+    for i in 0..n {
+        let t = std::time::Instant::now();
+        a.record(
+            Some(who),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+        out.push(t.elapsed());
+    }
+    out
+}
+
+#[test]
+fn zz_measure_audit_latency() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let label = std::env::var("AUDIT_MEASURE_LABEL").unwrap_or_else(|_| "nextest".into());
+    measure_out(&format!(
+        "--- start label={label} os={} host={host} cpus={:?}",
+        std::env::consts::OS,
+        std::thread::available_parallelism()
+    ));
+    // A: c2 while c1's archive is blocked (the failing test's shape).
+    let mut all_a = vec![];
+    for rep in 0..8 {
+        let f = fx();
+        let a = log_with_a_blocked_archive(&f);
+        let mut v = every_append(&a, "c2", 120);
+        measure_out(&format!("A(c2 while c1 blocked) rep{rep} {}", pct(&mut v)));
+        all_a.extend(v);
+        a.flush_archives();
+    }
+    measure_out(&format!("A total {}", pct(&mut all_a)));
+    // B: c2 alone, no blocked archive, same 2 KiB rotation.
+    let mut all_b = vec![];
+    for rep in 0..6 {
+        let f = fx();
+        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
+        a.set_archive_delay(std::time::Duration::from_millis(100));
+        let mut v = every_append(&a, "c2", 120);
+        if rep < 2 {
+            measure_out(&format!("B(c2 alone) rep{rep} {}", pct(&mut v)));
+        }
+        all_b.extend(v);
+        a.flush_archives();
+    }
+    measure_out(&format!("B total {}", pct(&mut all_b)));
+    // C: the file lock alone: a new handle each time, right after the previous one closed.
+    let f = fx();
+    let p = f.store.crewmate_dir("c2").join(FILE);
+    let mut retried = 0;
+    let mut lat = vec![];
+    for _ in 0..3000 {
+        let t = std::time::Instant::now();
+        let (g, locked) = lock_log(&p);
+        let d = t.elapsed();
+        if d > std::time::Duration::from_micros(1500) {
+            retried += 1;
+        }
+        if !locked {
+            measure_out("C lock not obtained");
+        }
+        lat.push(d);
+        drop(g);
+    }
+    measure_out(&format!(
+        "C lock_log x3000 slower_than_1.5ms={retried} {}",
+        pct(&mut lat)
+    ));
+    // D: one create/stat/rename/remove on this disk, no audit code.
+    let d = f.store.crewmate_dir("c3");
+    let mut lat = vec![];
+    for _ in 0..500 {
+        let t = std::time::Instant::now();
+        let q = d.join("x.1");
+        std::fs::write(d.join("x"), b"hello\n").unwrap();
+        let _ = std::fs::metadata(d.join("x"));
+        std::fs::rename(d.join("x"), &q).unwrap();
+        std::fs::remove_file(&q).unwrap();
+        lat.push(t.elapsed());
+    }
+    measure_out(&format!(
+        "D write+stat+rename+remove x500 {}",
+        pct(&mut lat)
+    ));
+    // E: normal runs of the failing test's shape, archives released: does an archive error ever happen on its own?
+    let before = ARCHIVE_ERRORS.load(SeqCst);
+    for _ in 0..15 {
+        let f = fx();
+        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
+        a.set_archive_delay(std::time::Duration::from_millis(150));
+        every_append(&a, "c1", 60);
+        every_append(&a, "c2", 120);
+        a.flush_archives();
+    }
+    measure_out(&format!(
+        "E 15 runs, archives released: archive errors = {}",
+        ARCHIVE_ERRORS.load(SeqCst) - before
+    ));
+    // F: the folder goes away while an archive is blocked (a test that panics before flush_archives).
+    let before = ARCHIVE_ERRORS.load(SeqCst);
+    for _ in 0..5 {
+        let f = fx();
+        let a = log_with_a_blocked_archive_ms(&f, 400);
+        drop(f);
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        drop(a);
+    }
+    measure_out(&format!(
+        "F 5 runs, folder removed while the archive was blocked: archive errors = {}",
+        ARCHIVE_ERRORS.load(SeqCst) - before
+    ));
+    let report = REPORT.lock().unwrap().join("\n");
+    panic!("AUDITREPORT (a deliberate failure to put the numbers in the log)\n{report}");
+}
+
+fn log_with_a_blocked_archive_ms(f: &Fx, ms: u64) -> std::sync::Arc<Audit> {
+    let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
+    a.set_archive_delay(std::time::Duration::from_millis(ms));
+    every_append(&a, "c1", 60);
+    a
+}

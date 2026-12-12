@@ -370,15 +370,20 @@ impl Audit {
         durable: bool,
         make_dir: bool,
     ) -> std::io::Result<()> {
+        let t_start = std::time::Instant::now();
+        let mut ph: [u128; 5] = [0; 5];
         let log = self.log(path);
         let file = {
             let mut state = log.lock();
+            ph[0] = t_start.elapsed().as_micros();
             // A crewmate's folder is never made here (`try_record` checked it): a line for one deleted since fails to
             // open instead of bringing the folder back with only an audit in it.
             if make_dir && let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
+            let t1 = std::time::Instant::now();
             let (_file_lock, locked) = lock_log(path);
+            ph[1] = t1.elapsed().as_micros();
             if !locked {
                 // Another process holds the log (or the lock file cannot be had): write anyway, say so loudly, and
                 // leave a line in the log itself (`audit_lock_skipped`), so a false alarm in verify has its reason.
@@ -473,11 +478,16 @@ impl Audit {
             }
             number(entry);
             let added: u64 = lines.iter().map(|l| l.len() as u64 + 1).sum();
+            let t2 = std::time::Instant::now();
             if std::fs::metadata(path).is_ok_and(|m| m.len() + added > self.max_bytes) {
                 self.rotate(path, &mut state);
             }
+            ph[2] = t2.elapsed().as_micros();
             let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-            let (file, new_len) = match jsonl::append_lines_unsynced(path, &refs) {
+            let t3 = std::time::Instant::now();
+            let r = jsonl::append_lines_unsynced(path, &refs);
+            ph[3] = t3.elapsed().as_micros();
+            let (file, new_len) = match r {
                 Ok(w) => w,
                 Err(e) => {
                     // The log is not kept: count it, and say so in the log on the next write that works.
@@ -497,6 +507,18 @@ impl Audit {
             });
             file
         };
+        #[cfg(test)]
+        if t_start.elapsed().as_millis() > 40 {
+            eprintln!(
+                "AUDITSLOW {} total_ms={} state_lock_us={} file_lock_us={} rotate_us={} write_us={}",
+                path.display(),
+                t_start.elapsed().as_millis(),
+                ph[0],
+                ph[1],
+                ph[2],
+                ph[3]
+            );
+        }
         #[cfg(test)]
         {
             let hook = self.write_hook.lock().clone();
@@ -711,6 +733,22 @@ fn archive_pending(log: &Path, cap: usize) {
             Archive::Waiting => {}
         }
         if let Err(e) = archive_one(&file) {
+            #[cfg(test)]
+            {
+                ARCHIVE_ERRORS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let dir = log.parent().unwrap();
+                let names: Vec<_> = std::fs::read_dir(dir)
+                    .map(|r| {
+                        r.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                eprintln!(
+                    "AUDITARCHIVEERR dir_exists={} dir_listing={names:?} file_exists={}",
+                    dir.exists(),
+                    file.exists()
+                );
+            }
             // i18n-ignore: log
             eprintln!("atlas crew: audit: cannot archive {}: {e}", file.display());
         }
@@ -720,6 +758,10 @@ fn archive_pending(log: &Path, cap: usize) {
         let _ = std::fs::remove_file(file);
     }
 }
+
+#[cfg(test)]
+pub(crate) static ARCHIVE_ERRORS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 fn archive_one(file: &Path) -> std::io::Result<()> {
     use std::io::Write;

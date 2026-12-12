@@ -33,9 +33,9 @@ async fn all_scenarios_run_and_none_regresses_below_the_baseline() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_report_names_the_item_every_pending_bullet_waits_for() {
-    let suite = run(Some('G')).await.unwrap();
+    let suite = run(Some('A')).await.unwrap();
     assert_eq!(suite.scenarios.len(), 1);
-    assert_eq!((suite.pass, suite.total), (4, 5));
+    assert_eq!((suite.pass, suite.total), (2, 6));
     let result = |id: &str| {
         suite.scenarios[0]
             .bullets
@@ -45,8 +45,12 @@ async fn the_report_names_the_item_every_pending_bullet_waits_for() {
             .result
             .clone()
     };
-    assert_eq!(result("G5"), "pending(#1085)");
-    assert!(suite.table().contains("G5 (#1085)"), "{}", suite.table());
+    assert_eq!(result("A1"), "pending(R6)");
+    assert_eq!(result("A5"), "pass");
+    assert!(suite.table().contains("A1 (R6)"), "{}", suite.table());
+    // Organizational memory has nothing pending any more: G5 was the last (#1085).
+    let g = run(Some('G')).await.unwrap();
+    assert_eq!((g.pass, g.total), (5, 5));
 }
 
 // A scenario whose check does not hold scores less and the suite refuses it: the baseline cannot hide a failure.

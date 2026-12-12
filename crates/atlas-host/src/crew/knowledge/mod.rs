@@ -10,6 +10,7 @@
 //! | `store`   | the files: append, last version wins, compaction, the policy file                               |
 //! | `policy`  | what an agent's record becomes per scope kind: active, pending, refused                         |
 //! | `prompt`  | the block a task's prompt carries: chosen without a model, quoted, cut to a budget              |
+//! | `conflict`| a record a writer says replaces another, and records of one scope that overlap (the owner's review) |
 //! | `agent`   | the three hook routes behind the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract` |
 //! | `owner`   | the owner's commands: list, add, update, decide, policy                                         |
 //!
@@ -20,6 +21,7 @@
 //! with the writer's secrets wherever it is read.
 
 pub(crate) mod agent;
+mod conflict;
 mod owner;
 mod policy;
 pub(crate) mod prompt;
@@ -74,6 +76,8 @@ pub(crate) fn shown_text(hub: &Hub, r: &Record) -> String {
 /// Why hostd set a record back to pending (`Decided::reason`; clients write their own sentence from it).
 pub(crate) const WRITER_DELETED: &str = "writer_deleted";
 pub(crate) const WRITER_MOVED: &str = "writer_moved";
+/// Why a record was retracted by the record that replaced it (`conflict`).
+pub(crate) const SUPERSEDED: &str = "superseded";
 
 /// A record is scrubbed with its **writer's** secrets (and its group's) wherever it is read, but its stored text is the one
 /// that stays on disk. So when those secrets are about to stop being applied, the stored text of what the writer wrote is

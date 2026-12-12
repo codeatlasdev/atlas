@@ -69,13 +69,50 @@ async fn handing_over_ends_a_helper_run_engine_turn_without_failing_its_task() {
     assert!(super::durable_approvals::alive(&pid));
 
     let hub = hub_of(&hostd).await;
-    crate::crew::runner::handoff::end_turns(&hub).await;
+    // The helper takes a second to deliver the kill: a caller that only asked for it, and went on, is seen.
+    r.server.delay_signals(Duration::from_secs(1));
+    // The old hostd's end of the handoff with a successor that confirms at once and records when it hears `E` (the turns are
+    // ended): the real `hand_over`, which writes it after `end_turns`.
+    let (old_side, mut successor) = std::os::unix::net::UnixStream::pair().unwrap();
+    {
+        use std::io::Write;
+        successor.write_all(b"R").unwrap();
+    }
+    let heard = std::sync::Arc::new(parking_lot::Mutex::new(None));
+    let h2 = heard.clone();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut e = [0u8; 1];
+        // The bundle is read past by the first byte that is `E`.
+        while successor.read(&mut e).is_ok_and(|n| n == 1) {
+            if e[0] == b'E' {
+                *h2.lock() = Some(std::time::Instant::now());
+                return;
+            }
+        }
+    });
+    // When the turn's process was first seen gone.
+    let gone = std::sync::Arc::new(parking_lot::Mutex::new(None));
+    let g2 = gone.clone();
+    let watched = pid.clone();
+    std::thread::spawn(move || {
+        while super::durable_approvals::alive(&watched) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        *g2.lock() = Some(std::time::Instant::now());
+    });
 
-    // Gone when `end_turns` returns: the successor is told to go on only then, and the exit that follows would take the thread
-    // that signals the helper.
+    crate::upgrade::hand_over(&hub, old_side).await.unwrap();
+    wait_for("the successor to hear `E`", || heard.lock().is_some()).await;
+
+    let (gone, heard) = (
+        gone.lock().expect("the turn is still alive"),
+        heard.lock().unwrap(),
+    );
     assert!(
-        !super::durable_approvals::alive(&pid),
-        "the helper-run turn was still alive when the handover went on"
+        gone <= heard,
+        "the successor was told to go on {:?} before the helper-run turn was gone",
+        gone.duration_since(heard)
     );
     let stored = hub.crew.store.task(&id, &task).unwrap();
     assert_eq!(

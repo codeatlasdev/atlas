@@ -255,7 +255,8 @@ impl Setup {
     /// What the server was started with, and everything the secret's absence from the engine's side comes to.
     async fn check(&self, folders: &[PathBuf]) {
         // The trace first: a failing assertion below is read next to it.
-        self.events();
+        let events = self.events();
+        let starts = events.iter().filter(|e| e["event"] == "start").count();
         let seen: Value = serde_json::from_slice(
             &std::fs::read(&self.dump)
                 .unwrap_or_else(|e| panic!("the server never started (no {:?}): {e}", self.dump)),
@@ -271,7 +272,10 @@ impl Setup {
 
         // The lease is the broker's: audited with the task, as `exec`, once for each start of the server.
         let reads = self.rig.audit("secret_read").await;
-        assert_eq!(reads.len(), 1, "one start, one lease: {reads:?}");
+        // omp 19.5.1 starts a server up to three times: it probes the MCP protocol versions (`initialize` then `server/discover`,
+        // `server/discover` alone, then the classic `initialize` and `tools/list`), closing a probe's stdin when the server answers
+        // an error. Each start is its own lease; claude starts it once.
+        assert_eq!(reads.len(), starts, "one lease for each start: {reads:?}");
         for read in &reads {
             assert_eq!(
                 (

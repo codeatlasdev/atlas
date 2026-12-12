@@ -277,6 +277,13 @@ impl CrewHub {
         Ok(())
     }
 
+    /// hostd's hook server is on `port` now (it moved to the fixed one): every endpoint file hostd wrote for its agents names it.
+    #[cfg(unix)]
+    pub(crate) fn hook_port_moved(&self, port: u16) {
+        self.task_hooks.republish(&self.store, port);
+        runner::isolation::move_hook_port(&self.store, port);
+    }
+
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
         // A crewmate left with containers on by a build that offered them before the containers unit, on a server that has no unit,
@@ -320,7 +327,7 @@ impl CrewHub {
             );
             super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
             // Crewmates in their own network namespace report to hostd on their gateway address.
-            self.gateways.restore(&self.store);
+            self.gateways.restore(&self.store, &self.audit);
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());

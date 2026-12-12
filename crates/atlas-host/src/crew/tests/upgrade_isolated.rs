@@ -182,3 +182,103 @@ async fn recovery_ends_the_helper_run_agent_of_an_isolated_crewmate_and_resumes_
     assert_eq!((t.restarts, t.resumed), (1, true), "{t:?}");
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1143. The firewall names one loopback port for hooks. A hostd that finds it taken (the old hostd of a live upgrade holds it
+// until it exits) serves on a random one, then moves to the fixed port as soon as it is free: the global endpoint file, the
+// isolated crewmates' runtime files (what their agents read for every call) and `info` name it, and a call on it is served.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_server_that_found_the_fixed_port_taken_moves_there_when_it_is_free() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let want = held.local_addr().unwrap().port();
+    let mut setup = r.setup();
+    setup.hook_port = want;
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let id = create(&client, "Iso").await;
+    let global = hostd.join("desktop/hook-endpoint.env");
+    let port_of = |p: &std::path::Path| {
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| l.strip_prefix("ATLAS_HOOK_PORT="))
+            .and_then(|v| v.parse::<u16>().ok())
+    };
+    let random = port_of(&global).unwrap();
+    assert_ne!(random, want, "the fixed port was taken");
+    // A runtime file an earlier task wrote while hostd was on the random port, with the crewmate's token and its address.
+    let runtime = slug_dir(&r, &id).join("crew-runtime/hook-endpoint.env");
+    std::fs::write(
+        &runtime,
+        format!(
+            "ATLAS_HOOK_PORT={random}\nATLAS_HOOK_TOKEN=cm-token\nATLAS_HOOK_HOST=198.18.0.1\n"
+        ),
+    )
+    .unwrap();
+
+    drop(held);
+    wait_for("hostd to move to the fixed port", || {
+        port_of(&global) == Some(want)
+    })
+    .await;
+
+    let file = std::fs::read_to_string(&runtime).unwrap();
+    assert_eq!(
+        file,
+        format!("ATLAS_HOOK_PORT={want}\nATLAS_HOOK_TOKEN=cm-token\nATLAS_HOOK_HOST=198.18.0.1\n")
+    );
+    let info = client.call("agent_status_all", json!({})).await.unwrap();
+    assert_eq!(info["hook_port"], want);
+    let token = std::fs::read_to_string(&global)
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("ATLAS_HOOK_TOKEN=").map(str::to_string))
+        .unwrap();
+    let code = super::isolation::post(
+        &want.to_string(),
+        &token,
+        "/hook/claude",
+        &json!({"pane_key": "p", "payload": {"event": "pre_tool_use"}}),
+    )
+    .await;
+    assert!(
+        (200..300).contains(&code),
+        "the fixed port is not served: {code}"
+    );
+    let moved = super::hook_binding::audit(&client, None, "hook_port_moved").await;
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0]["port"], want, "{moved:?}");
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #1143. A port that stays taken is said, not hidden: after the bounded wait the audit names it and hostd stays on its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fixed_port_that_stays_taken_is_audited_and_hostd_keeps_its_own() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let want = held.local_addr().unwrap().port();
+    let mut setup = r.setup();
+    setup.hook_port = want;
+    let hostd = tmp.path().join("hostd");
+    crate::agents::hook_server::TEST_REBIND_FOR
+        .lock()
+        .replace((hostd.clone(), Duration::from_millis(300)));
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let mut taken = vec![];
+    for _ in 0..200 {
+        taken = super::hook_binding::audit(&client, None, "hook_port_unavailable").await;
+        if !taken.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    assert_eq!(taken[0]["port"], want, "{taken:?}");
+    let info = client.call("agent_status_all", json!({})).await.unwrap();
+    assert_ne!(info["hook_port"], want, "{info}");
+    assert!(info["hook_port"].as_u64().unwrap() > 0);
+    drop(held);
+    client.call("shutdown", json!({})).await.ok();
+}

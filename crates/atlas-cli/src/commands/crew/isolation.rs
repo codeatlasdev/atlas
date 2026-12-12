@@ -18,8 +18,8 @@
 //!
 use atlas_host::crew::spawn::layout::{
     CONTAINERS_GROUP, CONTAINERS_SOCKET_PATH, EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX,
-    NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE, PROVISION_SOCKET_PATH,
-    SOCKET_PATH,
+    LOCAL_ACCOUNT_SOURCES, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE,
+    PROVISION_SOCKET_PATH, SOCKET_PATH, SUBID_BASE,
 };
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
@@ -488,9 +488,14 @@ pub fn containers_unit_files(a: &Account) -> [(String, String); 2] {
 ///   later `kernel.apparmor_restrict_unprivileged_userns=1` needs a profile that lets `/usr/bin/rootlesskit` create them
 ///   (the `rootlesskit` profile of the `apparmor` package, or one of the admin's own), on Debian 12 `kernel.unprivileged_userns_clone`
 ///   must be 1. This install changes neither; it says which one is missing.
-pub fn containers_check_script(has_subid_base: bool) -> String {
+pub fn containers_check_script(subid_base: Option<u32>) -> String {
+    containers_check_script_at(subid_base, NET_STATE_FILE, "/etc/nsswitch.conf")
+}
+
+/// [`containers_check_script`] reading the namespace state and `nsswitch.conf` at the given paths (a test's own files).
+fn containers_check_script_at(subid_base: Option<u32>, net_state: &str, nsswitch: &str) -> String {
     let mut sh = String::from(
-        "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; \
+        "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; fail() { need \"$1\"; }; \
 command -v newuidmap >/dev/null 2>&1 && command -v newgidmap >/dev/null 2>&1 || need 'newuidmap and newgidmap are missing (apt install uidmap)'; \
 command -v dockerd-rootless.sh >/dev/null 2>&1 && command -v rootlesskit >/dev/null 2>&1 || need 'rootless Docker is missing: dockerd-rootless.sh and rootlesskit (apt install docker-ce-rootless-extras, from Docker apt repository)'; \
 command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || need 'the docker CLI with the compose plugin is missing (apt install docker-ce-cli docker-compose-plugin)'; \
@@ -500,14 +505,47 @@ if [ \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)\" =
 [ \"$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo 1)\" = 1 ] || need 'kernel.unprivileged_userns_clone is 0: set it to 1 (it applies to the whole server) before containers'; \
 ",
     );
-    // Accounts from a directory service cannot be proved free of the default subuid base by reading files: the admin names one.
-    if !has_subid_base {
-        sh.push_str(
-            "if grep -E '^(passwd|group):' /etc/nsswitch.conf 2>/dev/null | sed 's/#.*//' | grep -Eq '(^|[[:space:]])(sss|winbind|ldap)([[:space:]]|\\[|$)'; then need 'accounts come from a directory service (sss, winbind or ldap in /etc/nsswitch.conf), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges'; fi; ",
-        );
+    // What the server decides later, checked now so that a refused install changes nothing: the base against the ranges that
+    // already exist, and the accounts a file cannot list. The base the server has recorded stands when none is given.
+    let local = LOCAL_ACCOUNT_SOURCES.join("|");
+    sh.push_str(&format!(
+        "nj=$(sudo cat {net_state} 2>/dev/null); stored=$(printf '%s\\n' \"$nj\" | sed -n 's/.*\"subid_base\": *\\([0-9][0-9]*\\).*/\\1/p' | head -n 1); "
+    ));
+    match subid_base {
+        Some(base) => sh.push_str(&format!(
+            "cur=${{stored:-{SUBID_BASE}}}; if [ \"$cur\" != {base} ] && printf '%s\\n' \"$nj\" | grep -Eq '\"subid_ranges\": *\\{{ *$'; then need \"crewmates already have subuid ranges from $cur: --subid-base {base} cannot move them\"; fi; "
+        )),
+        None => sh.push_str(&format!(
+            "if [ -z \"$stored\" ]; then other=$(grep -E '^(passwd|group):' {nsswitch} 2>/dev/null | sed 's/#.*//; s/^[a-z]*://; s/\\[[^]]*\\]//g' | tr ' \\t' '\\n\\n' | grep -Ev '^({local})?$' | head -n 1); \
+if [ -n \"$other\" ]; then need \"accounts come from a source other than files ($other in {nsswitch}), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges\"; fi; fi; "
+        )),
     }
+    sh.push_str(&containers_group_checks());
     sh.push_str("exit $bad");
     sh
+}
+
+/// What the group step would refuse, read only, calling `fail "<why>"` for each: a group of [`CONTAINERS_GROUP`]'s name that has
+/// members (supplementary, or by primary gid: it would give them `rootlesskit`) and an override on a `rootlesskit` that someone
+/// else made. Sets `g` and `all`, the group and the `rootlesskit` paths the step restricts. Part of the pre-flight, so a refused
+/// install has changed nothing, and of the step itself, which is the one that must not trust the pre-flight to have run (a refresh).
+fn containers_group_checks() -> String {
+    format!(
+        "g={CONTAINERS_GROUP}; if getent group $g >/dev/null; then gid=$(getent group $g | cut -d: -f3); [ -z \"$(getent group $g | cut -d: -f4)\" ] && [ -z \"$(getent passwd | awk -F: -v g=\"$gid\" '$4==g {{print $1}}')\" ] || fail \"the group $g exists and has members (or accounts with it as their primary group): not reusing it\"; fi; \
+all=/usr/bin/rootlesskit; for d in /usr/local/bin /usr/bin /usr/sbin /bin /sbin; do [ -e $d/rootlesskit ] && all=\"$all $(readlink -f $d/rootlesskit)\"; done; \
+[ -n \"$(command -v rootlesskit)\" ] && all=\"$all $(readlink -f \"$(command -v rootlesskit)\")\"; \
+for rk in $(printf '%s\\n' $all | sort -u); do cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); \
+if [ -n \"$cur\" ] && [ \"$cur\" != \"root $g 750 $rk\" ]; then fail \"$rk has a dpkg-statoverride already ($cur): not replacing it\"; fi; done; "
+    )
+}
+
+/// The read-only checks of [`containers_group_step`] alone, for a refresh (which has no other pre-flight): nothing is changed
+/// when one fails.
+pub fn containers_group_check_script() -> String {
+    format!(
+        "bad=0; fail() {{ echo \"containers: $1\" >&2; bad=1; }}; {}exit $bad",
+        containers_group_checks()
+    )
 }
 
 /// Shell that restricts `rootlesskit` to the group only a daemon's tree has ([`CONTAINERS_GROUP`]): the group, and a
@@ -515,16 +553,15 @@ if [ \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)\" =
 /// `containers::DAEMON_PATH`) and always on `/usr/bin/rootlesskit`: the AppArmor profile that allows user namespaces attaches by
 /// that path, so a second, unrestricted copy elsewhere, or the profile's path left at 0755, would be the way round the group. An
 /// override someone else made for a file is never replaced (the step says so and fails), and a group of that name that already
-/// has members, supplementary or by primary gid, is refused: it would give them `rootlesskit`.
+/// has members, supplementary or by primary gid, is refused: it would give them `rootlesskit`. Those refusals come first, before
+/// anything is changed ([`containers_group_checks`]; the pre-flight asked already, this asks again where it was not run).
 pub fn containers_group_step() -> String {
     format!(
-        "g={CONTAINERS_GROUP}; if getent group $g >/dev/null; then gid=$(getent group $g | cut -d: -f3); [ -z \"$(getent group $g | cut -d: -f4)\" ] && [ -z \"$(getent passwd | awk -F: -v g=\"$gid\" '$4==g {{print $1}}')\" ] || {{ echo \"the group $g exists and has members (or accounts with it as their primary group): not reusing it\" >&2; exit 1; }}; else sudo groupadd --system $g; fi; \
-all=/usr/bin/rootlesskit; for d in /usr/local/bin /usr/bin /usr/sbin /bin /sbin; do [ -e $d/rootlesskit ] && all=\"$all $(readlink -f $d/rootlesskit)\"; done; \
-[ -n \"$(command -v rootlesskit)\" ] && all=\"$all $(readlink -f \"$(command -v rootlesskit)\")\"; \
-for rk in $(printf '%s\\n' $all | sort -u); do \
-cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); want=\"root $g 750 $rk\"; \
-if [ -z \"$cur\" ]; then if [ -e \"$rk\" ]; then sudo dpkg-statoverride --update --add root $g 0750 \"$rk\" || exit 1; else sudo dpkg-statoverride --add root $g 0750 \"$rk\" || exit 1; fi; \
-elif [ \"$cur\" != \"$want\" ]; then echo \"$rk has a dpkg-statoverride already ($cur): not replacing it\" >&2; exit 1; fi; done"
+        "fail() {{ echo \"$1\" >&2; exit 1; }}; {}\
+getent group $g >/dev/null || sudo groupadd --system $g || exit 1; \
+for rk in $(printf '%s\\n' $all | sort -u); do cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); \
+if [ -z \"$cur\" ]; then if [ -e \"$rk\" ]; then sudo dpkg-statoverride --update --add root $g 0750 \"$rk\" || exit 1; else sudo dpkg-statoverride --add root $g 0750 \"$rk\" || exit 1; fi; fi; done",
+        containers_group_checks()
     )
 }
 
@@ -2211,7 +2248,9 @@ mod tests {
     fn run_script(script: &str, stubs: &[(&str, &str)]) -> (i32, String, tempfile::TempDir) {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        for tool in ["cat", "ls", "awk", "readlink", "id", "sort", "cut"] {
+        for tool in [
+            "cat", "ls", "awk", "readlink", "id", "sort", "cut", "sed", "grep", "tr", "head",
+        ] {
             let real = ["/bin", "/usr/bin"]
                 .iter()
                 .map(|d| std::path::Path::new(d).join(tool))
@@ -2243,7 +2282,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_containers_check_names_every_missing_piece_together_and_passes_when_there_is_none() {
-        let (code, said, _d) = run_script(&containers_check_script(true), &[]);
+        let (code, said, _d) = run_script(&containers_check_script(Some(0x6000_0000)), &[]);
         assert_eq!(code, 1, "{said}");
         for want in [
             "uidmap",
@@ -2256,7 +2295,7 @@ mod tests {
         // Each piece present: none of the package messages is left (the kernel settings are the machine's own).
         let ok = "exit 0";
         let (_, said, _d) = run_script(
-            &containers_check_script(true),
+            &containers_check_script(Some(0x6000_0000)),
             &[
                 ("newuidmap", ok),
                 ("newgidmap", ok),
@@ -2292,10 +2331,10 @@ mod tests {
         assert!(sh.ends_with("--net-setup --subid-base 1610612736"), "{sh}");
         assert!(!net_setup_step(&NetOpts::default()).contains("subid"));
         // The check names a directory service unless a base is given.
-        let with_base = containers_check_script(true);
-        let without = containers_check_script(false);
-        assert!(!with_base.contains("directory service"));
-        assert!(without.contains("directory service") && without.contains("--subid-base"));
+        let with_base = containers_check_script(Some(0x6000_0000));
+        let without = containers_check_script(None);
+        assert!(!with_base.contains("source other than files"));
+        assert!(without.contains("source other than files") && without.contains("--subid-base"));
     }
 
     // rootlesskit is restricted to the daemons' group, and a override somebody else made is never replaced.
@@ -2390,6 +2429,161 @@ mod tests {
         assert_eq!(code, 1, "{said}");
         assert!(said.contains("primary group"), "{said}");
         assert!(!d.path().join("log").exists());
+    }
+
+    /// The pre-flight script against a scratch `netns.json` and `nsswitch.conf`; stubs that log whatever would change something.
+    #[cfg(unix)]
+    fn preflight(
+        base: Option<u32>,
+        netns: Option<&str>,
+        nsswitch: &str,
+        more: &[(&str, &str)],
+    ) -> (i32, String, tempfile::TempDir) {
+        let files = tempfile::tempdir().unwrap();
+        let state = files.path().join("netns.json");
+        if let Some(n) = netns {
+            std::fs::write(&state, n).unwrap();
+        }
+        let ns = files.path().join("nsswitch.conf");
+        std::fs::write(&ns, nsswitch).unwrap();
+        let mut stubs = vec![
+            (
+                "sudo",
+                "[ \"$1\" = cat ] && exec \"$@\"; echo sudo \"$@\" >> \"$LOG\"; exit 0",
+            ),
+            (
+                "dpkg-statoverride",
+                "[ \"$1\" = --list ] || echo \"$@\" >> \"$LOG\"",
+            ),
+        ];
+        stubs.extend_from_slice(more);
+        let sh = containers_check_script_at(
+            base,
+            &state.display().to_string(),
+            &ns.display().to_string(),
+        );
+        let (code, said, d) = run_script(&sh, &stubs);
+        drop(files);
+        (code, said, d)
+    }
+
+    // F3a: only the sources whose ids a file lists are local; any other one needs the admin's base. A base the server has already
+    // recorded stands without the option.
+    #[cfg(unix)]
+    #[test]
+    fn the_preflight_asks_for_a_base_for_every_account_source_a_file_does_not_list() {
+        for local in [
+            "passwd: files systemd\ngroup: files systemd\n",
+            "passwd: compat systemd extrausers\ngroup: compat systemd extrausers\n",
+            "passwd: files [SUCCESS=merge] systemd\nhosts: files dns sss\n",
+        ] {
+            let (_, said, _d) = preflight(None, None, local, &[]);
+            assert!(!said.contains("source other than files"), "{local}: {said}");
+        }
+        for (remote, source) in [
+            ("passwd: files cache_oslogin oslogin\n", "cache_oslogin"),
+            ("passwd: files systemd\ngroup: files aad\n", "aad"),
+            ("passwd: files nis\n", "nis"),
+            ("group: files db\n", "db"),
+            ("passwd: files [NOTFOUND=return] sss # x\n", "sss"),
+            ("passwd: files vendorx\n", "vendorx"),
+        ] {
+            let (code, said, _d) = preflight(None, None, remote, &[]);
+            assert_eq!(code, 1, "{remote}: {said}");
+            assert!(said.contains(&format!("({source} in")), "{remote}: {said}");
+            // The admin's base, given now or recorded before, is what lets it through.
+            let (_, said, _d) = preflight(Some(0x6000_0000), None, remote, &[]);
+            assert!(
+                !said.contains("source other than files"),
+                "{remote}: {said}"
+            );
+            let (_, said, _d) = preflight(
+                None,
+                Some("{\n  \"subid_base\": 1610612736,\n  \"subid_ranges\": {}\n}\n"),
+                remote,
+                &[],
+            );
+            assert!(
+                !said.contains("source other than files"),
+                "{remote}: {said}"
+            );
+        }
+    }
+
+    // N2: a base that would move ranges crewmates already have is refused before anything is written, not at the server's setup.
+    #[cfg(unix)]
+    #[test]
+    fn a_base_that_cannot_move_existing_ranges_is_refused_by_the_preflight() {
+        let local = "passwd: files\n";
+        let with = "{\n  \"subid_ranges\": {\n    \"atlas-cm-aaaaaaaaaaaa\": 0\n  },\n  \"subid_next\": 1\n}\n";
+        let (code, said, d) = preflight(Some(0x6000_0000), Some(with), local, &[]);
+        assert_eq!(code, 1, "{said}");
+        assert!(
+            said.contains("already have subuid ranges from 1879048192"),
+            "{said}"
+        );
+        assert!(!d.path().join("log").exists(), "nothing changed");
+        // The base they already have is no change, and without ranges any base is fine.
+        let same = with.replace(
+            "{\n  \"subid_ranges",
+            "{\n  \"subid_base\": 1610612736,\n  \"subid_ranges",
+        );
+        for (base, text) in [
+            (0x6000_0000, same.as_str()),
+            (0x7000_0000, with),
+            (
+                0x6000_0000,
+                "{\n  \"subid_ranges\": {},\n  \"subid_next\": 0\n}\n",
+            ),
+        ] {
+            let (_, said, _d) = preflight(Some(base), Some(text), local, &[]);
+            assert!(!said.contains("cannot move"), "{base:#x}: {said}");
+        }
+        let (_, said, _d) = preflight(Some(0x6000_0000), None, local, &[]);
+        assert!(!said.contains("cannot move"), "{said}");
+    }
+
+    // N2: what the group step would refuse is refused by the pre-flight, and a refused install has created, added and
+    // restarted nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_group_or_override_leaves_the_server_untouched_in_the_preflight() {
+        let members = (
+            "getent",
+            "case $1 in group) echo 'atlas-crew-ctr:x:988:alice';; esac",
+        );
+        let (code, said, d) = preflight(Some(0x6000_0000), None, "passwd: files\n", &[members]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("has members"), "{said}");
+        assert!(!d.path().join("log").exists(), "nothing changed");
+        let primary = (
+            "getent",
+            "case $1 in group) echo 'atlas-crew-ctr:x:988:';; passwd) echo 'bob:x:1000:988::/h:/bin/sh';; esac",
+        );
+        let (code, said, d) = preflight(Some(0x6000_0000), None, "passwd: files\n", &[primary]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("primary group"), "{said}");
+        assert!(!d.path().join("log").exists());
+        // Somebody else's override on a rootlesskit, which the step would refuse half way through the install.
+        let foreign = (
+            "dpkg-statoverride",
+            "[ \"$1\" = --list ] && echo \"root docker 750 $2\"; [ \"$1\" = --list ] || echo \"$@\" >> \"$LOG\"; exit 0",
+        );
+        let (code, said, d) = preflight(Some(0x6000_0000), None, "passwd: files\n", &[foreign]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("dpkg-statoverride already"), "{said}");
+        assert!(!d.path().join("log").exists());
+        // A refresh has no other pre-flight: its own read-only check says the same.
+        let (code, said, d) = run_script(
+            &containers_group_check_script(),
+            &[foreign, ("sudo", "echo sudo \"$@\" >> \"$LOG\"")],
+        );
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("dpkg-statoverride already"), "{said}");
+        assert!(!d.path().join("log").exists());
+        // And with nothing in the way it passes.
+        let (code, said, _d) = run_script(&containers_group_check_script(), &[]);
+        assert_eq!(code, 0, "{said}");
     }
 
     // Uninstall takes the group restriction off rootlesskit again, and only an override that names our group.

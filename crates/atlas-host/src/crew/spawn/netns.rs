@@ -25,20 +25,15 @@ use super::layout::{GUARD_PORTS, HOOK_PORT};
 use super::provision::{NEVER, NEVER6, Policy, deny_rules, dns_rules, port_rules};
 use super::validate::{Refused, slug_of};
 
+use super::layout::LOCAL_ACCOUNT_SOURCES;
 pub use super::layout::{
     FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE,
-    NET_TABLE, check_subid_base,
+    NET_TABLE, SUBID_BASE, check_subid_base,
 };
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
 /// The crewmate's side of its veth, inside its namespace.
 pub const PEER_IF: &str = "vc";
-/// First uid of the ranges rootless containers map (`/etc/subuid`): `0x7000_0000`. Above everything that hands out ids from below:
-/// `SUB_UID_MAX` of `/etc/login.defs` (600 100 000 by default, a person's range is cut from the bottom of it) and systemd's
-/// container range (ends at `0x6FFF_FFFF`); below 2^31, because some tools read a `uid_t` as signed (systemd's own uid
-/// documentation says to avoid ids from there up). One 65 536-wide block per crewmate that has containers, never given to
-/// another, [`SUBID_RANGES`] blocks in all.
-pub const SUBID_BASE: u32 = 0x7000_0000;
 /// How many blocks fit between [`SUBID_BASE`] and 2^31.
 pub const SUBID_RANGES: u32 = (0x8000_0000 - SUBID_BASE) / SUBID_COUNT;
 /// Width of one crewmate's subuid/subgid range.
@@ -202,6 +197,15 @@ impl NetState {
                 format!("{}: {e}", path.display()),
             )
         })?;
+        // A base that is not one `--subid-base` could have set would wrap the ranges into ids of real users, or shift every block.
+        if let Some(base) = state.subid_base {
+            check_subid_base(base).map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{}: subid_base: {e}", path.display()),
+                )
+            })?;
+        }
         // A range index outside the block would wrap into ids of real users: a corrupt or tampered file is refused, never read.
         if state.subid_next > state.subid_blocks()
             || state
@@ -285,7 +289,7 @@ impl NetState {
 
     /// How many ranges fit between [`NetState::subid_base`] and 2^31.
     pub fn subid_blocks(&self) -> u32 {
-        (0x8000_0000 - self.subid_base()) / SUBID_COUNT
+        0x8000_0000u32.saturating_sub(self.subid_base()) / SUBID_COUNT
     }
 
     /// The subuid/subgid range of `user`: `(start, count)`, when it was given one.
@@ -303,7 +307,7 @@ impl NetState {
     pub fn subids_for(&mut self, user: &str, taken: &[(u32, u32)]) -> Result<(u32, u32), String> {
         slug_of(user).map_err(|e| e.to_string())?;
         let overlaps = |start: u32| {
-            let end = start + SUBID_COUNT;
+            let end = start.saturating_add(SUBID_COUNT);
             taken
                 .iter()
                 .find(|(s, c)| *s < end && start < s.saturating_add(*c))
@@ -313,7 +317,7 @@ impl NetState {
             return match overlaps(start) {
                 Some((s, c)) => Err(format!(
                     "the range {start}-{} of this crewmate overlaps {s}:{c} (/etc/subuid, /etc/subgid, an account or group of this machine, or an id range of its directory service)",
-                    start + count - 1
+                    start.saturating_add(count) - 1
                 )),
                 None => Ok((start, count)),
             };
@@ -321,7 +325,12 @@ impl NetState {
         let (base, blocks) = (self.subid_base(), self.subid_blocks());
         let mut index = self.subid_next;
         while index < blocks {
-            let start = base + index * SUBID_COUNT;
+            let Some(start) = index
+                .checked_mul(SUBID_COUNT)
+                .and_then(|o| base.checked_add(o))
+            else {
+                break;
+            };
             index += 1;
             if overlaps(start).is_some() || FOREIGN_UIDS.contains(&start) {
                 continue;
@@ -334,19 +343,35 @@ impl NetState {
     }
 }
 
-/// The directory service `nsswitch.conf` names for passwd or group (`sss`, `winbind`, `ldap`), if any: accounts that
-/// `getpwuid` can find and no file lists, so a block of ids cannot be proved free by reading files.
-pub fn remote_accounts(nsswitch: &str) -> Option<&'static str> {
+/// The first source `nsswitch.conf` names for passwd or group that is not one whose ids a file lists
+/// ([`LOCAL_ACCOUNT_SOURCES`]: `files`, `compat`, `systemd`, `extrausers`): `sss`, `winbind`, `ldap`, `oslogin`, `aad`, `nis`,
+/// `db`, anything a third party adds. Those hand out accounts that `getpwuid` can find and no file lists, so a block of ids
+/// cannot be proved free by reading files. A list of the local ones, not of the remote ones: a source nobody here has heard of
+/// is not proved to stay out of the block.
+pub fn remote_accounts(nsswitch: &str) -> Option<String> {
     nsswitch
         .lines()
         .map(|l| l.split('#').next().unwrap_or_default())
         .filter_map(|l| l.split_once(':'))
         .filter(|(db, _)| matches!(db.trim(), "passwd" | "group"))
-        .flat_map(|(_, sources)| sources.split_whitespace())
-        .find_map(|src| {
-            let src = src.split('[').next().unwrap_or(src);
-            ["sss", "winbind", "ldap"].into_iter().find(|s| *s == src)
+        .flat_map(|(_, sources)| {
+            // `[NOTFOUND=return]` and the like say what to do after a source; they are not sources.
+            let mut plain = String::new();
+            let mut skip = false;
+            for c in sources.chars() {
+                match c {
+                    '[' => skip = true,
+                    ']' => skip = false,
+                    _ if !skip => plain.push(c),
+                    _ => {}
+                }
+            }
+            plain
+                .split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
         })
+        .find(|src| !LOCAL_ACCOUNT_SOURCES.contains(&src.as_str()))
 }
 
 /// Every id of an account in `passwd` or a group in `group` (`name:x:id:...`): single ids, as ranges of one.
@@ -382,7 +407,8 @@ pub fn idmap_ranges(sssd: &str, smb: &str) -> Vec<(u32, u32)> {
         let line = line.trim();
         if line.starts_with('[') {
             close(section.take(), &mut out);
-            section = Some((None, None, false));
+            // The line [`read_sssd`] puts between files: keys that follow it belong to no domain.
+            section = (line != SSSD_FILE_BOUNDARY).then_some((None, None, false));
         } else if let (Some(sec), Some((k, v))) = (section.as_mut(), line.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
             match k {
@@ -413,6 +439,55 @@ pub fn idmap_ranges(sssd: &str, smb: &str) -> Vec<(u32, u32)> {
         }
     }
     out
+}
+
+const SSSD_FILE_BOUNDARY: &str = "[atlas-file-boundary]";
+
+/// `sssd.conf` followed by the `conf.d/*.conf` beside it in name order (SSSD reads them in that order; realmd and most packages
+/// put their domains there), each file set off by a section line of its own so that keys of one never land in the section of
+/// another. A file that cannot be read adds nothing.
+pub fn read_sssd(conf: &Path) -> String {
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    let mut text = read(conf);
+    let mut drops: Vec<_> = conf
+        .parent()
+        .map(|d| d.join("conf.d"))
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "conf")
+                && !p
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
+        .collect();
+    drops.sort();
+    for d in drops {
+        text.push_str(&format!("\n{SSSD_FILE_BOUNDARY}\n"));
+        text.push_str(&read(&d));
+    }
+    text
+}
+
+/// `smb.conf` followed by the files its `include = <path>` lines name: one level, as a path without a macro (`%U`, `%m`) can
+/// be read ahead of time. An included file's own includes are not followed.
+pub fn read_smb(conf: &Path) -> String {
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    let mut text = read(conf);
+    let includes: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .filter(|(k, _)| k.trim() == "include")
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty() && !v.contains('%'))
+        .collect();
+    for path in includes {
+        text.push('\n');
+        text.push_str(&read(Path::new(&path)));
+    }
+    text
 }
 
 /// The ranges `/etc/subuid` or `/etc/subgid` (`name:start:count` lines) give to anyone but `except`.
@@ -708,6 +783,12 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
         }
         state.subid_base = Some(base);
         said.push(format!("the crewmates' subuid ranges start at {base:#x}"));
+        if base < SUBID_BASE {
+            said.push(format!(
+                "warning: {base:#x} is below {SUBID_BASE:#x}: systemd-nspawn's `--private-users=pick` takes ids from \
+                 0x80000 to 0x6fffffff without writing them to /etc/subuid, so a block there can overlap a container of its"
+            ));
+        }
     }
     if opts.off {
         state.enabled = false;
@@ -1642,26 +1723,46 @@ mod tests {
     // F3a: a directory service in NSS, and the id ranges it maps accounts into.
     #[test]
     fn a_directory_service_in_nsswitch_is_found_and_its_id_ranges_are_read() {
+        let remote = |t: &str| remote_accounts(t);
         assert_eq!(
-            remote_accounts("passwd: files systemd\ngroup: files systemd\n"),
+            remote("passwd: files systemd\ngroup: files systemd\n"),
             None
         );
         assert_eq!(
-            remote_accounts("passwd:         files sss systemd\n"),
+            remote("passwd: compat systemd extrausers\ngroup: compat extrausers\n"),
+            None
+        );
+        assert_eq!(
+            remote("passwd:         files sss systemd\n").as_deref(),
             Some("sss")
         );
         assert_eq!(
-            remote_accounts("group: files winbind # comment\n"),
+            remote("group: files winbind # comment\n").as_deref(),
             Some("winbind")
         );
-        assert_eq!(remote_accounts("passwd: compat ldap\n"), Some("ldap"));
+        assert_eq!(remote("passwd: compat ldap\n").as_deref(), Some("ldap"));
+        // Every other source is remote: a list of the local ones, not of the ones somebody thought of.
+        for (text, want) in [
+            ("passwd: files cache_oslogin oslogin\n", "cache_oslogin"),
+            ("group: files aad\n", "aad"),
+            ("passwd: files nis\n", "nis"),
+            ("passwd: db files\n", "db"),
+            ("passwd: files vendorx\n", "vendorx"),
+        ] {
+            assert_eq!(remote(text).as_deref(), Some(want), "{text}");
+        }
         assert_eq!(
-            remote_accounts("hosts: files sss\n"),
+            remote("hosts: files sss\n"),
             None,
             "only passwd and group are about ids"
         );
+        // What follows a source in brackets is an action, not a source, whatever it holds.
         assert_eq!(
-            remote_accounts("passwd: files [NOTFOUND=return] sss\n"),
+            remote("passwd: files [SUCCESS=merge NOTFOUND=return] systemd\n"),
+            None
+        );
+        assert_eq!(
+            remote("passwd: files [NOTFOUND=return] sss\n").as_deref(),
             Some("sss")
         );
         // sssd: an explicit range, the AD default (no range written), and a domain that maps nothing.
@@ -1673,6 +1774,124 @@ mod tests {
         );
         let smb = "[global]\n   idmap config * : backend = tdb\n   idmap config * : range = 3000-7999\n   idmap config CORP : range = 10000 - 999999\n";
         assert_eq!(idmap_ranges("", smb), vec![(3000, 5000), (10_000, 990_000)]);
+    }
+
+    // F3a: the drop-ins of sssd and the files smb.conf includes are read too, in order.
+    #[test]
+    fn sssd_drop_ins_and_smb_includes_are_part_of_the_idmap_ranges() {
+        let d = tempfile::tempdir().unwrap();
+        let sssd = d.path().join("sssd.conf");
+        std::fs::create_dir(d.path().join("conf.d")).unwrap();
+        std::fs::write(&sssd, "[sssd]\ndomains = a\n").unwrap();
+        std::fs::write(
+            d.path().join("conf.d/20-b.conf"),
+            "[domain/b]\nid_provider = ldap\nldap_idmap_range_min = 3000000\nldap_idmap_range_max = 3999999\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("conf.d/10-a.conf"),
+            "[domain/a]\nid_provider = ad\n",
+        )
+        .unwrap();
+        // Not a drop-in: wrong suffix, and a hidden file.
+        std::fs::write(
+            d.path().join("conf.d/30-c.conf.bak"),
+            "[domain/c]\nid_provider = ad\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("conf.d/.40.conf"),
+            "[domain/d]\nid_provider = ad\n",
+        )
+        .unwrap();
+        // A drop-in that is only keys never lands in the section of the one before it.
+        std::fs::write(
+            d.path().join("conf.d/15-keys.conf"),
+            "ldap_idmap_range_min = 5\n",
+        )
+        .unwrap();
+        assert_eq!(
+            idmap_ranges(&read_sssd(&sssd), ""),
+            vec![(200_000, 2_000_000_001), (3_000_000, 1_000_000)]
+        );
+        let extra = d.path().join("domains.conf");
+        std::fs::write(&extra, "idmap config CORP : range = 10000-19999\n").unwrap();
+        let smb = d.path().join("smb.conf");
+        std::fs::write(
+            &smb,
+            format!(
+                "[global]\n   idmap config * : range = 3000-7999\n   include = {}\n   include = /nonexistent/%U.conf\n",
+                extra.display()
+            ),
+        )
+        .unwrap();
+        // The included file's own include is not followed (one level).
+        let deeper = d.path().join("deeper.conf");
+        std::fs::write(&deeper, "idmap config DEEP : range = 50000-59999\n").unwrap();
+        std::fs::write(
+            &extra,
+            format!(
+                "idmap config CORP : range = 10000-19999\ninclude = {}\n",
+                deeper.display()
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            idmap_ranges("", &read_smb(&smb)),
+            vec![(3000, 5000), (10_000, 10_000)]
+        );
+        // Nothing there: nothing read.
+        assert_eq!(read_sssd(&d.path().join("none/sssd.conf")), "");
+        assert_eq!(read_smb(&d.path().join("none.conf")), "");
+    }
+
+    // N1: a stored base that `--subid-base` could not have set is refused when the file is read, and a hand-made one never wraps.
+    #[test]
+    fn a_stored_subid_base_that_could_wrap_or_shift_the_blocks_is_refused_at_load() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("netns.json");
+        let with = |base: u32| {
+            let s = NetState {
+                subid_base: Some(base),
+                ..NetState::default()
+            };
+            std::fs::write(&path, serde_json::to_string(&s).unwrap()).unwrap();
+            NetState::load(&path)
+        };
+        for bad in [0x9000_0000, 0x8000_0000, 0x7000_0001, 0, 0xFFFF_0000] {
+            let e = with(bad).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{bad:#x}");
+            assert!(e.to_string().contains("subid_base"), "{bad:#x}: {e}");
+        }
+        assert_eq!(with(0x6000_0000).unwrap().subid_base(), 0x6000_0000);
+        // Even a state built in memory with such a base never gives a wrapped id.
+        let mut s = NetState {
+            subid_base: Some(0xFFFF_0000),
+            ..NetState::default()
+        };
+        assert_eq!(s.subid_blocks(), 0);
+        assert!(s.subids_for(&user('a'), &[]).is_err());
+    }
+
+    // The install says when a base lies where systemd-nspawn picks ids from.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_base_below_the_default_is_warned_about() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("netns.json");
+        let opts = |base| SetupOpts {
+            subid_base: Some(base),
+            off: true,
+            ..SetupOpts::default()
+        };
+        let said = setup(&opts(0x6000_0000), &path).unwrap();
+        assert!(
+            said.iter()
+                .any(|l| l.contains("warning") && l.contains("nspawn")),
+            "{said:?}"
+        );
+        let said = setup(&opts(0x7000_0000), &path).unwrap();
+        assert!(!said.iter().any(|l| l.contains("warning")), "{said:?}");
     }
 
     // The admin's base: valid ones only, and the legacy purge treats ranges inside it as ours.

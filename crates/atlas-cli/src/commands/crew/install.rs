@@ -212,9 +212,7 @@ async fn containers_mode(p: &Priv<'_>, args: &InstallArgs) -> Result<isolation::
     use isolation::ContainersMode::{Install, Off, Refresh};
     if args.containers {
         let o = p
-            .exec(&isolation::containers_check_script(
-                args.subid_base.is_some(),
-            ))
+            .exec(&isolation::containers_check_script(args.subid_base))
             .await?;
         if o.code != 0 {
             bail!(
@@ -233,7 +231,21 @@ async fn containers_mode(p: &Priv<'_>, args: &InstallArgs) -> Result<isolation::
             isolation::CONTAINERS_UNIT
         ))
         .await?;
-    Ok(if have.code == 0 { Refresh } else { Off })
+    if have.code != 0 {
+        return Ok(Off);
+    }
+    // A refresh runs the group step again: what it would refuse is asked first, so a refused refresh has changed nothing.
+    let o = p.exec(&isolation::containers_group_check_script()).await?;
+    if o.code != 0 {
+        bail!(
+            "{}",
+            t!(
+                "cmd_crew_install_containers_missing",
+                reason = o.stderr.trim()
+            )
+        );
+    }
+    Ok(Refresh)
 }
 
 async fn run_install(args: InstallArgs) -> Result<()> {

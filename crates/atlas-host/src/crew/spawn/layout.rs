@@ -33,6 +33,12 @@ pub const PROVISION_SOCKET_PATH: &str = "/run/atlas-crew/provision.sock";
 pub const CONTAINERS_SOCKET_PATH: &str = "/run/atlas-crew/containers.sock";
 /// What the spawn helper answers a container request with: they are served by the containers helper, on its own socket.
 pub const NOT_IN_THIS_HELPER: &str = "the spawn helper never starts container daemons: they run in atlas-crew-containers.service (`atlas crew install <server> --containers` adds it)";
+/// First uid of the ranges rootless containers map (`/etc/subuid`): `0x7000_0000`. Above everything that hands out ids from below:
+/// `SUB_UID_MAX` of `/etc/login.defs` (600 100 000 by default, a person's range is cut from the bottom of it) and systemd's
+/// container range (ends at `0x6FFF_FFFF`); below 2^31, because some tools read a `uid_t` as signed (systemd's own uid
+/// documentation says to avoid ids from there up). One 65 536-wide block per crewmate that has containers, never given to
+/// another, `netns::SUBID_RANGES` blocks in all.
+pub const SUBID_BASE: u32 = 0x7000_0000;
 /// Whether `base` can start the block of subuid ranges (`atlas crew install --subid-base`): a multiple of the range width (65536)
 /// that leaves room for at least one range below 2^31. Here, not in `netns`, because the CLI checks it on every OS.
 pub fn check_subid_base(base: u32) -> Result<(), String> {
@@ -45,6 +51,10 @@ pub fn check_subid_base(base: u32) -> Result<(), String> {
     }
     Ok(())
 }
+/// The sources of `passwd` and `group` in `nsswitch.conf` whose accounts a file lists (`/etc/passwd`, `/etc/group`,
+/// `/var/lib/extrausers/*`) or whose ids lie below every subid base (`systemd`: dynamic users, homed). Any other source can
+/// hold accounts no file shows, so the default subuid base is not given on a server that names one.
+pub const LOCAL_ACCOUNT_SOURCES: [&str; 4] = ["files", "compat", "systemd", "extrausers"];
 /// The group that alone may run `/usr/bin/rootlesskit` (`dpkg-statoverride root:<group> 0750`): the containers helper gives it
 /// as the one supplementary group of a daemon's tree, and every other process of a crewmate has none.
 pub const CONTAINERS_GROUP: &str = "atlas-crew-ctr";

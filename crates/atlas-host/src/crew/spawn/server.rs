@@ -80,40 +80,45 @@ pub fn egress_loaded() -> io::Result<()> {
 
 /// [`egress_loaded`] with the `nft` to ask and the namespace state file to read (the provisioning service asks with its own: it
 /// has `CAP_NET_ADMIN`, which `nft list` needs even to read, and the containers unit has not).
+///
+/// One `nft list tables` for both tables: a spawn asks this twice (the helper's own check and the provisioning service's before it
+/// hands out a namespace), and a request should cost two `nft` runs, not four. In namespace mode the forward and input chains of the
+/// crewmates' veths are a table of their own, and a crewmate must not start without it either.
 pub fn egress_loaded_via(nft: &str, net_state: &std::path::Path) -> io::Result<()> {
     let out = std::process::Command::new(nft)
-        .args(["list", "table", "inet", "atlas_crew"])
+        .args(["list", "tables"])
         .stdin(std::process::Stdio::null())
         .output()?;
-    if out.status.success() {
-        return net_table_loaded(nft, net_state);
+    let said = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(io::Error::other(format!(
+            "the firewall tables cannot be listed ({}), so crewmates are not started: they would reach each other and the \
+             server's network",
+            said.trim()
+        )));
     }
-    Err(io::Error::other(format!(
-        "the firewall table atlas_crew is not loaded ({}), so crewmates are not started: they would reach each other and the \
-         server's network. `systemctl restart atlas-crew-egress` loads it again",
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
-}
-
-/// In namespace mode the forward and input chains of the crewmates' veths are a table of their own, and a crewmate must
-/// not start without it either.
-fn net_table_loaded(nft: &str, net_state: &std::path::Path) -> io::Result<()> {
-    if !matches!(super::netns::enabled_in(net_state), Ok(true) | Err(_)) {
-        return Ok(());
+    let tables = String::from_utf8_lossy(&out.stdout);
+    let loaded = |name: &str| {
+        tables
+            .lines()
+            .any(|l| l.split_whitespace().eq(["table", "inet", name]))
+    };
+    if !loaded("atlas_crew") {
+        return Err(io::Error::other(
+            "the firewall table atlas_crew is not loaded, so crewmates are not started: they would reach each other and the \
+             server's network. `systemctl restart atlas-crew-egress` loads it again",
+        ));
     }
-    let out = std::process::Command::new(nft)
-        .args(["list", "table", "inet", super::netns::NET_TABLE])
-        .stdin(std::process::Stdio::null())
-        .output()?;
-    if out.status.success() {
-        return Ok(());
+    if matches!(super::netns::enabled_in(net_state), Ok(true) | Err(_))
+        && !loaded(super::netns::NET_TABLE)
+    {
+        return Err(io::Error::other(format!(
+            "the firewall table {} is not loaded, so crewmates are not started: their network is theirs alone and nothing \
+             would judge it. `systemctl restart atlas-crew-net` loads it again",
+            super::netns::NET_TABLE
+        )));
     }
-    Err(io::Error::other(format!(
-        "the firewall table {} is not loaded ({}), so crewmates are not started: their network is theirs alone and nothing \
-         would judge it. `systemctl restart atlas-crew-net` loads it again",
-        super::netns::NET_TABLE,
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
+    Ok(())
 }
 
 /// The helper's own question to the provisioning service, which holds the namespaces: `None` when the server does not run
@@ -1737,6 +1742,77 @@ mod tests {
         // And with the table there, the same request runs (the rig's default).
         let ok = rig();
         ok.client.spawn(&req(&ok, Mode::Pipe, "true")).unwrap();
+    }
+
+    // N3 (and the old S-C): the check asks `nft` once and refuses on whichever table is missing, in namespace mode and out of it,
+    // and says which one.
+    #[test]
+    fn the_firewall_check_is_one_nft_run_and_names_the_missing_table_in_both_modes() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("log");
+        let tables = d.path().join("tables");
+        let nft = d.path().join("nft");
+        std::fs::write(
+            &nft,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {}\n[ \"$1 $2\" = 'list tables' ] || exit 9\ncat {}\n",
+                log.display(),
+                tables.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&nft, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let state = |on: bool| {
+            let p = d.path().join(format!("netns-{on}.json"));
+            let s = super::super::netns::NetState {
+                enabled: on,
+                ..Default::default()
+            };
+            s.save(&p).unwrap();
+            p
+        };
+        let (off, on) = (state(false), state(true));
+        let check = |p: &std::path::Path| egress_loaded_via(nft.to_str().unwrap(), p);
+        let calls = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+
+        std::fs::write(&tables, "table inet atlas_crew\ntable ip atlas_crew_nat\n").unwrap();
+        // Out of namespace mode the egress table is all there is to ask for.
+        check(&off).unwrap();
+        assert_eq!(calls(), 1, "one nft run per check");
+        // In namespace mode the table of the veths is asked for too, in the same run.
+        let e = check(&on).unwrap_err().to_string();
+        assert!(e.contains("atlas_crew_net is not loaded"), "{e}");
+        assert_eq!(calls(), 2);
+        std::fs::write(
+            &tables,
+            "table inet atlas_crew\ntable inet atlas_crew_net\n",
+        )
+        .unwrap();
+        check(&on).unwrap();
+        assert_eq!(calls(), 3);
+        // The egress table missing is refused in both modes.
+        std::fs::write(&tables, "table inet atlas_crew_net\ntable inet other\n").unwrap();
+        for p in [&off, &on] {
+            let e = check(p).unwrap_err().to_string();
+            assert!(
+                e.contains("atlas_crew is not loaded") && e.contains("atlas-crew-egress"),
+                "{e}"
+            );
+        }
+        // A name that only starts like ours is not ours.
+        std::fs::write(&tables, "table inet atlas_crew_x\n").unwrap();
+        assert!(check(&off).is_err());
+        // `nft` failing is a refusal too, never "loaded".
+        let e = egress_loaded_via("/usr/bin/false", &off)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cannot be listed"), "{e}");
     }
 
     // The real check: `nft list table inet atlas_crew` says no on a machine where nothing loaded it (a developer's, a CI

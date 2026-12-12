@@ -551,6 +551,8 @@ pub struct System {
     pub nsswitch: PathBuf,
     pub sssd_conf: PathBuf,
     pub smb_conf: PathBuf,
+    /// `extrausers`' passwd and group files (libnss-extrausers), whose accounts `nsswitch.conf` may add to the local ones.
+    pub extrausers: PathBuf,
     /// The network namespaces this service holds.
     pub nets: netns::Namespaces,
 }
@@ -580,6 +582,7 @@ impl System {
             nsswitch: PathBuf::from("/etc/nsswitch.conf"),
             sssd_conf: PathBuf::from("/etc/sssd/sssd.conf"),
             smb_conf: PathBuf::from("/etc/samba/smb.conf"),
+            extrausers: PathBuf::from("/var/lib/extrausers"),
             nets: Default::default(),
         }
     }
@@ -910,10 +913,14 @@ impl System {
         taken.extend(netns::subid_ranges_of(&gids, user));
         // Proved free from files, not sampled: every local account and group, and the id ranges a directory service maps.
         let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
-        taken.extend(netns::account_ids(&read(&self.passwd), &read(&self.group)));
+        let extra = |f: &str| read(&self.extrausers.join(f));
+        taken.extend(netns::account_ids(
+            &format!("{}\n{}", read(&self.passwd), extra("passwd")),
+            &format!("{}\n{}", read(&self.group), extra("group")),
+        ));
         taken.extend(netns::idmap_ranges(
-            &read(&self.sssd_conf),
-            &read(&self.smb_conf),
+            &netns::read_sssd(&self.sssd_conf),
+            &netns::read_smb(&self.smb_conf),
         ));
         // Accounts a file cannot list: the default base is given only where all of them are local. With a directory service in
         // NSS the admin names a base (`atlas crew install --containers --subid-base`) that lies outside its ids.
@@ -922,7 +929,7 @@ impl System {
             && let Some(source) = netns::remote_accounts(&read(&self.nsswitch))
         {
             return Err(io::Error::other(format!(
-                "this server takes accounts from a directory service ({source} in nsswitch.conf), whose ids cannot be proved free of \
+                "this server takes accounts from a source other than files ({source} in nsswitch.conf), whose ids cannot be proved free of \
                  the default subuid base {:#x}: name a base outside them with `atlas crew install <server> --containers --subid-base <N>` \
                  (a multiple of 65536, below 2^31)",
                 netns::SUBID_BASE
@@ -2178,7 +2185,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         std::fs::write(
             &nft,
             format!(
-                "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -c ] && [ -e {fail} ] && {{ echo 'syntax error' >&2; exit 1; }}\n[ \"$1\" = list ] && [ -e {missing} ] && {{ echo 'Error: No such file or directory' >&2; exit 1; }}\nexit 0\n",
+                "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -c ] && [ -e {fail} ] && {{ echo 'syntax error' >&2; exit 1; }}\n[ \"$1 $2\" = 'list tables' ] && [ ! -e {missing} ] && {{ echo 'table inet atlas_crew'; echo 'table inet atlas_crew_net'; }}\nexit 0\n",
                 log = nft_log.display(),
                 fail = dir.path().join("nft-fails").display(),
                 missing = dir.path().join("table-missing").display()
@@ -2203,6 +2210,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.nsswitch = dir.path().join("nsswitch.conf");
         system.sssd_conf = dir.path().join("sssd.conf");
         system.smb_conf = dir.path().join("smb.conf");
+        system.extrausers = dir.path().join("extrausers");
         system.resolv = dir.path().join("resolv.conf");
         system.net_state = dir.path().join("netns.json");
         system.net_rules = dir.path().join("netns.nft");
@@ -2952,6 +2960,63 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         .unwrap();
         sb.system.subids(A).unwrap();
         assert_eq!(range_of(&sb), Some((0x6001_0000, netns::SUBID_COUNT)));
+    }
+
+    // F3a: any source of accounts a file does not list is a reason to ask for a base (oslogin, aad, nis ...), and the accounts of
+    // `extrausers`, the drop-ins of sssd and the files smb.conf includes are part of what the block is checked against.
+    #[test]
+    fn any_unlisted_account_source_needs_a_base_and_extrausers_and_drop_ins_are_read() {
+        for src in ["cache_oslogin oslogin", "aad", "nis", "db", "vendorx"] {
+            let sb = with_account(1);
+            std::fs::write(
+                &sb.system.nsswitch,
+                format!("passwd: files {src}\ngroup: files\n"),
+            )
+            .unwrap();
+            let e = sb.system.subids(A).unwrap_err().to_string();
+            assert!(e.contains("--subid-base"), "{src}: {e}");
+            assert_eq!(range_of(&sb), None, "{src}");
+        }
+        // extrausers is local: listed, and its accounts are read from its own files.
+        let sb = with_account(1);
+        std::fs::write(
+            &sb.system.nsswitch,
+            "passwd: files extrausers\ngroup: files extrausers\n",
+        )
+        .unwrap();
+        std::fs::create_dir(&sb.system.extrausers).unwrap();
+        std::fs::write(
+            sb.system.extrausers.join("passwd"),
+            format!("eve:x:{}:100::/h:/bin/sh\n", netns::SUBID_BASE + 5),
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(
+            range_of(&sb),
+            Some((netns::SUBID_BASE + netns::SUBID_COUNT, netns::SUBID_COUNT)),
+            "the block of eve's id is skipped"
+        );
+        // A domain in a conf.d drop-in of sssd and an smb.conf include, both mapping into blocks of the admin's base.
+        let sb = with_account(2);
+        let mut net = netns::NetState::load(&sb.system.net_state).unwrap();
+        net.subid_base = Some(0x6000_0000);
+        net.save(&sb.system.net_state).unwrap();
+        let conf_d = sb.system.sssd_conf.with_file_name("conf.d");
+        std::fs::create_dir(&conf_d).unwrap();
+        std::fs::write(
+            conf_d.join("corp.conf"),
+            "[domain/corp]\nid_provider = ldap\nldap_idmap_range_min = 1610612736\nldap_idmap_range_max = 1610678271\n",
+        )
+        .unwrap();
+        let inc = sb.system.smb_conf.with_file_name("idmap.conf");
+        std::fs::write(&inc, "idmap config X : range = 1610678272-1610743807\n").unwrap();
+        std::fs::write(
+            &sb.system.smb_conf,
+            format!("[global]\ninclude = {}\n", inc.display()),
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(range_of(&sb), Some((0x6002_0000, netns::SUBID_COUNT)));
     }
 
     // F1: the crewmates' tables are checked where `nft list` can run (this service has `CAP_NET_ADMIN`): a namespace is not handed

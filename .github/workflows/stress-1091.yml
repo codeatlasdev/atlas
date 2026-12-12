@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["55037284e1c5ba21cdb74b3e8b5fdd645a12ec0c", "b5d23a3305dbe68b1a370ed69e8783d3c43eb300"]
+        ref: ["55037284e1c5ba21cdb74b3e8b5fdd645a12ec0c", "aa8f883e52be2721fa1324dd90fb3538d07469f8"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,4 +30,5 @@ jobs:
       - name: Stress the taint test under CPU load
         run: |
           for i in $(seq 1 $(( $(nproc) * 2 ))); do (timeout 3000 sh -c 'while :; do :; done' &) ; done
-          cargo nextest run -p atlas-host --locked --no-fail-fast --stress-count 300 -E 'test(a_tainted_tasks_end_leaves_the_clean_sibling_and_the_other_sessions_alone)' 2>&1 | tail -40
+          cargo nextest run -p atlas-host --locked --no-fail-fast --stress-count 600 -E 'test(a_tainted_tasks_end_leaves_the_clean_sibling_and_the_other_sessions_alone)' > out.txt 2>&1 || true
+          sed 's/\x1b\[[0-9;]*m//g' out.txt | grep -aE 'Summary|panicked|was ended|assertion|left:|right:' | sort | uniq -c | sort -rn | head -20

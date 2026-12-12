@@ -58,9 +58,11 @@ impl Handoff {
     }
 }
 
-/// The terminal agent of `task` a live upgrade handed over, when it is still running and its token came with it: the agent of
-/// a crewmate that is not its own user holds the task's token (`task_hooks`), one that is has the crewmate's, which the
-/// store keeps. An agent that cannot be served as before is not this: recovery ends it and the task is resumed.
+/// The terminal agent of `task` a live upgrade handed over, when it is still running and its token came with it: only the agent of
+/// a crewmate that is not its own Linux user holds a per-task token (`task_hooks`) that travels. An isolated crewmate's agent
+/// reports to the fixed hook port its firewall names, which the old hostd still holds while the successor binds (the successor
+/// listens on another one, which an isolated crewmate cannot reach), so its calls would not arrive: recovery ends it and the task
+/// is resumed, as after a restart.
 pub(super) fn live_agent(hub: &Hub, crewmate: &Crewmate, task: &str) -> Option<Arc<Session>> {
     let pane = crate::crew::pane::key(&crewmate.id, task);
     let session = hub
@@ -69,9 +71,10 @@ pub(super) fn live_agent(hub: &Hub, crewmate: &Crewmate, task: &str) -> Option<A
         .values()
         .find(|s| s.meta.scope.pane_key.as_deref() == Some(&pane) && s.exited().is_none())
         .cloned()?;
-    let served = hub.crew.store.isolated(&crewmate.id).is_some()
-        || hub.crew.task_hooks.holds(&crewmate.id, task);
-    served.then_some(session)
+    hub.crew
+        .task_hooks
+        .holds(&crewmate.id, task)
+        .then_some(session)
 }
 
 /// Remember `session` as the agent of `task` that its worker takes up (`recover`).

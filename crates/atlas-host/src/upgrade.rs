@@ -128,6 +128,24 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
         let _ = child.wait();
     });
 
+    let moved = match hand_over(hub, stream).await {
+        Ok(moved) => moved,
+        Err(e) => {
+            // SAFETY: the child is ours (spawned above) and never took over; stop it.
+            unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
+            return Err(e);
+        }
+    };
+    // Let the reply reach the client, then stop serving without killing the ptys.
+    hub.handed_off_later(Duration::from_millis(300));
+    Ok(json!({"handed_off": moved, "pid": child_pid}))
+}
+
+/// The old daemon's side once the successor is connected: freeze the sessions, send them with the agents and the crew's hook
+/// tokens, wait for the successor's `R`, end the headless turns it ran and tell it so. Returns how many ptys moved. On an `Err`
+/// the sessions are thawed and the daemon is authoritative again.
+#[cfg(unix)]
+pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
     let sessions = hub.sessions_snapshot();
     let mut states = Vec::new();
     let mut fds = Vec::new();
@@ -161,19 +179,15 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
             for s in &frozen {
                 s.thaw();
             }
-            // SAFETY: the child is ours (spawned above) and never took over; stop it.
-            unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
             // i18n-ignore: the cause of a failed hand-over: the reply of `upgrade`, shown as the detail of the coded `hostd.upgrade_failed` and in logs
             return Err(e.context("takeover failed; the old host keeps running"));
         }
     };
-    // The exit below skips `kill_on_drop`: a headless engine turn would run on, orphaned, while the successor resumes its task
-    // in a turn of its own. End them now, then tell the successor its recovery may start (`TURNS_ENDED`).
+    // The exit that follows skips `kill_on_drop`: a headless engine turn would run on, orphaned, while the successor resumes its
+    // task in a turn of its own. End them now, then tell the successor its recovery may start (`TURNS_ENDED`).
     crate::crew::runner::handoff::end_turns(hub).await;
     let _ = stream.write_all(&[TURNS_ENDED]);
-    // Let the reply reach the client, then stop serving without killing the ptys.
-    hub.handed_off_later(Duration::from_millis(300));
-    Ok(json!({"handed_off": moved, "pid": child_pid}))
+    Ok(moved)
 }
 
 #[cfg(unix)]

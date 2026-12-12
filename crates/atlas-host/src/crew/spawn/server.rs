@@ -75,42 +75,50 @@ pub fn egress_loaded() -> io::Result<()> {
         .map(|d| format!("{d}/nft"))
         .find(|p| std::path::Path::new(p).is_file())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nft is not installed"))?;
-    let out = std::process::Command::new(&nft)
-        .args(["list", "table", "inet", "atlas_crew"])
-        .stdin(std::process::Stdio::null())
-        .output()?;
-    if out.status.success() {
-        return net_table_loaded(&nft);
-    }
-    Err(io::Error::other(format!(
-        "the firewall table atlas_crew is not loaded ({}), so crewmates are not started: they would reach each other and the \
-         server's network. `systemctl restart atlas-crew-egress` loads it again",
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
+    egress_loaded_via(&nft, std::path::Path::new(super::netns::NET_STATE_FILE))
 }
 
-/// In namespace mode the forward and input chains of the crewmates' veths are a table of their own, and a crewmate must
-/// not start without it either.
-fn net_table_loaded(nft: &str) -> io::Result<()> {
-    if !matches!(
-        super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE)),
-        Ok(true) | Err(_)
-    ) {
-        return Ok(());
-    }
+/// [`egress_loaded`] with the `nft` to ask and the namespace state file to read (the provisioning service asks with its own: it
+/// has `CAP_NET_ADMIN`, which `nft list` needs even to read, and the containers unit has not).
+///
+/// One `nft list tables` for both tables: a spawn asks this twice (the helper's own check and the provisioning service's before it
+/// hands out a namespace), and a request should cost two `nft` runs, not four. In namespace mode the forward and input chains of the
+/// crewmates' veths are a table of their own, and a crewmate must not start without it either.
+pub fn egress_loaded_via(nft: &str, net_state: &std::path::Path) -> io::Result<()> {
     let out = std::process::Command::new(nft)
-        .args(["list", "table", "inet", super::netns::NET_TABLE])
+        .args(["list", "tables"])
         .stdin(std::process::Stdio::null())
         .output()?;
-    if out.status.success() {
-        return Ok(());
+    let said = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        return Err(io::Error::other(format!(
+            "the firewall tables cannot be listed ({}), so crewmates are not started: they would reach each other and the \
+             server's network",
+            said.trim()
+        )));
     }
-    Err(io::Error::other(format!(
-        "the firewall table {} is not loaded ({}), so crewmates are not started: their network is theirs alone and nothing \
-         would judge it. `systemctl restart atlas-crew-net` loads it again",
-        super::netns::NET_TABLE,
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
+    let tables = String::from_utf8_lossy(&out.stdout);
+    let loaded = |name: &str| {
+        tables
+            .lines()
+            .any(|l| l.split_whitespace().eq(["table", "inet", name]))
+    };
+    if !loaded("atlas_crew") {
+        return Err(io::Error::other(
+            "the firewall table atlas_crew is not loaded, so crewmates are not started: they would reach each other and the \
+             server's network. `systemctl restart atlas-crew-egress` loads it again",
+        ));
+    }
+    if matches!(super::netns::enabled_in(net_state), Ok(true) | Err(_))
+        && !loaded(super::netns::NET_TABLE)
+    {
+        return Err(io::Error::other(format!(
+            "the firewall table {} is not loaded, so crewmates are not started: their network is theirs alone and nothing \
+             would judge it. `systemctl restart atlas-crew-net` loads it again",
+            super::netns::NET_TABLE
+        )));
+    }
+    Ok(())
 }
 
 /// The helper's own question to the provisioning service, which holds the namespaces: `None` when the server does not run
@@ -153,6 +161,17 @@ impl Memory {
     /// The helper's own cgroup, with the default cap for this machine (`agent_memory_max` unset,
     /// 4 agents until hostd says otherwise). One log line when there is none.
     pub fn detect() -> Self {
+        Self::detect_with(false)
+    }
+
+    /// [`Memory::detect`] for the containers helper: every crewmate's leaf is delegated to the crewmate ([`cgroup::Pool::delegating`]).
+    pub fn detect_delegating() -> Self {
+        Self::detect_with(true)
+    }
+
+    fn detect_with(delegating: bool) -> Self {
+        #[cfg(not(target_os = "linux"))]
+        let _ = delegating;
         #[cfg(target_os = "linux")]
         {
             let total = std::fs::read_to_string("/proc/meminfo")
@@ -163,7 +182,11 @@ impl Memory {
             // The disk `io.max` is written for: the one `/var/lib/atlas-cm` is on.
             let disk = super::limits::io_device_for_path(std::path::Path::new(CM_ROOT));
             match cgroup::Pool::detect(cap).map(|p| p.with_io_device(disk)) {
-                Ok(p) => Self::On(Box::new(p)),
+                Ok(p) => Self::On(Box::new(if delegating {
+                    p.delegating(exec::lookup)
+                } else {
+                    p
+                })),
                 Err(why) => {
                     // i18n-ignore: log
                     eprintln!("atlas crew-spawn: no per-agent memory cap: {why}");
@@ -189,7 +212,7 @@ impl Memory {
     }
 
     /// End everything in `user`'s leaf (containers' processes run as subuids of the crewmate, not as its uid).
-    fn kill_leaf(&self, user: &str) -> io::Result<()> {
+    pub(super) fn kill_leaf(&self, user: &str) -> io::Result<()> {
         match self {
             #[cfg(target_os = "linux")]
             Self::On(pool) => pool.kill_leaf(user),
@@ -234,7 +257,7 @@ impl Memory {
         }
     }
 
-    fn status(&self) -> cgroup::Status {
+    pub(super) fn status(&self) -> cgroup::Status {
         match self {
             #[cfg(target_os = "linux")]
             Self::On(p) => p.status(),
@@ -269,6 +292,20 @@ impl Config {
             egress: egress_loaded,
             netns: production_netns,
             sessions_file: Some(std::path::Path::new(CM_ROOT).join(SESSIONS_FILE)),
+        }
+    }
+}
+
+impl Config {
+    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree and no sessions file. It does not
+    /// check the firewall tables itself (`nft list` needs `CAP_NET_ADMIN`, which this unit must not have): the namespace it asks the
+    /// provisioning service for is handed out only while both tables are loaded (`ProvRequest::NetnsFd`).
+    pub fn production_containers(crew_uid: u32) -> Self {
+        Self {
+            memory: Arc::new(Memory::detect_delegating()),
+            egress: || Ok(()),
+            sessions_file: None,
+            ..Self::production(crew_uid)
         }
     }
 }
@@ -457,10 +494,8 @@ impl Server {
             return (err(r), None);
         }
         // What a crewmate runs (an agent, or the hooks of its git) starts only with its egress rules loaded.
-        if matches!(
-            req,
-            Request::Spawn(_) | Request::Git(_) | Request::ContainersUp { .. }
-        ) && let Err(e) = (self.cfg.egress)()
+        if matches!(req, Request::Spawn(_) | Request::Git(_))
+            && let Err(e) = (self.cfg.egress)()
         {
             return (
                 Response::Error {
@@ -498,16 +533,14 @@ impl Server {
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::SetHeavyMemory { bytes } => (self.cfg.memory.set_heavy(bytes), None),
             Request::Git(g) => git::run(&self.cfg, &g),
-            // The container daemons wait for a unit of their own (#1003): the one helper unit keeps every protection it has, so it
-            // never builds a daemon, whatever the owner's setting or an old state file says.
-            Request::ContainersUp { .. } => (
+            // The container daemons run in a unit of their own (`containers`, #1003): this helper keeps every protection it has,
+            // so it never builds a daemon, whatever the owner's setting or an old state file says.
+            Request::ContainersUp { .. } | Request::ContainersDown { .. } => (
                 Response::Error {
-                    reason: super::layout::CONTAINERS_UNAVAILABLE.to_string(),
+                    reason: super::layout::NOT_IN_THIS_HELPER.to_string(),
                 },
                 None,
             ),
-            // Nothing runs, so there is nothing to end.
-            Request::ContainersDown { .. } => (Response::Done, None),
             Request::ReadFile(r) => readfile::run(&self.cfg, &r),
             Request::Version => (
                 Response::Version {
@@ -1036,8 +1069,67 @@ pub fn pids_of_uid(_uid: u32) -> io::Result<Vec<u32>> {
     ))
 }
 
+/// What NSS says about a uid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Account {
+    /// An account of this name.
+    Named(String),
+    /// The lookup worked and there is none.
+    Nobody,
+    /// The lookup failed (a directory service that does not answer, a failing module): nothing is known.
+    Unknown,
+}
+
+/// Run `lookup` (`getpwuid_r` shaped: it fills the buffer, returns the errno and whether it found an entry) with a buffer that
+/// doubles on `ERANGE` (a large directory account does not fit 4 KiB), up to 1 MiB. Only a success that found nobody, or
+/// `ENOENT`-like answers, mean "nobody"; every other error is [`Account::Unknown`].
+fn lookup_account(mut lookup: impl FnMut(&mut Vec<u8>) -> (i32, Option<String>)) -> Account {
+    let mut buf = vec![0u8; 4096];
+    loop {
+        let (rc, found) = lookup(&mut buf);
+        match (rc, found) {
+            (0, Some(name)) => return Account::Named(name),
+            (0, None) => return Account::Nobody,
+            (libc::ENOENT | libc::ESRCH | libc::EBADF | libc::EPERM, _) => return Account::Nobody,
+            (libc::ERANGE, _) if buf.len() < (1 << 20) => buf = vec![0u8; buf.len() * 2],
+            _ => return Account::Unknown,
+        }
+    }
+}
+
+/// `getpwuid_r` for this uid: the passwd file and whatever NSS adds (SSSD, LDAP).
+pub fn account_of(uid: u32) -> Account {
+    lookup_account(|buf| {
+        // SAFETY: zeroed passwd is a valid out-parameter for getpwuid_r.
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: all pointers are live for the call; the buffer length is passed.
+        let rc =
+            unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+        let name = (rc == 0 && !out.is_null()).then(|| {
+            // SAFETY: pw_name points into `buf`, NUL terminated, alive here.
+            unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
+                .to_string_lossy()
+                .into_owned()
+        });
+        (rc, name)
+    })
+}
+
+/// Whether a process of `uid` may be ended as part of a crewmate's subuid range: only when the id is nobody's, or a crewmate's.
+/// An id that belongs to a real account, and an id whose lookup failed, is never killed: a range that overlaps a person's uid
+/// must never take that person's processes.
+fn range_kill_allowed(uid: u32, account: impl Fn(u32) -> Account) -> bool {
+    match account(uid) {
+        Account::Nobody => true,
+        Account::Named(n) => validate::slug_of(&n).is_ok(),
+        Account::Unknown => false,
+    }
+}
+
 /// SIGKILL every process whose uid is in `start..start + count`: the ids a crewmate's containers run as (its subuid range),
-/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user.
+/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user, and never a
+/// process of an id that resolves to an account that is not a crewmate's.
 pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     let end = start.saturating_add(count);
     if start == 0 || (start..end).contains(&atlas_core::sys::euid()) {
@@ -1048,7 +1140,7 @@ pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     }
     let me = std::process::id();
     let mut n = 0;
-    for pid in pids_where(|u| (start..end).contains(&u))? {
+    for pid in pids_where(|u| (start..end).contains(&u) && range_kill_allowed(u, account_of))? {
         if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
             n += 1;
         }
@@ -1177,36 +1269,31 @@ pub fn listener_from_fd(fd: std::os::fd::OwnedFd) -> UnixListener {
 
 #[cfg(test)]
 mod tests {
-    // #1003: the helper never builds a container daemon, whatever the owner's setting or an old state file says; `Down` has
-    // nothing to end and answers done.
+    // #1003: the spawn helper never builds a container daemon, whatever the owner's setting or an old state file says: both
+    // container requests are answered with where they are served.
     #[test]
-    fn a_request_to_start_containers_is_refused_with_the_issue_and_nothing_is_started() {
+    fn the_spawn_helper_answers_the_container_requests_with_the_unit_that_serves_them() {
         let r = super::super::testing::rig();
         let who = atlas_core::sys::PeerCred {
             uid: 0,
             gid: 0,
             pid: 1,
         };
-        let (resp, fd) = r.server.handle(
-            who,
-            0,
+        for req in [
             Request::ContainersUp {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
             },
-        );
-        assert!(fd.is_none());
-        let Response::Error { reason } = resp else {
-            panic!("{resp:?}")
-        };
-        assert!(reason.contains("issues/1003"), "{reason}");
-        let (resp, _) = r.server.handle(
-            who,
-            0,
             Request::ContainersDown {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
             },
-        );
-        assert!(matches!(resp, Response::Done), "{resp:?}");
+        ] {
+            let (resp, fd) = r.server.handle(who, 0, req);
+            assert!(fd.is_none());
+            let Response::Error { reason } = resp else {
+                panic!("{resp:?}")
+            };
+            assert!(reason.contains("atlas-crew-containers"), "{reason}");
+        }
     }
 
     use super::*;
@@ -1304,6 +1391,52 @@ mod tests {
         let _ = sibling.kill();
         let _ = sibling.wait();
         assert!(alive);
+    }
+
+    // F3: a range that overlaps a real account's uid must never take that account's processes; ids that resolve to nobody, and
+    // to a crewmate, may be ended; an id whose lookup failed is not known to be free.
+    #[test]
+    fn a_range_kill_spares_the_ids_that_belong_to_real_accounts_or_cannot_be_looked_up() {
+        let names = |u: u32| match u {
+            1000 => Account::Named("alice".to_string()),
+            1001 => Account::Named("atlas-cm-3f2a9c1e5b7d".to_string()),
+            1003 => Account::Unknown,
+            _ => Account::Nobody,
+        };
+        assert!(!range_kill_allowed(1000, names), "a person");
+        assert!(range_kill_allowed(1001, names), "a crewmate");
+        assert!(range_kill_allowed(1002, names), "nobody");
+        assert!(
+            !range_kill_allowed(1003, names),
+            "the directory did not answer"
+        );
+    }
+
+    // F3: a lookup that does not fit its buffer is retried bigger, and only a clean "no such entry" is nobody.
+    #[test]
+    fn an_nss_lookup_retries_a_small_buffer_and_treats_only_a_clean_miss_as_nobody() {
+        let mut sizes = vec![];
+        let got = lookup_account(|buf| {
+            sizes.push(buf.len());
+            if buf.len() < 16384 {
+                (libc::ERANGE, None)
+            } else {
+                (0, Some("alice".into()))
+            }
+        });
+        assert_eq!(got, Account::Named("alice".into()));
+        assert_eq!(sizes, [4096, 8192, 16384]);
+        assert_eq!(lookup_account(|_| (0, None)), Account::Nobody);
+        assert_eq!(lookup_account(|_| (libc::ENOENT, None)), Account::Nobody);
+        for errno in [libc::EIO, libc::EAGAIN, libc::ECONNREFUSED, libc::EINTR] {
+            assert_eq!(
+                lookup_account(|_| (errno, None)),
+                Account::Unknown,
+                "{errno}"
+            );
+        }
+        // A buffer that never fits is given up on, not retried forever.
+        assert_eq!(lookup_account(|_| (libc::ERANGE, None)), Account::Unknown);
     }
 
     #[test]
@@ -1609,6 +1742,77 @@ mod tests {
         // And with the table there, the same request runs (the rig's default).
         let ok = rig();
         ok.client.spawn(&req(&ok, Mode::Pipe, "true")).unwrap();
+    }
+
+    // N3 (and the old S-C): the check asks `nft` once and refuses on whichever table is missing, in namespace mode and out of it,
+    // and says which one.
+    #[test]
+    fn the_firewall_check_is_one_nft_run_and_names_the_missing_table_in_both_modes() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("log");
+        let tables = d.path().join("tables");
+        let nft = d.path().join("nft");
+        std::fs::write(
+            &nft,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {}\n[ \"$1 $2\" = 'list tables' ] || exit 9\ncat {}\n",
+                log.display(),
+                tables.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&nft, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let state = |on: bool| {
+            let p = d.path().join(format!("netns-{on}.json"));
+            let s = super::super::netns::NetState {
+                enabled: on,
+                ..Default::default()
+            };
+            s.save(&p).unwrap();
+            p
+        };
+        let (off, on) = (state(false), state(true));
+        let check = |p: &std::path::Path| egress_loaded_via(nft.to_str().unwrap(), p);
+        let calls = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+
+        std::fs::write(&tables, "table inet atlas_crew\ntable ip atlas_crew_nat\n").unwrap();
+        // Out of namespace mode the egress table is all there is to ask for.
+        check(&off).unwrap();
+        assert_eq!(calls(), 1, "one nft run per check");
+        // In namespace mode the table of the veths is asked for too, in the same run.
+        let e = check(&on).unwrap_err().to_string();
+        assert!(e.contains("atlas_crew_net is not loaded"), "{e}");
+        assert_eq!(calls(), 2);
+        std::fs::write(
+            &tables,
+            "table inet atlas_crew\ntable inet atlas_crew_net\n",
+        )
+        .unwrap();
+        check(&on).unwrap();
+        assert_eq!(calls(), 3);
+        // The egress table missing is refused in both modes.
+        std::fs::write(&tables, "table inet atlas_crew_net\ntable inet other\n").unwrap();
+        for p in [&off, &on] {
+            let e = check(p).unwrap_err().to_string();
+            assert!(
+                e.contains("atlas_crew is not loaded") && e.contains("atlas-crew-egress"),
+                "{e}"
+            );
+        }
+        // A name that only starts like ours is not ours.
+        std::fs::write(&tables, "table inet atlas_crew_x\n").unwrap();
+        assert!(check(&off).is_err());
+        // `nft` failing is a refusal too, never "loaded".
+        let e = egress_loaded_via("/usr/bin/false", &off)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("cannot be listed"), "{e}");
     }
 
     // The real check: `nft list table inet atlas_crew` says no on a machine where nothing loaded it (a developer's, a CI

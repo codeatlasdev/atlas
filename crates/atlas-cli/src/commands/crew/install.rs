@@ -70,10 +70,18 @@ pub struct InstallArgs {
     /// out of their reach, and two crewmates share one port space.
     #[arg(long)]
     pub no_namespaces: bool,
-    /// Refused for now: crewmates' own rootless Docker needs its daemons in a unit of their own, tracked in
-    /// <https://github.com/codeatlasdev/atlas/issues/1003>. Kept so the refusal can say why.
-    #[arg(long, hide = true)]
+    /// Install the containers helper (`atlas-crew-containers`), so the owner can give a crewmate its own rootless Docker
+    /// (`atlas crew containers`). It runs the daemons in a unit of its own: the spawn helper keeps every protection it has. Needs
+    /// `uidmap`, `docker-ce-rootless-extras`, the docker CLI with compose, `kernel.yama.ptrace_scope` of 1 or more, and user
+    /// namespaces allowed for an unprivileged user (a setting of the whole server); the install says what is missing.
+    #[arg(long, conflicts_with = "no_namespaces")]
     pub containers: bool,
+    /// With `--containers`: the first id of the block the crewmates' subuid ranges come from (decimal or `0x` hex, a multiple of
+    /// 65536 below 2^31). Required where accounts come from a directory service (SSSD, winbind, LDAP in `nsswitch.conf`): choose
+    /// a block outside the ids it maps. Cannot change once a crewmate has a range. Default `0x70000000`, given only on a server
+    /// whose accounts are all local.
+    #[arg(long, value_name = "ID", requires = "containers", value_parser = isolation::parse_subid_base)]
+    pub subid_base: Option<u32>,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
     #[arg(long, value_enum, default_value_t = Progress::Text)]
@@ -198,17 +206,49 @@ pub(super) fn swap_outcome(code: i32, stderr: &str, target: &str) -> Result<()> 
     }
 }
 
-/// `--containers` is refused until the container daemons have a unit of their own (#1003): the one unit that exists would have to
-/// give up three of the helper's protections for every crewmate of the server.
-fn refuse_containers(args: &InstallArgs) -> Result<()> {
+/// What this install does about the containers helper: `--containers` after its checks pass, a refresh of the unit a server
+/// already has, or nothing ([`isolation::ContainersMode`]). A check that fails is the install's error, with every missing piece.
+async fn containers_mode(p: &Priv<'_>, args: &InstallArgs) -> Result<isolation::ContainersMode> {
+    use isolation::ContainersMode::{Install, Off, Refresh};
     if args.containers {
-        bail!("{}", t!("cmd_crew_install_containers_unavailable"));
+        let o = p
+            .exec(&isolation::containers_check_script(args.subid_base))
+            .await?;
+        if o.code != 0 {
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_install_containers_missing",
+                    reason = o.stderr.trim()
+                )
+            );
+        }
+        return Ok(Install);
     }
-    Ok(())
+    let have = p
+        .exec(&format!(
+            "test -e /etc/systemd/system/{}.socket",
+            isolation::CONTAINERS_UNIT
+        ))
+        .await?;
+    if have.code != 0 {
+        return Ok(Off);
+    }
+    // A refresh runs the group step again: what it would refuse is asked first, so a refused refresh has changed nothing.
+    let o = p.exec(&isolation::containers_group_check_script()).await?;
+    if o.code != 0 {
+        bail!(
+            "{}",
+            t!(
+                "cmd_crew_install_containers_missing",
+                reason = o.stderr.trim()
+            )
+        );
+    }
+    Ok(Refresh)
 }
 
 async fn run_install(args: InstallArgs) -> Result<()> {
-    refuse_containers(&args)?;
     let host = host_from_target(&args.ssh_target).to_owned();
     let r = Remote::crew(&args.ssh_target, args.port).with_identity(args.identity.clone());
     // The key is looked up first: a person without one is told before anything is installed.
@@ -230,6 +270,10 @@ async fn run_install(args: InstallArgs) -> Result<()> {
         &format!("atlas crew install {}", args.ssh_target),
     )
     .await?;
+
+    // `--containers`: everything the server must already have is checked, and said all at once, before anything is changed. A
+    // server that has the containers unit keeps and refreshes it on every install, with or without the flag.
+    let containers = containers_mode(&p, &args).await?;
 
     // What an earlier install left (pre-rename "Atlas Bot" servers keep their user and data).
     let probe = probe_host(&r).await?;
@@ -358,6 +402,8 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     let net_opts = isolation::NetOpts {
         prefix: args.net_prefix.clone(),
         off: args.no_namespaces,
+        containers,
+        subid_base: args.subid_base,
     };
     for action in isolation::install_actions_with(
         &account,
@@ -692,33 +738,6 @@ sudo chown {user}:{user} "$f""#,
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn install_with_containers_is_refused_with_the_cause_and_the_issue_before_anything_is_touched()
-    {
-        let mut args = InstallArgs {
-            ssh_target: "ubuntu@example.com".into(),
-            yes: true,
-            port: 22,
-            identity: None,
-            sudo_password_stdin: true,
-            binary: None,
-            browsers: false,
-            voice: false,
-            voice_model: "small".into(),
-            net_prefix: None,
-            no_namespaces: false,
-            containers: false,
-            progress: Progress::Text,
-        };
-        assert!(refuse_containers(&args).is_ok());
-        args.containers = true;
-        let e = refuse_containers(&args).unwrap_err().to_string();
-        assert!(
-            e.contains("issues/1003") && e.contains("unit of their own"),
-            "{e}"
-        );
-    }
-
     use super::*;
 
     #[test]
@@ -809,6 +828,7 @@ mod tests {
             net_prefix: None,
             no_namespaces: false,
             containers: false,
+            subid_base: None,
             progress: Progress::Text,
         };
     }

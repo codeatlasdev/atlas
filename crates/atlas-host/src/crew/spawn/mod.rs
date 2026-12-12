@@ -21,6 +21,7 @@
 //! | `server`   | the helper's loop: sessions, signals, exit codes, `atlas crew-spawn`     |
 //! | `client`   | hostd's side: ask the helper, get the master back                        |
 //! | `provision`| the second root service: create/remove a crewmate's user, egress rules   |
+//! | `containers`| the containers helper (own unit): the crewmates' rootless Docker daemons (#1003)  |
 //! | `egress`   | what one crewmate may reach (policy `egress`), names resolved to addresses |
 //! | `netns`    | a network namespace per crewmate: addresses, rules, DNS, descriptors      |
 //!
@@ -30,6 +31,8 @@
 pub mod cgroup;
 #[cfg(unix)]
 pub mod client;
+#[cfg(unix)]
+pub mod containers;
 pub mod egress;
 #[cfg(unix)]
 pub mod exec;

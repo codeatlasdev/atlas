@@ -1413,16 +1413,15 @@ async fn refused_connections_leave_no_time_wait_socket_on_hostds_side() {
         let mut b = [0u8; 256];
         let _ = tokio::time::timeout(Duration::from_secs(2), c.read(&mut b)).await;
     }
-    // Everything has been answered; whatever the kernel kept is in its table now.
+    // Everything has been answered; whatever the kernel kept is in its table now. Only hostd's side counts (local port
+    // = the guard's): a client whose read timed out before the reset arrived closes first and keeps its own TIME_WAIT,
+    // which says nothing about hostd.
     let table = proc_tables();
     let waiting = table
         .lines()
         .filter(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
-            f.len() > 3
-                && f[3] == "06"
-                && (f[1].ends_with(&format!(":{:04X}", g.port))
-                    || f[2].ends_with(&format!(":{:04X}", g.port)))
+            f.len() > 3 && f[3] == "06" && f[1].ends_with(&format!(":{:04X}", g.port))
         })
         .count();
     assert_eq!(

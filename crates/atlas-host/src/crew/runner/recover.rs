@@ -124,7 +124,9 @@ pub(crate) fn recover(hub: &Hub) {
                     // Its token (handed over with the terminal) is not the resumed run's: that one gets a new token, and what the
                     // old agent left behind stays refused.
                     hub.crew.task_hooks.revoke(store, &crewmate.id, &t.id);
-                    resumed.push(interrupted_and_stored(hub, crewmate, t))
+                    if let Some(t) = interrupted_and_stored(hub, crewmate, t) {
+                        resumed.push(t);
+                    }
                 }
                 // The card of a dropped start or of a delegation the owner has not answered has no run behind it: it stays
                 // a card until the owner answers.
@@ -182,17 +184,47 @@ fn end_adopted_agent(hub: &Hub, crewmate_id: &str, task_id: &str) {
     super::kill_running(hub, crewmate_id, task_id);
 }
 
-fn interrupted_and_stored(hub: &Hub, crewmate: &Crewmate, t: Task) -> Task {
-    let t = interrupted(t);
-    if let Err(e) = hub.crew.store.append_task(&crewmate.id, &t) {
-        // i18n-ignore: log
-        eprintln!(
-            "atlas crew: crewmate {} task {}: cannot record the restart interruption: {e}",
-            crewmate.id, t.id
-        );
+/// Test-only: runs between recovery's read of a task and its write of the interruption, so a test can land a cancel there.
+#[cfg(test)]
+pub(crate) static TEST_BEFORE_INTERRUPT: parking_lot::Mutex<
+    Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+> = parking_lot::Mutex::new(None);
+
+/// The task as the restart leaves it, recorded. It is written over the task as the store has it now, and only while that says
+/// `running`: a cancel that landed since recovery read the task (a successor holds recovery back while clients are served) is
+/// not written over. `None`: the task is not resumed.
+fn interrupted_and_stored(hub: &Hub, crewmate: &Crewmate, t: Task) -> Option<Task> {
+    #[cfg(test)]
+    {
+        let hook = TEST_BEFORE_INTERRUPT.lock().clone();
+        if let Some(hook) = hook {
+            hook();
+        }
     }
-    t
+    let id = t.id.clone();
+    match hub.crew.store.update_task(&crewmate.id, &id, |stored| {
+        if stored.state != TaskState::Running {
+            return Err(NOT_RUNNING.to_string());
+        }
+        *stored = interrupted(stored.clone());
+        Ok(())
+    }) {
+        Ok(Some((task, ()))) => Some(task),
+        Ok(None) => None,
+        Err(e) if e == NOT_RUNNING => None,
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {} task {id}: cannot record the restart interruption: {e}",
+                crewmate.id
+            );
+            None
+        }
+    }
 }
+
+/// `update_task`'s refusal of a task that is not `running` any more.
+const NOT_RUNNING: &str = "the task is not running any more";
 
 #[cfg(test)]
 mod tests {

@@ -40,6 +40,11 @@ struct Pending {
     task: String,
 }
 
+/// Test-only: runs inside [`Handoff::defer_kill`] after it saw the hold, before it keeps the kill: where the end of the hold can land.
+#[cfg(test)]
+pub(crate) static TEST_IN_DEFER: parking_lot::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> =
+    parking_lot::Mutex::new(None);
+
 /// Hostd's side of a live upgrade, for the crew: nothing here is used by a hostd that was not handed over or is not handing over.
 #[derive(Default)]
 pub(crate) struct Handoff {
@@ -84,6 +89,13 @@ impl Handoff {
         let mut pending = self.pending.lock();
         if !self.is_holding() {
             return false;
+        }
+        #[cfg(test)]
+        {
+            let hook = TEST_IN_DEFER.lock().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
         }
         pending.push(Pending {
             crewmate: crewmate.to_string(),
@@ -210,7 +222,7 @@ pub(crate) fn recover_when_free(hub: &Arc<Hub>) {
 }
 
 /// Recovery has run: workers may start, the cancels kept meanwhile apply, and every crewmate with a queue gets its worker.
-fn end_hold(hub: &Arc<Hub>) {
+pub(crate) fn end_hold(hub: &Arc<Hub>) {
     let handoff = &hub.crew.handoff;
     let pending: Vec<Pending> = {
         let mut pending = handoff.pending.lock();

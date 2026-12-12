@@ -217,8 +217,11 @@ pub struct TurnCtx<'a> {
 impl TurnCtx<'_> {
     /// The env hostd owns for this turn. The one list of these names and values: the agent, the
     /// approval extension and the MCP server all read them, so a crewmate secret must never replace them.
-    pub fn atlas_env(&self) -> [(&'static str, String); 6] {
+    pub fn atlas_env(&self) -> [(&'static str, String); 7] {
         [
+            // Never a file: what reads the endpoint file before the environment (the crew MCP server, the git helper) must find none
+            // here and use the per-task values below, whatever hostd inherited or a secret of the crewmate names.
+            ("ATLAS_HOOK_ENDPOINT", String::new()),
             ("ATLAS_HOOK_PORT", self.hook_port.to_string()),
             ("ATLAS_HOOK_TOKEN", self.hook_token.to_string()),
             ("ATLAS_CREWMATE_ID", self.crewmate_id.to_string()),

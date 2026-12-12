@@ -589,3 +589,133 @@ async fn an_adopted_agents_git_helper_follows_the_endpoint_file_to_the_successor
     agent.kill().await;
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A headless turn's hook endpoint is its own environment, never a file: hostd may have inherited an `ATLAS_HOOK_ENDPOINT` (started
+// from a terminal of Atlas Desktop) or the owner may have set one for the agent, and what reads the file before the environment (the
+// crew MCP server, the git helper) would then use the global token and not the task's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_endpoint_file_named_in_the_environment_never_reaches_a_headless_turn() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let seen = tmp.path().join("seen");
+    let script = format!(
+        "printf '%s|%s' \"$ATLAS_HOOK_ENDPOINT\" \"$ATLAS_HOOK_TOKEN\" > {}\n\
+         printf '{{\"type\":\"result\",\"session_id\":\"s\",\"result\":\"ok\",\"is_error\":false}}\\n'",
+        seen.display()
+    );
+    let bin = fake_agent(tmp.path(), "claude-engine", &script);
+    crate::crew::engine::set_test_engine_bin(Some(&bin.to_string_lossy()));
+    let dir = tmp.path().join("hostd");
+    std::fs::create_dir_all(dir.join("agent-env")).unwrap();
+    std::fs::write(
+        dir.join("agent-env/claude.env"),
+        "ATLAS_HOOK_ENDPOINT=/somewhere/the/global/endpoint.env\n",
+    )
+    .unwrap();
+    let client = daemon(&dir).await;
+    let id = engine_crewmate(&client, "Env").await;
+    let task = send(&client, &id, "go").await;
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+
+    let seen = std::fs::read_to_string(&seen).unwrap();
+    let (endpoint, token) = seen.split_once('|').unwrap();
+    assert_eq!(endpoint, "", "the turn got an endpoint file: {seen}");
+    assert!(token.len() >= 16, "{seen}");
+    let global = std::fs::read_to_string(crate::paths::hook_endpoint(&dir)).unwrap();
+    assert!(
+        !global.contains(token),
+        "the turn carries hostd's global token"
+    );
+    crate::crew::engine::set_test_engine_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A cancel lands between recovery's read of a running task and its write of the interruption (a successor serves clients while it
+// holds recovery back): the task stays cancelled, and is not resumed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_between_recoverys_read_and_its_write_is_not_resumed() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let starts = tmp.path().join("starts");
+    let script = Hooks::new()
+        .done("resumed")
+        .script_after(&format!("echo x >> {}", starts.display()));
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Race").await;
+    let task = log_live_task(&dir, &id, "t-race");
+    // The cancel, as `cancel_with` records it, lands when recovery has read the task and not written it yet.
+    let (d, c, t) = (dir.clone(), id.clone(), task.clone());
+    *crate::crew::runner::TEST_BEFORE_INTERRUPT.lock() = Some(std::sync::Arc::new(move || {
+        let store = crate::crew::store::CrewStore::new(&d);
+        let mut cancelled = store.task(&c, &t).unwrap();
+        cancelled.state = TaskState::Cancelled;
+        store.append_task(&c, &cancelled).unwrap();
+    }));
+
+    crate::crew::runner::recover(&hub);
+    *crate::crew::runner::TEST_BEFORE_INTERRUPT.lock() = None;
+
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let stored = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(stored.state, TaskState::Cancelled, "{stored:?}");
+    assert_eq!(lines(&starts), 0, "the cancelled task was resumed");
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The end of the hold lands while a cancel is being kept for it: the kill is applied exactly once, not lost between the two.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_kept_while_the_hold_ends_is_applied_exactly_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (client, hub, id, task, agent) =
+        handed_over_agent(tmp.path(), "handed-token-handed-token").await;
+    let (_release, held) = tokio::sync::oneshot::channel();
+    hub.crew.handoff.hold_recovery(held);
+    // The hold ends, on a thread of its own, while the cancel has seen the hold and not kept its kill yet; the cancel goes on
+    // after a moment.
+    let (h, rt) = (hub.clone(), tokio::runtime::Handle::current());
+    *handoff::TEST_IN_DEFER.lock() = Some(std::sync::Arc::new(move || {
+        let (h, rt) = (h.clone(), rt.clone());
+        std::thread::spawn(move || {
+            let _entered = rt.enter();
+            handoff::end_hold(&h);
+        });
+        std::thread::sleep(Duration::from_millis(300));
+    }));
+
+    client
+        .call("crewmate_cancel", json!({"id": id, "task": task}))
+        .await
+        .unwrap();
+    *handoff::TEST_IN_DEFER.lock() = None;
+
+    wait_for("the kept kill to be applied", || agent.exited().is_some()).await;
+    let t = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(t.state, TaskState::Cancelled, "{t:?}");
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A turn whose cancel fired before it started (a handover ended the turns while it was preparing) starts no process: the command is
+// one that cannot start, so a spawn that was tried says so ("spawn failed") where a turn refused first says "cancelled".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_cancelled_before_it_starts_runs_no_process() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cmd =
+        crate::crew::engine::launch::Cmd::new("/no/such/engine", &tmp.path().to_string_lossy());
+    let cancel = crate::crew::engine::TurnCancel::new();
+    cancel.fire();
+
+    let out = crate::crew::engine::launch::output_lines(
+        &crate::crew::engine::launch::Exec::local(),
+        cmd,
+        &cancel,
+        "fake",
+        None,
+    )
+    .await;
+
+    assert_eq!(out.err().as_deref(), Some("fake: cancelled"));
+}

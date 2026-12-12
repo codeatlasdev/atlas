@@ -86,6 +86,8 @@ use outcome::{audit_task, update_task};
 #[cfg(all(test, unix))]
 pub(crate) use pty::launch_argv;
 use pty::run_one_pty;
+#[cfg(all(test, unix))]
+pub(crate) use recover::TEST_BEFORE_INTERRUPT;
 #[cfg(test)]
 pub(crate) use recover::interrupted_for_fixture;
 pub(crate) use recover::recover;

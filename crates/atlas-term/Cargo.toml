@@ -14,7 +14,7 @@ readme = "../../README.md"
 description = "GPU terminal renderer (wgpu + alacritty_terminal) for Atlas Desktop"
 
 [dependencies]
-wgpu = { version = "30", default-features = false, features = ["metal", "wgsl", "std"] }
+wgpu = { version = "31", default-features = false, features = ["metal", "wgsl", "std"] }
 raw-window-handle = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1.0"

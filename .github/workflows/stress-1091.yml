@@ -1,0 +1,33 @@
+name: stress-1091
+on:
+  push:
+    branches: [tmp/stress-1091]
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["55037284e1c5ba21cdb74b3e8b5fdd645a12ec0c", "b5d23a3305dbe68b1a370ed69e8783d3c43eb300"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Locale
+        run: sudo locale-gen pt_BR.UTF-8
+      - name: System libraries
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev fish ffmpeg
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: nextest
+      - name: Build
+        run: cargo nextest run -p atlas-host --locked --no-run
+      - name: Stress the taint test under CPU load
+        run: |
+          for i in $(seq 1 $(( $(nproc) * 2 ))); do (timeout 3000 sh -c 'while :; do :; done' &) ; done
+          cargo nextest run -p atlas-host --locked --no-fail-fast --stress-count 300 -E 'test(a_tainted_tasks_end_leaves_the_clean_sibling_and_the_other_sessions_alone)' 2>&1 | tail -40

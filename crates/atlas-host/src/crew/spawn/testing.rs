@@ -233,6 +233,7 @@ impl Rig {
         Setup {
             socket: self.spawn_sock.clone(),
             provision_socket: self.prov_sock.clone(),
+            containers_socket: self.spawn_sock.with_file_name("containers.sock"),
             root: self.root.clone(),
             hook_port: 0,
             capture_dir: self.capture_dir(),

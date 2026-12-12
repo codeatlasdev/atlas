@@ -5,8 +5,10 @@
 //!   (`atlas_host::crew::spawn::server`).
 //! - `--provision`: the provisioning service, which creates and removes a crewmate's user and keeps the
 //!   egress rules in step (`atlas_host::crew::spawn::provision`).
+//! - `--containers`: the containers helper, which runs the crewmates' rootless Docker daemons and nothing else
+//!   (`atlas_host::crew::spawn::containers`, `atlas-crew-containers.service`).
 //!
-//! Both take their socket from systemd (socket activation, fd 3) and serve only the crew user, whose
+//! All take their socket from systemd (socket activation, fd 3) and serve only the crew user, whose
 //! name they read from the socket's group. `--socket` and `--crew-user` run one by hand, for tests.
 
 use anyhow::{Result, bail};
@@ -19,6 +21,10 @@ pub struct CrewSpawnArgs {
     /// Run the provisioning service (users, directories, egress rules) instead of the spawn helper
     #[arg(long)]
     pub provision: bool,
+    /// Run the containers helper (`atlas-crew-containers.service`): it starts and ends each crewmate's rootless Docker daemon and
+    /// serves nothing else, in a unit that has the relaxed sandbox those daemons need, so the spawn helper keeps its own
+    #[arg(long, conflicts_with_all = ["provision", "provision_user", "versions", "net_setup"])]
+    pub containers: bool,
     /// Listen on this socket path instead of the one systemd passes (running by hand)
     #[arg(long, value_name = "PATH", requires = "crew_user")]
     pub socket: Option<std::path::PathBuf>,
@@ -53,6 +59,10 @@ pub struct CrewSpawnArgs {
     /// this server is an error
     #[arg(long, value_name = "CIDR", requires = "net_setup")]
     pub net_prefix: Option<String>,
+    /// With `--net-setup`: the first id of the block the crewmates' subuid ranges come from (`atlas crew install --containers
+    /// --subid-base`); cannot change while a crewmate has a range
+    #[arg(long, value_name = "ID", requires = "net_setup")]
+    pub subid_base: Option<u32>,
     /// With `--net-setup`: turn namespace mode off
     #[arg(long, requires = "net_setup")]
     pub net_off: bool,
@@ -61,7 +71,7 @@ pub struct CrewSpawnArgs {
 impl AtlasCommand for CrewSpawnArgs {
     #[cfg(unix)]
     async fn run(self) -> Result<()> {
-        use atlas_host::crew::spawn::{exec, provision, server};
+        use atlas_host::crew::spawn::{containers, exec, provision, server};
 
         if self.versions {
             println!("{}", helper_versions());
@@ -77,6 +87,7 @@ impl AtlasCommand for CrewSpawnArgs {
             let opts = atlas_host::crew::spawn::netns::SetupOpts {
                 prefix: self.net_prefix.clone(),
                 off: self.net_off,
+                subid_base: self.subid_base,
             };
             let said = atlas_host::crew::spawn::netns::setup(
                 &opts,
@@ -116,13 +127,25 @@ impl AtlasCommand for CrewSpawnArgs {
         // i18n-ignore: log line of a systemd unit, read in the journal
         eprintln!(
             "atlas crew-spawn{}: serving {user} (uid {uid})",
-            if self.provision { " --provision" } else { "" }
+            if self.provision {
+                " --provision"
+            } else if self.containers {
+                " --containers"
+            } else {
+                ""
+            }
         );
         // The services are plain blocking loops on their own threads: off the async runtime.
-        let provisioning = self.provision;
+        let (provisioning, containers) = (self.provision, self.containers);
         tokio::task::spawn_blocking(move || {
             if provisioning {
                 provision::Service::production(&user, uid).serve(listener)
+            } else if containers {
+                containers::Containers::new(
+                    server::Config::production_containers(uid),
+                    containers::Seams::production(),
+                )
+                .serve(listener)
             } else {
                 server::Server::new(server::Config::production(uid)).serve(listener)
             }
@@ -139,13 +162,14 @@ impl AtlasCommand for CrewSpawnArgs {
     }
 }
 
-/// `{"spawn": {"reachable", "version"}, "provision": {...}}`: whether each helper's socket takes a connection and what
+/// `{"spawn": {"reachable", "version"}, "provision": {...}, "containers": {...}}`: whether each helper's socket takes a connection and what
 /// version it answers (`null` for one that does not know the question, which predates it).
 #[cfg(unix)]
 fn helper_versions() -> serde_json::Value {
     use atlas_host::crew::spawn::{client::Client, layout, provision::ProvClient};
     let spawn = layout::socket_path();
     let provision = layout::provision_socket_path();
+    let containers = layout::containers_socket_path();
     let reachable = |p: &std::path::Path| std::os::unix::net::UnixStream::connect(p).is_ok();
     let about = Client::at(&spawn).about().ok();
     serde_json::json!({
@@ -158,6 +182,11 @@ fn helper_versions() -> serde_json::Value {
             "reachable": reachable(&provision),
             "version": ProvClient::at(&provision).version().ok(),
         },
+        // Only a server installed with `--containers` has this unit; `null` otherwise.
+        "containers": layout::active_at(&containers).then(|| serde_json::json!({
+            "reachable": reachable(&containers),
+            "version": Client::at(&containers).about().ok().map(|a| a.version),
+        })),
         // `kernel.yama.ptrace_scope`: 0 lets a process attach to any other of its user (#951).
         "hook_binding": {
             "ptrace_scope": std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope")
@@ -195,6 +224,19 @@ mod tests {
         assert!(Cli::try_parse_from(["x", "--crew-user", "u"]).is_err());
     }
 
+    #[test]
+    fn containers_is_a_mode_of_its_own_and_excludes_the_other_modes() {
+        assert!(
+            Cli::try_parse_from(["x", "--containers"])
+                .unwrap()
+                .a
+                .containers
+        );
+        assert!(Cli::try_parse_from(["x", "--containers", "--provision"]).is_err());
+        assert!(Cli::try_parse_from(["x", "--containers", "--net-setup"]).is_err());
+        assert!(Cli::try_parse_from(["x", "--containers", "--versions"]).is_err());
+    }
+
     // The installer's one-shot: a crewmate user and the crew user, and nothing else with it.
     #[test]
     fn provision_user_takes_the_crewmate_and_the_crew_user_and_excludes_the_service_flags() {
@@ -228,6 +270,7 @@ mod tests {
         }
         let e = CrewSpawnArgs {
             provision: false,
+            containers: false,
             socket: None,
             crew_user: None,
             provision_user: None,
@@ -235,6 +278,7 @@ mod tests {
             net_setup: false,
             net_prefix: None,
             net_off: false,
+            subid_base: None,
         }
         .run()
         .await

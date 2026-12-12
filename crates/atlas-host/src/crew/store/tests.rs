@@ -475,6 +475,7 @@ fn hostds_memory_read_and_write_never_follow_a_link_the_crewmate_planted() {
     let setup = super::super::spawn::layout::Setup {
         socket: t.path().join("s.sock"),
         provision_socket: t.path().join("p.sock"),
+        containers_socket: t.path().join("c.sock"),
         root: t.path().join("cm").to_string_lossy().into_owned(),
         hook_port: 0,
         capture_dir: std::path::PathBuf::from("/nonexistent/capture"),

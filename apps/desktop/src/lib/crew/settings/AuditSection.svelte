@@ -254,6 +254,26 @@
 		min-height: 280px;
 		min-width: 0;
 	}
+	.btn {
+		font: inherit;
+		font-size: 12px;
+		padding: 4px 10px;
+		border-radius: 7px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		background: var(--ca-surface-base);
+		color: var(--ca-text-primary);
+		cursor: default;
+	}
+	.btn:hover:not(:disabled) {
+		border-color: var(--ca-action-focus, var(--ca-brand-main));
+	}
+	.btn:disabled {
+		opacity: 0.5;
+	}
+	.btn:focus-visible {
+		outline: 2px solid var(--ca-focus-ring);
+		outline-offset: 1px;
+	}
 	.head-actions {
 		display: inline-flex;
 		align-items: center;

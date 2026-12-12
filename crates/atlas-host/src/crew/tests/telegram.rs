@@ -123,7 +123,6 @@ async fn mode_replies_on_telegram_speak_the_server_language() {
             .await
             .unwrap();
         first.call("shutdown", json!({})).await.ok();
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
         let updates = json!([
             msg(1, "/mode"),
@@ -190,7 +189,6 @@ async fn replies_to_the_owner_on_telegram_speak_the_server_language() {
             "{lang}"
         );
         client.call("shutdown", json!({})).await.ok();
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
         // One crewmate.
         client_with_crewmate(&dir).await;
@@ -225,5 +223,4 @@ async fn client_with_crewmate(dir: &std::path::Path) {
     let first = daemon(dir).await;
     super::fixture::create_crewmate(&first, "Eyes").await;
     first.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 }

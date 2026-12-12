@@ -63,6 +63,7 @@
     "agent": "claude",
     "approval": "auto",
     "group": "group-atlas",
+    "hook_task_unbound": true,
     "id": "crewmate-aria",
     "mode": "bypass",
     "name": "Aria",

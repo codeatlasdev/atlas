@@ -1464,7 +1464,11 @@ fn files_ending(dir: &Path, suffix: &str) -> Vec<std::path::PathBuf> {
 
 /// A hostd with a crewmate of `kind` whose program is the real engine, pointed at the run's fake model and (codex) at the hook
 /// above, in a configuration that lets it run what hostd allows.
-async fn durable_rig(run: &Run, kind: &'static str) -> super::durable_approvals::Rig {
+async fn durable_rig(
+    run: &Run,
+    kind: &'static str,
+    late_stdout: bool,
+) -> super::durable_approvals::Rig {
     use super::durable_approvals::{Setup, rig_setup};
     let script = match kind {
         "codex" => {
@@ -1495,7 +1499,14 @@ async fn durable_rig(run: &Run, kind: &'static str) -> super::durable_approvals:
                 .into_iter()
                 .map(|(k, v)| format!("export {k}='{v}'\n"))
                 .collect();
-            format!("{env}exec opencode \"$@\"")
+            // `late_stdout`: what opencode prints reaches hostd two seconds late, so the plugin's request for the call is
+            // there first and hostd cuts the turn before it has seen an event (on a loaded machine it is a matter of milliseconds).
+            let tail = if late_stdout {
+                "opencode \"$@\" | { sleep 2; cat; }"
+            } else {
+                "exec opencode \"$@\""
+            };
+            format!("{env}{tail}")
         }
     };
     rig_setup(
@@ -1513,7 +1524,7 @@ async fn durable_rig(run: &Run, kind: &'static str) -> super::durable_approvals:
 /// left running, a day later the owner allows it, and the engine's own `resume` continues the very session: the model's next
 /// request carries the call as the engine interrupted it, hostd's gate answers the call again from the owner's allow (one use), and
 /// the call runs once.
-async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
+async fn a_real_engine_resumes_after_a_day(kind: &'static str, late_stdout: bool) {
     use super::fixture::{hub_of, wait_task_state};
     if !have(kind) || !have("node") {
         return;
@@ -1530,7 +1541,7 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
         }
     };
     let run = Run::start(json!([one(), one()]));
-    let rig = durable_rig(&run, kind).await;
+    let rig = durable_rig(&run, kind, late_stdout).await;
     let a = rig.send(&format!("{tmp_marker} go")).await;
     let _card = rig.suspended(&a, None).await;
     let ran = rig
@@ -1632,13 +1643,20 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
 // R15 for codex: `codex exec resume <thread>` continues the thread hostd killed at the held call, with the real binary.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_real_codex_resumes_its_thread_after_a_held_call_answered_a_day_later() {
-    a_real_engine_resumes_after_a_day("codex").await;
+    a_real_engine_resumes_after_a_day("codex", false).await;
 }
 
 // R15 for opencode: `opencode run --session <id>` continues the session hostd killed at the held call, with the real binary.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_real_opencode_resumes_its_session_after_a_held_call_answered_a_day_later() {
-    a_real_engine_resumes_after_a_day("opencode").await;
+    a_real_engine_resumes_after_a_day("opencode", false).await;
+}
+
+// #1139: the same flow when hostd cuts the turn before opencode's first event reached it (once seen in CI): the session is the one
+// the plugin named with the call, and the owner's answer is not lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_resumes_when_hostd_cut_it_before_its_first_event_arrived() {
+    a_real_engine_resumes_after_a_day("opencode", true).await;
 }
 
 /// The answer is about the call that was shown: the real engine resumes and the model makes a different call, which the ticket
@@ -1659,7 +1677,7 @@ async fn a_real_engine_does_not_run_a_different_call_on_the_old_answer(kind: &'s
         one("echo A >> README.md"),
         one("echo B >> README.md")
     ]));
-    let rig = durable_rig(&run, kind).await;
+    let rig = durable_rig(&run, kind, false).await;
     let a = rig.send(&format!("{tmp_marker} go")).await;
     let first = rig.suspended(&a, None).await;
     let req = first["action"]["req"].as_str().unwrap().to_string();

@@ -147,7 +147,7 @@ pub(crate) fn opencode_plugin_source() -> String {
 
 const WAIT_MS = {wait_ms};
 
-async function ask(tool, input) {{
+async function ask(tool, input, session) {{
   const port = process.env.ATLAS_HOOK_PORT;
   const token = process.env.ATLAS_HOOK_TOKEN;
   const pane = process.env.ATLAS_PANE_KEY;
@@ -156,7 +156,7 @@ async function ask(tool, input) {{
     const resp = await fetch(`http://127.0.0.1:${{port}}/hook/opencode/decision`, {{
       method: "POST",
       headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
-      body: JSON.stringify({{ pane_key: pane, turn: process.env.ATLAS_TURN_SECRET || "", payload: {{ tool_name: tool, tool_input: input }} }}),
+      body: JSON.stringify({{ pane_key: pane, turn: process.env.ATLAS_TURN_SECRET || "", payload: {{ tool_name: tool, tool_input: input, session_id: session }} }}),
       signal: AbortSignal.timeout(WAIT_MS),
     }});
     if (!resp.ok) return {{ allow: false, reason: `the approval request failed: hostd answered ${{resp.status}}` }};
@@ -200,7 +200,7 @@ export default {{
     const inflight = new Map();
     const bump = (session, by) => inflight.set(session, Math.max(0, (inflight.get(session) || 0) + by));
     await ctx.tool.hook("execute.before", async (event) => {{
-      const r = await ask(event.tool, event.input);
+      const r = await ask(event.tool, event.input, event.sessionID);
       if (!r.allow) throw new Error(r.reason);
       allowed.add(event.id);
       bump(event.sessionID, 1);

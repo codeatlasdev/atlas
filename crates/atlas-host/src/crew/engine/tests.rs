@@ -1361,3 +1361,52 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
         );
     }
 }
+
+// An opencode session id says when the session was made (the gate-named session of a cut turn is only taken when it was made during
+// the turn). The id is a real one of opencode 2.0.16, whose `session list` dates the session 1790346560204 ms.
+#[test]
+fn an_opencode_session_id_says_when_the_session_was_created() {
+    use super::opencode::{session_created_ms36, session_created_within};
+    let id = "ses_f27077d65ffeN77TcxWA48LGcf";
+    let created: u64 = 1_790_346_560_204;
+    let from_id = session_created_ms36(id).unwrap();
+    // Its id was made a few milliseconds before the record (44 here), and it holds the time modulo 2^36.
+    assert!(
+        (created % (1 << 36)).abs_diff(from_id) < 1000,
+        "{from_id} vs {}",
+        created % (1 << 36)
+    );
+    assert!(session_created_within(id, created - 1000, created + 1000));
+    assert!(!session_created_within(id, created + 1000, created + 5000));
+    assert!(!session_created_within(id, created - 5000, created - 1000));
+    // Not an id of opencode's: refused, never guessed at.
+    for bad in [
+        "",
+        "ses-1",
+        "ses_f27077d65ffeN77TcxWA48LG",
+        "ses_zz7077d65ffeN77TcxWA48LGcf",
+        "th_f27077d65ffeN77TcxWA48LGcf",
+    ] {
+        assert_eq!(session_created_ms36(bad), None, "{bad}");
+        assert!(!session_created_within(bad, 0, u64::MAX / 2), "{bad}");
+    }
+}
+
+// A turn that resumes a session and is cut at a held call before it printed anything still continues that session; a first turn
+// that printed nothing has none (its gate may name one, `runner::suspend`).
+#[test]
+fn a_resumed_turn_cut_before_its_first_event_keeps_the_session_it_resumed() {
+    let cancel = TurnCancel::new();
+    cancel.stop();
+    let resumed = CrewmateSession {
+        session_id: Some("ses_old".into()),
+        session_file: None,
+        created_at: 1,
+    };
+    let cut = super::cut_at_hold(&cancel, None, &resumed).unwrap();
+    assert_eq!(cut.session.session_id.as_deref(), Some("ses_old"));
+    let printed = super::cut_at_hold(&cancel, Some("ses_new".into()), &resumed).unwrap();
+    assert_eq!(printed.session.session_id.as_deref(), Some("ses_new"));
+    assert!(super::cut_at_hold(&cancel, None, &CrewmateSession::default()).is_none());
+    assert!(super::cut_at_hold(&TurnCancel::new(), Some("ses_new".into()), &resumed).is_none());
+}

@@ -72,6 +72,8 @@ pub(crate) struct Call {
 pub(crate) struct Suspension {
     call: Call,
     prompt: Prompt,
+    /// When the turn that was cut began (unix ms), for the check of a session its gate named.
+    turn_started_ms: Option<u64>,
 }
 
 /// Whether a call of `task_id` may be decided now. A headless engine's calls come from its turn: a task of the crewmate that has no
@@ -156,6 +158,12 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
         .and_then(|c| c.engine.map(|e| e.kind))
         .unwrap_or_default();
     let after_ms = now_s().saturating_sub(call.created_at) * 1000;
+    let turn_started_ms = hub
+        .crew
+        .turn_cancels
+        .lock()
+        .get(&task_id)
+        .map(|c| c.started_ms());
     let why = if call.nobody {
         "nobody_can_answer"
     } else {
@@ -175,11 +183,14 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
         expires_at,
         reasked_of: None,
     };
-    if !hub
-        .crew
-        .approvals
-        .try_suspend(&task_id, Suspension { call, prompt })
-    {
+    if !hub.crew.approvals.try_suspend(
+        &task_id,
+        Suspension {
+            call,
+            prompt,
+            turn_started_ms,
+        },
+    ) {
         // Another call of this turn suspended it first: this one is made again after the resume.
         hub.agents.forget(&req);
         approval_records::expired(&hub.crew.store, &crewmate_id, &h, "superseded");
@@ -210,6 +221,66 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
     Reply::suspended(PAUSED_MESSAGE.to_string())
 }
 
+/// The session an opencode call names for itself (`session_id` of its plugin's payload) when the stream printed none, if it is this
+/// turn's own. The payload comes from the crewmate's process, so a task could name a session of another and have hostd resume
+/// that conversation for it. It is taken only when
+/// - it has the shape of an opencode session id, which says when opencode created it (`opencode::session_created_ms36`; an
+///   unreadable id is refused, so an opencode that changes its ids fails closed, and `engines-real` runs this path),
+/// - it was created after this turn began and before the call (a session that existed before the turn is not this turn's), and
+/// - no other task has it: not as a pin of another card of the crewmate, not as the crewmate's stored session, and not as the
+///   session a live turn of any task printed (a task that runs at the same time).
+///
+/// Not covered, said so: a session another task of the crewmate finished and did not pin or store, created after this turn began.
+pub(crate) fn gate_named_session(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    call: &Call,
+    turn_started_ms: Option<u64>,
+) -> Result<String, &'static str> {
+    let id = call.payload["session_id"]
+        .as_str()
+        .ok_or("not_named")?
+        .to_string();
+    let start = turn_started_ms.ok_or("no_turn")?;
+    if !engine::opencode::session_created_within(
+        &id,
+        start,
+        call.created_at.saturating_mul(1000) + 5_000,
+    ) {
+        return Err("not_created_in_this_turn");
+    }
+    let live_elsewhere = hub
+        .crew
+        .turn_cancels
+        .lock()
+        .iter()
+        .any(|(t, c)| t != task_id && c.printed_session().as_deref() == Some(id.as_str()));
+    let mut pinned_elsewhere = false;
+    hub.crew.store.scan_tasks(crewmate_id, |t| {
+        if t.id != task_id
+            && matches!(&t.action, Some(TaskAction::Approval(c)) if c.session.id.as_deref() == Some(id.as_str()))
+        {
+            pinned_elsewhere = true;
+        }
+    });
+    let stored = hub
+        .crew
+        .store
+        .load_session(crewmate_id)
+        .session_id
+        .as_deref()
+        == Some(id.as_str());
+    let finished_elsewhere = hub
+        .crew
+        .approvals
+        .turn_session_is_another_tasks(task_id, &id);
+    if live_elsewhere || pinned_elsewhere || stored || finished_elsewhere {
+        return Err("another_tasks_session");
+    }
+    Ok(id)
+}
+
 /// What the end of a turn was.
 pub(super) enum After {
     /// An ordinary end: the caller goes on.
@@ -233,7 +304,11 @@ pub(super) async fn after_turn(
         return After::No;
     };
     drop(slot.take());
-    let Suspension { call, prompt } = s;
+    let Suspension {
+        call,
+        prompt,
+        turn_started_ms,
+    } = s;
     let tool = call.payload["tool_name"]
         .as_str()
         .unwrap_or_default()
@@ -246,11 +321,21 @@ pub(super) async fn after_turn(
     // The session of the turn that was suspended, as that turn returned it: never what the crewmate's file says now (another
     // of its tasks may have saved over it), and none when the turn did not return one (the engine was killed).
     let session = turn_session.unwrap_or_default();
-    let pin = SessionPin {
+    let mut refused = None;
+    let mut pin = SessionPin {
         engine: kind,
         id: session.session_id.clone(),
         file: session.session_file.clone(),
     };
+    // An opencode that hostd cut before its first event reached it returned none, but its plugin named the session the call is
+    // of (#1139). That name comes from the crewmate's own process, so it is only taken when it is this turn's own session
+    // and nobody else's ([`gate_named_session`]).
+    if pin.id.is_none() && pin.file.is_none() && pin.engine == "opencode" {
+        match gate_named_session(hub, &crewmate.id, &task.id, &call, turn_started_ms) {
+            Ok(id) => pin.id = Some(id),
+            Err(why) => refused = Some(why),
+        }
+    }
     if pin.id.is_none() && pin.file.is_none() {
         // The engine's session is unknown: nothing to continue. The call is denied and the task ends by name.
         hub.agents.forget(&call.req);
@@ -267,8 +352,19 @@ pub(super) async fn after_turn(
                 expires_at: call.expires_at,
                 reasked_of: None,
             },
-            "no_session",
+            if refused.is_some() {
+                "session_refused"
+            } else {
+                "no_session"
+            },
         );
+        if let Some(why) = refused {
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "approval_session_refused",
+                json!({"task_id": task.id, "req": call.req, "engine": pin.engine, "why": why}),
+            );
+        }
         task.action = None;
         task.error_code = Some(CODE_NO_SESSION.to_string());
         finish_task(

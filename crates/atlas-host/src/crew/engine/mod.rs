@@ -87,8 +87,9 @@ pub(crate) fn ends_its_own_turn(kind: &str) -> bool {
 }
 
 /// The turn of an engine that hostd cut at a held call (`ends_its_own_turn` false), as a finished one: the session it printed
-/// before it was killed, no reply and no usage (the engines print their totals at the end, which never came). `None` for a turn
-/// that was cancelled for another reason, or that never printed its session: nothing to continue.
+/// before it was killed, no reply and no usage (the engines print their totals at the end, which never came). A turn that was
+/// resuming a session continues it even when it was cut before it printed anything. `None` for a turn that was cancelled for
+/// another reason, or that never printed a session on its first turn: nothing to continue.
 pub(super) fn cut_at_hold(
     cancel: &TurnCancel,
     printed: Option<String>,
@@ -100,7 +101,7 @@ pub(super) fn cut_at_hold(
     Some(TurnResult {
         reply: String::new(),
         session: CrewmateSession {
-            session_id: Some(printed?),
+            session_id: Some(printed.or_else(|| session.session_id.clone())?),
             session_file: None,
             created_at: session.created_at,
         },
@@ -133,6 +134,11 @@ pub(crate) struct TurnCancel {
     /// accepts a call under this task's pane only with it, so another task of the crewmate, which holds the same hook token,
     /// cannot speak for this turn. `None`: a handle that is not a turn's (a stop, a login, a test's).
     secret: Option<std::sync::Arc<str>>,
+    /// When the turn began (unix ms): a session a gate names for this turn must have been created after it.
+    started_ms: u64,
+    /// The session the engine printed for this turn, as soon as it did (opencode), for the checks that a session named by
+    /// the gate is this turn's own and nobody else's (`runner::suspend`).
+    printed: std::sync::Arc<parking_lot::Mutex<Option<String>>>,
 }
 
 impl TurnCancel {
@@ -141,7 +147,26 @@ impl TurnCancel {
             kill: tokio::sync::watch::channel(false).0,
             stop: tokio::sync::watch::channel(false).0,
             secret: None,
+            started_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64),
+            printed: std::sync::Arc::default(),
         }
+    }
+
+    /// When the turn began, in unix milliseconds.
+    pub(crate) fn started_ms(&self) -> u64 {
+        self.started_ms
+    }
+
+    /// The engine printed this turn's session.
+    pub(crate) fn note_session(&self, id: &str) {
+        *self.printed.lock() = Some(id.to_string());
+    }
+
+    /// The session the engine printed for this turn, if it did yet.
+    pub(crate) fn printed_session(&self) -> Option<String> {
+        self.printed.lock().clone()
     }
 
     /// The handle of one turn of a task: with a secret of its own.

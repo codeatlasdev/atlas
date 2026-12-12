@@ -184,13 +184,13 @@ exit 0"#
         port_before, port_after,
         "the endpoint file names the successor's port"
     );
-    for n in ["before", "after"] {
-        let code = lines(&run.join(format!("code.{n}")));
-        assert!(
-            code.len() == 1 && code[0].starts_with('2'),
-            "the call {n} the upgrade was not served: {code:?}"
-        );
-    }
+    // The call before the upgrade was served by the old hostd. The one after it was served by the successor: the task is done
+    // with the text only that call carried (the agent is ended by the `done`, so its own record of the status is not reliable).
+    let code = lines(&run.join("code.before"));
+    assert!(
+        code.len() == 1 && code[0].starts_with('2'),
+        "the call before the upgrade was not served: {code:?}"
+    );
     // The token went with the task: what the agent left behind is refused now.
     let late = post_hook(
         &dir,

@@ -21,6 +21,7 @@
         "type": "interval"
       },
       "max_per_hour": 6,
+      "max_queued": 2,
       "missed": "skip",
       "next_fire": 1700100000,
       "prompt": "Check the deploy.",

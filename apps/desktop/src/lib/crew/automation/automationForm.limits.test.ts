@@ -17,8 +17,14 @@ describe("editing an automation that has limits", () => {
 		for (const trigger of fixture.triggers) {
 			const form = new AutomationForm();
 			form.load(trigger);
-			const { cooldown_s = null, max_per_hour = null, missed = null, quiet_ok = false } = trigger;
-			expect(form.toLimits()).toEqual({ cooldown_s, max_per_hour, missed, quiet_ok });
+			const {
+				cooldown_s = null,
+				max_per_hour = null,
+				max_queued = null,
+				missed = null,
+				quiet_ok = false,
+			} = trigger;
+			expect(form.toLimits()).toEqual({ cooldown_s, max_per_hour, max_queued, missed, quiet_ok });
 		}
 	});
 
@@ -29,7 +35,13 @@ describe("editing an automation that has limits", () => {
 		expect(form.valid).toBe(true);
 		// Explicit nulls: hostd keeps the stored limits of an automation that mentions none of them, so a
 		// cleared limit has to be said.
-		expect(form.toLimits()).toEqual({ cooldown_s: null, max_per_hour: null, missed: null, quiet_ok: false });
+		expect(form.toLimits()).toEqual({
+			cooldown_s: null,
+			max_per_hour: null,
+			max_queued: null,
+			missed: null,
+			quiet_ok: false,
+		});
 	});
 
 	test("what the user types is sent in seconds, and what they empty is taken off", () => {
@@ -66,6 +78,49 @@ describe("editing an automation that has limits", () => {
 		expect(form.toLimits().missed).toBeNull();
 	});
 
+	test("the queued-runs limit is set, shown and cleared like the others", () => {
+		const watch = fixture.triggers.find((t) => t.id === "watch");
+		expect(watch.max_queued).toBe(2);
+		const form = new AutomationForm();
+		form.load(watch);
+		expect(form.maxQueued).toBe(2);
+		expect(form.toLimits().max_queued).toBe(2);
+		form.maxQueued = 5;
+		expect(form.toLimits().max_queued).toBe(5);
+		// Emptied: sent as null, which is how hostd is told to go back to the default of the kind.
+		form.maxQueued = null;
+		expect(form.toLimits().max_queued).toBeNull();
+		// An automation that has none shows an empty field.
+		form.load(fixture.triggers.find((t) => t.id === "plain"));
+		expect(form.maxQueued).toBeNull();
+	});
+
+	test("what hostd applies when the field is empty is the default shown for the kind", () => {
+		const form = new AutomationForm();
+		form.load(null);
+		// One for the clocks and the chain; none for the kinds whose every event is its own; none for catch_up.
+		const defaults = {};
+		for (const kind of ["schedule", "interval", "crewmate", "github", "file", "service", "webhook"]) {
+			form.kind = kind;
+			defaults[kind] = form.defaultQueued;
+		}
+		expect(defaults).toEqual({
+			schedule: 1,
+			interval: 1,
+			crewmate: 1,
+			github: null,
+			file: null,
+			service: null,
+			webhook: null,
+		});
+		form.kind = "interval";
+		form.missed = "catch_up";
+		expect(form.defaultQueued).toBeNull();
+		// The missed-run policy means nothing for a chain, so a stale catch_up does not lift its limit.
+		form.kind = "crewmate";
+		expect(form.defaultQueued).toBe(1);
+	});
+
 	test("a limit that is not a whole number of at least 1 cannot be saved", () => {
 		const form = new AutomationForm();
 		form.load(null);
@@ -73,8 +128,13 @@ describe("editing an automation that has limits", () => {
 		for (const bad of [0, -1, 1.5]) {
 			form.maxPerHour = bad;
 			expect(form.valid).toBe(false);
+			form.maxPerHour = null;
+			form.maxQueued = bad;
+			expect(form.valid).toBe(false);
+			form.maxQueued = null;
 		}
 		form.maxPerHour = 3;
+		form.maxQueued = 1;
 		expect(form.valid).toBe(true);
 	});
 });

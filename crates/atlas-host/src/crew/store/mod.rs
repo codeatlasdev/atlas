@@ -941,6 +941,9 @@ pub struct CrewStore {
     usage_max: u64,
     /// Rotated usage files kept ([`USAGE_KEEP_ROTATED`]); tests lower it.
     usage_keep: usize,
+    /// Set by the hostd that handed over to its successor: the runner's writes (a task's state and steps, the engine session, the
+    /// usage) go nowhere from then on, so the old hostd never writes over what the successor records (`runner::handoff`).
+    frozen: std::sync::atomic::AtomicBool,
 }
 
 impl CrewStore {
@@ -966,7 +969,18 @@ impl CrewStore {
             compact_min: tasklog::COMPACT_MIN,
             usage_max: USAGE_MAX_BYTES,
             usage_keep: USAGE_KEEP_ROTATED,
+            frozen: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// From now on the runner's writes are dropped (this hostd has handed over).
+    #[cfg(unix)]
+    pub(crate) fn freeze(&self) {
+        self.frozen.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn is_frozen(&self) -> bool {
+        self.frozen.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// A store whose task log is compacted from `bytes` on (tests: the default is 4 MiB).
@@ -1250,6 +1264,9 @@ impl CrewStore {
     /// For a task that is already stored and may be changing under you, use [`Self::update_task`]
     /// (a change from a hook route or a handler) or [`Self::append_runner_state`] (the runner's copy).
     pub fn append_task(&self, crewmate_id: &str, task: &Task) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(crewmate_id)?;
         self.with_log(crewmate_id, true, |path, log| {
             log.push_task(path, task, self.compact_min)
@@ -1285,6 +1302,9 @@ impl CrewStore {
     /// stored task, so the runner's next title or step never takes them back (a `ui` task once ended
     /// `done` without its captures that way). Everything else is the runner's.
     pub fn append_runner_state(&self, crewmate_id: &str, task: &Task) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(crewmate_id)?;
         self.with_log(crewmate_id, true, |path, log| {
             let mut snapshot = task.clone();
@@ -1318,6 +1338,9 @@ impl CrewStore {
     /// task again with every step so far (a 50-step task wrote 50 copies of its prompt). `NotFound`
     /// when the task has no record: the caller records it whole with [`Self::append_runner_state`].
     pub fn append_step(&self, crewmate_id: &str, task_id: &str, step: &Step) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.with_log(crewmate_id, false, |path, log| {
             log.push_step(path, task_id, step, self.compact_min)
         })
@@ -1403,6 +1426,9 @@ impl CrewStore {
     }
 
     pub fn save_session(&self, id: &str, session: &CrewmateSession) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(id)?;
         let data = serde_json::to_vec(session)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -1444,6 +1470,9 @@ impl CrewStore {
         task_id: Option<&str>,
         usage: &UsageRecord,
     ) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         let dir = self.writable_dir(crewmate_id)?;
         let mut rec = serde_json::to_value(usage).unwrap_or_default();
         rec["engine"] = serde_json::json!(engine_kind);

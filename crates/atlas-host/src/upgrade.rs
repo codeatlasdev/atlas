@@ -179,6 +179,12 @@ pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
             for s in &frozen {
                 s.thaw();
             }
+            // The successor may have rewritten the endpoint files with its own port before it failed: the agents of this daemon
+            // read them for every call.
+            let _ = crate::agents::hook_server::republish(&hub.dir, &hub.agents);
+            hub.crew
+                .task_hooks
+                .republish(&hub.crew.store, *hub.agents.port.lock());
             // i18n-ignore: the cause of a failed hand-over: the reply of `upgrade`, shown as the detail of the coded `hostd.upgrade_failed` and in logs
             return Err(e.context("takeover failed; the old host keeps running"));
         }
@@ -213,6 +219,14 @@ fn accept_timeout(
     loop {
         match l.accept() {
             Ok((s, _)) => {
+                // Only the process this daemon started may take over: a process of the same user that found the socket first
+                // would otherwise be handed the terminals and the agents' tokens. (macOS gives no pid: the user alone.)
+                let peer = atlas_core::sys::peer_cred(&s)?;
+                if peer.uid != atlas_core::sys::euid() || (peer.pid != 0 && peer.pid != child.id())
+                {
+                    // Dropped: the new hostd is still to come (or the wait ends with its own error).
+                    continue;
+                }
                 s.set_nonblocking(false)?;
                 return Ok(s);
             }
@@ -911,6 +925,25 @@ mod handoff_wire {
 
     /// What the current encoder sends is what the current successor reads, from no terminal up to more than one
     /// message of fds (the chunk boundary), with the agents and the lock arriving whatever the count.
+    // The first connection to the handoff socket is the new hostd's only when its process is the one this daemon started (Linux
+    // says which; macOS gives the user alone).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_is_not_the_started_hostd_is_not_handed_the_terminals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("h.sock");
+        let l = UnixListener::bind(&sock).unwrap();
+        let _intruder = UnixStream::connect(&sock).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let r = accept_timeout(&l, &mut child, Duration::from_millis(600));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(r.is_err(), "the intruder was taken for the successor");
+    }
+
     #[test]
     fn the_encoder_and_the_successor_agree_for_any_number_of_terminals() {
         for n in [0usize, 1, 31, 32, 33, 70] {

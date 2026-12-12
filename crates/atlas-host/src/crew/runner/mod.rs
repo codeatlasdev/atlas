@@ -267,7 +267,11 @@ fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool, audited: bool) 
             runner.queue.push_back(task);
         }
         notify = runner.notify.clone();
-        should_spawn = hub.crew.may_start(&crewmate_id).is_ok() && !runner.worker_active;
+        // A successor that has not recovered yet starts no worker: it could take the tree of a task whose agent is running
+        // (`handoff`); `end_hold` starts them.
+        should_spawn = hub.crew.may_start(&crewmate_id).is_ok()
+            && !runner.worker_active
+            && !hub.crew.handoff.is_holding();
         if should_spawn {
             runner.worker_active = true;
         }
@@ -393,11 +397,17 @@ pub(crate) fn cancel_with(
             let removed_from_queue = runner.queue.len() < before;
             is_running = runner.running.iter().any(|t| t == task_id);
             if !removed_from_queue && !is_running {
+                if deferred(hub, store, crewmate_id, task_id, reason) {
+                    return Ok(());
+                }
                 return Err(format!(
                     "task {task_id} not found for crewmate {crewmate_id}"
                 ));
             }
         } else {
+            if deferred(hub, store, crewmate_id, task_id, reason) {
+                return Ok(());
+            }
             return Err(format!("no runner for crewmate {crewmate_id}"));
         }
     }
@@ -436,6 +446,28 @@ pub(crate) fn cancel_with(
     crate::crew::delegation::child_ended(hub, crewmate_id, task_id);
     hub.crew.delegations.wake(task_id);
     Ok(())
+}
+
+/// A cancel of a task that is `running` in the store while a successor of a live upgrade has not recovered yet: its agent runs and
+/// no runner knows it. The cancel is kept and applied when recovery has run (`handoff`).
+fn deferred(
+    hub: &Hub,
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    reason: Option<&str>,
+) -> bool {
+    store
+        .task(crewmate_id, task_id)
+        .is_some_and(|t| t.state == TaskState::Running)
+        && hub.crew.handoff.defer_cancel(crewmate_id, task_id, reason)
+}
+
+/// Whether `task_id` is queued or running in the runner of `crewmate_id` (recovery does not queue a task twice).
+pub(super) fn is_known(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
+    hub.crew.runners.0.lock().get(crewmate_id).is_some_and(|r| {
+        r.queue.iter().any(|t| t.id == task_id) || r.running.iter().any(|t| t == task_id)
+    })
 }
 
 /// End the process of a running task: the process group of the engine turn it is in (its handle), or the terminal

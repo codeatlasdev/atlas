@@ -2,16 +2,20 @@
 //!
 //! What moves and what does not:
 //!
-//! - A **terminal** agent keeps running: its pty moves to the new hostd with the session, and so does its hook token
-//!   (`task_hooks`), so the agent's next call is served as before. The new hostd's recovery does not end it or queue its task
-//!   again; the task's worker takes the agent up where it is ([`Handoff::take_adopted`], `pty::wait_adopted`).
+//! - A **terminal** agent of a crewmate that is not its own Linux user keeps running: its pty moves to the new hostd with the
+//!   session, and so does its hook token (`task_hooks`), so the agent's next call is served as before. The new hostd's recovery
+//!   does not end it or queue its task again; the task's worker takes the agent up where it is ([`Handoff::take_adopted`],
+//!   `pty::wait_adopted`).
 //! - A **headless engine turn** is a child of the old hostd's runner, and `process::exit` skips `kill_on_drop`. The old hostd
-//!   ends each turn's process group before it leaves ([`end_turns`]) and does not write the task as failed: the new hostd's
-//!   recovery resumes it from the engine's session.
+//!   ends each turn's process group before it leaves ([`end_turns`]), starts nothing and writes nothing from then on, and the
+//!   task stays `running`: the new hostd's recovery resumes it from the engine's session.
 //!
-//! A plain restart has neither: every agent died with hostd and every running task is resumed (`recover`).
+//! The successor holds back what could touch a task before its recovery has looked at it ([`Handoff::is_holding`]): no worker
+//! starts and a cancel is kept for after. A plain restart has none of this: every agent died with hostd and every running task is
+//! resumed (`recover`).
 
-use std::collections::HashMap;
+#[cfg(unix)]
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -29,21 +33,37 @@ const TURNS_END_MAX: Duration = Duration::from_secs(5);
 /// How long the successor waits for the old hostd to let go of the handoff (its turns ended) before recovery starts anyway.
 pub(crate) const HOLD_MAX: Duration = Duration::from_secs(10);
 
+/// A cancel that arrived while the successor held recovery back, applied once it has run.
+struct Pending {
+    crewmate: String,
+    task: String,
+    reason: Option<String>,
+}
+
 /// Hostd's side of a live upgrade, for the crew: nothing here is used by a hostd that was not handed over or is not handing over.
 #[derive(Default)]
 pub(crate) struct Handoff {
-    /// Set by the old hostd once the successor serves: it starts no turn and records no failed end from here on.
+    /// Set by the old hostd once the successor serves: it starts no turn and writes nothing from here on.
     over: AtomicBool,
+    /// Set in the successor from the moment it takes the handoff until its recovery has run: nothing starts a worker.
+    holding: AtomicBool,
     /// The terminal agents recovery found alive for a running task, by task id, until the worker takes them up.
-    adopted: Mutex<HashMap<String, Arc<Session>>>,
-    /// What the successor's recovery waits for: the old hostd letting go of the handoff, which it does once its turns ended.
+    adopted: Mutex<std::collections::HashMap<String, Arc<Session>>>,
+    /// What recovery waits for: the old hostd letting go of the handoff, which it does once its turns ended.
     hold: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    /// The cancels received while holding.
+    pending: Mutex<Vec<Pending>>,
 }
 
 impl Handoff {
     /// The successor serves: this hostd is on its way out.
     pub(crate) fn is_over(&self) -> bool {
         self.over.load(Ordering::SeqCst)
+    }
+
+    /// This is a successor whose recovery has not run yet.
+    pub(crate) fn is_holding(&self) -> bool {
+        self.holding.load(Ordering::SeqCst)
     }
 
     /// The agent recovery left running for `task`, if it still waits for its worker.
@@ -54,7 +74,21 @@ impl Handoff {
     /// Recovery waits for `released` before it looks at the store (the successor's side, until the old hostd has ended its turns).
     #[cfg(unix)]
     pub(crate) fn hold_recovery(&self, released: tokio::sync::oneshot::Receiver<()>) {
+        self.holding.store(true, Ordering::SeqCst);
         *self.hold.lock() = Some(released);
+    }
+
+    /// Keep a cancel of `task` for after recovery. `false` when nothing is held back (the caller cancels now).
+    pub(crate) fn defer_cancel(&self, crewmate: &str, task: &str, reason: Option<&str>) -> bool {
+        if !self.is_holding() {
+            return false;
+        }
+        self.pending.lock().push(Pending {
+            crewmate: crewmate.to_string(),
+            task: task.to_string(),
+            reason: reason.map(str::to_string),
+        });
+        true
     }
 }
 
@@ -89,7 +123,7 @@ pub(super) fn adopt(hub: &Hub, task: &str, session: Arc<Session>) {
 /// The hook tokens that go to the successor with the terminals: the tasks whose agent is alive in a pty that moves.
 #[cfg(unix)]
 pub(crate) fn tokens_to_hand(hub: &Hub) -> serde_json::Value {
-    let panes: std::collections::HashSet<String> = hub
+    let panes: HashSet<String> = hub
         .sessions
         .lock()
         .values()
@@ -101,57 +135,98 @@ pub(crate) fn tokens_to_hand(hub: &Hub) -> serde_json::Value {
         .snapshot(|crewmate, task| panes.contains(&crate::crew::pane::key(crewmate, task)))
 }
 
-/// The successor serves: end every headless engine turn this hostd runs, and wait until they are gone. `process::exit`
-/// skips `kill_on_drop`, so a turn left to the exit would run on as an orphan with no token and no tripwire while the
-/// successor resumes its task in a turn of its own. Each ending is audited (`agent_ended`, `reason: upgrade`). The task is not
-/// recorded as failed (`finish_task` writes nothing from here on, and no turn starts): it stays `running` in the store and
-/// the successor's recovery resumes it.
+/// The successor serves: end every headless engine turn this hostd runs, and wait until their processes are gone. `process::exit`
+/// skips `kill_on_drop`, so a turn left to the exit would run on as an orphan with no token and no tripwire while the successor
+/// resumes its task in a turn of its own. Each ending is audited (`agent_ended`, `reason: upgrade`). From here this hostd writes
+/// nothing to the store and starts no turn: the task stays `running` in the store and the successor's recovery resumes it.
+///
+/// The turns are fired again and again until none is registered: one that was between its checks when this began registers a
+/// moment later (it also looks at the switch itself, `Turn::run`), and the end of a helper-run turn is confirmed (`launch::ending`).
 #[cfg(unix)]
 pub(crate) async fn end_turns(hub: &Hub) {
     hub.crew.handoff.over.store(true, Ordering::SeqCst);
-    let turns: Vec<(String, crate::crew::engine::TurnCancel)> = hub
-        .crew
-        .turn_cancels
-        .lock()
-        .iter()
-        .map(|(task, cancel)| (task.clone(), cancel.clone()))
-        .collect();
+    hub.crew.store.freeze();
     let crewmates = hub.crew.store.list_crewmates();
-    for (task, cancel) in &turns {
-        let owner = crewmates
-            .iter()
-            .find(|c| hub.crew.runners.running_tasks(&c.id).contains(task));
-        hub.crew.audit.record(
-            owner.map(|c| c.id.as_str()),
-            "agent_ended",
-            serde_json::json!({"task_id": task, "reason": "upgrade"}),
-        );
-        cancel.fire();
-    }
+    let mut audited: HashSet<String> = HashSet::new();
     let deadline = tokio::time::Instant::now() + TURNS_END_MAX;
-    while !turns.is_empty()
-        && turns
+    let mut quiet = 0;
+    loop {
+        let turns: Vec<(String, crate::crew::engine::TurnCancel)> = hub
+            .crew
+            .turn_cancels
+            .lock()
             .iter()
-            .any(|(task, _)| hub.crew.turn_cancels.lock().contains_key(task))
-        && tokio::time::Instant::now() < deadline
-    {
+            .map(|(task, cancel)| (task.clone(), cancel.clone()))
+            .collect();
+        for (task, cancel) in &turns {
+            if audited.insert(task.clone()) {
+                let owner = crewmates
+                    .iter()
+                    .find(|c| hub.crew.runners.running_tasks(&c.id).contains(task));
+                hub.crew.audit.record(
+                    owner.map(|c| c.id.as_str()),
+                    "agent_ended",
+                    serde_json::json!({"task_id": task, "reason": "upgrade"}),
+                );
+            }
+            cancel.fire();
+        }
+        if turns.is_empty() && crate::crew::engine::launch::ending() == 0 {
+            // Twice in a row: a turn that passed its check just before the switch registers within a few milliseconds.
+            quiet += 1;
+            if quiet >= 3 {
+                return;
+            }
+        } else {
+            quiet = 0;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return;
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
 /// [`recover`](super::recover) now, or once the old hostd has let go of the handoff when this one was handed over (its turns
-/// are ended by then: a task resumed earlier would run beside its old turn).
+/// are ended by then: a task resumed earlier would run beside its old turn). The cancels received meanwhile are applied after.
 pub(crate) fn recover_when_free(hub: &Arc<Hub>) {
     let released = hub.crew.handoff.hold.lock().take();
     match released {
-        None => super::recover(hub),
+        None => {
+            super::recover(hub);
+            end_hold(hub);
+        }
         Some(rx) => {
             let hub = hub.clone();
             tokio::spawn(async move {
                 // A hold that is dropped (the confirmation failed) is a release too: never wait for what cannot come.
                 let _ = tokio::time::timeout(HOLD_MAX, rx).await;
                 super::recover(&hub);
+                end_hold(&hub);
             });
         }
     }
+}
+
+/// Recovery has run: workers may start, the cancels kept meanwhile apply, and every crewmate with a queue gets its worker.
+fn end_hold(hub: &Arc<Hub>) {
+    let handoff = &hub.crew.handoff;
+    handoff.holding.store(false, Ordering::SeqCst);
+    let pending: Vec<Pending> = std::mem::take(&mut *handoff.pending.lock());
+    for p in pending {
+        if let Err(e) = super::cancel_with(
+            hub,
+            &hub.crew.store,
+            &p.crewmate,
+            &p.task,
+            p.reason.as_deref(),
+        ) {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: cancel of task {} of {} received during the handover: {e}",
+                p.task, p.crewmate
+            );
+        }
+    }
+    super::resume_all(hub);
 }

@@ -99,12 +99,16 @@ pub(crate) fn recover(hub: &Hub) {
         let mut adopted: Vec<Task> = vec![];
         for t in tasks.into_iter().rev() {
             match t.state {
+                // A task queued while a successor held recovery back is in the runner already.
+                TaskState::Queued if super::is_known(hub, &crewmate.id, &t.id) => {}
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
                 TaskState::Running => {
                     // An agent a live upgrade handed over (the terminals move to the new hostd, children untouched) with its
                     // hook token keeps running: the task stays `running` and its worker takes the agent up (`handoff`). No
                     // second agent starts and the task is not queued again.
+                    // A paused crew starts nothing: the agent goes and the task waits, as after a restart.
                     if crewmate.engine.is_none()
+                        && !hub.crew.is_paused()
                         && let Some(agent) = super::handoff::live_agent(hub, crewmate, &t.id)
                     {
                         super::handoff::adopt(hub, &t.id, agent);
@@ -115,6 +119,9 @@ pub(crate) fn recover(hub: &Hub) {
                     // replaced, and the resumed run starts an agent of its own: two agents on one task would both act (a second
                     // pull request) and one would answer for the other.
                     end_adopted_agent(hub, &crewmate.id, &t.id);
+                    // Its token (handed over with the terminal) is not the resumed run's: that one gets a new token, and what the
+                    // old agent left behind stays refused.
+                    hub.crew.task_hooks.revoke(store, &crewmate.id, &t.id);
                     resumed.push(interrupted_and_stored(hub, crewmate, t))
                 }
                 // The card of a dropped start or of a delegation the owner has not answered has no run behind it: it stays

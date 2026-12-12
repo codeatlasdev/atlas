@@ -503,6 +503,17 @@ fn stream(fd: std::os::fd::OwnedFd) -> std::io::Result<tokio::net::UnixStream> {
     tokio::net::UnixStream::from_std(s)
 }
 
+/// How many helper sessions are being ended (signalled, and not yet seen gone).
+#[cfg(unix)]
+static ENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many helper-run turns are being ended and are not gone yet: the old hostd of a live upgrade waits for none
+/// before it tells its successor to go on (`runner::handoff::end_turns`).
+#[cfg(unix)]
+pub(crate) fn ending() -> usize {
+    ENDING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// A helper session that is ended (SIGKILL of its process group) when this is dropped: the helper's
 /// counterpart of `TurnProc`, so a turn future dropped by a cancel or a timeout can never leave the agent,
 /// or the tools it started, running as another user and spending. Like `TurnProc` it does not reach a tool
@@ -523,9 +534,14 @@ impl Session {
             return;
         }
         let (client, session) = (self.client.clone(), self.session);
+        // Counted until the process is gone, so a handover can wait for it (`ending`) before its exit takes this thread.
+        ENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Off the caller's thread: the helper answers quickly, but this may run in a runtime.
         std::thread::spawn(move || {
-            let _ = client.signal(session, atlas_core::sys::SIGKILL);
+            if client.signal(session, atlas_core::sys::SIGKILL).is_ok() {
+                client.wait_exit(session);
+            }
+            ENDING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
 }

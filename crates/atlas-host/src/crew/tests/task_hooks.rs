@@ -11,7 +11,7 @@ use super::fixture::{
 };
 
 /// POST `body` to `path` of the hostd in `dir` with `token`; the status code.
-async fn post_with(dir: &std::path::Path, token: &str, path: &str, body: Value) -> u16 {
+pub(super) async fn post_with(dir: &std::path::Path, token: &str, path: &str, body: Value) -> u16 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let port = endpoint
@@ -275,7 +275,12 @@ async fn recovery_keeps_an_agent_whose_token_came_with_it_and_the_task_it_finish
     let session = hub.sessions.lock().get(&pty).cloned().unwrap();
     // What the successor's `restore` makes of the handed tokens.
     let handed = json!([{"crewmate": id, "task": task, "token": "handed-token-handed-token"}]);
-    hub.crew.task_hooks.restore(&hub.crew.store, &handed, 1);
+    hub.crew.task_hooks.restore(
+        &hub.crew.store,
+        &handed,
+        1,
+        &[crate::crew::pane::key(&id, &task)].into(),
+    );
     crate::crew::runner::recover(&hub);
 
     tokio::time::sleep(std::time::Duration::from_millis(600)).await;

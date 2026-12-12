@@ -281,6 +281,8 @@ mod untrusted;
 #[cfg(unix)]
 mod upgrade_isolated;
 #[cfg(unix)]
+mod upgrade_races;
+#[cfg(unix)]
 mod voice;
 #[cfg(unix)]
 mod voice_answers;

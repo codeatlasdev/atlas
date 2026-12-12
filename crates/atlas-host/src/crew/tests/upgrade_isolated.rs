@@ -71,21 +71,30 @@ async fn handing_over_ends_a_helper_run_engine_turn_without_failing_its_task() {
     let hub = hub_of(&hostd).await;
     crate::crew::runner::handoff::end_turns(&hub).await;
 
-    wait_for("the turn to be gone", || {
-        !super::durable_approvals::alive(&pid)
-    })
-    .await;
+    // Gone when `end_turns` returns: the successor is told to go on only then, and the exit that follows would take the thread
+    // that signals the helper.
+    assert!(
+        !super::durable_approvals::alive(&pid),
+        "the helper-run turn was still alive when the handover went on"
+    );
     let stored = hub.crew.store.task(&id, &task).unwrap();
     assert_eq!(
         stored.state,
         crate::crew::store::TaskState::Running,
         "the turn ended by the handover is not the task's end: {stored:?}"
     );
-    let ended = super::hook_binding::audit(&client, Some(&id), "agent_ended").await;
+    // Read from the file: this hostd answers no command any more.
+    let ended: Vec<serde_json::Value> =
+        std::fs::read_to_string(hostd.join("crew").join(&id).join("audit.jsonl"))
+            .unwrap()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .filter(|e: &serde_json::Value| e["kind"] == "agent_ended")
+            .collect();
     assert_eq!(ended.len(), 1, "{ended:?}");
     assert_eq!(ended[0]["task_id"], json!(task), "{ended:?}");
     assert_eq!(ended[0]["reason"], "upgrade", "{ended:?}");
-    client.call("shutdown", json!({})).await.ok();
+    drop(client);
 }
 
 // #1124, the other side of its rule. An isolated crewmate's agent reports to the fixed hook port its firewall names, which the

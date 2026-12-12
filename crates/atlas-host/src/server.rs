@@ -913,9 +913,16 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     #[cfg(unix)]
     if let Some(t) = &takeover {
         let port = *hub.agents.port.lock();
+        // The terminals that arrived alive: a token is taken only for the task whose pane is one of them.
+        let panes: std::collections::HashSet<String> = hub
+            .sessions_snapshot()
+            .iter()
+            .filter(|s| s.exited().is_none())
+            .filter_map(|s| s.meta.scope.pane_key.clone())
+            .collect();
         hub.crew
             .task_hooks
-            .restore(&hub.crew.store, &t.crew_hooks, port);
+            .restore(&hub.crew.store, &t.crew_hooks, port, &panes);
         hub.crew.handoff.hold_recovery(released_rx);
     }
     // Only now the crew: it starts agents (tasks resumed after a restart, schedules and triggers due at
@@ -1235,6 +1242,10 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             cmd @ (HostCmd::PtyWrite { .. }
             | HostCmd::PtyResize { .. }
             | HostCmd::PtySignal { .. }) => handle(&hub, cmd, conn_id).await,
+            // A hostd that handed over to its successor answers nothing that could write: the client reconnects to the new one.
+            cmd if hub.crew.handoff.is_over() && !matches!(cmd, HostCmd::Info {}) => {
+                Err("hostd is handing over to a new version: reconnect".into())
+            }
             cmd => {
                 // Slow commands (exec, kill) must not block this connection's other requests.
                 let hub = hub.clone();

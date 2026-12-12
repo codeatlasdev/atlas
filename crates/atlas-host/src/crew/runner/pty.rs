@@ -219,16 +219,9 @@ async fn wait_adopted(
     pane_key: &str,
     session: Arc<Session>,
 ) -> (Result<String, String>, Vec<Step>) {
-    // The agent runs, so it holds a slot like any other (a wait for one showed `queued`: the task runs).
-    let Some(_slot) = super::slots::take(hub, crewmate, task).await else {
-        session.kill().await;
-        return (Err("cancelled before the agent started".into()), vec![]);
-    };
-    if task.state != TaskState::Running {
-        task.state = TaskState::Running;
-        let _ = persist(hub, &crewmate.id, task);
-        broadcast_task(hub, &crewmate.id, task);
-    }
+    // The agent runs, so it holds a slot like any other; it cannot wait for one (the task would show `queued`, and its hook calls
+    // are refused then), so it takes one over the limit if need be.
+    let _slot = super::slots::take_adopted(hub, &crewmate.id);
     let agent_rx = hub.agents.subscribe();
     let wall = crate::crew::budget::wall::guard(
         hub,
@@ -237,10 +230,13 @@ async fn wait_adopted(
         task.run.budget.as_ref().and_then(|b| b.wall_minutes),
     );
     // A `done` the agent posted while nobody listened (between the handoff and now) is in its stored status.
-    let finished = hub
-        .agents
-        .status_of(pane_key)
-        .filter(|st| st.state == crate::agents::State::Done);
+    // Only one the agent posted after it started: the pane's status can be the `done` of an earlier run of the same task (a card
+    // answered, a second run on the same pane) that nothing has replaced yet.
+    let finished = hub.agents.status_of(pane_key).filter(|st| {
+        // `created_at` is in seconds: a status of the second the agent started in is not told apart from the one before it.
+        st.state == crate::agents::State::Done
+            && st.updated_at >= (session.meta.created_at + 1) * 1000
+    });
     let (outcome, steps) = match finished {
         Some(st) => {
             session.kill().await;
@@ -394,7 +390,7 @@ async fn run_pty_inner(
     }
 
     // The daemon is stopping: start nothing. The task stays `running` as stored and the next daemon resumes it.
-    if hub.is_closing() {
+    if hub.is_closing() || hub.crew.handoff.is_over() {
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }
     // The agent runs from here, under the task's wall-time limit (`budget::wall`: it ends the agent through the session).
@@ -419,7 +415,7 @@ async fn run_pty_inner(
     let pty_id = session.id.clone();
     // Registered unless the daemon began stopping while the agent was starting: nothing would kill it then (`kill_all`
     // already took the sessions it knows), so it is ended here and the task is left `running` for the next daemon.
-    if !hub.register_session(pty_id.clone(), session.clone()) {
+    if !hub.register_session(pty_id.clone(), session.clone()) || hub.crew.handoff.is_over() {
         session.kill().await;
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }

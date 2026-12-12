@@ -89,9 +89,17 @@ impl TaskHooks {
     }
 
     /// Take over what [`snapshot`](Self::snapshot) sent, and point each task's endpoint file at the port this hostd's hook
-    /// server is on (the old port went with the old hostd). Anything that does not read as a token of a task is skipped.
+    /// server is on (the old port went with the old hostd). Only a token of a task that is `running` in the store and whose pane is
+    /// one of `panes` (the terminals that arrived alive) is taken, and only for names that are one path component (they make a
+    /// file name): anything else is skipped.
     #[cfg(unix)]
-    pub(crate) fn restore(&self, store: &CrewStore, handed: &serde_json::Value, port: u16) {
+    pub(crate) fn restore(
+        &self,
+        store: &CrewStore,
+        handed: &serde_json::Value,
+        port: u16,
+        panes: &std::collections::HashSet<String>,
+    ) {
         let Some(list) = handed.as_array() else {
             return;
         };
@@ -102,7 +110,14 @@ impl TaskHooks {
             else {
                 continue;
             };
-            if token.len() < 16 {
+            if token.len() < 16
+                || !super::pane::is_plain_name(crewmate)
+                || !super::pane::is_plain_name(task)
+                || !panes.contains(&super::pane::key(crewmate, task))
+                || !store
+                    .task(crewmate, task)
+                    .is_some_and(|t| t.state == super::store::TaskState::Running)
+            {
                 continue;
             }
             self.tokens.lock().insert(
@@ -118,6 +133,14 @@ impl TaskHooks {
                     "atlas crew: crewmate {crewmate} task {task}: cannot keep its hook endpoint after the upgrade: {e}"
                 );
             }
+        }
+    }
+
+    /// Write every live task's endpoint file again with `port` (a handover that failed after the successor rewrote them).
+    #[cfg(unix)]
+    pub(crate) fn republish(&self, store: &CrewStore, port: u16) {
+        for (task, e) in self.tokens.lock().iter() {
+            let _ = write_endpoint(store, &e.crewmate, task, port, &e.token);
         }
     }
 

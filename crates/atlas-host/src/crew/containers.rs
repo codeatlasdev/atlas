@@ -45,15 +45,18 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
     if !enabled(hub, id) {
         return Ok(());
     }
+    if let Some(why) = unavailable(hub) {
+        return Err(why);
+    }
     let Some(setup) = hub.crew.store.isolation() else {
-        return Err("containers need a crew server with one Linux user per crewmate".into());
+        return Err(NO_USERS.into());
     };
     let Some(iso) = hub.crew.store.isolated(id) else {
         return Err("containers need this crewmate to run as its own Linux user".into());
     };
     #[cfg(unix)]
     {
-        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let client = crate::crew::spawn::client::Client::at(&setup.containers_socket);
         let user = iso.user.clone();
         let started = hub
             .crew
@@ -62,6 +65,9 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
             .lock()
             .insert(id.to_string(), Instant::now())
             .is_none();
+        // The crewmate's caps are in the containers helper's cgroup tree before its daemon joins it (a helper that restarted
+        // has forgotten them).
+        super::memory_cap::apply_async(hub, Some(id)).await;
         tokio::task::spawn_blocking(move || client.containers_up(&user))
             .await
             .map_err(|e| e.to_string())?
@@ -81,6 +87,36 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
         let _ = (setup, iso);
         Err("containers need a Linux crew server".into())
     }
+}
+
+const NO_USERS: &str = "containers need a crew server with one Linux user per crewmate";
+
+/// Why this server cannot give a crewmate containers, if it cannot: no per-crewmate users, or no containers unit
+/// (`atlas crew install --containers` makes `atlas-crew-containers.socket`).
+pub(crate) fn unavailable(hub: &Hub) -> Option<String> {
+    unavailable_in(&hub.crew.store)
+}
+
+fn unavailable_in(store: &crate::crew::store::CrewStore) -> Option<String> {
+    let setup = store.isolation()?;
+    (!crate::crew::spawn::layout::active_at(&setup.containers_socket)).then(|| {
+        format!(
+            "this server has no containers unit ({} is missing): `atlas crew install <server> --containers` adds it",
+            setup.containers_socket.display()
+        )
+    })
+}
+
+/// [`unavailable`], or the missing per-crewmate users: the reason the owner cannot turn containers on.
+pub(crate) fn refusal(hub: &Hub) -> Option<String> {
+    refusal_in(&hub.crew.store)
+}
+
+fn refusal_in(store: &crate::crew::store::CrewStore) -> Option<String> {
+    if store.isolation().is_none() {
+        return Some(NO_USERS.into());
+    }
+    unavailable_in(store)
 }
 
 /// A crewmate ran `docker` with containers off (`docker_shim`, `containers_needed`): the owner is told, once per crewmate until
@@ -121,13 +157,17 @@ pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
     );
 }
 
-/// A crewmate whose limits say containers are on, from the build that offered them, has them turned off (#1003): nothing could
-/// start its daemon, so every task of it would fail. One `containers_disabled` audit line says so, once: the setting is gone
-/// afterwards.
+/// A crewmate whose limits say containers are on, on a server that cannot give them (a build that offered them before the
+/// containers unit existed left the setting, and this server has no unit), has them turned off: nothing could start its daemon,
+/// so every task of it would fail. One `containers_disabled` audit line says why, once: the setting is gone afterwards. Where the
+/// unit is there nothing is touched.
 pub(crate) fn clear_unavailable(
     store: &crate::crew::store::CrewStore,
     audit: &crate::crew::audit::Audit,
 ) {
+    let Some(why) = refusal_in(store) else {
+        return;
+    };
     for crewmate in store.list_crewmates() {
         if store.crewmate_limits(&crewmate.id).containers != Some(true) {
             continue;
@@ -139,7 +179,7 @@ pub(crate) fn clear_unavailable(
             audit.record(
                 Some(&crewmate.id),
                 "containers_disabled",
-                json!({"reason": crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE}),
+                json!({"reason": why}),
             );
         }
     }
@@ -150,7 +190,7 @@ pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
     let was_up = hub.crew.containers.up.lock().remove(id).is_some();
     #[cfg(unix)]
     if let (Some(setup), Some(iso)) = (hub.crew.store.isolation(), hub.crew.store.isolated(id)) {
-        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let client = crate::crew::spawn::client::Client::at(&setup.containers_socket);
         let user = iso.user;
         let _ = tokio::task::spawn_blocking(move || client.containers_down(&user)).await;
     }

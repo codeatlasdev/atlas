@@ -123,7 +123,7 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
 pub(crate) fn task(crewmate_id: &str, task: Option<&Task>) -> String {
     let ev = CrewEvent::CrewmateTask.name();
     match task {
-        Some(t) => json!({"ev": ev, "crewmate_id": crewmate_id, "task": t}),
+        Some(t) => json!({"ev": ev, "crewmate_id": crewmate_id, "task": t.to_client()}),
         None => json!({"ev": ev, "crewmate_id": crewmate_id}),
     }
     .to_string()

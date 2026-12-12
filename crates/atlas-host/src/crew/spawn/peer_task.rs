@@ -391,10 +391,32 @@ fn connection_in_any_namespace(
 /// The pids of `uid` that hold socket `inode` open, and how many descriptors were looked at. Another user's `fd`
 /// directory is readable by the helper only (`CAP_SYS_PTRACE`), which is why this is not done in hostd. Past the budget
 /// (time, or descriptors read) it is an error: the caller refuses the request.
+///
+/// What a lookup costs is the work per process of the machine, so each process is let go as early as it can be: the owner
+/// of `/proc/<pid>` comes from the directory entry (one `fstatat`, no file read), and `status` is read only where it can
+/// change the answer. That owner is the process's effective uid (the directory is world-readable, so the dumpable flag, which
+/// makes the files inside it root's, does not touch it: a process that cleared the flag is still its user's here). So:
+/// - owned by the crewmate: its descriptors are read first, and its `Uid:` is confirmed only if it holds the socket (a read of
+///   `status` per process was the larger half of the cost);
+/// - owned by root: it may be a crewmate's process whose effective uid is root (real uid the crewmate's), so its `Uid:` is read
+///   before its descriptors (I1 of the review: the owner is not the real uid);
+/// - owned by anyone else: skipped. This is sound only for processes with euid == ruid, which `spawn_becoming` ensures by
+///   setting `no_new_privs`: a crewmate process started without it (a setuid helper of a container daemon, say) that execs a
+///   setuid binary owned by another non-root user would be missed here. Reviewed (#1116) as fail-closed: `status_uid` reads
+///   the real uid, the only processes of a crewmate's daemon tree with euid != ruid are the setuid `newuidmap`/`newgidmap`
+///   (which still show the crewmate's real uid), a container's sockets have a subuid owner and are refused, and a socket
+///   `slirp4netns` holds descends from the containers helper, not from a bound agent, so it maps to no task. A holder
+///   missed here becomes a refusal, never a wrong attribution.
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
+    use std::os::unix::fs::MetadataExt;
     let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
     let want = format!("socket:[{inode}]");
+    let real_uid = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|s| super::server::status_uid(&s))
+    };
     let (mut out, mut scanned) = (vec![], 0usize);
     for e in std::fs::read_dir("/proc")?.flatten() {
         if std::time::Instant::now() > budget.deadline {
@@ -403,32 +425,91 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
             continue;
         };
-        // The `Uid:` of the process, not the owner of `/proc/<pid>`: a process that clears its dumpable flag is shown there as
-        // root's, and would be skipped (I1 of the review).
-        let owner = std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .ok()
-            .and_then(|s| super::server::status_uid(&s));
-        if owner != Some(uid) {
-            continue;
-        }
-        let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        let Ok(owner) = e.metadata().map(|m| m.uid()) else {
             continue;
         };
-        for fd in fds.flatten() {
-            scanned += 1;
-            if scanned > budget.max_fds {
+        if owner != uid && owner != 0 {
+            continue;
+        }
+        // Shown as root's: its `Uid:` tells whose it is, before its descriptors are read (most are the system's).
+        if owner != uid && real_uid(pid) != Some(uid) {
+            continue;
+        }
+        if !holds_socket(pid, want.as_bytes(), &mut scanned, budget)? {
+            continue;
+        }
+        // Shown as the crewmate's: confirmed now, only for the few that hold the socket.
+        if owner == uid && real_uid(pid) != Some(uid) {
+            continue;
+        }
+        out.push(pid);
+    }
+    Ok((out, scanned))
+}
+
+/// Whether `pid` has a descriptor whose target is `want` (`socket:[inode]`); `scanned` counts the descriptors looked at.
+/// A process that is gone or whose `fd` cannot be read holds nothing. The targets are read with `readlinkat` on the open
+/// directory, which does not walk `/proc/<pid>/fd/<n>` again for each one.
+#[cfg(target_os = "linux")]
+fn holds_socket(pid: u32, want: &[u8], scanned: &mut usize, budget: Budget) -> io::Result<bool> {
+    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
+    let Ok(path) = std::ffi::CString::new(format!("/proc/{pid}/fd")) else {
+        return Ok(false);
+    };
+    // SAFETY: a NUL-terminated path; a descriptor that `fdopendir` takes is the stream's from then on, and is closed by
+    // `closedir` below; one it refuses is closed here.
+    let dir = unsafe {
+        let fd = libc::open(
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        );
+        if fd < 0 {
+            return Ok(false);
+        }
+        let dir = libc::fdopendir(fd);
+        if dir.is_null() {
+            libc::close(fd);
+            return Ok(false);
+        }
+        dir
+    };
+    let held = (|| {
+        let mut buf = [0u8; 64];
+        loop {
+            // SAFETY: `dir` is open until `closedir`; the entry is read before the next call.
+            let ent = unsafe { libc::readdir(dir) };
+            if ent.is_null() {
+                return Ok(false);
+            }
+            // SAFETY: `d_name` of a returned entry is NUL-terminated.
+            let name = unsafe { std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) };
+            if name.to_bytes().first() == Some(&b'.') {
+                continue; // `.` and `..` (a descriptor's name is its number)
+            }
+            *scanned += 1;
+            if *scanned > budget.max_fds {
                 return Err(over("descriptors"));
             }
             if scanned.is_multiple_of(256) && std::time::Instant::now() > budget.deadline {
                 return Err(over("time"));
             }
-            if std::fs::read_link(fd.path()).is_ok_and(|t| t.as_os_str() == want.as_str()) {
-                out.push(pid);
-                break;
+            // SAFETY: `dir` is open, `name` is NUL-terminated and `buf` has the room it is told.
+            let n = unsafe {
+                libc::readlinkat(
+                    libc::dirfd(dir),
+                    name.as_ptr(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                )
+            };
+            if usize::try_from(n).is_ok_and(|n| &buf[..n] == want) {
+                return Ok(true);
             }
         }
-    }
-    Ok((out, scanned))
+    })();
+    // SAFETY: `dir` is open and not used again.
+    unsafe { libc::closedir(dir) };
+    held
 }
 
 #[cfg(test)]
@@ -728,6 +809,69 @@ mod tests {
         assert!(t.elapsed() < LOOKUP_TIME, "{:?}", t.elapsed());
         let _ = flooder.kill();
         let _ = flooder.wait();
+    }
+
+    // I1, with the real /proc: the owner of `/proc/<pid>` is the effective uid, not the real one the crewmate is known by. A
+    // holder that cleared its dumpable flag (still its user's there), and one whose effective uid is root and real uid the
+    // crewmate's (shown as root's), are both found. Needs root (the holders run as another uid): the root tests job.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root on Linux: runs processes as another uid (see docs/contributing.md)"]
+    fn a_holder_is_found_by_its_real_uid_whatever_its_effective_uid_or_dumpable_flag() {
+        use std::io::BufRead;
+        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::process::CommandExt;
+        if atlas_core::sys::euid() != 0 {
+            eprintln!("skipped: needs root");
+            return;
+        }
+        let Some(py) = super::super::testing::tool("python3") else {
+            return;
+        };
+        const CREWMATE: u32 = 65_433;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        // (the effective uid it runs with, whether it clears the dumpable flag)
+        for (euid, clears_dumpable) in [(CREWMATE, true), (0, false)] {
+            let flag = if clears_dumpable {
+                "ctypes.CDLL(None).prctl(4,0,0,0,0)"
+            } else {
+                "0"
+            };
+            let mut c = std::process::Command::new(&py);
+            c.args([
+                "-c",
+                &format!(
+                    "import ctypes,os,socket,time\n{flag}\ns=socket.create_connection(('127.0.0.1',{port}))\nprint(os.fstat(s.fileno()).st_ino,flush=True)\ntime.sleep(60)"
+                ),
+            ])
+            .stdout(std::process::Stdio::piped());
+            // SAFETY: only async-signal-safe calls between fork and exec (setresgid, setresuid).
+            unsafe {
+                c.pre_exec(move || {
+                    if libc::setresgid(CREWMATE, CREWMATE, CREWMATE) != 0
+                        || libc::setresuid(CREWMATE, euid, euid) != 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            let mut holder = c.spawn().unwrap();
+            let mut line = String::new();
+            io::BufReader::new(holder.stdout.take().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let inode: u64 = line.trim().parse().unwrap_or_else(|_| panic!("{line:?}"));
+            let shown = std::fs::metadata(format!("/proc/{}", holder.id()))
+                .unwrap()
+                .uid();
+            let found = holders_of(CREWMATE, inode, Budget::standard());
+            let _ = holder.kill();
+            let _ = holder.wait();
+            assert_eq!(shown, euid, "/proc/<pid> is owned by the effective uid");
+            assert_eq!(found.unwrap().0, vec![holder.id()], "euid {euid}");
+        }
     }
 
     /// A `/proc/net/tcp` of `n` listening loopback sockets (what a crewmate that `listen`s without limit leaves), then the

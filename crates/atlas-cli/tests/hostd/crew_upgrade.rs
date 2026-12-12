@@ -265,3 +265,72 @@ exit 0"#
     assert_eq!(ended[0]["task_id"], json!(task), "{ended:?}");
     assert_eq!(ended[0]["reason"], "upgrade", "{ended:?}");
 }
+
+// #1143. On a crew server with isolation the hook port is the one the firewall names, and an isolated crewmate reaches no other.
+// The successor binds before the old hostd has gone, so it starts on a random port; once the old hostd has exited it moves to
+// the fixed one, publishes it, and a client that knows only the fixed port is served. (The helper's socket stands in for the
+// root helper: no crewmate is made here, and the port is a free one the test picked instead of 47631.)
+#[tokio::test]
+async fn after_an_upgrade_the_successor_serves_the_fixed_hook_port_an_isolated_crewmate_uses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let sock = tmp.path().join("spawn.sock");
+    let _helper = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    let fixed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let _old = spawn_with(
+        &dir,
+        &[
+            ("ATLAS_CREW_HOST", "1"),
+            ("ATLAS_CREW_SPAWN_SOCK", sock.to_str().unwrap()),
+            (
+                "ATLAS_CREW_PROVISION_SOCK",
+                tmp.path().join("p.sock").to_str().unwrap(),
+            ),
+            ("ATLAS_CREW_HOOK_PORT", &fixed.to_string()),
+        ],
+    );
+    let c = connect_when_up(&dir).await;
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let endpoint_port = || {
+        std::fs::read_to_string(atlas_host::paths::hook_endpoint(&dir))
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| l.strip_prefix("ATLAS_HOOK_PORT="))
+            .and_then(|v| v.parse::<u16>().ok())
+    };
+    assert_eq!(
+        endpoint_port(),
+        Some(fixed),
+        "the first hostd is on the fixed port"
+    );
+
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    let c2 = connect_retry(&dir, old_pid).await;
+    let new_pid = c2.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap() as u32;
+    let _kill_new = Pid(new_pid);
+
+    // The old hostd is gone a moment after the handoff; the successor takes the port over within a few seconds.
+    wait_for("the successor to serve the fixed port", || {
+        endpoint_port() == Some(fixed)
+    })
+    .await;
+    let all = c2.call("agent_status_all", json!({})).await.unwrap();
+    assert_eq!(all["hook_port"], fixed, "{all}");
+    let r = post_hook(
+        &dir,
+        "claude",
+        &json!({"pane_key": "nobody", "payload": {"event": "pre_tool_use"}}),
+        None,
+    );
+    assert!(
+        r.starts_with("HTTP/1.1 2"),
+        "the fixed port is not served: {r}"
+    );
+}

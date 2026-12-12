@@ -13,7 +13,7 @@
     "@astrojs/markdown-remark": "^7.3.10",
     "@astrojs/sitemap": "^3.7.7",
     "@astrojs/svelte": "^9.1.6",
-    "astro": "^7.4.14",
+    "astro": "^7.5.1",
     "astro-pagefind": "^2.0.1",
     "github-slugger": "^2.0.0",
     "gsap": "^3.15.1",

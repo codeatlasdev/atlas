@@ -267,6 +267,11 @@ async fn run() -> Result<()> {
     if !matches!(
         command,
         Commands::Dev(_) | Commands::Hostd(_) | Commands::CrewSpawn(_)
+    ) && !matches!(
+        &command,
+        // The gate in front of a crewmate's MCP server forwards to a child that may end first: a write to it is an error it
+        // reports as the child's exit code, never a death by SIGPIPE.
+        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::McpGate(_))
     ) {
         // SAFETY: before any thread is spawned or anything is written.
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
@@ -279,7 +284,10 @@ async fn run() -> Result<()> {
         &command,
         Commands::Crew(a) if matches!(
             a.command,
-            commands::crew::CrewCommands::GitCredential(_) | commands::crew::CrewCommands::Secret(_)
+            commands::crew::CrewCommands::GitCredential(_)
+                | commands::crew::CrewCommands::Secret(_)
+                | commands::crew::CrewCommands::McpExec(_)
+                | commands::crew::CrewCommands::McpGate(_)
         )
     ) || matches!(
         command,

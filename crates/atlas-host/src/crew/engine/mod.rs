@@ -76,6 +76,38 @@ pub(crate) fn suspends(kind: &str) -> bool {
     atlas_core::agents::get(kind).is_some_and(|a| a.suspend)
 }
 
+/// Whether the engine of `kind` ends its own turn when hostd answers a held call with a suspension: claude through the
+/// permission tool's `interrupt`, omp through the RPC abort, both because they ask by themselves (`can_ask`). One that
+/// only has hostd's gate in front of it (codex's hook, opencode's plugin) can only be denied the call, and the model goes on
+/// (measured: a hook's `continue: false` does not end a codex turn, a plugin that throws gives opencode's model an error it
+/// works around), so hostd ends its turn by killing the process tree. Its session is whole by then (the call is in the store
+/// before the hook or the plugin runs) and `resume` continues it.
+pub(crate) fn ends_its_own_turn(kind: &str) -> bool {
+    can_ask(kind)
+}
+
+/// The turn of an engine that hostd cut at a held call (`ends_its_own_turn` false), as a finished one: the session it printed
+/// before it was killed, no reply and no usage (the engines print their totals at the end, which never came). `None` for a turn
+/// that was cancelled for another reason, or that never printed its session: nothing to continue.
+pub(super) fn cut_at_hold(
+    cancel: &TurnCancel,
+    printed: Option<String>,
+    session: &CrewmateSession,
+) -> Option<TurnResult> {
+    if !cancel.stop_requested() {
+        return None;
+    }
+    Some(TurnResult {
+        reply: String::new(),
+        session: CrewmateSession {
+            session_id: Some(printed?),
+            session_file: None,
+            created_at: session.created_at,
+        },
+        usage: None,
+    })
+}
+
 /// How hostd decides the tool calls of a headless engine that cannot ask (`gate` in `data/agents.json`): `None` for
 /// an engine that asks itself or that hostd does not see.
 pub(crate) fn gate_of(kind: &str) -> Option<&'static str> {
@@ -133,6 +165,11 @@ impl TurnCancel {
     /// Ask the engine to end the turn by itself (an engine that cannot is killed by [`fire`](Self::fire) after a grace).
     pub(crate) fn stop(&self) {
         self.stop.send_replace(true);
+    }
+
+    /// Whether [`stop`](Self::stop) was called.
+    pub(super) fn stop_requested(&self) -> bool {
+        *self.stop.borrow()
     }
 
     /// Resolves once [`fire`](Self::fire) was called (also when it was before this call).

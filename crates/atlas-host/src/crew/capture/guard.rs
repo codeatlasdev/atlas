@@ -1129,6 +1129,7 @@ fn is_mine(conn: &TcpStream, uid: u32, table: &str) -> bool {
 /// side (a TIME_WAIT socket per refused connection would fill the table that every other lookup reads). One write and one
 /// read, neither waits.
 fn turn_away(conn: &TcpStream) {
+    let _ = conn.set_zero_linger();
     let _ = conn.try_write(&refusal(
         "403 Forbidden",
         "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",

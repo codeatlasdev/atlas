@@ -59,7 +59,7 @@ struct Turn {
 /// most `MCP_DISCOVERY_TURN_WAIT_MS` (1.5 s) for a server on the first turn, then the turn runs without it and ends: omp stops
 /// before the third start is made (#1147: one start, run 48973618551) or while it is made (`initialize` sent, then killed: a
 /// start with a lease and no more requests). So the first turn of a server makes 1 or 2 starts that sent `initialize`; a later
-/// turn, with the verdict kept, makes the one that serves it and no negotiation.
+/// turn, with the verdict and the tool list kept, negotiates nothing and refreshes the list with one start, if it lasts that long.
 fn starts_of(kind: &str) -> std::ops::RangeInclusive<usize> {
     if kind == "omp" { 1..=2 } else { 1..=1 }
 }
@@ -529,12 +529,15 @@ async fn a_hold_rule_on_secret_reads_asks_the_owner_once_for_a_claude_turn() {
     one_card_for_the_turn("claude").await;
 }
 
-// #1147: omp keeps the protocol it negotiated with a server in its own state (`eras`, 7 days). A turn of the same omp home that
-// found the server out (its third start was made, so the verdict was stored before it) starts it once and negotiates nothing: no
-// `server/discover` at all, one lease, one card. When the first turn ended before that, nothing says the verdict was stored and the
-// second turn may still negotiate: one or two starts.
+// #1147: omp keeps what it learned of a server in its own state: the protocol (`eras`, 7 days, stored before its third start) and
+// the `tools/list` the serving start answered (`results`). A later turn of the same omp home that finds both negotiates nothing (no
+// `server/discover`) and answers its tool list from the store (`MCP_STALE_OK`), refreshing it in the background: that refresh starts
+// the server, so such a turn makes one start, or none when the turn ends first (run 48977134224). Starts, leases and cards still go
+// together, and a turn with none leases nothing. When the first turn ended before omp stored the protocol, the second may still
+// negotiate: one or two starts.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_second_omp_turn_on_the_same_home_starts_the_server_once_when_omp_kept_its_negotiation() {
+async fn a_second_omp_turn_on_the_same_home_does_not_negotiate_again_when_omp_kept_what_it_learned()
+{
     let Some(atlas) = real_atlas() else { return };
     if !have("node") || !have("omp") {
         return;
@@ -564,7 +567,7 @@ async fn a_second_omp_turn_on_the_same_home_starts_the_server_once_when_omp_kept
     let second = s.tally().await;
     let (folders, asked) = s.turn_answering("omp").await;
     let kept = negotiated.initialized == 2;
-    let turn = s.account(&second, if kept { 1..=1 } else { 1..=2 }).await;
+    let turn = s.account(&second, if kept { 0..=1 } else { 1..=2 }).await;
     assert_eq!(asked, turn.leases, "second turn: cards and leases");
     if kept {
         let after = s.tally().await;

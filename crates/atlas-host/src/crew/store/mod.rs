@@ -702,7 +702,38 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+impl TaskAction {
+    /// The card as clients get it. An `approval` card is hostd-private where it resumes the engine (durable-approvals.md, R15):
+    /// the session pin and the work-tree state stay in `tasks.jsonl` and never leave hostd. What a client renders and answers
+    /// with (`req`, `tool`, `tool_input`, `action_hash`, `expires_at`, `decision`) stays.
+    pub fn to_client(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if matches!(self, Self::Approval(_)) {
+            hide_resume_state(&mut v);
+        }
+        v
+    }
+}
+
+/// Drops from a serialized `approval` card the fields only hostd resumes with.
+fn hide_resume_state(card: &mut serde_json::Value) {
+    if let Some(card) = card.as_object_mut() {
+        card.remove("session");
+        card.remove("tree");
+    }
+}
+
 impl Task {
+    /// The task as every client gets it (events, lists, `crew_sync`, the reply of `crewmate_task`): [`Task`]'s own
+    /// serialization is `tasks.jsonl`'s line, which holds what only hostd may read ([`TaskAction::to_client`]).
+    pub fn to_client(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if matches!(self.action, Some(TaskAction::Approval(_))) {
+            hide_resume_state(&mut v["action"]);
+        }
+        v
+    }
+
     /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
     /// owner (what every task written before the field existed is). A tainted task is a stranger's too ([`Task::untrusted`]).
     pub fn origin(&self) -> super::policy::Origin {

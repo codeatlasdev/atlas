@@ -73,8 +73,15 @@ fn engine_env(rig: &Rig, pane: &str) -> BTreeMap<String, String> {
 /// process saw of its environment, `Err` the exit code and what the wrapper said.
 async fn start(server: &McpServer, env: BTreeMap<String, String>) -> Result<String, (i32, String)> {
     assert_eq!(server.command, EXE);
-    assert_eq!(server.args[..3], ["crew", "secret", "exec"], "{server:?}");
-    let server = server.clone();
+    // `mcp-gate` stands in front of the lease (#1117) and starts what follows `--`: the crew's atlas, `crew secret exec`.
+    assert_eq!(
+        server.args[..4],
+        ["crew", "mcp-gate", "--", EXE],
+        "{server:?}"
+    );
+    assert_eq!(server.args[4..7], ["crew", "secret", "exec"], "{server:?}");
+    let mut server = server.clone();
+    server.args.drain(..4);
     tokio::task::spawn_blocking(move || {
         let split = server.args.iter().position(|a| a == "--").unwrap();
         let vars: Vec<(String, String)> = server.args[3..split]

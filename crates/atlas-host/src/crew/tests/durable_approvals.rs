@@ -76,12 +76,12 @@ fi
 "#;
 
 /// The fake as claude's program for the test, and nothing else running.
-struct Rig {
+pub(super) struct Rig {
     _lock: tokio::sync::MutexGuard<'static, ()>,
-    log: std::path::PathBuf,
-    dir: std::path::PathBuf,
-    client: HostClient,
-    crewmate: String,
+    pub(super) log: std::path::PathBuf,
+    pub(super) dir: std::path::PathBuf,
+    pub(super) client: HostClient,
+    pub(super) crewmate: String,
     _tmp: tempfile::TempDir,
 }
 
@@ -114,11 +114,14 @@ async fn rig_with(approvals: Value, concurrency: usize, max_agents: Option<usize
 
 /// What a rig differs in: tasks at once, agents on the server, the crewmate's approval mode and the repository's profile
 /// (`.atlas/crew.yaml`, committed to the project's `main`).
-struct Setup {
-    concurrency: usize,
-    max_agents: Option<usize>,
-    mode: &'static str,
-    profile: Option<&'static str>,
+pub(super) struct Setup {
+    pub(super) concurrency: usize,
+    pub(super) max_agents: Option<usize>,
+    pub(super) mode: &'static str,
+    pub(super) profile: Option<&'static str>,
+    /// The engine of the crewmate and the script that stands in for its CLI (`LOGDIR` is where it writes what it did).
+    pub(super) engine: &'static str,
+    pub(super) script: std::borrow::Cow<'static, str>,
 }
 
 impl Default for Setup {
@@ -128,16 +131,20 @@ impl Default for Setup {
             max_agents: None,
             mode: "ask",
             profile: None,
+            engine: "claude",
+            script: std::borrow::Cow::Borrowed(FAKE),
         }
     }
 }
 
-async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
+pub(super) async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
     let Setup {
         concurrency,
         max_agents,
         mode,
         profile,
+        engine,
+        script,
     } = setup;
     let lock = lock_agent_bin().await;
     *crate::crew::runner::TEST_MAX_AGENTS.lock() = max_agents;
@@ -145,11 +152,11 @@ async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
     let log = tmp.path().join("log");
     let bin = fake_agent(
         tmp.path(),
-        "claude",
-        &FAKE.replace("LOGDIR", &log.to_string_lossy()),
+        engine,
+        &script.replace("LOGDIR", &log.to_string_lossy()),
     );
     crate::crew::engine::TEST_ENGINE_PROGRAM
-        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
+        .set(Some((engine.into(), bin.to_string_lossy().into_owned())));
     let url = remote(tmp.path());
     if let Some(profile) = profile {
         let src = tmp.path().join("src");
@@ -180,8 +187,8 @@ async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
     let v = client
         .call(
             "crewmate_create",
-            json!({"name": "Cleo", "role": "r", "agent": "claude", "approval": mode,
-                   "engine": {"kind": "claude"},
+            json!({"name": "Cleo", "role": "r", "agent": engine, "approval": mode,
+                   "engine": {"kind": engine},
                    "project": {"kind": "git", "url": url, "branch": "main"}}),
         )
         .await
@@ -218,7 +225,7 @@ impl Rig {
         std::fs::write(self.log.join("inject"), panes).unwrap();
     }
 
-    async fn send(&self, prompt: &str) -> String {
+    pub(super) async fn send(&self, prompt: &str) -> String {
         let v = self
             .client
             .call(
@@ -230,17 +237,17 @@ impl Rig {
         v["task"]["id"].as_str().unwrap().to_string()
     }
 
-    async fn task(&self, task: &str) -> Value {
+    pub(super) async fn task(&self, task: &str) -> Value {
         task_of(&self.client, &self.crewmate, task).await
     }
 
     /// The task as hostd stores it (`tasks.jsonl`), which is what resuming reads: the card with its session pin and tree.
-    fn stored(&self, task: &str) -> Value {
+    pub(super) fn stored(&self, task: &str) -> Value {
         stored_task(&self.dir, &self.crewmate, task)
     }
 
     /// The task, once it waits on a card of a suspended call that is not `not_req` (the one answered before).
-    async fn suspended(&self, task: &str, not_req: Option<&str>) -> Value {
+    pub(super) async fn suspended(&self, task: &str, not_req: Option<&str>) -> Value {
         let start = std::time::Instant::now();
         loop {
             let t = self.task(task).await;
@@ -266,7 +273,7 @@ impl Rig {
     }
 
     /// The prompt that waits for the owner, as a client lists it.
-    async fn pending(&self) -> Value {
+    pub(super) async fn pending(&self) -> Value {
         let st = self
             .client
             .call("agent_status_all", json!({}))
@@ -275,7 +282,7 @@ impl Rig {
         st["pending_approvals"][0].clone()
     }
 
-    async fn answer(&self, allow: bool) {
+    pub(super) async fn answer(&self, allow: bool) {
         let p = self.pending().await;
         self.client
             .call(
@@ -288,7 +295,7 @@ impl Rig {
     }
 
     /// One line per run of the fake: `who|pid|resumed session|work dir`.
-    fn runs(&self) -> Vec<Vec<String>> {
+    pub(super) fn runs(&self) -> Vec<Vec<String>> {
         std::fs::read_to_string(self.log.join("runs"))
             .unwrap_or_default()
             .lines()
@@ -296,7 +303,7 @@ impl Rig {
             .collect()
     }
 
-    async fn audit(&self, kind: &str) -> Vec<Value> {
+    pub(super) async fn audit(&self, kind: &str) -> Vec<Value> {
         let v = self
             .client
             .call(
@@ -308,7 +315,7 @@ impl Rig {
         v["entries"].as_array().unwrap().clone()
     }
 
-    async fn finish(self) {
+    pub(super) async fn finish(self) {
         self.client.call("shutdown", json!({})).await.ok();
     }
 }
@@ -320,7 +327,7 @@ fn stored_task(dir: &Path, crewmate: &str, task: &str) -> Value {
     serde_json::to_value(t).unwrap()
 }
 
-fn alive(pid: &str) -> bool {
+pub(super) fn alive(pid: &str) -> bool {
     atlas_core::sys::pid_alive(pid.parse().unwrap())
 }
 
@@ -669,6 +676,13 @@ async fn a_restart_while_suspended_keeps_the_call_and_the_answer_still_resumes()
 // The line below is the real producer's, with the kind renamed as an older reader sees an unknown one.
 #[test]
 fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
+    // The pin names the engine as an opaque string, so a codex or opencode card folds back the same way a claude one does.
+    for engine in ["claude", "codex", "opencode"] {
+        an_older_reader_skips_the_card_of(engine);
+    }
+}
+
+fn an_older_reader_skips_the_card_of(engine: &str) {
     use crate::crew::store::{CrewStore, SessionPin, Task, TaskAction, TaskState};
     let tmp = tempfile::tempdir().unwrap();
     let store = CrewStore::new(tmp.path());
@@ -689,7 +703,7 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
             suspended_at: 2,
             expires_at: 3,
             session: SessionPin {
-                engine: "claude".into(),
+                engine: engine.into(),
                 id: Some("s".into()),
                 file: None,
             },

@@ -91,7 +91,12 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // across turns. Codex starts a new process per turn, so the ids reset each time.
     let turn_id = paths::new_id();
     let turn_id = &turn_id[..8]; // 8 hex chars is plenty to distinguish turns
+    // The thread, as soon as codex prints it (its first event): a turn hostd cuts at a held call never prints its end.
+    let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
+        if printed.is_none() && line.contains("thread.started") {
+            printed = thread_started(line);
+        }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink, turn_id);
         }
@@ -104,8 +109,22 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         }
         true
     };
-    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await;
     let (engine, session) = (ctx.engine, ctx.session);
+    let out = match out {
+        Ok(out) => out,
+        // A held call suspended the run (`runner::suspend`): codex cannot end its turn itself, so hostd killed it. Its thread
+        // is in codex's store with the call and no result, and `exec resume` continues it.
+        Err(e) => {
+            let Some(cut) = super::cut_at_hold(ctx.cancel, printed, &session) else {
+                return Err(e);
+            };
+            // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation); an isolated
+            // crewmate's name in its work tree is removed as the end of any turn does (unlink never follows the last link)
+            let _ = std::fs::remove_file(&result_file);
+            return Ok(cut);
+        }
+    };
 
     if !out.success() {
         return Err(launch::exit_error("codex", &out));
@@ -174,6 +193,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage,
     })
+}
+
+/// The thread id of a `thread.started` line.
+fn thread_started(line: &str) -> Option<String> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    (v["type"] == "thread.started")
+        .then(|| v["thread_id"].as_str().map(str::to_string))
+        .flatten()
 }
 
 /// Tell `sink` of the tool call an `item.started` (a shell command, an MCP call) or a finished `item.completed` event

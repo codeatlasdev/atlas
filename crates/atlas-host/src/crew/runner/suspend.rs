@@ -39,7 +39,7 @@ use crate::server::Hub;
 /// The most a held call's input may weigh to be stored in the card: a larger call keeps the live wait.
 const MAX_INPUT: usize = 256 * 1024;
 /// How long the engine has to end the turn itself before hostd kills it.
-const GRACE: Duration = Duration::from_secs(10);
+pub(crate) const GRACE: Duration = Duration::from_secs(10);
 
 /// What the engine reads as the reason of the deny that ends its run.
 pub(crate) const PAUSED_MESSAGE: &str = "Suspended: this call is held for the owner and your run is ending. Stop now; do not retry it or work around it. You will be told what the owner decided when the task continues.";
@@ -193,14 +193,19 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
     );
     hub.agents.mark_suspended(&req);
     // The engine ends the turn itself (claude on `interrupt`, omp on the abort the turn sends when asked); the kill is
-    // for one that does not.
+    // for one that does not. codex and opencode never do (their hook and plugin can only deny the call, and the model goes on
+    // to spend a request on it): their tree is killed now, and the session they printed first is what resumes.
     let cancel = hub.crew.turn_cancels.lock().get(&task_id).cloned();
     if let Some(cancel) = cancel {
         cancel.stop();
-        tokio::spawn(async move {
-            tokio::time::sleep(GRACE).await;
+        if engine::ends_its_own_turn(&engine_kind) {
+            tokio::spawn(async move {
+                tokio::time::sleep(GRACE).await;
+                cancel.fire();
+            });
+        } else {
             cancel.fire();
-        });
+        }
     }
     Reply::suspended(PAUSED_MESSAGE.to_string())
 }

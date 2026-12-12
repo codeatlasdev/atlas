@@ -233,6 +233,9 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
     Ok(json!({
         "short_replies": settings.short_replies,
         "short_replies_model": settings.short_replies_model,
+        // The last reply summary of each engine: `{ok: false, error}` when its summarizer fails (a model the engine does not
+        // have, a sign-in gone), which otherwise shows only as full replies (#1060).
+        "summarizer": hub.crew.summaries.report(),
         "max_agents": settings.max_agents,
         "agent_memory_max": settings.agent_memory_max,
         "heavy_memory_max": settings.heavy_memory_max,

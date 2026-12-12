@@ -266,16 +266,8 @@ async fn drive_rpc(
                 }
             }
             Some("agent_end") => {
-                // Extract the last assistant message text.
-                if let Some(messages) = val.get("messages").and_then(|m| m.as_array()) {
-                    for msg in messages.iter().rev() {
-                        if msg.get("role").and_then(|r| r.as_str()) == Some("assistant")
-                            && let Some(text) = extract_text(msg)
-                        {
-                            reply = text;
-                            break;
-                        }
-                    }
+                if let Some(text) = last_assistant_text(&val) {
+                    reply = text;
                 }
                 // Aborted, and the agent ended: nothing more comes, the session is complete now.
                 if aborted && !prompt_done {
@@ -506,6 +498,28 @@ export default function atlasApproval(pi) {{
     }
     // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::write(path, content).map_err(|e| format!("omp extension write: {e}"))
+}
+
+/// The text of the last assistant message of an `agent_end` event.
+fn last_assistant_text(agent_end: &Value) -> Option<String> {
+    agent_end
+        .get("messages")?
+        .as_array()?
+        .iter()
+        .rev()
+        .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant"))
+        .find_map(extract_text)
+}
+
+/// What `omp -p --mode json` answered: the text of the last assistant message of its `agent_end` event. Lines that are not
+/// events (what the CLI says on stderr, where the helper merges it into stdout) are not read.
+pub(crate) fn print_reply(stdout: &str) -> Option<String> {
+    stdout
+        .lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["type"] == "agent_end")
+        .and_then(|v| last_assistant_text(&v))
 }
 
 /// Extract plain text from an omp message object.

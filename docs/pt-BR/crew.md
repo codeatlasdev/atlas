@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "9bdeb4377e845c4534f1613a86137149957a955b"
+source_sha: "97edb751feb4793c85446026d5925805d82270ee"
 translation: machine
 ---
 
@@ -815,24 +815,27 @@ Toda forma de uma tarefa começar sozinha (um agendamento, um intervalo, um webh
 1. **Retido.** O crew, o grupo do crewmate ou o próprio crewmate está pausado ou arquivado ([Pausar e retomar](#pausar-e-retomar)). Nada começa e nada é auditado: um disparo ignorado não é compensado depois.
 2. **Duplicado.** Um evento que tem chave (o id de entrega de um webhook, o id de um evento do GitHub, um commit cujas verificações passaram) é registrado uma vez por automação, em disco, antes de qualquer coisa começar. A mesma chave duas vezes é uma tarefa. A chave é registrada mesmo quando um passo seguinte ignora o evento: um evento é decidido uma vez. Os registros são uma só implementação (`<pasta do crewmate>/<id da automação>_seen.jsonl`, a mesma que as entregas do GitHub usam), limitada e mantida após um reinício.
 3. **Repositório.** Um evento do GitHub de um repositório fora do grupo do crewmate ([Grupos](#grupos)).
-4. **Cooldown** e **taxa.** `cooldown_s` é o menor tempo entre duas tarefas que a automação inicia; `max_per_hour`, o máximo que ela inicia em qualquer hora. Os dois são lidos do log de tarefas do crewmate, então um reinício não os zera.
-5. **Orçamento.** O crewmate já usou um limite diário ([Orçamentos](#orçamentos)): o início é descartado, com `trigger_skipped {reason: "budget"}`.
-6. **Limite da fila.** O crewmate já tem o limite de tarefas esperando (sem contar as que rodam). O limite é 20, ou `max_queued` de `crewmate_limits_set {id, max_queued}` (de 1 a 1000, `0` volta a 20; guardado em `crew/<id>/limits.json`, listado em `limits`).
+4. **Criação própria.** Um `issue_opened`, `pr_opened`, `issue_assigned` ou `pr_review_requested` do GitHub para uma issue ou pull request que uma tarefa deste mesmo crewmate criou ([Suas próprias issues e pull requests](#suas-próprias-issues-e-pull-requests)): o descarte é `trigger_skipped {reason: "own_creation", repo, number}`. Outros crewmates, e pessoas, continuam iniciando.
+5. **Cooldown** e **taxa.** `cooldown_s` é o menor tempo entre duas tarefas que a automação inicia; `max_per_hour`, o máximo que ela inicia em qualquer hora. Os dois são lidos do log de tarefas do crewmate, então um reinício não os zera.
+6. **Já na fila.** A automação já tem `max_queued` tarefas suas esperando na fila ([Campos opcionais](#um-portão-na-frente-de-cada-início)): um agendamento, um intervalo ou uma automação de após-crewmate (uma, por padrão) não adiciona nada enquanto a última rodada ainda espera. Veja abaixo.
+7. **Orçamento.** O crewmate já usou um limite diário ([Orçamentos](#orçamentos)): o início é descartado, com `trigger_skipped {reason: "budget"}`.
+8. **Limite da fila.** O crewmate já tem o limite de tarefas esperando (sem contar as que rodam). O limite é 20, ou `max_queued` de `crewmate_limits_set {id, max_queued}` (de 1 a 1000, `0` volta a 20; guardado em `crew/<id>/limits.json`, listado em `limits`).
 
-Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` com `reason` entre `duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap` ou `repo_outside_group`, mais o que decidiu (`cooldown_s`, `max_per_hour`, `limit`, `used`, `max`, `cap`, `queued`). Um agendamento ou intervalo cuja ocorrência foi descartada conta essa ocorrência como tratada: a seguinte é pedida no horário dela, e um intervalo de 60 segundos acima do limite por hora não audita duas vezes por minuto.
+Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` com `reason` entre `duplicate`, `cooldown`, `rate`, `already_queued`, `own_creation`, `missed`, `budget`, `cap` ou `repo_outside_group`, mais o que decidiu (`cooldown_s`, `max_per_hour`, `queued`, `max_queued`, `repo`, `number`, `limit`, `used`, `max`, `cap`). Um agendamento ou intervalo cuja ocorrência foi descartada conta essa ocorrência como tratada: a seguinte é pedida no horário dela, e um intervalo de 60 segundos acima do limite por hora não audita duas vezes por minuto.
 
 **Campos opcionais de uma automação** (novos, todos ausentes até serem definidos, enviados e devolvidos como campos da automação; o hostd os guarda em `crew/<id>/trigger-gates.json`, não em `crewmate.json`):
 
-`crewmate_triggers_set` deixa em paz os limites guardados de uma automação quando a automação enviada não menciona nenhum dos quatro campos (um cliente anterior a eles descarta o que não conhece); um cliente que quer limpar um envia `null` (`quiet_ok: false` limpa esse).
+`crewmate_triggers_set` deixa em paz os limites guardados de uma automação quando a automação enviada não menciona nenhum dos cinco campos (um cliente anterior a eles descarta o que não conhece); um cliente que quer limpar um envia `null` (`quiet_ok: false` limpa esse). `max_queued` é mantido mesmo quando os outros quatro são enviados, a menos que ele também seja citado: os editores que enviam os outros quatro sempre não o conhecem.
 
 | Campo | Significado |
 |---|---|
 | `cooldown_s` | Segundos entre duas execuções. Ausente: nenhum. |
 | `max_per_hour` | No máximo este número de execuções em qualquer hora (pelo menos 1). Ausente: nenhum. |
+| `max_queued` | No máximo este número de tarefas desta automação esperando na fila ao mesmo tempo (pelo menos 1). Um início que encontra essa quantidade esperando é descartado com `trigger_skipped {reason: "already_queued", queued, max_queued}`, e a ocorrência de um relógio conta como tratada. Ausente: **1** para um agendamento, um intervalo e uma automação de após-crewmate (um crewmate ocupado por horas deixa de juntar dezenas de rodadas idênticas, cada uma respondendo "nada mudou"), e nenhum para uma automação de webhook, GitHub, arquivo ou serviço, em que cada evento é só dele, e para um agendamento ou intervalo com `missed: catch_up`, que pede todas as ocorrências. O limite da fila do próprio crewmate (abaixo) continua valendo. Conta tarefas esperando, não a que roda: a próxima rodada entra na fila assim que a última começou. |
 | `missed` | Só `schedule` e `interval` (outro tipo o recusa). O que acontece com execuções que venceram enquanto o hostd estava desligado ou o crewmate retido: `run_once` (o padrão, o que todo agendamento fazia antes) executa uma vez agora, não importa quantas foram perdidas; `skip` não executa nada para uma execução com mais de 2 minutos de atraso e a deixa passar (`trigger_skipped {reason: "missed", missed: <quantas>}`), enquanto uma execução no horário continua rodando; `catch_up` executa cada ocorrência perdida, no máximo as 10 mais novas (cooldown, taxa e limite da fila ainda contam cada execução). |
 | `quiet_ok` | O agente pode terminar uma execução sem nada a relatar e não notificar ninguém (abaixo). |
 
-**Fila cheia.** Quando o limite é atingido, o início é descartado: `task_dropped {trigger_id, cap, queued}` é auditado ao lado da linha `trigger_skipped {reason: "cap"}`, e o dono recebe um card, `{"kind": "dropped", trigger_id, cap, dropped}`, em uma tarefa própria que espera pelo dono (o crewmate fica `needs_you`). Um novo descarte da mesma automação soma em `dropped` em vez de empilhar um card. Responda com `crewmate_action_answer {value: "dismiss"}`; a tarefa em que ele vive termina `cancelled`. Nada fica na fila para depois.
+**Fila cheia.** Quando o limite é atingido, o início é descartado: `task_dropped {trigger_id, cap, queued}` é auditado ao lado da linha `trigger_skipped {reason: "cap"}`, e o dono recebe um card, `{"kind": "dropped", trigger_id, cap, dropped}`, em uma tarefa própria que espera pelo dono (o crewmate fica `needs_you`). Um novo descarte da mesma automação soma em `dropped` em vez de empilhar um card. Responda com `crewmate_action_answer {value: "dismiss"}`; a tarefa em que ele vive termina `cancelled`. Nada fica na fila para depois. O `max_queued` da própria automação (um para um agendamento, um intervalo ou uma cadeia) é um descarte, não uma queda: sem card, uma linha de auditoria.
 
 Os campos, o limite `max_queued`, o card `dropped` e o `outcome` de uma tarefa dependem da cap `start_gate` (`info.caps`); um servidor sem ela ignora os campos.
 
@@ -929,6 +932,12 @@ O crew consulta os eventos do repositório a cada 2 minutos, então um comentár
 **O que ele publica.** Quando a tarefa inicia, o crewmate comenta "Working on it." na issue ou no PR onde foi chamado, depois **edita esse mesmo comentário**: uma checklist dos passos que o agente reporta (no máximo uma edição a cada 30 segundos, os últimos 15 passos, sem links, imagens nem menções com `@`) e, no fim, o resultado, o link do PR que ele abriu (encontrado com `gh pr list --head <branch>`, para a branch para a qual o agente foi ou a branch do próprio PR), ou o erro se a tarefa falhou ou foi cancelada. Uma tarefa cujo comentário não pode ser publicado (GitHub fora do ar, sem permissão) roda mesmo assim; o relato é feito na medida do possível. Todo comentário começa com um marcador oculto (`<!-- atlas-crew -->`) para nunca iniciar uma tarefa sozinho. Uma falha de CI em uma branch sem PR não tem onde responder, então não publica nada.
 
 **De onde veio uma tarefa.** A tarefa registra isso como campos estruturados, `origin: {repo, kind, number, comment_id, branch, base, reply_comment_id}` (`kind`: `mention`, `issue_assigned`, `ci_failed`, `pr_review_comment`, `pr_opened`, `pr_review_requested`, `issue_opened`, `ci_passed`, `pr_synchronize`), em `crewmate_tasks`; nada é extraído de volta do prompt.
+
+#### Suas próprias issues e pull requests
+
+Todo crewmate age como o mesmo login do GitHub, então o autor de uma issue ou PR não diz qual crewmate a fez. O que diz é a tarefa: `gh issue create` e `gh pr create` imprimem a URL do que criaram, e a fita de comandos do hostd vê os dois. Quando uma tarefa de um crewmate executa um deles e dá certo, o hostd grava `owner/repo#número` (repositório em minúsculas) em `<pasta do crewmate>/github_created.jsonl` antes de a fita ser descartada, um arquivo limitado e mantido após reinícios, a mesma implementação de registros de `<id da automação>_seen.jsonl`. Um comando que falhou, e um `gh pr create` que responde que o pull request já existe (de outra pessoa), não registram nada.
+
+O portão então não inicia `issue_opened` nem `pr_opened` desse crewmate para um número do seu próprio arquivo (`trigger_skipped {reason: "own_creation", repo, number}`), e não inicia `issue_assigned` nem `pr_review_requested` quando quem atribuiu ou pediu é a conta GitHub do próprio crew ou um bot: uma pessoa que atribui ou pede revisão do que o crewmate criou ainda o inicia. O registro é **por criador, não por grupo**: outro crewmate que escuta o mesmo evento (um Reviewer observando `pr_opened`) não tem esse número no próprio arquivo e inicia como sempre, e nada que uma pessoa abre é suprimido. O registro é do que o hostd viu uma tarefa criar, então uma issue ou PR criado de outro jeito (`gh api`, um script que não roda por uma tarefa) não é distinguido, e um hostd reiniciado no meio de uma tarefa mantém o que já tinha gravado.
 
 **Segurança.**
 
@@ -1618,7 +1627,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `knowledge_policy_changed` | a política de escrita mudou | `before`, `after`, `actor` |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
 | `dry_run` | alguém ensaiou uma mudança numa tarefa gravada ([Dry run](#dry-run-replay-e-a-suíte-de-cenários)) | `id`, `replay`, `overlay`, `steps`, `changed`, `device` |
-| `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
+| `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `already_queued`, `own_creation`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
 | `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `file_watch_replay_truncated` | a reinicialização de uma automação de arquivo, após uma edição, parou de procurar arquivos alterados no limite de 20.000 entradas | `trigger_id`, `path`, `scanned` |
 | `chain_refused` | uma automação "Após o crewmate" não foi disparada porque o crewmate dela já estava na cadeia | `trigger_id`, `from_crewmate`, `from_task`, `chain` |

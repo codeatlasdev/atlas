@@ -100,7 +100,13 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
 }
 
 /// The fields of a trigger that are its limits (`store::Gate`).
-const GATE_KEYS: [&str; 4] = ["cooldown_s", "max_per_hour", "missed", "quiet_ok"];
+const GATE_KEYS: [&str; 5] = [
+    "cooldown_s",
+    "max_per_hour",
+    "max_queued",
+    "missed",
+    "quiet_ok",
+];
 
 /// `CrewmateTriggersSet`
 pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, Failure> {
@@ -125,13 +131,20 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             // A client from before the limits drops the fields it does not know, so an edit that mentions none of them
             // leaves the stored ones alone; a client that means to clear one sends it as `null`.
             let mentions_limits = GATE_KEYS.iter().any(|k| v.get(k).is_some());
+            // `max_queued` came after the editors that send the other four every time (null for one that is not set),
+            // so it is kept unless it is named, even when they are.
+            let mentions_queued = v.get("max_queued").is_some();
             if let Some(o) = v.as_object_mut() {
                 o.retain(|k, val| !(GATE_KEYS.contains(&k.as_str()) && val.is_null()));
             }
             let mut t: Trigger =
                 serde_json::from_value(v).map_err(|e| format!("invalid trigger: {e}"))?;
-            if !mentions_limits && let Some(ot) = old_triggers.iter().find(|ot| ot.id == t.id) {
-                t.gate = ot.gate.clone();
+            if let Some(ot) = old_triggers.iter().find(|ot| ot.id == t.id) {
+                if !mentions_limits {
+                    t.gate = ot.gate.clone();
+                } else if !mentions_queued {
+                    t.gate.max_queued = ot.gate.max_queued;
+                }
             }
             // Validate what is new or changed; a trigger kept as it is stays (see `set_routines`).
             let unchanged = old_triggers.iter().any(|ot| {

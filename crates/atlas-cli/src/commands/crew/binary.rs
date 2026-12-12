@@ -285,6 +285,15 @@ fn restart_and_wait() -> String {
     format!("sudo systemctl restart {SERVICE} && healthy")
 }
 
+/// Restart the two root helpers so they run the binary now in place (a running helper keeps the file it started
+/// from; after a swap or rollback that inode is the one named `atlas.prev`). A server without them has nothing to
+/// restart.
+fn restart_helpers() -> String {
+    format!(
+        "sudo systemctl try-restart {SPAWN_UNIT}.service {PROVISION_UNIT}.service >/dev/null 2>&1 || true"
+    )
+}
+
 /// Shell: put the staged `atlas.new` in place (keeping the current one as `atlas.prev`), restart the unit,
 /// wait up to `timeout_s` for hostd and, if it does not answer, restore the binary that was there and restart.
 /// Prints `update: ok <version>` or `update: rolled-back` and exits 0 / 3 (rolled back) / 4 (rollback failed).
@@ -292,6 +301,9 @@ fn restart_and_wait() -> String {
 /// so a paused crew stays paused. The two root helpers are restarted with the new binary before hostd is (a running
 /// helper keeps the code it started with, and hostd asks it for things it may not know, #693); the agents they started
 /// keep running (`KillMode=process`), and a server without them has nothing to restart.
+///
+/// The backup is written to a new name and renamed over `atlas.prev`: after a rollback the inode a helper still
+/// executes is named `atlas.prev`, and writing into it fails with "Text file busy" (#1049).
 ///
 /// Safe to run twice (ssh can drop after the remote side ran and the client retries): the backup is made
 /// only from a binary that differs from the staged one, so a re-run never overwrites `atlas.prev` with the
@@ -302,30 +314,30 @@ pub fn swap_script(timeout_s: u32) -> String {
         r#"u=$({WHICH_USER}); {health}
 test -x {d}/atlas.new || {{ echo 'no staged binary at {d}/atlas.new' >&2; exit 2; }}
 kept=
-if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atlas {d}/atlas.prev || exit 2; kept=1; fi
+if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atlas {d}/atlas.prev.new && sudo mv -f {d}/atlas.prev.new {d}/atlas.prev || exit 2; kept=1; fi
 sudo mv -f {d}/atlas.new {d}/atlas || exit 2
 {cleanup}
-sudo systemctl try-restart {spawn}.service {provision}.service >/dev/null 2>&1 || true
+{helpers}
 sudo systemctl try-restart {containers}.service >/dev/null 2>&1 || true
 if {restart}; then echo "update: ok $v"; exit 0; fi
 echo 'hostd did not come back' >&2
 if [ -n "$kept" ]; then
   echo 'restoring the previous binary' >&2
   sudo mv -f {d}/atlas.prev {d}/atlas
+  {helpers}
   if {restart}; then echo 'update: rolled-back'; exit 3; fi
 fi
 echo 'update: rollback-failed' >&2; exit 4"#,
         health = health_wait(timeout_s),
         restart = restart_and_wait(),
-        spawn = SPAWN_UNIT,
-        provision = PROVISION_UNIT,
+        helpers = restart_helpers(),
         containers = CONTAINERS_UNIT,
         cleanup = legacy_userns_cleanup(),
     )
 }
 
 /// Shell: restore `atlas.prev` (the binary before the last update) and restart, same health wait. The binary it
-/// replaces becomes the new `atlas.prev`, so running it twice flips back.
+/// replaces becomes the new `atlas.prev`, so running it twice flips back. The helpers are restarted as in the swap.
 pub fn rollback_script(timeout_s: u32) -> String {
     let d = INSTALL_DIR;
     format!(
@@ -334,10 +346,12 @@ test -x {d}/atlas.prev || {{ echo 'no previous binary at {d}/atlas.prev: nothing
 sudo mv -f {d}/atlas {d}/atlas.swap || exit 2
 sudo mv -f {d}/atlas.prev {d}/atlas || exit 2
 sudo mv -f {d}/atlas.swap {d}/atlas.prev || exit 2
+{helpers}
 if {restart}; then echo "update: ok $v"; exit 0; fi
 echo 'update: rollback-failed' >&2; exit 4"#,
         health = health_wait(timeout_s),
         restart = restart_and_wait(),
+        helpers = restart_helpers(),
     )
 }
 
@@ -553,8 +567,9 @@ mod tests {
             sh.find(needle)
                 .unwrap_or_else(|| panic!("missing {needle}: {sh}"))
         };
-        let backup =
-            at("sudo cp -p /usr/local/lib/atlas-crew/atlas /usr/local/lib/atlas-crew/atlas.prev");
+        let backup = at(
+            "sudo cp -p /usr/local/lib/atlas-crew/atlas /usr/local/lib/atlas-crew/atlas.prev.new && sudo mv -f /usr/local/lib/atlas-crew/atlas.prev.new /usr/local/lib/atlas-crew/atlas.prev",
+        );
         let swap =
             at("sudo mv -f /usr/local/lib/atlas-crew/atlas.new /usr/local/lib/atlas-crew/atlas");
         let helpers =
@@ -575,7 +590,7 @@ mod tests {
         assert!(at("healthy() {") < backup && at("hostd --status") < backup);
         // The previous binary is copied before it is replaced, and restored on failure.
         assert!(sh.contains(
-            "cp -p /usr/local/lib/atlas-crew/atlas /usr/local/lib/atlas-crew/atlas.prev"
+            "cp -p /usr/local/lib/atlas-crew/atlas /usr/local/lib/atlas-crew/atlas.prev.new"
         ));
         assert!(
             sh.contains(

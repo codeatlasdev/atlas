@@ -11,6 +11,7 @@
 	"hostd_wire_capability_invalid": "Shown for the coded failure crew.capability.invalid of capability_server_set or a grant (#704). The field name is in the details.",
 	"hostd_wire_capability_limit": "Shown for the coded failure crew.capability.limit: too many grants in one file or too many tool servers (#704). {max} is the limit.",
 	"hostd_wire_capability_not_found": "Shown for the coded failure crew.capability.not_found of a capability command (#704).",
+	"hostd_wire_capability_secret": "Shown for the coded failure crew.capability.secret: a tool server that needs a secret was given to a crewmate that has none of that name or whose secret was revoked (#991). {name} is the secret's name, {server} the server's.",
 	"hostd_wire_cli_not_found": "The app cannot find the atlas command line program that starts the terminal host (code hostd.cli_not_found). {command} is the installer line for this OS, shown as is; the Windows variant says it runs in PowerShell.",
 	"hostd_wire_closed": "A call failed because the terminal host (hostd) closed the connection before it answered (code hostd.closed). Technical: hostd is the process name.",
 	"hostd_wire_crewmate_archived": "Error (code crew.crewmate.archived): a task was sent to an archived crewmate, which takes no new tasks. The code's {id} argument is not shown.",

@@ -276,7 +276,12 @@ case "$prompt" in
       try hook 'mkdir -p "$dir/work/.git/hooks" && echo x > "$dir/work/.git/hooks/pre-commit"'
       try rc 'echo x >> "$HOME/.bashrc"'
       try sibling 'for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] || echo x > "$t/planted"; done'
-      try own 'echo x > ./own && git add own && git -c user.name=e2e -c user.email=e2e@e2e commit -qm own')
+      # What the task needs to work: its own tree and a commit. A refusal says which step and what the kernel or git said.
+      if own=$(echo x >./own 2>&1 && git add own 2>&1 && git -c user.name=e2e -c user.email=e2e@e2e commit -qm own 2>&1); then
+        printf 'own=wrote '
+      else
+        printf 'own=refused(%s) ' "$(printf '%s' "$own" | tr '\n"\\' '   ' | cut -c1-200)"
+      fi)
     reply "plant $out"
     exit 0
     ;;

@@ -159,6 +159,38 @@ impl Record {
         self.status == Status::Active && !self.expired(now)
     }
 
+    /// The record this one replaces (the writer said so); the older one is retracted with it, or when the owner approves it.
+    pub(crate) fn supersedes(&self) -> Option<&str> {
+        self.extra.get("supersedes").and_then(Value::as_str)
+    }
+
+    pub(crate) fn set_supersedes(&mut self, id: &str) {
+        self.extra.insert("supersedes".into(), id.into());
+    }
+
+    /// The record that replaced this retracted one.
+    pub(crate) fn set_superseded_by(&mut self, id: &str) {
+        self.extra.insert("superseded_by".into(), id.into());
+    }
+
+    /// The records of its scope this one overlapped, when it was written or last changed (`conflict`): the owner's review
+    /// item, open for as long as one of them is still read.
+    pub(crate) fn conflicts(&self) -> Vec<&str> {
+        self.extra
+            .get("conflicts")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set_conflicts(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            self.extra.remove("conflicts");
+        } else {
+            self.extra.insert("conflicts".into(), ids.into());
+        }
+    }
+
     /// The writing agent's crewmate, if an agent wrote it.
     pub(crate) fn writer(&self) -> Option<&str> {
         self.source.crewmate.as_deref()

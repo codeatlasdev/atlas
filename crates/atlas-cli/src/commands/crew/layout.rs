@@ -170,6 +170,34 @@ pub fn pause_script(pause: bool) -> String {
     )
 }
 
+/// Shell that prints the value report of a crew server (`atlas hostd --crew-value`) as the crew user, in its data dir:
+/// the running daemon answers when there is one, else the files are read. `since`, `scope` and `until` are checked by
+/// the caller (letters, digits, `:`, `-`, `_`): they reach a shell.
+pub fn value_script(since: &str, until: Option<u64>, scope: &str, no_lookup: bool) -> String {
+    let until = until.map_or_else(String::new, |u| format!(" --until {u}"));
+    let lookup = if no_lookup { " --no-lookup" } else { "" };
+    format!(
+        "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-value --since {since} --scope {scope}{until}{lookup} --dir \"/var/lib/$u/.atlas\""
+    )
+}
+
+/// Shell that turns a crewmate's containers on or off: the hostd client runs as the crew user and sends `crewmate_limits_set`
+/// (the same request the desktop and the phone send), printing one JSON line. `crewmate` is an id or a name: letters, digits,
+/// space, `.`, `_` and `-` only, so it is one quoted word to the shell; `None` for anything else.
+pub fn containers_script(crewmate: &str, on: bool) -> Option<String> {
+    let ok = !crewmate.is_empty()
+        && crewmate.len() <= 64
+        && crewmate
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'));
+    ok.then(|| {
+        format!(
+            "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-containers '{crewmate}' {} --dir \"/var/lib/$u/.atlas\"",
+            if on { "on" } else { "off" }
+        )
+    })
+}
+
 /// Shell that signs `agent` in as crewmate `id`: the hostd client runs as the crew user and asks hostd for the
 /// engine's login terminal (`crew_engine_login`, the request the phone sends), which the spawn helper starts as the
 /// crewmate under the same confinement as its agents. Never the engine as the crewmate over `sudo`: that runs
@@ -181,6 +209,33 @@ pub fn login_script(agent: &str, id: &str) -> Option<String> {
     Some(format!(
         "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-login {agent} --login-as {id} --dir \"/var/lib/$u/.atlas\""
     ))
+}
+
+/// Shell that runs `atlas hostd --crew-secrets` as the crew user: the owner's list, revoke, restore and move of the
+/// secrets (`atlas crew secrets`). Every argument is a plain id or name the caller already checked.
+pub fn secrets_script(
+    action: &str,
+    owner: Option<&str>,
+    name: Option<&str>,
+    mode: Option<&str>,
+    all: bool,
+) -> String {
+    let mut args = format!("--crew-secrets {action}");
+    if let Some(o) = owner {
+        args.push_str(&format!(" --secret-owner {o}"));
+    }
+    if let Some(n) = name {
+        args.push_str(&format!(" --secret-name {n}"));
+    }
+    if let Some(m) = mode {
+        args.push_str(&format!(" --secret-mode {m}"));
+    }
+    if all {
+        args.push_str(" --secret-all");
+    }
+    format!(
+        "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd {args} --dir \"/var/lib/$u/.atlas\""
+    )
 }
 
 /// The systemd units to query on a host: the current one, then the pre-rename one.
@@ -410,6 +465,27 @@ mod tests {
             // Unlike `status`, a failure must reach the caller: no `|| true`.
             assert!(!sh.contains("|| true"), "{sh}");
         }
+    }
+
+    // The value report runs as the crew user in its data dir, so it reaches the same daemon (or the same files) `status` shows.
+    #[test]
+    fn the_value_script_asks_hostd_as_the_crew_user_in_its_dir() {
+        let sh = value_script("7d", Some(1_800_000_000), "group:abc", true);
+        assert!(
+            sh.contains(WHICH_USER) && sh.contains("sudo -u \"$u\""),
+            "{sh}"
+        );
+        assert!(sh.contains("atlas hostd --crew-value --since 7d --scope group:abc --until 1800000000 --no-lookup"), "{sh}");
+        assert!(sh.contains("--dir \"/var/lib/$u/.atlas\""), "{sh}");
+        let plain = value_script("24h", None, "crew", false);
+        assert!(
+            !plain.contains("--until") && !plain.contains("--no-lookup"),
+            "{plain}"
+        );
+        assert!(
+            !plain.contains("|| true"),
+            "a failure must reach the caller: {plain}"
+        );
     }
 
     // Security review 4, C2: `atlas crew login --crewmate` ran `sudo -u atlas-cm-X sh -c '<engine>'` over ssh, the

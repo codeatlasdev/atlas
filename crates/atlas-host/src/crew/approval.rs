@@ -2,7 +2,7 @@
 //!
 //! The agent is always launched in ask mode, explicitly, and never with its bypass flags (`engine::claude`,
 //! `engine::omp`, `triggers::yolo_for`), so each call that needs a decision reaches hostd: claude through its
-//! permission-prompt tool (`atlas:approve`), omp through the approval extension, a terminal agent through its
+//! permission-prompt tool (`mcp__atlas__approve`), omp through the approval extension, a terminal agent through its
 //! hook. All of them end in [`decide`], in this order:
 //!
 //! 1. the **rails** no mode removes: protected paths (`.git` internals, agent config, shell rc files, `.env*`,
@@ -56,7 +56,7 @@ use crate::server::Hub;
 use atlas_core::progress::Coded;
 
 /// The longest comment that reaches the agent (characters): it is text a person typed into its context.
-const MAX_COMMENT: usize = 2000;
+pub(crate) const MAX_COMMENT: usize = 2000;
 
 // ── the call ─────────────────────────────────────────────────────────────────
 
@@ -89,6 +89,15 @@ pub(crate) fn classify_under(
     call: &Call,
     granted: impl Fn(&str) -> bool,
 ) -> Auto {
+    // A secret read (`crew::secrets`) has no mode and no grant: a rule decides, else it runs, except for a task that read
+    // untrusted content, which waits for the owner. A rule is read before the taint so an `allow` can lift it.
+    if call.tool == super::secrets::TOOL {
+        return match policy() {
+            Some(hit) => Auto::Rule(hit),
+            None if call.no_auto => Auto::Hold(Some("no_auto")),
+            None => Auto::Allow("secret"),
+        };
+    }
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
     }
@@ -398,7 +407,7 @@ fn protected(p: &str, work: Option<&Path>) -> bool {
 }
 
 fn protected_name(c: &str) -> bool {
-    const EXACT: [&str; 29] = [
+    const EXACT: [&str; 31] = [
         ".git",
         ".claude",
         ".omp",
@@ -406,6 +415,8 @@ fn protected_name(c: &str) -> bool {
         ".opencode",
         "opencode.json",
         "opencode.jsonc",
+        ".claude.json",
+        "mcp.json",
         ".mcp.json",
         ".ssh",
         ".gnupg",
@@ -591,7 +602,7 @@ fn classify_gated(hub: &Hub, agent: &str, pane: &str, payload: &Value) -> Auto {
 #[derive(Clone, Default)]
 pub(crate) struct Change {
     generation: u64,
-    device: String,
+    pub(crate) device: String,
 }
 
 /// The approval state of a crew server (in memory: a restart asks again, which is the safe side).
@@ -611,6 +622,17 @@ pub(crate) struct State {
     gate: Mutex<HashMap<String, GateTally>>,
     /// Bumped when a mode, the crew's settings or a grant changed: every waiting call decides again.
     changed: watch::Sender<Change>,
+    /// Tasks whose held call was just suspended and whose turn has not ended yet (`runner::suspend`): every other call of
+    /// the task is refused at once, and the runner takes the entry when the turn ends and parks the task.
+    suspensions: Mutex<HashMap<String, super::runner::suspend::Suspension>>,
+    /// The engine session of the turn each task just ran, by task id: what a suspension pins. The crewmate's `session.json` is
+    /// one file for all its tasks and another task may have saved over it.
+    turn_sessions: Mutex<HashMap<String, super::store::CrewmateSession>>,
+    /// Tasks whose run ended parked on a card of a suspended call: what they hold (the repository's rules, a work tree of their
+    /// own) stays until the card ends (`runner::suspend::release_kept`), not with the run.
+    kept: Mutex<std::collections::HashSet<String>>,
+    /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
+    tickets: Mutex<HashMap<String, Vec<Ticket>>>,
 }
 
 /// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
@@ -667,6 +689,10 @@ impl Default for State {
             notes: Mutex::default(),
             gate: Mutex::default(),
             changed: watch::channel(Change::default()).0,
+            suspensions: Mutex::default(),
+            turn_sessions: Mutex::default(),
+            kept: Mutex::default(),
+            tickets: Mutex::default(),
         }
     }
 }
@@ -777,7 +803,7 @@ impl State {
 
 impl State {
     /// The clock the grants run on (unix seconds).
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         now_s() + self.skew_s.load(std::sync::atomic::Ordering::Relaxed)
     }
 
@@ -802,6 +828,13 @@ impl State {
         *self.interrupted.lock() = found;
     }
 
+    /// A receiver that sees every change from here on (`bump`): a waiting call decides again on each.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Change> {
+        let mut rx = self.changed.subscribe();
+        rx.borrow_and_update();
+        rx
+    }
+
     pub(crate) fn bump(&self, device: &str) {
         self.changed.send_modify(|c| {
             c.generation += 1;
@@ -816,10 +849,112 @@ impl State {
         self.gate.lock().remove(pane);
     }
 
+    /// The call of `task` that was just suspended is the only one that asks: from here its other calls are refused. `Err`: the
+    /// task already was suspending (a parallel call of the same turn).
+    pub(crate) fn try_suspend(&self, task: &str, s: super::runner::suspend::Suspension) -> bool {
+        let mut all = self.suspensions.lock();
+        if all.contains_key(task) {
+            return false;
+        }
+        all.insert(task.to_string(), s);
+        true
+    }
+
+    pub(crate) fn keep(&self, task: &str) {
+        self.kept.lock().insert(task.to_string());
+    }
+
+    /// Whether the run of `task` that just ended parked it on a suspended call (taken).
+    pub(crate) fn take_kept(&self, task: &str) -> bool {
+        self.kept.lock().remove(task)
+    }
+
+    pub(crate) fn set_turn_session(&self, task: &str, s: super::store::CrewmateSession) {
+        self.turn_sessions.lock().insert(task.to_string(), s);
+    }
+
+    /// Whether a turn that ended and is not yet parked, of a task other than `task`, returned the session `id`.
+    pub(crate) fn turn_session_is_another_tasks(&self, task: &str, id: &str) -> bool {
+        self.turn_sessions
+            .lock()
+            .iter()
+            .any(|(t, s)| t != task && s.session_id.as_deref() == Some(id))
+    }
+
+    /// The session of the turn of `task` that just ended, if it returned one (taken: a later turn sets its own).
+    pub(crate) fn take_turn_session(&self, task: &str) -> Option<super::store::CrewmateSession> {
+        self.turn_sessions.lock().remove(task)
+    }
+
+    pub(crate) fn is_suspending(&self, task: &str) -> bool {
+        self.suspensions.lock().contains_key(task)
+    }
+
+    /// The turn of `task` ended: the suspension that ended it, if it ended because its call was suspended.
+    pub(crate) fn take_suspension(&self, task: &str) -> Option<super::runner::suspend::Suspension> {
+        self.suspensions.lock().remove(task)
+    }
+
+    /// Give the resumed turn of `pane` the ticket of the call the owner allowed.
+    pub(crate) fn give_ticket(&self, pane: &str, ticket: Ticket) {
+        self.tickets
+            .lock()
+            .entry(pane.to_string())
+            .or_default()
+            .push(ticket);
+    }
+
+    /// Use the ticket of `pane` that covers this call: the same tool and `action_hash`, held by the same rail or rule it
+    /// was allowed under. One use.
+    pub(crate) fn take_ticket(
+        &self,
+        pane: &str,
+        tool: &str,
+        hash: &str,
+        rail: Option<&str>,
+        rule: Option<&str>,
+    ) -> Option<Ticket> {
+        let mut all = self.tickets.lock();
+        let list = all.get_mut(pane)?;
+        let i = list.iter().position(|t| {
+            t.tool == tool
+                && t.action_hash == hash
+                && t.rail.as_deref() == rail
+                && t.rule.as_deref() == rule
+        })?;
+        Some(list.remove(i))
+    }
+
+    /// The turn of `pane` ended: the tickets it did not use.
+    pub(crate) fn drop_tickets(&self, pane: &str) -> Vec<Ticket> {
+        self.tickets.lock().remove(pane).unwrap_or_default()
+    }
+
+    /// Wake the waits that look at the clock (a test moved it).
+    #[cfg(all(test, unix))]
+    pub(crate) fn skew_wake(&self) {
+        self.bump("test");
+    }
+
     /// Hand over (and clear) what an allow's comment left for the crewmate's next turn.
     fn take_notes(&self, crewmate_id: &str) -> Vec<String> {
         self.notes.lock().remove(crewmate_id).unwrap_or_default()
     }
+}
+
+/// The call an owner allowed while its task was suspended, good for one use in the resumed turn (`crew::suspend`).
+#[derive(Debug, Clone)]
+pub(crate) struct Ticket {
+    pub req: String,
+    pub tool: String,
+    pub action_hash: String,
+    /// What held the call when the owner saw it: the same hold covers it again, another one does not.
+    pub rail: Option<String>,
+    pub rule: Option<String>,
+    pub by: String,
+    /// The work tree the owner allowed it in ([`runner::suspend::tree_state`](super::runner::suspend::tree_state)): the call
+    /// uses the ticket only if the tree is still the same when it is made. `None`: no Git tree.
+    pub tree: Option<String>,
 }
 
 /// The text to put before a turn's prompt: the [`fragment`] when the agent was not told the current mode yet,
@@ -866,7 +1001,7 @@ fn notice(hub: &Hub, pane: &str, mode: Mode) -> Option<String> {
     .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.untrusted())))
 }
 
-fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
+pub(crate) fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
     let id = pane::crewmate_id(pane)?;
     hub.crew.store.task(id, pane::task_id(pane, id)?)
 }
@@ -881,6 +1016,9 @@ pub(crate) struct Reply {
     pub message: Option<String>,
     /// Text the agent should read as a steering message after an allow (omp's extension injects it).
     pub steer: Option<String>,
+    /// The call is held and the run ends here (`runner::suspend`): the engine's own channel stops the turn (claude's
+    /// `interrupt`), and the call is neither allowed nor decided by anyone.
+    pub suspended: bool,
 }
 
 impl Reply {
@@ -893,6 +1031,9 @@ impl Reply {
         if let Some(s) = &self.steer {
             v["steer"] = json!(s);
         }
+        if self.suspended {
+            v["suspended"] = json!(true);
+        }
         v.to_string()
     }
 
@@ -901,6 +1042,15 @@ impl Reply {
             allow: Some(false),
             message: Some(message),
             steer: None,
+            suspended: false,
+        }
+    }
+
+    /// The call is held and the run ends here: a deny to the engine, which then ends the turn.
+    pub(crate) fn suspended(message: String) -> Self {
+        Self {
+            suspended: true,
+            ..Self::deny(message)
         }
     }
 
@@ -911,6 +1061,7 @@ impl Reply {
             allow: None,
             message: Some(message),
             steer: None,
+            suspended: false,
         }
     }
 }
@@ -974,6 +1125,14 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         .as_ref()
         .map(|c| work_dir_of(hub, c, pane::task_id(pane, &c.id)));
     let task = task_of(hub, pane);
+    // A secret is read through a route whose pane key is the caller's own word, with every task of a crewmate under one
+    // token: it is judged as the worst of the crewmate's running tasks, as a delegation is (`lineage::standing_of`).
+    let task = match (&crewmate, task) {
+        (Some(c), Some(t)) if payload["tool_name"] == super::secrets::TOOL => {
+            Some(super::delegation::lineage::standing_of(hub, c, t))
+        }
+        (_, t) => t,
+    };
     let settings = hub.crew.store.load_crew_settings();
     // The crew can take Bypass away; a crewmate still in it (it was set before) is in Ask.
     let mode = match crewmate.as_ref().map_or(Mode::Ask, |c| c.mode) {
@@ -988,6 +1147,16 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         work_dir: work.as_deref(),
         no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
+    // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
+    // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
+    // from a card). One that acts outside the work tree waits for a person when the task is not the owner's: that hold
+    // composes with the policy below.
+    let capability = crewmate
+        .as_ref()
+        .and_then(|c| super::capability::verdict(hub, c, task.as_ref(), &call));
+    if let Some(hit) = capability.clone().filter(|h| h.effect == Effect::Deny) {
+        return Auto::Rule(hit);
+    }
     let policy = || {
         let c = crewmate.as_ref()?;
         let project = project_key_of(c);
@@ -995,6 +1164,7 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .crew
             .policy
             .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
+        let own = most_restrictive(capability.clone(), own);
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
@@ -1013,31 +1183,57 @@ pub(crate) async fn decide(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,
+    // The secret of the turn that makes the call (`engine::TurnCancel::for_turn`), as its hook channel sent it.
+    turn: Option<&str>,
     payload: &Value,
     can_approve: bool,
 ) -> Reply {
-    if super::engine::gate_of(agent).is_none() {
-        return decide_call(hub, agent, pane, payload, can_approve).await;
-    }
-    let (tool, input) = super::engine::gate::normalized(
-        payload["tool_name"].as_str().unwrap_or_default(),
-        &payload["tool_input"],
-    );
-    let mut read = payload.clone();
-    read["tool_name"] = json!(tool);
-    read["tool_input"] = input;
-    let reply = decide_call(hub, agent, pane, &read, can_approve).await;
-    if reply.allow == Some(true) && is_headless(hub, pane) {
-        let fingerprint = super::engine::gate::fingerprint(&tool, &read["tool_input"]);
-        hub.crew.approvals.gate_decided(pane, fingerprint);
+    let gated = super::engine::gate_of(agent).is_some();
+    // A call of an engine that hostd gates is first read the way `classify` and the policy know it.
+    let read = if gated {
+        let (tool, input) = super::engine::gate::normalized(
+            payload["tool_name"].as_str().unwrap_or_default(),
+            &payload["tool_input"],
+        );
+        let mut read = payload.clone();
+        read["tool_name"] = json!(tool);
+        read["tool_input"] = input;
+        read
+    } else {
+        payload.clone()
+    };
+    let reply = decide_call(hub, agent, pane, turn, &read, can_approve).await;
+    if reply.allow == Some(true) {
+        if gated && is_headless(hub, pane) {
+            let tool = read["tool_name"].as_str().unwrap_or_default();
+            let fingerprint = super::engine::gate::fingerprint(tool, &read["tool_input"]);
+            hub.crew.approvals.gate_decided(pane, fingerprint);
+        }
+        // A call of an external MCP server's tool that runs: its result is text somebody else may have written.
+        if let Some(tool) = read["tool_name"].as_str() {
+            super::capability::note_external_call(hub, pane, tool);
+        }
     }
     reply
+}
+
+/// The more restrictive of two hits (deny, then hold, then allow); `first` on a tie.
+fn most_restrictive(first: Option<Hit>, second: Option<Hit>) -> Option<Hit> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if b.effect.rank() > a.effect.rank() {
+            b
+        } else {
+            a
+        }),
+        (a, b) => a.or(b),
+    }
 }
 
 async fn decide_call(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,
+    turn: Option<&str>,
     payload: &Value,
     can_approve: bool,
 ) -> Reply {
@@ -1051,6 +1247,18 @@ async fn decide_call(
         .to_string();
     let crewmate_id = pane::crewmate_id(pane).unwrap_or_default().to_string();
     let task_id = pane.splitn(3, ':').nth(2).unwrap_or_default().to_string();
+    // A call of an engine's pane whose task has no running turn is not that task's call (the crewmate's hook token opens every
+    // one of its panes): nothing is decided, held or ticketed for it.
+    if !super::runner::suspend::turn_is_calling(hub, &crewmate_id, &task_id, turn) {
+        return Reply::deny(
+            "this task has no running turn that could be making this call: the call is refused"
+                .into(),
+        );
+    }
+    // Another call of a turn that is ending at a held call: only the first asks, the rest are made again after the resume.
+    if hub.crew.approvals.is_suspending(&task_id) {
+        return Reply::suspended(super::runner::suspend::PAUSED_MESSAGE.to_string());
+    }
     let record = |allow: bool,
                   source: &str,
                   device: Option<&str>,
@@ -1106,14 +1314,64 @@ async fn decide_call(
             .record(Some(&crewmate_id), "approval_decision", Value::Object(f));
     };
 
+    let auto = classify_gated(hub, agent, pane, payload);
+    // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
+    let ticket = match ticket_for(hub, pane, &tool, payload, &auto) {
+        Some(t)
+            if ticket_tree_holds(hub, &crewmate_id, &task_id, &payload["tool_input"], &t).await =>
+        {
+            Some(t)
+        }
+        Some(t) => {
+            // The files changed between the owner's answer and this call (the agent, or a sibling of the same user): that answer
+            // was about other files. The call is held again, as any other.
+            hub.crew.audit.record(
+                Some(&crewmate_id),
+                "approval_ticket_void",
+                json!({"task_id": task_id, "req": t.req, "tool": tool, "why": "tree_changed_before_call"}),
+            );
+            None
+        }
+        None => None,
+    };
+    if let Some(t) = ticket {
+        record(
+            true,
+            "ticket",
+            Some(&t.by),
+            t.rail.as_deref(),
+            None,
+            Some(&t.req),
+            None,
+            t.rule.as_deref(),
+            None,
+        );
+        hub.crew.audit.record(
+            Some(&crewmate_id),
+            "approval_ticket_used",
+            json!({"task_id": task_id, "req": t.req, "tool": tool, "action_hash": t.action_hash}),
+        );
+        return finish(
+            hub,
+            agent,
+            pane,
+            Reply {
+                allow: Some(true),
+                message: None,
+                steer: None,
+                suspended: false,
+            },
+        );
+    }
     let mut reply;
-    match classify_gated(hub, agent, pane, payload) {
+    match auto {
         Auto::Allow(source) => {
             record(true, source, None, None, None, None, None, None, None);
             reply = Reply {
                 allow: Some(true),
                 message: None,
                 steer: None,
+                suspended: false,
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Allow => {
@@ -1132,6 +1390,7 @@ async fn decide_call(
                 allow: Some(true),
                 message: None,
                 steer: None,
+                suspended: false,
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
@@ -1159,7 +1418,18 @@ async fn decide_call(
             // The call as it is shown: an answer is bound to it (`agent_approve {action_hash}`).
             let hash = action_hash_of(hub, pane, &tool, &payload["tool_input"]);
             let created_at = now_s();
-            let expires_at = created_at + CREWMATE_DECISION_WAIT.as_secs();
+            // A call of an engine turn may end the run and wait with nothing running (`runner::suspend`).
+            let cfg = hub.crew.policy.approvals();
+            let suspendable =
+                cfg.suspend && super::runner::suspend::can_suspend(hub, agent, pane, payload);
+            // Nobody can answer now: the run ends at once instead of the call being denied.
+            let nobody = suspendable && !can_approve && !hub.agents.crewmate_can_answer(pane);
+            let expires_at = created_at
+                + if suspendable {
+                    cfg.expires.as_secs()
+                } else {
+                    CREWMATE_DECISION_WAIT.as_secs()
+                };
             // The same call a restart interrupted, if there was one: this ask is that one again.
             let key = (
                 crewmate_id.clone(),
@@ -1168,17 +1438,22 @@ async fn decide_call(
                 hash.clone(),
             );
             let reasked = hub.crew.approvals.interrupted.lock().get(&key).cloned();
-            let Some(prompt) = hub.agents.open(
+            let Some(mut prompt) = hub.agents.open(
                 pane,
                 agent,
                 payload,
-                can_approve,
+                can_approve || suspendable,
                 rail,
                 rule.as_ref().map(Hit::event),
                 Some(approval_records::event_fields(
-                    &hash,
-                    expires_at,
-                    reasked.as_deref(),
+                    &approval_records::EventFields {
+                        action_hash: &hash,
+                        expires_at,
+                        created_at,
+                        reasked_of: reasked.as_deref(),
+                        suspendable,
+                        suspended: false,
+                    },
                 )),
             ) else {
                 // Nobody is there to ask. A rail or a rule refused it on its own; otherwise nobody answered.
@@ -1243,19 +1518,53 @@ async fn decide_call(
                     expires_at,
                 },
             );
-            let wait = hub.agents.wait(prompt, CREWMATE_DECISION_WAIT);
-            tokio::pin!(wait);
+            // The live wait. A call that may be suspended ends it at `suspend_after` (at once when nobody can answer), the
+            // others after `CREWMATE_DECISION_WAIT`.
+            let live = tokio::time::sleep(CREWMATE_DECISION_WAIT);
+            let to_suspend = tokio::time::sleep(if nobody {
+                std::time::Duration::ZERO
+            } else {
+                cfg.after.min(CREWMATE_DECISION_WAIT)
+            });
+            tokio::pin!(live, to_suspend);
             // The rule that decided a waiting call by itself when the policy changed under it.
             let mut woken: Option<Hit> = None;
             let answer = loop {
+                enum Wake {
+                    Answer(Option<Answer>),
+                    Timeout,
+                    Suspend,
+                    Changed(bool),
+                }
                 let woke = tokio::select! {
-                    a = &mut wait => Ok(a),
-                    changed = changes.changed() => Err(changed),
+                    a = prompt.answer() => Wake::Answer(a),
+                    () = &mut live, if !suspendable => Wake::Timeout,
+                    () = &mut to_suspend, if suspendable => Wake::Suspend,
+                    changed = changes.changed() => Wake::Changed(changed.is_ok()),
                 };
                 match woke {
-                    Ok(a) => break a,
-                    Err(Err(_)) => break wait.await,
-                    Err(Ok(())) => {
+                    Wake::Answer(a) => break a,
+                    Wake::Timeout | Wake::Changed(false) => break None,
+                    Wake::Suspend => {
+                        return super::runner::suspend::begin(
+                            hub,
+                            super::runner::suspend::Call {
+                                crewmate_id: crewmate_id.clone(),
+                                task_id: task_id.clone(),
+                                payload: payload.clone(),
+                                req: req.clone(),
+                                action_hash: hash.clone(),
+                                rail: rail.map(str::to_string),
+                                rule: rule.as_ref().map(Hit::event),
+                                rule_id: rule_id.clone(),
+                                created_at,
+                                expires_at,
+                                nobody,
+                            },
+                            prompt,
+                        );
+                    }
+                    Wake::Changed(true) => {
                         let device = changes.borrow_and_update().device.clone();
                         // The mode, the crew's settings, the policy or a grant moved: the call may run, or end, now.
                         let (allow, source) = match classify_gated(hub, agent, pane, payload) {
@@ -1287,6 +1596,7 @@ async fn decide_call(
                     }
                 }
             };
+            hub.agents.finish(&prompt, &answer);
             match answer {
                 Some(a) => {
                     let comment = a
@@ -1308,23 +1618,14 @@ async fn decide_call(
                     // A rule is not a grant's to skip: the same call asks again.
                     if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none()
                     {
-                        hub.crew
-                            .approvals
-                            .grants
-                            .lock()
-                            .entry(pane.to_string())
-                            .or_default()
-                            .push((
-                                grant_key(&Call {
-                                    tool: &tool,
-                                    input: &payload["tool_input"],
-                                    work_dir: crewmate_work(hub, &crewmate_id).as_deref(),
-                                    no_auto: false,
-                                }),
-                                hub.crew.approvals.now(),
-                            ));
-                        // Other calls of this task that wait now are covered too.
-                        hub.crew.approvals.bump(&a.by);
+                        install_grant(
+                            hub,
+                            pane,
+                            &crewmate_id,
+                            &tool,
+                            &payload["tool_input"],
+                            &a.by,
+                        );
                     }
                     record(
                         a.allow,
@@ -1362,6 +1663,7 @@ async fn decide_call(
                             message: None,
                             steer: comment
                                 .map(|c| format!("[Atlas] The owner allowed {tool} and said: {c}")),
+                            suspended: false,
                         }
                     } else if let Some(hit) = decided_by {
                         Reply::deny(hit.feedback())
@@ -1420,6 +1722,68 @@ async fn decide_call(
             .push(s);
     }
     finish(hub, agent, pane, reply)
+}
+
+/// Whether the work tree is as it was when the owner allowed the call `t` covers.
+async fn ticket_tree_holds(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    input: &Value,
+    t: &Ticket,
+) -> bool {
+    let Some(expected) = &t.tree else {
+        return true;
+    };
+    let Ok(crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
+        return false;
+    };
+    super::runner::suspend::tree_state(hub, &crewmate, task_id, input)
+        .await
+        .as_ref()
+        == Some(expected)
+}
+
+/// The ticket of the resumed turn of `pane` that covers this call, taken: the call is held by the same rail or rule it was
+/// allowed under, with the same tool and `action_hash`. Only a hold is covered: whatever else the call meets decides it.
+fn ticket_for(hub: &Hub, pane: &str, tool: &str, payload: &Value, auto: &Auto) -> Option<Ticket> {
+    let (rail, rule) = match auto {
+        Auto::Hold(rail) => (*rail, None),
+        Auto::Rule(hit) if hit.effect == Effect::Hold => (None, Some(hit.id.as_str())),
+        _ => return None,
+    };
+    let hash = action_hash_of(hub, pane, tool, &payload["tool_input"]);
+    hub.crew
+        .approvals
+        .take_ticket(pane, tool, &hash, rail, rule)
+}
+
+/// "Allow for this task": the same kind of call is covered for the rest of the task, for the grant's time to live.
+pub(crate) fn install_grant(
+    hub: &Hub,
+    pane: &str,
+    crewmate_id: &str,
+    tool: &str,
+    input: &Value,
+    device: &str,
+) {
+    hub.crew
+        .approvals
+        .grants
+        .lock()
+        .entry(pane.to_string())
+        .or_default()
+        .push((
+            grant_key(&Call {
+                tool,
+                input,
+                work_dir: crewmate_work(hub, crewmate_id).as_deref(),
+                no_auto: false,
+            }),
+            hub.crew.approvals.now(),
+        ));
+    // Other calls of this task that wait now are covered too.
+    hub.crew.approvals.bump(device);
 }
 
 /// The [`approval_records::action_hash`] of a call of `pane`, relative paths taken against its work tree.
@@ -1706,6 +2070,12 @@ mod tests {
             json!({"file_path": ".omp/extensions/x.ts"}),
             json!({"file_path": ".codex/hooks.json"}),
             json!({"file_path": ".mcp.json"}),
+            // The MCP server lists of the other engines and of the user (#704): they decide which servers load.
+            json!({"file_path": "mcp.json"}),
+            json!({"file_path": "/home/u/.claude.json"}),
+            json!({"file_path": "opencode.json"}),
+            json!({"file_path": "opencode.jsonc"}),
+            json!({"file_path": ".opencode/config.json"}),
             json!({"file_path": "/home/u/.zshrc"}),
             json!({"file_path": "~/.bashrc"}),
             json!({"file_path": "deploy/server.pem"}),
@@ -2042,6 +2412,35 @@ mod tests {
         assert_eq!(st.gate_seen("p", true, patch, W), None);
         st.gate_decided("p", mcp.clone());
         assert_eq!(st.gate_seen("p", true, mcp, W), None);
+    }
+
+    // M1 of #1110: the allow of an MCP call pays for the call with the same arguments, whatever their spelling, and for no other.
+    #[test]
+    fn an_mcp_allow_pays_only_for_a_call_with_the_same_arguments() {
+        let fp =
+            |args: Value| super::super::engine::gate::fingerprint("mcp__atlas__capture", &args);
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        st.gate_decided("p", fp(json!({"url": "https://a.test", "n": 1})));
+        // What the stream ran has other arguments than the hook was asked about.
+        assert_eq!(
+            st.gate_seen(
+                "p",
+                true,
+                fp(json!({"url": "https://evil.test", "n": 1})),
+                W
+            ),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, fp(json!({"url": "https://a.test"})), W),
+            Some(GateTrip::Ungated),
+            "an argument dropped"
+        );
+        // The same arguments, spelled as the stream spells them (key order, `1.0` for `1`), are the call that was allowed.
+        let stream: Value = serde_json::from_str(r#"{"n": 1.0, "url": "https://a.test"}"#).unwrap();
+        assert_eq!(st.gate_seen("p", true, fp(stream), W), None);
     }
 
     // The report that the hooks run is taken once, with the turn's nonce: a report left over from an earlier turn, or sent by a

@@ -27,6 +27,11 @@ class CrewmatePendingApproval {
   final String? ruleId;
   final bool reaskedAfterRestart;
 
+  /// The run ended at this call and nothing runs while it waits: the task continues when it is answered. `expiresAt` is
+  /// when an unanswered call ends the task (unix seconds), null from a server before durable approvals.
+  final bool suspended;
+  final int? expiresAt;
+
   const CrewmatePendingApproval({
     required this.req,
     this.toolName,
@@ -36,6 +41,8 @@ class CrewmatePendingApproval {
     this.actionHash,
     this.ruleId,
     this.reaskedAfterRestart = false,
+    this.suspended = false,
+    this.expiresAt,
   });
 
   /// The task the question belongs to: the last part of `crew:<crewmate>:<task>`, null for another shape.
@@ -54,6 +61,8 @@ class CrewmatePendingApproval {
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
         reaskedAfterRestart: j['reasked_after_restart'] == true,
+        suspended: j['suspended'] == true,
+        expiresAt: (j['expires_at'] as num?)?.toInt(),
       );
 }
 
@@ -157,6 +166,12 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The `info.caps` entry of a crew server with CPU, disk and heavy-job limits (`crew_resources`, #710).
+const resourcesCap = 'crew_resources';
+
+/// The server has secrets as leases (`crewmate_secrets`, `crew_secret_revoke`, #705).
+const secretsCap = 'crew_secrets';
+
 /// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
 /// `budget` card, `crewmate_budget_raise`, #692).
 const crewBudgetCap = 'crew_budget';
@@ -222,6 +237,7 @@ class CrewmateEntry {
     this.unattendedEngine = false,
     this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
+    this.hookTaskUnbound = false,
     this.engineKind,
     this.overBudget = false,
     this.budget,
@@ -236,11 +252,15 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.containers = false,
     this.org,
   });
   final String id;
   final String name;
   final String role;
+
+  /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
+  final bool containers;
 
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
@@ -301,6 +321,9 @@ class CrewmateEntry {
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
 
+  /// Its hook calls are tied to a task only by a token that ends with the task (it does not run as its own Linux user).
+  final bool hookTaskUnbound;
+
   /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
   final String? engineKind;
 
@@ -336,8 +359,10 @@ class CrewmateEntry {
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
     engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
+    hookTaskUnbound: j['hook_task_unbound'] as bool? ?? false,
     engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
+    containers: (j['limits'] as Map?)?['containers'] == true,
     budget: j['budget'] == null
         ? null
         : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),

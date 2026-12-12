@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod budget_day;
 pub(crate) mod limits;
 mod mode;
-use crate::paths::{self, Loaded};
+use crate::paths;
 
 pub(crate) mod journal;
 pub(crate) mod jsonl;
@@ -28,6 +28,7 @@ mod status;
 mod tasklog;
 pub(crate) use status::Status;
 mod usage;
+mod waiting;
 pub use origin::{GithubOrigin, GithubOriginKind, GithubUser};
 
 /// `<hostd dir>/crew/<id>/`: hostd's own record of a crewmate (definition, tasks, memory, AG-UI files). Hostd's alone: an
@@ -212,6 +213,27 @@ pub struct UsageRecord {
     pub cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+}
+
+impl UsageRecord {
+    /// Add what `other` (a later turn of the same task) used: a count the engine reported in either is summed, a count
+    /// neither reported stays absent (never 0), the model is the latest.
+    pub fn add(&mut self, other: &UsageRecord) {
+        fn sum<T: std::ops::Add<Output = T> + Copy>(a: &mut Option<T>, b: Option<T>) {
+            if let Some(b) = b {
+                *a = Some(a.map_or(b, |a| a + b));
+            }
+        }
+        sum(&mut self.input_tokens, other.input_tokens);
+        sum(&mut self.output_tokens, other.output_tokens);
+        sum(&mut self.cache_read, other.cache_read);
+        sum(&mut self.cache_write, other.cache_write);
+        sum(&mut self.cost_usd, other.cost_usd);
+        sum(&mut self.duration_ms, other.duration_ms);
+        if other.model.is_some() {
+            self.model = other.model.clone();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -429,6 +451,88 @@ pub enum TaskAction {
         code: String,
         reason: String,
     },
+    /// A tool call is held for the owner and **nothing runs while it waits** (`crew::suspend`, #712): the turn that made it
+    /// ended, its engine session is pinned in `session`, and the task is this card. `req` is the request id of the held
+    /// call (`agent_approval`, answered with `agent_approve`, which is also how this card is answered); `tool_input` is the
+    /// call as the engine made it, `action_hash` the hash an answer binds to (`crew::approval_records`); `rail` and `rule`
+    /// say what held it. `expires_at` is when an unanswered call ends the task. `decision` is set once the owner (or the
+    /// policy) decided and the task waits in the queue to continue: the next turn tells the agent. `code` is the stable
+    /// reason clients word themselves; `reason` is the English sentence for logs and old clients.
+    Approval(Box<ApprovalCard>),
+}
+
+/// The card of a suspended tool call ([`TaskAction::Approval`]), boxed in the action: it is larger than every other card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalCard {
+    pub req: String,
+    pub tool: String,
+    pub tool_input: serde_json::Value,
+    pub action_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail: Option<String>,
+    /// The policy rule that held it, as the `agent_approval` event carries it (`{id, label, reason, scope}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<serde_json::Value>,
+    pub created_at: u64,
+    pub suspended_at: u64,
+    pub expires_at: u64,
+    pub session: SessionPin,
+    /// The task's work tree when the run ended: its HEAD and a hash of `git status --porcelain`. The ticket of an allow is void
+    /// when the tree is not the same at the resume (the files a call runs may have changed in a day). Absent: no Git tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
+    /// Whether the crewmate's other tasks wait for this one: a crewmate with no Git project has one tree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_queue: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<ApprovalDecision>,
+    pub code: String,
+    pub reason: String,
+}
+
+/// The engine session of a suspended turn: what the next turn resumes (`engine` is the engine kind; `id` for claude,
+/// codex and opencode, `file` for omp).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPin {
+    pub engine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl SessionPin {
+    /// The pin is the session in `s` (a crewmate's stored session).
+    pub fn is(&self, s: &CrewmateSession) -> bool {
+        (self.id.is_some() && self.id == s.session_id)
+            || (self.file.is_some() && self.file == s.session_file)
+    }
+
+    /// This pin as a crewmate session.
+    pub fn as_session(&self, created_at: u64) -> CrewmateSession {
+        CrewmateSession {
+            session_id: self.id.clone(),
+            session_file: self.file.clone(),
+            created_at,
+        }
+    }
+}
+
+/// How a held call ended while its task was suspended: who decided and what they said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalDecision {
+    pub allow: bool,
+    /// `person`, `mode`, `grant` or `policy`: what decided (`Answer::source`).
+    pub source: String,
+    /// Who answered (`desktop`, `phone:<node>`, `telegram:<chat>`), or the empty string.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// The policy rule that decided it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    pub at: u64,
 }
 
 /// The `reason` of a [`TaskAction::UncertainCall`]: the outcome of an external call is unknown.
@@ -514,6 +618,9 @@ pub struct Task {
     /// says so instead of a bare "Queued". Cleared when the agent starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// What the task's turns used, added up as each turn ends (`UsageRecord::add`). Absent for a task whose engine
+    /// reports none (a terminal agent). A task that ended before the total existed holds its last turn only, so a sum
+    /// of this field over old tasks undercounts: `usage.jsonl` is the record of spend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<UsageRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,6 +678,16 @@ pub struct Task {
     /// Absent while the task has nothing to review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Review>,
+    /// Seconds the task spent waiting for a person: parked on a card, a tool call held for an answer, a question
+    /// (`ask_user`). Counted by the task log where the state changes ([`tasklog`]), so every path that parks or releases
+    /// a task is covered; `finished_at - started_at - waited_s` is the time the agent had the task (it still includes
+    /// the wait for a delegated task, which is no person's). Absent for a task that began before the count existed: its
+    /// waits were never measured, which is not the same as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waited_s: Option<u64>,
+    /// When the wait in progress began; absent while the task is not waiting for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_since: Option<u64>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -585,7 +702,38 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
+impl TaskAction {
+    /// The card as clients get it. An `approval` card is hostd-private where it resumes the engine (durable-approvals.md, R15):
+    /// the session pin and the work-tree state stay in `tasks.jsonl` and never leave hostd. What a client renders and answers
+    /// with (`req`, `tool`, `tool_input`, `action_hash`, `expires_at`, `decision`) stays.
+    pub fn to_client(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if matches!(self, Self::Approval(_)) {
+            hide_resume_state(&mut v);
+        }
+        v
+    }
+}
+
+/// Drops from a serialized `approval` card the fields only hostd resumes with.
+fn hide_resume_state(card: &mut serde_json::Value) {
+    if let Some(card) = card.as_object_mut() {
+        card.remove("session");
+        card.remove("tree");
+    }
+}
+
 impl Task {
+    /// The task as every client gets it (events, lists, `crew_sync`, the reply of `crewmate_task`): [`Task`]'s own
+    /// serialization is `tasks.jsonl`'s line, which holds what only hostd may read ([`TaskAction::to_client`]).
+    pub fn to_client(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if matches!(self.action, Some(TaskAction::Approval(_))) {
+            hide_resume_state(&mut v["action"]);
+        }
+        v
+    }
+
     /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
     /// owner (what every task written before the field existed is). A tainted task is a stranger's too ([`Task::untrusted`]).
     pub fn origin(&self) -> super::policy::Origin {
@@ -636,6 +784,8 @@ impl Task {
             run: Run::default(),
             outcome: None,
             review: None,
+            waited_s: Some(0),
+            waiting_since: None,
         }
     }
 }
@@ -660,6 +810,11 @@ pub struct CrewSettings {
     /// 75 % of the machine's memory shared by `max_agents`, at least 1 GiB (`spawn::cgroup::compute_cap`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_memory_max: Option<u64>,
+    /// Memory every heavy job (the `gate` tool's runs) may use together, in bytes, before the kernel kills the gate
+    /// alone: its own cgroup under the crew's heavy node, outside every agent's leaf. `None` computes it: what the machine
+    /// has left after hostd and the agents (`spawn::cgroup::compute_heavy_cap`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavy_memory_max: Option<u64>,
     /// The mode a new crewmate starts in (`crewmate_create` without `mode`).
     #[serde(default = "default_mode")]
     pub default_approval: Mode,
@@ -747,6 +902,7 @@ impl Default for CrewSettings {
             paused: false,
             max_agents: DEFAULT_MAX_AGENTS,
             agent_memory_max: None,
+            heavy_memory_max: None,
             default_approval: Mode::Ask,
             allow_bypass: true,
             voice: Default::default(),
@@ -785,6 +941,9 @@ pub struct CrewStore {
     usage_max: u64,
     /// Rotated usage files kept ([`USAGE_KEEP_ROTATED`]); tests lower it.
     usage_keep: usize,
+    /// Set by the hostd that handed over to its successor: the runner's writes (a task's state and steps, the engine session, the
+    /// usage) go nowhere from then on, so the old hostd never writes over what the successor records (`runner::handoff`).
+    frozen: std::sync::atomic::AtomicBool,
 }
 
 impl CrewStore {
@@ -810,7 +969,18 @@ impl CrewStore {
             compact_min: tasklog::COMPACT_MIN,
             usage_max: USAGE_MAX_BYTES,
             usage_keep: USAGE_KEEP_ROTATED,
+            frozen: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// From now on the runner's writes are dropped (this hostd has handed over).
+    #[cfg(unix)]
+    pub(crate) fn freeze(&self) {
+        self.frozen.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn is_frozen(&self) -> bool {
+        self.frozen.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// A store whose task log is compacted from `bytes` on (tests: the default is 4 MiB).
@@ -855,7 +1025,7 @@ impl CrewStore {
     /// has one, as the only GitHub credential its git processes get (see `gitrun::Git::with_token`).
     pub fn git_for_checkout(&self, id: &str, dir: &Path) -> super::gitrun::Git {
         self.git_in(dir)
-            .with_token(self.secret_env(id).remove("GITHUB_TOKEN"))
+            .with_token(self.secret_value(id, "GITHUB_TOKEN"))
     }
 
     /// Why crewmates cannot run on this server, when isolation is installed but its helper is missing
@@ -1094,6 +1264,9 @@ impl CrewStore {
     /// For a task that is already stored and may be changing under you, use [`Self::update_task`]
     /// (a change from a hook route or a handler) or [`Self::append_runner_state`] (the runner's copy).
     pub fn append_task(&self, crewmate_id: &str, task: &Task) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(crewmate_id)?;
         self.with_log(crewmate_id, true, |path, log| {
             log.push_task(path, task, self.compact_min)
@@ -1129,6 +1302,9 @@ impl CrewStore {
     /// stored task, so the runner's next title or step never takes them back (a `ui` task once ended
     /// `done` without its captures that way). Everything else is the runner's.
     pub fn append_runner_state(&self, crewmate_id: &str, task: &Task) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(crewmate_id)?;
         self.with_log(crewmate_id, true, |path, log| {
             let mut snapshot = task.clone();
@@ -1142,6 +1318,10 @@ impl CrewStore {
                 snapshot.ui |= stored.ui;
                 snapshot.attachments = stored.attachments.clone();
                 snapshot.ask = stored.ask.clone();
+                // A taint only ever turns on, and a hook route sets it while the runner holds its own copy (`crew::capability`).
+                if snapshot.run.taint.is_none() {
+                    snapshot.run.taint = stored.run.taint.clone();
+                }
                 // What it waits on is recorded by the routes that hold it (`crew::run::Held`); a task that has
                 // ended waits on nothing (a cancel ends it while its prompt is still held).
                 snapshot.run.waiting_on = match snapshot.state {
@@ -1158,6 +1338,9 @@ impl CrewStore {
     /// task again with every step so far (a 50-step task wrote 50 copies of its prompt). `NotFound`
     /// when the task has no record: the caller records it whole with [`Self::append_runner_state`].
     pub fn append_step(&self, crewmate_id: &str, task_id: &str, step: &Step) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.with_log(crewmate_id, false, |path, log| {
             log.push_step(path, task_id, step, self.compact_min)
         })
@@ -1193,6 +1376,12 @@ impl CrewStore {
     pub fn read_tasks(&self, crewmate_id: &str, limit: usize) -> Vec<Task> {
         self.with_log(crewmate_id, false, |_, log| log.newest(limit))
             .unwrap_or_default()
+    }
+
+    /// Walk every task of a crewmate, last state per id, in no order, without copying the log (`read_tasks` clones what
+    /// it returns). `f` runs under the task-log lock: it must be quick and must not call the store.
+    pub fn scan_tasks(&self, crewmate_id: &str, mut f: impl FnMut(&Task)) {
+        self.with_log(crewmate_id, false, |_, log| log.for_each(&mut f));
     }
 
     pub fn read_memory(&self, crewmate_id: &str) -> String {
@@ -1237,74 +1426,18 @@ impl CrewStore {
     }
 
     pub fn save_session(&self, id: &str, session: &CrewmateSession) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         self.writable_dir(id)?;
         let data = serde_json::to_vec(session)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         paths::write_private(&self.session_path(id), &data)
     }
 
-    /// `<crewmate_dir>/secrets.json` — 0600, never returned in any reply.
-    pub fn secrets_path(&self, id: &str) -> PathBuf {
-        self.crewmate_dir(id).join("secrets.json")
-    }
-
-    /// Add one secret. A `secrets.json` that cannot be parsed is an error (and was set aside by the read):
-    /// it holds every other secret of this crewmate and is never rewritten from `{}`.
-    pub fn set_secret(&self, id: &str, key: &str, value: &str) -> io::Result<()> {
-        let mut secrets = match self.read_secrets(id)? {
-            Secrets::Ok(m) => m,
-            Secrets::Corrupt(aside) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "secrets.json is unreadable and was kept as {}; set the secrets again",
-                        aside.display()
-                    ),
-                ));
-            }
-        };
-        secrets.insert(key.to_string(), value.to_string());
-        let data = serde_json::to_vec(&secrets)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        self.writable_dir(id)?;
-        paths::write_private(&self.secrets_path(id), &data)
-    }
-
-    /// The secrets the crewmate's agent gets as env vars (never expose to callers): its group's, then its own on top,
-    /// so a member's secret of the same name wins (#805).
-    pub fn secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
-        let mut env = self
-            .membership(id)
-            .map(|group| self.group_secret_env(&group))
-            .unwrap_or_default();
-        env.extend(self.own_secret_env(id));
-        env
-    }
-
-    /// Load the crewmate's own secrets as env vars. A corrupt file is set aside
-    /// (logged) and the run goes on without them, so the next `set_secret` starts a clean file.
-    fn own_secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
-        match self.read_secrets(id) {
-            Ok(Secrets::Ok(m)) => m,
-            Ok(Secrets::Corrupt(_)) => Default::default(),
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read secrets of {id}: {e}");
-                Default::default()
-            }
-        }
-    }
-
-    fn read_secrets(&self, id: &str) -> io::Result<Secrets> {
-        Ok(match paths::read_json_or_aside(&self.secrets_path(id))? {
-            Loaded::Missing => Secrets::Ok(Default::default()),
-            Loaded::Ok(m) => Secrets::Ok(m),
-            Loaded::Corrupt(aside) => Secrets::Corrupt(aside),
-        })
-    }
-
-    /// Append a usage record to `<crewmate_dir>/usage.jsonl` with engine_kind + timestamp. Past
-    /// [`USAGE_MAX_BYTES`] the file is rotated (see [`usage::rotate`]); [`Self::read_usage`] sums both.
+    /// Append a usage record to `<crewmate_dir>/usage.jsonl` with engine_kind + timestamp, for a turn that belongs to
+    /// no task of this crewmate's log. Past [`USAGE_MAX_BYTES`] the file is rotated (see [`usage::rotate`]);
+    /// [`Self::read_usage`] sums both.
     pub fn append_usage(
         &self,
         crewmate_id: &str,
@@ -1312,10 +1445,41 @@ impl CrewStore {
         ts: u64,
         usage: &UsageRecord,
     ) -> io::Result<()> {
+        self.write_usage(crewmate_id, engine_kind, ts, None, usage)
+    }
+
+    /// [`Self::append_usage`] for a turn of the task `task_id`: the record names it (`task_id`), so what a task spent is
+    /// readable from the file and a window of records can be told from the tasks of that window. Records written before
+    /// this existed have no `task_id`.
+    pub fn append_usage_of_task(
+        &self,
+        crewmate_id: &str,
+        engine_kind: &str,
+        ts: u64,
+        task_id: &str,
+        usage: &UsageRecord,
+    ) -> io::Result<()> {
+        self.write_usage(crewmate_id, engine_kind, ts, Some(task_id), usage)
+    }
+
+    fn write_usage(
+        &self,
+        crewmate_id: &str,
+        engine_kind: &str,
+        ts: u64,
+        task_id: Option<&str>,
+        usage: &UsageRecord,
+    ) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
         let dir = self.writable_dir(crewmate_id)?;
         let mut rec = serde_json::to_value(usage).unwrap_or_default();
         rec["engine"] = serde_json::json!(engine_kind);
         rec["ts"] = serde_json::json!(ts);
+        if let Some(t) = task_id {
+            rec["task_id"] = serde_json::json!(t);
+        }
         let path = dir.join(usage::LIVE);
         let len = jsonl::append_line(&path, &rec.to_string(), false)?;
         if len > self.usage_max
@@ -1345,7 +1509,7 @@ impl CrewStore {
         };
         for d in dirs {
             let id_from_dir = d.file_name().map(|n| n.to_string_lossy().to_string());
-            for line in usage::read_lines(&d) {
+            for line in usage::read_lines(&d, since) {
                 if let Ok(mut rec) = serde_json::from_str::<serde_json::Value>(&line)
                     && rec["ts"].as_u64().unwrap_or(0) >= since
                 {
@@ -1437,11 +1601,6 @@ impl CrewStore {
     }
 }
 
-enum Secrets {
-    Ok(std::collections::BTreeMap<String, String>),
-    Corrupt(PathBuf),
-}
-
 pub mod archive;
 #[cfg(test)]
 mod archive_tests;
@@ -1451,6 +1610,7 @@ mod group_tests;
 pub mod groups;
 mod hooktoken;
 pub mod org;
+pub mod secrets;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;

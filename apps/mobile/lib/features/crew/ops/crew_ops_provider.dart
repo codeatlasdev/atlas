@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
@@ -208,6 +209,18 @@ Future<void> saveRoutines(
   ref.invalidate(crewProvider(device));
 }
 
+/// What one crewmate has (`capability_list` for it): hostd's own tools and the registered external MCP servers, with
+/// what decided each. `null` from a reply with no `effective`.
+final capabilitiesProvider = FutureProvider.autoDispose
+    .family<CrewmateCapabilities?, ({MacDevice device, String crewmateId})>((
+      ref,
+      key,
+    ) async {
+      final data = await callCrew(ref, key.device, 'capability_list', {
+        'crewmate': key.crewmateId,
+      });
+      return CrewmateCapabilities.fromList(data);
+    });
 /// Where this phone keeps the heads it saw of [device]'s audit logs.
 String _pinsKey(MacDevice device) =>
     'audit-pins:${device.nodeId}|${device.crewServer ?? ''}';

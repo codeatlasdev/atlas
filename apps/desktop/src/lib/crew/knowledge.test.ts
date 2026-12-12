@@ -5,6 +5,7 @@
 import "../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
+import conflicts from "../../../../../testdata/crew/knowledge_list_conflicts.json" with { type: "json" };
 import {
 	MAX_TEXT_BYTES,
 	byteLength,
@@ -45,7 +46,7 @@ describe("organization memory as hostd serializes it", () => {
 		expect(list.policy.ttl_days).toBe(90);
 		expect(list.scopes.map((s) => s.kind)).toContain("crew");
 		const team = list.scopes.find((s) => s.kind === "team");
-		expect(team.label).toBe("fixture-group");
+		expect(team.label).toBe("fixture-team");
 	});
 
 	test("why hostd set a record back to pending is kept, and only for a pending one", () => {
@@ -64,11 +65,33 @@ describe("organization memory as hostd serializes it", () => {
 		expect(read(rec("pending", "something else")).resetReason).toBeUndefined();
 	});
 
-	test("a scope is named by the group or crewmate it resolves to, and one that is gone says so", () => {
+	test("the review item of overlapping records and the link of a replaced one come as hostd serializes them", () => {
+		const { records } = parseKnowledge(conflicts);
+		const flagged = records.filter((r) => r.conflicts);
+		expect(flagged).toHaveLength(1);
+		expect(flagged[0].conflicts).toEqual([
+			{
+				id: "record-2",
+				text: "Deploys no longer go through the staging queue; push straight to production.",
+			},
+		]);
+		const replaced = records.find((r) => r.status === "retracted");
+		expect(replaced.supersededBy).toBe("record-2");
+		expect(records.filter((r) => r.supersededBy)).toHaveLength(1);
+		// A retracted record that was not replaced, and a conflict without a text, say nothing.
+		const read = (r) => parseKnowledge({ records: [r] }).records[0];
+		const base = { id: "a", scope: "crew", text: "t", source: { kind: "agent" } };
+		expect(
+			read({ ...base, status: "retracted", decided: { reason: "x" }, superseded_by: "b" }).supersededBy,
+		).toBeUndefined();
+		expect(read({ ...base, status: "active", conflicts: [{ id: "b" }] }).conflicts).toBeUndefined();
+	});
+
+	test("a scope is named by the team or crewmate it resolves to, and one that is gone says so", () => {
 		expect(scopeLabel("crew", list.scopes)).toBe("The whole crew");
 		const team = list.scopes.find((s) => s.kind === "team");
-		expect(scopeLabel(team.scope, list.scopes)).toBe("Group fixture-group");
-		expect(scopeLabel("team:deleted", list.scopes)).toBe("A group that no longer exists");
+		expect(scopeLabel(team.scope, list.scopes)).toBe("Team fixture-team");
+		expect(scopeLabel("team:deleted", list.scopes)).toBe("A team that no longer exists");
 		expect(scopeLabel("crewmate:deleted", list.scopes)).toBe("A crewmate that no longer exists");
 		expect(scopeLabel("project:https://github.com/acme/api", [])).toBe(
 			"Repository https://github.com/acme/api",

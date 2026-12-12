@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
+use super::{TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("opencode"));
@@ -83,14 +83,40 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         cmd.env("XDG_CONFIG_HOME", home.to_string_lossy());
     }
 
+    // The session, as soon as opencode prints it (every event carries it): a turn hostd cuts at a held call never prints its end.
+    let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
+        if printed.is_none() && line.contains("sessionID") {
+            printed = serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|ev| ev["sessionID"].as_str().map(str::to_string));
+            if let Some(id) = &printed {
+                ctx.cancel.note_session(id);
+            }
+        }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink);
         }
+        // A `text` part arrives whole: no deltas to stream, only an earlier arrival than the end of the turn.
+        if let Some(sink) = ctx.text
+            && let Some(text) = text_part(line)
+        {
+            sink(TextEvent::Delta(&text));
+            sink(TextEvent::End);
+        }
+        true
     };
-    let out =
-        launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await;
     let (engine, session) = (ctx.engine, ctx.session);
+    let out = match out {
+        Ok(out) => out,
+        // A held call suspended the run (`runner::suspend`): opencode cannot end its turn itself (a plugin that throws gives the
+        // model an error to work around), so hostd killed it. Its session is in opencode's database with the call and no result,
+        // and `--session` continues it.
+        Err(e) => {
+            return super::cut_at_hold(ctx.cancel, printed, &session).ok_or(e);
+        }
+    };
 
     if !out.success() {
         return Err(launch::exit_error("opencode", &out));
@@ -162,6 +188,29 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
+/// When opencode created the session `id`, in unix milliseconds modulo 2^36 (about 795 days): its ids are descending, 6 bytes of
+/// `!(time_ms * 4096 + counter)` in hex after `ses_` and 14 random letters and digits (measured on 2.0.16: the id of a session
+/// the `session list` of the same install dates 44 ms before its `created`). `None` for anything that is not such an id.
+pub(crate) fn session_created_ms36(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix("ses_")?;
+    if rest.len() != 26 || !rest.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let bits = u64::from_str_radix(rest.get(..12)?, 16).ok()?;
+    Some(((!bits) & 0xffff_ffff_ffff) >> 12)
+}
+
+/// Whether the session `id` was created between `start_ms` and `end_ms` (unix milliseconds, `start_ms` before `end_ms`, less than
+/// 2^35 ms apart): the session a turn made is not one that existed before it.
+pub(crate) fn session_created_within(id: &str, start_ms: u64, end_ms: u64) -> bool {
+    const WRAP: u64 = 1 << 36;
+    let Some(created) = session_created_ms36(id) else {
+        return false;
+    };
+    let after_start = (created + WRAP - start_ms % WRAP) % WRAP;
+    after_start <= end_ms.saturating_sub(start_ms)
+}
+
 /// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the
 /// tool's name, its input, and what it printed or the error it ended with).
 fn tool_call(line: &str, sink: &ToolSink<'_>) {
@@ -188,4 +237,13 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
         output: output.unwrap_or_default(),
         failed,
     });
+}
+
+/// The text of a `text` event line.
+fn text_part(line: &str) -> Option<String> {
+    if !line.starts_with(r#"{"type":"text""#) {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    ev["part"]["text"].as_str().map(str::to_string)
 }

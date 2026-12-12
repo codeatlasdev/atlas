@@ -141,7 +141,9 @@ echo "server up: $(srv sh -c '. /etc/os-release; echo $PRETTY_NAME, systemd $(sy
 # ── 1. install ────────────────────────────────────────────────────────────────────────────────────
 say "1. atlas crew install $TARGET --port $PORT"
 # --binary: the build under test, not the published release (this version may not be published yet).
-atlas crew install "$TARGET" --port "$PORT" --yes --binary "$ATLAS" 2>&1 | tee "$OUT/install-1.log"
+# --no-namespaces: the sections below test the server as it was before network namespaces (crewmates on the server's own
+# loopback behind the egress chain, the rollback mode); section 13 turns namespaces on over it and tests them.
+atlas crew install "$TARGET" --port "$PORT" --yes --no-namespaces --binary "$ATLAS" 2>&1 | tee "$OUT/install-1.log"
 grep -q 'Crew server ready' "$OUT/install-1.log" || fail "install did not report the crew server ready"
 [[ $(srv systemctl is-active atlas-crew) == active ]] || fail "atlas-crew.service is not active"
 for u in atlas-crew-spawn.socket atlas-crew-provision.socket; do
@@ -157,7 +159,7 @@ grep -q '(up to date)' "$OUT/status-1.log" || fail "status does not say the serv
 # A different binary (the same one with a byte appended: it runs the same), so the first one must be kept.
 cp "$ATLAS" "$WORK/atlas-second"
 printf '\n' >>"$WORK/atlas-second"
-atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-2.log"
+atlas crew install "$TARGET" --port "$PORT" --yes --no-namespaces --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-2.log"
 grep -q 'Crew server ready' "$OUT/install-2.log" || fail "a second install did not report the crew server ready"
 srv test -x /usr/local/lib/atlas-crew/atlas.prev || fail "the second install did not keep the first binary as atlas.prev"
 [[ $(srv stat -c %s /usr/local/lib/atlas-crew/atlas.prev) == "$(stat -c %s "$ATLAS")" ]] || fail "atlas.prev is not the first binary"
@@ -245,6 +247,18 @@ PROBE=$(task_json "$CM" "$T" | jq -r .result)
 if srv test -d "$LEAF_DIR"; then
   [[ $PROBE == *"0::/system.slice/atlas-crew-spawn.service/cm-$SLUG"* ]] || fail "the agent does not run in its memory leaf cm-$SLUG: $PROBE"
   echo "agent process: fds 0 1 2, NoNewPrivs 1, node (V8 JIT) runs, in the memory leaf cm-$SLUG"
+  # CPU and disk limits (#710): the unit delegates cpu and io, so each crewmate's leaf competes for the CPU with the kernel's
+  # default weight (a crewmate with many busy threads cannot take the CPU from one with a single thread; the
+  # root test `a_crewmate_with_many_busy_threads_cannot_starve_one_with_one` measures the share), and the helper says
+  # what it can apply.
+  UNIT_CG=/sys/fs/cgroup/system.slice/atlas-crew-spawn.service
+  SUBTREE=$(srv cat "$UNIT_CG/cgroup.subtree_control")
+  [[ " $SUBTREE " == *" cpu "* ]] || fail "the cpu controller is not enabled below the helper's cgroup (Delegate=memory pids cpu io): $SUBTREE"
+  srv test -e "$LEAF_DIR/cpu.max" || fail "the crewmate's leaf has no cpu.max: the cpu controller does not reach it"
+  RES=$(hostd crew_resources_get '{}')
+  jq -e '.applies.cpu.available == true and .applies.heavy.available == true' <<<"$RES" >/dev/null ||
+    fail "crew_resources_get says the CPU limit is not available on a server with the cpu controller: $RES"
+  echo "cpu and disk limits: cpu enabled below the helper's cgroup, crew_resources_get: $(jq -c .applies <<<"$RES")"
 else
   echo "agent process: fds 0 1 2, NoNewPrivs 1, node (V8 JIT) runs (this server has no memory cap: no leaf to check)"
 fi
@@ -256,6 +270,31 @@ wait_task "$CM" "$T" failed 60
 task_json "$CM" "$T" | jq -e '.error | tostring | length > 0' >/dev/null || fail "a failed task has no error"
 echo "failed: $(task_json "$CM" "$T" | jq -r .error | head -n1)"
 wait_idle "$CM"
+
+# ── 3c. a hook call is the task that makes it (#951) ─────────────────────────────────────────────
+say "3c. hook calls are bound to their task: a sibling's pane key and an ended task's leftover are refused"
+atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.hook_binding.active == true' >/dev/null ||
+  fail "atlas crew status --json does not say the hook binding is active: $(atlas crew status "$TARGET" --port "$PORT" --json | jq -c .hook_binding)"
+BINDHOME=/var/lib/atlas-cm/$SLUG/home
+# An earlier task of the same crewmate stands for the sibling (the pane key names it; the helper is asked who is calling).
+SIBLING=$T
+T=$(send_task "$CM" "E2E_BIND $SIBLING")
+wait_task "$CM" "$T" "done" 60
+BIND=$(task_json "$CM" "$T" | jq -r .result)
+[[ $BIND == "bind own=204 sibling=403" ]] || fail "a task's own hook call must be served (204) and a sibling's pane key refused (403): $BIND"
+# The task has ended; its detached job now posts with the pane key of the task that is over.
+srv test -e "$BINDHOME/e2e-bind-go" && fail "the go file was there before the task ended"
+srv setpriv --reuid="$CMUSER" --regid="$CMUSER" --clear-groups touch "$BINDHOME/e2e-bind-go"
+leftover_answered() { srv test -s "$BINDHOME/e2e-bind-left"; }
+until_true 30 "the job the ended task left behind to post" leftover_answered
+LEFT=$(srv cat "$BINDHOME/e2e-bind-left")
+[[ $LEFT == 403 ]] || fail "what an ended task left behind was answered $LEFT, not 403"
+hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" |
+  jq -e '[.entries[].reason] | (index("other_task") != null) and (index("no_live_task") != null)' >/dev/null ||
+  fail "the audit does not hold hook_refused for the sibling and for the leftover: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" | jq -c '[.entries[].reason]')"
+srv rm -f "$BINDHOME/e2e-bind-go" "$BINDHOME/e2e-bind-left"
+wait_idle "$CM"
+echo "hook binding: own call 204, a sibling's pane key 403, the leftover of an ended task 403 (audited), status says active"
 
 # ── 3. cancel ends the process tree (#290) ────────────────────────────────────────────────────────
 say "4. a hanging task: cancel ends it and everything it started (#290)"
@@ -338,9 +377,27 @@ say "8. a second crewmate B: what crewmate A cannot do (isolation)"
 CMB=$(hostd crewmate_create '{"name":"Bee","role":"You are the second crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
 SLUGB=${CMB//-/}
 SLUGB=${SLUGB:0:12}
-hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret"}')" >/dev/null
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret", mode: "env"}')" >/dev/null
 TB=$(send_task "$CMB" "E2E_OK bee$RANDOM")
 wait_task "$CMB" "$TB" "done" 60
+
+# A leased secret (R8, #705): not in the agent's own environment, read from hostd for one operation, audited with the task,
+# and scrubbed from the reply the task stores. The env secret above is in it, as before.
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_LEASED", value: "bee-leased-9371"}')" >/dev/null
+TL=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TL" "done" 60
+LEASE_RESULT=$(task_json "$CMB" "$TL" | jq -r .result)
+[[ $LEASE_RESULT == *"environ=absent"* ]] || fail "a leased secret is in the agent's environment: $LEASE_RESULT"
+[[ $LEASE_RESULT == *"[secret:E2E_LEASED]"* ]] || fail "the agent did not get the leased value from hostd, or hostd did not scrub it from the stored reply: $LEASE_RESULT"
+[[ $LEASE_RESULT != *bee-leased-9371* ]] || fail "the leased value is in the stored reply: $LEASE_RESULT"
+hostd crewmate_audit "$(jq -nc --arg id "$CMB" '{id: $id, kind: "secret_read", limit: 5}')" |
+  jq -e --arg t "$TL" '.entries | map(select(.task_id == $t and .name == "E2E_LEASED" and .declared_via == "exec")) | length == 1' >/dev/null ||
+  fail "the read of E2E_LEASED is not in the audit with its task"
+hostd crew_secret_revoke "$(jq -nc --arg id "$CMB" '{crewmate: $id, name: "E2E_LEASED"}')" >/dev/null
+TR=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TR" "done" 60
+[[ $(task_json "$CMB" "$TR" | jq -r .result) == "environ=absent value=" ]] || fail "a revoked secret was handed out"
+echo "secrets: a leased secret is not in the agent's environment, was read once with its task in the audit, scrubbed from the stored reply, and refused after a revoke"
 DIRA=/var/lib/atlas-cm/$SLUG
 DIRB=/var/lib/atlas-cm/$SLUGB
 WORKA=$DIRA/work
@@ -545,7 +602,9 @@ srv test ! -e "$HOME_DIR/e2e-affected-ran" || fail "hostd ran A's affected.comma
 [[ $UIGATE == *"link=["*"ui-regressions.json"* ]] || fail "ui_gate did not refuse the registry behind A's .atlas link: $UIGATE"
 srv test ! -e "$DIRB/work/ui-regressions.json" || fail "hostd wrote the registry into B's work tree through A's .atlas link"
 # N3 of the sixth review: the task part of the pane key named a folder hostd writes under as the crew user.
-[[ $UIGATE == *"abs=["*"no task pane"* ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
+# The hook server now refuses such a pane key before the route runs (403, no body: it names no task, #951); the route's own
+# "no task pane" refusal stays behind it.
+[[ $UIGATE == *"abs=["*"no task pane"* || $UIGATE == *"abs=[]" ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
 srv test ! -e "$DIRB/work/x" || fail "hostd wrote into B's work/x for the task A named in its pane key"
 srv rm -f "$WORKA/.atlas" "$WORKA/atlas.yaml"
 wait_idle "$CM"
@@ -598,8 +657,11 @@ srv ip netns exec pub ip route add default via 198.51.100.1
 srv ip route add 203.0.113.50/32 via 198.51.100.2
 srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
+# A client that closes before it reads (`reaches`: it connects and exits) is answered with a reset when the stand-in's `ok` arrives,
+# and an unhandled `error` event of that socket ends the whole node process: the :443 stand-in was gone in a CI run (not in `ps`,
+# connection refused at once, so the capture proxy's CONNECT to it was a 502). The listener must outlive every client.
 for port in 22 443; do
-  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).listen($port,'0.0.0.0')"
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).on('error',()=>{}).listen($port,'0.0.0.0')"
 done
 # Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
 ! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
@@ -940,6 +1002,82 @@ LEFTOVER="crew/$CMC/leftover-$T"
 hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
   fail "the audit does not say the leftovers were saved on $LEFTOVER"
 echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
+# (10d) #951: the threat is a sibling that runs at the same time. C gets `concurrency: 2`; task 1 is a long-running tool, and
+# while it runs task 2 posts with its own pane key (served) and with task 1's (refused: same user, same token, other task).
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+T1=$(send_task "$CMC" "E2E_HANG 31346")
+wait_task "$CMC" "$T1" running 60
+T2=$(send_task "$CMC" "E2E_BIND_LIVE $T1")
+wait_task "$CMC" "$T2" "done" 60
+LIVE=$(task_json "$CMC" "$T2" | jq -r .result)
+[[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 posts, so it is no live sibling"
+[[ $LIVE == "bind own=204 sibling=403" ]] || fail "with two tasks of one crewmate running, task 2's own call must be 204 and task 1's pane key 403: $LIVE"
+refused_sibling_audited() {
+  hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id, kind: "hook_refused", limit: 20}')" |
+    jq -e --arg t "$T1" '[.entries[] | select(.reason == "other_task" and .claimed == $t)] | length >= 1'
+}
+until_true 20 "the audit to say task 2 was refused for naming the running task $T1" refused_sibling_audited
+hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
+wait_task "$CMC" "$T1" cancelled 30
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+wait_idle "$CMC"
+echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
+
+# (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
+# agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at
+# 640 MiB, a gate that allocates 300 MiB (more than the agent's cap, less than the budget) passes and the agent is not
+# touched; one that allocates 1500 MiB is killed by the kernel and the review says THE GATE ran out of memory, under the
+# budget's cap, while the task is still `done`. The review is read after the task ended: hostd records the run itself.
+say "10c. a gate has a memory budget of its own, and its result reaches the review (#992)"
+AGENT_CAP=$((256 << 20))
+HEAVY_CAP=$((640 << 20))
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate && mkdir -p /srv/e2e-gate-src/.atlas /srv/e2e-gate && echo 300 > /srv/e2e-gate/mb"
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate-src/.atlas/crew.yaml' <<'EOF'
+gate: sh /srv/e2e-gate/run.sh
+services: []
+EOF
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate/run.sh' <<'EOF'
+#!/bin/sh
+exec perl -e '$x = "a" x ($ARGV[0] << 20); print "allocated\n"; sleep 1' "$(cat /srv/e2e-gate/mb)"
+EOF
+srv_sh "git init -q -b main /srv/e2e-gate-src && git -C /srv/e2e-gate-src add -A && git -C /srv/e2e-gate-src -c user.name=e -c user.email=e@example.com commit -q -m profile &&
+  chown -R atlas-crew:atlas-crew /srv/e2e-gate-src && chmod -R a+rX /srv/e2e-gate-src /srv/e2e-gate"
+hostd crew_settings_set "$(jq -nc --argjson a "$AGENT_CAP" --argjson h "$HEAVY_CAP" '{agent_memory_max: $a, heavy_memory_max: $h}')" >/dev/null ||
+  fail "crew_settings_set refused agent_memory_max / heavy_memory_max"
+hostd crew_settings_get '{}' | jq -e --argjson h "$HEAVY_CAP" '.heavy_memory.bytes == $h and .heavy_memory.source == "setting" and .heavy_memory.applied == true' >/dev/null ||
+  fail "crew_settings_get does not report the heavy budget as applied: $(hostd crew_settings_get '{}' | jq -c .heavy_memory)"
+CMG=$(hostd crewmate_create '{"name":"Gee","role":"You are the gate crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
+SLUGG=${CMG//-/}
+SLUGG=${SLUGG:0:12}
+hostd crewmate_update "$(jq -nc --arg id "$CMG" '{id: $id, project: {kind: "git", url: "file:///srv/e2e-gate-src"}}')" >/dev/null
+CG=/sys/fs/cgroup/system.slice/atlas-crew-spawn.service
+# The review's gate has its verdict (the run ended), whenever that is: after the task, if the gate outlived the call.
+gate_settled() { task_json "$CMG" "$1" | jq -e '.review.gate != null and ((.review.gate.running // false) | not)' >/dev/null; }
+T=$(send_task "$CMG" "E2E_GATE small")
+wait_task "$CMG" "$T" "done" 180
+until_true 120 "the first gate's result on the review" gate_settled "$T"
+task_json "$CMG" "$T" | jq -e '.review.gate.exit_code == 0 and (.review.gate.error // null) == null and .review.gate.heavy == true' >/dev/null ||
+  fail "a gate of 300 MiB (above the agent's cap of 256 MiB, under the heavy budget) did not pass: $(task_json "$CMG" "$T" | jq -c .review.gate)"
+[[ $(srv cat "$CG/heavy/memory.max") == "$HEAVY_CAP" ]] || fail "the heavy node's memory.max is not the budget: $(srv cat "$CG/heavy/memory.max")"
+[[ $(srv cat "$CG/cm-$SLUGG/memory.max") == "$AGENT_CAP" ]] || fail "the agent's leaf is not capped at agent_memory_max: $(srv cat "$CG/cm-$SLUGG/memory.max")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select(.exit_code == 0)] | length == 1' >/dev/null ||
+  fail "the audit does not hold the passing gate_run once: $(hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run"}')" | jq -c .entries)"
+wait_idle "$CMG"
+srv_sh "echo 1500 > /srv/e2e-gate/mb"
+T2=$(send_task "$CMG" "E2E_GATE big")
+wait_task "$CMG" "$T2" "done" 180
+until_true 120 "the second gate's result on the review" gate_settled "$T2"
+task_json "$CMG" "$T2" | jq -e '.review.gate.error | startswith("the gate ran out of memory (cap 640 MiB)")' >/dev/null ||
+  fail "a gate of 1500 MiB (over the heavy budget) did not fail with the gate's out-of-memory message: $(task_json "$CMG" "$T2" | jq -c .review.gate)"
+task_json "$CMG" "$T2" | jq -e '.state == "done" and ((.error // null) == null)' >/dev/null || fail "the gate's OOM killed or failed the agent's task: $(task_json "$CMG" "$T2")"
+[[ $(srv_sh "grep '^oom_kill ' $CG/cm-$SLUGG/memory.events | cut -d' ' -f2") == 0 ]] || fail "the kernel killed something in the agent's own leaf: $(srv cat "$CG/cm-$SLUGG/memory.events")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select((.error // "") | startswith("the gate ran out of memory"))] | length == 1' >/dev/null ||
+  fail "the audit does not say the gate ran out of memory"
+echo "gate budget: 300 MiB passed under a 256 MiB agent cap (heavy 640 MiB), 1500 MiB failed as 'the gate ran out of memory', the task stayed done, the agent's leaf had no OOM kill, both runs on the review and in the audit"
+wait_idle "$CMG"
+hostd crew_settings_set '{"agent_memory_max": 0, "heavy_memory_max": 0}' >/dev/null || fail "crew_settings_set could not take the caps off"
+hostd crewmate_delete "$(jq -nc --arg id "$CMG" '{id: $id}')" >/dev/null
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate"
 GH_CALLS=$(srv_sh "wc -l < $HOME_DIR/e2e-gh.log")
 hostd crewmate_delete "$(jq -nc --arg id "$CMC" '{id: $id}')" >/dev/null
 srv_sh "rm -rf /usr/local/bin/gh /srv/e2e-src $HOME_DIR/e2e-gh.log"
@@ -1055,6 +1193,63 @@ T=$(send_task "$CM" "E2E_OK helper-back$RANDOM")
 wait_task "$CM" "$T" "done" 60
 echo "helper gone: task refused, nothing ran as the crew user; helper back: task done"
 
+# (13) #968: a network namespace per crewmate. Everything above ran in the rollback mode (`--no-namespaces`); this install turns
+# namespaces on over the same server and its existing crewmates. B serves on 127.0.0.1:47778: the listener is in B's namespace
+# (not in the server's table, not in A's), A cannot connect to it, and A can serve the same port itself at the same time.
+say "13. network namespaces: install over the server, a crewmate's own loopback"
+# A namespace made from now on takes IPv6 from `default` (a container may start with it off, as `lo` above): B's second listener is on ::1.
+srv sysctl -qw net.ipv6.conf.default.disable_ipv6=0 || true
+atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-3.log"
+grep -q 'Crew server ready' "$OUT/install-3.log" || fail "the install with namespaces did not report the crew server ready"
+# An install links the engines it just installed over `engines/claude`, which was the fake: put it back.
+srv rm -f /usr/local/lib/atlas-crew/engines/claude
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/engines/claude && chmod 0755 /usr/local/lib/atlas-crew/engines/claude' <scripts/crew-e2e/fake-claude.sh
+srv test -f /etc/atlas-crew/netns.json || fail "the install with namespaces wrote no /etc/atlas-crew/netns.json"
+[[ $(srv systemctl is-active atlas-crew-net) == active || $(srv systemctl is-enabled atlas-crew-net) == enabled ]] || fail "atlas-crew-net.service is not enabled"
+until_true 60 "hostd to answer again" hostd info
+in_ns_of() { local pid=$1; shift; srv nsenter -t "$pid" -n -- "$@"; }
+listening_in() { srv grep -q "$2" "/proc/$1/net/tcp"; }
+TBN=$(send_task "$CMB" "E2E_SERVE 47778")
+wait_task "$CMB" "$TBN" running 60
+b_node_up() { srv pgrep -u "$BUSER" -n node >/dev/null; }
+for _ in $(seq 20); do b_node_up && break; sleep 1; done
+b_node_up || {
+  task_json "$CMB" "$TBN" >&2 || true
+  srv cat "$DIRB/home/e2e-serve.err" >&2 || true
+  srv ip -o link >&2 || true
+  srv journalctl -u atlas-crew-spawn -u atlas-crew-provision -u atlas-crew --no-pager -n 40 >&2 || true
+  fail "B's node server did not start (above: the task, what its script said, the links, the journal)"
+}
+BPID=$(srv pgrep -u "$BUSER" -n node)
+until_true 20 "B's server in B's namespace" listening_in "$BPID" ':BAA2 00000000:0000 0A'
+! srv grep -q ':BAA2 00000000:0000 0A' /proc/net/tcp || fail "B's server is in the server's own network namespace"
+TAN=$(send_task "$CM" "E2E_HANG 31345")
+wait_task "$CM" "$TAN" running 60
+until_true 20 "A's sleep 31345 to exist" has_sleeper 31345
+APID=$(srv pgrep -u "$CMUSER" -f 'sleep 31345' | head -n1)
+[[ $(srv readlink "/proc/$APID/ns/net") != $(srv readlink "/proc/$BPID/ns/net") ]] || fail "A and B share a network namespace"
+[[ $(srv readlink "/proc/$APID/ns/net") != $(srv readlink /proc/1/ns/net) ]] || fail "A is in the server's network namespace"
+! listening_in "$APID" ':BAA2 00000000:0000 0A' || fail "B's server shows in A's namespace"
+if in_ns_of "$APID" timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/47778' 2>/dev/null; then fail "A reached B's loopback server"; fi
+hostd crewmate_cancel "$(jq -nc --arg id "$CM" --arg t "$TAN" '{id: $id, task: $t}')" >/dev/null
+wait_task "$CM" "$TAN" cancelled 30
+wait_idle "$CM"
+TAS=$(send_task "$CM" "E2E_SERVE 47778")
+wait_task "$CM" "$TAS" running 60
+a_node_up() { srv pgrep -u "$CMUSER" -n node >/dev/null; }
+until_true 20 "A's node server" a_node_up
+APID=$(srv pgrep -u "$CMUSER" -n node)
+until_true 20 "A's server on the same port, in A's namespace" listening_in "$APID" ':BAA2 00000000:0000 0A'
+until_true 20 "A's own server to answer A" in_ns_of "$APID" timeout 5 bash -c 'exec 3<>/dev/tcp/127.0.0.1/47778'
+LINKS=$(srv ip -o link)
+[[ $LINKS == *" vh-"* ]] || fail "no veth for the crewmates' namespaces: $LINKS"
+for t in "$CM:$TAS" "$CMB:$TBN"; do
+  hostd crewmate_cancel "$(jq -nc --arg id "${t%%:*}" --arg t "${t##*:}" '{id: $id, task: $t}')" >/dev/null
+  wait_task "${t%%:*}" "${t##*:}" cancelled 30
+  wait_idle "${t%%:*}"
+done
+echo "namespaces: B's and A's servers on the same port each in its own namespace, absent from the server's and from each other's, A could not connect to B's"
+
 # ── 4. export, uninstall ──────────────────────────────────────────────────────────────────────────
 say "7. atlas crew export, then uninstall"
 atlas crew export "$TARGET" --port "$PORT" -o "$WORK/export.tar.gz" 2>&1 | tee "$OUT/export.log"
@@ -1098,10 +1293,12 @@ left=$(srv_sh "
     [ -e \"\$p\" ] && echo \"path: \$p\"
   done
   nft list tables 2>/dev/null | grep atlas | sed 's/^/nft: /'
+  ip -o link 2>/dev/null | grep -E ' vh-' | sed 's/^/link: /'
+  iptables -S DOCKER-USER 2>/dev/null | grep -E 'vh-' | sed 's/^/docker-user: /'
   ps -eo user:30,args | grep -E '^atlas-(crew|cm-)' | sed 's/^/process: /'
   true")
 if [[ -n $left ]]; then
   printf '%s\n' "$left" >&2
   fail "uninstall left things behind (above)"
 fi
-echo "clean: no user, group, unit, file, firewall table or process of the crew server remains"
+echo "clean: no user, group, unit, file, firewall table, veth or process of the crew server remains"

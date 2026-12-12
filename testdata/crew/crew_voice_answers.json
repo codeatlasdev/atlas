@@ -50,6 +50,7 @@
     "engine": {
       "kind": "omp"
     },
+    "hook_task_unbound": true,
     "id": "0123456789abcdef",
     "last": {
       "state": "done",
@@ -87,7 +88,8 @@
     "started_at": 1700000000,
     "state": "done",
     "summarized": false,
-    "ts": 1700000000
+    "ts": 1700000000,
+    "waited_s": 0
   },
   "task_first_sentences": {
     "finished_at": 1700000000,
@@ -101,6 +103,7 @@
     "started_at": 1700000000,
     "state": "done",
     "summarized": false,
-    "ts": 1700000000
+    "ts": 1700000000,
+    "waited_s": 0
   }
 }

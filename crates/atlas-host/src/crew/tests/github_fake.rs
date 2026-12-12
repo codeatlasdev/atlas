@@ -38,6 +38,11 @@ pub(crate) struct FakeGithub {
     pub rest_errors: Mutex<HashMap<String, String>>,
     /// Every path `rest_get` was asked for, in order: what the crew spent API calls on.
     pub rest_reads: Mutex<Vec<String>>,
+    /// `GET repos/<repo>/<path>` through the GitHub App's token (`GithubApi::app_get`), by `<repo>/<path>`: what an
+    /// installation that covers the repo answers (`Err`: the call fails). A repo nobody staged is not covered.
+    pub app: Mutex<HashMap<String, Result<Value, String>>>,
+    /// Every `<repo>/<path>` `app_get` was asked for, in order.
+    pub app_reads: Mutex<Vec<String>>,
     next_comment: Mutex<u64>,
 }
 
@@ -122,6 +127,17 @@ impl GithubApi for FakeGithub {
             Some(e) => Err(e.clone()),
             None => found(self.rest.lock().get(path).cloned(), path.to_string()),
         };
+        Box::pin(async move { v })
+    }
+    fn app_get(&self, repo: &str, path: &str) -> Call<'_, Value> {
+        let key = format!("{repo}/{path}");
+        self.app_reads.lock().push(key.clone());
+        let v = self
+            .app
+            .lock()
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| Err(format!("no installation covers {repo}")));
         Box::pin(async move { v })
     }
     fn failed_log(&self, _repo: &str, run_id: u64) -> Call<'_, String> {

@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart';
+import 'package:atlas_mobile/features/crew/crew_secrets.dart';
 
 /// The longest instructions hostd accepts (characters).
 const maxGroupInstructions = 10000;
@@ -64,6 +65,9 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
   late String? _mode = widget.group.defaults.mode;
   String _saved = '';
   List<String> _names = const [];
+
+  /// The secrets with their delivery, from a server that has leases; `null` from one that has not (names only).
+  List<SecretRow>? _rows;
   bool _busy = false;
 
   @override
@@ -117,6 +121,7 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
           for (final n in (names['names'] as List<dynamic>?) ?? const [])
             if (n is String) n,
         ];
+        _rows = parseSecretRows(names['secrets']);
       });
     });
   }
@@ -139,7 +144,46 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
         for (final n in (names['names'] as List<dynamic>?) ?? const [])
           if (n is String) n,
       ];
+      _rows = parseSecretRows(names['secrets']);
     });
+  }
+
+  /// Revoke one of the group's secrets (`Act`): every member's later read is refused. Restoring is on the computer.
+  Future<void> _revokeSecret(String name) => _guard(() async {
+    final l = context.l10n;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(l.mobile_crew_secrets_revoke_confirm(name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l.common_action_cancel),
+          ),
+          TextButton(
+            key: const Key('group-secret-revoke-confirm'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.mobile_crew_secrets_revoke(name)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await callGroup(ref, widget.device, 'crew_secret_revoke', {
+      'group': widget.group.id,
+      'name': name,
+    });
+    await _refreshNames();
+  });
+
+  String _chips(SecretRow r) {
+    final l = context.l10n;
+    return [
+      r.env ? l.mobile_crew_secrets_env : l.mobile_crew_secrets_lease,
+      if (r.revoked) l.mobile_crew_secrets_revoked,
+      if (r.allowPrint) l.mobile_crew_secrets_may_print,
+      if (r.leases > 0) l.mobile_crew_secrets_in_use(r.leases),
+    ].join(' · ');
   }
 
   Future<void> _setSecret() => _guard(() async {
@@ -265,10 +309,35 @@ class _State extends ConsumerState<CrewGroupConfigSheet> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: Text(n),
-                trailing: IconButton(
-                  tooltip: l.mobile_crew_status_group_config_secret_remove(n),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                  onPressed: _busy ? null : () => _removeSecret(n),
+                subtitle: switch (_rows
+                    ?.where((r) => r.name == n)
+                    .firstOrNull) {
+                  final r? => Text(_chips(r)),
+                  null => null,
+                },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_rows != null &&
+                        !(_rows!
+                                .where((r) => r.name == n)
+                                .firstOrNull
+                                ?.revoked ??
+                            true))
+                      IconButton(
+                        key: Key('group-secret-revoke-$n'),
+                        tooltip: l.mobile_crew_secrets_revoke(n),
+                        icon: const Icon(Icons.block_rounded),
+                        onPressed: _busy ? null : () => _revokeSecret(n),
+                      ),
+                    IconButton(
+                      tooltip: l.mobile_crew_status_group_config_secret_remove(
+                        n,
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: _busy ? null : () => _removeSecret(n),
+                    ),
+                  ],
                 ),
               ),
             TextField(

@@ -853,7 +853,17 @@ fn signature_check(body: &str, sig: &str, trusted: &[Vec<u8>]) -> SignatureCheck
 /// Verify an export file offline: the signatures over its body, then the chain of every log in it. `trusted` are the
 /// key blobs the reader trusts (the server's key, and the owner's for a countersignature); with none, no signature
 /// is trusted and the exit code says so.
+///
+/// A file whose line ends became `\r\n` (copied through Windows, `git` with `autocrlf`, a mail gateway) is read as
+/// the `\n` that was signed: every line of an export is JSON, which escapes a carriage return, so a raw `\r\n` is
+/// never part of a genuine one and nothing a signature covers is lost. Any other change still fails.
 pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, ExportError> {
+    let text = if text.contains("\r\n") {
+        std::borrow::Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let text = &*text;
     if !text.starts_with(EXPORT_MAGIC) {
         return Err(ExportError::NotAnExport);
     }

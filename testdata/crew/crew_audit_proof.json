@@ -1,15 +1,15 @@
 {
   "head": {
-    "hash": "7ba84bdcbb49b05c4841c76cc0a08d9fc47847b061a021b7d71179cb594f9111",
+    "hash": "456d6600d82407ca9b1947d93aa241e74d5fc5f880c6753b36d633237292f4b8",
     "seq": 7
   },
   "lines": [
-    "{\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"name\":\"C_KEY\",\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":5,\"ts\":1700000000}",
-    "{\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"name\":\"D_KEY\",\"prev_hash\":\"4a875ced7ef8df3f2f58331d3429ba32f31a008c2f502982b62be05a93836237\",\"seq\":6,\"ts\":1700000001}",
-    "{\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"name\":\"E_KEY\",\"prev_hash\":\"b6559a3d31f33273504b6cf60459099671fe8f4cecf5e8f8c24ccfea6fda3c68\",\"seq\":7,\"ts\":1700000002}"
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"C_KEY\",\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":5,\"ts\":1700000000}",
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"D_KEY\",\"prev_hash\":\"19d5fd89d856cbf918bc9a50ec40f94d4553ddcf79b5a27435e5f9159841a43f\",\"seq\":6,\"ts\":1700000001}",
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"E_KEY\",\"prev_hash\":\"cbc87d3b423bc89f962741d63f8a6c8b6d378c199965a8e3a6bcf9956b6cb2c5\",\"seq\":7,\"ts\":1700000002}"
   ],
   "pin": {
-    "hash": "4a875ced7ef8df3f2f58331d3429ba32f31a008c2f502982b62be05a93836237",
+    "hash": "19d5fd89d856cbf918bc9a50ec40f94d4553ddcf79b5a27435e5f9159841a43f",
     "log": "crew",
     "seq": 5
   }

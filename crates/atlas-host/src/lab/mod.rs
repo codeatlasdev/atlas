@@ -142,6 +142,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         C::CrewmateList {}
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewTextSince { .. }
+        | C::CrewSync { .. }
         | C::CrewAguiEngineGet { .. }
         | C::CrewAguiEngineSet { .. }
         | C::CrewAguiGet {}
@@ -190,6 +192,10 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateSecretSet { .. }
+        | C::CrewmateSecrets { .. }
+        | C::CrewSecretRevoke { .. }
+        | C::CrewSecretRestore { .. }
+        | C::CrewSecretModeSet { .. }
         | C::CrewmateAnswer { .. }
         | C::CrewmateUsage { .. }
         | C::CrewmateAudit { .. }
@@ -229,12 +235,24 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewResume {}
         | C::CrewSettingsGet {}
         | C::CrewPolicyGet { .. }
+        | C::CrewValue { .. }
+        | C::CrewDigestGet {}
+        | C::CrewDigestSet { .. }
+        | C::CrewDigestList { .. }
         | C::CrewPolicySet { .. }
+        | C::CapabilityList { .. }
+        | C::CapabilitySet { .. }
+        | C::CrewmateCapabilitySet { .. }
+        | C::CapabilityServerSet { .. }
+        | C::CapabilityServerDelete { .. }
         | C::CrewDryRun { .. }
         | C::CrewReplays { .. }
         | C::CrewmateRecordingSet { .. }
         | C::CrewEngineLogin { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewResourcesGet {}
+        | C::CrewResourcesSet { .. }
+        | C::CrewmateResources { .. }
         | C::CrewSettingsSet { .. } => Route::Refuse("lab hostd does not run crewmates"),
     }
 }

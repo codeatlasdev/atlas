@@ -36,6 +36,15 @@ describe("BehaviourCard", () => {
 		const text = show({ id: "c1", name: "Ana", approval_supported: true });
 		expect(text).not.toContain("19.4.3");
 	});
+	// #1091: without isolation a task's hook calls are tied to it only by a token a sibling can read.
+	test("says that task binding needs isolation for a crewmate that is not its own user", () => {
+		const text = show({ id: "c1", name: "Ana", hook_task_unbound: true, approval_supported: true });
+		expect(text).toContain("Turn isolation on");
+	});
+	test("says nothing about task binding for an isolated crewmate", () => {
+		const text = show({ id: "c1", name: "Ana", approval_supported: true });
+		expect(text).not.toContain("Turn isolation on");
+	});
 	// R16 (#713): an upgrade that left codex without a sealed home says why, and what to run.
 	test("says that the engine has no sealed directory, and what to run", () => {
 		const text = show({ id: "c1", name: "Ana", engine_unsealed: true, approval_supported: true });

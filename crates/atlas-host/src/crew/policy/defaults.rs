@@ -84,6 +84,25 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
              may merge a pull request: the owner decides",
         ),
     ];
+    // A task a stranger's text started never leases a secret (`crew::secrets`); a task that merely read untrusted content
+    // waits for the owner instead (`approval::classify_under`), and an `allow` rule of the owner lifts that wait.
+    rules.push(Rule {
+        id: "default.secret-stranger".into(),
+        label: "A stranger's task never reads a secret".into(),
+        matcher: Match {
+            tool: vec![crate::crew::secrets::TOOL.to_string()],
+            ..Match::default()
+        },
+        effect: Effect::Deny,
+        applies_to: AppliesTo {
+            origin: vec![Origin::Stranger],
+            engines: vec![],
+        },
+        reason: "this task was started by text a stranger can write (GitHub, a webhook), so it does not read the \
+                 crew's secrets"
+            .into(),
+        class: None,
+    });
     // `<runner> run pr:merge`, and the bare `<runner> pr:merge`, for every package runner `command` reads.
     rules.extend(RUNNERS.iter().map(|runner| {
         rule(

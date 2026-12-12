@@ -85,6 +85,13 @@ class ApprovalCommandPreview extends StatelessWidget {
   }
 }
 
+/// When a suspended call expires, in the phone's locale: the date and the time of day.
+String approvalExpiry(BuildContext context, int unixSeconds) {
+  final ml = MaterialLocalizations.of(context);
+  final at = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
+  return '${ml.formatMediumDate(at)} ${ml.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
+}
+
 /// What else the owner should know about a held call: the policy rule that held it, and that it is a call a restart
 /// interrupted, asked again. Nothing when it is neither.
 class ApprovalHeldNotes extends StatelessWidget {
@@ -99,6 +106,12 @@ class ApprovalHeldNotes extends StatelessWidget {
       if (approval.ruleId != null)
         l.mobile_crew_approval_held_by_rule(approval.ruleId!),
       if (approval.reaskedAfterRestart) l.mobile_crew_approval_reasked,
+      if (approval.suspended)
+        l.mobile_crew_approval_suspended(
+          approval.expiresAt == null
+              ? '-'
+              : approvalExpiry(context, approval.expiresAt!),
+        ),
     ];
     if (notes.isEmpty) return const SizedBox.shrink();
     return Padding(

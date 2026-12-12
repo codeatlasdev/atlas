@@ -216,7 +216,7 @@ describe("filterAudit", () => {
 
 	test("every kind belongs to exactly one group", () => {
 		for (const { kind } of AUDIT_KINDS) {
-			const groups = ["tools", "approvals", "tasks", "config"].filter(
+			const groups = ["tools", "approvals", "tasks", "config", "secrets"].filter(
 				(g) => filterAudit([{ seq: 1, ts: 1, kind }], g).length,
 			);
 			expect(groups).toHaveLength(1);

@@ -263,6 +263,14 @@ class _CrewmateBubble extends StatelessWidget {
             onToggle: onToggle,
           ),
         );
+        // The reply as the crewmate writes it, under what it is doing; the settled reply replaces it.
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            content,
+            LiveReply(device: device, crewmateId: crewmateId, taskId: task.id),
+          ],
+        );
         // A task that delegated with `wait` says who it waits for, under its steps.
         final waiting = waitingForText(context.l10n, task, crewmates);
         if (waiting != null) {

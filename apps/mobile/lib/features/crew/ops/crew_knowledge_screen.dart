@@ -260,6 +260,20 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
               l.mobile_crew_knowledge_tainted(r.taintSource!),
               style: small.copyWith(color: c.warning),
             ),
+          if (r.conflicts.isNotEmpty) ...[
+            Text(
+              l.mobile_crew_knowledge_conflict,
+              key: Key('knowledge-conflict-${r.id}'),
+              style: small.copyWith(color: c.warning),
+            ),
+            for (final other in r.conflicts)
+              Padding(
+                padding: const EdgeInsets.only(left: Space.sm),
+                child: Text(other, style: small),
+              ),
+          ],
+          if (r.supersededBy != null)
+            Text(l.mobile_crew_knowledge_superseded, style: small),
           if (r.expired)
             Text(l.mobile_crew_knowledge_expired, style: small)
           else if (expires != null)

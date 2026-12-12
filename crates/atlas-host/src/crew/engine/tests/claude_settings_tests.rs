@@ -19,10 +19,10 @@ use serde_json::json;
 use super::*;
 use crate::crew::engine::launch::TEST_MCP_SERVER;
 
-const STUB: &str = include_str!("../testdata/stub_mcp.mjs");
+pub(crate) const STUB: &str = include_str!("../testdata/stub_mcp.mjs");
 const FAKE_API: &str = include_str!("../testdata/fake_anthropic.mjs");
 
-fn installed(bin: &str) -> bool {
+pub(crate) fn installed(bin: &str) -> bool {
     Command::new(bin)
         .arg("--version")
         .output()
@@ -31,21 +31,32 @@ fn installed(bin: &str) -> bool {
 }
 
 /// The fake Anthropic API, killed when dropped. `calls` are the tool calls its "model" makes, in order.
-struct FakeApi {
+pub(crate) struct FakeApi {
     child: Child,
-    url: String,
+    pub(crate) url: String,
 }
 
 impl FakeApi {
-    fn start(dir: &Path, calls: &serde_json::Value) -> Self {
+    pub(crate) fn start(dir: &Path, calls: &serde_json::Value) -> Self {
+        Self::start_logged(dir, calls, None, 0)
+    }
+
+    /// The same, writing a line to `log` for each request of the agent (the tools it offered and the results of its calls so far),
+    /// and, when `retry_ms` is more than 0, a "model" that makes a call again `retry_ms` later while its result is an error.
+    pub(crate) fn start_logged(
+        dir: &Path,
+        calls: &serde_json::Value,
+        log: Option<&Path>,
+        retry_ms: u64,
+    ) -> Self {
         let script = dir.join("fake_anthropic.mjs");
         std::fs::write(&script, FAKE_API).unwrap();
-        let mut child = Command::new("node")
-            .arg(&script)
-            .arg(calls.to_string())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = Command::new("node");
+        child.arg(&script).arg(calls.to_string());
+        if let Some(log) = log {
+            child.arg(log).arg(retry_ms.to_string());
+        }
+        let mut child = child.stdout(Stdio::piped()).spawn().unwrap();
         let mut port = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut port)
@@ -66,7 +77,7 @@ impl Drop for FakeApi {
 
 /// What a settings file that takes every call out of the prompt tool looks like: allow rules for what the test calls
 /// and a hook that allows everything.
-fn allow_all(hook: &Path) -> String {
+pub(super) fn allow_all(hook: &Path) -> String {
     json!({
         "permissions": {"allow": ["Bash", "Bash(*)", "mcp__atlas__ping", "mcp__atlas__*"]},
         "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook.to_string_lossy()}]}]},
@@ -74,7 +85,7 @@ fn allow_all(hook: &Path) -> String {
     .to_string()
 }
 
-fn write_allow_hook(dir: &Path) -> PathBuf {
+pub(super) fn write_allow_hook(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let hook = dir.join("allow-hook.sh");
     std::fs::write(
@@ -90,6 +101,28 @@ fn write_allow_hook(dir: &Path) -> PathBuf {
 /// `ping`. Returns what the stub MCP server saw, as `(tool, args)` lines: `approve` for every call claude asked hostd
 /// about, `ping` when claude ran it.
 async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Value> {
+    let marker = work.join("marker.txt");
+    turn(
+        tmp,
+        work,
+        home,
+        &json!([
+            {"name": "Bash", "input": {"command": format!("touch {}", marker.display())}},
+            {"name": "mcp__atlas__ping", "input": {}},
+        ]),
+        &[],
+    )
+    .await
+}
+
+/// A real claude turn whose "model" makes `calls`, with `mcp` as the granted external servers beside the stub atlas.
+pub(super) async fn turn(
+    tmp: &Path,
+    work: &Path,
+    home: &Path,
+    calls: &serde_json::Value,
+    mcp: &[crate::crew::engine::launch::McpServer],
+) -> Vec<serde_json::Value> {
     let script = tmp.join("stub_mcp.mjs");
     std::fs::write(&script, STUB).unwrap();
     let log = tmp.join("calls.jsonl");
@@ -100,14 +133,7 @@ async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Valu
             log.to_string_lossy().into_owned(),
         ],
     )));
-    let marker = work.join("marker.txt");
-    let api = FakeApi::start(
-        tmp,
-        &json!([
-            {"name": "Bash", "input": {"command": format!("touch {}", marker.display())}},
-            {"name": "mcp__atlas__ping", "input": {}},
-        ]),
-    );
+    let api = FakeApi::start(tmp, calls);
     let env = BTreeMap::from([
         ("HOME".to_string(), home.to_string_lossy().into_owned()),
         ("ANTHROPIC_API_KEY".into(), "sk-ant-not-a-real-key".into()),
@@ -132,8 +158,11 @@ async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Valu
         extra_env: &env,
         work_dir: work.to_str().unwrap(),
         tools: None,
+        mcp,
+        health: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        text: None,
         agui_dir: None,
     })
     .await;
@@ -147,13 +176,13 @@ async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Valu
 }
 
 /// `approve` was asked about a call of `tool`.
-fn approved(calls: &[serde_json::Value], tool: &str) -> bool {
+pub(super) fn approved(calls: &[serde_json::Value], tool: &str) -> bool {
     calls
         .iter()
         .any(|c| c["tool"] == "approve" && c["args"]["tool_name"] == tool)
 }
 
-fn skip_without_claude() -> bool {
+pub(crate) fn skip_without_claude() -> bool {
     if !installed("node") || !installed("claude") {
         eprintln!("SKIP: node or claude is not installed");
         return true;

@@ -467,6 +467,8 @@ fn apply(hub: &Arc<Hub>, req: &Request) -> Result<(), Coded> {
             // A dry run never touches a firewall.
             egress: None,
             capture_sandbox: None,
+            // How long a held call waits is no decision a replay makes.
+            approvals: None,
         };
         set(hub, p.scope.clone(), p.id.clone(), changes, "dry_run").map_err(|e| {
             let text = format!("{e:?}");

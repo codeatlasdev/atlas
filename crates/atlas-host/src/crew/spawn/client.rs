@@ -3,13 +3,14 @@
 //! across a helper restart, and every caller is already on a blocking thread or can use one.
 
 use std::io;
+use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cgroup::Oom;
-use super::protocol::{GitReq, READ_MAX, ReadReq, Request, Response, SpawnReq};
+use super::protocol::{GitReq, READ_MAX, ReadReq, Request, Response, SpawnReq, TaskRef};
 use super::wire;
 
 /// A reply is not expected to take long (the helper only forks); a helper that does not answer in
@@ -25,6 +26,22 @@ pub struct GitOut {
     /// The end of stderr.
     pub stderr: String,
     pub timed_out: bool,
+}
+
+/// What the helper says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    pub version: String,
+    pub caps: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// What the helper found out about the process on the other end of a hook connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerTask {
+    pub user: Option<String>,
+    pub holders: usize,
+    pub tasks: Vec<TaskRef>,
 }
 
 /// What the helper reported about a spawned process.
@@ -184,12 +201,14 @@ impl Client {
                 code,
                 oom_cap,
                 oom_source,
+                oom_shared,
             } => Ok((
                 exited,
                 code,
                 oom_cap.map(|cap| Oom {
                     cap,
                     source: oom_source.unwrap_or_default(),
+                    shared: oom_shared,
                 }),
             )),
             other => Err(unexpected(other)),
@@ -206,8 +225,45 @@ impl Client {
 
     /// The version of the running helper (an older one answers an error: it does not know the question).
     pub fn version(&self) -> io::Result<String> {
+        self.about().map(|a| a.version)
+    }
+
+    /// The helper's version, what it can do and what it wants hostd to audit.
+    pub fn about(&self) -> io::Result<About> {
         match self.call(&Request::Version)?.0 {
-            Response::Version { version } => Ok(version),
+            Response::Version {
+                version,
+                caps,
+                warnings,
+            } => Ok(About {
+                version,
+                caps,
+                warnings,
+            }),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Which tasks hold the loopback connection `peer` made to `local` (#951). Only for a helper whose
+    /// [`About::caps`] has `peer_task`: an older one closes the connection on a request it does not know.
+    pub fn peer_task(
+        &self,
+        user: &str,
+        peer: SocketAddr,
+        local: SocketAddr,
+    ) -> io::Result<PeerTask> {
+        let user = user.to_string();
+        match self.call(&Request::PeerTask { user, peer, local })?.0 {
+            Response::PeerTask {
+                user,
+                holders,
+                tasks,
+            } => Ok(PeerTask {
+                user,
+                holders,
+                tasks,
+            }),
+            Response::Busy => Err(io::Error::other(HelperBusy)),
             other => Err(unexpected(other)),
         }
     }
@@ -215,6 +271,15 @@ impl Client {
     /// Set the cap of every agent, in bytes.
     pub fn set_memory_cap(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
         match self.call(&Request::SetMemoryCap { bytes })?.0 {
+            Response::MemoryCap(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Set the memory budget of every heavy job together, in bytes (an older helper answers an error: it has no heavy
+    /// node and runs a gate in the crewmate's own leaf).
+    pub fn set_heavy_memory(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
+        match self.call(&Request::SetHeavyMemory { bytes })?.0 {
             Response::MemoryCap(s) => Ok(s),
             other => Err(unexpected(other)),
         }
@@ -241,10 +306,92 @@ impl Client {
         }
     }
 
+    /// Give `user`'s leaf its CPU and disk caps (`Limits::default()` takes them all off) and learn what this machine can
+    /// apply (#710). An older helper answers an error: it does not know the request.
+    pub fn set_user_limits(
+        &self,
+        user: &str,
+        limits: super::limits::Limits,
+    ) -> io::Result<super::limits::Controllers> {
+        match self
+            .call(&Request::SetUserLimits {
+                user: user.to_string(),
+                limits,
+            })?
+            .0
+        {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What CPU and disk limits the helper can apply on this machine.
+    pub fn controllers(&self) -> io::Result<super::limits::Controllers> {
+        match self.call(&Request::Controllers)?.0 {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What `user`'s leaf has used: CPU, memory, disk.
+    pub fn leaf_stats(&self, user: &str) -> io::Result<super::limits::LeafStats> {
+        match self
+            .call(&Request::LeafStats {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::LeafStats(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Ask the helper to end `pid`, a process of `user` that holds slot `slot` of the heavy queue past its limit. The
+    /// helper proves it; a pid it cannot prove is an error and nothing is signalled.
+    pub fn end_heavy(&self, user: &str, pid: u32, slot: u32) -> io::Result<()> {
+        match self
+            .call(&Request::EndHeavy {
+                user: user.to_string(),
+                pid,
+                slot,
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// The working directory of a session's process.
     pub fn cwd(&self, session: u64) -> io::Result<String> {
         match self.call(&Request::Cwd { session })?.0 {
             Response::Cwd { path } => Ok(path),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Start `user`'s container daemon (see [`Request::ContainersUp`]); returns when its socket is there.
+    pub fn containers_up(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersUp {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// End `user`'s container daemon and its containers.
+    pub fn containers_down(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersDown {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
             other => Err(unexpected(other)),
         }
     }
@@ -292,6 +439,24 @@ const GIVE_UP: Duration = Duration::from_secs(30);
 /// The helper answers `Error{ "unknown session N" }` for a session it does not have (after a restart).
 pub fn is_unknown_session(e: &io::Error) -> bool {
     e.to_string().starts_with("unknown session")
+}
+
+/// The helper's typed answer that it runs as many hook lookups as it allows. Its own error type, matched by [`is_busy`]: an
+/// error kind would not do, because a read that times out (a helper that hangs) is `WouldBlock` too.
+#[derive(Debug)]
+pub struct HelperBusy;
+
+impl std::fmt::Display for HelperBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spawn helper is running as many hook lookups as it allows")
+    }
+}
+
+impl std::error::Error for HelperBusy {}
+
+/// Whether `e` is the helper's `Busy` answer, and nothing else.
+pub fn is_busy(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<HelperBusy>())
 }
 
 fn unexpected(r: Response) -> io::Error {

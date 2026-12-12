@@ -30,6 +30,7 @@ import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
 import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
 import 'package:atlas_mobile/features/crew/list/crew_group_header.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
+import 'package:atlas_mobile/features/crew/digest/digests_screen.dart';
 import 'package:atlas_mobile/features/crew/list/needs_you_card.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_strip.dart';
 import 'package:atlas_mobile/features/crew/list/pause_card.dart';
@@ -671,6 +672,7 @@ class _CrewOpsMenu extends StatelessWidget {
         _ => pushScreen<void>(context, switch (v) {
           'settings' => CrewSettingsScreen(device: device),
           'memory' => CrewKnowledgeScreen(device: device),
+          'digests' => DigestsScreen(device: device),
           _ => CrewAuditScreen(device: device, title: serverName),
         }),
       },
@@ -684,6 +686,10 @@ class _CrewOpsMenu extends StatelessWidget {
         PopupMenuItem(
           value: 'org',
           child: Text(context.l10n.mobile_crew_org_title),
+        ),
+        PopupMenuItem(
+          value: 'digests',
+          child: Text(context.l10n.mobile_crew_digest_menu),
         ),
       ],
     );

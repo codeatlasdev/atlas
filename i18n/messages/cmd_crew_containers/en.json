@@ -1,0 +1,6 @@
+{
+	"cmd_crew_containers_bad_name": "The crewmate must be an id or a name of letters, digits, spaces, dots, \"_\" and \"-\"",
+	"cmd_crew_containers_failed": "Could not change containers on {target}: {reason}",
+	"cmd_crew_containers_off": "Containers are off for {crewmate} on {target}",
+	"cmd_crew_containers_on": "Containers are on for {crewmate} on {target}: its own Docker starts when a task needs it and stops when it is idle"
+}

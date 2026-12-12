@@ -433,7 +433,9 @@ async fn bullet(w: &World, id: &str) -> Outcome {
     match id {
         // ── A: configure an organization ──
         "A1" | "A3" | "A4" => Outcome::Pending("R6"),
-        "A2" => Outcome::Pending("R1"),
+        // The blueprint is the architect's (R6). R1 has the teams, charters and policies it would hold; R2 the goals and
+        // R5/R7 the capabilities it must list too, and none of those exists.
+        "A2" => Outcome::Pending("R6"),
         "A5" => outcome(a5(w).await),
         "A6" => outcome(a6(w)),
         // ── B: cross-agent delegation ──
@@ -461,16 +463,23 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "E1" | "E2" | "E3" | "E5" => outcome(e_journal(id)),
         "E4" => Outcome::Pending("DE02"),
         // ── F: meaningful reporting ──
-        "F1" | "F4" | "F5" => Outcome::Pending("R4"),
-        "F2" => Outcome::Pending("R4"),
+        "F1" => outcome(digests::f1().await),
+        "F2" => outcome(digests::f2().await),
+        "F4" => outcome(digests::f4().await),
+        "F5" => outcome(digests::f5().await),
         "F3" => outcome(f3()),
         // ── G: organizational memory ──
-        "G1" | "G2" | "G3" | "G4" | "G5" => Outcome::Pending("R3"),
+        "G1" => outcome(memory::g1()),
+        "G2" => outcome(memory::g2()),
+        "G3" => outcome(memory::g3()),
+        "G4" => outcome(memory::g4()),
+        "G5" => outcome(memory::g5()),
         // ── H: organization visibility ──
-        "H1" | "H2" => Outcome::Pending("R1"),
+        "H1" => outcome(org::h1()),
+        "H2" => outcome(org::h2()),
         "H7" => Outcome::Pending("R2"),
         "H8" | "H5" => Outcome::Pending("UX10"),
-        "H9" => Outcome::Pending("R4"),
+        "H9" => outcome(digests::h9().await),
         "H11" => Outcome::Pending("UX06"),
         "H3" => outcome(h_command("crewmate_list", json!({}))),
         "H4" => outcome(h_command("crewmate_tasks", json!({"id": PAT}))),
@@ -513,6 +522,7 @@ fn a6(w: &World) -> Check {
         grant_ttl_minutes: None,
         egress: None,
         capture_sandbox: None,
+        approvals: None,
     };
     expect(
         policy::set(&w.hub, "crew".into(), None, changes, &agent).is_err(),
@@ -646,6 +656,7 @@ fn b_delegation(w: &World, which: B) -> Check {
                 grant_ttl_minutes: None,
                 egress: None,
                 capture_sandbox: None,
+                approvals: None,
             };
             crate::crew::handlers::policy::set(&w.hub, "crew".into(), None, changes, "owner")
                 .map_err(String::from)?;
@@ -661,6 +672,7 @@ fn b_delegation(w: &World, which: B) -> Check {
                 grant_ttl_minutes: None,
                 egress: None,
                 capture_sandbox: None,
+                approvals: None,
             };
             crate::crew::handlers::policy::set(&w.hub, "crew".into(), None, reset, "owner")
                 .map_err(String::from)?;
@@ -996,5 +1008,8 @@ fn h_command(name: &str, args: Value) -> Check {
         .map_err(|e| format!("{name}: {e}"))
 }
 
+mod digests;
+mod memory;
+mod org;
 #[cfg(test)]
 mod tests;

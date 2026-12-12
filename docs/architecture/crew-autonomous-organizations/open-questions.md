@@ -19,9 +19,14 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q6 | **blocks .29** May a crewmate start `atlas dev` services for ac? ac's `AGENTS.md` says agents never start the stack. | No, until ac's maintainers change that rule. The ac profile lists no services. | A2, E1 |
 | Q7 | Should the destructive defaults (`hold` on `rm -r`, force push, `DROP`) also apply to tasks the owner started in `bypass`? | Only to automatic, delegated and stranger origins. An owner who chose `bypass` for their own task keeps today's behaviour. | A1 |
 | Q8 | Do codex and opencode crewmates keep running unattended on schedules, with an explicit opt-in, or are automatic tasks refused for them until a wrapper exists (R16)? | **Decided with R16 ([engine-wrapper.md](engine-wrapper.md)).** Until the wrapper, refused unless the crew policy opts in (A3). With it, a headless codex or opencode crewmate runs automatic work with no opt-in, because its calls reach `classify`; the opt-in stays only for an engine whose calls do not (a terminal codex or opencode agent). | A3, R16 |
-| Q9 | Should approvals become durable interrupts (end the run, resume the engine session after the answer) instead of a live 30-minute hold? | Keep the live hold in .29 and record approvals durably (A5). Revisit with R15 once D2 exists. | R15 |
+| Q9 | Should approvals become durable interrupts (end the run, resume the engine session after the answer) instead of a live 30-minute hold? | **Yes, as R15 ([durable-approvals.md](durable-approvals.md), #712):** the live hold stays for the first two minutes, then the run ends and the engine session resumes after the answer, even days later. The live hold in .29 stands until R15 lands; the details R15 needs decided are Q30 to Q34. | R15 |
 | Q10 | Is SSH denied by default for crewmates with automatic triggers (git over HTTPS through the GitHub App helper)? | Yes. | A4 |
-| Q11 | Is per-crewmate secret delivery by environment variable acceptable for autonomous mode, given egress allows any public host on 443? | Acceptable for .29 with A4 host rules and O1 audit; the broker (R8) replaces it. | R8 |
+| Q11 | Is per-crewmate secret delivery by environment variable acceptable for autonomous mode, given egress allows any public host on 443? | Acceptable for .29 with A4 host rules and O1 audit; the broker (R8, [secrets-broker.md](secrets-broker.md), Q40 to Q44) replaces it for every secret set after R8. | R8 |
+| Q35 | May a phone grant a tool or an external server, or only revoke? ([capabilities.md](capabilities.md), #704) | **Decided 2026-12-09.** Revoke and grant at one crewmate's scope on the phone (`act`, behind the app's Face ID gate); never a server definition (a command that runs as a crewmate with the owner's secrets) and never a grant at crew, project or team scope. Those are the owner's, on the computer. | R7 |
+| Q36 | Do codex and opencode crewmates get external MCP servers before R16, with the A3 opt-in, or only after their calls reach `decide`? | **Decided 2026-12-09.** After R16. Until then they render only `atlas`: `codex exec` approves every tool of a server and opencode runs `--auto`, so a third server's call would run with no rail, rule or audit line. The Tools screen says why. | R7, R16 |
+| Q37 | Is a crew group a fifth grant scope (crew, group, project, team, crewmate)? | **Decided 2026-12-09.** No. A group bounds repositories, slots and secrets, and its projects are already a grant scope; "give the ac group Linear" is a grant at each project or, when R1 lands, a team. Revisit if owners ask for it. | R7 |
+| Q38 | Which MCP transport ships first: `stdio` (code that runs as the crewmate) or `http` (remote servers, a token in a header, nothing to run)? | **Decided 2026-12-09.** `stdio`: it can be tested offline against the real engines and covers the tools an owner self-hosts for a repository. `http` is a reserved variant of the same file version; a hostd that does not know it fails closed on that one server. | R7 |
+| Q39 | Until R8, may a server that needs a secret run? | **Decided 2026-12-09: no.** R8 (#705) makes `exec` the default delivery, so a server with secrets is rendered wrapped by `atlas crew secret exec --name X -- <server cmd>` and the value is only in the server process's environment, never in the agent's or any config. Servers without secrets ship first; the secret path lands after #705 merges. **Landed ([#991](https://github.com/codeatlasdev/atlas/issues/991)):** `secrets: [names]` on the definition (additive, version stays 1: an older hostd fails closed on that file), rendered `secret exec --env N=N -- <atlas> crew mcp-exec --keep N -- <cmd>`, a missing or revoked secret is `mcp_server_unavailable {code: secret}`. | R7, R8 |
 
 ## Durable execution
 
@@ -52,6 +57,35 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q87 | Which clients get the outbound stream, and with which scopes? | Only a named consumer (Q19). Tokens are `read` (watch) or `act` (start a run, answer `choose` and `input` cards), minted on the desktop, untrusted (`no_auto`) until the owner marks them `trusted`, never `approve`: approvals reach AG-UI only as `{state}` until R15 makes them cards. | R10 |
 | Q88 | Where does the outbound endpoint listen? | A listener of its own, off by default (`agui/listener.json`, `crew_agui_set`), `127.0.0.1` unless the owner says otherwise, the port configurable (default 4780) and never the hook server's; reached through the operator's HTTPS like `/github/webhook`; never the hook token. (Changed on the maintainer's go: the first draft shared the hook server's port.) | R10 |
 | Q89 | Is a task that parks on a card and is answered one AG-UI run or two? | Two: `RUN_FINISHED{interrupt}` closes the run and the answer starts `<task>.<n>` on the same thread, as the spec requires of an interrupt; the native `crewmate_task` stays one task. | R9, R10 |
+
+## Secrets
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q40 | Secrets that exist when R8 lands (all delivered as environment today): move them to leases on upgrade, or leave them as `env` until the owner moves them? | **Decided 2026-12-09 (#705).** Leave them. A secret an engine reads at start (its provider key) breaks if moved without the owner knowing. A banner lists them and one action (`atlas crew secrets <target> mode --all lease`, a button on the desktop) moves them. Only secrets set after R8 default to `lease` ("by default" in #705's acceptance reads that way). | R8 |
+| Q41 | Which task origins may lease a secret with no rule written? | **Decided 2026-12-09 (#705).** Everyone but `stranger`, by one shipped rule (`default.secret-stranger`); a tainted task (one that read untrusted content) waits for the owner per secret unless a rule allows it. Not `hold` for automatic and delegated tasks: an unattended schedule that needs `NPM_TOKEN` would stop at a card nobody sees. An owner who wants a card writes a `hold` rule on `secret.read`. | R8, R7 |
+| Q42 | GitHub App tokens: keep one shared token per repository (up to an hour) with audit and scrub added, or mint one per task and revoke it at the task's end (`DELETE /installation/token`)? | **Decided 2026-12-09 (#705).** Shared, as today, every helper request audited with the task. Per-task tokens cost a mint per task and a revoke that would break a concurrent task of the same repository; choose them only if a leaked token's hour matters more than that. | R8 |
+| Q43 | Storage at rest: a file at 0600 in a 0700 directory (as today), `systemd-creds` for a data key outside the crew home (systemd 250, optional), or an OS keychain? | **Decided 2026-12-09 (#705).** File at 0600 in v1. `systemd-creds` as a later option on servers that have it (it protects a disk image or a backup, not a running host). No keychain: crew servers are Linux and hostd is headless. | R8 |
+| Q44 | May an agent print a leased value (`atlas crew secret get`), or only hand it to a process (`exec`)? | **Decided 2026-12-09 (#705), changed from the first recommendation.** `exec` only by default: a printed value is in the agent's transcript and so in its model provider's logs. `get` is an owner opt-in per secret (`allow_print`), audited with `via: get`. | R8 |
+## Network and containers
+
+Design: [crew-network-and-containers.md](crew-network-and-containers.md) (#968, #969).
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q50 | Which container runtime for an isolated crewmate: rootless Docker or rootless Podman? | Rootless Docker, opt-in and started on demand: it ran a compose file with `healthcheck` + `service_healthy` unchanged; Podman's compose path hung on it in the same setup (cause unproven). Podman is cheaper idle (~50 MB while serving vs ~160 MB PSS). | #969 |
+| Q51 | May the spawn helper and the provisioning service gain `CAP_SYS_ADMIN` (to create and `setns` into a network namespace per crewmate)? | Yes: used in one `pre_exec` step before `setuid`; both are already root-equivalent for files. The alternative is the shared-loopback port range, which does not fix hardcoded ports or docker. | #968 |
+| Q52 | Which address range for the crewmates' veths? | `198.18.0.0/15` (RFC 2544), a `/30` each, `--net-prefix` to move it. | #968 |
+| Q53 | Are containers on for every crewmate or opt-in per crewmate/group? | Opt-in (`containers: true`), lazy start, stop after 10 idle minutes, at most 2 daemons at once. | #969 |
+| Q54 | Do IPv6-only crew servers get the namespace mode? | No: the install self-test keeps them on the current mode (a v6 namespace with ULA + NAT66 is a later change). | #968 |
+## Hook task binding (#951)
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q55 | When a server's helper is older than hostd and does not know `PeerTask`, should hostd serve hook calls as today (and audit once) or refuse them? | Serve as today, audit `crew.hook_binding_off` once per run and show it in `atlas crew status`: a refused approval breaks every task until the operator re-runs the install. | #951 |
+| Q56 | Identify the calling task by its session or by a per-task cgroup? | Session now (needs only `/proc`, no cgroup v2, no change to the memory-cap tree); a leaf per task when R13 (#710) rewrites the cgroup tree, since a cgroup survives `setsid` and a session does not. | #951, R13 |
+| Q57 | Should the operator be able to require `kernel.yama.ptrace_scope >= 1` for isolation to start? | Report it in `atlas crew status` and the audit, never block: Ubuntu 24.04 has it on, and a server that has it off still gets every other protection. | #951 |
+| Q58 | The time budget of one `PeerTask` lookup on a busy hook path. | 20 ms with 200 processes of the crewmate's user; measured in the helper test, and a larger result is a reason to add a per-user index, not a cache. | #951 |
 
 ## Dry runs and evals
 
@@ -91,6 +125,28 @@ Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed
 | Q73 | Does the phone's `mobile/audit.log` (what a paired phone commanded; unbounded, no lock, no `seq`) join the chain? | Yes, in the same PR: it goes through the same writer (one `write` per line under a lock, a `seq`, the same bounds as the crew logs), because "who did what from a phone" is evidence too. Its existing lines are sealed by `audit_chain_started`. If the maintainer prefers a smaller R14, it stays out and the note says so. | R14 |
 | Q74 | Anchor heads outside the machine (a timestamp authority, a public ledger, git notes) so a rewrite by the crew user is detectable without the owner's pin? | No for v1 (a network service and a trust root this baseline avoids). The pin on the owner's machine and the owner countersignature cover it; an anchor is a later option for customers that need to prove a time to a third party. | R14 |
 
+## Digests and value reports (R4)
+
+Raised by [digests.md](digests.md) (#701, 2026-12-09). Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q75 | Is a digest on by default, and is a window with nothing in it sent? | **Decided 2026-12-09 (maintainer, as written).** Off until the owner enables one (a preset in Settings: daily 08:00 or weekly Monday 08:00), so a server that never does keeps today's messages. A window with no finished task and nothing needing a person is not sent; the history records `sent: false`. A scheme that opens a task in the app from a digest is a later addition: today links are pull request and issue URLs only. | R4 |
+| Q76 | Which channels does a digest use, and does it reach the desktop? | **Decided 2026-12-09 (maintainer, as written).** The notification policy's `digest` channels, default Telegram only and held by quiet hours (N1). Push (`{kind: "digest"}`, no count or name) is opt-in through `channels.digest`. Desktop and phone have no push of their own for it (no `crew_digest` event): they list the digests when their screen opens. | R4 |
+| Q77 | May a digest say a pull request was merged, given hostd does not record it? | **Decided 2026-12-09 (maintainer, with one change).** Only from a lookup at build time (`pulls/<n>` through the crew's GitHub App installation token, never a `gh` login, at most 25 per report, 5 s each, stamped `checked_at`, `unknown` on any failure, `lookup: false` turns it off). No webhook store in R4; recording `pull_request` events is a later item if owners want merge counts for installs without a lookup. | R4 |
+| Q78 | May an owner enter a baseline ("this routine takes me 20 minutes") so a report can show time saved? | **Decided 2026-12-09 (maintainer, as written).** No. R4 reports elapsed time and counts of tasks and never multiplies one by an estimate. If it is ever added it is a separate section labelled "your estimate", never mixed into a measured total, and R2's goals are the place where an owner states what a metric means. | R2 |
+| Q79 | Who may read or change digests, and do agents ever see them? | **Decided 2026-12-09 (maintainer, as written).** Owner clients read and change them; a phone reads (`read` scope) and changes nothing, like the policy; a `crewmate:<id>` connection is refused both. A digest is never put in a prompt, an agent route or R3's organization memory: text about other crewmates' work is text an agent would trust. Scopes are crew, group and crewmate; the team scope switches on with R1's `team_members` and is refused before. | R4, R1 |
+
+## Resource limits (#710)
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q65 | Does R13 give each task its own cgroup leaf under `cm-<slug>` (the identity #951 and Q56 want), or keep the flat leaf? | Keep the flat leaf. Nothing R13 promises needs a leaf per task, it cannot be switched on in place while a leaf has processes, and a rollback to a flat helper would fail every spawn. The note specifies the later step (memory cap and `memory.oom.group` on the inner node, attribution by each task leaf's own `oom_kill`, `cgroup.kill` at task end) and splits `Leaf` into node and join target now so the step is small. | R13, #951 |
+| Q66 | Should a CPU cap exist by default, or only fair weights? | Weights only by default (every leaf at the kernel's `cpu.weight` 100, no configuration): fair under contention, nothing wasted when idle. `cpu_max_pct` is opt-in, per crewmate, group or server, not multiplied by `concurrency`. | R13 |
+| Q67 | How long may one crewmate's heavy job hold a slot of the machine-wide queue, and who enforces it? | The earlier of the task's remaining `wall_minutes_per_task` and `heavy_hold_minutes` (default 60, `0` takes it off; 60 is three times the longest of 870 recorded runs), counted from the moment it holds the slot. Two layers: `atlas run --heavy` stops its child from two environment variables hostd sets for crewmate agents (graceful, exit 124, a sentence), and hostd ends any crewmate's holder past the limit through a new helper request that checks the pid, the owner and the flock itself, audited as `heavy_stopped`. A person's or an admin's own runs are never limited. | R13, #970 |
+| Q68 | Disk limits: weights, caps, or both, and on which device? | Caps only (`io.max` bytes per second), off by default; weights do nothing without BFQ or `io.cost` and VM 110's disk reports scheduler `none`. One device: the whole disk under `/var/lib/atlas-cm`, reduced from a partition to its disk, a dm or md device as it is, and "not available" with the reason for anything that is not exactly one block device. | R13 |
+| Q69 | Replace the `1777` sticky queue directory of #976 with a dedicated `atlas-heavy` group, given by the spawn helper as the one supplementary group of every crewmate? | No: keep `1777`. A group decides who may enter the queue, not how long a member holds a slot, which is what hostd's enforcement (Q67) does. It costs a provisioned group, a change to the helper's deliberate `setgroups(0)`, the group on every crewmate process and a rollback that locks crewmates out of the queue. Revisit when a server has accounts that are not crewmates and must be kept out. Independent of the group: hostd creates `slot-<i>.lock` itself so a crewmate cannot own or remove it. | R13, #970 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:
@@ -98,3 +154,27 @@ These need a run on a real crew server and are part of E1's checklist:
 - Do headless-engine crewmates in production have hooks that report tool calls? Code says it depends on each engine's config; nothing in `atlas crew install` sets it (research/audit-surfaces-ax.md §7).
 - Does a terminal claude crewmate stay in its own ask mode when hostd is unreachable (`atlas hook` never fails, research/audit-runtime-authority.md §7)?
 - Are ports isolated between two worktrees of the same repository on one crew server when `atlas dev` runs for both?
+
+## Durable approvals (R15)
+
+Raised by [durable-approvals.md](durable-approvals.md) (#712, 2026-12-09). Q9 is answered there; these are what that design leaves to the maintainer. Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q30 | Does a task suspended on an approval keep its crewmate's queue blocked, as every parked card does today? | **Decided 2026-12-09: no.** It holds no run slot; it keeps its own work tree and session pin, the crewmate's other tasks run in work trees of their own, and on the answer it re-enters the queue at the head. A crewmate with no Git project has one tree, so its queue waits (named, visible on the card). | R15 |
+| Q31 | How long may an approval wait, and may the owner change it? | **Decided 2026-12-09.** 72 hours by default, `approvals.expires_hours` in the crew policy file from 1 to 336 (14 days, under claude's 30-day transcript retention). | R15 |
+| Q32 | Should an approval wait live for a short time before the run ends, or end the run as soon as the call is held? | **Decided 2026-12-09.** Live first: `approvals.suspend_after_s`, default 120, `0` suspends at once, `approvals.hold: "live"` turns durable approvals off. An owner at the desk keeps today's behaviour (no kill, warm prompt cache); only a wait that lasts becomes durable. | R15 |
+| Q33 | When nobody can answer right now (no desktop, no phone, no linked Telegram chat), should the call be suspended instead of denied at once? | **Decided 2026-12-09.** Yes, for every origin. A denial lets the agent carry on without the thing it needed; a suspension makes an unattended crew ask in the morning. The owner is told through the notification policy (`needs_you`). | R15 |
+| Q34 | When an approval expires, does the task fail (as every unanswered card does) or resume with the call denied? | **Decided 2026-12-09.** Fail with `crew.approval.expired`: a run that resumes days later on a denial spends budget nobody is watching. The engine session stays on disk for a new task. The owner is told on expiry through the same channel and quiet rules as any failed task. | R15 |
+
+## Streaming and revisioned sync (R12)
+
+Raised by [streaming-sync.md](streaming-sync.md) (#709, 2026-12-09). Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q80 | Is the revision log kept on disk, so a phone's cursor survives a restart of hostd? | No. In memory under an epoch: a restart or a cursor older than the 8192-object ring is a snapshot, which is what clients do today. Revisit if `hostd.log` shows restarts more than daily. | R12 |
+| Q81 | Does a crewmate's claude turn always ask for partial messages, or only while a client wants the stream? | Always, for every crewmate whose claude has the flag: the cost is the engine's own stdout (about 67 times the reply, dropped line by line as it is read), and hostd cannot know at spawn whether a phone will open the thread an hour later. A crew policy switch can come with a measured cost. | R12 |
+| Q82 | May a client that asks for `crew_sync` be pushed a slim `crewmate_task` (id, state, result, error) instead of the whole task? | Yes, opt-in only; everyone else keeps the whole task. It cuts the 50 pushes of a 50-step run from about 175 KiB to 5 KiB per client and ends the refetch they cause. | R12 |
+| Q83 | Is streamed text ever stored, so a client that opens the thread after a restart of hostd sees the part already written? | No. Text is a live view of what the task's `reply` becomes; a restart resumes the task as a new turn, and the settled reply is on the task. | R12 |
+| Q84 | May a client see a model's thinking or the partial input of a tool call (`thinking_delta`, `input_json_delta`)? | Never. Dropped at the engine's line, before the sink. Revisit only with a named consumer and the `approve` scope. | R12, R10 |

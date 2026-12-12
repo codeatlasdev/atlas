@@ -21,6 +21,8 @@
 		setGroupInstructions,
 		setGroupSecret,
 	} from "#lib/crew/groupConfig.ts";
+	import SecretsPanel from "#lib/crew/SecretsPanel.svelte";
+	import { groupSecrets, type SecretRow } from "#lib/crew/secrets.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
@@ -33,6 +35,8 @@
 	let instructions = $state("");
 	let savedInstructions = $state("");
 	let names = $state<string[]>([]);
+	// The secrets with their delivery, from a server that has leases; `null` from one that has not (names only).
+	let secrets = $state<SecretRow[] | null>(null);
 	let newName = $state("");
 	let newValue = $state("");
 	let mode = $state<string>("");
@@ -61,10 +65,15 @@
 	async function load() {
 		try {
 			savedInstructions = instructions = await groupInstructions(hostKey, group.id);
-			names = await groupSecretNames(hostKey, group.id);
+			await loadSecrets();
 		} catch (e) {
 			toast.error(errText(e));
 		}
+	}
+
+	async function loadSecrets() {
+		names = await groupSecretNames(hostKey, group.id);
+		secrets = await groupSecrets(hostKey, group.id);
 	}
 
 	// Every open starts from what hostd has now.
@@ -149,40 +158,44 @@
 
 		<section>
 			<h4>{m.crew_group_config_secrets()}</h4>
-			<p class="hint">{m.crew_group_config_secrets_hint()}</p>
-			{#each names as name (name)}
-				<div class="secret">
-					<code>{name}</code>
-					<button
-						class="icon"
-						aria-label={m.crew_group_config_secret_remove({ name })}
-						title={m.crew_group_config_secret_remove({ name })}
-						onclick={() => void removeSecret(name)}
-					>
-						<Trash2 size={13} />
-					</button>
-				</div>
+			{#if secrets}
+				<SecretsPanel {hostKey} owner={{ group: group.id }} rows={secrets} onchange={loadSecrets} />
 			{:else}
-				<p class="hint">{m.crew_group_config_secrets_none()}</p>
-			{/each}
-			<div class="add">
-				<TextField
-					placeholder={m.crew_group_config_secret_name()}
-					autocomplete="off"
-					bind:value={newName}
-					aria-label={m.crew_group_config_secret_name()}
-				/>
-				<TextField
-					type="password"
-					autocomplete="off"
-					placeholder={m.crew_group_config_secret_value()}
-					bind:value={newValue}
-					aria-label={m.crew_group_config_secret_value()}
-				/>
-				<Button size="sm" onclick={addSecret} disabled={busy || !nameOk || !newValue}>
-					{m.crew_group_config_secret_set()}
-				</Button>
-			</div>
+				<p class="hint">{m.crew_group_config_secrets_hint()}</p>
+				{#each names as name (name)}
+					<div class="secret">
+						<code>{name}</code>
+						<button
+							class="icon"
+							aria-label={m.crew_group_config_secret_remove({ name })}
+							title={m.crew_group_config_secret_remove({ name })}
+							onclick={() => void removeSecret(name)}
+						>
+							<Trash2 size={13} />
+						</button>
+					</div>
+				{:else}
+					<p class="hint">{m.crew_group_config_secrets_none()}</p>
+				{/each}
+				<div class="add">
+					<TextField
+						placeholder={m.crew_group_config_secret_name()}
+						autocomplete="off"
+						bind:value={newName}
+						aria-label={m.crew_group_config_secret_name()}
+					/>
+					<TextField
+						type="password"
+						autocomplete="off"
+						placeholder={m.crew_group_config_secret_value()}
+						bind:value={newValue}
+						aria-label={m.crew_group_config_secret_value()}
+					/>
+					<Button size="sm" onclick={addSecret} disabled={busy || !nameOk || !newValue}>
+						{m.crew_group_config_secret_set()}
+					</Button>
+				</div>
+			{/if}
 		</section>
 
 		<section>

@@ -8,7 +8,11 @@
 //! is still queued or parked counts as live. A crewmate that is not its own Linux user (a development machine) has no
 //! helper to ask: the end of the task, which hostd ends as a process tree, is the kill there.
 //!
-//! Defense in depth: when a hook call is bound to the task that made it (#972), the forgery itself is closed.
+//! When the helper binds a hook call to the task that made it (#972, `hook_binding`), the forgery itself is closed and
+//! none of that is needed: the taint is the calling task's own (`agent::caller`), a process a task left behind descends
+//! from no live task and is refused, so no mark is set and nothing ends every process of the user. The task's own
+//! sessions end with it, as for any task (`launch::Session`), and another session of the crewmate (an engine's login
+//! terminal, a clean sibling's turn) is left alone. Only a crewmate whose calls are not bound keeps the mark and `Reap`.
 
 use std::io;
 
@@ -66,9 +70,44 @@ pub(crate) fn live_taint(hub: &Hub, crewmate_id: &str, except: Option<&str>) -> 
         .find_map(Task::taint)
 }
 
-/// A task started: one a stranger's text led to marks its crewmate.
+/// Whether the spawn helper binds the hook calls of `crewmate_id` to their task (#972): an isolated crewmate and a helper
+/// that advertises `peer_task`. Then the taint follows the task and the crewmate is never marked. A helper that cannot be
+/// asked is not binding: the mark and the `Reap` of the older rule stay.
+fn binds(hub: &Hub, crewmate_id: &str) -> bool {
+    #[cfg(unix)]
+    if let Some((setup, _)) = hub
+        .crew
+        .store
+        .isolation()
+        .zip(hub.crew.store.isolated(crewmate_id))
+    {
+        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        return blocking(|| client.about()).is_ok_and(|a| {
+            a.caps
+                .iter()
+                .any(|c| c == crate::crew::spawn::protocol::CAP_PEER_TASK)
+        });
+    }
+    let _ = (hub, crewmate_id);
+    false
+}
+
+/// Run a call to the helper, which blocks, where it may.
+#[cfg(unix)]
+fn blocking<R>(f: impl FnOnce() -> R) -> R {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(f)
+        }
+        _ => f(),
+    }
+}
+
+/// A task started: one a stranger's text led to marks its crewmate, unless its calls are bound to their task.
 pub(crate) fn task_started(hub: &Hub, crewmate_id: &str, task: &Task) {
-    if let Some(taint) = task.taint().filter(|_| task.untrusted()) {
+    if let Some(taint) = task.taint().filter(|_| task.untrusted())
+        && !binds(hub, crewmate_id)
+    {
         hub.crew.knowledge.mark(crewmate_id, &taint, now_s());
     }
 }
@@ -82,6 +121,12 @@ pub(crate) fn task_ended(hub: &Hub, crewmate_id: &str, ending: &str) {
     let Some((_, generation)) = hub.crew.knowledge.mark_state(crewmate_id) else {
         return;
     };
+    // The calls are bound now: a leftover is refused whatever it names, so a mark an unbound time left goes without ending
+    // the user's processes.
+    if binds(hub, crewmate_id) {
+        hub.crew.knowledge.unmark_if(crewmate_id, generation);
+        return;
+    }
     let others: Vec<Task> = hub
         .crew
         .store
@@ -120,12 +165,7 @@ fn reap(hub: &Hub, crewmate_id: &str) -> io::Result<()> {
         .zip(hub.crew.store.isolated(crewmate_id))
     {
         let client = crate::crew::spawn::client::Client::at(&setup.socket);
-        return match tokio::runtime::Handle::try_current() {
-            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-                tokio::task::block_in_place(|| client.reap(&iso.user))
-            }
-            _ => client.reap(&iso.user),
-        };
+        return blocking(|| client.reap(&iso.user));
     }
     let _ = (hub, crewmate_id);
     Ok(())

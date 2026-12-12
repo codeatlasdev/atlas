@@ -3,6 +3,7 @@
     {
       "agent": "claude",
       "approval": "ask",
+      "hook_task_unbound": true,
       "id": "crewmate-working",
       "last": {
         "state": "running",
@@ -26,6 +27,7 @@
     {
       "agent": "claude",
       "approval": "auto",
+      "hook_task_unbound": true,
       "id": "crewmate-done",
       "last": {
         "state": "done",
@@ -81,6 +83,7 @@
       "engine": {
         "kind": "opencode"
       },
+      "hook_task_unbound": true,
       "id": "crewmate-opencode",
       "mode": "bypass",
       "name": "Deployer",
@@ -95,6 +98,7 @@
     {
       "agent": "claude",
       "approval": "auto",
+      "hook_task_unbound": true,
       "id": "crewmate-archived",
       "mode": "bypass",
       "name": "Retired",

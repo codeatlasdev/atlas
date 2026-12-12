@@ -7,7 +7,8 @@ use std::path::Path;
 use super::{Exec, TEST_ENGINE_PROGRAM, ToolEvent, TurnCancel, TurnCtx, run_turn};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
-mod claude_settings_tests;
+mod claude_capability_tests;
+pub(crate) mod claude_settings_tests;
 
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
 const HOOK_PORT: u16 = 4711;
@@ -79,6 +80,19 @@ fn fake_cli(dir: &Path, kind: &str) -> std::path::PathBuf {
 struct Seen {
     env: BTreeMap<String, String>,
     argv: Vec<String>,
+    /// The MCP config the engine was pointed at, when the script copied it (`copy_mcp_config`).
+    mcp_config: Option<String>,
+    /// This turn's own secret (`TurnCancel::for_turn`).
+    turn_secret: String,
+}
+
+/// A fake CLI script that copies the file after `--mcp-config` next to itself before it answers.
+fn copy_mcp_config(script: String) -> String {
+    script.replacen(
+        "/usr/bin/env >",
+        "p=\"\"; for a in \"$@\"; do [ \"$p\" = --mcp-config ] && cp \"$a\" \"$(dirname \"$0\")/mcp.json\"; p=\"$a\"; done\n/usr/bin/env >",
+        1,
+    )
 }
 
 /// Run one turn of `kind` with `secrets` as the crewmate's env and return what its process was started with.
@@ -144,6 +158,7 @@ async fn run_kind_edited(
         model: None,
     };
     let crewmate_dir = tmp.path().join("crewmate");
+    let cancel = TurnCancel::for_turn();
     if matches!(at, Where::Helper) && kind == "codex" {
         provisioned_runtime(&crewmate_dir);
     }
@@ -160,8 +175,11 @@ async fn run_kind_edited(
         extra_env: &extra_env,
         work_dir: work.to_str().unwrap(),
         tools: None,
-        cancel: &TurnCancel::new(),
+        text: None,
+        cancel: &cancel,
         exec: &exec,
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await;
@@ -181,7 +199,33 @@ async fn run_kind_edited(
         .lines()
         .map(str::to_string)
         .collect();
-    Seen { env, argv }
+    let mcp_config = std::fs::read_to_string(tmp.path().join("mcp.json")).ok();
+    Seen {
+        env,
+        argv,
+        mcp_config,
+        turn_secret: cancel.secret().unwrap().to_string(),
+    }
+}
+
+// Re-review: the turn's secret is in the env of the engine's process and never in the MCP config file, which a sibling task of
+// the crewmate (same user) can read for as long as the turn runs. Claude passes its own env to its stdio MCP servers (measured
+// on claude 2.1.340 with a stub server that dumps its env), so the server has it from there.
+#[tokio::test]
+async fn claude_gets_the_turn_secret_from_its_env_and_never_from_the_config_file() {
+    let seen = run_kind_edited("claude", &[], Where::Local, &copy_mcp_config).await;
+    assert_eq!(
+        seen.env.get("ATLAS_TURN_SECRET"),
+        Some(&seen.turn_secret),
+        "the engine's env has it"
+    );
+    let config = seen.mcp_config.expect("the config was copied");
+    assert!(
+        !config.contains(&seen.turn_secret) && !config.contains("ATLAS_TURN_SECRET"),
+        "{config}"
+    );
+    // What the server still reads from the file: its coordinates.
+    assert!(config.contains("ATLAS_HOOK_TOKEN"), "{config}");
 }
 
 // Regression: omp set ATLAS_HOOK_PORT/TOKEN/PANE_KEY BEFORE the crewmate's secrets, so a secret with
@@ -230,6 +274,8 @@ async fn opencode_hostd_env_beats_crewmate_secrets() {
 /// The env the atlas MCP server must be started with (what `crew/mcp.rs` reads).
 fn expected_mcp_env() -> BTreeMap<String, String> {
     [
+        // Never a file: the MCP server reads the file first, and this turn's values are the environment's.
+        ("ATLAS_HOOK_ENDPOINT", String::new()),
         ("ATLAS_HOOK_PORT", HOOK_PORT.to_string()),
         ("ATLAS_HOOK_TOKEN", HOOK_TOKEN.to_string()),
         ("ATLAS_CREWMATE_ID", "c1".to_string()),
@@ -466,8 +512,11 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 extra_env: &env,
                 work_dir: &work,
                 tools: None,
+                text: None,
                 cancel: &cancel,
                 exec: &exec,
+                mcp: &[],
+                health: None,
                 agui_dir: None,
             })
             .await
@@ -604,8 +653,11 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         extra_env: &env,
         work_dir: &work.to_string_lossy(),
         tools: None,
+        text: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await
@@ -672,6 +724,9 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         tools: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        mcp: &[],
+        health: None,
+        text: None,
         agui_dir: None,
     })
     .await
@@ -728,6 +783,14 @@ fn replay_cli(dir: &Path, kind: &str, stream: &str) -> std::path::PathBuf {
 type Call = (String, serde_json::Value, String, bool);
 
 async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
+    replay_with(kind, stream, None).await
+}
+
+async fn replay_with(
+    kind: &str,
+    stream: &str,
+    text: Option<&super::TextSink<'_>>,
+) -> (super::TurnResult, Vec<Call>) {
     let tmp = tempfile::tempdir().unwrap();
     let bin = replay_cli(tmp.path(), kind, stream);
     let _lock = crate::crew::runner::TEST_BIN_LOCK
@@ -771,8 +834,11 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         extra_env: &BTreeMap::new(),
         work_dir: work.to_str().unwrap(),
         tools: Some(&sink),
+        text,
         cancel: &TurnCancel::new(),
         exec: &Exec::local(),
+        mcp: &[],
+        health: None,
         agui_dir: None,
     })
     .await;
@@ -902,6 +968,13 @@ async fn claude_loads_only_the_server_hostd_rendered() {
         "right after the config it names: {:?}",
         seen.argv
     );
+    // The resource tools read a server's resources with no `mcp__` name and no prompt; the prompt (last) is not eaten.
+    assert!(
+        seen.argv
+            .contains(&"--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool".to_string()),
+        "{:?}",
+        seen.argv
+    );
 }
 
 // #1006: claude reads `.claude/settings.json`, `.claude/settings.local.json` and `~/.claude/settings.json` unless told
@@ -975,6 +1048,51 @@ async fn an_omp_that_has_the_flag_gets_it_and_one_that_has_not_runs_without_it()
     );
 }
 
+// #1135: an omp turn whose cancel fired before its RPC started (a live upgrade ended the turns while this one was still preparing
+// its package) starts no omp. The program is one that cannot start: a turn that tried to spawn it says "spawn failed", one that
+// refused first says "cancelled".
+#[tokio::test]
+async fn an_omp_turn_cancelled_before_its_rpc_starts_runs_no_omp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    TEST_ENGINE_PROGRAM.set(Some(("omp".into(), "/no/such/omp".into())));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cancel = TurnCancel::for_turn();
+    cancel.fire();
+    let out = run_turn(TurnCtx {
+        engine: &EngineConfig {
+            kind: "omp".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        },
+        session: CrewmateSession::default(),
+        prompt: "do it",
+        crewmate_dir: &tmp.path().join("crewmate"),
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &BTreeMap::new(),
+        work_dir: work.to_str().unwrap(),
+        tools: None,
+        text: None,
+        cancel: &cancel,
+        exec: &Exec::local(),
+        mcp: &[],
+        health: None,
+        agui_dir: None,
+    })
+    .await;
+    TEST_ENGINE_PROGRAM.set(None);
+    assert_eq!(out.err().as_deref(), Some("omp: cancelled"));
+}
+
 // The sample stream of OpenAI's own documentation of `codex exec --json` (https://developers.openai.com/codex/noninteractive,
 // "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`. It is the vendor's published output, not a run
 // recorded here (a real `codex exec --json` run on this machine ended at the account's usage limit, `turn.failed`). Its
@@ -997,6 +1115,193 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
         out.session.session_id.as_deref(),
         Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
     );
+}
+
+// The measurement behind that, kept as a test: the real `claude` starts its stdio MCP server with its own environment on top of
+// the config's `env`. A fake Anthropic API (`testdata/fake_anthropic.mjs`) lets it run with no sign-in; the server
+// (`testdata/env_dump_mcp.mjs`) writes what it was started with. Skipped where `claude` or `node` is not installed.
+#[test]
+fn the_real_claude_hands_its_own_env_to_its_mcp_server() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let have = |p: &str| {
+        Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("claude") || !have("node") {
+        eprintln!("skipped: needs claude and node on PATH");
+        return;
+    }
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/crew/engine/testdata");
+    let tmp = tempfile::tempdir().unwrap();
+    let mut api = Command::new("node")
+        .arg(data.join("fake_anthropic.mjs"))
+        .arg("[]")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut port = String::new();
+    BufReader::new(api.stdout.take().unwrap())
+        .read_line(&mut port)
+        .unwrap();
+    let dump = tmp.path().join("dump.json");
+    let config = serde_json::json!({"mcpServers": {"atlas": {
+        "command": "node",
+        "args": [data.join("env_dump_mcp.mjs"), dump, "ATLAS_TURN_SECRET", "FROM_CONFIG"],
+        "env": {"FROM_CONFIG": "the-config"},
+    }}});
+    std::fs::write(tmp.path().join("mcp.json"), config.to_string()).unwrap();
+    let out = Command::new("claude")
+        .current_dir(tmp.path())
+        .args(["-p", "--output-format", "stream-json", "--verbose"])
+        .arg("--mcp-config")
+        .arg(tmp.path().join("mcp.json"))
+        .args(["--strict-mcp-config", "--permission-mode", "default", "hi"])
+        .env(
+            "ANTHROPIC_BASE_URL",
+            format!("http://127.0.0.1:{}", port.trim()),
+        )
+        .env("ANTHROPIC_API_KEY", "dummy")
+        .env("ATLAS_TURN_SECRET", "from-the-engines-env")
+        .output()
+        .unwrap();
+    let _ = api.kill();
+    let _ = api.wait();
+    let seen: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&dump).unwrap_or_else(|e| panic!("the server never started: {e}\n{out:?}")),
+    )
+    .unwrap();
+    assert_eq!(seen["FROM_CONFIG"], "the-config", "{seen}");
+    assert_eq!(seen["ATLAS_TURN_SECRET"], "from-the-engines-env", "{seen}");
+}
+
+// ─── The reply as it is written (R12, #709) ──────────────────────────────────────────────────────────────
+//
+// `testdata/claude-partial.jsonl` is RECORDED: `claude -p --output-format stream-json --verbose
+// --include-partial-messages` 2.1.332 for a reply of 491 characters (40 `text_delta` lines of about 12 characters, each
+// in a 290-byte envelope; the init and hook lines trimmed). `testdata/omp-stream.jsonl` is RECORDED: `omp --mode rpc`
+// message events of a 40-line reply (24 `text_delta`), the user's injected context removed.
+
+const CLAUDE_PARTIAL: &str = include_str!("testdata/claude-partial.jsonl");
+const OMP_STREAM_TEXT: &str = include_str!("testdata/omp-stream.jsonl");
+
+/// What a sink was told of the text, in order: a delta is its text, the end of a message is `None`.
+type Said = parking_lot::Mutex<Vec<Option<String>>>;
+
+fn said_by(said: &Said) -> impl Fn(super::TextEvent<'_>) + Send + Sync + '_ {
+    move |ev| {
+        said.lock().push(match ev {
+            super::TextEvent::Delta(t) => Some(t.to_string()),
+            super::TextEvent::End => None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn claude_says_its_reply_as_the_partial_messages_arrive_and_the_turn_is_unchanged() {
+    let said = Said::default();
+    let sink = said_by(&said);
+    let (out, _) = replay_with("claude", CLAUDE_PARTIAL, Some(&sink)).await;
+    let said = said.lock().clone();
+    let deltas: Vec<&String> = said.iter().flatten().collect();
+    assert_eq!(deltas.len(), 40, "one per `text_delta` line");
+    assert_eq!(
+        deltas.iter().map(|d| d.as_str()).collect::<String>(),
+        out.reply,
+        "the pieces spell the reply"
+    );
+    assert_eq!(
+        said.iter().filter(|s| s.is_none()).count(),
+        1,
+        "one message, ended once"
+    );
+    assert!(said.last().unwrap().is_none());
+
+    // Nobody listening: the same reply, session and usage, from the same stream.
+    let (plain, _) = replay("claude", CLAUDE_PARTIAL).await;
+    assert_eq!(plain.reply, out.reply);
+    assert_eq!(plain.session.session_id, out.session.session_id);
+    assert!(plain.usage.is_some_and(|u| u.output_tokens.is_some()));
+}
+
+#[test]
+fn only_the_crewmates_own_words_are_said_never_thinking_a_calls_input_or_a_sub_agent() {
+    let delta = |ty: &str, key: &str, value: &str, parent: &str| {
+        format!(
+            r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"{ty}","{key}":"{value}"}}}},"session_id":"s","parent_tool_use_id":{parent},"uuid":"u"}}"#
+        )
+    };
+    let said = super::claude::partial_text_for_test;
+    // The one that is said.
+    assert_eq!(
+        said(&delta("text_delta", "text", "hello", "null")),
+        Some(Some("hello".to_string()))
+    );
+    // Dropped from the output the turn parses, and never said.
+    for line in [
+        delta("thinking_delta", "thinking", "the user wants", "null"),
+        delta("input_json_delta", "partial_json", "xyz", "null"),
+        delta("signature_delta", "signature", "abc", "null"),
+        delta("text_delta", "text", "a sub-agent speaking", "\"toolu_01\""),
+    ] {
+        assert_eq!(said(&line), Some(None), "{line}");
+    }
+    // Not a partial message: left in the output.
+    assert_eq!(said(r#"{"type":"assistant","message":{}}"#), None);
+    assert_eq!(said(r#"{"type":"result","result":"x"}"#), None);
+}
+
+#[tokio::test]
+async fn omp_says_its_reply_from_the_assistant_messages_text_deltas() {
+    let said = Said::default();
+    let sink = said_by(&said);
+    let mut stdin = tokio::io::sink();
+    super::omp::drive_rpc_for_test(&mut stdin, OMP_STREAM_TEXT.as_bytes(), &sink)
+        .await
+        .unwrap();
+    let said = said.lock().clone();
+    let spoken: String = said.iter().flatten().map(String::as_str).collect();
+    let lines: Vec<&str> = spoken.lines().collect();
+    assert_eq!(lines.len(), 40, "{spoken}");
+    assert_eq!(lines[0], "one");
+    assert!(
+        said.iter().flatten().count() >= 24,
+        "a piece per text_delta"
+    );
+    assert_eq!(
+        said.iter().filter(|s| s.is_none()).count(),
+        1,
+        "the user's and the custom message end are not the reply's"
+    );
+}
+
+#[tokio::test]
+async fn codex_and_opencode_say_a_message_whole_when_it_is_complete() {
+    for (kind, stream, expect) in [
+        ("codex", CODEX_STREAM, "Files: a.txt, b.rs"),
+        ("opencode", OPENCODE_STREAM, ""),
+    ] {
+        let said = Said::default();
+        let sink = said_by(&said);
+        let _ = replay_with(kind, stream, Some(&sink)).await;
+        let said = said.lock().clone();
+        let pieces: Vec<&String> = said.iter().flatten().collect();
+        assert!(!pieces.is_empty(), "{kind} said nothing");
+        assert!(pieces.iter().all(|p| !p.is_empty()), "{kind}: {said:?}");
+        assert_eq!(
+            said.iter().filter(|s| s.is_none()).count(),
+            pieces.len(),
+            "{kind}: every message is ended"
+        );
+        if !expect.is_empty() {
+            assert!(
+                pieces.iter().any(|p| p.contains(expect)),
+                "{kind}: {said:?}"
+            );
+        }
+    }
 }
 
 // An engine that reads its stdin to the end before it starts (`opencode run` does, when stdin is not a terminal) must not wait
@@ -1078,6 +1383,9 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             tools: None,
             cancel: &cancel,
             exec: &exec,
+            mcp: &[],
+            health: None,
+            text: None,
             agui_dir: None,
         })
         .await;
@@ -1097,4 +1405,53 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             "answers={answers}"
         );
     }
+}
+
+// An opencode session id says when the session was made (the gate-named session of a cut turn is only taken when it was made during
+// the turn). The id is a real one of opencode 2.0.16, whose `session list` dates the session 1790346560204 ms.
+#[test]
+fn an_opencode_session_id_says_when_the_session_was_created() {
+    use super::opencode::{session_created_ms36, session_created_within};
+    let id = "ses_f27077d65ffeN77TcxWA48LGcf";
+    let created: u64 = 1_790_346_560_204;
+    let from_id = session_created_ms36(id).unwrap();
+    // Its id was made a few milliseconds before the record (44 here), and it holds the time modulo 2^36.
+    assert!(
+        (created % (1 << 36)).abs_diff(from_id) < 1000,
+        "{from_id} vs {}",
+        created % (1 << 36)
+    );
+    assert!(session_created_within(id, created - 1000, created + 1000));
+    assert!(!session_created_within(id, created + 1000, created + 5000));
+    assert!(!session_created_within(id, created - 5000, created - 1000));
+    // Not an id of opencode's: refused, never guessed at.
+    for bad in [
+        "",
+        "ses-1",
+        "ses_f27077d65ffeN77TcxWA48LG",
+        "ses_zz7077d65ffeN77TcxWA48LGcf",
+        "th_f27077d65ffeN77TcxWA48LGcf",
+    ] {
+        assert_eq!(session_created_ms36(bad), None, "{bad}");
+        assert!(!session_created_within(bad, 0, u64::MAX / 2), "{bad}");
+    }
+}
+
+// A turn that resumes a session and is cut at a held call before it printed anything still continues that session; a first turn
+// that printed nothing has none (its gate may name one, `runner::suspend`).
+#[test]
+fn a_resumed_turn_cut_before_its_first_event_keeps_the_session_it_resumed() {
+    let cancel = TurnCancel::new();
+    cancel.stop();
+    let resumed = CrewmateSession {
+        session_id: Some("ses_old".into()),
+        session_file: None,
+        created_at: 1,
+    };
+    let cut = super::cut_at_hold(&cancel, None, &resumed).unwrap();
+    assert_eq!(cut.session.session_id.as_deref(), Some("ses_old"));
+    let printed = super::cut_at_hold(&cancel, Some("ses_new".into()), &resumed).unwrap();
+    assert_eq!(printed.session.session_id.as_deref(), Some("ses_new"));
+    assert!(super::cut_at_hold(&cancel, None, &CrewmateSession::default()).is_none());
+    assert!(super::cut_at_hold(&TurnCancel::new(), Some("ses_new".into()), &resumed).is_none());
 }

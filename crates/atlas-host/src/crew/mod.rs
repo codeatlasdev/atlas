@@ -19,8 +19,11 @@
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
 //! | `events`    | the push events broadcast to clients                                        |
+//! | `stream` | the reply of a running task as it is written: `crew_text` chunks, scrubbed, coalesced, held in memory (R12) |
+//! | `sync` | a cursor over what clients are told and `crew_sync`: unchanged, a delta or a snapshot (R12) |
 //! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
 //! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
+//! | `digest`    | digests and value reports from measured data: `crew_value`, the digest job, its Telegram text (R4) |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
@@ -42,19 +45,26 @@ pub(crate) mod attachments;
 pub(crate) mod attention;
 pub(crate) mod audit;
 pub(crate) mod budget;
+pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod containers;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
+pub(crate) mod digest;
 pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub mod eval;
 pub(crate) mod events;
+pub(crate) mod gateway;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+#[cfg(unix)]
+pub(crate) mod heavy_guard;
+pub(crate) mod hook_binding;
 pub(crate) mod journal;
 pub(crate) mod knowledge;
 pub(crate) mod leftovers;
@@ -65,6 +75,8 @@ pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;
+pub mod mcp_exec;
+pub mod mcp_gate;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;
@@ -76,12 +88,17 @@ pub(crate) mod project;
 pub(crate) mod push;
 pub mod record;
 pub mod relay;
+pub(crate) mod resources;
 pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod runner;
 pub(crate) mod schedule;
+pub mod secrets;
 pub mod spawn;
 pub(crate) mod store;
+pub(crate) mod stream;
+pub(crate) mod sync;
+pub(crate) mod task_hooks;
 pub(crate) mod telegram;
 #[cfg(test)]
 pub(crate) mod test_scope;
@@ -125,8 +142,21 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+/// `atlas hostd --crew-capabilities`: the registry of MCP servers and grants (and, with `crewmate`, what that crewmate has),
+/// read from the files directly, so it works with the daemon stopped.
+pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> anyhow::Result<Value> {
+    handlers::capability::list_value(
+        &capability::CapabilityStore::new(dir),
+        &store::CrewStore::new(dir),
+        crewmate,
+    )
+    .map_err(|e| anyhow::anyhow!(String::from(e)))
+}
+
+pub use digest::{since_from, value_from_files};
 pub use engine::gate_cli;
 pub use github::app::gh_shim;
+pub mod docker_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;
@@ -286,7 +316,61 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateRecordingSet { id, enabled, keep } => {
             handlers::dry_run::set_recording(hub, &id, enabled, keep, origin)
         }
+        HostCmd::CrewValue {
+            since,
+            until,
+            scope,
+            id,
+            lookup,
+        } => digest::handlers::value(hub, since, until, scope, id, lookup, origin).await,
+        HostCmd::CrewDigestGet {} => digest::handlers::get(hub, origin),
+        HostCmd::CrewDigestSet { digests, lookup } => {
+            digest::handlers::set(hub, digests, lookup, origin)
+        }
+        HostCmd::CrewDigestList { limit, before } => {
+            digest::handlers::list(hub, limit, before, origin)
+        }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
+        HostCmd::CapabilityList { crewmate } => handlers::capability::list(hub, crewmate, origin),
+        HostCmd::CapabilitySet {
+            scope,
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            &scope,
+            id,
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CrewmateCapabilitySet {
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            "crewmate",
+            Some(id),
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CapabilityServerSet { definition } => {
+            handlers::capability::server_set(hub, definition, origin)
+        }
+        HostCmd::CapabilityServerDelete { name } => {
+            handlers::capability::server_delete(hub, &name, origin)
+        }
         HostCmd::CrewPolicySet {
             scope,
             id,
@@ -298,6 +382,7 @@ pub(crate) async fn handle_coded(
             grant_ttl_minutes,
             egress,
             capture_sandbox,
+            approvals,
         } => handlers::policy::set(
             hub,
             scope,
@@ -311,6 +396,7 @@ pub(crate) async fn handle_coded(
                 grant_ttl_minutes,
                 egress,
                 capture_sandbox,
+                approvals,
             },
             origin,
         ),
@@ -319,15 +405,53 @@ pub(crate) async fn handle_coded(
             memory_max,
             concurrency,
             max_queued,
+            cpu_max_pct,
+            io_read_bps_max,
+            io_write_bps_max,
+            heavy_hold_minutes,
+            containers,
         } => {
             approval::owner_only(origin, "change a crewmate's limits")?;
-            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
+            s::set_limits(
+                hub,
+                &id,
+                memory_max,
+                concurrency,
+                max_queued,
+                handlers::resources::RatesIn {
+                    cpu_max_pct,
+                    io_read_bps_max,
+                    io_write_bps_max,
+                    heavy_hold_minutes,
+                },
+                containers,
+            )
+            .await
+        }
+        HostCmd::CrewResourcesSet {
+            agent_cpu_max_pct,
+            agent_io_read_bps_max,
+            agent_io_write_bps_max,
+            agent_heavy_hold_minutes,
+        } => {
+            handlers::resources::set(
+                hub,
+                handlers::resources::RatesIn {
+                    cpu_max_pct: agent_cpu_max_pct,
+                    io_read_bps_max: agent_io_read_bps_max,
+                    io_write_bps_max: agent_io_write_bps_max,
+                    heavy_hold_minutes: agent_heavy_hold_minutes,
+                },
+                origin,
+            )
+            .await
         }
         HostCmd::CrewSettingsSet {
             short_replies,
             short_replies_model,
             max_agents,
             agent_memory_max,
+            heavy_memory_max,
             default_approval,
             allow_bypass,
             public_url,
@@ -348,6 +472,7 @@ pub(crate) async fn handle_coded(
                     short_replies_model,
                     max_agents,
                     agent_memory_max,
+                    heavy_memory_max,
                     default_approval,
                     allow_bypass,
                     public_url,
@@ -422,10 +547,6 @@ pub(crate) async fn handle_coded(
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_routines(hub, id, routines).map_err(Into::into)
         }
-        HostCmd::CrewmateSecretSet { id, key, value } => {
-            approval::owner_only(origin, "set a crewmate's secrets")?;
-            s::set_secret(hub, id, key, value).map_err(Into::into)
-        }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
     }
@@ -482,6 +603,20 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             seq,
             limit,
         } => run_events::since(hub, &id, &task, seq, limit),
+        HostCmd::CrewSync {
+            since,
+            watch,
+            limit,
+        } => sync::read(hub, since.as_deref(), &watch, limit),
+        HostCmd::CrewTextSince {
+            id,
+            task,
+            message,
+            offset,
+        } => hub
+            .crew
+            .streams
+            .since(hub, &id, &task, message.as_deref().map(|m| (m, offset))),
         HostCmd::CrewmateCancel {
             id,
             task,
@@ -508,6 +643,8 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),
         HostCmd::CrewSettingsGet {} => s::get(hub),
+        HostCmd::CrewResourcesGet {} => handlers::resources::get(hub).await,
+        HostCmd::CrewmateResources { id } => handlers::resources::crewmate(hub, &id).await,
         HostCmd::CrewPause {} => hub.crew.set_paused(hub, true).map(|()| json!({})),
         HostCmd::CrewResume {} => hub.crew.set_paused(hub, false).map(|()| json!({})),
         HostCmd::EngineLimits {} => s::engine_limits(),

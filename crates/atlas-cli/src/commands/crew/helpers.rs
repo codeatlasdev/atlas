@@ -14,10 +14,12 @@ use serde_json::{Value, json};
 use super::binary::{Freshness, freshness};
 use super::layout::{INSTALL_DIR, WHICH_USER};
 
-/// `(key in the report, systemd unit)` of each helper.
-pub const HELPERS: [(&str, &str); 2] = [
+/// `(key in the report, systemd unit)` of each helper. The containers helper is in the report only on a server installed
+/// with `--containers` (its entry is `null` elsewhere and is not listed).
+pub const HELPERS: [(&str, &str); 3] = [
     ("spawn", "atlas-crew-spawn"),
     ("provision", "atlas-crew-provision"),
+    ("containers", "atlas-crew-containers"),
 ];
 
 /// Shell, on the server: ask both helpers for their version as the crew user (the only user their sockets let in).
@@ -38,6 +40,8 @@ pub struct Helper {
     pub reachable: bool,
     /// Its version, when it answered the question.
     pub version: Option<String>,
+    /// What it says it can do (`peer_task`: it can tell which task holds a hook connection, #951).
+    pub caps: Vec<String>,
 }
 
 /// Where a helper stands against hostd.
@@ -68,15 +72,33 @@ pub fn parse(text: &str) -> Vec<Helper> {
     HELPERS
         .iter()
         .filter_map(|(name, unit)| {
-            let h = v.get(name)?;
+            let h = v.get(name).filter(|h| !h.is_null())?;
             Some(Helper {
                 name,
                 unit,
                 reachable: h["reachable"].as_bool().unwrap_or(false),
                 version: h["version"].as_str().map(str::to_owned),
+                caps: h["caps"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
         })
         .collect()
+}
+
+/// Whether the crewmates run as Linux users of their own: the spawn helper answers. `Some(false)` when it is listed and
+/// its socket does not accept (no isolation on this server: every crewmate is the crew user and reads the others'
+/// environment), `None` when the server said nothing about helpers.
+pub fn separate_users(helpers: &[Helper]) -> Option<bool> {
+    helpers
+        .iter()
+        .find(|h| h.name == "spawn")
+        .map(|h| h.reachable)
 }
 
 /// A helper against hostd's version. One that answers but reports no version predates the question: behind.
@@ -144,6 +166,24 @@ pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> 
     out
 }
 
+/// Whether hook calls of the crewmates are bound to their task (#951), in `atlas crew status --json`: `active` when the
+/// spawn helper advertises `peer_task`, and the `kernel.yama.ptrace_scope` of the server (`null` where there is none).
+/// With scope 0 a task can `ptrace` a sibling of its user and be it, so the binding holds only as far as Yama does.
+pub fn binding(helpers: &[Helper], text: &str) -> Value {
+    let active = helpers
+        .iter()
+        .any(|h| h.name == "spawn" && h.caps.iter().any(|c| c == "peer_task"));
+    let ptrace_scope = serde_json::from_str::<Value>(text.trim())
+        .ok()
+        .and_then(|v| v["hook_binding"]["ptrace_scope"].as_u64());
+    json!({ "active": active, "ptrace_scope": ptrace_scope })
+}
+
+/// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
+pub fn binding_line(binding: &Value) -> Option<String> {
+    (binding["ptrace_scope"].as_u64() == Some(0)).then(|| t!("cmd_crew_hook_binding_ptrace"))
+}
+
 /// The crewmates whose engine has no sealed configuration directory on the server, from hostd's `info`
 /// (`engine_unsealed`, an object of crewmate id to engine, R16): `"<id> (<engine>)"` each; empty when hostd names none, or
 /// is a version that does not say.
@@ -181,6 +221,7 @@ pub fn json(helpers: &[Helper], hostd: Option<&str>) -> Value {
                     "unit": h.unit,
                     "reachable": h.reachable,
                     "version": h.version,
+                    "caps": h.caps,
                     "state": state(h, hostd).name(),
                 })
             })
@@ -199,7 +240,60 @@ mod tests {
             unit,
             reachable,
             version: version.map(str::to_owned),
+            caps: vec![],
         }
+    }
+
+    // The status of a server whose crewmates share one Linux user says so: the spawn helper is listed and not reachable. A
+    // server that answered nothing, or one whose helper accepts, makes no such claim.
+    #[test]
+    fn the_status_tells_a_server_where_crewmates_share_one_user() {
+        let down = parse(
+            r#"{"spawn":{"reachable":false,"version":null},"provision":{"reachable":false,"version":null}}"#,
+        );
+        assert_eq!(separate_users(&down), Some(false));
+        let up = parse(
+            r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"}}"#,
+        );
+        assert_eq!(separate_users(&up), Some(true));
+        assert_eq!(separate_users(&parse("")), None);
+    }
+
+    // #951: a helper that advertises `peer_task` binds hook calls to their task; the server's Yama setting says how far
+    // that holds. Neither is read from anything but the report.
+    #[test]
+    fn the_report_says_whether_hook_calls_are_bound_and_what_yama_allows() {
+        let on = r#"{"spawn":{"reachable":true,"version":"1.5.0","caps":["peer_task"]},"provision":{"reachable":true,"version":"1.5.0"},"hook_binding":{"ptrace_scope":1}}"#;
+        let helpers = parse(on);
+        assert_eq!(
+            binding(&helpers, on),
+            json!({"active": true, "ptrace_scope": 1})
+        );
+        assert_eq!(binding_line(&binding(&helpers, on)), None);
+        let off = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"hook_binding":{"ptrace_scope":0}}"#;
+        let b = binding(&parse(off), off);
+        assert_eq!(b, json!({"active": false, "ptrace_scope": 0}));
+        assert!(binding_line(&b).is_some_and(|l| l.contains("ptrace")));
+        assert_eq!(
+            binding(&[], ""),
+            json!({"active": false, "ptrace_scope": null})
+        );
+    }
+
+    // The containers helper is listed (and compared with hostd like the others) only on a server that has it; elsewhere its entry
+    // is `null` and nothing is said about it.
+    #[test]
+    fn the_containers_helper_is_listed_only_where_it_is_installed() {
+        let without = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"containers":null}"#;
+        assert_eq!(
+            parse(without).iter().map(|h| h.name).collect::<Vec<_>>(),
+            ["spawn", "provision"]
+        );
+        let with = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"containers":{"reachable":true,"version":"1.4.0"}}"#;
+        let helpers = parse(with);
+        let c = helpers.iter().find(|h| h.name == "containers").unwrap();
+        assert_eq!(c.unit, "atlas-crew-containers");
+        assert_eq!(state(c, Some("1.5.0")), State::Behind);
     }
 
     #[test]
@@ -306,7 +400,7 @@ mod tests {
         );
         assert_eq!(
             v[0],
-            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "state": "behind"})
+            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "caps": [], "state": "behind"})
         );
         assert_eq!(v[1]["state"], "unknown");
     }

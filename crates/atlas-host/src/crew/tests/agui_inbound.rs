@@ -1144,7 +1144,11 @@ async fn the_credential_is_resolved_only_from_the_crewmates_own_secrets() {
     let store = &rig.hub.crew.store;
     let g = store.create_group("g", &[]).unwrap();
     store
-        .set_group_secret(&g.id, "GROUP_ONLY", "group-value")
+        .put_secret(
+            &crate::crew::store::secrets::Owner::Group(g.id.clone()),
+            "GROUP_ONLY",
+            &crate::crew::store::secrets::Put::env("group-value"),
+        )
         .unwrap();
     store.assign_group(&rig.id, Some(&g.id)).unwrap();
     let t = rig.task("go").await;

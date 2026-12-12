@@ -53,6 +53,11 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "a crewmate's recordings and recording.json in the crew store, never in its tree; the reference is checked to be a name",
     ),
     (
+        "crew/heavy_guard.rs",
+        "the machine's heavy queue directory (a path of the server's own, never one a crewmate names) and /proc; a crewmate's \
+         job records in it are read only as non-symlink regular files, and the helper proves a holder before it signals",
+    ),
+    (
         "crew/audit/mod.rs",
         "hostd's own audit log under the hostd dir",
     ),
@@ -172,12 +177,28 @@ const STORE_ONLY: &[(&str, &str)] = &[
 /// through the helper for an isolated crewmate, or hostd's own tool with hostd's own arguments (relative to `src/`).
 const PROGRAMS: &[(&str, &str)] = &[
     (
+        "crew/mcp_exec.rs",
+        "the owner's registered MCP server, started as the crewmate by the engine's own `atlas crew mcp-exec`, never by hostd",
+    ),
+    (
+        "crew/mcp_gate.rs",
+        "`atlas crew secret exec` (which leases the secret and starts the owner's MCP server), started as the crewmate by the engine's own `atlas crew mcp-gate`, never by hostd",
+    ),
+    (
         "crew/voice/engine.rs",
         "whisper-cli and ffmpeg from hostd's own voice dir (installed by `atlas crew voice install`) or the server's ffmpeg, on files hostd wrote in its own scratch dir, with hostd's own arguments",
     ),
     (
+        "crew/secrets/agent.rs",
+        "`atlas crew secret exec`: the command the agent itself asked for, started by the process that is the crewmate (never by hostd), with the value in its environment alone",
+    ),
+    (
         "crew/github/app/gh_shim.rs",
         "the crewmate's own `gh`, started by the process that is the crewmate (never by hostd), with a token for that call",
+    ),
+    (
+        "crew/docker_shim.rs",
+        "the crewmate's own `docker`, started by the process that is the crewmate (never by hostd), against the crewmate's own daemon",
     ),
     (
         "agents/integrations.rs",

@@ -141,7 +141,7 @@ impl Audit {
             .store
             .list_crewmates()
             .iter()
-            .flat_map(|c| redact::secrets_of(&self.store, &c.id))
+            .flat_map(|c| self.secrets(&c.id))
             .collect();
         let logs = self.logs(o.crewmates.as_deref(), o.crew, o.mobile);
         let mut heads: Vec<LogHead> = vec![];
@@ -149,7 +149,7 @@ impl Audit {
         let mut sections = String::new();
         for log in &logs {
             let secrets = match log.id.strip_prefix("crewmate:") {
-                Some(id) => redact::secrets_of(&self.store, id),
+                Some(id) => self.secrets(id),
                 None => all_secrets.clone(),
             };
             let mut lines = self.lines_of(&log.path, o.archives);

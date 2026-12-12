@@ -115,6 +115,22 @@ export type TaskAction =
 			code: string;
 			reason: string;
 	  }
+	/**
+	 * A tool call is held for the owner and nothing runs while it waits (#712): the run ended, the task continues when the call
+	 * is answered (with `agent_approve`, as a live one) and ends at `expires_at` (unix seconds) if nobody does. `decision` is set
+	 * once it was answered and the task waits in the queue to continue.
+	 */
+	| {
+			kind: "approval";
+			req: string;
+			tool: string;
+			created_at: number;
+			suspended_at: number;
+			expires_at: number;
+			decision?: { allow: boolean };
+			code: string;
+			reason: string;
+	  }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -226,6 +242,10 @@ export interface PendingApproval {
 	rule?: { id: string; label?: string; reason?: string; scope?: string };
 	/** When the wait ends by itself (unix seconds). */
 	expires_at?: number;
+	/** The run ended at this call and nothing runs while it waits (#712): the task continues when it is answered. */
+	suspended?: boolean;
+	/** The run may end if this waits long (the crew server has durable approvals for this crewmate). */
+	suspendable?: boolean;
 	/** The same call a restart interrupted, asked again. */
 	reasked_after_restart?: boolean;
 }
@@ -250,6 +270,8 @@ export interface Crewmate {
 	agent: string;
 	/** Legacy two-value form, kept by hostd: `auto` exactly when `mode` is `bypass`. Read `mode`. */
 	approval: "ask" | "auto";
+	/** What it may use on its own (`limits.json`, cap `crew_limits`); `containers` is its own rootless Docker (cap `crew_containers`). */
+	limits?: { memory_max?: number; concurrency?: number; max_queued?: number; containers?: boolean };
 	/** The permission mode. Absent on a crew server whose hostd predates permission modes (read it with `modeOf`). */
 	mode?: PermissionMode;
 	state: CrewmateState;
@@ -285,6 +307,8 @@ export interface Crewmate {
 	engine_unsealed?: boolean;
 	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
 	engine_mcp_not_exclusive?: boolean;
+	/** Its hook calls are tied to a task only by a token that ends with the task, because it does not run as its own Linux user (isolation): a task can read a sibling's. Absent when isolated (#1091). */
+	hook_task_unbound?: boolean;
 	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
 	over_budget?: boolean;
 	/** Its budget and what it used today; absent while nothing limits it (#692). */
@@ -353,8 +377,16 @@ export interface TaskReview {
 	files_total: number;
 	additions: number;
 	deletions: number;
-	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. */
-	gate?: { ran: boolean; command: string; exit_code?: number | null; ran_at?: number; heavy?: boolean };
+	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. `running`: the task ended while the run went on, the server updates it when it ends. `error`: why a run has no verdict of its own (it ran out of memory, it was cancelled). */
+	gate?: {
+		ran: boolean;
+		command: string;
+		exit_code?: number | null;
+		ran_at?: number;
+		heavy?: boolean;
+		running?: boolean;
+		error?: string;
+	};
 	captures?: { name: string; path: string; mime: string }[];
 	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
 	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };

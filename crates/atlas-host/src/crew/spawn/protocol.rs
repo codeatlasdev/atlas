@@ -41,6 +41,11 @@ pub struct SpawnReq {
     pub cols: u16,
     #[serde(default = "default_rows")]
     pub rows: u16,
+    /// The task this process works for (#951), when it is a task's agent: what the helper answers a
+    /// [`Request::PeerTask`] with for a connection made by this process or any of its descendants. Absent from
+    /// an older hostd, and for a spawn that is no task's (a sign-in terminal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// Run `git` as the crewmate, in its own tree, and answer with its output. hostd never runs git in a
@@ -125,15 +130,76 @@ pub enum Request {
     },
     /// Whether agents run under a memory cap, and which.
     MemoryCap,
+    /// Give one crewmate's leaf its CPU and disk caps (#710); a field that is `None` is no cap, so a request always
+    /// says the whole set and removing a cap is leaving it out. Answered with what the helper can apply here.
+    SetUserLimits {
+        user: String,
+        #[serde(flatten)]
+        limits: super::limits::Limits,
+    },
+    /// What the helper can apply (CPU, disk) on this machine.
+    Controllers,
+    /// The counters of a crewmate's leaf: CPU used and throttled, memory now and at its peak, memory kills, disk.
+    LeafStats {
+        user: String,
+    },
+    /// End a crewmate's heavy-queue holder that passed its limit: `pid` must be a process of `user` that holds the
+    /// flock of `slot-<slot>.lock` in the crew's queue directory. The helper proves that itself; a pid it cannot prove is
+    /// refused and nothing is signalled.
+    EndHeavy {
+        user: String,
+        pid: u32,
+        slot: u32,
+    },
     /// Run git as a crewmate; the reply carries what it wrote to stdout as an fd.
     Git(GitReq),
+    /// Start the crewmate's rootless container daemon (`dockerd-rootless.sh`) as the crewmate, **inside its network
+    /// namespace** and its memory leaf, and answer once its socket (`<crewmate dir>/run/docker.sock`) exists. Idempotent: a
+    /// daemon that is up is left alone. Nothing of the command comes from the request: the helper builds it. Refused on a
+    /// server that does not run crewmates in namespaces (a container's published ports would be on the host's loopback).
+    ContainersUp {
+        user: String,
+    },
+    /// End the crewmate's container daemon and, with it, every container it started (they are in its own PID namespace).
+    ContainersDown {
+        user: String,
+    },
     /// Read a file as the crewmate: what the crewmate's own user can read, at most [`READ_MAX`] bytes, a regular file only. The reply
     /// carries the bytes as an fd. For a file hostd must read but whose path the crewmate may have swapped for a link (the owner's
     /// `OPENCODE_CONFIG`): hostd (which reads every crewmate's sealed files) would follow the link, the crewmate's user cannot.
     ReadFile(ReadReq),
     /// The version of this helper: `atlas crew status` compares it with hostd's, because a helper that was not
-    /// restarted after an update keeps running the old code (#693).
+    /// restarted after an update keeps running the old code (#693). It also lists what the helper can do
+    /// ([`CAP_PEER_TASK`]): a request an older helper does not know closes the connection, so hostd asks first.
     Version,
+    /// Which task of which crewmate holds the TCP connection `peer` (its client end, as the server sees it
+    /// accept) made to `local` (the hook port) on loopback (#951). The answer is what the kernel says: the
+    /// processes that hold the socket, and the live task each descends from. Never what the caller wrote.
+    PeerTask {
+        /// The crewmate's user (`atlas-cm-<slug>`) the request claims to be from: the helper reads only that crewmate's
+        /// agents' network views and processes, so another crewmate's load or sockets never change the answer.
+        user: String,
+        peer: std::net::SocketAddr,
+        local: std::net::SocketAddr,
+    },
+    /// The memory budget of every heavy job together (bytes; the `heavy_memory_max` setting, or the computed default,
+    /// `cgroup::compute_heavy_cap`): the `memory.max` of the crew-wide heavy node, where the `gate` tool's
+    /// `atlas run --heavy` runs outside the crewmate's own leaf. Answered with `MemoryCap` (the budget now).
+    SetHeavyMemory {
+        bytes: u64,
+    },
+}
+
+/// What [`Response::Version`] lists when the helper answers [`Request::PeerTask`].
+pub const CAP_PEER_TASK: &str = "peer_task";
+
+/// A task of a crewmate, as the helper knows it from the spawn that started its agent.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TaskRef {
+    /// The crewmate's user (`atlas-cm-<slug>`).
+    pub user: String,
+    /// The task id the spawn was labelled with (`SpawnReq.task`).
+    pub task: String,
 }
 
 /// The helper's answer. A successful `Spawn` carries one fd next to this message.
@@ -155,9 +221,18 @@ pub enum Response {
         /// Which setting set `oom_cap` (#807). Absent from an older helper: the server's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         oom_source: Option<super::cgroup::CapSource>,
+        /// Another session of the same crewmate ran while this one did (`concurrency` above 1, a terminal agent, the
+        /// capture runner), so the leaf's kill may not have been this session's process. Absent from an older helper:
+        /// false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        oom_shared: bool,
     },
     /// Answer to `MemoryCap` and `SetMemoryCap`.
     MemoryCap(super::cgroup::Status),
+    /// Answer to `SetUserLimits` and `Controllers`.
+    Controllers(super::limits::Controllers),
+    /// Answer to `LeafStats`.
+    LeafStats(super::limits::LeafStats),
     Cwd {
         path: String,
     },
@@ -174,10 +249,25 @@ pub enum Response {
         code: Option<i32>,
         timed_out: bool,
     },
-    /// Answer to `Version`.
+    /// Answer to `Version`. `caps` and `warnings` are absent from an older helper.
     Version {
         version: String,
+        #[serde(default)]
+        caps: Vec<String>,
+        /// Things hostd should audit: a state file the helper could not read and ignored.
+        #[serde(default)]
+        warnings: Vec<String>,
     },
+    /// Answer to `PeerTask`: the owner of the connection (`None`: no such connection in any live task's network
+    /// view), how many processes held its socket, and the distinct live tasks they descend from.
+    PeerTask {
+        user: Option<String>,
+        holders: usize,
+        tasks: Vec<TaskRef>,
+    },
+    /// Answer to `PeerTask` when the helper already runs as many lookups as it allows: try again in a moment. Typed, so
+    /// nothing reads an error text to tell it from a refusal.
+    Busy,
     /// The request was refused or failed; `reason` is for humans and logs.
     Error {
         reason: String,

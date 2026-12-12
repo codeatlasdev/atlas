@@ -1,0 +1,31 @@
+{
+  "pt-BR": {
+    "mobile_crew_resources_cores": "24b701b8cfa0",
+    "mobile_crew_resources_cpu": "c777ff0cf26b",
+    "mobile_crew_resources_cpu_box": "f5b49fab6456",
+    "mobile_crew_resources_error": "60f6f02c42b8",
+    "mobile_crew_resources_from": "a15a5b43bf1c",
+    "mobile_crew_resources_heavy": "78dbd808eb61",
+    "mobile_crew_resources_hold_box": "630bce47dc48",
+    "mobile_crew_resources_intro": "dc8d6f48318c",
+    "mobile_crew_resources_invalid": "454e4b903473",
+    "mobile_crew_resources_io_read": "541d7e4f5a0e",
+    "mobile_crew_resources_io_write": "24fcd3215129",
+    "mobile_crew_resources_mb": "444e026cb981",
+    "mobile_crew_resources_minutes_from": "b9a635264c00",
+    "mobile_crew_resources_no_cap": "207b00765d6c",
+    "mobile_crew_resources_no_limit": "69d9f48accd7",
+    "mobile_crew_resources_own": "bc7bd5a2855f",
+    "mobile_crew_resources_own_hint": "c2e6796339cf",
+    "mobile_crew_resources_read_box": "982443142756",
+    "mobile_crew_resources_slowed": "75b95e5c7324",
+    "mobile_crew_resources_source_built_in": "477744c8e3e2",
+    "mobile_crew_resources_source_crewmate": "414d86bcb0bc",
+    "mobile_crew_resources_source_group": "e1a7f9e81861",
+    "mobile_crew_resources_source_server": "c16e910c0019",
+    "mobile_crew_resources_title": "de426ff2905e",
+    "mobile_crew_resources_unavailable": "b11e5de5d498",
+    "mobile_crew_resources_used": "7f9d10418214",
+    "mobile_crew_resources_write_box": "8889842e9052"
+  }
+}

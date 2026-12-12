@@ -490,8 +490,8 @@ fn every_unit_atlas_owns_is_unmasked_by_the_install_actions() {
         .collect();
     assert_eq!(
         units.len(),
-        5,
-        "the spawn and provision sockets and services, and the egress oneshot"
+        7,
+        "the spawn and provision sockets and services, and the egress, net and net-docker oneshots"
     );
     for (file, contents) in &units {
         let name = file.rsplit('/').next().unwrap();

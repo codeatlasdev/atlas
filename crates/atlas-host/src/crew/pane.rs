@@ -34,6 +34,14 @@ pub(crate) fn task_id<'a>(pane_key: &'a str, id: &str) -> Option<&'a str> {
     pane_key.splitn(3, ':').nth(2).filter(|t| is_plain_name(t))
 }
 
+/// The task a spawn is for: the one `ATLAS_PANE_KEY` of its environment names (set by hostd for every agent of a
+/// task). `None` for a process that is no task's agent. The spawn helper labels the session with it (#951).
+#[cfg(unix)]
+pub(crate) fn task_of_env(env: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    let pane = env.get("ATLAS_PANE_KEY")?;
+    task_id(pane, crewmate_id(pane)?).map(str::to_string)
+}
+
 /// Whether `name` is one normal path component: not empty, not `.` or `..`, no separator, no NUL, never
 /// absolute. `dir.join(name)` then stays directly under `dir`.
 pub(crate) fn is_plain_name(name: &str) -> bool {

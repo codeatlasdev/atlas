@@ -235,7 +235,9 @@ void main() {
           ),
           [_mac],
           overrides: [
-            crewmateTasksProvider.overrideWith((_, _) => gate.future),
+            crewmateTasksProvider.overrideWith2(
+              (arg) => _GatedTasks(gate.future, arg),
+            ),
           ],
         ),
       );
@@ -645,4 +647,13 @@ void main() {
       },
     );
   });
+}
+
+/// A thread whose tasks arrive when the test says so.
+class _GatedTasks extends CrewTasksNotifier {
+  _GatedTasks(this._tasks, super.arg);
+  final Future<List<CrewmateTask>> _tasks;
+
+  @override
+  Future<List<CrewmateTask>> build() => _tasks;
 }

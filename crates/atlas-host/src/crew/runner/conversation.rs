@@ -43,7 +43,13 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
-    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id);
+    // Containers, when the owner turned them on for this crewmate: the daemon is up before its first command needs it.
+    if let Err(e) = crate::crew::containers::ensure(hub, &crewmate.id).await {
+        finish_task(hub, crewmate, &mut task, Err(e), vec![]);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
+    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id, &task.id);
 
     // The engines that can ask (claude, omp) are always launched in ask mode, with no bypass flag, and hostd decides
     // each call from the crewmate's current mode (`crew::approval`). So are codex and opencode, through hostd's gate
@@ -101,6 +107,15 @@ pub(super) async fn run_one_conversational(
             }
         }
     };
+    // The task waits in the queue with the owner's decision on a call it was suspended at: its session continues.
+    let mut resume = super::suspend::resume_from_card(hub, crewmate, &mut task).await;
+    // Held until the turn starts: a run that ends before it audits the ticket as unused.
+    let tickets = super::suspend::TicketGuard::new(
+        hub,
+        &crewmate.id,
+        &task.id,
+        resume.as_mut().and_then(|r| r.ticket.take()),
+    );
     // A slot for the agent, then mark running. A task cancelled while it prepared or waited for a slot never gets
     // its agent: the store has the cancel (#292). If running cannot be stored the task is failed (clients told) and
     // nothing starts.
@@ -144,6 +159,8 @@ pub(super) async fn run_one_conversational(
         pane_key: &pane_key,
         hook: (hook_port, &hook_token),
         ctx: &ctx,
+        pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
+        tickets: &tickets,
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -161,22 +178,35 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
-    let continues_session = task.resumed
-        && hub
-            .crew
-            .store
-            .load_session(&crewmate.id)
-            .session_id
-            .is_some();
+    let continues_session = resume.is_some()
+        || (task.resumed
+            && hub
+                .crew
+                .store
+                .load_session(&crewmate.id)
+                .session_id
+                .is_some());
     // What the journal says about the external calls of earlier runs: after the prompt (never before the task text).
     let note = super::uncertain::note_for(hub, crewmate, &task, !continues_session, &decided);
-    let first = if continues_session {
+    let first = if let Some(r) = &resume {
+        format!("{}{note}", r.prompt)
+    } else if continues_session {
         format!("{}{note}", resume_prompt(&task.prompt))
     } else {
         format!("{full_prompt}{note}")
     };
-    match turn.run(&mut task, &first).await {
-        Ok((reply, usage, env)) => {
+    let ran = turn.run(&mut task, &first).await;
+    // The run ended at a held call that waits for the owner with nothing running: the task is parked on its card.
+    match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot).await {
+        super::suspend::After::No => {}
+        super::suspend::After::Parked => return,
+        super::suspend::After::Ended => {
+            triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            return;
+        }
+    }
+    match ran {
+        Ok((reply, env)) => {
             // Check for ATLAS_ACTION in the reply.
             let authors = hub.crew.store.crewmate_authors(&crewmate.id);
             let action = parse_atlas_action_for(&reply, authors.as_deref());
@@ -187,7 +217,7 @@ pub(super) async fn run_one_conversational(
                     park_task(hub, crewmate, &mut task, action.clone());
                     answer_action_turn(&turn, &mut task, &action).await;
                 }
-                _ => finish_turn(&turn, &mut task, Some((reply, usage, env)), &mut slot).await,
+                _ => finish_turn(&turn, &mut task, Some((reply, env)), &mut slot).await,
             }
         }
         Err(e) => {
@@ -199,6 +229,9 @@ pub(super) async fn run_one_conversational(
     triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
 }
 
+/// The error of a turn that did not start because this hostd has handed over (never recorded: the successor resumes the task).
+const HANDING_OVER: &str = "hostd is handing over to a new version";
+
 /// What one engine turn of this task needs, so the first turn and the one after an answered action
 /// are the same call.
 struct Turn<'a> {
@@ -209,27 +242,32 @@ struct Turn<'a> {
     pane_key: &'a str,
     hook: (u16, &'a str),
     ctx: &'a Ctx,
+    /// The session the next turn runs in instead of the crewmate's stored one: a task continuing after a suspended call.
+    pinned: parking_lot::Mutex<Option<crate::crew::store::CrewmateSession>>,
+    /// The ticket of a task resuming after an allowed call, handed to the turn when it starts.
+    tickets: &'a super::suspend::TicketGuard<'a>,
 }
 
 impl Turn<'_> {
     /// Run `prompt` as one turn on the stored session, save the new session and the usage, and return
-    /// `(reply, usage, env the turn ran with)`. Each tool call the engine's output reports while the turn
+    /// `(reply, env the turn ran with)`. Each tool call the engine's output reports while the turn
     /// runs becomes a step of `task`, a `tool_call` audit line and a `crewmate_task` push, as a terminal
     /// agent's hook does; the steps stay on `task` however the turn ends.
     async fn run(
         &self,
         task: &mut Task,
         prompt: &str,
-    ) -> Result<
-        (
-            String,
-            Option<crate::crew::store::UsageRecord>,
-            BTreeMap<String, String>,
-        ),
-        String,
-    > {
+    ) -> Result<(String, BTreeMap<String, String>), String> {
         let (hub, crewmate) = (self.hub, self.crewmate);
-        let session = hub.crew.store.load_session(&crewmate.id);
+        // A hostd that handed over starts no turn: it would be orphaned by the exit while the successor resumes the task.
+        if hub.crew.handoff.is_over() {
+            return Err(HANDING_OVER.into());
+        }
+        let session = self
+            .pinned
+            .lock()
+            .take()
+            .unwrap_or_else(|| hub.crew.store.load_session(&crewmate.id));
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
         // where the provider setup puts a custom provider key, so every engine can reach it without a
         // per-crewmate secret.
@@ -241,6 +279,16 @@ impl Turn<'_> {
         env.extend(crate::crew::github::app::agent_env(hub, &crewmate.id, self.pane_key).await);
         // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
         env.extend(hub.crew.devenv.env(&task.id));
+        // What bounds a heavy-queue job of this agent: the end of the task's wall time and the hold a slot may have
+        // (`atlas run --heavy`, #710).
+        env.extend(crate::crew::resources::heavy_env(
+            hub,
+            &crewmate.id,
+            &task.id,
+            task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+        ));
+        // Where hostd is for this crewmate, and its container daemon: hostd's own, they win over a secret.
+        env.extend(self.ctx.extra_env(hub, &crewmate.id));
         // What the engine's stream says the agent ran, for the guards (`runner::tape`).
         let task_id = self
             .pane_key
@@ -251,11 +299,13 @@ impl Turn<'_> {
         // Registered for the length of the turn: a cancel or a pause fires it (`runner::cancel_with`).
         // `cancel_with` stores `Cancelled` before it looks the handle up, so one that landed before
         // this registration is seen here instead of being lost.
-        let cancel = engine::TurnCancel::new();
+        let cancel = engine::TurnCancel::for_turn();
         // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
         hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());
-        if was_cancelled(hub, &crewmate.id, &task_id) {
+        // Registered first, looked at after: the handover that began between the check above and here sees this turn or this
+        // sees the handover.
+        if was_cancelled(hub, &crewmate.id, &task_id) || hub.crew.handoff.is_over() {
             cancel.fire();
         }
         // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.
@@ -375,7 +425,7 @@ impl Turn<'_> {
             );
             let mut t = live.lock();
             if t.steps.len() < MAX_STEPS {
-                let step = tool_step(tool, args, t.title.clone());
+                let step = tool_step(hub, &crewmate.id, tool, args, t.title.clone());
                 t.steps.push(step.clone());
                 store_step(hub, &crewmate.id, &t, &step);
                 if let Some(h) = hub.crew.hub_arc() {
@@ -384,11 +434,41 @@ impl Turn<'_> {
                 }
             }
         };
+        // The reply as the engine writes it, for the clients that asked (`crew::stream`).
+        let text = |ev: engine::TextEvent<'_>| match ev {
+            engine::TextEvent::Delta(t) => hub.crew.streams.delta(hub, &crewmate.id, &task_id, t),
+            engine::TextEvent::End => hub.crew.streams.end(hub, &crewmate.id, &task_id),
+        };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
         let recorder = crate::crew::record::start(hub, &crewmate.id);
         let exec = self.ctx.exec().with_recorder(recorder.clone());
+        // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
+        // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
+        // omp also reads a repository's own MCP servers unless it can be told to load only hostd's (`--only-mcp`): without
+        // the flag it is given no external server.
+        let exclusive = if crate::crew::capability::names::sanitizes(&self.engine_cfg.kind) {
+            engine::omp_mcp::support(&exec, &cancel).await.exclusive
+        } else {
+            true
+        };
+        let rendered = crate::crew::capability::render(
+            &hub.crew.capabilities,
+            &hub.crew.store,
+            crewmate,
+            &engine::launch::atlas_exe(),
+            exclusive,
+        );
+        // What a server says (its tool descriptions and instructions) reaches the model from the first turn: a server the
+        // owner did not vouch for taints the task before it starts.
+        if rendered.untrusted {
+            crate::crew::capability::taint(hub, &crewmate.id, &task_id, "mcp");
+        }
+        crate::crew::capability::report_unavailable(hub, &crewmate.id, &task_id, &rendered);
+        let health = |server: &str, status: &str| {
+            crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)
+        };
         let agui_dir = hub.crew.store.crewmate_dir(&crewmate.id);
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
@@ -403,6 +483,8 @@ impl Turn<'_> {
             &task_id,
             task.run.budget.as_ref().and_then(|b| b.wall_minutes),
         );
+        // The turn starts now: the allowed call may pass once, and what it does not use is audited when it ends.
+        self.tickets.hand_over();
         let turn = engine::run_turn(engine::TurnCtx {
             engine: self.engine_cfg,
             session,
@@ -416,8 +498,11 @@ impl Turn<'_> {
             extra_env: &env,
             work_dir: self.work_dir,
             tools: Some(&tools),
+            text: Some(&text),
             cancel: &cancel,
             exec: &exec,
+            mcp: &rendered.servers,
+            health: Some(&health),
             agui_dir: Some(&agui_dir),
         })
         .await;
@@ -425,6 +510,10 @@ impl Turn<'_> {
             r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
         }
         drop(wall);
+        // A call the owner allowed that this turn did not make again is not allowed any more.
+        super::suspend::drop_tickets(hub, &crewmate.id, &task_id);
+        // A message the engine did not close (the turn failed or was cancelled in the middle of it) ends with the turn.
+        hub.crew.streams.end(hub, &crewmate.id, &task_id);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
         // The tripwire fired: the gate was not there for a call the engine ran. That is the task's end, whatever the turn
@@ -446,6 +535,10 @@ impl Turn<'_> {
             );
         }
         let turn = turn.map_err(|e| denied.lock().take().unwrap_or(e))?;
+        // This turn's own session, for a suspension to pin (`runner::suspend`): the crewmate's file is shared by its tasks.
+        hub.crew
+            .approvals
+            .set_turn_session(&task_id, turn.session.clone());
         if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
             // The next turn would start a new conversation instead of continuing this one.
             // i18n-ignore: log
@@ -453,6 +546,13 @@ impl Turn<'_> {
                 "atlas crew: crewmate {} ({}): cannot save the session: {e}",
                 crewmate.id, self.pane_key
             );
+        }
+        #[cfg(test)]
+        {
+            let hook = super::testing::TEST_AFTER_SESSION_SAVED.lock().clone();
+            if let Some(hook) = hook {
+                hook(&turn.session);
+            }
         }
         if let Some(u) = &turn.usage {
             // The counters of the day take the turn first, so a record that cannot be written still counts as spent. The
@@ -465,11 +565,16 @@ impl Turn<'_> {
             }
             // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
             crate::crew::delegation::carve::spent(hub, task, u);
-            if let Err(e) = hub
-                .crew
-                .store
-                .append_usage(&crewmate.id, &self.engine_cfg.kind, now, u)
-            {
+            // The task's usage is every turn it took, not the last one: a task that asked a question or delegated and
+            // waited is two or more turns (`Task::usage`).
+            task.usage.get_or_insert_with(Default::default).add(u);
+            if let Err(e) = hub.crew.store.append_usage_of_task(
+                &crewmate.id,
+                &self.engine_cfg.kind,
+                now,
+                &task_id,
+                u,
+            ) {
                 // i18n-ignore: log
                 eprintln!(
                     "atlas crew: crewmate {} ({}): cannot record usage: {e}",
@@ -477,7 +582,7 @@ impl Turn<'_> {
                 );
             }
         }
-        Ok((turn.reply, turn.usage, env))
+        Ok((turn.reply, env))
     }
 }
 
@@ -519,7 +624,12 @@ async fn answer_action_turn(
         if task.state != TaskState::Running {
             running_again(hub, crewmate, task);
         }
-        match turn.run(task, &follow_up).await {
+        let ran = turn.run(task, &follow_up).await;
+        match super::suspend::after_turn(hub, crewmate, task, &mut slot).await {
+            super::suspend::After::No => {}
+            super::suspend::After::Parked | super::suspend::After::Ended => return,
+        }
+        match ran {
             Ok(reply2) => {
                 let authors = hub.crew.store.crewmate_authors(&crewmate.id);
                 match parse_atlas_action_for(&reply2.0, authors.as_deref()) {
@@ -542,12 +652,8 @@ async fn answer_action_turn(
     }
 }
 
-/// One turn's reply: the text, the usage the engine reported, and the env the turn ran with.
-type Reply = (
-    String,
-    Option<crate::crew::store::UsageRecord>,
-    BTreeMap<String, String>,
-);
+/// One turn's reply: the text and the env the turn ran with.
+type Reply = (String, BTreeMap<String, String>);
 
 /// A turn's reply ends the task, unless the turn delegated with `wait` (`crew::delegation`): then the task waits for the
 /// delegated one to end, with its slot given back, and takes a second turn whose prompt carries the outcome and the
@@ -563,7 +669,7 @@ async fn finish_turn(
     loop {
         let Some(child) = super::delegated::waiting_child(hub, &crewmate.id, &task.id) else {
             match reply {
-                Some((text, usage, env)) => settle_reply(turn, task, text, usage, &env).await,
+                Some((text, env)) => settle_reply(turn, task, text, &env).await,
                 None => finish_task(
                     hub,
                     crewmate,
@@ -588,7 +694,12 @@ async fn finish_turn(
             return;
         };
         *slot = Some(s);
-        match turn.run(task, &follow_up).await {
+        let ran = turn.run(task, &follow_up).await;
+        match super::suspend::after_turn(hub, crewmate, task, slot).await {
+            super::suspend::After::No => {}
+            super::suspend::After::Parked | super::suspend::After::Ended => return,
+        }
+        match ran {
             Ok(r) => reply = Some(r),
             Err(e) => {
                 finish_task(hub, crewmate, task, Err(e), vec![]);
@@ -604,11 +715,12 @@ async fn settle_reply(
     turn: &Turn<'_>,
     task: &mut Task,
     reply: String,
-    usage: Option<crate::crew::store::UsageRecord>,
     env: &BTreeMap<String, String>,
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
-    task.usage = usage;
+    // Every field the reply lands in (`reply`, `reply_full`, `spoken`, `result`) is made from this one text: a value
+    // the agent printed (a leased secret, a minted token) is `[secret:NAME]` in all of them.
+    let reply = hub.crew.audit.scrubbed_full(&crewmate.id, &reply);
     // The guards read the work tree with git: a dry run has none, and its recording proves no claim either way.
     let reply = match hub.crew.hub_arc().filter(|_| hub.crew.dry_run().is_none()) {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {

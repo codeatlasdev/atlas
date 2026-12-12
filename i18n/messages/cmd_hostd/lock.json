@@ -1,5 +1,7 @@
 {
   "pt-BR": {
+    "cmd_hostd_approval_expired": "192e4666546c",
+    "cmd_hostd_approval_session_gone": "2ae485dfbbf6",
     "cmd_hostd_approval_unanswered": "58ad35305d09",
     "cmd_hostd_ask_restart": "a2d01aaca8be",
     "cmd_hostd_budget_stopped": "2b6df8d11a2c",

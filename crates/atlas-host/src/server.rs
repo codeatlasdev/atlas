@@ -99,6 +99,9 @@ pub(crate) struct Hub {
     /// What each connection asked to be pushed besides what every client gets (`push_wants`, #696): the capabilities
     /// it named, by connection id. A connection that never asked is not in it.
     wants: Mutex<HashMap<u64, std::collections::HashSet<&'static str>>>,
+    /// The connections that asked for `crew_sync` and were refused a push because their queue was full: each is told
+    /// with a `crew_resync` once it has room (#709).
+    lost: Mutex<std::collections::HashSet<u64>>,
     /// Who a connection is when it is not the desktop or the CLI: `phone:<node id>` for a paired phone's
     /// session. The crew audit names the answerer of an approval with it (`origin_of`).
     conn_origins: Mutex<HashMap<u64, String>>,
@@ -154,6 +157,7 @@ impl Hub {
             lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
             subscribers: Mutex::new(HashMap::new()),
             wants: Mutex::new(HashMap::new()),
+            lost: Mutex::new(Default::default()),
             conn_origins: Mutex::new(HashMap::new()),
             lsp_docs: Mutex::new(HashMap::new()),
             agents: Arc::new(crate::agents::AgentHub::default()),
@@ -231,6 +235,10 @@ impl Hub {
         if let Some(update) = crate::update::cached(&self.registry) {
             info["update"] = update;
         }
+        // A crew server also says what its gates may use together (`crew_settings_get.heavy_memory` has the helper's answer).
+        if self.crew_host {
+            info["crew"] = json!({"heavy_memory": crate::crew::memory_cap::heavy_figures(self)});
+        }
         info
     }
 
@@ -290,16 +298,21 @@ impl Hub {
     pub(crate) fn remove_subscriber(&self, id: u64) {
         self.subscribers.lock().remove(&id);
         self.wants.lock().remove(&id);
+        self.lost.lock().remove(&id);
         self.conn_origins.lock().remove(&id);
     }
 
     /// Connection `id` asks to be pushed `caps` (`push_wants`): the ones this hostd knows are kept, and the reply says
     /// which. Asking again replaces what it asked before.
     pub(crate) fn want(&self, id: u64, caps: &[String]) -> Value {
-        let known: Vec<&'static str> = [crate::protocol::PUSH_RUN_EVENTS]
-            .into_iter()
-            .filter(|k| caps.iter().any(|c| c == k))
-            .collect();
+        let known: Vec<&'static str> = [
+            crate::protocol::PUSH_RUN_EVENTS,
+            crate::protocol::PUSH_STREAM,
+            crate::protocol::PUSH_SYNC,
+        ]
+        .into_iter()
+        .filter(|k| caps.iter().any(|c| c == k))
+        .collect();
         self.wants
             .lock()
             .insert(id, known.iter().copied().collect());
@@ -325,9 +338,23 @@ impl Hub {
     }
 
     /// Push `line` to every connection. One over its byte cap (it stopped reading) misses this
-    /// line: a stuck client loses broadcasts (it re-syncs on reconnect) instead of hostd queueing
-    /// them for it. Nothing here blocks, and the other connections are untouched.
+    /// line: a stuck client loses broadcasts instead of hostd queueing them for it, and one that asked for `crew_sync`
+    /// is told with a `crew_resync` once it has room (the others re-sync on reconnect). Nothing here blocks, and the
+    /// other connections are untouched.
     pub(crate) fn broadcast(&self, line: String) {
+        // What the clients that asked for `crew_sync` are pushed instead: the line with the number of its change.
+        let numbered = if self.crew_host {
+            let keys = crate::crew::sync::keys_of(&line);
+            (!keys.is_empty())
+                .then(|| crate::crew::sync::with_rev(&line, self.crew.sync.note(keys)))
+        } else {
+            None
+        };
+        self.send_all(line, numbered);
+    }
+
+    /// `line` to every connection, and `numbered` instead of it to the ones that asked for `crew_sync`.
+    fn send_all(&self, line: String, numbered: Option<String>) {
         // What can move the list of what needs a person is looked at again a moment later (`crew::attention`).
         if self.crew_host
             && crate::crew::events::moves_attention(&line)
@@ -335,9 +362,50 @@ impl Hub {
         {
             self.crew.attention.poke(hub);
         }
-        for tx in self.subscribers.lock().values() {
-            let _ = tx.send(line.clone());
+        let wants = self.wants.lock();
+        for (id, tx) in self.subscribers.lock().iter() {
+            let synced = wants
+                .get(id)
+                .is_some_and(|w| w.contains(crate::protocol::PUSH_SYNC));
+            let one = match (&numbered, synced) {
+                (Some(n), true) => n,
+                _ => &line,
+            };
+            self.push_to(*id, tx, one, synced);
         }
+    }
+
+    /// Queue `line` on connection `id`. A connection that asked for `crew_sync` and is refused (over its cap) is
+    /// remembered; once it has room it is told to read again (`crew_resync`), before anything else it is sent.
+    fn push_to(&self, id: u64, tx: &Out, line: &str, synced: bool) {
+        if synced && tx.pending() < tx.cap() / 4 && self.lost.lock().remove(&id) {
+            let _ = tx.force(crate::crew::events::resync("slow_client", None));
+        }
+        if tx.send(line.to_string()).is_err() && synced && self.lost.lock().insert(id) {
+            self.watch_lost(id);
+        }
+    }
+
+    /// Tell connection `id` to read again once it has room, even if nothing else is pushed to it (the last push of a run
+    /// is the one a stuck client must not stay without): the check runs for a minute, then the connection is left to
+    /// its next push or its reconnect.
+    fn watch_lost(&self, id: u64) {
+        let Some(hub) = self.crew.hub_arc() else {
+            return;
+        };
+        tokio::spawn(async move {
+            for _ in 0..60 {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let tx = hub.subscribers.lock().get(&id).cloned();
+                let Some(tx) = tx else { return };
+                if tx.pending() < tx.cap() / 4 {
+                    if hub.lost.lock().remove(&id) {
+                        let _ = tx.force(crate::crew::events::resync("slow_client", None));
+                    }
+                    return;
+                }
+            }
+        });
     }
 
     /// [`broadcast`](Self::broadcast) to the connections that asked for `cap` (`push_wants`): a client that did not
@@ -351,11 +419,33 @@ impl Hub {
         }
     }
 
+    /// [`broadcast_cap`](Self::broadcast_cap) for text as it is written: a connection whose queue is over half its cap
+    /// misses the chunk (the next one's offset shows the hole), so a slow client never loses a state event to make room
+    /// for text.
+    pub(crate) fn broadcast_text(&self, cap: &str, line: String) {
+        let wants = self.wants.lock();
+        for (id, tx) in self.subscribers.lock().iter() {
+            if wants.get(id).is_some_and(|w| w.contains(cap)) && tx.pending() < tx.cap() / 2 {
+                let _ = tx.send(line.clone());
+            }
+        }
+    }
+
     /// Tell every client a task of `crewmate_id` changed (`crewmate_task`, carrying the task), and the clients that
     /// asked for run events its phase and its final reply (`crew::run_events`). The one place a task's change is
     /// broadcast, so no change of state is missed by them.
     pub(crate) fn broadcast_task(&self, crewmate_id: &str, task: &crate::crew::Task) {
-        self.broadcast(crate::crew::events::task(crewmate_id, Some(task)));
+        use crate::crew::sync::Key;
+        // A client that asked for `crew_sync` is pushed the part of the task a notification needs, with its number: the
+        // rest is one `crew_sync` away, and sending it whole with every step was most of what a run moved (#709).
+        let numbered = self.crew_host.then(|| {
+            let rev = self.crew.sync.note([
+                Key::Task(crewmate_id.to_string(), task.id.clone()),
+                Key::Crewmate(crewmate_id.to_string()),
+            ]);
+            crate::crew::events::task_slim(crewmate_id, task, rev)
+        });
+        self.send_all(crate::crew::events::task(crewmate_id, Some(task)), numbered);
         self.crew.runs.observe(self, crewmate_id, task);
     }
 
@@ -743,6 +833,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
         subscribers: Mutex::new(HashMap::new()),
         wants: Mutex::new(HashMap::new()),
+        lost: Mutex::new(Default::default()),
         conn_origins: Mutex::new(HashMap::new()),
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
@@ -813,6 +904,27 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         // i18n-ignore: log
         eprintln!("hostd: agent hook server: {e}");
     }
+    // The hook tokens of the crew's terminal agents came with their ptys: the successor serves the agents' next calls as before, on
+    // the port its hook server is on now. The crew's recovery waits for the old hostd to have ended its headless turns (below).
+    #[cfg(unix)]
+    let (released_tx, released_rx) = tokio::sync::oneshot::channel();
+    #[cfg(windows)]
+    let (released_tx, _) = tokio::sync::oneshot::channel();
+    #[cfg(unix)]
+    if let Some(t) = &takeover {
+        let port = *hub.agents.port.lock();
+        // The terminals that arrived alive: a token is taken only for the task whose pane is one of them.
+        let panes: std::collections::HashSet<String> = hub
+            .sessions_snapshot()
+            .iter()
+            .filter(|s| s.exited().is_none())
+            .filter_map(|s| s.meta.scope.pane_key.clone())
+            .collect();
+        hub.crew
+            .task_hooks
+            .restore(&hub.crew.store, &t.crew_hooks, port, &panes);
+        hub.crew.handoff.hold_recovery(released_rx);
+    }
     // Only now the crew: it starts agents (tasks resumed after a restart, schedules and triggers due at
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
     // bound and rewritten it, a resumed agent posted its `done` to the previous daemon's dead port and the
@@ -855,7 +967,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
 
     if let Some(t) = takeover {
         // Everything is adopted and bound: the old daemon may exit now.
-        t.confirm()?;
+        t.confirm(released_tx)?;
     }
     let mut term = Terminate::new()?;
     let limit = opts.idle.or_else(crate::idle::limit_from_env);
@@ -1130,6 +1242,10 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             cmd @ (HostCmd::PtyWrite { .. }
             | HostCmd::PtyResize { .. }
             | HostCmd::PtySignal { .. }) => handle(&hub, cmd, conn_id).await,
+            // A hostd that handed over to its successor answers nothing that could write: the client reconnects to the new one.
+            cmd if hub.crew.handoff.is_over() && !matches!(cmd, HostCmd::Info {}) => {
+                Err("hostd is handing over to a new version: reconnect".into())
+            }
             cmd => {
                 // Slow commands (exec, kill) must not block this connection's other requests.
                 let hub = hub.clone();
@@ -1344,6 +1460,10 @@ pub(crate) async fn answer(
             command_id,
             action_hash,
         } => {
+            // A crewmate's own process never answers a call: with its other tasks running while one is suspended, a command of
+            // one task could otherwise answer the card of another (the owner's clients are not `crewmate:` connections).
+            crate::crew::approval::owner_only(&hub.origin_of(conn_id), "answer a call")
+                .map_err(Failure::from)?;
             // An answer for a call that is not the one waiting is refused; the call keeps waiting.
             hub.agents
                 .check_action_hash(&req, action_hash.as_deref())
@@ -1406,19 +1526,37 @@ pub(crate) async fn answer(
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }
-        | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }) => {
+        | HostCmd::CrewmateRoutineSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
         cmd @ (HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
+        | HostCmd::CrewResourcesSet { .. }
+        | HostCmd::CrewValue { .. }
+        | HostCmd::CrewDigestGet {}
+        | HostCmd::CrewDigestSet { .. }
+        | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CapabilityList { .. }
+        | HostCmd::CapabilitySet { .. }
+        | HostCmd::CrewmateCapabilitySet { .. }
+        | HostCmd::CapabilityServerSet { .. }
+        | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
         | HostCmd::CrewmateRecordingSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
+        // A crewmate's secrets and what the owner does with them: coded (`crew.secret.*`), owner only.
+        cmd @ (HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::handlers::secrets::handle(hub, cmd, &origin)
         }
         // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
         cmd @ (HostCmd::KnowledgeList { .. }
@@ -1748,6 +1886,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewAttention {}
         | HostCmd::CrewRunSince { .. }
+        | HostCmd::CrewTextSince { .. }
+        | HostCmd::CrewSync { .. }
         | HostCmd::CrewAguiEngineGet { .. }
         | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
@@ -1768,6 +1908,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewPause {}
         | HostCmd::CrewResume {}
         | HostCmd::CrewSettingsGet {}
+        | HostCmd::CrewResourcesGet {}
+        | HostCmd::CrewmateResources { .. }
         | HostCmd::CrewEngineStatus { .. }) => crate::crew::handle(hub, crewmate).await,
         HostCmd::CrewEngineLogin { engine, crewmate } => {
             if !hub.crew_host {
@@ -1830,12 +1972,22 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewValue { .. }
+        | HostCmd::CrewDigestGet {}
+        | HostCmd::CrewDigestSet { .. }
+        | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CapabilityList { .. }
+        | HostCmd::CapabilitySet { .. }
+        | HostCmd::CrewmateCapabilitySet { .. }
+        | HostCmd::CapabilityServerSet { .. }
+        | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
         | HostCmd::CrewmateRecordingSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
+        | HostCmd::CrewResourcesSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewAguiEngineSet { .. }
@@ -1844,7 +1996,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
@@ -1865,6 +2016,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAuditAccept { .. }
         | HostCmd::CrewAuditKey {}
         | HostCmd::GroupDefaultsSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }
         | HostCmd::KnowledgeList { .. }
         | HostCmd::KnowledgeAdd { .. }
         | HostCmd::KnowledgeUpdate { .. }

@@ -16,6 +16,7 @@
 	import { delegatedByLine, lookupOf, waitingForLine } from "#lib/crew/delegation.ts";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
 	import TaskTools from "#lib/crew/run/TaskTools.svelte";
+	import { liveText } from "#lib/crew/streamText.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
@@ -57,6 +58,8 @@
 	const delegatedBy = $derived(delegatedByLine(t, lookup));
 	const waitingFor = $derived(waitingForLine(t, lookup));
 	const look = $derived(crewmate.look as CrewmateLook | undefined);
+	/** The reply as hostd writes it, while the task runs (`crew_text`); the settled reply replaces it. */
+	const live = $derived(liveText(crew.texts[t.id]));
 	const approval = $derived(crewmate.running_task?.id === t.id ? crewmate.pending_approval : undefined);
 	/** What the owner sent with the prompt (under it) and what the agent captured (under its reply, or on its card). */
 	const ownerImages = $derived((t.attachments ?? []).filter((a) => a.source !== "agent"));
@@ -129,6 +132,10 @@
 				<!-- While it works, what it is doing stays on screen: a section per title the agent set itself, its
 				     steps ticking off, finished sections folded. -->
 				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running />
+				{#if live}
+					<!-- Plain text while it is written; markdown once the task settles (one render, not one per chunk). -->
+					<div class="bubble in ca-selectable stream-text">{live}</div>
+				{/if}
 				{#if waitingFor}
 					<div class="msg-meta muted">{waitingFor}</div>
 				{/if}

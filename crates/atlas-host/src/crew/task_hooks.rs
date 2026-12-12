@@ -12,7 +12,9 @@
 //! needs `isolation` (docs/crew.md, the crewmate's settings say so).
 //!
 //! In memory only: a restart forgets every token, which is fail-closed (the agents died with hostd, a recovered task
-//! gets a new one).
+//! gets a new one). A live upgrade is the one handover: the terminal agents it adopts keep running, so their tokens travel
+//! to the new hostd with the sessions ([`TaskHooks::snapshot`], [`TaskHooks::restore`]) over the handoff socket, and the
+//! endpoint files stay (rewritten with the new hostd's port), so what an agent calls next is served as before.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -20,6 +22,10 @@ use std::path::PathBuf;
 use parking_lot::Mutex;
 
 use super::store::{CrewStore, constant_time_eq};
+
+/// The tasks whose token came from a predecessor and has not been settled yet (`settle_restored`).
+#[derive(Default)]
+struct Restored(Mutex<std::collections::HashSet<String>>);
 
 struct Entry {
     crewmate: String,
@@ -30,6 +36,7 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct TaskHooks {
     tokens: Mutex<HashMap<String, Entry>>,
+    restored: Restored,
 }
 
 impl TaskHooks {
@@ -62,6 +69,100 @@ impl TaskHooks {
             .iter()
             .find(|(_, e)| constant_time_eq(e.token.as_bytes(), presented.as_bytes()))
             .map(|(task, e)| (e.crewmate.clone(), task.clone()))
+    }
+
+    /// Whether task `task` of `crewmate` holds a live token.
+    pub(crate) fn holds(&self, crewmate: &str, task: &str) -> bool {
+        self.tokens
+            .lock()
+            .get(task)
+            .is_some_and(|e| e.crewmate == crewmate)
+    }
+
+    /// The tokens of the tasks `keep` names (crewmate, task), for the successor of a live upgrade: only a task whose agent
+    /// moves with it. The token of a headless turn, which ends with the old hostd, stays behind (its resumed run gets a new one).
+    #[cfg(unix)]
+    pub(crate) fn snapshot(&self, keep: impl Fn(&str, &str) -> bool) -> serde_json::Value {
+        let tokens = self.tokens.lock();
+        tokens
+            .iter()
+            .filter(|(task, e)| keep(&e.crewmate, task))
+            .map(|(task, e)| {
+                serde_json::json!({"crewmate": e.crewmate, "task": task, "token": e.token})
+            })
+            .collect()
+    }
+
+    /// Take over what [`snapshot`](Self::snapshot) sent, and point each task's endpoint file at the port this hostd's hook
+    /// server is on (the old port went with the old hostd). Only a token of a task that is `running` in the store and whose pane is
+    /// one of `panes` (the terminals that arrived alive) is taken, and only for names that are one path component (they make a
+    /// file name): anything else is skipped.
+    #[cfg(unix)]
+    pub(crate) fn restore(
+        &self,
+        store: &CrewStore,
+        handed: &serde_json::Value,
+        port: u16,
+        panes: &std::collections::HashSet<String>,
+    ) {
+        let Some(list) = handed.as_array() else {
+            return;
+        };
+        for item in list {
+            let field = |k: &str| item[k].as_str().filter(|s| !s.is_empty());
+            let (Some(crewmate), Some(task), Some(token)) =
+                (field("crewmate"), field("task"), field("token"))
+            else {
+                continue;
+            };
+            if token.len() < 16
+                || !super::pane::is_plain_name(crewmate)
+                || !super::pane::is_plain_name(task)
+                || !panes.contains(&super::pane::key(crewmate, task))
+                || !store
+                    .task(crewmate, task)
+                    .is_some_and(|t| t.state == super::store::TaskState::Running)
+            {
+                continue;
+            }
+            self.restored.0.lock().insert(task.to_string());
+            self.tokens.lock().insert(
+                task.to_string(),
+                Entry {
+                    crewmate: crewmate.to_string(),
+                    token: token.to_string(),
+                },
+            );
+            if let Err(e) = write_endpoint(store, crewmate, task, port, token) {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: crewmate {crewmate} task {task}: cannot keep its hook endpoint after the upgrade: {e}"
+                );
+            }
+        }
+    }
+
+    /// Write every live task's endpoint file again with `port` (a handover that failed after the successor rewrote them).
+    #[cfg(unix)]
+    pub(crate) fn republish(&self, store: &CrewStore, port: u16) {
+        for (task, e) in self.tokens.lock().iter() {
+            let _ = write_endpoint(store, &e.crewmate, task, port, &e.token);
+        }
+    }
+
+    /// Revoke every restored token whose task is not in `kept` (the agents recovery adopted), and forget which were restored.
+    pub(crate) fn settle_restored(
+        &self,
+        store: &CrewStore,
+        kept: &std::collections::HashSet<String>,
+    ) {
+        let restored: Vec<String> = self.restored.0.lock().drain().collect();
+        for task in restored.into_iter().filter(|t| !kept.contains(t)) {
+            let crewmate = self.tokens.lock().get(&task).map(|e| e.crewmate.clone());
+            if let Some(crewmate) = crewmate {
+                self.revoke(store, &crewmate, &task);
+            }
+        }
     }
 
     /// The task ended: its token stops working and its endpoint file goes.
@@ -106,6 +207,27 @@ pub(crate) fn endpoint_file(store: &CrewStore, crewmate: &str, task: &str) -> Pa
     store
         .crewmate_dir(crewmate)
         .join(format!("{ENDPOINT_PREFIX}{task}{ENDPOINT_SUFFIX}"))
+}
+
+/// What an endpoint file says: `(port, token, host)` (the host only when the file names one). `None` when the file cannot be read.
+/// What reads the file for every call (`atlas hook`, the GitHub App git helper, the crew MCP server) calls this each time: a
+/// live upgrade rewrites it with the new hostd's port, and the environment an agent was started with still names the old one.
+pub(crate) fn read_endpoint(
+    path: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    // tree-access: the endpoint file hostd wrote for this agent, named by its own `ATLAS_HOOK_ENDPOINT`
+    let file = std::fs::read_to_string(path).ok()?;
+    let get = |k: &str| {
+        file.lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    Some((
+        get("ATLAS_HOOK_PORT"),
+        get("ATLAS_HOOK_TOKEN"),
+        get("ATLAS_HOOK_HOST"),
+    ))
 }
 
 /// Write [`endpoint_file`] (0600).

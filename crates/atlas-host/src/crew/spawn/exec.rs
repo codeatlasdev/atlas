@@ -181,6 +181,7 @@ pub fn spawn_capped(
         Becoming {
             identity: identity_for(ids)?,
             netns,
+            daemon: None,
             leaf,
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
@@ -229,6 +230,14 @@ pub(super) struct Becoming<'a> {
     /// before anything of the crewmate's exists in it: from then on its loopback is its own, and nothing it starts can
     /// see the host's network. `None` is the host's namespace (a server not in namespace mode).
     pub netns: Option<RawFd>,
+    /// The crewmate's container daemon (the containers unit only): `Some(gid)` is the one supplementary group the tree
+    /// has, the group `rootlesskit` is restricted to. Every other process of a crewmate has `no_new_privs`, an empty bounding
+    /// set and no groups; the daemon's tree has none of those three: rootlesskit runs the setuid-root `newuidmap` and
+    /// `newgidmap` to map the crewmate's subuid range (`no_new_privs` makes it fail with "write to uid_map failed: Operation not
+    /// permitted"), and what it starts gets its capabilities in a user namespace of its own, limited by the bounding set it
+    /// inherits, which is that of the containers unit (six capabilities, `isolation::containers_service_unit`). The
+    /// daemon is the crewmate's uid with an empty permitted set: the cost of containers, which the owner chose for this crewmate.
+    pub daemon: Option<u32>,
     /// The fd of the crewmate's leaf `cgroup.procs` (see `cgroup::Leaf::procs_fd`), `None` without a cap.
     pub leaf: Option<RawFd>,
     /// Take stdin (a pty slave) as the controlling terminal.
@@ -249,6 +258,7 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
     let Becoming {
         identity,
         netns,
+        daemon,
         leaf,
         tty,
         cwd,
@@ -325,19 +335,27 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
                 // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
                 // `EPERM` only (a unit from before the capability was added): `no_new_privs` and the uid change still hold.
+                // Not for the container daemon (`Becoming::daemon`).
                 #[cfg(target_os = "linux")]
-                if !empty_bounding_set(|cap| {
-                    if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
-                        0
-                    } else {
-                        io::Error::last_os_error()
-                            .raw_os_error()
-                            .unwrap_or(libc::EIO)
-                    }
-                }) {
+                if daemon.is_none()
+                    && !empty_bounding_set(|cap| {
+                        if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
+                            0
+                        } else {
+                            io::Error::last_os_error()
+                                .raw_os_error()
+                                .unwrap_or(libc::EIO)
+                        }
+                    })
+                {
                     return Err(failed(STEP_CAPBSET));
                 }
-                if libc::setgroups(0, std::ptr::null()) != 0 {
+                // No groups, except the daemon's one: the group that lets only this tree run `rootlesskit`.
+                let rc = match daemon {
+                    Some(group) => libc::setgroups(1, &group),
+                    None => libc::setgroups(0, std::ptr::null()),
+                };
+                if rc != 0 {
                     return Err(failed(STEP_SETGROUPS));
                 }
                 if libc::setgid(ids.gid) != 0 {
@@ -347,8 +365,9 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                     return Err(failed(STEP_SETUID));
                 }
             }
+            // The container daemon's tree has no `no_new_privs`: `newuidmap` is setuid root (see `Becoming::daemon`).
             #[cfg(target_os = "linux")]
-            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+            if daemon.is_none() && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                 return Err(failed(STEP_NO_NEW_PRIVS));
             }
             // What a crewmate process creates is for its owner and its group (hostd's way in), never for another
@@ -582,6 +601,36 @@ pub fn lookup(user: &str) -> io::Result<Ids> {
         uid: pw.pw_uid,
         gid: pw.pw_gid,
     })
+}
+
+/// The gid of a group, by name (`getgrnam_r`).
+pub fn group_gid(name: &str) -> io::Result<u32> {
+    let name = CString::new(name)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in group"))?;
+    let mut buf = vec![0u8; 4096];
+    // SAFETY: zeroed group is a valid out-parameter for getgrnam_r.
+    let mut gr: libc::group = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: all pointers are live for the call; buffer length is passed.
+    let rc = unsafe {
+        libc::getgrnam_r(
+            name.as_ptr(),
+            &mut gr,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            &mut out,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::from_raw_os_error(rc));
+    }
+    if out.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no such group: {}", name.to_string_lossy()),
+        ));
+    }
+    Ok(gr.gr_gid)
 }
 
 #[cfg(test)]

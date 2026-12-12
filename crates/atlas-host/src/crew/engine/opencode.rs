@@ -90,6 +90,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             printed = serde_json::from_str::<Value>(line)
                 .ok()
                 .and_then(|ev| ev["sessionID"].as_str().map(str::to_string));
+            if let Some(id) = &printed {
+                ctx.cancel.note_session(id);
+            }
         }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink);
@@ -183,6 +186,29 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
     })
+}
+
+/// When opencode created the session `id`, in unix milliseconds modulo 2^36 (about 795 days): its ids are descending, 6 bytes of
+/// `!(time_ms * 4096 + counter)` in hex after `ses_` and 14 random letters and digits (measured on 2.0.16: the id of a session
+/// the `session list` of the same install dates 44 ms before its `created`). `None` for anything that is not such an id.
+pub(crate) fn session_created_ms36(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix("ses_")?;
+    if rest.len() != 26 || !rest.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let bits = u64::from_str_radix(rest.get(..12)?, 16).ok()?;
+    Some(((!bits) & 0xffff_ffff_ffff) >> 12)
+}
+
+/// Whether the session `id` was created between `start_ms` and `end_ms` (unix milliseconds, `start_ms` before `end_ms`, less than
+/// 2^35 ms apart): the session a turn made is not one that existed before it.
+pub(crate) fn session_created_within(id: &str, start_ms: u64, end_ms: u64) -> bool {
+    const WRAP: u64 = 1 << 36;
+    let Some(created) = session_created_ms36(id) else {
+        return false;
+    };
+    let after_start = (created + WRAP - start_ms % WRAP) % WRAP;
+    after_start <= end_ms.saturating_sub(start_ms)
 }
 
 /// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the

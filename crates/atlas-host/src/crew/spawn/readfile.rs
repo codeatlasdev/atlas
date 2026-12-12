@@ -79,6 +79,7 @@ fn run_inner(cfg: &Config, req: &ReadReq) -> io::Result<(Response, OwnedFd)> {
             identity,
             // `head` opens one file: it needs no network, so it stays out of the crewmate's namespace.
             netns: None,
+            daemon: None,
             leaf: procs,
             tty: false,
             cwd: &dir,

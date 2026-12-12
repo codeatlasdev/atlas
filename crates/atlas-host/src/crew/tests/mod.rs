@@ -141,6 +141,8 @@ mod command_ids;
 #[cfg(unix)]
 mod concurrency;
 #[cfg(unix)]
+mod containers_unit;
+#[cfg(unix)]
 mod crewmate_state;
 #[cfg(unix)]
 mod crewmate_status;
@@ -276,6 +278,10 @@ mod unattended;
 mod unknown_values;
 #[cfg(unix)]
 mod untrusted;
+#[cfg(unix)]
+mod upgrade_isolated;
+#[cfg(unix)]
+mod upgrade_races;
 #[cfg(unix)]
 mod voice;
 #[cfg(unix)]

@@ -104,6 +104,7 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
         Becoming {
             identity,
             netns: ns_fd,
+            daemon: None,
             leaf: procs,
             tty: false,
             cwd: &req.cwd,

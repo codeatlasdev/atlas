@@ -14,10 +14,12 @@ use serde_json::{Value, json};
 use super::binary::{Freshness, freshness};
 use super::layout::{INSTALL_DIR, WHICH_USER};
 
-/// `(key in the report, systemd unit)` of each helper.
-pub const HELPERS: [(&str, &str); 2] = [
+/// `(key in the report, systemd unit)` of each helper. The containers helper is in the report only on a server installed
+/// with `--containers` (its entry is `null` elsewhere and is not listed).
+pub const HELPERS: [(&str, &str); 3] = [
     ("spawn", "atlas-crew-spawn"),
     ("provision", "atlas-crew-provision"),
+    ("containers", "atlas-crew-containers"),
 ];
 
 /// Shell, on the server: ask both helpers for their version as the crew user (the only user their sockets let in).
@@ -70,7 +72,7 @@ pub fn parse(text: &str) -> Vec<Helper> {
     HELPERS
         .iter()
         .filter_map(|(name, unit)| {
-            let h = v.get(name)?;
+            let h = v.get(name).filter(|h| !h.is_null())?;
             Some(Helper {
                 name,
                 unit,
@@ -276,6 +278,22 @@ mod tests {
             binding(&[], ""),
             json!({"active": false, "ptrace_scope": null})
         );
+    }
+
+    // The containers helper is listed (and compared with hostd like the others) only on a server that has it; elsewhere its entry
+    // is `null` and nothing is said about it.
+    #[test]
+    fn the_containers_helper_is_listed_only_where_it_is_installed() {
+        let without = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"containers":null}"#;
+        assert_eq!(
+            parse(without).iter().map(|h| h.name).collect::<Vec<_>>(),
+            ["spawn", "provision"]
+        );
+        let with = r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"},"containers":{"reachable":true,"version":"1.4.0"}}"#;
+        let helpers = parse(with);
+        let c = helpers.iter().find(|h| h.name == "containers").unwrap();
+        assert_eq!(c.unit, "atlas-crew-containers");
+        assert_eq!(state(c, Some("1.5.0")), State::Behind);
     }
 
     #[test]

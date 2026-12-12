@@ -93,6 +93,14 @@ impl Ctx {
     /// The port hostd's hook server is on for this crewmate.
     fn hook_port(&self, hub: &Hub) -> u16 {
         let (mut port, _) = super::prompt::load_hook_endpoint(&hub.dir);
+        // An isolated crewmate reaches hostd on the one port its firewall names, which hostd's hook server is on or is about to
+        // be (a successor of a live upgrade takes it when the old hostd has gone): not the random one it serves on until then.
+        if self.isolated().is_some()
+            && let Some(fixed) = hub.crew.store.isolation().map(|i| i.hook_port)
+            && fixed != 0
+        {
+            port = fixed;
+        }
         // In its own network namespace the crewmate reaches hostd on its gateway address, on the port the firewall names.
         if self.hook_host(hub).is_some() {
             port = layout::HOOK_PORT;
@@ -157,13 +165,16 @@ impl Ctx {
                 .net_info(&iso.user)
             && let (true, Some(gateway)) = (info.enabled, info.gateway)
         {
-            hub.crew.gateways.ensure(&iso.user, gateway).map_err(|e| {
-                std::io::Error::other(format!(
-                    "listening for {} on {gateway}:{}: {e}",
-                    iso.user,
-                    layout::HOOK_PORT
-                ))
-            })?;
+            hub.crew
+                .gateways
+                .ensure(&iso.user, gateway, &hub.crew.audit)
+                .map_err(|e| {
+                    std::io::Error::other(format!(
+                        "listening for {} on {gateway}:{}: {e}",
+                        iso.user,
+                        layout::HOOK_PORT
+                    ))
+                })?;
         }
         adopt_memory(
             &hub.crew.store.crewmate_dir(id).join("memory.md"),
@@ -229,6 +240,37 @@ impl Ctx {
         ];
         env.extend(self.extra_env(hub, id));
         env
+    }
+}
+
+/// The hook server moved to `port` (the fixed one, once the old hostd let go of it): name it in the endpoint file of every isolated
+/// crewmate that has one, which its agents read for every call. Only the port line changes (the crewmate's token and address stay).
+#[cfg(unix)]
+pub(crate) fn move_hook_port(store: &crate::crew::store::CrewStore, port: u16) {
+    for c in store.list_crewmates() {
+        let Some(iso) = store.isolated(&c.id) else {
+            continue;
+        };
+        let path = iso.hook_endpoint();
+        let Ok(file) = layout::read_nofollow(&path) else {
+            continue;
+        };
+        let moved: String = file
+            .lines()
+            .map(|l| match l.strip_prefix("ATLAS_HOOK_PORT=") {
+                Some(_) => format!("ATLAS_HOOK_PORT={port}\n"),
+                None => format!("{l}\n"),
+            })
+            .collect();
+        if moved != file
+            && let Err(e) = write_readable(&path, moved.as_bytes())
+        {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {}: cannot name hook port {port} in its endpoint file: {e}",
+                c.id
+            );
+        }
     }
 }
 
@@ -325,6 +367,7 @@ mod tests {
         let setup = layout::Setup {
             socket: t.path().join("s.sock"),
             provision_socket: t.path().join("p.sock"),
+            containers_socket: t.path().join("c.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
@@ -349,6 +392,7 @@ mod tests {
         let setup = layout::Setup {
             socket: t.path().join("s.sock"),
             provision_socket: t.path().join("p.sock"),
+            containers_socket: t.path().join("c.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),

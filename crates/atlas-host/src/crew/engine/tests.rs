@@ -274,6 +274,8 @@ async fn opencode_hostd_env_beats_crewmate_secrets() {
 /// The env the atlas MCP server must be started with (what `crew/mcp.rs` reads).
 fn expected_mcp_env() -> BTreeMap<String, String> {
     [
+        // Never a file: the MCP server reads the file first, and this turn's values are the environment's.
+        ("ATLAS_HOOK_ENDPOINT", String::new()),
         ("ATLAS_HOOK_PORT", HOOK_PORT.to_string()),
         ("ATLAS_HOOK_TOKEN", HOOK_TOKEN.to_string()),
         ("ATLAS_CREWMATE_ID", "c1".to_string()),
@@ -1046,6 +1048,51 @@ async fn an_omp_that_has_the_flag_gets_it_and_one_that_has_not_runs_without_it()
     );
 }
 
+// #1135: an omp turn whose cancel fired before its RPC started (a live upgrade ended the turns while this one was still preparing
+// its package) starts no omp. The program is one that cannot start: a turn that tried to spawn it says "spawn failed", one that
+// refused first says "cancelled".
+#[tokio::test]
+async fn an_omp_turn_cancelled_before_its_rpc_starts_runs_no_omp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    TEST_ENGINE_PROGRAM.set(Some(("omp".into(), "/no/such/omp".into())));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cancel = TurnCancel::for_turn();
+    cancel.fire();
+    let out = run_turn(TurnCtx {
+        engine: &EngineConfig {
+            kind: "omp".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        },
+        session: CrewmateSession::default(),
+        prompt: "do it",
+        crewmate_dir: &tmp.path().join("crewmate"),
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &BTreeMap::new(),
+        work_dir: work.to_str().unwrap(),
+        tools: None,
+        text: None,
+        cancel: &cancel,
+        exec: &Exec::local(),
+        mcp: &[],
+        health: None,
+        agui_dir: None,
+    })
+    .await;
+    TEST_ENGINE_PROGRAM.set(None);
+    assert_eq!(out.err().as_deref(), Some("omp: cancelled"));
+}
+
 // The sample stream of OpenAI's own documentation of `codex exec --json` (https://developers.openai.com/codex/noninteractive,
 // "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`. It is the vendor's published output, not a run
 // recorded here (a real `codex exec --json` run on this machine ended at the account's usage limit, `turn.failed`). Its
@@ -1358,4 +1405,53 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             "answers={answers}"
         );
     }
+}
+
+// An opencode session id says when the session was made (the gate-named session of a cut turn is only taken when it was made during
+// the turn). The id is a real one of opencode 2.0.16, whose `session list` dates the session 1790346560204 ms.
+#[test]
+fn an_opencode_session_id_says_when_the_session_was_created() {
+    use super::opencode::{session_created_ms36, session_created_within};
+    let id = "ses_f27077d65ffeN77TcxWA48LGcf";
+    let created: u64 = 1_790_346_560_204;
+    let from_id = session_created_ms36(id).unwrap();
+    // Its id was made a few milliseconds before the record (44 here), and it holds the time modulo 2^36.
+    assert!(
+        (created % (1 << 36)).abs_diff(from_id) < 1000,
+        "{from_id} vs {}",
+        created % (1 << 36)
+    );
+    assert!(session_created_within(id, created - 1000, created + 1000));
+    assert!(!session_created_within(id, created + 1000, created + 5000));
+    assert!(!session_created_within(id, created - 5000, created - 1000));
+    // Not an id of opencode's: refused, never guessed at.
+    for bad in [
+        "",
+        "ses-1",
+        "ses_f27077d65ffeN77TcxWA48LG",
+        "ses_zz7077d65ffeN77TcxWA48LGcf",
+        "th_f27077d65ffeN77TcxWA48LGcf",
+    ] {
+        assert_eq!(session_created_ms36(bad), None, "{bad}");
+        assert!(!session_created_within(bad, 0, u64::MAX / 2), "{bad}");
+    }
+}
+
+// A turn that resumes a session and is cut at a held call before it printed anything still continues that session; a first turn
+// that printed nothing has none (its gate may name one, `runner::suspend`).
+#[test]
+fn a_resumed_turn_cut_before_its_first_event_keeps_the_session_it_resumed() {
+    let cancel = TurnCancel::new();
+    cancel.stop();
+    let resumed = CrewmateSession {
+        session_id: Some("ses_old".into()),
+        session_file: None,
+        created_at: 1,
+    };
+    let cut = super::cut_at_hold(&cancel, None, &resumed).unwrap();
+    assert_eq!(cut.session.session_id.as_deref(), Some("ses_old"));
+    let printed = super::cut_at_hold(&cancel, Some("ses_new".into()), &resumed).unwrap();
+    assert_eq!(printed.session.session_id.as_deref(), Some("ses_new"));
+    assert!(super::cut_at_hold(&cancel, None, &CrewmateSession::default()).is_none());
+    assert!(super::cut_at_hold(&TurnCancel::new(), Some("ses_new".into()), &resumed).is_none());
 }

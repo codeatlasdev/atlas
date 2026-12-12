@@ -7,6 +7,7 @@ mod agents;
 mod cli;
 mod common;
 mod crew;
+mod crew_upgrade;
 mod devenv;
 mod idle;
 mod lab;

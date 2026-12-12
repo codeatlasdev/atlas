@@ -426,15 +426,13 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
-    // Containers are the crewmate's own rootless Docker. Until the daemons have a unit of their own (#1003) nothing starts one, so
-    // turning them on would only make every task of the crewmate fail: refused here, with the reason. Turning them off is allowed.
-    if containers == Some(true) {
-        return Err(invalid_argument(
-            "containers",
-            "invalid",
-            crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE,
-        )
-        .into());
+    // Containers are the crewmate's own rootless Docker, started by the containers unit: a server without it (or without
+    // per-crewmate users) cannot honour the setting, which would only make every task of the crewmate fail. Turning them off is
+    // always allowed.
+    if containers == Some(true)
+        && let Some(why) = super::super::containers::refusal(hub)
+    {
+        return Err(invalid_argument("containers", "invalid", why).into());
     }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())

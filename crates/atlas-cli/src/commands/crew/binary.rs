@@ -6,7 +6,7 @@
 use anyhow::{Result, bail};
 use atlas_i18n::t;
 
-use super::isolation::{PROVISION_UNIT, SPAWN_UNIT, legacy_userns_cleanup};
+use super::isolation::{CONTAINERS_UNIT, PROVISION_UNIT, SPAWN_UNIT, legacy_userns_cleanup};
 use super::layout::{INSTALL_DIR, SERVICE, WHICH_USER};
 use crate::commands::deploy::remote::shq;
 
@@ -306,6 +306,7 @@ if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atl
 sudo mv -f {d}/atlas.new {d}/atlas || exit 2
 {cleanup}
 sudo systemctl try-restart {spawn}.service {provision}.service >/dev/null 2>&1 || true
+sudo systemctl try-restart {containers}.service >/dev/null 2>&1 || true
 if {restart}; then echo "update: ok $v"; exit 0; fi
 echo 'hostd did not come back' >&2
 if [ -n "$kept" ]; then
@@ -318,6 +319,7 @@ echo 'update: rollback-failed' >&2; exit 4"#,
         restart = restart_and_wait(),
         spawn = SPAWN_UNIT,
         provision = PROVISION_UNIT,
+        containers = CONTAINERS_UNIT,
         cleanup = legacy_userns_cleanup(),
     )
 }

@@ -500,8 +500,9 @@ echo edit >> README.md
     client.call("shutdown", json!({})).await.ok();
 }
 
-// Until the daemons have a unit of their own (#1003) the owner cannot turn containers on (a setting nothing could honour
-// would only make every task of the crewmate fail), and turning them off still works.
+// Containers are the crewmate's own rootless Docker, started by the containers unit: on a server with no per-crewmate users
+// the owner cannot turn them on (a setting nothing could honour would only make every task of the crewmate fail), and turning
+// them off still works.
 #[tokio::test(flavor = "multi_thread")]
 async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
     let tmp = tempfile::tempdir().unwrap();
@@ -514,7 +515,10 @@ async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
         )
         .await
         .unwrap_err();
-    assert!(format!("{e:#}").contains("issues/1003"), "{e:#}");
+    assert!(
+        format!("{e:#}").contains("one Linux user per crewmate"),
+        "{e:#}"
+    );
     client
         .call(
             "crewmate_limits_set",
@@ -522,40 +526,5 @@ async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
         )
         .await
         .unwrap();
-    client.call("shutdown", serde_json::json!({})).await.ok();
-}
-
-// A crewmate that the build offering containers left with them on has them turned off when hostd loads it (nothing could start
-// its daemon, so each of its tasks would fail), with one audit line, and not again.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_crewmate_left_with_containers_on_has_them_turned_off_once_and_audited() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("hostd");
-    let client = daemon(&dir).await;
-    let id = super::fixture::create_crewmate(&client, "Legacy").await;
-    let hub = super::fixture::hub_of(&dir).await;
-    hub.crew
-        .store
-        .update_crewmate_limits(&id, |l| l.containers = Some(true))
-        .unwrap();
-    crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
-    assert_eq!(hub.crew.store.crewmate_limits(&id).containers, None);
-    crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
-    let v: serde_json::Value = client
-        .call(
-            "crewmate_audit",
-            serde_json::json!({"id": id, "kind": "containers_disabled"}),
-        )
-        .await
-        .unwrap();
-    let entries = v["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 1, "{v}");
-    assert!(
-        entries[0]["reason"]
-            .as_str()
-            .is_some_and(|r| r.contains("issues/1003"))
-            || entries[0].to_string().contains("issues/1003"),
-        "{v}"
-    );
     client.call("shutdown", serde_json::json!({})).await.ok();
 }

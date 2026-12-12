@@ -17,11 +17,11 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::layout::{GUARD_PORTS, HOOK_PORT};
+use super::layout::{COMPAT_SOURCE, GUARD_PORTS, HOOK_PORT, USERDB_SUFFIXES};
 use super::provision::{NEVER, NEVER6, Policy, deny_rules, dns_rules, port_rules};
 use super::validate::{Refused, slug_of};
 
@@ -343,12 +343,8 @@ impl NetState {
     }
 }
 
-/// The first source `nsswitch.conf` names for passwd or group that is not one whose ids a file lists
-/// ([`LOCAL_ACCOUNT_SOURCES`]: `files`, `compat`, `systemd`, `extrausers`): `sss`, `winbind`, `ldap`, `oslogin`, `aad`, `nis`,
-/// `db`, anything a third party adds. Those hand out accounts that `getpwuid` can find and no file lists, so a block of ids
-/// cannot be proved free by reading files. A list of the local ones, not of the remote ones: a source nobody here has heard of
-/// is not proved to stay out of the block.
-pub fn remote_accounts(nsswitch: &str) -> Option<String> {
+/// The sources `nsswitch.conf` names for passwd and group, in order, without the `[NOTFOUND=return]` actions between them.
+fn account_sources(nsswitch: &str) -> Vec<String> {
     nsswitch
         .lines()
         .map(|l| l.split('#').next().unwrap_or_default())
@@ -371,7 +367,56 @@ pub fn remote_accounts(nsswitch: &str) -> Option<String> {
                 .map(str::to_string)
                 .collect::<Vec<_>>()
         })
+        .collect()
+}
+
+/// The first source `nsswitch.conf` names for passwd or group that is not one whose ids a file lists
+/// ([`LOCAL_ACCOUNT_SOURCES`]: `files`, `compat`, `systemd`, `extrausers`): `sss`, `winbind`, `ldap`, `oslogin`, `aad`, `nis`,
+/// `db`, anything a third party adds. Those hand out accounts that `getpwuid` can find and no file lists, so a block of ids
+/// cannot be proved free by reading files. A list of the local ones, not of the remote ones: a source nobody here has heard of
+/// is not proved to stay out of the block.
+pub fn remote_accounts(nsswitch: &str) -> Option<String> {
+    account_sources(nsswitch)
+        .into_iter()
         .find(|src| !LOCAL_ACCOUNT_SOURCES.contains(&src.as_str()))
+}
+
+/// Why the ids of this server's accounts cannot be proved free of the default subuid base by reading files, when they cannot:
+/// a source other than the local ones ([`remote_accounts`]); `compat` with a line starting with `+` in `/etc/passwd` or
+/// `/etc/group` (NIS accounts no file lists); any systemd userdb record in `userdb` ([`USERDB_SUFFIXES`]), whose JSON can carry
+/// any uid or gid. The text fits "takes accounts from ...". `None` when all of them are in the files that are read.
+///
+/// The records are not parsed: one is enough to need the admin's base, which is also what the install's pre-flight (a shell, no
+/// JSON parser) can say, so the two cannot disagree.
+pub fn unlisted_accounts(
+    nsswitch: &str,
+    passwd: &str,
+    group: &str,
+    userdb: &[PathBuf],
+) -> Option<String> {
+    if let Some(source) = remote_accounts(nsswitch) {
+        return Some(format!(
+            "a source other than files ({source} in nsswitch.conf)"
+        ));
+    }
+    let plus = |text: &str| text.lines().any(|l| l.starts_with('+'));
+    if account_sources(nsswitch).iter().any(|s| s == COMPAT_SOURCE)
+        && let Some(db) = [("passwd", passwd), ("group", group)]
+            .into_iter()
+            .find_map(|(db, text)| plus(text).then_some(db))
+    {
+        return Some(format!(
+            "NIS accounts (a line starting with `+` in {db}, and {COMPAT_SOURCE} in nsswitch.conf)"
+        ));
+    }
+    userdb.iter().find_map(|dir| {
+        std::fs::read_dir(dir)
+            .ok()?
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .find(|n| USERDB_SUFFIXES.iter().any(|s| n.ends_with(s)))
+            .map(|n| format!("systemd userdb records ({})", dir.join(n).display()))
+    })
 }
 
 /// Every id of an account in `passwd` or a group in `group` (`name:x:id:...`): single ids, as ranges of one.

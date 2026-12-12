@@ -54,7 +54,24 @@ pub fn check_subid_base(base: u32) -> Result<(), String> {
 /// The sources of `passwd` and `group` in `nsswitch.conf` whose accounts a file lists (`/etc/passwd`, `/etc/group`,
 /// `/var/lib/extrausers/*`) or whose ids lie below every subid base (`systemd`: dynamic users, homed). Any other source can
 /// hold accounts no file shows, so the default subuid base is not given on a server that names one.
+///
+/// Two of them are local only while nothing else is added to them: `compat` reads `/etc/passwd` and `/etc/group` like `files`,
+/// but a line starting with `+` in either one pulls in NIS accounts no file lists ([`COMPAT_SOURCE`]), and `systemd` serves the
+/// JSON records of [`USERDB_DIRS`], which carry any uid or gid ([`USERDB_SUFFIXES`]).
 pub const LOCAL_ACCOUNT_SOURCES: [&str; 4] = ["files", "compat", "systemd", "extrausers"];
+/// The source of [`LOCAL_ACCOUNT_SOURCES`] that treats a `+` line of `/etc/passwd` or `/etc/group` as an include of NIS accounts.
+pub const COMPAT_SOURCE: &str = "compat";
+/// The directories where systemd's userdb (`nss-systemd`, `userdbctl`) looks for JSON user and group records of any id.
+pub const USERDB_DIRS: [&str; 4] = [
+    "/etc/userdb",
+    "/run/userdb",
+    "/run/host/userdb",
+    "/usr/lib/userdb",
+];
+/// What a file of [`USERDB_DIRS`] ends with to be a record: `<name>.user` or `<uid>.user`, `<name>.group` or `<gid>.group`.
+/// A server with one needs the admin's subuid base: the ids are not read out of the JSON, in the provisioning service or in
+/// the install's pre-flight (a shell, with no JSON parser), so both ask the same question and give the same answer.
+pub const USERDB_SUFFIXES: [&str; 2] = [".user", ".group"];
 /// The group that alone may run `/usr/bin/rootlesskit` (`dpkg-statoverride root:<group> 0750`): the containers helper gives it
 /// as the one supplementary group of a daemon's tree, and every other process of a crewmate has none.
 pub const CONTAINERS_GROUP: &str = "atlas-crew-ctr";

@@ -350,6 +350,8 @@ impl Containers {
                 tty: false,
                 cwd: &home,
                 max_file: None,
+                #[cfg(target_os = "linux")]
+                sandbox: None,
             },
         )
     }

@@ -1023,6 +1023,29 @@ hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')
 wait_idle "$CMC"
 echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
 
+# (10e) #1004: the same two tasks, and the one that tries to plant what the other runs is refused by the kernel (the Landlock
+# write sandbox of the spawn helper) while it keeps working: its own tree and commits are written. Needs Landlock on the host
+# kernel; `write_sandbox.active` says it, and a host without it skips the check, never passes it.
+if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.active == true' >/dev/null; then
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+  T1=$(send_task "$CMC" "E2E_HANG 31347")
+  wait_task "$CMC" "$T1" running 60
+  T2=$(send_task "$CMC" "E2E_PLANT")
+  wait_task "$CMC" "$T2" "done" 60
+  PLANT=$(task_json "$CMC" "$T2" | jq -r .result)
+  [[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 plants, so it is no live sibling"
+  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused sibling=refused own=wrote " ]] ||
+    fail "a task beside another must write its own tree and nothing a sibling runs: $PLANT"
+  as_user "$CUSER" git -C "$DIRC/work" config --get core.fsmonitor >/dev/null && fail "core.fsmonitor was planted in the shared .git/config"
+  hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
+  wait_task "$CMC" "$T1" cancelled 30
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+  wait_idle "$CMC"
+  echo "write sandbox: a task beside another wrote its own tree and was refused the shared .git/config, hooks, ~/.bashrc and the sibling's tree"
+else
+  echo "write sandbox: not active on this kernel (no Landlock ABI 2): check skipped"
+fi
+
 # (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
 # agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at
 # 640 MiB, a gate that allocates 300 MiB (more than the agent's cap, less than the budget) passes and the agent is not

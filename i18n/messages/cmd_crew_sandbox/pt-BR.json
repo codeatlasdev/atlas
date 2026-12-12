@@ -1,0 +1,3 @@
+{
+	"cmd_crew_sandbox_off": "Os crewmates têm usuários Linux próprios aqui, mas o kernel não tem Landlock (Linux 5.19 ou mais novo) ou o spawn helper é mais antigo que o hostd, então as tarefas de um crewmate que rodam lado a lado não ficam presas à própria work tree: uma pode gravar o .git/config e os hooks do clone ou os arquivos rc do shell da home, que outra tarefa depois executa. Use um kernel mais novo (e rode: atlas crew update)."
+}

@@ -140,6 +140,29 @@ pub fn spawn_capped(
     leaf: Option<RawFd>,
     netns: Option<RawFd>,
 ) -> io::Result<Started> {
+    spawn_confined(
+        w,
+        req,
+        ids,
+        home,
+        leaf,
+        netns,
+        #[cfg(target_os = "linux")]
+        None,
+    )
+}
+
+/// [`spawn_capped`] for a task that has a write sandbox ([`super::sandbox`]): its processes get the ruleset before they
+/// `exec`, and its `TMPDIR` is the task's own.
+pub fn spawn_confined(
+    w: &Where<'_>,
+    req: &SpawnReq,
+    ids: Ids,
+    home: &str,
+    leaf: Option<RawFd>,
+    netns: Option<RawFd>,
+    #[cfg(target_os = "linux")] sandbox: Option<&super::sandbox::Sandbox>,
+) -> io::Result<Started> {
     let dirs = w.engines;
     check_spawn_in(w.cm_root, w.capture, req)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
@@ -153,7 +176,11 @@ pub fn spawn_capped(
         .env("TERM", "xterm-256color");
     // A `/tmp` of its own: the helper's `PrivateTmp=` is one for every crewmate, so a fixed name there is another
     // crewmate's to take and a default-umask file is another crewmate's to read.
-    if let Some(tmp) = private_tmp(home, ids) {
+    #[cfg(target_os = "linux")]
+    let tmp = sandbox.map(|sb| sb.tmp.to_string_lossy().into_owned());
+    #[cfg(not(target_os = "linux"))]
+    let tmp = None;
+    if let Some(tmp) = tmp.or_else(|| private_tmp(home, ids)) {
         cmd.env("TMPDIR", tmp);
     }
     cmd.envs(&req.env);
@@ -186,6 +213,8 @@ pub fn spawn_capped(
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
             max_file: None,
+            #[cfg(target_os = "linux")]
+            sandbox: sandbox.map(super::sandbox::Sandbox::fd),
         },
     )?;
     Ok(Started { child, fd })
@@ -247,6 +276,10 @@ pub(super) struct Becoming<'a> {
     pub cwd: &'a str,
     /// `RLIMIT_FSIZE`: the most any file the process writes may hold.
     pub max_file: Option<u64>,
+    /// The fd of the task's write sandbox (`sandbox::Sandbox::fd`), applied after `no_new_privs` (which `landlock_restrict_self`
+    /// needs) and before `exec`; from then on this process and every descendant can write only what the ruleset names.
+    #[cfg(target_os = "linux")]
+    pub sandbox: Option<RawFd>,
 }
 
 /// Run `cmd` as a crewmate: in the order the module documents, with every step named in the error if it fails.
@@ -263,6 +296,8 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
         tty,
         cwd,
         max_file,
+        #[cfg(target_os = "linux")]
+        sandbox,
     } = b;
     // Prepared before the fork: the hook may not allocate.
     let cwd = CString::new(cwd)
@@ -370,6 +405,14 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
             if daemon.is_none() && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                 return Err(failed(STEP_NO_NEW_PRIVS));
             }
+            // After `no_new_privs` (required) and everything that needs a privilege: from here the task writes only what its ruleset
+            // names, and so does everything it starts.
+            #[cfg(target_os = "linux")]
+            if let Some(fd) = sandbox
+                && !super::sandbox::restrict_self(fd)
+            {
+                return Err(failed(STEP_SANDBOX));
+            }
             // What a crewmate process creates is for its owner and its group (hostd's way in), never for another
             // crewmate: agents write straight to `/tmp/x`, which every crewmate shares. Cannot fail.
             atlas_core::sys::set_umask(0o007);
@@ -403,6 +446,8 @@ const CAP_SETPCAP: libc::c_ulong = 8;
 const STEP_NETNS: u8 = 11;
 #[cfg(target_os = "linux")]
 const STEP_CAPBSET: u8 = 12;
+#[cfg(target_os = "linux")]
+const STEP_SANDBOX: u8 = 13;
 
 /// Drop every capability from the bounding set with `drop` (the errno it failed with, 0 for success). `CAP_SETPCAP` (8) is what
 /// allows each drop, so it goes last. A capability number the kernel does not know (`EINVAL`) ends the range; any other error
@@ -461,6 +506,8 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_NETNS => "joining the network namespace",
         #[cfg(target_os = "linux")]
         STEP_CAPBSET => "emptying the bounding set",
+        #[cfg(target_os = "linux")]
+        STEP_SANDBOX => "applying the write sandbox",
         #[cfg(target_os = "linux")]
         STEP_NO_NEW_PRIVS => "no_new_privs",
         _ => "an unknown step",

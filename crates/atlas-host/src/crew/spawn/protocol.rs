@@ -193,6 +193,11 @@ pub enum Request {
 /// What [`Response::Version`] lists when the helper answers [`Request::PeerTask`].
 pub const CAP_PEER_TASK: &str = "peer_task";
 
+/// What [`Response::Version`] lists when the helper confines the tasks that have a worktree of their own to writing it
+/// ([`super::sandbox`], #1004): the kernel has a Landlock ABI the sandbox accepts. Absent from an older helper and on a
+/// kernel without Landlock: `atlas crew status` reports the sandbox off.
+pub const CAP_WRITE_SANDBOX: &str = "write_sandbox";
+
 /// A task of a crewmate, as the helper knows it from the spawn that started its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskRef {

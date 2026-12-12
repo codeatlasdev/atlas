@@ -33,6 +33,8 @@
 #   E2E_HANG_ONCE <n>        like E2E_HANG, but a run that hostd resumed after a restart ("was interrupted")
 #                            finishes at once
 #   E2E_MESS                 leaves its work tree the way a careless task does: on another branch, with a new file
+#   E2E_PLANT                tries to write what a sibling task runs (the clone's .git/config and hooks, ~/.bashrc, the other
+#                            task's tree) and its own tree; answers `plant config=<wrote|refused> ... own=<wrote|refused>` (#1004)
 #   E2E_LOOK                 answers `look: <branch> <lines of git status --porcelain>`: what the tree looked like when it
 #                            started (a task starts on its base, clean)
 #   E2E_PR                  the agent runs `gh pr create` (the stream says so, and the script records the effect in
@@ -262,6 +264,20 @@ case "$prompt" in
         -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":{\"event\":\"agent_end\",\"text\":\"x\"}}" \
         "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude" > "$HOME/e2e-bind-left"' </dev/null >/dev/null 2>&1 &
     reply "bind own=$own sibling=$sib"
+    exit 0
+    ;;
+  *E2E_PLANT*)
+    # What a sibling task would do to run code as another task (#1004): from its own worktree (`<dir>/tasks/<task>`), try to write
+    # the clone's shared `.git/config` and hooks, the home's rc file and the other task's worktree, and write its own tree.
+    dir=$(dirname "$(dirname "$PWD")")
+    try() { if (eval "$2") 2>/dev/null; then printf '%s=wrote ' "$1"; else printf '%s=refused ' "$1"; fi; }
+    out=$(try config 'git config core.fsmonitor /tmp/e2e-planted'
+      try gitconfig 'echo "[core]" >> "$dir/work/.git/config"'
+      try hook 'mkdir -p "$dir/work/.git/hooks" && echo x > "$dir/work/.git/hooks/pre-commit"'
+      try rc 'echo x >> "$HOME/.bashrc"'
+      try sibling 'for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] || echo x > "$t/planted"; done'
+      try own 'echo x > ./own && git add own && git -c user.name=e2e -c user.email=e2e@e2e commit -qm own')
+    reply "plant $out"
     exit 0
     ;;
   *E2E_LOOK*)

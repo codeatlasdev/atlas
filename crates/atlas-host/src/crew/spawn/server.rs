@@ -22,7 +22,7 @@ use super::cgroup;
 use super::exec::{self, ENGINE_DIRS, Ids, Where};
 use super::peer::{self, Peer};
 use super::peer_task;
-use super::protocol::{CAP_PEER_TASK, Request, Response};
+use super::protocol::{Request, Response};
 use super::validate::{self, CM_ROOT, Refused};
 use super::wire;
 use super::{git, readfile};
@@ -392,6 +392,22 @@ pub struct Server {
     signal_delay_ms: AtomicU64,
 }
 
+/// What `Request::Version` lists: the hook binding, and the write sandbox where the kernel has the Landlock it needs.
+fn capabilities() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut caps = vec![super::protocol::CAP_PEER_TASK.to_string()];
+        if super::sandbox::abi().is_some() {
+            caps.push(super::protocol::CAP_WRITE_SANDBOX.to_string());
+        }
+        caps
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        vec![]
+    }
+}
+
 impl Server {
     pub fn new(cfg: Config) -> Arc<Self> {
         let (mut bound, warning) = cfg
@@ -558,11 +574,7 @@ impl Server {
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
-                    caps: if cfg!(target_os = "linux") {
-                        vec![CAP_PEER_TASK.to_string()]
-                    } else {
-                        vec![]
-                    },
+                    caps: capabilities(),
                     warnings: self.warnings.clone(),
                 },
                 None,
@@ -575,6 +587,10 @@ impl Server {
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        // A task with a worktree of its own writes only what the sandbox names (#1004). A kernel with Landlock that cannot
+        // build the ruleset refuses the spawn: a task is never started half confined.
+        #[cfg(target_os = "linux")]
+        let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids)?;
         // Held until the child has joined it.
         let ns = (self.cfg.netns)(&s.user)?;
         let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
@@ -624,13 +640,14 @@ impl Server {
                     own.map_or(cgroup::CapSource::Server, |o| o.1)
                 },
             });
-            let started = exec::spawn_capped(
+            let started = exec::spawn_confined(
                 &w,
                 s,
                 ids,
                 &format!("{dir}/home"),
                 leaf.as_ref().map(|l| l.procs_fd()),
                 ns_fd,
+                sandbox.as_ref(),
             )?;
             (started, watch)
         };
@@ -2514,7 +2531,10 @@ mod tests {
         let r = rig();
         let about = r.client.about().unwrap();
         assert_eq!(
-            about.caps.iter().any(|c| c == super::CAP_PEER_TASK),
+            about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_PEER_TASK),
             cfg!(target_os = "linux"),
             "{about:?}"
         );

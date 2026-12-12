@@ -179,6 +179,22 @@ pub fn binding(helpers: &[Helper], text: &str) -> Value {
     json!({ "active": active, "ptrace_scope": ptrace_scope })
 }
 
+/// Whether the spawn helper confines the tasks that have a worktree of their own to writing it (#1004), in
+/// `atlas crew status --json`: `active` when it advertises `write_sandbox` (the kernel has Landlock ABI 2, Linux 5.19, and
+/// the helper is the version that applies it). Off, the tasks of a crewmate that run beside each other can write what the
+/// others run (the clone's `.git/config` and hooks, the home's rc files) and the hook binding of #951 is weaker.
+pub fn write_sandbox(helpers: &[Helper]) -> Value {
+    let active = helpers
+        .iter()
+        .any(|h| h.name == "spawn" && h.caps.iter().any(|c| c == "write_sandbox"));
+    json!({ "active": active })
+}
+
+/// The line `status` prints when crewmates have users of their own and the write sandbox is not active.
+pub fn write_sandbox_line(sandbox: &Value, separate_users: Option<bool>) -> Option<String> {
+    (separate_users == Some(true) && sandbox["active"] != true).then(|| t!("cmd_crew_sandbox_off"))
+}
+
 /// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
 pub fn binding_line(binding: &Value) -> Option<String> {
     (binding["ptrace_scope"].as_u64() == Some(0)).then(|| t!("cmd_crew_hook_binding_ptrace"))
@@ -246,6 +262,25 @@ mod tests {
 
     // The status of a server whose crewmates share one Linux user says so: the spawn helper is listed and not reachable. A
     // server that answered nothing, or one whose helper accepts, makes no such claim.
+    // #1004: the status says whether tasks are confined to their own tree: the helper's `write_sandbox` capability, and a
+    // line only where crewmates have users of their own (tasks that share nothing have no sibling to confine).
+    #[test]
+    fn the_status_says_whether_the_write_sandbox_is_active() {
+        let mut spawn = helper("spawn", true, Some("1.5.0"));
+        assert_eq!(
+            write_sandbox(std::slice::from_ref(&spawn)),
+            json!({"active": false})
+        );
+        spawn.caps = vec!["peer_task".into(), "write_sandbox".into()];
+        let on = write_sandbox(std::slice::from_ref(&spawn));
+        assert_eq!(on, json!({"active": true}));
+        assert_eq!(write_sandbox_line(&on, Some(true)), None);
+        let off = write_sandbox(&[]);
+        assert!(write_sandbox_line(&off, Some(true)).is_some());
+        assert_eq!(write_sandbox_line(&off, Some(false)), None);
+        assert_eq!(write_sandbox_line(&off, None), None);
+    }
+
     #[test]
     fn the_status_tells_a_server_where_crewmates_share_one_user() {
         let down = parse(

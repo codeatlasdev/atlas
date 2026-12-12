@@ -108,6 +108,8 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             leaf: procs,
             tty: false,
             cwd: &req.cwd,
+            #[cfg(target_os = "linux")]
+            sandbox: None,
             // The limit is for what git prints (a runaway diff). A clone, fetch, pull or checkout writes pack and
             // working files into the tree (a file of the project may be larger), `add` and `commit` write objects, so
             // they have none (their stdout is a few lines).

@@ -292,10 +292,20 @@ export function outlineOf(col: OrgColumn, nameOf: (key: string) => string | unde
 	return rows;
 }
 
+/**
+ * What a card holds, top to bottom (name, role, state, work), in px: the card's height is these lines plus its
+ * padding and gaps, never a number picked by eye (a fixed 78 px squeezed the role and work lines to 9 px and cut them).
+ * OrgView sets the same values as CSS lines, so the box and its content cannot drift apart.
+ */
+export const CARD = { lines: [18, 15, 14, 15], pad: 8, gap: 2, border: 0.5 } as const;
+const cardHeight = Math.ceil(
+	CARD.lines.reduce((a, b) => a + b, 0) + CARD.gap * (CARD.lines.length - 1) + CARD.pad * 2 + CARD.border * 2,
+);
+
 /** Pixel sizes of the picture. One place, so the layout is the same function the tests run. */
 export const SIZE = {
 	cardW: 184,
-	cardH: 78,
+	cardH: cardHeight,
 	gapX: 12,
 	gapY: 40,
 	colPad: 12,

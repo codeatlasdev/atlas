@@ -1,7 +1,7 @@
 // Stands in for `atlas mcp --crewmate <id>` in a real-claude test: writes the env it was started with (the names the test asks
 // for, argv[3..]) to the file named by argv[2] and answers an empty tool list, so the test can tell where each value came from.
 // On Linux it also records `__ancestors`: the environment of every process above it (its parent chain up to init), so a test can tell
-// what the engine and the wrappers between hold of it. When its parent was started with `--mcp-config <file>` (claude, which deletes the file
+// what the engine and the wrappers between hold of it. When an ancestor was started with `--mcp-config <file>` (claude, which deletes the file
 // when the turn ends) it also records that file as `__mcp_config`. Every start appends a line to `<argv[2]>.starts` (pid, ppid, the
 // parent's command line, the time, and the server's own argv) and every end (stdin closed, a signal, exit) another with the time, so a
 // test can tell how many times an engine started the server, from what, and when each one ended.
@@ -31,8 +31,17 @@ for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
 const seen = {};
 for (const name of process.argv.slice(3)) seen[name] = process.env[name] ?? null;
 try {
-  const config = (parentArgs ?? "").match(/--mcp-config (\S+)/);
-  if (config) seen.__mcp_config = fs.readFileSync(config[1], "utf8");
+  // The engine may be above a wrapper or two (`atlas crew mcp-gate`, `secret exec`): look for its `--mcp-config` up the chain.
+  let pid = process.ppid;
+  for (let i = 0; i < 8 && pid > 1; i++) {
+    const row = execFileSync("ps", ["-o", "ppid=,args=", "-p", String(pid)], { encoding: "utf8" }).trim();
+    const config = row.match(/--mcp-config (\S+)/);
+    if (config) {
+      seen.__mcp_config = fs.readFileSync(config[1], "utf8");
+      break;
+    }
+    pid = Number(row.split(/\s+/)[0]);
+  }
 } catch {}
 if (fs.existsSync("/proc/self/stat")) {
   const ancestors = [];

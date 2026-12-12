@@ -452,7 +452,8 @@ pub(crate) struct Rendered {
 /// A server that needs secrets (#991) is started one level deeper, by `atlas crew secret exec` (R8): it leases each
 /// secret when the server starts (audited with the task, refused after a revoke) into the environment of the process it
 /// execs, and `mcp-exec --keep NAME` lets exactly those names through to the server. The names are in the config; the
-/// values are in no file and not in the engine's environment.
+/// values are in no file and not in the engine's environment. In front of it all stands `atlas crew mcp-gate` (#1117,
+/// `crew::mcp_gate`), which starts `secret exec` only for the start that is served, not for a protocol probe.
 pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
     let mut args = vec!["crew".to_string(), "mcp-exec".into(), "--".into()];
     for name in &def.secrets {
@@ -467,6 +468,9 @@ pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
     args.extend(def.args.iter().cloned());
     if !def.secrets.is_empty() {
         let mut outer = vec!["crew".to_string(), "secret".into(), "exec".into()];
+        // The server's name lets its starts within a turn share one lease (#1117).
+        outer.push("--server".into());
+        outer.push(def.name.clone());
         for name in &def.secrets {
             outer.push("--env".into());
             outer.push(format!("{name}={name}"));
@@ -474,7 +478,15 @@ pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
         outer.push("--".into());
         outer.push(exe.to_string());
         outer.extend(args);
-        args = outer;
+        // `mcp-gate` stands in front of the lease (#1117): an engine that probes the protocol by starting the server several
+        // times (omp) leases the value only for the start that is served.
+        args = vec![
+            "crew".to_string(),
+            "mcp-gate".into(),
+            "--".into(),
+            exe.to_string(),
+        ];
+        args.extend(outer);
     }
     McpServer {
         name: def.name.clone(),

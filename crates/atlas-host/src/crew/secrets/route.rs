@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::{Via, issue};
+use super::{Via, issue_for_server};
 use crate::server::Hub;
 use atlas_core::progress::Coded;
 
@@ -26,7 +26,7 @@ pub(crate) fn refusal(c: &Coded) -> (&'static str, String) {
     )
 }
 
-/// `{pane_key, name, via: "get"|"exec"}` → `200 {"name", "value", "lease": {"id", "expires_at"}}` or a coded refusal.
+/// `{pane_key, name, via: "get"|"exec", server?}` (`server`: the MCP server an `exec` starts, [`super::issue_for_server`]) → `200 {"name", "value", "lease": {"id", "expires_at"}}` or a coded refusal.
 pub(crate) async fn reply(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> (&'static str, String) {
     let bad = |why: &str| {
         (
@@ -43,7 +43,10 @@ pub(crate) async fn reply(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> (&'st
     ) else {
         return bad("secret: needs pane_key, a name and via get or exec");
     };
-    match issue(hub, crewmate_id, pane_key, name, via).await {
+    let server = v["server"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 64);
+    match issue_for_server(hub, crewmate_id, pane_key, name, via, server).await {
         Ok(i) => (
             "200 OK",
             json!({"name": name, "value": i.value, "lease": {"id": i.lease, "expires_at": i.expires_at}})

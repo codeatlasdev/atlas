@@ -188,7 +188,7 @@ impl Setup {
 
     /// Every start of the server in the turn, as the server wrote them (`<dump>.starts`), printed for the log. Nothing the server
     /// started may be alive once the turn is over: it holds the value in its own environment.
-    async fn starts_end_with_the_turn(&self) {
+    fn events(&self) -> Vec<Value> {
         let text =
             std::fs::read_to_string(format!("{}.starts", self.dump.display())).unwrap_or_default();
         let lines: Vec<Value> = text
@@ -216,6 +216,11 @@ impl Setup {
                 }
             }
         }
+        lines
+    }
+
+    async fn starts_end_with_the_turn(&self) {
+        let lines = self.events();
         let pids: Vec<u32> = lines
             .iter()
             .filter(|l| l["event"] == "start")
@@ -249,6 +254,8 @@ impl Setup {
 
     /// What the server was started with, and everything the secret's absence from the engine's side comes to.
     async fn check(&self, folders: &[PathBuf]) {
+        // The trace first: a failing assertion below is read next to it.
+        self.events();
         let seen: Value = serde_json::from_slice(
             &std::fs::read(&self.dump)
                 .unwrap_or_else(|e| panic!("the server never started (no {:?}): {e}", self.dump)),

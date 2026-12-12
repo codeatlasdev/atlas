@@ -1174,7 +1174,7 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
     let run = Run::start(json!([one(), one()]));
     let rig = durable_rig(&run, kind).await;
     let a = rig.send(&format!("{tmp_marker} go")).await;
-    let card = rig.suspended(&a, None).await;
+    let _card = rig.suspended(&a, None).await;
     let ran = rig
         .dir
         .join("crew")
@@ -1201,11 +1201,13 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
             .count()
     };
     assert_eq!(times(&ran), 0, "{kind}: the held call ran");
-    let id = card["action"]["session"]["id"]
+    // The pin is hostd's own (a client never gets it): read where it resumes from.
+    let stored = rig.stored(&a);
+    let id = stored["action"]["session"]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(card["action"]["session"]["engine"], kind, "{card}");
+    assert_eq!(stored["action"]["session"]["engine"], kind, "{stored}");
     if kind == "codex" {
         // E3: the thread is in codex's store with the call and no result of it.
         let rollout = files_ending(&run.path("codex-home/sessions"), &format!("{id}.jsonl"));

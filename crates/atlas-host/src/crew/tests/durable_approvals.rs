@@ -228,7 +228,7 @@ impl Rig {
     }
 
     /// The task as hostd stores it (`tasks.jsonl`), which is what resuming reads: the card with its session pin and tree.
-    fn stored(&self, task: &str) -> Value {
+    pub(super) fn stored(&self, task: &str) -> Value {
         stored_task(&self.dir, &self.crewmate, task)
     }
 

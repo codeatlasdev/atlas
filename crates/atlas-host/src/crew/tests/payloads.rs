@@ -354,12 +354,19 @@ fn suspended_approval_fixtures_are_real_payloads() {
     assert_eq!(pending[0]["agent"], "codex");
 
     let live = json!({
-        "task": task,
+        "task": task.to_client(),
         "event": serde_json::from_str::<Value>(&events::task("crewmate-working", Some(&task))).unwrap(),
         "pending": pending[0],
     });
     assert_eq!(live["task"]["action"]["kind"], "approval");
     assert_eq!(live["task"]["action"]["tool"], "Bash");
     assert_eq!(live["task"]["action"]["expires_at"], 1700259210);
+    // What only hostd resumes with never reaches a client.
+    for card in [&live["task"]["action"], &live["event"]["task"]["action"]] {
+        assert!(
+            card.get("session").is_none() && card.get("tree").is_none(),
+            "{card}"
+        );
+    }
     super::contract::check("crew_approval_suspended_codex.json", &live);
 }

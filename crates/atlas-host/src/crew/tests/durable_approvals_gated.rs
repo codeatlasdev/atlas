@@ -137,8 +137,11 @@ async fn a_call_of_a_gated_engine_answered_a_day_later_resumes_its_session_and_n
             "{}: the engine is still running",
             e.kind
         );
-        assert_eq!(card["action"]["session"]["engine"], e.kind, "{card}");
-        assert_eq!(card["action"]["session"]["id"], e.session, "{card}");
+        // The pin is hostd's own (a client never gets it): read where it resumes from.
+        let stored = rig.stored(&a);
+        assert_eq!(stored["action"]["session"]["engine"], e.kind, "{stored}");
+        assert_eq!(stored["action"]["session"]["id"], e.session, "{stored}");
+        assert!(card["action"].get("session").is_none(), "{card}");
         assert_eq!(rig.pending().await["suspended"], true, "{}", e.kind);
 
         // A day later the owner allows it: the same session continues, the call runs once, no restart is counted.
@@ -384,7 +387,7 @@ async fn an_isolated_crewmate_of_a_gated_engine_resumes_after_a_day() {
             .unwrap();
         let a = t["task"]["id"].as_str().unwrap().to_string();
         let started = std::time::Instant::now();
-        let card = loop {
+        let _card = loop {
             let t = super::slot_limits::task_of(&client, &id, &a).await;
             if t["state"] == "waiting_action" && t["action"]["kind"] == "approval" {
                 break t;
@@ -396,7 +399,11 @@ async fn an_isolated_crewmate_of_a_gated_engine_resumes_after_a_day() {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
-        assert_eq!(card["action"]["session"]["id"], e.session, "{card}");
+        let stored = crate::crew::store::CrewStore::new(&hostd)
+            .task(&id, &a)
+            .map(|t| serde_json::to_value(t).unwrap())
+            .unwrap();
+        assert_eq!(stored["action"]["session"]["id"], e.session, "{stored}");
         let runs: Vec<Vec<String>> = std::fs::read_to_string(log.join("runs"))
             .unwrap()
             .lines()

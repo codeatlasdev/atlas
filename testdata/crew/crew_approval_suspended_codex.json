@@ -11,16 +11,11 @@
         "kind": "approval",
         "reason": "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered.",
         "req": "c0ffee000001",
-        "session": {
-          "engine": "codex",
-          "id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
-        },
         "suspended_at": 1700000130,
         "tool": "Bash",
         "tool_input": {
           "command": "rm build/old.log"
-        },
-        "tree": "head:digest"
+        }
       },
       "id": "task-codex-1",
       "prompt": "clean the build directory",
@@ -56,16 +51,11 @@
       "kind": "approval",
       "reason": "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered.",
       "req": "c0ffee000001",
-      "session": {
-        "engine": "codex",
-        "id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
-      },
       "suspended_at": 1700000130,
       "tool": "Bash",
       "tool_input": {
         "command": "rm build/old.log"
-      },
-      "tree": "head:digest"
+      }
     },
     "id": "task-codex-1",
     "prompt": "clean the build directory",

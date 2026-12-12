@@ -181,7 +181,7 @@ fn task_action_fixture_is_real_payload() {
     ];
     super::contract::check(
         "task_actions.json",
-        &serde_json::to_value(&actions).expect("serialize actions"),
+        &serde_json::Value::Array(actions.iter().map(|a| a.to_client()).collect()),
     );
 }
 

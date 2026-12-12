@@ -55,6 +55,7 @@ struct Setup {
     dump: PathBuf,
     pane: String,
     atlas: PathBuf,
+    kind: String,
 }
 
 async fn setup(kind: &str, atlas: PathBuf) -> Setup {
@@ -91,6 +92,7 @@ async fn setup(kind: &str, atlas: PathBuf) -> Setup {
         dump,
         pane,
         atlas,
+        kind: kind.to_string(),
     }
 }
 
@@ -186,6 +188,27 @@ impl Setup {
         vec![crewmate_dir, home, rig.work.clone(), rig.dir.clone()]
     }
 
+    /// The turn of `kind` while a person answers every held card with yes, as the owner would: `(folders, how many cards asked)`.
+    async fn turn_answering(&self, kind: &str) -> (Vec<PathBuf>, usize) {
+        let turn = self.turn(kind);
+        tokio::pin!(turn);
+        let mut asked: Vec<Value> = vec![];
+        let folders = loop {
+            tokio::select! {
+                folders = &mut turn => break folders,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {
+                    for card in self.rig.pending().await {
+                        if !asked.contains(&card) {
+                            asked.push(card.clone());
+                            self.rig.answer(&card, true, None, None).await;
+                        }
+                    }
+                }
+            }
+        };
+        (folders, asked.len())
+    }
+
     /// Every start of the server in the turn, as the server wrote them (`<dump>.starts`), printed for the log. Nothing the server
     /// started may be alive once the turn is over: it holds the value in its own environment.
     fn events(&self) -> Vec<Value> {
@@ -266,12 +289,15 @@ impl Setup {
             assert!(seen[hostd].is_null(), "{hostd} reached the server: {seen}");
         }
 
-        // The lease is the broker's: audited with the task, as `exec`, once for each start of the server.
+        // The lease is the broker's: audited with the task, as `exec`, one for each start that initializes the server. omp 19.5.1
+        // probes the protocol by starting it up to three times (`initialize` and, once answered, `server/discover`; `server/discover`
+        // alone; then `initialize` and `tools/list`). `crew mcp-gate` (#1117) never starts the server for the bare `server/discover`,
+        // so omp leases twice (its first start sends `initialize` to the real server: only omp can stop that) and claude, which starts
+        // it once, leases once.
+        let expected = if self.kind == "omp" { 2 } else { 1 };
         let reads = self.rig.audit("secret_read").await;
-        // omp 19.5.1 starts a server up to three times: it probes the MCP protocol versions (`initialize` then `server/discover`,
-        // `server/discover` alone, then the classic `initialize` and `tools/list`), closing a probe's stdin when the server answers
-        // an error. Each start is its own lease; claude starts it once.
-        assert_eq!(reads.len(), starts, "one lease for each start: {reads:?}");
+        assert_eq!(starts, expected, "starts of the server: {events:?}");
+        assert_eq!(reads.len(), expected, "one lease for each start: {reads:?}");
         for read in &reads {
             assert_eq!(
                 (
@@ -361,6 +387,238 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_omp_a
     let folders = s.turn("omp").await;
     s.check(&folders).await;
     s.starts_end_with_the_turn().await;
+}
+
+// #1117: under a rule that holds secret reads the owner is asked once for each start that initializes the server: omp 19.5.1 starts
+// it three times and the gate keeps the bare `server/discover` probe from asking, so two cards (was three); claude starts it once,
+// one card. The served start still has the value.
+async fn one_card_for_the_turn(kind: &str) {
+    let Some(atlas) = real_atlas() else { return };
+    if !have("node") || !have(kind) {
+        return;
+    }
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    let s = setup(kind, atlas).await;
+    s.rig
+        .client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [
+                {"id": "ask-linear", "label": "ask for the Linear key", "match": {"tool": ["secret.read"], "paths": [KEY]},
+                 "effect": "hold", "reason": "the owner decides who reads it"},
+            ]}),
+        )
+        .await
+        .unwrap();
+    let (folders, asked) = s.turn_answering(kind).await;
+    let expected = if kind == "omp" { 2 } else { 1 };
+    assert_eq!(
+        asked, expected,
+        "the owner was asked {asked} times for one {kind} turn"
+    );
+    // What the owner approved is what the served start got (`check` also counts the leases).
+    s.check(&folders).await;
+    s.starts_end_with_the_turn().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_rule_on_secret_reads_asks_the_owner_twice_for_an_omp_turn() {
+    one_card_for_the_turn("omp").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_rule_on_secret_reads_asks_the_owner_once_for_a_claude_turn() {
+    one_card_for_the_turn("claude").await;
+}
+
+/// The hook endpoint of the turn as the engine hands it to a wrapper.
+fn endpoint_env(rig: &Rig, pane: &str) -> BTreeMap<String, String> {
+    let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(&rig.dir)).unwrap();
+    let get = |k: &str| {
+        endpoint
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    BTreeMap::from([
+        ("ATLAS_HOOK_PORT".to_string(), get("ATLAS_HOOK_PORT")),
+        ("ATLAS_HOOK_TOKEN".into(), get("ATLAS_HOOK_TOKEN")),
+        ("ATLAS_PANE_KEY".into(), pane.into()),
+        ("ATLAS_CREWMATE_ID".into(), rig.id.clone()),
+    ])
+}
+
+/// What the real `atlas crew mcp-gate` does with one start: it is run as the engine runs it (the arguments `render` gives), `input`
+/// is written to its stdin, `pause` apart, and stdin is closed. Returns `(stdout, exit code)`.
+fn gate_start(
+    s: &Setup,
+    env: &BTreeMap<String, String>,
+    input: &[&str],
+    pause: std::time::Duration,
+) -> (String, Option<i32>) {
+    use std::io::Write;
+    let store = CrewStore::new(&s.rig.dir);
+    let crewmate = store.load_crewmate(&s.rig.id).unwrap();
+    let rendered = render(
+        &CapabilityStore::new(&s.rig.dir),
+        &store,
+        &crewmate,
+        &s.atlas.to_string_lossy(),
+        true,
+    );
+    let server = &rendered.servers[0];
+    assert_eq!(server.args[..2], ["crew", "mcp-gate"], "{server:?}");
+    let mut child = std::process::Command::new(&server.command)
+        .args(&server.args)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap())
+        .envs(env)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for (i, line) in input.iter().enumerate() {
+        if i > 0 {
+            std::thread::sleep(pause);
+        }
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+    }
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        out.status.code(),
+    )
+}
+
+// #1117: what starts the server, and so leases the value, is a start that sends `initialize`. `server/discover` alone, a start that
+// never initializes and one that sends nothing lease nothing: the value is in no process of theirs. The starts that do initialize
+// (omp's first and third), `server/discover` before or after, each lease for themselves and are sent what they said, in the order they
+// said it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_gate_leases_only_for_the_start_that_initializes_the_server() {
+    let Some(atlas) = real_atlas() else { return };
+    if !have("node") {
+        return;
+    }
+    let s = setup("claude", atlas).await;
+    let env = endpoint_env(&s.rig, &s.pane);
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#;
+    let initialized = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    let discover = r#"{"jsonrpc":"2.0","id":2,"method":"server/discover"}"#;
+    let tools = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#;
+    let no_pause = std::time::Duration::ZERO;
+    let run = |input: Vec<&'static str>, pause| {
+        let (s, env) = (&s, env.clone());
+        tokio::task::block_in_place(|| gate_start(s, &env, &input, pause))
+    };
+    let leases = || async { s.rig.audit("secret_read").await.len() };
+
+    // omp's second start (`server/discover` alone), a start that asks for work with no `initialize`, one that sends nothing: no
+    // lease, no server; the discover is answered all the same.
+    for input in [vec![discover], vec![tools], vec![]] {
+        let (out, code) = run(input.clone(), no_pause);
+        assert_eq!(code, Some(0), "{input:?}: {out}");
+        assert!(!s.dump.exists(), "{input:?}: the server started");
+        assert_eq!(leases().await, 0, "{input:?}: a lease was made");
+        if input.contains(&discover) {
+            assert!(out.contains("-32601") && out.contains("\"id\":2"), "{out}");
+        }
+    }
+
+    // omp's first start: `initialize`, then (once answered) `initialized` and `server/discover`, which the server answers.
+    let (out, code) = run(vec![init, initialized, discover], no_pause);
+    assert_eq!(code, Some(0), "{out}");
+    let answers: Vec<Value> = out
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let ids: Vec<&Value> = answers.iter().map(|a| &a["id"]).collect();
+    assert_eq!(ids, [&json!(1), &json!(2)], "{out}");
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "atlas", "{out}");
+    let seen: Value = serde_json::from_slice(&std::fs::read(&s.dump).unwrap()).unwrap();
+    assert_eq!(seen[KEY], VALUE, "{seen}");
+    assert_eq!(leases().await, 1);
+
+    // The classic start, `server/discover` before `initialize` (claude's order), a beat apart: served, with a lease of its own, and
+    // the server never sees the discover the gate answered.
+    let (out, code) = run(
+        vec![discover, init, initialized, tools],
+        std::time::Duration::from_millis(100),
+    );
+    assert_eq!(code, Some(0), "{out}");
+    let answers: Vec<Value> = out
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let ids: Vec<&Value> = answers.iter().map(|a| &a["id"]).collect();
+    assert_eq!(ids, [&json!(2), &json!(1), &json!(3)], "{out}");
+    assert_eq!(answers[0]["error"]["code"], -32601, "{out}");
+    assert_eq!(
+        leases().await,
+        2,
+        "each start that initializes the server is a lease"
+    );
+    let methods: Vec<String> = s
+        .events()
+        .iter()
+        .filter(|e| e["event"] == "request")
+        .map(|e| e["method"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            "initialize",
+            "notifications/initialized",
+            "server/discover",
+            "initialize",
+            "notifications/initialized",
+            "tools/list"
+        ]
+    );
+}
+
+// N1: the real `atlas crew mcp-gate` whose command ends while the engine is still sending reports the command's exit code; it is not
+// killed by SIGPIPE on the pipe it was writing to (the default disposition of a short-lived command).
+#[test]
+fn the_real_gate_reports_its_commands_exit_code_when_the_command_ends_while_it_writes() {
+    use std::io::Write;
+    let Some(atlas) = real_atlas() else { return };
+    // The command reads nothing, so the gate's writes fill the pipe and block; it ends after a moment, and the blocked write fails.
+    for _ in 0..5 {
+        let mut child = std::process::Command::new(&atlas)
+            .args(["crew", "mcp-gate", "--", "sh", "-c", "sleep 0.3; exit 3"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n");
+            let line = vec![b'z'; 60 * 1024];
+            for _ in 0..64 {
+                if stdin.write_all(&line).is_err() {
+                    break;
+                }
+            }
+        });
+        let code = child.wait().unwrap().code();
+        let _ = writer.join();
+        assert_eq!(
+            code,
+            Some(3),
+            "killed by a signal instead of reporting the command's exit code"
+        );
+    }
 }
 
 /// Run the real wrapper as an engine would, from `env`, around `env` (prints the variable the server would see).

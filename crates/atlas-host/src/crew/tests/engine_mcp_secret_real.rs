@@ -186,6 +186,50 @@ impl Setup {
         vec![crewmate_dir, home, rig.work.clone(), rig.dir.clone()]
     }
 
+    /// Every start of the server in the turn, as the server wrote them (`<dump>.starts`), printed for the log. Nothing the server
+    /// started may be alive once the turn is over: it holds the value in its own environment.
+    async fn starts_end_with_the_turn(&self) {
+        let text =
+            std::fs::read_to_string(format!("{}.starts", self.dump.display())).unwrap_or_default();
+        let lines: Vec<Value> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        eprintln!(
+            "server events:\n{}",
+            lines
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let pids: Vec<u32> = lines
+            .iter()
+            .filter(|l| l["event"] == "start")
+            .filter_map(|l| l["pid"].as_u64().map(|p| p as u32))
+            .collect();
+        assert!(!pids.is_empty(), "the server recorded no start");
+        let alive = |pid: u32| {
+            // A zombie (not yet reaped) holds no environment: only a running process counts.
+            std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output()
+                .is_ok_and(|o| {
+                    let s = String::from_utf8_lossy(&o.stdout);
+                    !s.trim().is_empty() && !s.trim().starts_with('Z')
+                })
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while pids.iter().any(|p| alive(*p)) && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let left: Vec<u32> = pids.into_iter().filter(|p| alive(*p)).collect();
+        assert!(
+            left.is_empty(),
+            "the server outlived the turn, holding the value: {left:?}"
+        );
+    }
+
     /// What the server was started with, and everything the secret's absence from the engine's side comes to.
     async fn check(&self, folders: &[PathBuf]) {
         let seen: Value = serde_json::from_slice(
@@ -274,6 +318,7 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_claud
     let s = setup("claude", atlas).await;
     let folders = s.turn("claude").await;
     s.check(&folders).await;
+    s.starts_end_with_the_turn().await;
 }
 
 // #1101: the same on omp. omp passes the engine's environment (the hook endpoint of the turn) to a stdio MCP server it hosts, so
@@ -292,6 +337,7 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_omp_a
     let s = setup("omp", atlas).await;
     let folders = s.turn("omp").await;
     s.check(&folders).await;
+    s.starts_end_with_the_turn().await;
 }
 
 /// Run the real wrapper as an engine would, from `env`, around `env` (prints the variable the server would see).

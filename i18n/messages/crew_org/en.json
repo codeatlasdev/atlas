@@ -42,8 +42,36 @@
 	"crew_org_team_policy_hint": "These rules apply to every member of the team, on top of this crewmate's own. Edit them with the team, in the group's teams.",
 	"crew_org_team_policy_none": "No team policy",
 	"crew_org_team_policy_title": "Policy of {name}",
-	"crew_org_team_rules": "{count} rules",
-	"crew_org_team_rules_budget": "{count} rules and a budget",
+	"crew_org_team_rules": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} rule",
+				"countPlural=*": "{count} rules"
+			}
+		}
+	],
+	"crew_org_team_rules_budget": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} rule and a budget",
+				"countPlural=*": "{count} rules and a budget"
+			}
+		}
+	],
 	"crew_org_teams": "Teams",
 	"crew_org_teams_add": "Add team",
 	"crew_org_teams_budget": "Budget (JSON)",

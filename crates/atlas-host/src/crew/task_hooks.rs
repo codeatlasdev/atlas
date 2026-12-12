@@ -89,6 +89,7 @@ impl TaskHooks {
                         .strip_suffix(ENDPOINT_SUFFIX)
                 });
                 if task.is_some_and(|t| !live.contains(t)) {
+                    // tree-access: hostd's own endpoint file in the crewmate's store directory
                     let _ = std::fs::remove_file(entry.path());
                 }
             }

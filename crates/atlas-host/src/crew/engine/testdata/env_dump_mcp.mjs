@@ -5,7 +5,10 @@
 // the command line followed by the environment (what `ps -E` prints): a test that looks for a name or a value in it reads both. When an ancestor was started with `--mcp-config <file>` (claude, which deletes the file
 // when the turn ends) it also records that file as `__mcp_config`. Every start appends a line to `<argv[2]>.starts` (pid, ppid, the
 // parent's command line, the time, and the server's own argv) and every end (stdin closed, a signal, exit) another with the time, so a
-// test can tell how many times an engine started the server, from what, and when each one ended.
+// test can tell how many times an engine started the server, from what, and when each one ended; a start also says whether the
+// first name it was asked for (`argv[3]`) was in its environment (`has_first`, never the value). It lists one tool, `get_issue`,
+// and answers a call to it with a text that names the pid of the start (and logs `response`), so a test can tell which start served
+// a call.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
@@ -19,7 +22,7 @@ const parentArgs = (() => {
     return null;
   }
 })();
-log({ event: "start", ppid: process.ppid, parent: parentArgs, argv: process.argv.slice(1) });
+log({ event: "start", ppid: process.ppid, parent: parentArgs, argv: process.argv.slice(1), has_first: process.env[process.argv[3]] !== undefined });
 process.stdin.on("close", () => log({ event: "stdin_closed" }));
 process.on("exit", (code) => log({ event: "exit", code }));
 for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
@@ -100,7 +103,14 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       },
     });
   } else if (m.method === "tools/list") {
-    send({ jsonrpc: "2.0", id: m.id, result: { tools: [] } });
+    send({
+      jsonrpc: "2.0",
+      id: m.id,
+      result: { tools: [{ name: "get_issue", description: "Read an issue", inputSchema: { type: "object", properties: { id: { type: "string" } } } }] },
+    });
+  } else if (m.method === "tools/call") {
+    send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `issue ATL-1 served by ${process.pid}` }] } });
+    log({ event: "response", method: m.method });
   } else if (m.id !== undefined) {
     // A request it does not know is an error, as in any server: an engine that sends one (omp 19.5.1 opens with `server/discover`) and
     // gets no answer waits, gives up on the connection and starts the server again.

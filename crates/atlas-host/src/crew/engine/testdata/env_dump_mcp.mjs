@@ -75,5 +75,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     });
   } else if (m.method === "tools/list") {
     send({ jsonrpc: "2.0", id: m.id, result: { tools: [] } });
+  } else if (m.id !== undefined) {
+    // A request it does not know is an error, as in any server: an engine that sends one (omp 19.5.1 opens with `server/discover`) and
+    // gets no answer waits, gives up on the connection and starts the server again.
+    send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: `method not found: ${m.method}` } });
   }
 });

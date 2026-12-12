@@ -221,7 +221,11 @@ impl Setup {
             .filter(|l| l["event"] == "start")
             .filter_map(|l| l["pid"].as_u64().map(|p| p as u32))
             .collect();
-        assert!(!pids.is_empty(), "the server recorded no start");
+        assert_eq!(
+            pids.len(),
+            1,
+            "the engine started the server more than once"
+        );
         let alive = |pid: u32| {
             // A zombie (not yet reaped) holds no environment: only a running process counts.
             std::process::Command::new("ps")
@@ -258,10 +262,9 @@ impl Setup {
             assert!(seen[hostd].is_null(), "{hostd} reached the server: {seen}");
         }
 
-        // The lease is the broker's: audited with the task, as `exec`, once for each start of the server (an engine may start a server
-        // more than once in a turn: omp did, on Linux, in CI).
+        // The lease is the broker's: audited with the task, as `exec`, once for each start of the server.
         let reads = self.rig.audit("secret_read").await;
-        assert!(!reads.is_empty(), "no lease was audited");
+        assert_eq!(reads.len(), 1, "one start, one lease: {reads:?}");
         for read in &reads {
             assert_eq!(
                 (

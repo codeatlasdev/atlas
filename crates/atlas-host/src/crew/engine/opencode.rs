@@ -83,7 +83,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         cmd.env("XDG_CONFIG_HOME", home.to_string_lossy());
     }
 
+    // The session, as soon as opencode prints it (every event carries it): a turn hostd cuts at a held call never prints its end.
+    let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
+        if printed.is_none() && line.contains("sessionID") {
+            printed = serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|ev| ev["sessionID"].as_str().map(str::to_string));
+        }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink);
         }
@@ -96,9 +103,17 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         }
         true
     };
-    let out =
-        launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await;
     let (engine, session) = (ctx.engine, ctx.session);
+    let out = match out {
+        Ok(out) => out,
+        // A held call suspended the run (`runner::suspend`): opencode cannot end its turn itself (a plugin that throws gives the
+        // model an error to work around), so hostd killed it. Its session is in opencode's database with the call and no result,
+        // and `--session` continues it.
+        Err(e) => {
+            return super::cut_at_hold(ctx.cancel, printed, &session).ok_or(e);
+        }
+    };
 
     if !out.success() {
         return Err(launch::exit_error("opencode", &out));

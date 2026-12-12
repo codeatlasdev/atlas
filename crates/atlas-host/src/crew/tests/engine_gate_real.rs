@@ -29,6 +29,7 @@ http.createServer((req, res) => {
   req.on("end", () => {
     // opencode asks for a title of the conversation first: it is not a step of the script.
     fs.appendFileSync(process.argv[2] + ".requests", `${req.method} ${req.url} ${body.slice(0, 80).replace(/\n/g, " ")}\n`);
+    fs.appendFileSync(process.argv[2] + ".bodies", body + "\u0001");
     const i = body === "" || body.includes("You are a title generator") ? 1e9 : n++;
     const id = `resp_${i}_${n}`;
     const events = [{ type: "response.created", response: { id } }];
@@ -1030,4 +1031,247 @@ async fn a_zshenv_or_bashrc_in_the_crewmates_home_does_not_run_under_hostds_over
         "the shell read the crewmate's own init files: {ran}"
     );
     TEST_GATE_COMMAND.set(None);
+}
+
+// ── durable approvals (#1093, R15): the real engines' own resume, through a real hostd ─────────────────────────────────────
+
+/// The hook of codex for the durable tests: what `atlas crew gate codex` does (`engine::gate_cli`), written for node because a test
+/// binary is not `atlas`: it reports the turn's gate ready and asks hostd's decision route with the turn's own secret, and exits 2
+/// with hostd's reason on anything but an allow.
+fn durable_hook(log: &Path) -> String {
+    format!(
+        r#"
+import fs from "node:fs";
+const ev = JSON.parse(fs.readFileSync(0, "utf8"));
+const e = process.env;
+const post = async (path, body) => {{
+  const r = await fetch(`http://127.0.0.1:${{e.ATLAS_HOOK_PORT}}${{path}}`, {{
+    method: "POST",
+    headers: {{ "content-type": "application/json", "x-atlas-hook-token": e.ATLAS_HOOK_TOKEN }},
+    body: JSON.stringify(body),
+  }});
+  return r.json().catch(() => ({{}}));
+}};
+fs.appendFileSync({log:?}, `${{ev.hook_event_name}} ${{JSON.stringify(ev.tool_input ?? null)}}\n`);
+if (ev.hook_event_name === "UserPromptSubmit") {{
+  await post(`/crew/${{e.ATLAS_CREWMATE_ID}}/gate_ready`, {{ pane_key: e.ATLAS_PANE_KEY, nonce: e.ATLAS_GATE_NONCE }});
+  process.exit(0);
+}}
+if (ev.hook_event_name === "PreToolUse") {{
+  const r = await post("/hook/codex/decision", {{
+    pane_key: e.ATLAS_PANE_KEY,
+    turn: e.ATLAS_TURN_SECRET,
+    payload: {{ tool_name: ev.tool_name, tool_input: ev.tool_input }},
+  }});
+  if (r.decision === "allow") process.exit(0);
+  console.error(r.message ?? "blocked by hostd's gate");
+  process.exit(2);
+}}
+"#,
+        log = log.to_string_lossy()
+    )
+}
+
+/// The processes whose command line carries `marker` (the prompt of the task, which both engines take as their last argument).
+fn running_with(marker: &str) -> usize {
+    let out = Command::new("ps")
+        .args(["-axo", "args"])
+        .output()
+        .expect("ps");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| l.contains(marker))
+        .count()
+}
+
+/// The requests the fake model got, without opencode's title generator.
+fn model_requests(run: &Run) -> Vec<String> {
+    std::fs::read_to_string(run.path("script.json.bodies"))
+        .unwrap_or_default()
+        .split('\u{1}')
+        .filter(|b| !b.is_empty() && !b.contains("You are a title generator"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Every file under `dir` whose name ends with `suffix`.
+fn files_ending(dir: &Path, suffix: &str) -> Vec<std::path::PathBuf> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            found.extend(files_ending(&p, suffix));
+        } else if p.to_string_lossy().ends_with(suffix) {
+            found.push(p);
+        }
+    }
+    found
+}
+
+/// A hostd with a crewmate of `kind` whose program is the real engine, pointed at the run's fake model and (codex) at the hook
+/// above, in a configuration that lets it run what hostd allows.
+async fn durable_rig(run: &Run, kind: &'static str) -> super::durable_approvals::Rig {
+    use super::durable_approvals::{Setup, rig_setup};
+    let script = match kind {
+        "codex" => {
+            let home = run.path("codex-home");
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(
+                home.join("config.toml"),
+                format!(
+                    "model = \"fake-model\"\nmodel_provider = \"fake\"\nsandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n\n[model_providers.fake]\nname = \"fake\"\nbase_url = \"http://127.0.0.1:{}/v1\"\nwire_api = \"responses\"\nenv_key = \"FAKEKEY\"\n",
+                    run.port
+                ),
+            )
+            .unwrap();
+            std::fs::write(run.path("hook.mjs"), durable_hook(&run.path("gate.log"))).unwrap();
+            set_gate(run);
+            format!(
+                "export CODEX_HOME='{}' FAKEKEY=x\nexec codex \"$@\"",
+                home.display()
+            )
+        }
+        _ => {
+            let env: String = run
+                .opencode_home()
+                .into_iter()
+                .map(|(k, v)| format!("export {k}='{v}'\n"))
+                .collect();
+            format!("{env}exec opencode \"$@\"")
+        }
+    };
+    rig_setup(
+        json!({"suspend_after_s": 0}),
+        Setup {
+            engine: kind,
+            script: script.into(),
+            ..Setup::default()
+        },
+    )
+    .await
+}
+
+/// The flow of #1093 against the real binary of `kind`: the model asks for a call, hostd holds it and ends the run with nothing
+/// left running, a day later the owner allows it, and the engine's own `resume` continues the very session: the model's next
+/// request carries the call as the engine interrupted it, hostd's gate answers the call again from the owner's allow (one use), and
+/// the call runs once.
+async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
+    use super::fixture::{hub_of, wait_task_state};
+    if !have(kind) || !have("node") {
+        return;
+    }
+    let tmp_marker = format!("{kind}-durable-{}", crate::paths::new_id());
+    // The same call twice: the held one, and the one the resumed model makes again; then "done". It writes outside the work
+    // tree, so the file says how many times it ran.
+    let ran_file = std::env::temp_dir().join(format!("atlas-{tmp_marker}.txt"));
+    let cmd = format!("echo r15 >> {}", ran_file.display());
+    let one = || {
+        if kind == "codex" {
+            call(&cmd)
+        } else {
+            shell(&cmd)
+        }
+    };
+    let run = Run::start(json!([one(), one()]));
+    let ran = ran_file;
+    let rig = durable_rig(&run, kind).await;
+    let a = rig.send(&format!("{tmp_marker} go")).await;
+    let card = rig.suspended(&a, None).await;
+
+    // Nothing waits: no process of this engine is running, and the model was asked once (the held call), not again after the
+    // refusal: its turn ended there.
+    assert_eq!(
+        running_with(&tmp_marker),
+        0,
+        "{kind}: the engine is still running"
+    );
+    assert_eq!(
+        model_requests(&run).len(),
+        1,
+        "{kind}: the model was asked again"
+    );
+    assert!(!ran.exists(), "{kind}: the held call ran");
+    let id = card["action"]["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(card["action"]["session"]["engine"], kind, "{card}");
+    if kind == "codex" {
+        // E3: the thread is in codex's store with the call and no result of it.
+        let rollout = files_ending(&run.path("codex-home/sessions"), &format!("{id}.jsonl"));
+        assert_eq!(rollout.len(), 1, "no rollout for {id}");
+        let text = std::fs::read_to_string(&rollout[0]).unwrap();
+        assert!(
+            text.contains("\"function_call\"") && !text.contains("function_call_output"),
+            "{text}"
+        );
+    } else {
+        assert!(id.starts_with("ses_"), "{id}");
+    }
+
+    // A day later the owner allows it.
+    hub_of(&rig.dir).await.crew.approvals.skew_clock(24 * 3600);
+    rig.answer(true).await;
+    let done = wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(done["restarts"], serde_json::Value::Null, "{done}");
+    assert_eq!(
+        std::fs::read_to_string(&ran).unwrap_or_default(),
+        "r15\n",
+        "{kind}: the allowed call ran once"
+    );
+    // The second request of the model is the engine's own resume of the session: the history holds the interrupted call with
+    // what the engine stored for it (codex `aborted`; opencode the plugin's own refusal, which it had written when hostd ended
+    // the turn, or `Tool execution interrupted` when it had not) and the prompt hostd sent says what the owner decided.
+    let requests = model_requests(&run);
+    assert!(requests.len() >= 2, "{kind}: {}", requests.len());
+    let resumed = &requests[1];
+    assert!(
+        resumed.contains("function_call_output")
+            && ["aborted", "interrupted", "Suspended: this call is held"]
+                .iter()
+                .any(|m| resumed.contains(m)),
+        "{kind}: the history does not carry the interrupted call: {resumed}"
+    );
+    assert!(
+        resumed.contains("the owner allowed it"),
+        "{kind}: {resumed}"
+    );
+    // The gate decided the call a second time from the one-shot ticket, and the owner's answer waited the day.
+    assert_eq!(rig.audit("approval_ticket_used").await.len(), 1, "{kind}");
+    assert_eq!(rig.audit("approval_resumed").await.len(), 1, "{kind}");
+    let decided = rig.audit("approval_decision").await;
+    let waited = decided
+        .iter()
+        .find(|d| d["suspended"] == true)
+        .unwrap_or_else(|| panic!("{kind}: the answer is audited: {decided:?}"));
+    assert!(
+        waited["wait_ms"].as_u64().unwrap() >= 24 * 3600 * 1000,
+        "{waited}"
+    );
+    // The gate was never bypassed (codex's tripwire compares its stream with what hostd decided, and it was armed).
+    assert_eq!(rig.audit("gate_bypassed").await.len(), 0, "{kind}");
+    if kind == "codex" {
+        TEST_GATE_COMMAND.set(None);
+    }
+    let _ = std::fs::remove_file(&ran);
+    rig.finish().await;
+}
+
+// R15 for codex: `codex exec resume <thread>` continues the thread hostd killed at the held call, with the real binary.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_resumes_its_thread_after_a_held_call_answered_a_day_later() {
+    a_real_engine_resumes_after_a_day("codex").await;
+}
+
+// R15 for opencode: `opencode run --session <id>` continues the session hostd killed at the held call, with the real binary.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_resumes_its_session_after_a_held_call_answered_a_day_later() {
+    a_real_engine_resumes_after_a_day("opencode").await;
 }

@@ -473,9 +473,7 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "G2" => outcome(memory::g2()),
         "G3" => outcome(memory::g3()),
         "G4" => outcome(memory::g4()),
-        // Expiry, retraction and the order of a search deal with stale records; two active records that disagree are
-        // both returned and nothing says so: detecting that needs a model (organization-memory.md, Risks).
-        "G5" => Outcome::Pending("#1085"),
+        "G5" => outcome(memory::g5()),
         // ── H: organization visibility ──
         "H1" => outcome(org::h1()),
         "H2" => outcome(org::h2()),

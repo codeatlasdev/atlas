@@ -162,6 +162,15 @@
 							{#if r.taint}
 								<div class="meta flag">{m.crew_knowledge_tainted({ source: r.taint.source })}</div>
 							{/if}
+							{#if r.conflicts}
+								<div class="meta flag" data-testid="knowledge-conflict">{m.crew_knowledge_conflict()}</div>
+								{#each r.conflicts as c (c.id)}
+									<p class="other">{c.text}</p>
+								{/each}
+							{/if}
+							{#if r.supersededBy}
+								<div class="meta">{m.crew_knowledge_superseded()}</div>
+							{/if}
 							<div class="meta">
 								{m.crew_knowledge_confidence({ level: confidenceLabel(r.confidence) })}
 								{#if r.expired}
@@ -337,6 +346,15 @@
 	}
 	.meta {
 		font-size: 11px;
+		color: var(--ca-text-secondary);
+	}
+	.other {
+		margin: 0 0 0 8px;
+		padding-left: 8px;
+		border-left: 2px solid var(--ca-semantic-warning, var(--ca-text-secondary));
+		font-size: 12px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 		color: var(--ca-text-secondary);
 	}
 	.meta.flag,

@@ -1067,6 +1067,51 @@ async fn an_omp_that_has_the_flag_gets_it_and_one_that_has_not_runs_without_it()
     );
 }
 
+// #1135: an omp turn whose cancel fired before its RPC started (a live upgrade ended the turns while this one was still preparing
+// its package) starts no omp. The program is one that cannot start: a turn that tried to spawn it says "spawn failed", one that
+// refused first says "cancelled".
+#[tokio::test]
+async fn an_omp_turn_cancelled_before_its_rpc_starts_runs_no_omp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    TEST_ENGINE_PROGRAM.set(Some(("omp".into(), "/no/such/omp".into())));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cancel = TurnCancel::for_turn();
+    cancel.fire();
+    let out = run_turn(TurnCtx {
+        engine: &EngineConfig {
+            kind: "omp".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        },
+        session: CrewmateSession::default(),
+        prompt: "do it",
+        crewmate_dir: &tmp.path().join("crewmate"),
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &BTreeMap::new(),
+        work_dir: work.to_str().unwrap(),
+        tools: None,
+        text: None,
+        cancel: &cancel,
+        exec: &Exec::local(),
+        mcp: &[],
+        health: None,
+        agui_dir: None,
+    })
+    .await;
+    TEST_ENGINE_PROGRAM.set(None);
+    assert_eq!(out.err().as_deref(), Some("omp: cancelled"));
+}
+
 // The sample stream of OpenAI's own documentation of `codex exec --json` (https://developers.openai.com/codex/noninteractive,
 // "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`. It is the vendor's published output, not a run
 // recorded here (a real `codex exec --json` run on this machine ended at the account's usage limit, `turn.failed`). Its

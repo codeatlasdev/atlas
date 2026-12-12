@@ -350,6 +350,36 @@ async fn a_change_the_backend_never_delivered_before_an_edit_still_becomes_a_tas
     client.call("shutdown", json!({})).await.ok();
 }
 
+// #1052: under file-system load a macOS stream does not report a write per file: it reports one `rescan: user dropped`
+// event that names the watched folder, and no event for the file at all (measured: 6 of 300 writes in a loaded
+// folder). The trigger must look for what changed, and fire for the file, not for the folder and not never.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_the_backend_only_reports_as_a_rescan_fires_for_the_file() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "RescanMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "saw: {{event}}").await;
+    crate::crew::triggers::TEST_FILE_COALESCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ts = touch_once_until_fired(&client, &id, &watched, "only.txt", 1).await;
+    crate::crew::triggers::TEST_FILE_COALESCE.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        naming(&ts, "only.txt") == 1 && !ts[0]["prompt"].as_str().unwrap().ends_with("watched"),
+        "the write fires for the file, not for the folder: {ts:?}"
+    );
+    quiet(1).await;
+    assert_eq!(fired(&client, &id).await.len(), 1, "once");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // What was already fired is not fired again by the restart that an edit causes.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_does_not_fire_a_change_that_already_fired() {

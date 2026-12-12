@@ -108,8 +108,8 @@ impl Handoff {
 /// The terminal agent of `task` a live upgrade handed over, when it is still running and its token came with it: only the agent of
 /// a crewmate that is not its own Linux user holds a per-task token (`task_hooks`) that travels. An isolated crewmate's agent
 /// reports to the fixed hook port its firewall names, which the old hostd still holds while the successor binds (the successor
-/// listens on another one, which an isolated crewmate cannot reach), so its calls would not arrive: recovery ends it and the task
-/// is resumed, as after a restart.
+/// serves on another one until the old hostd has gone and moves to the fixed one then, `hook_server::move_to`), so its calls
+/// arrive late or not at all: recovery ends it and the task is resumed, as after a restart.
 pub(super) fn live_agent(hub: &Hub, crewmate: &Crewmate, task: &str) -> Option<Arc<Session>> {
     let pane = crate::crew::pane::key(&crewmate.id, task);
     let session = hub

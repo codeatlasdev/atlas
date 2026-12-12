@@ -192,6 +192,8 @@ pub fn active_at(_sock: &Path) -> bool {
 /// there and nowhere else on the machine. Fixed (not random) because the firewall names it. Lives
 /// here, not in the Unix-only `provision`, so every platform's build can name it.
 pub const HOOK_PORT: u16 = 47631;
+/// Overrides [`HOOK_PORT`] for the port hostd's hook server wants: tests, where the machine's own hostd may hold 47631.
+pub const HOOK_PORT_ENV: &str = "ATLAS_CREW_HOOK_PORT";
 
 /// The loopback ports a crewmate's capture proxy (`capture::guard`) may listen on, which every crewmate's firewall chain
 /// lets it reach: a capture's browser runs as the crewmate, inside its chain, and loads pages only through that proxy.
@@ -290,7 +292,10 @@ impl Setup {
                 provision_socket: provision_socket_path(),
                 containers_socket: containers_socket_path(),
                 root: root.to_string(),
-                hook_port: HOOK_PORT,
+                hook_port: std::env::var(HOOK_PORT_ENV)
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(HOOK_PORT),
                 capture_dir: PathBuf::from(CAPTURE_DIR),
                 rustup_home: PathBuf::from(RUSTUP_HOME),
             });

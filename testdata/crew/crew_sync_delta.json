@@ -3,6 +3,7 @@
     {
       "agent": "claude",
       "approval": "auto",
+      "hook_task_unbound": true,
       "id": "crewmate-1",
       "last": {
         "state": "done",

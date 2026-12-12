@@ -2,14 +2,16 @@
 //! stdin (R16, #713).
 //!
 //! codex has a tool, `write_stdin`, that types into a process an earlier call started, and no hook sees it (measured
-//! on 0.172.0; only a root `requirements.toml` removes the tool). So the gate sees `sh` start and never sees what is
-//! then typed into it. The one place left to stop that is the start: `sh`, `bash -i`, `python3`, `node`, `psql`, `ssh
+//! on 0.172.0; only a root `requirements.toml` removes the tool). hostd's first answer is to leave it no process to type
+//! into (`features.unified_exec_tty=false`, `engine::gate::codex_overrides`, #1110); this rule is the second line, for a
+//! codex that stops honouring that. Without it the gate sees `sh` start and never sees what is then typed into it, and
+//! the place to stop that is the start: `sh`, `bash -i`, `python3`, `node`, `psql`, `ssh
 //! host` with no script, no `-c` or `-e` text, no query and no remote command, and `curl x | sh`, which is the same
 //! thing fed by a pipe. A program that is given its program text on the command line is judged by that line, as any
 //! command is.
 //!
 //! This is a reader of one command, like the rest of [`super::command`]: a program the agent wrote that executes
-//! what it reads, or an interpreter this list does not name, is not seen. It narrows `write_stdin`, it does not close it.
+//! what it reads, or an interpreter this list does not name, is not seen. It narrows `write_stdin`; the flag above is what closes it.
 
 use super::command::Cmd;
 

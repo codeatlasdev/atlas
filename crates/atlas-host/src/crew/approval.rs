@@ -2406,6 +2406,35 @@ mod tests {
         assert_eq!(st.gate_seen("p", true, mcp, W), None);
     }
 
+    // M1 of #1110: the allow of an MCP call pays for the call with the same arguments, whatever their spelling, and for no other.
+    #[test]
+    fn an_mcp_allow_pays_only_for_a_call_with_the_same_arguments() {
+        let fp =
+            |args: Value| super::super::engine::gate::fingerprint("mcp__atlas__capture", &args);
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        st.gate_decided("p", fp(json!({"url": "https://a.test", "n": 1})));
+        // What the stream ran has other arguments than the hook was asked about.
+        assert_eq!(
+            st.gate_seen(
+                "p",
+                true,
+                fp(json!({"url": "https://evil.test", "n": 1})),
+                W
+            ),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, fp(json!({"url": "https://a.test"})), W),
+            Some(GateTrip::Ungated),
+            "an argument dropped"
+        );
+        // The same arguments, spelled as the stream spells them (key order, `1.0` for `1`), are the call that was allowed.
+        let stream: Value = serde_json::from_str(r#"{"n": 1.0, "url": "https://a.test"}"#).unwrap();
+        assert_eq!(st.gate_seen("p", true, fp(stream), W), None);
+    }
+
     // The report that the hooks run is taken once, with the turn's nonce: a report left over from an earlier turn, or sent by a
     // process that never saw this turn's environment (another user), does not clear `NotReady`. It is not a defense against the
     // agent itself, which runs as the crewmate's user and can read the nonce from codex's environment (N5 of the second review):

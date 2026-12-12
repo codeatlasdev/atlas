@@ -1,0 +1,194 @@
+//! A hook token per task, for a crewmate that is not its own Linux user (issue #1091, residual of #951).
+//!
+//! An isolated crewmate's calls are bound to a task by the kernel (`hook_binding`). One that runs as the crew user has no
+//! such helper, and used to be handed hostd's global token: a process an ended task left running (a background job, a
+//! detached shell) kept a token that stayed good for ever, and any task could post as any other by writing its pane key.
+//! Here each task gets a token of its own when its agent starts. It opens that crewmate's agent routes for **that task's
+//! pane only**, and hostd forgets it when the task ends ([`TaskHooks::revoke`], from `finish_task`), so what the task left
+//! behind is refused (`401`).
+//!
+//! What this does **not** close: a task reading a sibling's token out of `/proc/<pid>/environ` (the same user can), or
+//! reading hostd's own endpoint file. Without a separate Linux user the kernel gives no boundary there, so task binding
+//! needs `isolation` (docs/crew.md, the crewmate's settings say so).
+//!
+//! In memory only: a restart forgets every token, which is fail-closed (the agents died with hostd, a recovered task
+//! gets a new one).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use parking_lot::Mutex;
+
+use super::store::{CrewStore, constant_time_eq};
+
+struct Entry {
+    crewmate: String,
+    token: String,
+}
+
+/// The live task tokens, by task id.
+#[derive(Default)]
+pub(crate) struct TaskHooks {
+    tokens: Mutex<HashMap<String, Entry>>,
+}
+
+impl TaskHooks {
+    /// The token of task `task` of `crewmate`, made on first use: a task's turns, and the run after an answered card,
+    /// are the same task and share it.
+    pub(crate) fn issue(&self, crewmate: &str, task: &str) -> std::io::Result<String> {
+        let mut tokens = self.tokens.lock();
+        if let Some(e) = tokens.get(task).filter(|e| e.crewmate == crewmate) {
+            return Ok(e.token.clone());
+        }
+        let token = crate::paths::random_hex(24)?;
+        tokens.insert(
+            task.to_string(),
+            Entry {
+                crewmate: crewmate.to_string(),
+                token: token.clone(),
+            },
+        );
+        Ok(token)
+    }
+
+    /// `(crewmate, task)` a presented token belongs to. Compared without stopping at the first different byte, against
+    /// every live task (a handful).
+    pub(crate) fn resolve(&self, presented: &str) -> Option<(String, String)> {
+        if presented.len() < 16 {
+            return None;
+        }
+        self.tokens
+            .lock()
+            .iter()
+            .find(|(_, e)| constant_time_eq(e.token.as_bytes(), presented.as_bytes()))
+            .map(|(task, e)| (e.crewmate.clone(), task.clone()))
+    }
+
+    /// The task ended: its token stops working and its endpoint file goes.
+    pub(crate) fn revoke(&self, store: &CrewStore, crewmate: &str, task: &str) {
+        self.tokens.lock().remove(task);
+        // tree-access: hostd's own file in the crewmate's store directory
+        let _ = std::fs::remove_file(endpoint_file(store, crewmate, task));
+    }
+}
+
+impl TaskHooks {
+    /// Delete the endpoint files of every task with no live token: a crash leaves them behind (`revoke` never ran), and
+    /// their tokens are dead. At hostd start nothing is live, so every file goes.
+    pub(crate) fn sweep(&self, store: &CrewStore) {
+        let live: std::collections::HashSet<String> = self.tokens.lock().keys().cloned().collect();
+        for crewmate in store.list_crewmates() {
+            // tree-access: hostd's own files in the crewmate's store directory
+            let Ok(dir) = std::fs::read_dir(store.crewmate_dir(&crewmate.id)) else {
+                continue;
+            };
+            for entry in dir.flatten() {
+                let name = entry.file_name();
+                let task = name.to_str().and_then(|n| {
+                    n.strip_prefix(ENDPOINT_PREFIX)?
+                        .strip_suffix(ENDPOINT_SUFFIX)
+                });
+                if task.is_some_and(|t| !live.contains(t)) {
+                    // tree-access: hostd's own endpoint file in the crewmate's store directory
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+}
+
+const ENDPOINT_PREFIX: &str = "hook-endpoint-";
+const ENDPOINT_SUFFIX: &str = ".env";
+
+/// Where a terminal agent of a task that is not isolated reads its hook endpoint (`ATLAS_HOOK_ENDPOINT`): the port and the
+/// task's own token, in the format `atlas hook` and the status extensions already read.
+pub(crate) fn endpoint_file(store: &CrewStore, crewmate: &str, task: &str) -> PathBuf {
+    store
+        .crewmate_dir(crewmate)
+        .join(format!("{ENDPOINT_PREFIX}{task}{ENDPOINT_SUFFIX}"))
+}
+
+/// Write [`endpoint_file`] (0600).
+pub(crate) fn write_endpoint(
+    store: &CrewStore,
+    crewmate: &str,
+    task: &str,
+    port: u16,
+    token: &str,
+) -> std::io::Result<PathBuf> {
+    let path = endpoint_file(store, crewmate, task);
+    crate::paths::write_private(
+        &path,
+        format!("ATLAS_HOOK_PORT={port}\nATLAS_HOOK_TOKEN={token}\n").as_bytes(),
+    )?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sweep_deletes_the_endpoint_files_of_tasks_with_no_live_token_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CrewStore::new(dir.path());
+        store
+            .save_crewmate(&crate::crew::store::Crewmate {
+                id: "c1".into(),
+                name: "n".into(),
+                role: String::new(),
+                agent: "omp".into(),
+                workdir: None,
+                mode: crate::crew::store::Mode::Bypass,
+                routines: vec![],
+                triggers: vec![],
+                look: None,
+                engine: None,
+                project: None,
+                setup_step: None,
+                short_replies: None,
+                spoken_replies: false,
+                created_at: 0,
+                name_changed_at: None,
+            })
+            .unwrap();
+        let hooks = TaskHooks::default();
+        let live = hooks.issue("c1", "live").unwrap();
+        write_endpoint(&store, "c1", "live", 1, &live).unwrap();
+        let stale = write_endpoint(&store, "c1", "stale", 1, "dead-token-dead-token").unwrap();
+        let other = store.crewmate_dir("c1").join("hook-token");
+        std::fs::write(&other, "keep").unwrap();
+        hooks.sweep(&store);
+        assert!(!stale.exists(), "a crash left it with a dead token");
+        assert!(endpoint_file(&store, "c1", "live").exists());
+        assert!(other.exists());
+    }
+
+    #[test]
+    fn a_token_belongs_to_one_task_is_stable_and_dies_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = CrewStore::new(dir.path());
+        let hooks = TaskHooks::default();
+        let a = hooks.issue("c1", "t1").unwrap();
+        let b = hooks.issue("c1", "t2").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(
+            hooks.issue("c1", "t1").unwrap(),
+            a,
+            "the same task keeps it"
+        );
+        assert_eq!(hooks.resolve(&a), Some(("c1".into(), "t1".into())));
+        assert_eq!(hooks.resolve(&b), Some(("c1".into(), "t2".into())));
+        hooks.revoke(&store, "c1", "t1");
+        assert_eq!(hooks.resolve(&a), None, "revoked");
+        assert_eq!(hooks.resolve(&b), Some(("c1".into(), "t2".into())));
+        assert_ne!(
+            hooks.issue("c1", "t1").unwrap(),
+            a,
+            "a task that runs again (resumed) gets a new token, never the old one"
+        );
+        for bad in ["", "x", &b[..b.len() - 1], &format!("{b}0")] {
+            assert_eq!(hooks.resolve(bad), None, "{bad:?}");
+        }
+    }
+}

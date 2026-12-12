@@ -404,6 +404,16 @@ fn caller_of(
         return Some(Caller::Global);
     }
     let hub = crew_hub?.upgrade()?;
+    // A task's own token (a crewmate that is not its own Linux user): good while the task is live. `finish_task` revokes
+    // it; the store's word is checked too, as a cancel stores the end before the agent is gone (#1091).
+    if let Some((crewmate, task)) = hub.crew.task_hooks.resolve(presented) {
+        return hub
+            .crew
+            .store
+            .task(&crewmate, &task)
+            .is_some_and(|t| is_live(t.state))
+            .then_some(Caller::Task { crewmate, task });
+    }
     hub.crew
         .store
         .crewmate_of_hook_token(presented)

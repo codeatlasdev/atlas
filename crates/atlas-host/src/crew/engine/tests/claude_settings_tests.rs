@@ -38,14 +38,25 @@ pub(crate) struct FakeApi {
 
 impl FakeApi {
     pub(crate) fn start(dir: &Path, calls: &serde_json::Value) -> Self {
+        Self::start_logged(dir, calls, None, 0)
+    }
+
+    /// The same, writing a line to `log` for each request of the agent (the tools it offered and the results of its calls so far),
+    /// and, when `retry_ms` is more than 0, a "model" that makes a call again `retry_ms` later while its result is an error.
+    pub(crate) fn start_logged(
+        dir: &Path,
+        calls: &serde_json::Value,
+        log: Option<&Path>,
+        retry_ms: u64,
+    ) -> Self {
         let script = dir.join("fake_anthropic.mjs");
         std::fs::write(&script, FAKE_API).unwrap();
-        let mut child = Command::new("node")
-            .arg(&script)
-            .arg(calls.to_string())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = Command::new("node");
+        child.arg(&script).arg(calls.to_string());
+        if let Some(log) = log {
+            child.arg(log).arg(retry_ms.to_string());
+        }
+        let mut child = child.stdout(Stdio::piped()).spawn().unwrap();
         let mut port = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut port)

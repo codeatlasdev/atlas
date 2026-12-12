@@ -1025,3 +1025,30 @@ fn log_with_a_blocked_archive_ms(f: &Fx, ms: u64) -> std::sync::Arc<Audit> {
     every_append(&a, "c1", 60);
     a
 }
+
+// THROWAWAY experiment G (issue #1136): the archive thread wakes while the test's folder is being deleted (what a
+// failed assertion leaves: the temp dir goes, the archive thread of the log that was blocked wakes up).
+#[test]
+fn zz_teardown_race() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let before = ARCHIVE_ERRORS.load(SeqCst);
+    for i in 0..150u64 {
+        let f = fx();
+        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
+        a.set_archive_delay(std::time::Duration::from_millis(i % 75));
+        let dir = f.store.crewmate_dir("c1");
+        let mut n = 0;
+        while !listing(&dir).iter().any(|x| x.ends_with(".archiving")) {
+            every_append(&a, "c1", 1);
+            n += 1;
+            assert!(n < 400);
+        }
+        // a few more files in the folder, as a real test leaves
+        every_append(&a, "c2", 30);
+        drop(f); // teardown: the folder is deleted while the archive thread sleeps/wakes
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        drop(a);
+    }
+    let errs = ARCHIVE_ERRORS.load(SeqCst) - before;
+    panic!("AUDITMEASURE G 150 teardown races: archive errors = {errs}");
+}

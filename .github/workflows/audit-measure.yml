@@ -14,15 +14,7 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
         shell: bash
-      - name: Measure alone (one test binary run, one thread)
+      - name: Teardown race
         shell: bash
-        env:
-          AUDIT_MEASURE_LABEL: alone
         run: |
-          cargo test -p atlas-host --lib --locked zz_measure_audit_latency -- --test-threads=1 --nocapture 2>&1 | grep -v "^   Compiling\|^warning" | tail -150
-      - name: Measure alone, 2 runs again
-        shell: bash
-        env:
-          AUDIT_MEASURE_LABEL: alone2
-        run: |
-          cargo test -p atlas-host --lib --locked zz_measure_audit_latency -- --test-threads=1 --nocapture 2>&1 | grep "AUDITMEASURE\|AUDITARCHIVEERR\|AUDITSLOW" | tail -100
+          cargo test -p atlas-host --lib --locked zz_teardown_race -- --test-threads=1 --nocapture 2>&1 | grep -a "AUDITMEASURE\|AUDITARCHIVEERR\|cannot archive" | sort | uniq -c | sort -rn | head -60

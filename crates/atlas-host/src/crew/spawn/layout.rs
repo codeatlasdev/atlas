@@ -192,8 +192,35 @@ pub fn active_at(_sock: &Path) -> bool {
 /// there and nowhere else on the machine. Fixed (not random) because the firewall names it. Lives
 /// here, not in the Unix-only `provision`, so every platform's build can name it.
 pub const HOOK_PORT: u16 = 47631;
-/// Overrides [`HOOK_PORT`] for the port hostd's hook server wants: tests, where the machine's own hostd may hold 47631.
+/// The port hostd's hook server wants, instead of [`HOOK_PORT`], when hostd runs against a stand-in helper (a test's, named by
+/// [`SOCKET_ENV`], where the machine's own hostd may hold 47631). The installed firewall (`netns`, `provision`) is written for
+/// [`HOOK_PORT`] alone: on a server with the installed helper this variable is ignored.
 pub const HOOK_PORT_ENV: &str = "ATLAS_CREW_HOOK_PORT";
+
+/// The hook port of a hostd whose helper is `socket`: [`HOOK_PORT`], or `want` (the text of [`HOOK_PORT_ENV`]) when it is 1 to 65535
+/// and the helper is a stand-in. Anything else is ignored with a line in the log, never a port the firewall would drop.
+fn hook_port(want: Option<&str>, stand_in: bool) -> u16 {
+    let Some(want) = want else {
+        return HOOK_PORT;
+    };
+    match want.trim().parse::<u16>() {
+        Ok(p) if p != 0 && stand_in => p,
+        Ok(p) if p != 0 => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas hostd: {HOOK_PORT_ENV}={p} ignored: the installed firewall allows port {HOOK_PORT} only (it is read only with {SOCKET_ENV})"
+            );
+            HOOK_PORT
+        }
+        _ => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas hostd: {HOOK_PORT_ENV}={want:?} ignored: not a port from 1 to 65535; using {HOOK_PORT}"
+            );
+            HOOK_PORT
+        }
+    }
+}
 
 /// The loopback ports a crewmate's capture proxy (`capture::guard`) may listen on, which every crewmate's firewall chain
 /// lets it reach: a capture's browser runs as the crewmate, inside its chain, and loads pages only through that proxy.
@@ -292,10 +319,10 @@ impl Setup {
                 provision_socket: provision_socket_path(),
                 containers_socket: containers_socket_path(),
                 root: root.to_string(),
-                hook_port: std::env::var(HOOK_PORT_ENV)
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(HOOK_PORT),
+                hook_port: hook_port(
+                    std::env::var(HOOK_PORT_ENV).ok().as_deref(),
+                    std::env::var_os(SOCKET_ENV).is_some(),
+                ),
                 capture_dir: PathBuf::from(CAPTURE_DIR),
                 rustup_home: PathBuf::from(RUSTUP_HOME),
             });
@@ -888,6 +915,19 @@ pub const NET_MARK: &str = "0xa71a";
 
 #[cfg(test)]
 mod tests {
+    // #1143. The installed firewall names port 47631 alone: a different port is taken only from a hostd run against a stand-in
+    // helper, and a value that is not a port is never taken.
+    #[test]
+    fn the_hook_port_variable_moves_only_a_stand_in_helpers_port_and_only_to_a_real_port() {
+        assert_eq!(hook_port(None, true), HOOK_PORT);
+        assert_eq!(hook_port(Some("50123"), true), 50123);
+        assert_eq!(hook_port(Some(" 65535 "), true), 65535);
+        assert_eq!(hook_port(Some("50123"), false), HOOK_PORT);
+        for bad in ["0", "65536", "-1", "", "http", "47631.5"] {
+            assert_eq!(hook_port(Some(bad), true), HOOK_PORT, "{bad:?}");
+        }
+    }
+
     use super::*;
 
     const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";

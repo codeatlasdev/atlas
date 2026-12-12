@@ -52,7 +52,7 @@ export interface KnowledgeRecord {
 export interface KnowledgeScope {
 	scope: string;
 	kind: ScopeKind;
-	/** The name of the group, the crewmate or the URL of the repository; `null` for the crew. */
+	/** The name of the team, the crewmate or the URL of the repository; `null` for the crew. */
 	label: string | null;
 }
 

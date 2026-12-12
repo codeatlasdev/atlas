@@ -46,7 +46,7 @@ describe("organization memory as hostd serializes it", () => {
 		expect(list.policy.ttl_days).toBe(90);
 		expect(list.scopes.map((s) => s.kind)).toContain("crew");
 		const team = list.scopes.find((s) => s.kind === "team");
-		expect(team.label).toBe("fixture-group");
+		expect(team.label).toBe("fixture-team");
 	});
 
 	test("why hostd set a record back to pending is kept, and only for a pending one", () => {
@@ -87,11 +87,11 @@ describe("organization memory as hostd serializes it", () => {
 		expect(read({ ...base, status: "active", conflicts: [{ id: "b" }] }).conflicts).toBeUndefined();
 	});
 
-	test("a scope is named by the group or crewmate it resolves to, and one that is gone says so", () => {
+	test("a scope is named by the team or crewmate it resolves to, and one that is gone says so", () => {
 		expect(scopeLabel("crew", list.scopes)).toBe("The whole crew");
 		const team = list.scopes.find((s) => s.kind === "team");
-		expect(scopeLabel(team.scope, list.scopes)).toBe("Group fixture-group");
-		expect(scopeLabel("team:deleted", list.scopes)).toBe("A group that no longer exists");
+		expect(scopeLabel(team.scope, list.scopes)).toBe("Team fixture-team");
+		expect(scopeLabel("team:deleted", list.scopes)).toBe("A team that no longer exists");
 		expect(scopeLabel("crewmate:deleted", list.scopes)).toBe("A crewmate that no longer exists");
 		expect(scopeLabel("project:https://github.com/acme/api", [])).toBe(
 			"Repository https://github.com/acme/api",

@@ -80,7 +80,7 @@ class KnowledgeScope {
   const KnowledgeScope({required this.scope, required this.label});
   final String scope;
 
-  /// The name of the group or crewmate, or the repository's URL; null for the crew.
+  /// The name of the team or crewmate, or the repository's URL; null for the crew.
   final String? label;
 }
 
@@ -106,7 +106,7 @@ class KnowledgeList {
       if (r.status == s) r,
   ];
 
-  /// The name of the group, crewmate or repository `scope` resolves to; null for the crew or one that is gone.
+  /// The name of the team, crewmate or repository `scope` resolves to; null for the crew or one that is gone.
   String? labelOf(String scope) {
     for (final s in scopes) {
       if (s.scope == scope) return s.label;

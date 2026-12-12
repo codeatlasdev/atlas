@@ -6,7 +6,7 @@
 //! | module    | what it owns                                                                                    |
 //! |-----------|-------------------------------------------------------------------------------------------------|
 //! | `record`  | one record: its source, taint, state, and the rules for its text (bytes, secrets, line breaks)   |
-//! | `scope`   | which scopes a crewmate is in (the one place R1's teams change), parsing, labels                |
+//! | `scope`   | which scopes a crewmate is in (its R1 team is one), parsing, labels                               |
 //! | `store`   | the files: append, last version wins, compaction, the policy file                               |
 //! | `policy`  | what an agent's record becomes per scope kind: active, pending, refused                         |
 //! | `prompt`  | the block a task's prompt carries: chosen without a model, quoted, cut to a budget              |

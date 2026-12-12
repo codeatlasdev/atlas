@@ -131,6 +131,25 @@ impl Rig {
             .to_string()
     }
 
+    /// A team of `group` (R1, #698): the thing a `team` scope is.
+    async fn team(&self, group: &str, name: &str) -> String {
+        self.client
+            .call("team_create", json!({"group": group, "name": name}))
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// Put `crewmate` in `team` (it must already be in the team's group).
+    async fn join(&self, crewmate: &str, team: &str) {
+        self.client
+            .call("crewmate_org_set", json!({"id": crewmate, "team": team}))
+            .await
+            .unwrap();
+    }
+
     /// Give `id` a Git project the way the definition stores it (no checkout is made: no task of it starts).
     fn project(&self, id: &str, url: &str) {
         let s = CrewStore::new(&self.dir);
@@ -276,6 +295,21 @@ impl Rig {
         self.dir.join("knowledge")
     }
 
+    /// What a hostd from before the team scope was R1's team left: the records of `team` moved under `group`'s id as
+    /// that hostd wrote them (`team:<group id>`, file `team-<group id>.jsonl`).
+    fn legacy_group_records(&self, team: &str, group: &str) {
+        let from = self.knowledge_dir().join(format!("team-{team}.jsonl"));
+        let old = std::fs::read_to_string(&from)
+            .unwrap()
+            .replace(&format!("team:{team}"), &format!("team:{group}"));
+        std::fs::remove_file(from).unwrap();
+        std::fs::write(
+            self.knowledge_dir().join(format!("team-{group}.jsonl")),
+            old,
+        )
+        .unwrap();
+    }
+
     /// Every byte of every file under `knowledge/`.
     fn on_disk(&self) -> String {
         let mut all = String::new();
@@ -410,17 +444,20 @@ async fn a_call_that_names_no_running_task_writes_nothing() {
 async fn a_crewmate_cannot_read_or_write_a_scope_it_is_not_in() {
     let r = Rig::new().await;
     let (g1, g2) = (r.group("Payments").await, r.group("Support").await);
+    let (t1, t2) = (r.team(&g1, "Ledger").await, r.team(&g2, "Helpdesk").await);
     let (a, b) = (
         r.crewmate("Alice", Some(&g1)).await,
         r.crewmate("Bob", Some(&g2)).await,
     );
+    r.join(&a, &t1).await;
+    r.join(&b, &t2).await;
     r.project(&a, REPO_A);
     r.project(&b, REPO_B);
     let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
 
     r.owner_add("crew", "crew-wide: be kind").await;
     r.owner_add(
-        &format!("team:{g1}"),
+        &format!("team:{t1}"),
         "payments-only: ledger is append-only",
     )
     .await;
@@ -428,7 +465,7 @@ async fn a_crewmate_cannot_read_or_write_a_scope_it_is_not_in() {
         .await;
     r.owner_add(&format!("crewmate:{a}"), "alice-only: prefers small PRs")
         .await;
-    r.owner_add(&format!("team:{g2}"), "support-only: reply within a day")
+    r.owner_add(&format!("team:{t2}"), "support-only: reply within a day")
         .await;
 
     // Alice reads all four of her scopes and nothing of Bob's.
@@ -457,7 +494,7 @@ async fn a_crewmate_cannot_read_or_write_a_scope_it_is_not_in() {
         .await
         .unwrap_err();
     for scope in [
-        format!("team:{g1}"),
+        format!("team:{t1}"),
         format!("project:{REPO_A}"),
         format!("crewmate:{a}"),
     ] {
@@ -488,14 +525,144 @@ async fn a_crewmate_cannot_read_or_write_a_scope_it_is_not_in() {
             "{secret} reached Carol's prompt: {prompt}"
         );
     }
-    // A crewmate of a group gets that group's records, and not another group's.
+    // A crewmate of a team gets that team's records, and not another team's.
     let d = r.crewmate("Dave", Some(&g1)).await;
+    r.join(&d, &t1).await;
     let prompt = r.prompt_of(&d, "do the thing").await;
     assert!(
         prompt.contains("payments-only: ledger is append-only"),
         "{prompt}"
     );
     assert!(!prompt.contains("support-only"), "{prompt}");
+}
+
+// Regression (#1086): the `team` scope was the crewmate's group. It is R1's team: a member of another team of the same
+// group, and a crewmate of the group in no team, neither read nor write a team's record, and are told the scope is
+// unknown; moving into the team opens it, leaving it closes it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_team_scope_is_the_r1_team_not_the_group() {
+    let r = Rig::new().await;
+    let g = r.group("Payments").await;
+    let (ledger, reviewers) = (r.team(&g, "Ledger").await, r.team(&g, "Reviewers").await);
+    let (a, b, c) = (
+        r.crewmate("Alice", Some(&g)).await,
+        r.crewmate("Bob", Some(&g)).await,
+        r.crewmate("Carol", Some(&g)).await,
+    );
+    r.join(&a, &ledger).await;
+    r.join(&b, &reviewers).await;
+    let (ta, tb, tc) = (
+        r.running(&a, |_| {}),
+        r.running(&b, |_| {}),
+        r.running(&c, |_| {}),
+    );
+    let scope = format!("team:{ledger}");
+    r.owner_add(&scope, "ledger-only: entries are append-only")
+        .await;
+    r.owner_add(
+        &format!("team:{reviewers}"),
+        "reviewers-only: two approvals",
+    )
+    .await;
+
+    let alice = r.search(&a, &ta, json!({})).await.unwrap().to_string();
+    assert!(alice.contains("ledger-only"), "{alice}");
+    assert!(!alice.contains("reviewers-only"), "{alice}");
+    let bob = r.search(&b, &tb, json!({})).await.unwrap().to_string();
+    assert!(bob.contains("reviewers-only"), "{bob}");
+
+    // Bob (another team of the group) and Carol (no team) read nothing of Ledger's, by search, by its key and in the
+    // prompt, and cannot write to it.
+    for (who, pane) in [(&b, &tb), (&c, &tc)] {
+        let seen = r.search(who, pane, json!({})).await.unwrap().to_string();
+        assert!(!seen.contains("ledger-only"), "{seen}");
+        let e = r
+            .search(who, pane, json!({"scope": scope}))
+            .await
+            .unwrap_err();
+        assert!(e.contains("unknown scope"), "{e}");
+        let e = r.add(who, pane, &scope, "planted").await.unwrap_err();
+        assert!(e.contains("unknown scope"), "{e}");
+        let prompt = r.prompt_of(who, "append-only ledger entries").await;
+        assert!(!prompt.contains("ledger-only"), "{prompt}");
+    }
+    // A crewmate in no team has no `team` scope at all, by kind either.
+    let e = r.add(&c, &tc, "team", "planted").await.unwrap_err();
+    assert!(e.contains("unknown scope"), "{e}");
+    assert!(!r.on_disk().contains("planted"));
+
+    // The group's id names no team: nothing can be added under it.
+    let e = r
+        .client
+        .call(
+            "knowledge_add",
+            json!({"scope": format!("team:{g}"), "text": "to the group"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("not on this server"), "{e}");
+
+    // Moving into the team opens it, and out of it closes it.
+    r.join(&c, &ledger).await;
+    let carol = r.search(&c, &tc, json!({})).await.unwrap().to_string();
+    assert!(carol.contains("ledger-only"), "{carol}");
+    r.client
+        .call("crewmate_org_set", json!({"id": c, "team": null}))
+        .await
+        .unwrap();
+    let carol = r.search(&c, &tc, json!({})).await.unwrap().to_string();
+    assert!(!carol.contains("ledger-only"), "{carol}");
+}
+
+// Records stored under a group's id (when `team` meant the group, #1086) are no team's: no crewmate reads them any
+// more, not even a member of the group's team; the owner still lists them, and deleting the group removes the file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_stored_under_a_group_id_is_read_by_no_crewmate() {
+    let r = Rig::new().await;
+    let g = r.group("Payments").await;
+    let team = r.team(&g, "Ledger").await;
+    let a = r.crewmate("Alice", Some(&g)).await;
+    r.join(&a, &team).await;
+    let ta = r.running(&a, |_| {});
+    r.owner_add(&format!("team:{team}"), "stored when team meant the group")
+        .await;
+    r.legacy_group_records(&team, &g);
+    r.owner_add(&format!("team:{team}"), "team knowledge").await;
+
+    let seen = r.search(&a, &ta, json!({})).await.unwrap().to_string();
+    assert!(seen.contains("team knowledge"), "the team's own: {seen}");
+    assert!(!seen.contains("when team meant"), "{seen}");
+    let prompt = r
+        .prompt_of(&a, "team knowledge when team meant the group")
+        .await;
+    // The task text names both records, so the prompt's own words cannot tell them apart: count what was injected.
+    assert_eq!(prompt.matches("[KNOWLEDGE").count(), 1, "{prompt}");
+    assert!(prompt.contains("> team knowledge"), "{prompt}");
+    assert!(!prompt.contains("> stored when team meant"), "{prompt}");
+    assert_eq!(
+        r.records()
+            .await
+            .iter()
+            .filter(|x| x["scope"] == format!("team:{g}").as_str())
+            .count(),
+        1,
+        "the owner still lists the old record"
+    );
+
+    r.client
+        .call("crewmate_delete", json!({"id": a}))
+        .await
+        .unwrap();
+    r.client
+        .call("group_delete", json!({"id": g}))
+        .await
+        .unwrap();
+    assert!(!r.knowledge_dir().join(format!("team-{g}.jsonl")).exists());
+    assert!(
+        !r.knowledge_dir()
+            .join(format!("team-{team}.jsonl"))
+            .exists()
+    );
 }
 
 // A route of another crewmate is not the caller's own: a crewmate's own token opens its own routes only
@@ -621,14 +788,16 @@ async fn the_prompt_block_is_capped_in_entries_and_bytes() {
     // And by count: short records stop at 24 of the 200 a scope may hold.
     let b = r.crewmate("Bob", None).await;
     let g = r.group("Many").await;
+    let team = r.team(&g, "Many").await;
     for i in 0..40 {
-        r.owner_add(&format!("team:{g}"), &format!("short {i:02}"))
+        r.owner_add(&format!("team:{team}"), &format!("short {i:02}"))
             .await;
     }
     r.client
         .call("crewmate_set_group", json!({"id": b, "group": g}))
         .await
         .unwrap();
+    r.join(&b, &team).await;
     let prompt = r.prompt_of(&b, "go").await;
     let shown = whole_block(&prompt).matches("[KNOWLEDGE").count();
     assert_eq!(shown, 24, "{shown}");
@@ -665,14 +834,17 @@ async fn a_record_about_the_task_is_chosen_before_one_that_is_not() {
 async fn a_tainted_task_writes_pending_records_that_reach_a_prompt_only_as_untrusted_text() {
     let r = Rig::new().await;
     let g = r.group("Payments").await;
+    let team = r.team(&g, "Ledger").await;
     let (a, b) = (
         r.crewmate("Alice", Some(&g)).await,
         r.crewmate("Bob", Some(&g)).await,
     );
+    r.join(&a, &team).await;
+    r.join(&b, &team).await;
     r.policy(json!({"team": "allow", "crewmate": "allow"}))
         .await;
     let t = r.tainted(&a);
-    let scope = format!("team:{g}");
+    let scope = format!("team:{team}");
 
     let added = r
         .add(
@@ -774,9 +946,12 @@ async fn a_task_derived_from_tainted_text_writes_tainted_records_too() {
 async fn a_tainted_task_reads_only_its_own_scope_even_when_it_names_a_clean_sibling() {
     let r = Rig::new().await;
     let g = r.group("Payments").await;
+    let team = r.team(&g, "Ledger").await;
     let a = r.crewmate("Alice", Some(&g)).await;
+    r.join(&a, &team).await;
     r.owner_add("crew", "crew secret plans").await;
-    r.owner_add(&format!("team:{g}"), "team secret plans").await;
+    r.owner_add(&format!("team:{team}"), "team secret plans")
+        .await;
     r.owner_add(&format!("crewmate:{a}"), "alice own note")
         .await;
     let (tainted, clean) = (r.tainted(&a), r.running(&a, |_| {}));
@@ -1631,6 +1806,7 @@ async fn moving_a_writer_to_another_group_sends_its_shared_records_back_to_the_o
     let r = Rig::new().await;
     let (g1, g2) = (r.group("Payments").await, r.group("Support").await);
     let a = r.crewmate("Alice", Some(&g1)).await;
+    r.join(&a, &r.team(&g1, "Ledger").await).await;
     r.policy(json!({"crew": "allow", "team": "allow", "crewmate": "allow"}))
         .await;
     let t = r.running(&a, |_| {});
@@ -2236,9 +2412,10 @@ async fn a_crewmates_own_connection_cannot_review_its_own_records() {
 async fn knowledge_is_not_exported_and_dies_with_the_crewmate_or_the_group_that_owned_the_scope() {
     let r = Rig::new().await;
     let g = r.group("Payments").await;
+    let team = r.team(&g, "Ledger").await;
     let a = r.crewmate("Alice", Some(&g)).await;
     r.owner_add("crew", "crew fact").await;
-    r.owner_add(&format!("team:{g}"), "team fact").await;
+    r.owner_add(&format!("team:{team}"), "team fact").await;
     r.owner_add(&format!("crewmate:{a}"), "alice fact").await;
     assert!(
         r.knowledge_dir()
@@ -2276,11 +2453,20 @@ async fn knowledge_is_not_exported_and_dies_with_the_crewmate_or_the_group_that_
         "{left:?}"
     );
     assert!(!left.contains(&"alice fact".to_string()), "{left:?}");
+    assert!(
+        r.knowledge_dir()
+            .join(format!("team-{team}.jsonl"))
+            .exists()
+    );
     r.client
-        .call("group_delete", json!({"id": g}))
+        .call("team_delete", json!({"id": team}))
         .await
         .unwrap();
-    assert!(!r.knowledge_dir().join(format!("team-{g}.jsonl")).exists());
+    assert!(
+        !r.knowledge_dir()
+            .join(format!("team-{team}.jsonl"))
+            .exists()
+    );
 }
 
 // The folder is hostd's: no crewmate's agent can open it.
@@ -2386,7 +2572,9 @@ fn stable(v: &mut Value, ids: &[(String, &str)], records: &mut usize) {
 async fn knowledge_fixtures_are_real_payloads() {
     let r = Rig::new().await;
     let g = r.group("fixture-group").await;
+    let team = r.team(&g, "fixture-team").await;
     let a = r.crewmate("fixture-a", Some(&g)).await;
+    r.join(&a, &team).await;
     let t = r.running(&a, |_| {});
     r.owner_add("crew", "Deploys go through the staging branch first.")
         .await;
@@ -2411,7 +2599,7 @@ async fn knowledge_fixtures_are_real_payloads() {
     stable(
         &mut listed,
         &[
-            (g.clone(), "group-1"),
+            (team.clone(), "team-1"),
             (a.clone(), "crewmate-1"),
             (t.clone(), "task-1"),
             (stranger.clone(), "task-2"),

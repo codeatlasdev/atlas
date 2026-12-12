@@ -48,7 +48,7 @@ void main() {
       list.labelOf(
         list.scopes.firstWhere((s) => s.scope.startsWith('team:')).scope,
       ),
-      'fixture-group',
+      'fixture-team',
     );
   });
 
@@ -142,7 +142,7 @@ void main() {
       await open(t);
       expect(find.text('Organization memory'), findsOneWidget);
       expect(find.text('The ledger table is append-only.'), findsOneWidget);
-      expect(find.text('Group fixture-group'), findsOneWidget);
+      expect(find.text('Team fixture-team'), findsOneWidget);
       expect(find.text('Written by Reviewer in task task-1'), findsOneWidget);
       expect(
         find.text(

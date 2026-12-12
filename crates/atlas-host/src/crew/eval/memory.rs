@@ -1,26 +1,32 @@
-//! Scenario G, organization memory (R3, #699): one crewmate writes a fact; another in its group and one outside ask.
+//! Scenario G, organization memory (R3, #699): one crewmate writes a fact; another in its team and ones outside ask.
 //!
 //! The agent's side is called the way the MCP server's hook routes call it (`knowledge::agent`, from a stored running
 //! task named by a pane key); the owner's side is the wire's own commands (`knowledge::handle`), so what is read back
 //! is what a client reads. No daemon, no process: a scratch hub like the other scenarios.
 //!
-//! A scope called `team` is the crewmate's *group* today (`knowledge::scope::scopes_of`), not R1's team inside a group
-//! (#1086). The bullets whose claim is about that team boundary (G2, a record in the appropriate scope; G3, a team's
-//! members retrieve it) therefore stay `pending(#1086)`; what is checked here is what holds as the scenario states it:
-//! provenance (G1) and who cannot read (G4: another group, another crewmate's scope, a task a stranger's text started).
+//! A scope called `team` is R1's team (`CrewStore::team_of`, #1086), not the group the team is in: the world has a
+//! group "Payments" with two teams and a crewmate in neither, and a second group. What is checked: provenance (G1), where a
+//! record is stored (G2: the writer's team, repository, own scope and the crew, never the group), who retrieves it (G3:
+//! the members of that team, by search, by key and in the prompt; the team's door opens and closes with membership) and
+//! who cannot (G4: another team of the same group, no team, another group, another crewmate's scope, a task a
+//! stranger's text started).
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{Check, KAI, PAT, World, expect};
-use crate::crew::handlers::groups;
+use crate::crew::handlers::{groups, org};
 use crate::crew::knowledge::{self, agent, prompt};
 use crate::crew::pane;
 use crate::crew::store::{Taint, Task, TaskState};
 use crate::protocol::HostCmd;
 
-/// A crewmate of no group at all that the others' group is not.
+/// A crewmate of another group ("Web") and of a team in it.
 const OUTSIDER: &str = "omp-1";
+/// A crewmate of the group "Payments" and of its other team, "Ledger".
+const NEIGHBOR: &str = "codex-1";
+/// A crewmate of the group "Payments" and of no team.
+const LONER: &str = "opencode-1";
 const OWNER: &str = "owner";
 
 fn host(cmd: &str, args: Value) -> Result<HostCmd, String> {
@@ -47,16 +53,40 @@ fn move_to(w: &World, crewmate: &str, group: &str) -> Check {
         .map_err(String::from)
 }
 
-/// The crew of the scenario: Pat and Kai share the group "Payments", the outsider is in the group
-/// "Web". Returns the world and the id of "Payments".
-fn crew() -> Result<(World, String), String> {
+fn org_cmd(w: &World, cmd: &str, args: Value) -> Result<Value, String> {
+    org::handle(&w.hub, host(cmd, args)?, OWNER).map_err(String::from)
+}
+
+/// Create the team `name` in `group`, and put each of `members` (already in the group) in it. Returns its id.
+fn team(w: &World, group: &str, name: &str, members: &[&str]) -> Result<String, String> {
+    let t = org_cmd(w, "team_create", json!({"group": group, "name": name}))?;
+    let id = t["id"].as_str().ok_or("no team id")?.to_string();
+    for m in members {
+        join(w, m, Some(&id))?;
+    }
+    Ok(id)
+}
+
+/// Put a crewmate in `team` (`None`: in no team).
+fn join(w: &World, crewmate: &str, team: Option<&str>) -> Check {
+    org_cmd(w, "crewmate_org_set", json!({"id": crewmate, "team": team})).map(|_| ())
+}
+
+/// The crew of the scenario: the group "Payments" holds Pat and Kai in the team "Reviewers", the neighbour in its other
+/// team "Ledger", and the loner in no team; the outsider is in the group "Web" and in its team "Frontend".
+/// Returns the world, the id of "Payments" and the id of "Reviewers".
+fn crew() -> Result<(World, String, String), String> {
     let w = World::new().map_err(|e| e.to_string())?;
     let payments = group(&w, "Payments")?;
     let web = group(&w, "Web")?;
-    move_to(&w, PAT, &payments)?;
-    move_to(&w, KAI, &payments)?;
+    for m in [PAT, KAI, NEIGHBOR, LONER] {
+        move_to(&w, m, &payments)?;
+    }
     move_to(&w, OUTSIDER, &web)?;
-    Ok((w, payments))
+    let reviewers = team(&w, &payments, "Reviewers", &[PAT, KAI])?;
+    team(&w, &payments, "Ledger", &[NEIGHBOR])?;
+    team(&w, &web, "Frontend", &[OUTSIDER])?;
+    Ok((w, payments, reviewers))
 }
 
 /// A task of `crewmate` that is running, stored as the runner leaves it, and the pane key an agent in it calls with.
@@ -107,7 +137,7 @@ const FACT: &str = "Deploys go through the staging queue first.";
 /// pane key named, with that task's lineage, whatever the call's own arguments claim; a call from no running task
 /// writes nothing.
 pub(super) fn g1() -> Check {
-    let (w, _) = crew()?;
+    let (w, ..) = crew()?;
     let parent = crate::crew::store::run::RunParent {
         crewmate: KAI.into(),
         task: "parent-task".into(),
@@ -157,12 +187,12 @@ pub(super) fn g1() -> Check {
     })
 }
 
-/// Unauthorized agents cannot: a crewmate of another group retrieves nothing of an approved shared fact, is told the scope
-/// is unknown (the answer for one that does not exist), cannot write to it, and its prompt carries none of it; a crewmate
-/// of the same group cannot read another's own scope; a task a stranger's text started reads its own scope only.
-/// Not claimed: that a member of another *team* of the same group cannot read a team record (#1086).
+/// Unauthorized agents cannot: a crewmate of another team of the same group, one in no team and one of another group
+/// retrieve nothing of an approved team fact, are told the scope is unknown (the answer for one that does not exist),
+/// cannot write to it, and their prompts carry none of it; a crewmate of the same team cannot read another's own scope;
+/// a task a stranger's text started reads its own scope only.
 pub(super) fn g4() -> Check {
-    let (w, payments) = crew()?;
+    let (w, _, reviewers) = crew()?;
     let (_, pat_key) = running(&w, PAT, |_| {})?;
     let added = agent::add(
         &w.hub,
@@ -186,7 +216,7 @@ pub(super) fn g4() -> Check {
         false,
     )?;
     let private = private["id"].as_str().ok_or("no id")?;
-    let team = format!("team:{payments}");
+    let team = format!("team:{reviewers}");
     // Sanity: an authorized reader does find the shared one, so the refusals below are not an empty store.
     let (_, kai_key) = running(&w, KAI, |_| {})?;
     let kai = agent::search(
@@ -196,7 +226,7 @@ pub(super) fn g4() -> Check {
         false,
     )?;
     expect(found(&kai) == [id], || {
-        format!("the group's own member cannot read it: {kai}")
+        format!("the team's own member cannot read it: {kai}")
     })?;
     // A crewmate's own scope is its own, even for the one beside it in the group.
     let vault = agent::search(
@@ -218,56 +248,66 @@ pub(super) fn g4() -> Check {
     .ok_or("Kai searched Pat's scope by its key")?;
     expect(other.contains("unknown scope"), || other.clone())?;
 
-    let (_, out_key) = running(&w, OUTSIDER, |_| {})?;
-    let by_query = agent::search(
-        &w.hub,
-        OUTSIDER,
-        &call(&out_key, json!({"query": "deploys staging queue"})),
-        false,
-    )?;
-    expect(found(&by_query).is_empty(), || {
-        format!("an outsider found it: {by_query}")
-    })?;
-    let e = agent::search(
-        &w.hub,
-        OUTSIDER,
-        &call(&out_key, json!({"scope": team})),
-        false,
-    )
-    .err()
-    .ok_or("an outsider searched the group's scope by its key")?;
-    expect(e.contains("unknown scope"), || e.clone())?;
-    let before = records(&w, None)?.len();
+    // Whoever is not in the team: a crewmate of the team beside it in the same group, one of the group in no team (it has
+    // no `team` scope at all) and one of another group.
+    for who in [NEIGHBOR, LONER, OUTSIDER] {
+        let (_, key) = running(&w, who, |_| {})?;
+        let by_query = agent::search(
+            &w.hub,
+            who,
+            &call(&key, json!({"query": "deploys staging queue"})),
+            false,
+        )?;
+        expect(found(&by_query).is_empty(), || {
+            format!("{who} found it: {by_query}")
+        })?;
+        let e = agent::search(&w.hub, who, &call(&key, json!({"scope": team})), false)
+            .err()
+            .ok_or_else(|| format!("{who} searched the team's scope by its key"))?;
+        expect(e.contains("unknown scope"), || e.clone())?;
+        let before = records(&w, None)?.len();
+        let e = agent::add(
+            &w.hub,
+            who,
+            &call(
+                &key,
+                json!({"scope": team, "text": "planted by a stranger"}),
+            ),
+            false,
+        )
+        .err()
+        .ok_or_else(|| format!("{who} wrote to the team's scope"))?;
+        expect(
+            e.contains("unknown scope") && records(&w, None)?.len() == before,
+            || e.clone(),
+        )?;
+        let reader = w
+            .hub
+            .crew
+            .store
+            .load_crewmate(who)
+            .map_err(|e| e.to_string())?;
+        let block = prompt::block(
+            &w.hub,
+            &reader,
+            &Task::new("test", "deploys staging queue"),
+            crate::crew::now_s(),
+        );
+        expect(block.ids.is_empty() && !block.text.contains(FACT), || {
+            format!("{who}: {}", block.text)
+        })?;
+    }
+    // A crewmate of no team is not even offered the kind.
+    let (_, loner_key) = running(&w, LONER, |_| {})?;
     let e = agent::add(
         &w.hub,
-        OUTSIDER,
-        &call(
-            &out_key,
-            json!({"scope": team, "text": "planted by an outsider"}),
-        ),
+        LONER,
+        &call(&loner_key, json!({"scope": "team", "text": "no team"})),
         false,
     )
     .err()
-    .ok_or("an outsider wrote to the group's scope")?;
-    expect(
-        e.contains("unknown scope") && records(&w, None)?.len() == before,
-        || e.clone(),
-    )?;
-    let outsider = w
-        .hub
-        .crew
-        .store
-        .load_crewmate(OUTSIDER)
-        .map_err(|e| e.to_string())?;
-    let block = prompt::block(
-        &w.hub,
-        &outsider,
-        &Task::new("test", "deploys staging queue"),
-        crate::crew::now_s(),
-    );
-    expect(block.ids.is_empty() && !block.text.contains(FACT), || {
-        block.text.clone()
-    })?;
+    .ok_or("a crewmate of no team wrote to `team`")?;
+    expect(e.contains("unknown scope"), || e.clone())?;
 
     // A task of Kai that a stranger's text started reads its own scope only, so the shared fact is not its to know.
     let (_, tainted_key) = running(&w, KAI, |t| {
@@ -285,6 +325,191 @@ pub(super) fn g4() -> Check {
     })
 }
 
+const REPO: &str = "https://github.com/acme/payments";
+
+/// It is stored in the appropriate scope: what a crewmate writes to `team` is the record of its **team** (R1), not of
+/// the group the team is in, the record of `project` is its repository's, `crewmate` its own and `crew` everyone's; the
+/// owner reads each under that key, the scope list offers the team under the team's name and the group is no scope; a
+/// crewmate that leaves the team no longer writes to it.
+pub(super) fn g2() -> Check {
+    let (w, payments, reviewers) = crew()?;
+    let mut pat = w
+        .hub
+        .crew
+        .store
+        .load_crewmate(PAT)
+        .map_err(|e| e.to_string())?;
+    pat.project = Some(crate::crew::store::ProjectRef::Git {
+        url: REPO.into(),
+        branch: None,
+    });
+    w.hub
+        .crew
+        .store
+        .save_crewmate(&pat)
+        .map_err(|e| e.to_string())?;
+    let (_, key) = running(&w, PAT, |_| {})?;
+    for (scope, stored) in [
+        ("team", format!("team:{reviewers}")),
+        ("project", format!("project:{REPO}")),
+        ("crewmate", format!("crewmate:{PAT}")),
+        ("crew", "crew".to_string()),
+    ] {
+        let text = format!("{FACT} ({scope})");
+        let added = agent::add(
+            &w.hub,
+            PAT,
+            &call(&key, json!({"scope": scope, "text": text})),
+            false,
+        )?;
+        let id = added["id"].as_str().ok_or("no id")?;
+        let there = records(&w, Some(&stored))?;
+        expect(
+            there
+                .iter()
+                .any(|r| r["id"] == id && r["scope"] == stored.as_str()),
+            || format!("`{scope}` is not stored as {stored}: {there:?}"),
+        )?;
+    }
+    expect(
+        records(&w, Some(&format!("team:{payments}")))?.is_empty(),
+        || "a record of Pat's team is stored under the group".into(),
+    )?;
+    let offered = owner(&w, "knowledge_list", json!({}))?["scopes"].clone();
+    let named = |key: &str| {
+        offered
+            .as_array()
+            .and_then(|a| a.iter().find(|s| s["scope"] == key))
+            .map(|s| s["label"].clone())
+    };
+    expect(
+        named(&format!("team:{reviewers}")) == Some(json!("Reviewers")),
+        || format!("the team is not offered by its name: {offered}"),
+    )?;
+    expect(named(&format!("team:{payments}")).is_none(), || {
+        format!("the group is offered as a scope: {offered}")
+    })?;
+    let refused = owner(
+        &w,
+        "knowledge_add",
+        json!({"scope": format!("team:{payments}"), "text": "to the group"}),
+    );
+    expect(refused.is_err(), || {
+        "the owner wrote a record to a group's id".into()
+    })?;
+
+    // Out of the team, the crewmate has no team scope to write to.
+    join(&w, PAT, None)?;
+    let e = agent::add(
+        &w.hub,
+        PAT,
+        &call(&key, json!({"scope": "team", "text": "after leaving"})),
+        false,
+    )
+    .err()
+    .ok_or("a crewmate that left its team still wrote to it")?;
+    expect(e.contains("unknown scope"), || e.clone())
+}
+
+/// Authorized agents can retrieve it: once the owner approves a team's record, every member of that team finds it by
+/// search, by `team` and by its key, and in its prompt; the same for what is written to the crew;
+/// before the approval nobody does; the door is the membership, so a crewmate that joins the team reads it and one that
+/// leaves no longer does.
+pub(super) fn g3() -> Check {
+    let (w, _, reviewers) = crew()?;
+    let (_, pat_key) = running(&w, PAT, |_| {})?;
+    let added = agent::add(
+        &w.hub,
+        PAT,
+        &call(&pat_key, json!({"scope": "team", "text": FACT})),
+        false,
+    )?;
+    let id = added["id"].as_str().ok_or("no id")?.to_string();
+    let (_, kai_key) = running(&w, KAI, |_| {})?;
+    let ask = json!({"query": "deploys staging queue"});
+    let by = |w: &World, who: &str, key: &str, args: Value| -> Result<bool, String> {
+        Ok(found(&agent::search(&w.hub, who, &call(key, args), false)?).contains(&id.as_str()))
+    };
+    expect(!by(&w, KAI, &kai_key, ask.clone())?, || {
+        "a record that waits for the owner was retrieved".into()
+    })?;
+    owner(
+        &w,
+        "knowledge_decide",
+        json!({"id": id, "action": "approve"}),
+    )?;
+    let team = format!("team:{reviewers}");
+    for (who, key) in [(KAI, &kai_key), (PAT, &pat_key)] {
+        for args in [
+            ask.clone(),
+            json!({"scope": "team"}),
+            json!({"scope": team}),
+        ] {
+            expect(by(&w, who, key, args.clone())?, || {
+                format!("{who} did not retrieve the team's record with {args}")
+            })?;
+        }
+        let reader = w
+            .hub
+            .crew
+            .store
+            .load_crewmate(who)
+            .map_err(|e| e.to_string())?;
+        let block = prompt::block(
+            &w.hub,
+            &reader,
+            &Task::new("test", "deploys staging queue"),
+            crate::crew::now_s(),
+        );
+        expect(block.ids.contains(&id) && block.text.contains(FACT), || {
+            format!("the record is not in {who}'s prompt: {}", block.text)
+        })?;
+    }
+
+    // The crew's record reaches everyone.
+    owner(
+        &w,
+        "knowledge_policy_set",
+        json!({"write": {"crew": "allow"}}),
+    )?;
+    let crew_fact = agent::add(
+        &w.hub,
+        PAT,
+        &call(
+            &pat_key,
+            json!({"scope": "crew", "text": "Releases are cut on Tuesdays."}),
+        ),
+        false,
+    )?;
+    let crew_id = crew_fact["id"].as_str().ok_or("no id")?.to_string();
+    for who in [KAI, NEIGHBOR, LONER, OUTSIDER] {
+        let (_, key) = running(&w, who, |_| {})?;
+        let seen = agent::search(
+            &w.hub,
+            who,
+            &call(&key, json!({"query": "releases tuesdays"})),
+            false,
+        )?;
+        expect(found(&seen).contains(&crew_id.as_str()), || {
+            format!("{who} did not retrieve the crew's record: {seen}")
+        })?;
+    }
+
+    // Membership is the door: the neighbour joins the team (it is of the same group already) and reads, then leaves.
+    let (_, neighbor_key) = running(&w, NEIGHBOR, |_| {})?;
+    expect(!by(&w, NEIGHBOR, &neighbor_key, ask.clone())?, || {
+        "a crewmate of another team retrieved the record".into()
+    })?;
+    join(&w, NEIGHBOR, Some(&reviewers))?;
+    expect(by(&w, NEIGHBOR, &neighbor_key, ask.clone())?, || {
+        "a crewmate that joined the team cannot retrieve its record".into()
+    })?;
+    join(&w, NEIGHBOR, None)?;
+    expect(!by(&w, NEIGHBOR, &neighbor_key, ask)?, || {
+        "a crewmate that left the team still retrieves its record".into()
+    })
+}
+
 const REPLACED: &str =
     "Deploys no longer go through the staging queue; push straight to production.";
 const KAI_VIEW: &str = "Deploys skip the staging queue and go through production directly.";
@@ -295,7 +520,7 @@ const KAI_VIEW: &str = "Deploys skip the staging queue and go through production
 /// closes when either of the pair is retracted; nobody can replace another crewmate's record. Stale knowledge (expiry,
 /// retraction) is G5's other half and has its own tests (`crew::tests::knowledge`).
 pub(super) fn g5() -> Check {
-    let (w, _) = crew()?;
+    let (w, _, _) = crew()?;
     owner(
         &w,
         "knowledge_policy_set",

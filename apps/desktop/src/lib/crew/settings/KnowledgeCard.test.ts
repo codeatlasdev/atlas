@@ -75,7 +75,7 @@ describe("the organization memory card", () => {
 		const records = [...t.querySelectorAll('[data-testid="knowledge-record"]')];
 		expect(records).toHaveLength(2);
 		expect(records[0].textContent).toContain("The ledger table is append-only.");
-		expect(records[0].textContent).toContain("Group fixture-group");
+		expect(records[0].textContent).toContain("Team fixture-team");
 		expect(records[0].textContent).toContain("Written by Alice in task task-1");
 		expect(records[0].textContent).not.toContain("stranger can write");
 		expect(records[1].textContent).toContain("From text a stranger can write (github)");

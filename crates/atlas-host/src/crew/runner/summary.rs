@@ -442,6 +442,7 @@ mod tests {
     fn the_real_omp_one_shot_answers_though_the_stdin_of_hostd_never_ends() {
         for bin in ["omp", "node"] {
             if !crate::crew::engine::tests::claude_settings_tests::installed(bin) {
+                // i18n-ignore: test log
                 eprintln!("SKIP: {bin} is not installed");
                 return;
             }

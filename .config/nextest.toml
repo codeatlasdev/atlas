@@ -20,6 +20,17 @@ status-level = "skip"
 # the CI profile reads on its own); `grace-period` lets a timed-out test end before it is killed.
 slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 
+# The lookup-budget test of the spawn helper (Q58 of the crew design note, #1109): one lookup reads `/proc` for every
+# process of the machine, so what it measures moves with whatever else runs next to it. It takes every test slot, so
+# nothing else runs while it measures (and the budget stays the design note's 20 ms).
+[[profile.default.overrides]]
+filter = 'package(atlas-host) & test(a_lookup_with_two_hundred_processes_of_the_user_takes_under_twenty_milliseconds)'
+threads-required = 'num-cpus'
+
+[[profile.ci.overrides]]
+filter = 'package(atlas-host) & test(a_lookup_with_two_hundred_processes_of_the_user_takes_under_twenty_milliseconds)'
+threads-required = 'num-cpus'
+
 # A report of every test and its time (`target/nextest/ci/junit.xml`), uploaded by the Windows job (issue #520).
 [profile.ci.junit]
 path = "junit.xml"

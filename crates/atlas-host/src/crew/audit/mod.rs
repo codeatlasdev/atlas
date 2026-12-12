@@ -96,6 +96,9 @@ struct Minted {
     until: u64,
 }
 
+#[cfg(test)]
+type RenameFault = Option<Arc<dyn Fn(&Path, &Path) -> std::io::Result<()> + Send + Sync>>;
+
 /// What one log keeps under its lock.
 #[derive(Default)]
 struct LogState {
@@ -107,8 +110,22 @@ struct LogState {
     lock_misses: u64,
     /// The thread compressing the file this log last set aside: at most one per log.
     archive: Option<std::thread::JoinHandle<()>>,
-    /// A rotation failed and has not worked since: said once, not at every record while the file stays over its size.
-    rotation_failed: bool,
+    /// Rotations that could not move a file, since the last one that worked (`audit_rotation_failed`).
+    rotation_failures: Option<RotationFailures>,
+}
+
+/// A streak of failed rotations: said on stderr when it starts, in the chain at its first record and again when a
+/// rotation works (with the final count), so a log that keeps growing past its size has its reason in the log itself.
+struct RotationFailures {
+    count: u64,
+    first_ts: u64,
+    last_ts: u64,
+    /// The file the last failed step could not move.
+    file: String,
+    /// A line in the chain already says so.
+    reported: bool,
+    /// A rotation has worked since: the next record says how it ended, then the streak is forgotten.
+    recovered: bool,
 }
 
 pub(crate) struct Audit {
@@ -136,6 +153,10 @@ pub(crate) struct Audit {
     /// it to hold an archive back for as long as it likes.
     #[cfg(test)]
     archive_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Test seam: asked before every rename of a rotation, `(from, to)`; an `Err` is the rename failing with it (a
+    /// file another program holds open, which Windows refuses to move), and the file is not touched.
+    #[cfg(test)]
+    rename_fault: Mutex<RenameFault>,
 }
 
 impl Audit {
@@ -158,6 +179,8 @@ impl Audit {
             write_hook: Mutex::new(None),
             #[cfg(test)]
             archive_hook: Mutex::new(None),
+            #[cfg(test)]
+            rename_fault: Mutex::new(None),
         }
     }
 
@@ -277,6 +300,31 @@ impl Audit {
     #[cfg(test)]
     pub(crate) fn set_archive_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
         *self.archive_hook.lock() = Some(Arc::new(hook));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_rename_fault(
+        &self,
+        fault: impl Fn(&Path, &Path) -> std::io::Result<()> + Send + Sync + 'static,
+    ) {
+        *self.rename_fault.lock() = Some(Arc::new(fault));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_rename_fault(&self) {
+        *self.rename_fault.lock() = None;
+    }
+
+    /// The rename of a rotation step.
+    fn mv(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        #[cfg(test)]
+        {
+            let fault = self.rename_fault.lock().clone();
+            if let Some(fault) = fault {
+                fault(from, to)?;
+            }
+        }
+        std::fs::rename(from, to)
     }
 
     #[cfg(test)]
@@ -451,6 +499,16 @@ impl Audit {
                     serde_json::json!({"count": state.lock_misses}),
                 ));
             }
+            let mut rotation_reported = false;
+            if let Some(r) = &state.rotation_failures
+                && (!r.reported || r.recovered)
+            {
+                markers.push((
+                    "audit_rotation_failed",
+                    serde_json::json!({"count": r.count, "first_ts": r.first_ts, "last_ts": r.last_ts, "file": r.file}),
+                ));
+                rotation_reported = true;
+            }
             if let Some((count, first_ts, last_ts)) = state.failures {
                 markers.push((
                     "audit_write_failed",
@@ -500,6 +558,16 @@ impl Audit {
             };
             state.failures = None;
             state.lock_misses = 0;
+            if rotation_reported {
+                state.rotation_failures = match state.rotation_failures.take() {
+                    Some(r) if r.recovered => None,
+                    Some(r) => Some(RotationFailures {
+                        reported: true,
+                        ..r
+                    }),
+                    None => None,
+                };
+            }
             state.cursor = Some(chain::Cursor {
                 seq,
                 hash,
@@ -543,7 +611,8 @@ impl Audit {
     }
 
     /// `audit.jsonl` → `.1` → `.2` …; the oldest of the `keep` files is handed to a thread that archives it. A step
-    /// that fails is logged and the rotation goes on: the audit must not stop because a file would not move.
+    /// that fails is logged once and the rotation stops there, with every file where it is: nothing is deleted or
+    /// renamed over to make room, and the audit goes on writing to the live file, which the next record rotates.
     /// Called with the log's lock held, so it never waits: when the previous archive of this log is still running
     /// there is no room to set another file aside (at most one waits, so a burst cannot pile them up), and the
     /// rotation is skipped. The live file runs over `max_bytes` for a moment and the next record tries again.
@@ -553,50 +622,55 @@ impl Audit {
             s.push(format!(".{n}"));
             PathBuf::from(s)
         };
-        let oldest = if self.keep > 1 {
-            nth(self.keep - 1)
-        } else {
-            path.to_path_buf()
-        };
+        // The first free place in the row `.1` … `.{keep-1}`: the files shift up to it and nothing else moves, so a
+        // retry after a failed step fills the hole the failure left instead of sending one more file to the archive.
+        // No free place: the oldest file is set aside to be archived, which frees the last one.
         let mut archive = false;
-        if oldest.exists() {
-            if state.archive.as_ref().is_some_and(|h| !h.is_finished()) {
-                return;
-            }
-            // A finished thread: nothing to wait for.
-            if let Some(h) = state.archive.take() {
-                let _ = h.join();
-            }
-            // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed. A
-            // file that will not move stays where it is (it holds entries nothing else has): the rotation is
-            // skipped and the next record tries again.
-            let pending = pending_name(path, first_seq(&oldest));
-            if let Err(e) = std::fs::rename(&oldest, &pending) {
-                note_rotation_failed(state, &oldest, &e);
-                return;
-            }
-            archive = true;
-        }
-        // Each step moves a file onto a name the step before freed, so one that fails leaves every file where it
-        // was (the next record starts the shift again) instead of letting a later step overwrite what is there.
-        let shifted = (1..self.keep.saturating_sub(1))
-            .rev()
-            .try_for_each(|n| {
-                if nth(n).exists() {
-                    std::fs::rename(nth(n), nth(n + 1)).map_err(|e| (nth(n), e))
+        let hole = match (1..self.keep).find(|&n| !nth(n).exists()) {
+            Some(n) => n,
+            None => {
+                let oldest = if self.keep > 1 {
+                    nth(self.keep - 1)
                 } else {
-                    Ok(())
+                    path.to_path_buf()
+                };
+                if state.archive.as_ref().is_some_and(|h| !h.is_finished()) {
+                    return;
                 }
-            })
+                // A finished thread: nothing to wait for.
+                if let Some(h) = state.archive.take() {
+                    let _ = h.join();
+                }
+                // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed.
+                // A file that will not move stays where it is (it holds entries nothing else has): the rotation is
+                // skipped and the next record tries again.
+                let pending = pending_name(path, first_seq(&oldest));
+                if let Err(e) = self.mv(&oldest, &pending) {
+                    note_rotation_failed(state, &oldest, &e);
+                    return;
+                }
+                archive = true;
+                self.keep.saturating_sub(1)
+            }
+        };
+        // Each step moves a file onto the name the step before freed, so one that fails leaves every file where it
+        // was (the next record starts the shift again) instead of letting a later step overwrite what is there.
+        let shifted = (1..hole)
+            .rev()
+            .try_for_each(|n| self.mv(&nth(n), &nth(n + 1)).map_err(|e| (nth(n), e)))
             .and_then(|()| {
                 if self.keep > 1 {
-                    std::fs::rename(path, nth(1)).map_err(|e| (path.to_path_buf(), e))
+                    self.mv(path, &nth(1)).map_err(|e| (path.to_path_buf(), e))
                 } else {
                     Ok(())
                 }
             });
         match shifted {
-            Ok(()) => state.rotation_failed = false,
+            Ok(()) => {
+                if let Some(r) = &mut state.rotation_failures {
+                    r.recovered = true;
+                }
+            }
             Err((file, e)) => note_rotation_failed(state, &file, &e),
         }
         if !archive {
@@ -660,12 +734,33 @@ impl Audit {
 
 /// Say once that a rotation could not move `file` (and that nothing was deleted for it).
 fn note_rotation_failed(state: &mut LogState, file: &Path, e: &std::io::Error) {
-    if !std::mem::replace(&mut state.rotation_failed, true) {
-        // i18n-ignore: log
-        eprintln!(
-            "atlas crew: audit: cannot rotate {} (it stays, and the next record tries again): {e}",
-            file.display()
-        );
+    let now = now_s();
+    let name = file
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match &mut state.rotation_failures {
+        // The streak goes on (one that worked in between is said when the streak ends for good).
+        Some(r) => {
+            r.count += 1;
+            r.last_ts = now;
+            r.file = name;
+            r.recovered = false;
+        }
+        None => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: audit: cannot rotate {} (it stays, and the next record tries again): {e}",
+                file.display()
+            );
+            state.rotation_failures = Some(RotationFailures {
+                count: 1,
+                first_ts: now,
+                last_ts: now,
+                file: name,
+                reported: false,
+                recovered: false,
+            });
+        }
     }
 }
 
@@ -679,7 +774,10 @@ fn pending_name(log: &Path, first_seq: u64) -> PathBuf {
         s.push(format!(".{n}.{kind}"));
         PathBuf::from(s)
     };
-    let n = (first_seq..)
+    // Upward from `first_seq`, then below it: a file whose first `seq` is the last number there is (its content is
+    // not to be trusted) still finds a name.
+    let n = (first_seq..=u64::MAX)
+        .chain(0..first_seq)
         .find(|&n| {
             ["archiving", "gz", "tmp"]
                 .iter()

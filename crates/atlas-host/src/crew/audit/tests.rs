@@ -554,15 +554,21 @@ fn record_n(a: &Audit, who: &str, from: usize, to: usize) {
 /// `record_n` on a thread of its own that must end while the archives are still held: an append that waited for an
 /// archive would wait for the test, which lets them go only after, so it fails here instead of hanging. No budget:
 /// how long an append takes on a busy disk is not what is asked.
-fn records_while_held(a: &std::sync::Arc<Audit>, who: &str, from: usize, to: usize) {
+fn records_while_held(held: &HeldArchives, who: &str, from: usize, to: usize) {
     let (tx, rx) = std::sync::mpsc::channel();
-    let (a, id) = (a.clone(), who.to_string());
-    std::thread::spawn(move || {
+    let (a, id) = (held.audit.clone(), who.to_string());
+    let writer = std::thread::spawn(move || {
         record_n(&a, &id, from, to);
         let _ = tx.send(());
     });
+    let ended = rx.recv_timeout(std::time::Duration::from_secs(30)).is_ok();
+    if !ended {
+        // Let the archives go and wait for the writer, so it is not still writing when the folder is deleted.
+        held.release();
+    }
+    writer.join().unwrap();
     assert!(
-        rx.recv_timeout(std::time::Duration::from_secs(30)).is_ok(),
+        ended,
         "the appends to {who} did not end while an archive was held back: they waited for it"
     );
 }
@@ -608,13 +614,19 @@ fn seqs_on_disk(f: &Fx, who: &str, kind: &str) -> Vec<u64> {
     out
 }
 
+/// The `count` tool calls recorded are on disk once each, whatever the files are called (the lines a log adds about
+/// itself, `audit_rotation_failed` among them, take numbers too, so these are not a run from 1).
 fn every_seq_survives(f: &Fx, who: &str, count: usize) {
     let seqs = seqs_on_disk(f, who, "tool_call");
-    let want: Vec<u64> = (1..=count as u64).collect();
     assert_eq!(
-        seqs,
-        want,
-        "{who}: a segment of the chain is lost or twice on disk: {:?}",
+        seqs.len(),
+        count,
+        "{who}: a segment of the chain is lost: {seqs:?} in {:?}",
+        listing(&f.store.crewmate_dir(who))
+    );
+    assert!(
+        seqs.windows(2).all(|w| w[0] < w[1]),
+        "{who}: a segment of the chain is twice on disk: {seqs:?} in {:?}",
         listing(&f.store.crewmate_dir(who))
     );
 }
@@ -628,7 +640,7 @@ fn an_append_never_waits_for_its_own_logs_archive_and_no_entry_is_lost() {
     let f = fx();
     let held = held_archive_of_c1(&f);
     let primed = seqs_on_disk(&f, "c1", "tool_call").len();
-    records_while_held(&held.audit, "c1", primed, primed + 300);
+    records_while_held(&held, "c1", primed, primed + 300);
     held.release();
     // The rotations after the release go on as before.
     record_n(&held.audit, "c1", primed + 300, primed + 400);
@@ -643,10 +655,262 @@ fn an_append_never_waits_for_another_crewmates_archive() {
     let f = fx();
     let held = held_archive_of_c1(&f);
     let primed = seqs_on_disk(&f, "c1", "tool_call").len();
-    records_while_held(&held.audit, "c2", 0, 200);
+    records_while_held(&held, "c2", 0, 200);
     held.release();
     every_seq_survives(&f, "c1", primed);
     every_seq_survives(&f, "c2", 200);
+}
+
+// A rename the rotation asks for can fail (on Windows a file another program holds open cannot be moved). The rotation
+// must then leave every file where it is: it used to delete the oldest file it could not set aside, and to rename the
+// live file over a `.1` whose shift had failed, and either way a segment of the chain was gone. The fault is injected
+// at each step of the rotation in turn; the audit goes on writing to the live file (which runs over its size for a
+// moment), every record retries, and once the fault is gone the rotation happens once.
+#[test]
+fn a_rotation_whose_rename_fails_keeps_every_segment_and_is_retried_until_it_works() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    // (what cannot be moved, how many files the log keeps, which file the refused rename moves)
+    type Refused = fn(&str) -> bool;
+    let faults: [(&str, usize, Refused); 3] = [
+        ("the oldest, to its archive name", 2, |from| {
+            from == "audit.jsonl.1"
+        }),
+        ("a rotated file one place on", 3, |from| {
+            from == "audit.jsonl.1"
+        }),
+        ("the live file", 2, |from| from == "audit.jsonl"),
+    ];
+    for (what, keep, refused) in faults {
+        let f = fx();
+        let a = std::sync::Arc::new(
+            Audit::with_limits(&f.base, 2 * 1024, keep).with_archive_cap(10_000),
+        );
+        let dir = f.store.crewmate_dir("c1");
+        let live = dir.join("audit.jsonl");
+        // Until the log holds `keep` files, each rotation done before the next record.
+        let mut n = 0;
+        while !listing(&dir).contains(&format!("audit.jsonl.{}", keep - 1)) {
+            assert!(n < 400, "{what}: no rotation: {:?}", listing(&dir));
+            record_n(&a, "c1", n, n + 1);
+            n += 1;
+            a.flush_archives();
+        }
+        let attempts = std::sync::Arc::new(AtomicUsize::new(0));
+        let counted = attempts.clone();
+        a.set_rename_fault(move |from, _| {
+            if refused(from.file_name().and_then(|n| n.to_str()).unwrap_or("")) {
+                counted.fetch_add(1, SeqCst);
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            }
+            Ok(())
+        });
+        // The live file is over its size now: every record tries the rotation again, and fails again.
+        let first = attempts.load(SeqCst);
+        while attempts.load(SeqCst) < first + 3 {
+            assert!(
+                n < 400,
+                "{what}: the rotation was not retried: {:?}",
+                listing(&dir)
+            );
+            record_n(&a, "c1", n, n + 1);
+            n += 1;
+            a.flush_archives();
+        }
+        assert!(
+            std::fs::metadata(&live).unwrap().len() > 2 * 1024,
+            "{what}: the live file did not keep growing"
+        );
+        // Nothing lost or twice, whatever the files are called, and the chain reads unbroken.
+        every_seq_survives(&f, "c1", n);
+        let report = a.verify(&live, true);
+        assert_eq!(
+            report.status,
+            atlas_core::audit_chain::Status::Ok,
+            "{what}: {report:?}"
+        );
+        assert!(report.lines as usize >= n, "{what}: {report:?}");
+        let segments = listing(&dir).len();
+        // The fault is gone: the next record rotates, once.
+        a.clear_rename_fault();
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+        a.flush_archives();
+        assert_eq!(
+            listing(&dir).len(),
+            segments + 1,
+            "{what}: {:?}",
+            listing(&dir)
+        );
+        assert!(
+            std::fs::metadata(&live).unwrap().len() < 2 * 1024,
+            "{what}: the live file was not rotated"
+        );
+        record_n(&a, "c1", n, n + 5);
+        n += 5;
+        a.flush_archives();
+        every_seq_survives(&f, "c1", n);
+        let report = a.verify(&live, true);
+        assert_eq!(
+            report.status,
+            atlas_core::audit_chain::Status::Ok,
+            "{what}: {report:?}"
+        );
+    }
+}
+
+// A step of the shift that fails leaves a hole in the row of rotated files. The retry fills the hole (the files below
+// it move up) and archives nothing: it used to set the oldest file aside again at every retry, one more segment out of
+// the readable files each time.
+#[test]
+fn a_shift_that_failed_midway_is_finished_by_the_next_record_and_archives_only_one_segment() {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 5).with_archive_cap(10_000);
+    let dir = f.store.crewmate_dir("c1");
+    let gz = || listing(&dir).iter().filter(|n| n.ends_with(".gz")).count();
+    // Until the row `.1` … `.4` is full, each archive done before the next record.
+    let mut n = 0;
+    while !listing(&dir).contains(&"audit.jsonl.4".to_string()) {
+        assert!(n < 1000, "the row never filled: {:?}", listing(&dir));
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+        a.flush_archives();
+    }
+    let archived = gz();
+    // The next rotation sets `.4` aside, moves `.3` and `.2` up, and is refused `.1` → `.2`, once.
+    let refused = std::sync::Arc::new(AtomicBool::new(false));
+    let seen = refused.clone();
+    a.set_rename_fault(move |from, _| {
+        if from.ends_with("audit.jsonl.1") && !seen.swap(true, SeqCst) {
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    });
+    while !refused.load(SeqCst) {
+        assert!(n < 1000, "no rotation: {:?}", listing(&dir));
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+    }
+    a.flush_archives();
+    assert_eq!(gz(), archived + 1, "{:?}", listing(&dir));
+    // The next record finishes the rotation: `.1` moves into the hole, the live file after it. Nothing is archived.
+    record_n(&a, "c1", n, n + 1);
+    n += 1;
+    a.flush_archives();
+    let names = listing(&dir);
+    for kept in [
+        "audit.jsonl",
+        "audit.jsonl.1",
+        "audit.jsonl.2",
+        "audit.jsonl.3",
+        "audit.jsonl.4",
+    ] {
+        assert!(
+            names.contains(&kept.to_string()),
+            "{kept} is gone: {names:?}"
+        );
+    }
+    assert_eq!(
+        gz(),
+        archived + 1,
+        "a retry archived another segment: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n.ends_with(".archiving")),
+        "{names:?}"
+    );
+    every_seq_survives(&f, "c1", n);
+    let report = a.verify(&dir.join("audit.jsonl"), true);
+    assert_eq!(
+        report.status,
+        atlas_core::audit_chain::Status::Ok,
+        "{report:?}"
+    );
+}
+
+// A rotation that cannot move a file says so in the chain (`audit_rotation_failed`), like a write that failed does:
+// at the first record after it failed, and once more, with the final count, after a rotation has worked again.
+#[test]
+fn a_log_that_cannot_rotate_says_so_in_the_chain_when_it_starts_and_when_it_ends() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(10_000);
+    let dir = f.store.crewmate_dir("c1");
+    let mut n = 0;
+    while !listing(&dir).contains(&"audit.jsonl.1".to_string()) {
+        assert!(n < 400);
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+        a.flush_archives();
+    }
+    let attempts = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = attempts.clone();
+    a.set_rename_fault(move |from, _| {
+        if from.ends_with("audit.jsonl.1") {
+            counted.fetch_add(1, SeqCst);
+            return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        }
+        Ok(())
+    });
+    // Read from every file of the log, the archives too: the markers rotate out of what a query reads.
+    let log = dir.join("audit.jsonl");
+    let markers = |a: &Audit| -> Vec<Value> {
+        a.lines_of(&log, true)
+            .iter()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["kind"] == "audit_rotation_failed")
+            .collect()
+    };
+    while attempts.load(SeqCst) < 6 {
+        assert!(n < 400);
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+    }
+    let said = markers(&a);
+    assert_eq!(said.len(), 1, "said once while it goes on: {said:?}");
+    assert_eq!(said[0]["file"], "audit.jsonl.1");
+    assert!(said[0]["count"].as_u64().unwrap() >= 1);
+    assert!(said[0]["first_ts"].as_u64() <= said[0]["last_ts"].as_u64());
+    a.clear_rename_fault();
+    // A rotation works, then the record after it says how the streak ended.
+    for _ in 0..3 {
+        record_n(&a, "c1", n, n + 1);
+        n += 1;
+        a.flush_archives();
+    }
+    let said = markers(&a);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert_eq!(
+        said[1]["count"].as_u64(),
+        Some(attempts.load(SeqCst) as u64)
+    );
+    // And nothing more once it is over.
+    record_n(&a, "c1", n, n + 40);
+    a.flush_archives();
+    assert_eq!(markers(&a).len(), 2);
+    let report = a.verify(&dir.join("audit.jsonl"), true);
+    assert_eq!(
+        report.status,
+        atlas_core::audit_chain::Status::Ok,
+        "{report:?}"
+    );
+}
+
+// The first `seq` of a file is its content, not a number to trust: the last number there is must not make the search
+// for a free name run off its end (a panic under the log's lock, in a record).
+#[test]
+fn a_file_whose_first_seq_is_the_largest_number_still_gets_a_free_name() {
+    let f = fx();
+    let log = f.store.crewmate_dir("c1").join("audit.jsonl");
+    let taken = pending_name(&log, u64::MAX);
+    assert!(
+        taken
+            .to_string_lossy()
+            .ends_with(&format!(".{}.archiving", u64::MAX))
+    );
+    std::fs::write(&taken, "x").unwrap();
+    let next = pending_name(&log, u64::MAX);
+    assert!(!next.exists() && next != taken, "{next:?}");
 }
 
 // An archive does not take a name another segment has. The first `seq` of a file names it, and two files can have
@@ -675,8 +939,13 @@ fn a_segment_never_takes_the_name_of_one_that_is_archived_or_waiting() {
         } else {
             std::fs::write(&at, older).unwrap();
         }
-        // The rotation that sets `.1` aside (its first seq is 1, the squatter's name).
-        while listing(&dir).iter().any(|f| f == "audit.jsonl.1") && n < 400 {
+        // The rotation that sets `.1` aside (its first seq is 1, the squatter's name): after it `.1` is another file.
+        let first_of_rotated = || {
+            let text = std::fs::read_to_string(dir.join("audit.jsonl.1")).unwrap();
+            let line: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+            line["seq"].as_u64().unwrap()
+        };
+        while first_of_rotated() == 1 {
             record_n(&a, "c1", n, n + 1);
             n += 1;
             a.flush_archives();

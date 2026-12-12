@@ -115,6 +115,8 @@ pub(crate) struct CrewHub {
     pub(crate) hook_binding: super::hook_binding::Binder,
     /// The hook token of each running task of a crewmate that is not its own Linux user (`task_hooks`, #1091).
     pub(crate) task_hooks: super::task_hooks::TaskHooks,
+    /// What a live upgrade does to the tasks in flight (`runner::handoff`).
+    pub(crate) handoff: runner::handoff::Handoff,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
     /// The live secret leases (`secrets`): memory only.
@@ -188,6 +190,7 @@ impl CrewHub {
             devenv: Default::default(),
             hook_binding: Default::default(),
             task_hooks: Default::default(),
+            handoff: Default::default(),
             budget: Default::default(),
             secrets: Default::default(),
             delegations: Default::default(),
@@ -338,11 +341,11 @@ impl CrewHub {
                     super::devenv::sweep(&hub_arc).await;
                     // The holds of suspended tasks first: a recovered task of a crewmate with one tree must not start before them.
                     runner::suspend::reopen_all(&hub_arc);
-                    runner::recover(&hub_arc);
+                    runner::handoff::recover_when_free(&hub_arc);
                 });
             } else {
                 runner::suspend::reopen_all(&hub_arc);
-                runner::recover(&hub_arc);
+                runner::handoff::recover_when_free(&hub_arc);
             }
         }
     }

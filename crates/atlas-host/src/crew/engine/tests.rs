@@ -274,6 +274,8 @@ async fn opencode_hostd_env_beats_crewmate_secrets() {
 /// The env the atlas MCP server must be started with (what `crew/mcp.rs` reads).
 fn expected_mcp_env() -> BTreeMap<String, String> {
     [
+        // Never a file: the MCP server reads the file first, and this turn's values are the environment's.
+        ("ATLAS_HOOK_ENDPOINT", String::new()),
         ("ATLAS_HOOK_PORT", HOOK_PORT.to_string()),
         ("ATLAS_HOOK_TOKEN", HOOK_TOKEN.to_string()),
         ("ATLAS_CREWMATE_ID", "c1".to_string()),

@@ -280,6 +280,11 @@ const ON_TIME_S: u64 = 120;
 /// default) runs once now, `skip` runs only an occurrence that is on time and lets the rest go (audited), `catch_up`
 /// runs each one, the newest [`schedule::MAX_DUE`] at most. Every run goes through [`gate::gate`].
 pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
+    // Nothing fires before a successor of a live upgrade has recovered the tasks its agents left running: a fire would start a
+    // task on the work tree of one of them (`runner::handoff`).
+    if hub.crew.handoff.is_holding() {
+        return;
+    }
     for mut crewmate in hub.crew.store.list_crewmates() {
         // Held (the server, or this crewmate): nothing fires, and nothing is queued for later (a skipped fire
         // is not made up).

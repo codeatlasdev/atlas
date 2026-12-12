@@ -9,7 +9,7 @@ import secrets from "../../../../../../testdata/crew/crew_secrets.json" with { t
 let reply: (cmd: string) => unknown = () => ({});
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_c: string, a: { cmd: string }) => {
-		const r = reply(a.cmd);
+		const r = await reply(a.cmd);
 		if (r instanceof Error) throw r.message;
 		return r;
 	},
@@ -78,5 +78,26 @@ describe("a page whose read failed", () => {
 		await settle();
 		expect(t.textContent).toContain("Could not read the memory: connection reset by the crew server");
 		expect(t.querySelector("textarea")).toBeNull();
+	});
+});
+
+describe("the Usage page", () => {
+	test("says loading, then why a read failed, never zero totals", async () => {
+		const { default: Usage } = await import("./UsageSection.svelte");
+		let release;
+		const gate = new Promise((r) => (release = r));
+		reply = (cmd) => (cmd === "crewmate_usage" ? gate.then(() => new Error("connection reset by the crew server")) : {});
+		const settings = new CrewmateSettings();
+		crew.selected = { hostKey: "", crewmateId: "c1", hostName: "This computer" };
+		const loading = settings.loadUsage();
+		const t = show(Usage, { crewmate, settings });
+		await settle();
+		expect(t.textContent).toContain("Loading");
+		expect(t.textContent).not.toContain("Today: 0");
+		release();
+		await loading;
+		await settle();
+		expect(t.textContent).toContain("Could not read the usage: connection reset by the crew server");
+		expect(t.textContent).not.toContain("Today");
 	});
 });

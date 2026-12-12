@@ -16,8 +16,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
-      - name: full atlas-host
+      - name: alone
         run: |
           for i in 1 2; do
-            cargo nextest run -p atlas-host --locked --profile ci --success-output immediate 2>&1 | grep -E "TEMPMEASURE|a_lookup_with_two" | cut -c1-700 || true
+            cargo nextest run -p atlas-host --lib --locked --profile ci --no-capture -E 'test(a_lookup_with_two_hundred_processes)' 2>&1 | grep -E "TEMPMEASURE dist|PASS|FAIL" | cut -c1-300 || true
           done
+      - name: full atlas-host
+        run: |
+          cargo nextest run -p atlas-host --locked --profile ci --success-output immediate 2>&1 | grep -E "TEMPMEASURE dist|a_lookup_with_two|FAIL" | cut -c1-300 || true

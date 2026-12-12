@@ -391,10 +391,22 @@ fn connection_in_any_namespace(
 /// The pids of `uid` that hold socket `inode` open, and how many descriptors were looked at. Another user's `fd`
 /// directory is readable by the helper only (`CAP_SYS_PTRACE`), which is why this is not done in hostd. Past the budget
 /// (time, or descriptors read) it is an error: the caller refuses the request.
+///
+/// What a lookup costs is the work per process of the machine, so each process is let go as early as it can be: the owner
+/// of `/proc/<pid>` comes from the directory entry (one `fstatat`, no file read), and `status` is read only where it can
+/// change the answer. A process of the crewmate is shown as owned by it, and its descriptors are read first (a read of
+/// `status` per process was the larger half of the cost); a process that cleared its dumpable flag is shown as root's whatever
+/// its uid is, so those are read by their `Uid:` (I1 of the review). One owned by a third user is nobody's of the crewmate.
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
+    use std::os::unix::fs::MetadataExt;
     let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
     let want = format!("socket:[{inode}]");
+    let real_uid = |pid: u32| {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|s| super::server::status_uid(&s))
+    };
     let (mut out, mut scanned) = (vec![], 0usize);
     for e in std::fs::read_dir("/proc")?.flatten() {
         if std::time::Instant::now() > budget.deadline {
@@ -403,32 +415,91 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
             continue;
         };
-        // The `Uid:` of the process, not the owner of `/proc/<pid>`: a process that clears its dumpable flag is shown there as
-        // root's, and would be skipped (I1 of the review).
-        let owner = std::fs::read_to_string(format!("/proc/{pid}/status"))
-            .ok()
-            .and_then(|s| super::server::status_uid(&s));
-        if owner != Some(uid) {
-            continue;
-        }
-        let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        let Ok(owner) = e.metadata().map(|m| m.uid()) else {
             continue;
         };
-        for fd in fds.flatten() {
-            scanned += 1;
-            if scanned > budget.max_fds {
+        if owner != uid && owner != 0 {
+            continue;
+        }
+        // Shown as root's: its `Uid:` tells whose it is, before its descriptors are read (most are the system's).
+        if owner != uid && real_uid(pid) != Some(uid) {
+            continue;
+        }
+        if !holds_socket(pid, want.as_bytes(), &mut scanned, budget)? {
+            continue;
+        }
+        // Shown as the crewmate's: confirmed now, only for the few that hold the socket.
+        if owner == uid && real_uid(pid) != Some(uid) {
+            continue;
+        }
+        out.push(pid);
+    }
+    Ok((out, scanned))
+}
+
+/// Whether `pid` has a descriptor whose target is `want` (`socket:[inode]`); `scanned` counts the descriptors looked at.
+/// A process that is gone or whose `fd` cannot be read holds nothing. The targets are read with `readlinkat` on the open
+/// directory, which does not walk `/proc/<pid>/fd/<n>` again for each one.
+#[cfg(target_os = "linux")]
+fn holds_socket(pid: u32, want: &[u8], scanned: &mut usize, budget: Budget) -> io::Result<bool> {
+    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
+    let Ok(path) = std::ffi::CString::new(format!("/proc/{pid}/fd")) else {
+        return Ok(false);
+    };
+    // SAFETY: a NUL-terminated path; a descriptor that `fdopendir` takes is the stream's from then on, and is closed by
+    // `closedir` below; one it refuses is closed here.
+    let dir = unsafe {
+        let fd = libc::open(
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        );
+        if fd < 0 {
+            return Ok(false);
+        }
+        let dir = libc::fdopendir(fd);
+        if dir.is_null() {
+            libc::close(fd);
+            return Ok(false);
+        }
+        dir
+    };
+    let held = (|| {
+        let mut buf = [0u8; 64];
+        loop {
+            // SAFETY: `dir` is open until `closedir`; the entry is read before the next call.
+            let ent = unsafe { libc::readdir(dir) };
+            if ent.is_null() {
+                return Ok(false);
+            }
+            // SAFETY: `d_name` of a returned entry is NUL-terminated.
+            let name = unsafe { std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) };
+            if name.to_bytes().first() == Some(&b'.') {
+                continue; // `.` and `..` (a descriptor's name is its number)
+            }
+            *scanned += 1;
+            if *scanned > budget.max_fds {
                 return Err(over("descriptors"));
             }
             if scanned.is_multiple_of(256) && std::time::Instant::now() > budget.deadline {
                 return Err(over("time"));
             }
-            if std::fs::read_link(fd.path()).is_ok_and(|t| t.as_os_str() == want.as_str()) {
-                out.push(pid);
-                break;
+            // SAFETY: `dir` is open, `name` is NUL-terminated and `buf` has the room it is told.
+            let n = unsafe {
+                libc::readlinkat(
+                    libc::dirfd(dir),
+                    name.as_ptr(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                )
+            };
+            if usize::try_from(n).is_ok_and(|n| &buf[..n] == want) {
+                return Ok(true);
             }
         }
-    }
-    Ok((out, scanned))
+    })();
+    // SAFETY: `dir` is open and not used again.
+    unsafe { libc::closedir(dir) };
+    held
 }
 
 #[cfg(test)]

@@ -62,24 +62,14 @@ pub struct Endpoint {
 impl Endpoint {
     /// `env` answers environment variable lookups (a map under test).
     pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
-        let (mut port, mut token) = (env("ATLAS_HOOK_PORT"), env("ATLAS_HOOK_TOKEN"));
-        let mut host = env("ATLAS_HOOK_HOST");
-        let file = if port.is_none() || token.is_none() {
-            // tree-access: this runs as the crewmate (git's helper), reading the endpoint file its own agent was given
-            env("ATLAS_HOOK_ENDPOINT").and_then(|p| std::fs::read_to_string(p).ok())
-        } else {
-            None
-        };
-        if let Some(file) = file {
-            let get = |k: &str| {
-                file.lines()
-                    .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
-                    .map(|v| v.trim().to_string())
-            };
-            port = port.or_else(|| get("ATLAS_HOOK_PORT"));
-            token = token.or_else(|| get("ATLAS_HOOK_TOKEN"));
-            host = host.or_else(|| get("ATLAS_HOOK_HOST"));
-        }
+        // The file first, read now: a live upgrade of hostd rewrites it with the new hostd's port, and the environment an agent
+        // was started with still names the old one. The environment is for an agent that has no file.
+        let (file_port, file_token, file_host) = env("ATLAS_HOOK_ENDPOINT")
+            .and_then(|p| crate::crew::task_hooks::read_endpoint(&p))
+            .unwrap_or_default();
+        let port = file_port.or_else(|| env("ATLAS_HOOK_PORT"));
+        let token = file_token.or_else(|| env("ATLAS_HOOK_TOKEN"));
+        let host = file_host.or_else(|| env("ATLAS_HOOK_HOST"));
         let pane_key = env("ATLAS_PANE_KEY")?;
         let crewmate = env("ATLAS_CREWMATE_ID")
             .or_else(|| crate::crew::pane::crewmate_id(&pane_key).map(str::to_string))?;

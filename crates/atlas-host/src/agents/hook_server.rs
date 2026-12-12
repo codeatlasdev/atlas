@@ -54,6 +54,14 @@ async fn bind_loopback(fixed: Option<u16>) -> std::io::Result<TcpListener> {
     TcpListener::bind("127.0.0.1:0").await
 }
 
+/// Write the endpoint files of this hostd again: the global one and one for each live task (what its agents read). A successor
+/// that took over rewrote them with its own port, and failed before it confirmed.
+#[cfg(unix)]
+pub(crate) fn republish(dir: &Path, hub: &AgentHub) -> std::io::Result<()> {
+    let (port, token) = (*hub.port.lock(), hub.token.lock().clone());
+    write_endpoint(dir, port, &token)
+}
+
 fn write_endpoint(dir: &Path, port: u16, token: &str) -> std::io::Result<()> {
     paths::write_private(
         &paths::hook_endpoint(dir),
@@ -94,6 +102,7 @@ pub(crate) async fn start(
     let port = listener.local_addr()?.port();
     let token = paths::random_hex(24)?;
     *hub.port.lock() = port;
+    hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
     let handle: Accept = Arc::new(move |stream| {
         let Ok(peer) = stream.peer_addr() else {

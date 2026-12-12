@@ -197,6 +197,12 @@ impl TurnCancel {
         *self.stop.borrow()
     }
 
+    /// Whether [`fire`](Self::fire) was called: a turn that is about to start looks first (a handover that ended the turns while
+    /// this one was preparing must not leave a process behind).
+    pub(super) fn is_fired(&self) -> bool {
+        *self.kill.borrow()
+    }
+
     /// Resolves once [`fire`](Self::fire) was called (also when it was before this call).
     pub(super) async fn fired(&self) {
         let mut rx = self.kill.subscribe();

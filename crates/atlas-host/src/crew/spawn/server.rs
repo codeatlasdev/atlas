@@ -386,6 +386,10 @@ pub struct Server {
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
     next: AtomicU64,
+    /// Test-only: how long (ms) the helper takes before it delivers a signal, so a test can tell a caller that waits for the
+    /// process to be gone from one that only asked for it.
+    #[cfg(test)]
+    signal_delay_ms: AtomicU64,
 }
 
 impl Server {
@@ -403,7 +407,16 @@ impl Server {
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
+            #[cfg(test)]
+            signal_delay_ms: AtomicU64::new(0),
         })
+    }
+
+    /// Test-only: from now on a signal is delivered `delay` after it was asked for.
+    #[cfg(test)]
+    pub fn delay_signals(&self, delay: Duration) {
+        self.signal_delay_ms
+            .store(delay.as_millis() as u64, Ordering::SeqCst);
     }
 
     pub fn config(&self) -> &Config {
@@ -743,6 +756,13 @@ impl Server {
     }
 
     fn signal(&self, session: u64, sig: i32) -> Response {
+        #[cfg(test)]
+        {
+            let ms = self.signal_delay_ms.load(Ordering::SeqCst);
+            if ms > 0 {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+        }
         let mut s = self.sessions.lock();
         let Some(e) = s.get_mut(&session) else {
             return unknown(session);

@@ -233,9 +233,7 @@ async fn wait_adopted(
     // Only one the agent posted after it started: the pane's status can be the `done` of an earlier run of the same task (a card
     // answered, a second run on the same pane) that nothing has replaced yet.
     let finished = hub.agents.status_of(pane_key).filter(|st| {
-        // `created_at` is in seconds: a status of the second the agent started in is not told apart from the one before it.
-        st.state == crate::agents::State::Done
-            && st.updated_at >= (session.meta.created_at + 1) * 1000
+        st.state == crate::agents::State::Done && st.updated_at > session.meta.started_ms()
     });
     let (outcome, steps) = match finished {
         Some(st) => {

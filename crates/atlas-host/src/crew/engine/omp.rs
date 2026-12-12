@@ -117,7 +117,12 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         reader,
         guard,
         oom,
-    } = launch::rpc(ctx.exec, cmd, "omp").await?;
+    } = {
+        if ctx.cancel.is_fired() {
+            return Err("omp: cancelled".into());
+        }
+        launch::rpc(ctx.exec, cmd, "omp").await?
+    };
 
     let end = tokio::select! {
         r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel) => End::Rpc(r),

@@ -23,6 +23,10 @@ use parking_lot::Mutex;
 
 use super::store::{CrewStore, constant_time_eq};
 
+/// The tasks whose token came from a predecessor and has not been settled yet (`settle_restored`).
+#[derive(Default)]
+struct Restored(Mutex<std::collections::HashSet<String>>);
+
 struct Entry {
     crewmate: String,
     token: String,
@@ -32,6 +36,7 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct TaskHooks {
     tokens: Mutex<HashMap<String, Entry>>,
+    restored: Restored,
 }
 
 impl TaskHooks {
@@ -120,6 +125,7 @@ impl TaskHooks {
             {
                 continue;
             }
+            self.restored.0.lock().insert(task.to_string());
             self.tokens.lock().insert(
                 task.to_string(),
                 Entry {
@@ -141,6 +147,21 @@ impl TaskHooks {
     pub(crate) fn republish(&self, store: &CrewStore, port: u16) {
         for (task, e) in self.tokens.lock().iter() {
             let _ = write_endpoint(store, &e.crewmate, task, port, &e.token);
+        }
+    }
+
+    /// Revoke every restored token whose task is not in `kept` (the agents recovery adopted), and forget which were restored.
+    pub(crate) fn settle_restored(
+        &self,
+        store: &CrewStore,
+        kept: &std::collections::HashSet<String>,
+    ) {
+        let restored: Vec<String> = self.restored.0.lock().drain().collect();
+        for task in restored.into_iter().filter(|t| !kept.contains(t)) {
+            let crewmate = self.tokens.lock().get(&task).map(|e| e.crewmate.clone());
+            if let Some(crewmate) = crewmate {
+                self.revoke(store, &crewmate, &task);
+            }
         }
     }
 
@@ -186,6 +207,27 @@ pub(crate) fn endpoint_file(store: &CrewStore, crewmate: &str, task: &str) -> Pa
     store
         .crewmate_dir(crewmate)
         .join(format!("{ENDPOINT_PREFIX}{task}{ENDPOINT_SUFFIX}"))
+}
+
+/// What an endpoint file says: `(port, token, host)` (the host only when the file names one). `None` when the file cannot be read.
+/// What reads the file for every call (`atlas hook`, the GitHub App git helper, the crew MCP server) calls this each time: a
+/// live upgrade rewrites it with the new hostd's port, and the environment an agent was started with still names the old one.
+pub(crate) fn read_endpoint(
+    path: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    // tree-access: the endpoint file hostd wrote for this agent, named by its own `ATLAS_HOOK_ENDPOINT`
+    let file = std::fs::read_to_string(path).ok()?;
+    let get = |k: &str| {
+        file.lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    Some((
+        get("ATLAS_HOOK_PORT"),
+        get("ATLAS_HOOK_TOKEN"),
+        get("ATLAS_HOOK_HOST"),
+    ))
 }
 
 /// Write [`endpoint_file`] (0600).

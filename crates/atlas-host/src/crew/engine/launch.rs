@@ -354,6 +354,10 @@ async fn output_lines_to(
     if let Some(replay) = &exec.dry {
         return Ok(replay.play(&cmd, on_line));
     }
+    // Ended before it started (the handover of a live upgrade fires every turn, and this one was still preparing): no process.
+    if cancel.is_fired() {
+        return Err(format!("{name}: cancelled"));
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return output_isolated(client, user, &cmd, cancel, name, on_line).await;

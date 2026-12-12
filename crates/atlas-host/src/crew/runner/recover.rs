@@ -91,6 +91,7 @@ pub(crate) fn recover(hub: &Hub) {
     let store = &hub.crew.store;
     // The endpoint files a crash left for tasks whose tokens died with hostd (`task_hooks`); the resumed ones write theirs again.
     hub.crew.task_hooks.sweep(store);
+    let mut kept: std::collections::HashSet<String> = Default::default();
     for crewmate in &store.list_crewmates() {
         let tasks = store.read_tasks(&crewmate.id, crate::crew::store::default_task_limit());
         // Oldest first, so queued tasks keep their order; interrupted ones go to the head, last
@@ -106,9 +107,10 @@ pub(crate) fn recover(hub: &Hub) {
                     // An agent a live upgrade handed over (the terminals move to the new hostd, children untouched) with its
                     // hook token keeps running: the task stays `running` and its worker takes the agent up (`handoff`). No
                     // second agent starts and the task is not queued again.
-                    // A paused crew starts nothing: the agent goes and the task waits, as after a restart.
+                    // A crew, a group or a crewmate that is paused starts nothing: the agent goes and the task waits, as after a
+                    // restart (a pause received while recovery was held back found no runner to cancel).
                     if crewmate.engine.is_none()
-                        && !hub.crew.is_paused()
+                        && hub.crew.may_start(&crewmate.id).is_ok()
                         && let Some(agent) = super::handoff::live_agent(hub, crewmate, &t.id)
                     {
                         super::handoff::adopt(hub, &t.id, agent);
@@ -151,9 +153,13 @@ pub(crate) fn recover(hub: &Hub) {
         }
         // Their agents run already: first in line.
         for t in adopted {
+            kept.insert(t.id.clone());
             super::enqueue_adopted(hub, crewmate, t);
         }
     }
+    // The tokens handed over for an agent that is not kept (its task ended after they were sent, its pty was gone, or it is resumed):
+    // none stays valid, whatever the task did meanwhile.
+    hub.crew.task_hooks.settle_restored(store, &kept);
 }
 
 /// End the terminal agent a live upgrade handed over for `task` (the one session of its pane that is still alive), and say why in

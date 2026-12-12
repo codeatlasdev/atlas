@@ -201,7 +201,10 @@ async fn a_cancel_during_the_hold_is_applied_after_recovery_and_ends_the_agent()
         .call("crewmate_cancel", json!({"id": id, "task": task}))
         .await
         .expect("a cancel during the hold is taken, not refused");
-    assert!(agent.exited().is_none(), "nothing ran the cancel yet");
+    assert!(agent.exited().is_none(), "nothing ran the kill yet");
+    // The store has the cancel at once: a successor that dies now does not resume the task.
+    let t = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(t.state, TaskState::Cancelled, "{t:?}");
     release.send(()).unwrap();
 
     wait_for("the agent to be ended", || agent.exited().is_some()).await;
@@ -440,5 +443,149 @@ async fn a_hostd_that_handed_over_writes_nothing_and_refuses_commands() {
         .to_string();
     assert!(err.contains("handing over"), "{err}");
     assert!(client.call("info", json!({})).await.is_ok());
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A cancel of a task the store holds as queued reaches the successor before its recovery too: taken, not refused, and recovery then
+// leaves the task alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_of_a_queued_task_during_the_hold_is_taken() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Q").await;
+    let task = super::fixture::log_task(&dir, &id, "t-queued");
+    let (release, held) = tokio::sync::oneshot::channel();
+    hub.crew.handoff.hold_recovery(held);
+    handoff::recover_when_free(&hub);
+
+    client
+        .call("crewmate_cancel", json!({"id": id, "task": task}))
+        .await
+        .expect("a cancel of a queued task during the hold is taken");
+    release.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let t = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(t.state, TaskState::Cancelled, "{t:?}");
+    assert_eq!(hub.crew.runners.queue_len(&id), 0);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A crewmate paused while recovery is held back: its agent is not kept (it would run with no worker, nobody to end it, until the
+// crewmate is resumed). Recovery ends it and the task waits, as after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn pausing_a_crewmate_during_the_hold_leaves_its_adopted_agent_ended_after_recovery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (client, hub, id, task, agent) =
+        handed_over_agent(tmp.path(), "handed-token-handed-token").await;
+    let (release, held) = tokio::sync::oneshot::channel();
+    hub.crew.handoff.hold_recovery(held);
+    handoff::recover_when_free(&hub);
+
+    client
+        .call("crewmate_pause", json!({"id": id}))
+        .await
+        .expect("a pause during the hold is taken");
+    release.send(()).unwrap();
+
+    wait_for("the agent to be ended", || agent.exited().is_some()).await;
+    let t = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(t.state, TaskState::Queued, "waits for the resume: {t:?}");
+    assert!(
+        hub.crew
+            .task_hooks
+            .resolve("handed-token-handed-token")
+            .is_none()
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A task the old hostd finished after it sent its token: recovery does not adopt it, and the token is not left valid.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handed_token_of_a_task_that_ended_meanwhile_is_revoked_by_recovery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let token = "handed-token-handed-token";
+    let (client, hub, id, task, agent) = handed_over_agent(tmp.path(), token).await;
+    let mut t = hub.crew.store.task(&id, &task).unwrap();
+    t.state = TaskState::Done;
+    hub.crew.store.append_task(&id, &t).unwrap();
+    assert!(hub.crew.task_hooks.resolve(token).is_some());
+
+    crate::crew::runner::recover(&hub);
+
+    assert!(hub.crew.task_hooks.resolve(token).is_none());
+    assert!(
+        !crate::crew::task_hooks::endpoint_file(&hub.crew.store, &id, &task).exists(),
+        "its endpoint file stays"
+    );
+    agent.kill().await;
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The old hostd finishes a task `Ok` after the successor took over (its summary or gate was still running): nothing is recorded or
+// announced, so the successor's resumed run is the only completion.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_completion_after_the_handover_records_and_announces_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Late").await;
+    let crewmate = hub.crew.store.load_crewmate(&id).unwrap();
+    let mut task = crate::crew::store::Task::new("test", "go");
+    task.state = TaskState::Running;
+    hub.crew.store.append_task(&id, &task).unwrap();
+
+    handoff::end_turns(&hub).await;
+    crate::crew::runner::finish_task_for_test(
+        &hub,
+        &crewmate,
+        &mut task,
+        Ok("late".into()),
+        vec![],
+    );
+
+    let audit = std::fs::read_to_string(hostd_audit(&dir, &id)).unwrap_or_default();
+    assert!(
+        !audit.contains("task_finished"),
+        "the old hostd announced the end of the task: {audit}"
+    );
+    assert_ne!(task.state, TaskState::Done, "{task:?}");
+    assert!(task.finished_at.is_none(), "{task:?}");
+    let stored = hub.crew.store.task(&id, &task.id).unwrap();
+    assert_eq!(stored.state, TaskState::Running, "{stored:?}");
+}
+
+fn hostd_audit(dir: &Path, id: &str) -> std::path::PathBuf {
+    dir.join("crew").join(id).join("audit.jsonl")
+}
+
+// The environment an adopted agent was started with names the old hostd. What reads it instead of the endpoint file (the GitHub App
+// git helper, the crew MCP server) follows the file, which the successor rewrote.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_adopted_agents_git_helper_follows_the_endpoint_file_to_the_successor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let token = "handed-token-handed-token";
+    let (client, hub, id, task, agent) = handed_over_agent(tmp.path(), token).await;
+    let pane = crate::crew::pane::key(&id, &task);
+    // The successor's port.
+    hub.crew.task_hooks.restore(
+        &hub.crew.store,
+        &json!([{"crewmate": id, "task": task, "token": token}]),
+        4242,
+        &[pane.clone()].into(),
+    );
+    let file = crate::crew::task_hooks::endpoint_file(&hub.crew.store, &id, &task);
+    let env = |k: &str| match k {
+        "ATLAS_HOOK_ENDPOINT" => Some(file.to_string_lossy().into_owned()),
+        "ATLAS_HOOK_PORT" => Some("1".into()),
+        "ATLAS_HOOK_TOKEN" => Some("old-token-old-token-old".into()),
+        "ATLAS_PANE_KEY" => Some(pane.clone()),
+        _ => None,
+    };
+    let e = crate::crew::github::app::helper::Endpoint::from_env(env).unwrap();
+    assert_eq!((e.port, e.token.as_str()), (4242, token));
+    agent.kill().await;
     client.call("shutdown", json!({})).await.ok();
 }

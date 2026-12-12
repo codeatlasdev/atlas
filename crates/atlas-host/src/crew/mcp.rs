@@ -113,8 +113,21 @@ impl Env {
         }
     }
 
-    fn hook_url(&self, path: &str) -> String {
-        format!("http://{}:{}{}", self.hook_host, self.hook_port, path)
+    /// `(host, port, token)` to call hostd with now: the endpoint file `ATLAS_HOOK_ENDPOINT` names, read for this call (a live
+    /// upgrade rewrites it with the new hostd's port), else what the environment said when this server started.
+    fn endpoint(&self) -> (String, String, String) {
+        self.endpoint_in(std::env::var("ATLAS_HOOK_ENDPOINT").ok().as_deref())
+    }
+
+    fn endpoint_in(&self, file: Option<&str>) -> (String, String, String) {
+        let (port, token, host) = file
+            .and_then(super::task_hooks::read_endpoint)
+            .unwrap_or_default();
+        (
+            host.unwrap_or_else(|| self.hook_host.clone()),
+            port.unwrap_or_else(|| self.hook_port.clone()),
+            token.unwrap_or_else(|| self.hook_token.clone()),
+        )
     }
 }
 
@@ -451,9 +464,10 @@ async fn post_hook(
     path: &str,
     body: &Value,
 ) -> Result<String, String> {
+    let (host, port, token) = env.endpoint();
     let resp = client
-        .post(env.hook_url(path))
-        .header("X-Atlas-Hook-Token", &env.hook_token)
+        .post(format!("http://{host}:{port}{path}"))
+        .header("X-Atlas-Hook-Token", token)
         .json(body)
         .send()
         .await
@@ -870,6 +884,37 @@ async fn write_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A live upgrade of hostd rewrites the endpoint file the agent was started with: this server, started before it, calls the port and
+    // the token the file names now, and the ones it started with only when there is no file.
+    #[test]
+    fn the_endpoint_file_wins_over_what_the_server_started_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hook-endpoint.env");
+        std::fs::write(
+            &file,
+            "ATLAS_HOOK_PORT=4242\nATLAS_HOOK_TOKEN=new-token-new-token\n",
+        )
+        .unwrap();
+        let env = Env {
+            hook_host: "127.0.0.1".into(),
+            hook_port: "1".into(),
+            hook_token: "old-token".into(),
+            crewmate_id: "c".into(),
+            pane_key: "p".into(),
+            turn_secret: String::new(),
+        };
+        let (host, port, token) = env.endpoint_in(file.to_str());
+        assert_eq!(
+            (host.as_str(), port.as_str(), token.as_str()),
+            ("127.0.0.1", "4242", "new-token-new-token")
+        );
+        // No file (or one that cannot be read): what the environment said.
+        for missing in [None, Some("/no/such/endpoint")] {
+            let (_, port, token) = env.endpoint_in(missing);
+            assert_eq!((port.as_str(), token.as_str()), ("1", "old-token"));
+        }
+    }
 
     /// A one-shot hook server on 127.0.0.1 that answers the first request with `status` and `body`.
     async fn answering(status: &'static str, body: &'static str) -> Env {

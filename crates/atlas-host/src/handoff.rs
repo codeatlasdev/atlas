@@ -35,6 +35,9 @@ pub struct SessionState {
     #[serde(default)]
     pub scope: Scope,
     pub created_at: u64,
+    /// `created_at` in milliseconds; 0 from a daemon that predates it.
+    #[serde(default)]
+    pub created_ms: u64,
     pub title: String,
     pub cols: u16,
     pub rows: u16,
@@ -344,6 +347,7 @@ mod tests {
                 pane_key: Some("p".into()),
             },
             created_at: 7,
+            created_ms: 7000,
             title: "π title".into(),
             cols: 120,
             rows: 40,

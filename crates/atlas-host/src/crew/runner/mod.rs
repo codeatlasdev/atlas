@@ -79,6 +79,8 @@ use conversation::run_one_conversational;
 #[cfg(test)]
 pub(crate) use guard::strip_unproven as guard_strip_unproven;
 pub(crate) use guard::{OVERRIDE as REFUSAL_OVERRIDE, RETRY as REFUSAL_RETRY};
+#[cfg(all(test, unix))]
+pub(crate) use outcome::finish_task as finish_task_for_test;
 use outcome::{audit_task, update_task};
 // Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]
@@ -383,6 +385,9 @@ pub(crate) fn cancel_with(
     }
     let is_running;
     let decided_in_queue;
+    // No runner has the task: unless a successor of a live upgrade holds recovery back (see `cancel_held`), there is nothing to
+    // cancel. Settled after the runners' lock is let go (the audit of the cancel reads it).
+    let unknown;
     {
         let mut map = hub.crew.runners.0.lock();
         if let Some(runner) = map.get_mut(crewmate_id) {
@@ -396,20 +401,20 @@ pub(crate) fn cancel_with(
             runner.queue.retain(|t| t.id != task_id);
             let removed_from_queue = runner.queue.len() < before;
             is_running = runner.running.iter().any(|t| t == task_id);
-            if !removed_from_queue && !is_running {
-                if deferred(hub, store, crewmate_id, task_id, reason) {
-                    return Ok(());
-                }
-                return Err(format!(
-                    "task {task_id} not found for crewmate {crewmate_id}"
-                ));
-            }
+            unknown = (!removed_from_queue && !is_running)
+                .then(|| format!("task {task_id} not found for crewmate {crewmate_id}"));
         } else {
-            if deferred(hub, store, crewmate_id, task_id, reason) {
-                return Ok(());
-            }
-            return Err(format!("no runner for crewmate {crewmate_id}"));
+            decided_in_queue = None;
+            is_running = false;
+            unknown = Some(format!("no runner for crewmate {crewmate_id}"));
         }
+    }
+    if let Some(why) = unknown {
+        return if cancel_held(hub, store, crewmate_id, task_id, reason) {
+            Ok(())
+        } else {
+            Err(why)
+        };
     }
 
     // Update task state to Cancelled in the store.
@@ -448,19 +453,52 @@ pub(crate) fn cancel_with(
     Ok(())
 }
 
-/// A cancel of a task that is `running` in the store while a successor of a live upgrade has not recovered yet: its agent runs and
-/// no runner knows it. The cancel is kept and applied when recovery has run (`handoff`).
-fn deferred(
+/// A cancel of a task no runner knows while a successor of a live upgrade has not recovered yet (it is queued, on a card, or its
+/// agent runs): the store takes the cancel at once, and recovery then leaves the task alone. The kill of a running agent waits for
+/// recovery (`handoff`). `false` when nothing is held back or the task is not one the store holds as unfinished.
+fn cancel_held(
     hub: &Hub,
     store: &CrewStore,
     crewmate_id: &str,
     task_id: &str,
     reason: Option<&str>,
 ) -> bool {
-    store
-        .task(crewmate_id, task_id)
-        .is_some_and(|t| t.state == TaskState::Running)
-        && hub.crew.handoff.defer_cancel(crewmate_id, task_id, reason)
+    if !hub.crew.handoff.is_holding() {
+        return false;
+    }
+    let Some(stored) = store.task(crewmate_id, task_id) else {
+        return false;
+    };
+    if !matches!(
+        stored.state,
+        TaskState::Running | TaskState::Queued | TaskState::WaitingAction
+    ) {
+        return false;
+    }
+    update_task(hub, store, crewmate_id, task_id, |t| {
+        t.state = TaskState::Cancelled;
+        t.finished_at = Some(now_s());
+        if let Some(reason) = reason {
+            t.error = Some(reason.to_string());
+        }
+        audit_task(hub, crewmate_id, "task_finished", t);
+    });
+    crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
+    if stored.state == TaskState::Running && !hub.crew.handoff.defer_kill(crewmate_id, task_id) {
+        end_cancelled(hub, crewmate_id, task_id);
+    }
+    true
+}
+
+/// The agent of a task that was cancelled (in the store) without a runner to end it: its token goes, its session is killed and
+/// what it leased ends.
+pub(super) fn end_cancelled(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    hub.crew.handoff.take_adopted(task_id);
+    hub.crew
+        .task_hooks
+        .revoke(&hub.crew.store, crewmate_id, task_id);
+    kill_running(hub, crewmate_id, task_id);
+    hub.crew.secrets.end_task(task_id);
 }
 
 /// Whether `task_id` is queued or running in the runner of `crewmate_id` (recovery does not queue a task twice).

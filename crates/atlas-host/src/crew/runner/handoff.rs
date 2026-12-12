@@ -33,11 +33,11 @@ const TURNS_END_MAX: Duration = Duration::from_secs(5);
 /// How long the successor waits for the old hostd to let go of the handoff (its turns ended) before recovery starts anyway.
 pub(crate) const HOLD_MAX: Duration = Duration::from_secs(10);
 
-/// A cancel that arrived while the successor held recovery back, applied once it has run.
+/// The kill of a task cancelled while the successor held recovery back: the cancel is in the store already, the agent goes once
+/// recovery has run.
 struct Pending {
     crewmate: String,
     task: String,
-    reason: Option<String>,
 }
 
 /// Hostd's side of a live upgrade, for the crew: nothing here is used by a hostd that was not handed over or is not handing over.
@@ -51,7 +51,8 @@ pub(crate) struct Handoff {
     adopted: Mutex<std::collections::HashMap<String, Arc<Session>>>,
     /// What recovery waits for: the old hostd letting go of the handoff, which it does once its turns ended.
     hold: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
-    /// The cancels received while holding.
+    /// The kills of the cancels received while holding. Its lock also orders [`Handoff::defer_kill`] and the end of the hold, so a
+    /// kill is never left behind.
     pending: Mutex<Vec<Pending>>,
 }
 
@@ -78,15 +79,15 @@ impl Handoff {
         *self.hold.lock() = Some(released);
     }
 
-    /// Keep a cancel of `task` for after recovery. `false` when nothing is held back (the caller cancels now).
-    pub(crate) fn defer_cancel(&self, crewmate: &str, task: &str, reason: Option<&str>) -> bool {
+    /// Keep the kill of the agent of `task` for after recovery. `false` when nothing is held back any more (the caller kills now).
+    pub(crate) fn defer_kill(&self, crewmate: &str, task: &str) -> bool {
+        let mut pending = self.pending.lock();
         if !self.is_holding() {
             return false;
         }
-        self.pending.lock().push(Pending {
+        pending.push(Pending {
             crewmate: crewmate.to_string(),
             task: task.to_string(),
-            reason: reason.map(str::to_string),
         });
         true
     }
@@ -211,22 +212,13 @@ pub(crate) fn recover_when_free(hub: &Arc<Hub>) {
 /// Recovery has run: workers may start, the cancels kept meanwhile apply, and every crewmate with a queue gets its worker.
 fn end_hold(hub: &Arc<Hub>) {
     let handoff = &hub.crew.handoff;
-    handoff.holding.store(false, Ordering::SeqCst);
-    let pending: Vec<Pending> = std::mem::take(&mut *handoff.pending.lock());
+    let pending: Vec<Pending> = {
+        let mut pending = handoff.pending.lock();
+        handoff.holding.store(false, Ordering::SeqCst);
+        std::mem::take(&mut *pending)
+    };
     for p in pending {
-        if let Err(e) = super::cancel_with(
-            hub,
-            &hub.crew.store,
-            &p.crewmate,
-            &p.task,
-            p.reason.as_deref(),
-        ) {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: cancel of task {} of {} received during the handover: {e}",
-                p.task, p.crewmate
-            );
-        }
+        super::end_cancelled(hub, &p.crewmate, &p.task);
     }
     super::resume_all(hub);
 }

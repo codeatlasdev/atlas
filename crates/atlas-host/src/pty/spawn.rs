@@ -10,7 +10,7 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 #[cfg(unix)]
 use super::isolation::{IsoRef, Isolation};
 use super::master::{Master, Waiter};
-use super::{Buf, Init, Io, Meta, Session, bin_path, meta_path, now_s, open_append};
+use super::{Buf, Init, Io, Meta, Session, bin_path, meta_path, now_ms, now_s, open_append};
 use crate::protocol::{Mode, PtyCreate};
 
 /// The default terminal command: the account's login shell, started as a login shell.
@@ -396,6 +396,7 @@ impl Session {
             argv,
             scope: req.scope.clone(),
             created_at: now_s(),
+            created_ms: now_ms(),
         };
         let _ = atlas_core::fs::write_atomic(
             &meta_path(scroll_dir, &id),

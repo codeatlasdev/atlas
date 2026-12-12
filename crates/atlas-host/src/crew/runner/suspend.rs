@@ -210,6 +210,18 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
     Reply::suspended(PAUSED_MESSAGE.to_string())
 }
 
+/// The session a held call says it is of (`session_id` of the hook's or the plugin's payload), when it is an id the engine's own
+/// `resume` can be handed as an argument.
+fn gate_session(payload: &Value) -> Option<String> {
+    let id = payload["session_id"].as_str()?;
+    (id.len() <= 128
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+    .then(|| id.to_string())
+}
+
 /// What the end of a turn was.
 pub(super) enum After {
     /// An ordinary end: the caller goes on.
@@ -244,11 +256,17 @@ pub(super) async fn after_turn(
         .map(|e| e.kind.clone())
         .unwrap_or_default();
     // The session of the turn that was suspended, as that turn returned it: never what the crewmate's file says now (another
-    // of its tasks may have saved over it), and none when the turn did not return one (the engine was killed).
+    // of its tasks may have saved over it), and none when the turn did not return one (the engine was killed). An engine hostd
+    // cut before its first event reached it (opencode prints it a moment after it starts a call) returned none, but its gate
+    // named the session the call is of: that one resumes (#1139).
     let session = turn_session.unwrap_or_default();
+    let named = gate_session(&call.payload);
     let pin = SessionPin {
         engine: kind,
-        id: session.session_id.clone(),
+        id: session
+            .session_id
+            .clone()
+            .or_else(|| named.filter(|_| session.session_file.is_none())),
         file: session.session_file.clone(),
     };
     if pin.id.is_none() && pin.file.is_none() {

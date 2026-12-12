@@ -191,7 +191,7 @@ All of them keep today's behaviour exactly (30 minutes, a deny with the existing
 |---|---|
 | A terminal (PTY) agent | its agent is a REPL in a pty; hostd never resumes one (H9) and a hook waits in its process. It keeps its 1805 s hook chain. |
 | An engine with `suspend: false` in `data/agents.json` | no resume, or no end of turn (a future engine; none of the four built-ins) |
-| The pin is unknown | the stream never printed it (an engine that died at start), or the crewmate's engine changed meanwhile |
+| The pin is unknown | neither the stream nor the call's own hook or plugin (`session_id` of its payload) named it (an engine that died at start), or the crewmate's engine changed meanwhile |
 | The call is larger than 256 KiB | it cannot be stored whole and re-classified |
 | `approvals.hold: "live"` in the crew policy | the owner opted out |
 

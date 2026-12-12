@@ -28,8 +28,11 @@ if [ -f "$LOG/rm" ]; then
   cmd="rm a.txt"
   [ -n "$SID" ] && [ -f "$LOG/swap" ] && cmd="rm b.txt"
 fi
+# The hook and the plugin name the session the call is of (opencode's plugin gets it with every call, codex's hook too).
+HSID='"session_id":"'${SID:-$FIRSTSID}'",'
+[ -f "$LOG/nohooksession" ] && HSID=""
 r=$(curl -s -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
-  -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"$TOOL\",\"tool_input\":{\"command\":\"$cmd\"}}}" \
+  -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"$TOOL\",${HSID}\"tool_input\":{\"command\":\"$cmd\"}}}" \
   "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/$KIND/decision")
 case "$r" in
   # The hook or plugin was told no; the engine is not ended by that, so it waits for the kill hostd owes it.
@@ -50,6 +53,7 @@ for a in "$@"; do
   [ "$prev" = "--output-last-message" ] && out="$a"
   prev="$a"; last="$a"
 done
+FIRSTSID=th-1
 FIRST='{{"type":"thread.started","thread_id":"'${{SID:-th-1}}'"}}'
 END='{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}}}'
 {BODY}
@@ -68,6 +72,7 @@ for a in "$@"; do
   [ "$prev" = "--session" ] && SID="$a"
   prev="$a"; last="$a"
 done
+FIRSTSID=ses-1
 FIRST='{{"type":"step_start","sessionID":"'${{SID:-ses-1}}'","part":{{"type":"step-start"}}}}'
 END='{{"type":"text","sessionID":"'${{SID:-ses-1}}'","part":{{"text":"opencode done"}}}}'
 {BODY}
@@ -222,14 +227,15 @@ async fn a_denied_call_of_a_gated_engine_resumes_the_session_without_running_the
     }
 }
 
-// An engine killed before it printed its session has nothing to continue: the task ends by name, it does not start a new
-// conversation that never saw the call.
+// An engine killed before it printed its session, whose gate did not name it either, has nothing to continue: the task ends by
+// name, it does not start a new conversation that never saw the call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cut_turn_that_never_printed_its_session_ends_the_task_by_name() {
     for e in engines() {
         let rig = rig_for(&e, json!({"suspend_after_s": 0})).await;
         std::fs::create_dir_all(&rig.log).unwrap();
         std::fs::write(rig.log.join("nosession"), "").unwrap();
+        std::fs::write(rig.log.join("nohooksession"), "").unwrap();
         let a = rig.send("TASK-A").await;
         let t = wait_task_state(
             &rig.client,
@@ -245,6 +251,35 @@ async fn a_cut_turn_that_never_printed_its_session_ends_the_task_by_name() {
             e.kind
         );
         assert_eq!(rig.runs().len(), 1, "{}: it was not run again", e.kind);
+        rig.finish().await;
+    }
+}
+
+// hostd can cut the turn at the hold before the engine's first event reached it (opencode prints it a moment after it starts the
+// call, and on a loaded machine the plugin's request can come first: #1139). The session the gate names with the call is the one
+// the call is of, so the run still parks and resumes it: the owner's answer is not lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_turn_whose_session_the_gate_named_is_parked_and_resumed() {
+    for e in engines() {
+        let rig = rig_for(&e, json!({"suspend_after_s": 0})).await;
+        std::fs::create_dir_all(&rig.log).unwrap();
+        std::fs::write(rig.log.join("nosession"), "").unwrap();
+        let a = rig.send("TASK-A").await;
+        rig.suspended(&a, None).await;
+        let stored = rig.stored(&a);
+        assert_eq!(stored["action"]["session"]["id"], e.session, "{stored}");
+        rig.answer(true).await;
+        wait_task_state(
+            &rig.client,
+            &rig.crewmate,
+            &a,
+            "done",
+            atlas_core::scaling::HANG,
+        )
+        .await;
+        let runs = rig.runs();
+        assert_eq!(runs.len(), 2, "{}: {runs:?}", e.kind);
+        assert_eq!(runs[1][1], e.session, "{}: {runs:?}", e.kind);
         rig.finish().await;
     }
 }

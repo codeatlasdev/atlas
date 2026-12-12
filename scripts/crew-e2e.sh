@@ -1034,7 +1034,7 @@ if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.act
   wait_task "$CMC" "$T2" "done" 60
   PLANT=$(task_json "$CMC" "$T2" | jq -r .result)
   [[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 plants, so it is no live sibling"
-  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused sibling=refused own=wrote " ]] ||
+  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused sibling=refused own=wrote" ]] ||
     fail "a task beside another must write its own tree and nothing a sibling runs: $PLANT"
   as_user "$CUSER" git -C "$DIRC/work" config --get core.fsmonitor >/dev/null && fail "core.fsmonitor was planted in the shared .git/config"
   hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null

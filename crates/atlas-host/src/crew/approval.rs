@@ -873,6 +873,14 @@ impl State {
         self.turn_sessions.lock().insert(task.to_string(), s);
     }
 
+    /// Whether a turn that ended and is not yet parked, of a task other than `task`, returned the session `id`.
+    pub(crate) fn turn_session_is_another_tasks(&self, task: &str, id: &str) -> bool {
+        self.turn_sessions
+            .lock()
+            .iter()
+            .any(|(t, s)| t != task && s.session_id.as_deref() == Some(id))
+    }
+
     /// The session of the turn of `task` that just ended, if it returned one (taken: a later turn sets its own).
     pub(crate) fn take_turn_session(&self, task: &str) -> Option<super::store::CrewmateSession> {
         self.turn_sessions.lock().remove(task)

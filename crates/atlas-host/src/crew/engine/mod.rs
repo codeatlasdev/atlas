@@ -21,7 +21,7 @@ pub(crate) use launch::McpServer;
 pub use launch::{Exec, TurnCtx};
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(crate) mod tests;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

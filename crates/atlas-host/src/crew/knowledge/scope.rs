@@ -47,8 +47,8 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Crew,
-    /// A team: today the id of a crew group (`CrewStore::group_of`); R1's teams give it ids of their own
-    /// ([`scopes_of`] is the one place that changes).
+    /// An R1 team (`CrewStore::team_of`, #698), by its id. Never a group: a record stored under a group's id before
+    /// teams were the scope (#1086) belongs to no team and is read by nobody.
     Team(String),
     /// A normalized repository URL (`store::groups::normalize_repo_url`).
     Project(String),
@@ -106,22 +106,23 @@ impl Scope {
         }
     }
 
-    /// Whether what the scope names is on this server: the group, the crewmate. A project is a URL; any is.
+    /// Whether what the scope names is on this server: the team, the crewmate. A project is a URL; any is.
     pub(crate) fn exists(&self, store: &CrewStore) -> bool {
         match self {
             Self::Crew | Self::Project(_) => true,
-            Self::Team(id) => store.group_exists(id),
+            Self::Team(id) => store.find_team(id).is_some(),
             Self::Crewmate(id) => store.load_crewmate(id).is_ok(),
         }
     }
 }
 
-/// The scopes `crewmate` belongs to, widest first: the crew, its team (today its group), its repository, itself.
-/// **The one place that says who is in which scope**: R1 (#698) replaces the team line with the teams it keeps.
+/// The scopes `crewmate` belongs to, widest first: the crew, its team, its repository, itself. A record scoped to
+/// team T is readable by C exactly when `team_of(C) == Some(T)`: a crewmate in no team (or in another team of its
+/// group) has no such scope. **The one place that says who is in which scope.**
 pub(crate) fn scopes_of(store: &CrewStore, crewmate: &Crewmate) -> Vec<Scope> {
     let mut v = vec![Scope::Crew];
-    if let Some(g) = store.group_of(&crewmate.id) {
-        v.push(Scope::Team(g));
+    if let Some(t) = store.team_of(&crewmate.id) {
+        v.push(Scope::Team(t));
     }
     if let Some(ProjectRef::Git { url, .. }) = &crewmate.project
         && let Ok(url) = normalize_repo_url(url)
@@ -158,13 +159,15 @@ pub(crate) fn resolve(allowed: &[Scope], name: &str) -> Result<Scope, String> {
     })
 }
 
-/// Every scope the owner can write to, with the name a person reads (`null` for the crew): the crew, each group, each
+/// Every scope the owner can write to, with the name a person reads (`null` for the crew): the crew, each team, each
 /// repository of a group or a crewmate, each crewmate, then any other scope that holds records.
 pub(crate) fn offered(store: &CrewStore, with_records: &[String]) -> Vec<Value> {
     let mut out: Vec<(Scope, Option<String>)> = vec![(Scope::Crew, None)];
     let groups = store.list_groups();
     for g in &groups {
-        out.push((Scope::Team(g.id.clone()), Some(g.name.clone())));
+        for t in store.list_teams(&g.id) {
+            out.push((Scope::Team(t.id), Some(t.name)));
+        }
     }
     let crewmates = store.list_crewmates();
     let mut projects: Vec<String> = groups.iter().flat_map(|g| g.projects.clone()).collect();
@@ -206,9 +209,9 @@ pub(crate) fn label(store: &CrewStore, scope: &Scope) -> String {
     use crate::crew::delegation::text::clean_name;
     match scope {
         Scope::Crew => "the whole crew".into(),
-        Scope::Team(id) => match store.load_group(id) {
-            Ok(g) => format!("group \"{}\"", clean_name(&g.name)),
-            Err(_) => format!("group {id}"),
+        Scope::Team(id) => match store.find_team(id) {
+            Some((_, t)) => format!("team \"{}\"", clean_name(&t.name)),
+            None => format!("team {id}"),
         },
         Scope::Project(url) => format!("project {}", clean_name(url)),
         Scope::Crewmate(_) => "this crewmate".into(),

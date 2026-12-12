@@ -276,8 +276,8 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
-        // Before anything that can start a task (telegram, the schedule): a crewmate left with containers on by the build that
-        // offered them has them off, with a line, so none of its tasks fails on it.
+        // A crewmate left with containers on by a build that offered them before the containers unit, on a server that has no unit,
+        // has them off, with a line, so none of its tasks fails on it.
         super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));

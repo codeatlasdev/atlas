@@ -163,6 +163,11 @@ async fn run_scenario() -> Value {
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut m = ServiceManager::new(PathBuf::from(dir.path()), &config, tx);
+    // This scenario pins sentences, not samples: the fixture has no `memory_rss`. The resource sampler fires on a
+    // wall-clock cadence (`USAGE_EVERY`, 5 s), so a runner slow enough to outlast it (Windows CI, 32 s) sampled the
+    // running `waiter` and wrote its real RSS. Park it, as the memory scenario does. Incident: #1138.
+    m.usage_every = Duration::from_secs(3600);
+    m.sampled_at = Some(std::time::Instant::now());
     let all: Vec<String> = [
         "bad", "mid", "leaf", "once", "clean", "loop", "empty", "slow", "waiter",
     ]

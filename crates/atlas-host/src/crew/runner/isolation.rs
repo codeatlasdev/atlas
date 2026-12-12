@@ -325,6 +325,7 @@ mod tests {
         let setup = layout::Setup {
             socket: t.path().join("s.sock"),
             provision_socket: t.path().join("p.sock"),
+            containers_socket: t.path().join("c.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
@@ -349,6 +350,7 @@ mod tests {
         let setup = layout::Setup {
             socket: t.path().join("s.sock"),
             provision_socket: t.path().join("p.sock"),
+            containers_socket: t.path().join("c.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),

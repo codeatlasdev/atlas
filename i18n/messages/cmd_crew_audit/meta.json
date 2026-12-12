@@ -1,5 +1,8 @@
 {
+	"cmd_crew_audit_accept_contradicted": "accept: what accepting a contradicted deletion line does",
 	"cmd_crew_audit_accept_done": "atlas crew audit accept: done",
+	"cmd_crew_audit_accept_failed": "accept: the server refused to record one contradicted deletion line",
+	"cmd_crew_audit_accept_no_pin": "accept: a contradicted deletion line whose crewmate's log has no proven pin on this machine",
 	"cmd_crew_audit_accept_nothing": "atlas crew audit accept: no pin failed",
 	"cmd_crew_audit_accept_pinned": "atlas crew audit accept: the pin and the head that would replace it",
 	"cmd_crew_audit_accept_prompt": "atlas crew audit accept: confirmation question",
@@ -10,6 +13,7 @@
 	"cmd_crew_audit_break": "A failing pair of an audit log; reason is a machine word",
 	"cmd_crew_audit_broken": "Status of an audit log whose hash chain fails",
 	"cmd_crew_audit_cannot_sign": "Error: the owner's key did not sign",
+	"cmd_crew_audit_contradicted_more": "verify and accept: the contradicted deletion lines are more than the list keeps",
 	"cmd_crew_audit_counter_valid": "The owner's own signature over an export",
 	"cmd_crew_audit_deleted_alive": "atlas crew audit verify: a crewmate_deleted line for a crewmate whose log still exists",
 	"cmd_crew_audit_empty": "Status of an audit log with no lines",

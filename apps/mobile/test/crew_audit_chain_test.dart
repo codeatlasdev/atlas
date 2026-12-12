@@ -640,7 +640,13 @@ void main() {
         crewPin,
         mate,
       ], (next) async => big.page(next));
-      expect(first['contradicted'], ['c9']);
+      expect(
+        [
+          for (final c in first['contradicted'] as List)
+            (c as ContradictedLine).id,
+        ],
+        ['c9'],
+      );
       expect(first['keep'] as List, isEmpty);
       // Later its log goes: with nothing kept, that is a change.
       final moved = applyHead(first, [crewPin, mate], now + 1).pins;
@@ -665,31 +671,131 @@ void main() {
     },
   );
 
-  // #1054: the planted line is proven in one read only; the alert stays, with the head to accept, until accepted.
-  test('a contradicted deletion stays an alert after the read that proved it, until it is accepted', () {
-    final reply = _answer([
-      {'log': 'crewmate:c9', 'seq': 4, 'hash': 'e' * 64},
-    ], const []);
-    final first = contradictedChanges(const [], ['c9'], reply, now);
-    expect(first.changes.single.status, 'contradicted');
-    expect(first.changes.single.log, 'crewmate:c9');
-    expect(first.changes.single.headSeq, 4);
-    expect(first.changes.single.fresh, isTrue);
-    // Later reads start past the planted line: nothing found, the kept one is still reported, not fresh again.
-    final later = contradictedChanges(first.kept, const [], reply, now + 500);
-    expect(later.changes.single.status, 'contradicted');
+  // #1054: the line a proof reaches again after it was accepted (the pinned crew line is the first line of the next
+  // proof) is not said twice; a line that cannot be listed counts as `more`.
+  test('an accepted deletion line is not reported again, and one that cannot be listed is more', () async {
+    const h =
+        'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    final planted = {
+      'kind': 'crewmate_deleted',
+      'id': 'c9',
+      'audit_head': {'seq': 999999, 'hash': 'f' * 64},
+    };
+    final big = _longChain(10, {
+      4: planted,
+      6: {...planted, 'id': 'bad id/../x'},
+    });
+    final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
+    final odd = AuditPin(
+      log: 'crewmate:bad id/../x',
+      seq: 4,
+      hash: h,
+      seen: now,
+    );
+    final crewPin = AuditPin(
+      log: 'crew',
+      seq: 1,
+      hash: _sha(big.chain.first),
+      seen: now,
+    );
+    final reply = big.page(crewPin);
+    for (final m in [mate, odd]) {
+      (reply['heads'] as List).add({'log': m.log, 'seq': 4, 'hash': h});
+      (reply['pins'] as List).add({
+        'log': m.log,
+        'seq': 4,
+        'status': 'ok',
+        'proof': null,
+      });
+    }
+    final line = ContradictedLine(id: 'c9', seq: 4, hash: _sha(big.chain[3]));
+    final first = await judgePins(reply, [
+      crewPin,
+      mate,
+      odd,
+    ], (n) async => big.page(n));
+    final found = first['contradicted'] as List;
+    expect(found.length, 1);
+    expect((found.first as ContradictedLine).hash, line.hash);
+    expect(first['contradictedMore'], isTrue);
+    final again = await judgePins(
+      reply,
+      [crewPin, mate, odd],
+      (n) async => big.page(n),
+      const [],
+      [line],
+    );
+    expect(again['contradicted'] as List, isEmpty);
+  });
+
+  // #1054: the planted line is proven in one read only; the alert stays, against the pin this phone proved, until it is
+  // accepted, and accepting never moves a pin.
+  test('a contradicted deletion stays an alert after the read that proved it, and accepting leaves the pin alone', () {
+    final pin = AuditPin(log: 'crewmate:c9', seq: 4, hash: 'e' * 64, seen: now);
+    const line = ContradictedLine(
+      id: 'c9',
+      seq: 9,
+      hash: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+    );
+    final first = contradictedChanges(const [], [line], [pin], now);
+    final row = first.changes.single;
+    expect(
+      (row.status, row.log, row.seq, row.headSeq, row.lineSeq),
+      ('contradicted', 'crewmate:c9', 4, 4, 9),
+    );
+    expect(row.fresh, isTrue);
+    // Later reads start past the planted line: nothing found, the kept one is still reported (not fresh again).
+    final later = contradictedChanges(first.kept, const [], [pin], now + 500);
     expect(later.changes.single.since, now);
     expect(later.changes.single.fresh, isFalse);
-    // Accepting pins the head the person was shown.
-    final pins = acceptHistory(const [], later.changes, now + 600);
-    expect(pins.single.log, 'crewmate:c9');
-    expect(pins.single.seq, 4);
+    // A head the row carries is never pinned: the pin stays what was proven.
+    final moved = ChainChange(
+      log: pin.log,
+      seq: 4,
+      hash: pin.hash,
+      status: 'contradicted',
+      headSeq: 900,
+      headHash: 'c' * 64,
+      lineSeq: 9,
+      lineHash: line.hash,
+      since: now,
+      fresh: true,
+    );
+    final pins = acceptHistory([pin], [moved], now + 1);
+    expect(pins.length, 1);
+    expect((pins.single.seq, pins.single.hash), (4, pin.hash));
+    // No pin to record it against: the row has no head.
+    final none = contradictedChanges(const [], [line], const [], now);
+    expect(none.changes.single.headSeq, isNull);
     // The kept record survives a round trip through preferences.
-    final back = ContradictedRec.fromJson(
+    final back = ContradictedRec.fromJsonRec(
       jsonDecode(jsonEncode(first.kept.single.toJson())),
     );
-    expect(back?.id, 'c9');
-    expect(back?.since, now);
+    expect(
+      (back?.id, back?.seq, back?.hash, back?.since),
+      ('c9', 9, line.hash, now),
+    );
+    expect(
+      ContradictedLine.fromJson({'id': '../x', 'seq': 1, 'hash': 'h'}),
+      isNull,
+    );
+  });
+
+  // #1054 security review: the list is capped, what does not fit keeps alerting as a row of its own.
+  test('more contradictions than the cap keep alerting', () {
+    final pin = AuditPin(log: 'crewmate:c9', seq: 4, hash: 'e' * 64, seen: now);
+    final found = [
+      for (var i = 0; i < 101; i++)
+        ContradictedLine(id: 'c9', seq: 10 + i, hash: _sha('$i')),
+    ];
+    final r = contradictedChanges(const [], found, [pin], now);
+    expect(r.kept.length, maxContradicted);
+    expect(r.more, isTrue);
+    expect(r.changes.length, 101);
+    expect(
+      (r.changes.last.log, r.changes.last.status, r.changes.last.lineSeq),
+      ('crew', 'contradicted', null),
+    );
   });
 
   // R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.

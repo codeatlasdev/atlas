@@ -188,9 +188,12 @@
       "optional": [
         "hash",
         "key_id",
+        "line_hash",
+        "line_seq",
         "log",
         "new_hash",
         "new_seq",
+        "reason",
         "seq"
       ],
       "required": []

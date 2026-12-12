@@ -52,6 +52,12 @@ export interface ChainChange {
 	head?: { seq: number; hash: string };
 	/** For `key_changed`: the key the server signs with now. */
 	keyId?: string;
+	/**
+	 * For `contradicted`: the deletion line of the crew log that is accepted (its `seq` and hash). The row's `seq`/`hash`
+	 * (and `head`) are the pin this computer holds of the crewmate's log: it is what the server records the acceptance
+	 * against, and accepting never replaces it.
+	 */
+	line?: { seq: number; hash: string };
 	/** When this machine saw the line (unix seconds). */
 	since: number;
 	/** The first time this change is reported: the one that notifies. */
@@ -372,6 +378,7 @@ export async function judgePins(
 	pins: AuditPin[],
 	more: (pin: { log: string; seq: number; hash: string }) => Promise<unknown>,
 	deletions: string[] = [],
+	accepted: { seq: number; hash: string }[] = [],
 ): Promise<unknown> {
 	const head = parseHead(reply) ?? { heads: [], pins: [] };
 	let spent = 0;
@@ -448,7 +455,19 @@ export async function judgePins(
 		const id = idOf(l);
 		return id !== null && alive.has(`crewmate:${id}`);
 	};
-	const contradicted = [...new Set(provenNow.filter(isAlive).map((l) => idOf(l) as string))];
+	// The lines the person accepted are not said again (the pinned crew line is the first line of the next proof); one
+	// that cannot be listed (not an id hostd writes, no `seq`) still counts: it is `more`.
+	const contradicted: ContradictedLine[] = [];
+	let contradictedMore = false;
+	for (const l of provenNow.filter(isAlive)) {
+		const id = idOf(l) as string;
+		const seq = seqOf(l);
+		const hash = await sha256Hex(l);
+		if (seq !== null && accepted.some((a) => a.seq === seq && a.hash === hash)) continue;
+		if (seq === null || !VALID_ID.test(id)) contradictedMore = true;
+		else if (!contradicted.some((c) => c.seq === seq && c.hash === hash))
+			contradicted.push({ id, seq, hash });
+	}
 	const lines = [...deletions, ...provenNow].filter((l) => !isAlive(l));
 	for (const d of decided) {
 		if (d.status !== "no_log") continue;
@@ -469,7 +488,7 @@ export async function judgePins(
 		const id = idOf(l);
 		return id !== null && !matched.has(id);
 	});
-	return { heads: head.heads, pins: decided, keep, contradicted };
+	return { heads: head.heads, pins: decided, keep, contradicted, contradictedMore };
 }
 
 /** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
@@ -487,12 +506,24 @@ const alertedGone = new Set<string>();
 /** Crewmates whose false deletion line this session already told the person about. */
 const alertedLies = new Set<string>();
 
-/**
- * A crewmate the crew log called deleted while its log was still there, since when. The planted line is proven in one
- * sync only (the next ones start past it), so this is what keeps the alert until the person accepts it.
- */
-export interface Contradicted {
+/** A `crewmate_deleted` line of the crew log (its `seq` and the SHA-256 of the line) for a crewmate whose log is still there. */
+export interface ContradictedLine {
 	id: string;
+	seq: number;
+	hash: string;
+}
+
+/** An id as hostd writes it: one plain path component. */
+const VALID_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** The most contradictions kept, and the most accepted lines remembered. */
+const MAX_CONTRADICTED = 100;
+const MAX_ACCEPTED_LINES = 200;
+
+/**
+ * The contradictions kept, since when. The planted line is proven in one sync only (the next ones start past it), so
+ * this is what keeps the alert until the person accepts it.
+ */
+export interface Contradicted extends ContradictedLine {
 	since: number;
 }
 
@@ -513,6 +544,9 @@ export function loadNotices(host: string, nowSeconds: number): ChainNotice[] {
 
 const DELETIONS = (host: string) => `crew:audit-deletions:${host}`;
 const CONTRADICTED = (host: string) => `crew:audit-contradicted:${host}`;
+/** More contradictions than the list keeps (or one that cannot be listed) were found: an alert until accepted. */
+const CONTRADICTED_MORE = (host: string) => `crew:audit-contradicted-more:${host}`;
+const ACCEPTED_LINES = (host: string) => `crew:audit-accepted-lines:${host}`;
 const BEHIND = (host: string) => `crew:audit-behind:${host}`;
 const BEHIND_SHOWN = (host: string) => `crew:audit-behind-shown:${host}`;
 /** The most proven deletion lines kept. */
@@ -551,40 +585,70 @@ export function loadBehind(host: string): BehindLog[] {
 	);
 }
 
+const isLine = (x: unknown): x is ContradictedLine =>
+	!!x &&
+	typeof (x as ContradictedLine).id === "string" &&
+	VALID_ID.test((x as ContradictedLine).id) &&
+	typeof (x as ContradictedLine).seq === "number" &&
+	typeof (x as ContradictedLine).hash === "string";
+
 function loadContradicted(host: string): Contradicted[] {
 	return loadList(
 		CONTRADICTED(host),
-		(x): x is Contradicted =>
-			!!x && typeof (x as Contradicted).id === "string" && typeof (x as Contradicted).since === "number",
+		(x): x is Contradicted => isLine(x) && typeof (x as Contradicted).since === "number",
 	);
 }
 
-/** The alerts of the crewmates whose deletion the crew log claims falsely: they stay until accepted. */
+function loadAcceptedLines(host: string): ContradictedLine[] {
+	return loadList(ACCEPTED_LINES(host), isLine);
+}
+
+const sameLine = (a: { seq: number; hash: string }, b: { seq: number; hash: string }) =>
+	a.seq === b.seq && a.hash === b.hash;
+
+/**
+ * The alerts of the deletion lines the crew log claims falsely: those kept from earlier syncs and those `found` now,
+ * each against the pin this computer holds of the crewmate's log (`pins`), which is what accepting records and never
+ * replaces. Capped; what does not fit (or cannot be listed) is `more`, a row of its own that keeps alerting. They stay
+ * until the person accepts them.
+ */
 export function contradictedChanges(
 	held: Contradicted[],
-	found: string[],
-	heads: { log: string; seq: number; hash: string }[],
+	found: ContradictedLine[],
+	foundMore: boolean,
+	heldMore: boolean,
+	pins: AuditPin[],
 	nowSeconds: number,
-): { kept: Contradicted[]; changes: ChainChange[] } {
-	const kept = [
+): { kept: Contradicted[]; more: boolean; changes: ChainChange[] } {
+	const all = [
 		...held,
-		...found.filter((id) => !held.some((h) => h.id === id)).map((id) => ({ id, since: nowSeconds })),
+		...found.filter((f) => !held.some((h) => sameLine(h, f))).map((f) => ({ ...f, since: nowSeconds })),
 	];
-	const changes = kept.map(({ id, since }): ChainChange => {
+	const kept = all.slice(0, MAX_CONTRADICTED);
+	const more = heldMore || foundMore || all.length > MAX_CONTRADICTED;
+	const changes = kept.map(({ id, seq, hash, since }): ChainChange => {
 		const log = `crewmate:${id}`;
-		const h = heads.find((x) => x.log === log);
+		const pin = pins.find((p) => p.log === log);
+		const key = `${log}:${seq}:${hash}`;
+		const fresh = !alertedLies.has(key);
+		alertedLies.add(key);
 		return {
 			log,
-			seq: 0,
-			hash: "",
+			seq: pin?.seq ?? 0,
+			hash: pin?.hash ?? "",
 			status: "contradicted",
-			head: h && { seq: h.seq, hash: h.hash },
+			head: pin && { seq: pin.seq, hash: pin.hash },
+			line: { seq, hash },
 			since,
-			fresh: !alertedLies.has(log),
+			fresh,
 		};
 	});
-	for (const c of changes) alertedLies.add(c.log);
-	return { kept, changes };
+	if (more) {
+		const fresh = !alertedLies.has("more");
+		alertedLies.add("more");
+		changes.push({ log: "crew", seq: 0, hash: "", status: "contradicted", since: nowSeconds, fresh });
+	}
+	return { kept, more, changes };
 }
 
 const GONE = (host: string) => `crew:audit-gone:${host}`;
@@ -672,13 +736,16 @@ export function applyHead(
 
 /**
  * The person accepted `changes`: the pin of each log becomes the head they were shown (not whatever the head is by the
- * next look: that one is proven from this one on the next sync), and a log without a head to show loses its pin.
+ * next look: that one is proven from this one on the next sync), and a log without a head to show loses its pin. A
+ * contradicted deletion line is not a change of the crewmate's history: its pin is the one this computer proved and
+ * stays as it is.
  */
 export function acceptHistory(pins: AuditPin[], changes: ChainChange[], nowSeconds: number): AuditPin[] {
-	const logs = changes.map((c) => c.log);
+	const rows = changes.filter((c) => c.status !== "contradicted");
+	const logs = rows.map((c) => c.log);
 	return [
 		...pins.filter((p) => !logs.includes(p.log)),
-		...changes.flatMap((c) =>
+		...rows.flatMap((c) =>
 			c.head && c.status !== "key_changed"
 				? [{ log: c.log, seq: c.head.seq, hash: c.head.hash, seen: nowSeconds }]
 				: [],
@@ -824,20 +891,27 @@ export async function syncAuditChain(
 	const now = Math.floor(Date.now() / 1000);
 	let behindNow: BehindLog[] = [];
 	const deletions = loadList(DELETIONS(key), (x): x is string => typeof x === "string");
-	const judged = (await judgePins(reply, known, more, deletions)) as {
+	const judged = (await judgePins(reply, known, more, deletions, loadAcceptedLines(key))) as {
 		pins: { log: string; status: string; gap?: number }[];
 		keep: string[];
-		contradicted: string[];
+		contradicted: ContradictedLine[];
+		contradictedMore: boolean;
 	};
 	const { pins, changes, gone, notices } = applyHead(judged, loadPins(localStorage, key), now, loadGone(key));
 	// A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
 	// the person accepts it.
-	const lies = contradictedChanges(loadContradicted(key), judged.contradicted, reply.heads, now);
+	const lies = contradictedChanges(
+		loadContradicted(key),
+		judged.contradicted,
+		judged.contradictedMore,
+		localStorage.getItem(CONTRADICTED_MORE(key)) === "1",
+		pins,
+		now,
+	);
 	changes.push(...lies.changes);
 	savePins(localStorage, key, pins);
 	try {
 		localStorage.setItem(GONE(key), JSON.stringify(gone));
-		localStorage.setItem(CONTRADICTED(key), JSON.stringify(lies.kept));
 		// What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
 		localStorage.setItem(DELETIONS(key), JSON.stringify(judged.keep.slice(-MAX_DELETIONS)));
 		// Logs in `more`: for how long, and whether the gap to the head shrinks (`isBehind`).
@@ -861,6 +935,13 @@ export async function syncAuditChain(
 		}
 	} catch {
 		// An extra, like the pins.
+	}
+	// Last and on its own: what keeps the alert must not be lost with the other extras (a full storage stops them first).
+	try {
+		localStorage.setItem(CONTRADICTED(key), JSON.stringify(lies.kept));
+		if (lies.more) localStorage.setItem(CONTRADICTED_MORE(key), "1");
+	} catch {
+		// Same: the alert of this sync is still shown.
 	}
 	const keyId = reply.heads.find((h) => typeof h.key_id === "string")?.key_id;
 	const stored = localStorage.getItem(KEY_ID(key));
@@ -902,15 +983,18 @@ export function loadAccepted(host: string): AcceptedHistory[] {
 /**
  * The person confirmed `changes`: the server records who accepted them (`crew_audit_accept`; a server that cannot is
  * not accepted and the pins stay), then this computer forgets the failed pins (the next sync pins the current heads)
- * and keeps what it accepted.
+ * and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this computer holds
+ * of that crewmate's log (old and new head alike) and naming the line: one the server refuses stays an alert and does
+ * not stop the others; a row with no pin to record it against is left as it is. The pins are never touched by it.
  */
 export async function acceptAuditChain(
 	key: string,
 	changes: ChainChange[],
 	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
+	const history = changes.filter((c) => c.status !== "contradicted");
 	await Promise.all(
-		changes.map((c) =>
+		history.map((c) =>
 			c.status === "key_changed"
 				? call("crew_audit_accept", { key_id: c.keyId })
 				: c.head &&
@@ -923,21 +1007,66 @@ export async function acceptAuditChain(
 					}),
 		),
 	);
+	const lies = changes.filter((c) => c.status === "contradicted" && c.line && c.head);
+	const settled = await Promise.allSettled(
+		lies.map((c) =>
+			call("crew_audit_accept", {
+				log: c.log,
+				seq: c.seq,
+				hash: c.hash,
+				new_seq: c.seq,
+				new_hash: c.hash,
+				reason: "contradicted",
+				line_seq: c.line?.seq,
+				line_hash: c.line?.hash,
+			}),
+		),
+	);
+	const done = lies.filter((_, i) => settled[i].status === "fulfilled");
 	const at = Math.floor(Date.now() / 1000);
-	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), changes, at));
+	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), history, at));
 	try {
-		const logs = changes.map((c) => c.log);
+		const logs = history.map((c) => c.log);
 		localStorage.setItem(GONE(key), JSON.stringify(loadGone(key).filter((g) => !logs.includes(g))));
-		localStorage.setItem(
-			CONTRADICTED(key),
-			JSON.stringify(loadContradicted(key).filter((c) => !logs.includes(`crewmate:${c.id}`))),
-		);
 	} catch {
 		// An extra, like the pins.
 	}
+	if (done.length || changes.some((c) => c.status === "contradicted" && !c.line)) {
+		try {
+			const left = loadContradicted(key).filter(
+				(c) => !done.some((d) => d.line && sameLine(d.line, c) && d.log === `crewmate:${c.id}`),
+			);
+			localStorage.setItem(CONTRADICTED(key), JSON.stringify(left));
+			localStorage.setItem(
+				ACCEPTED_LINES(key),
+				JSON.stringify(
+					[
+						...loadAcceptedLines(key),
+						...done.map((d) => ({
+							id: d.log.slice("crewmate:".length),
+							...(d.line as { seq: number; hash: string }),
+						})),
+					].slice(-MAX_ACCEPTED_LINES),
+				),
+			);
+			// The overflow row clears when every listed line is accepted: the ones that did not fit are accepted with them.
+			if (changes.some((c) => c.status === "contradicted" && !c.line) && left.length === 0) {
+				localStorage.removeItem(CONTRADICTED_MORE(key));
+			}
+		} catch {
+			// An extra, like the pins.
+		}
+	}
 	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));
 	const kept = [
-		...changes.map(({ log, seq, hash, status, head }) => ({ log, seq, hash, status, head, at })),
+		...[...history, ...done].map(({ log, seq, hash, status, head }) => ({
+			log,
+			seq,
+			hash,
+			status,
+			head,
+			at,
+		})),
 		...loadAccepted(key),
 	].slice(0, 50);
 	try {
@@ -945,4 +1074,6 @@ export async function acceptAuditChain(
 	} catch {
 		// Same as the pins: an extra, never a reason to fail.
 	}
+	const refused = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+	if (refused) throw refused.reason;
 }

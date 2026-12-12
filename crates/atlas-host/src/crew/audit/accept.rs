@@ -86,6 +86,67 @@ impl Audit {
     }
 }
 
+impl Audit {
+    /// Record that `by` accepted a `crewmate_deleted` line of the crew log (`line`: its `seq` and hash) for the crewmate
+    /// of `log` (`crewmate:<id>`) whose log is still there. `pin` is the line of that log the owner's machine holds
+    /// and has proven: it is both the old and the new head, so nothing of the log's history is replaced; a log the
+    /// server has must hold it. Only what is true is recorded: the line exists, in the crew log, for that id.
+    pub(crate) fn accept_contradicted(
+        &self,
+        by: Value,
+        log: &str,
+        pin: (u64, &str),
+        line: (u64, &str),
+    ) -> Result<(), Refused> {
+        let id = log
+            .strip_prefix("crewmate:")
+            .filter(|id| super::super::store::groups::valid_id(id))
+            .ok_or(Refused::Invalid("not a crewmate log"))?;
+        if !hex64(pin.1) || !hex64(line.1) {
+            return Err(Refused::Invalid("two SHA-256 hashes"));
+        }
+        let planted = self
+            .lines_of(&self.path(None), false)
+            .iter()
+            .any(|l| is_deletion_of(l, id, line));
+        if !planted {
+            return Err(Refused::Invalid("not a deletion line of the crew log"));
+        }
+        if let Some(l) = self.logs(None, true, true).iter().find(|l| l.id == log) {
+            let head = Pin {
+                log: log.to_string(),
+                seq: pin.0,
+                hash: pin.1.to_string(),
+            };
+            if self.pin_status(&l.path, &head) != PinStatus::Ok {
+                return Err(Refused::Invalid("not a line of that log"));
+            }
+        }
+        self.record(
+            None,
+            "audit_history_accepted",
+            json!({
+                "by": by,
+                "log": log, "reason": "contradicted",
+                "pinned_seq": pin.0, "pinned_hash": pin.1,
+                "new_head": {"seq": pin.0, "hash": pin.1},
+                "deletion": {"seq": line.0, "hash": line.1},
+            }),
+        );
+        Ok(())
+    }
+}
+
+/// Whether `l` is the line `line` (`seq`, hash) of the crew log saying `id` was deleted.
+fn is_deletion_of(l: &str, id: &str, line: (u64, &str)) -> bool {
+    serde_json::from_str::<Value>(l).ok().is_some_and(|v| {
+        v["kind"] == "crewmate_deleted"
+            && v["id"] == id
+            && v["seq"].as_u64() == Some(line.0)
+            && atlas_core::audit_chain::hash_line(l) == line.1
+    })
+}
+
 /// Whether the crew log carries a `crewmate_deleted` line for `id`.
 fn deletes(lines: &[String], id: &str) -> bool {
     lines.iter().any(|l| {

@@ -1,6 +1,9 @@
 {
   "pt-BR": {
+    "cmd_crew_audit_accept_contradicted": "0b764156ee24",
     "cmd_crew_audit_accept_done": "8aaee5997c21",
+    "cmd_crew_audit_accept_failed": "33bbc89733eb",
+    "cmd_crew_audit_accept_no_pin": "c7877c4676e1",
     "cmd_crew_audit_accept_nothing": "293fbbc02c34",
     "cmd_crew_audit_accept_pinned": "2ddb6cc36225",
     "cmd_crew_audit_accept_prompt": "32648ea1ed52",
@@ -11,6 +14,7 @@
     "cmd_crew_audit_break": "820f9b14d53b",
     "cmd_crew_audit_broken": "70e87a020bde",
     "cmd_crew_audit_cannot_sign": "dba25556f67f",
+    "cmd_crew_audit_contradicted_more": "6c67a31a5e37",
     "cmd_crew_audit_counter_valid": "91e1c3c9ed5b",
     "cmd_crew_audit_deleted_alive": "770e73485385",
     "cmd_crew_audit_empty": "e6845188b1d2",

@@ -277,6 +277,12 @@ final auditChainProvider = FutureProvider.autoDispose
           ],
         }),
         deletions,
+        [
+          for (final a in jsonDecodeList(
+            await prefs?.getString(_acceptedLinesKey(scope.device)),
+          ))
+            ?ContradictedLine.fromJson(a),
+        ],
       );
       // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which
       // logs stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
@@ -317,22 +323,21 @@ final auditChainProvider = FutureProvider.autoDispose
       await prefs?.setString(key, encodePins(r.pins));
       await prefs?.setString(goneKey, jsonEncode(r.gone));
       // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
-      // the person accepts it.
+      // the person accepts it, against the pin this phone holds of that crewmate's log.
       final contradictedKey = _contradictedKey(scope.device);
+      final moreKey = _contradictedMoreKey(scope.device);
       final lies = contradictedChanges(
         [
           for (final c in jsonDecodeList(
             await prefs?.getString(contradictedKey),
           ))
-            ?ContradictedRec.fromJson(c),
+            ?ContradictedRec.fromJsonRec(c),
         ],
-        [for (final id in judged['contradicted'] as List) '$id'],
-        reply,
+        [for (final c in judged['contradicted'] as List) c as ContradictedLine],
+        r.pins,
         now,
-      );
-      await prefs?.setString(
-        contradictedKey,
-        jsonEncode([for (final c in lies.kept) c.toJson()]),
+        foundMore: judged['contradictedMore'] == true,
+        heldMore: await prefs?.getString(moreKey) == '1',
       );
       final newNotices = r.notices;
       if (newNotices.isNotEmpty) {
@@ -355,6 +360,12 @@ final auditChainProvider = FutureProvider.autoDispose
         await prefs?.setString(_keyIdKey(scope.device), keyId!);
       }
       final changes = [...r.changes, ...lies.changes];
+      // Last and on its own: what keeps the alert must not be lost with the other extras.
+      await prefs?.setString(
+        contradictedKey,
+        jsonEncode([for (final c in lies.kept) c.toJson()]),
+      );
+      if (lies.more) await prefs?.setString(moreKey, '1');
       if (state != 'changed') return changes;
       final alertedKey = _keyAlertedKey(scope.device);
       final fresh = await prefs?.getString(alertedKey) != keyId;
@@ -383,6 +394,10 @@ String _noticesKey(MacDevice device) =>
     'audit-notices:${device.nodeId}|${device.crewServer ?? ''}';
 String _contradictedKey(MacDevice device) =>
     'audit-contradicted:${device.nodeId}|${device.crewServer ?? ''}';
+String _contradictedMoreKey(MacDevice device) =>
+    'audit-contradicted-more:${device.nodeId}|${device.crewServer ?? ''}';
+String _acceptedLinesKey(MacDevice device) =>
+    'audit-accepted-lines:${device.nodeId}|${device.crewServer ?? ''}';
 String _goneKey(MacDevice device) =>
     'audit-gone:${device.nodeId}|${device.crewServer ?? ''}';
 String _keyIdKey(MacDevice device) =>
@@ -427,13 +442,20 @@ final auditAcceptedProvider = FutureProvider.autoDispose
 
 /// The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`; a server that
 /// cannot is not accepted and the warning stays), then this phone forgets the failed pins (the next read pins the
-/// current heads) and keeps what it accepted.
+/// current heads) and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this
+/// phone holds of that crewmate's log (old and new head alike), naming the line; one the server refuses stays an alert
+/// and does not stop the others, a row with no pin to record it against is left as it is, and the pins are never
+/// touched by it.
 Future<void> acceptAuditHistory(
   WidgetRef ref,
   AuditScope scope,
   List<ChainChange> changes,
 ) async {
-  for (final c in changes) {
+  final history = [
+    for (final c in changes)
+      if (c.status != 'contradicted') c,
+  ];
+  for (final c in history) {
     final isKey = c.status == 'key_changed';
     if (!isKey && (c.headSeq == null || c.headHash == null)) continue;
     final mux = await requireMuxOf(ref, scope.device);
@@ -452,6 +474,31 @@ Future<void> acceptAuditHistory(
       throw StateError(resp['error'] as String? ?? 'the server refused');
     }
   }
+  final done = <ChainChange>[];
+  Object? refused;
+  for (final c in changes) {
+    if (c.status != 'contradicted' || c.lineSeq == null) continue;
+    if (c.headSeq == null || c.headHash == null) continue;
+    try {
+      final mux = await requireMuxOf(ref, scope.device);
+      final resp = await mux.call('crew_audit_accept', {
+        'log': c.log,
+        'seq': c.seq,
+        'hash': c.hash,
+        'new_seq': c.seq,
+        'new_hash': c.hash,
+        'reason': 'contradicted',
+        'line_seq': c.lineSeq,
+        'line_hash': c.lineHash,
+      });
+      if (resp['ok'] != true) {
+        throw StateError(resp['error'] as String? ?? 'the server refused');
+      }
+      done.add(c);
+    } on Object catch (e) {
+      refused ??= e;
+    }
+  }
   final prefs = _prefs();
   final key = _pinsKey(scope.device);
   final held = decodePins(await prefs?.getString(key));
@@ -460,7 +507,7 @@ Future<void> acceptAuditHistory(
     encodePins(
       acceptHistory(
         held,
-        changes,
+        history,
         DateTime.now().millisecondsSinceEpoch ~/ 1000,
       ),
     ),
@@ -470,31 +517,69 @@ Future<void> acceptAuditHistory(
     goneKey,
     jsonEncode([
       for (final g in jsonDecodeList(await prefs.getString(goneKey)))
-        if (!changes.any((c) => c.log == g)) g,
+        if (!history.any((c) => c.log == g)) g,
     ]),
   );
-  final contradictedKey = _contradictedKey(scope.device);
-  await prefs?.setString(
-    contradictedKey,
-    jsonEncode([
-      for (final c in jsonDecodeList(await prefs.getString(contradictedKey)))
-        if (!changes.any((x) => x.log == 'crewmate:${c is Map ? c['id'] : ''}'))
-          c,
-    ]),
+  final overflow = changes.any(
+    (c) => c.status == 'contradicted' && c.lineSeq == null,
   );
-  if (changes.any((c) => c.status == 'key_changed')) {
+  if (done.isNotEmpty || overflow) {
+    final contradictedKey = _contradictedKey(scope.device);
+    final left = [
+      for (final c in jsonDecodeList(await prefs?.getString(contradictedKey)))
+        if (ContradictedRec.fromJsonRec(c) case final r?)
+          if (!done.any(
+            (d) =>
+                d.lineSeq == r.seq &&
+                d.lineHash == r.hash &&
+                d.log == 'crewmate:${r.id}',
+          ))
+            r,
+    ];
+    await prefs?.setString(
+      contradictedKey,
+      jsonEncode([for (final r in left) r.toJson()]),
+    );
+    final linesKey = _acceptedLinesKey(scope.device);
+    final lines = [
+      for (final a in jsonDecodeList(await prefs?.getString(linesKey)))
+        ?ContradictedLine.fromJson(a),
+      for (final d in done)
+        ContradictedLine(
+          id: d.log.substring('crewmate:'.length),
+          seq: d.lineSeq!,
+          hash: d.lineHash!,
+        ),
+    ];
+    await prefs?.setString(
+      linesKey,
+      jsonEncode([
+        for (final l in lines.skip(
+          lines.length > maxAcceptedLines ? lines.length - maxAcceptedLines : 0,
+        ))
+          l.toJson(),
+      ]),
+    );
+    // The overflow row clears when every listed line is accepted: the ones that did not fit are accepted with them.
+    if (overflow && left.isEmpty) {
+      await prefs?.remove(_contradictedMoreKey(scope.device));
+    }
+  }
+  if (history.any((c) => c.status == 'key_changed')) {
     await prefs?.remove(_keyIdKey(scope.device));
   }
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
   await prefs?.setString(
     _acceptedKey(scope.device),
     encodeAccepted([
-      for (final c in changes) AcceptedHistory(log: c.log, seq: c.seq, at: now),
+      for (final c in [...history, ...done])
+        AcceptedHistory(log: c.log, seq: c.seq, at: now),
       ...decodeAccepted(await prefs.getString(_acceptedKey(scope.device))),
     ]),
   );
   ref.invalidate(auditChainProvider(scope));
   ref.invalidate(auditAcceptedProvider(scope));
+  if (refused != null) throw refused;
 }
 
 /// `crew_audit_verify` for [scope] (a crewmate's log, or every log with no id): read when the person asks.

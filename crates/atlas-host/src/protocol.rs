@@ -1347,6 +1347,15 @@ pub enum HostCmd {
         /// The signing key the owner accepted instead of a history (`audit_key_accepted`): the other fields are not used.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key_id: Option<String>,
+        /// `contradicted`: the owner accepts that the crew log carries a `crewmate_deleted` line (`line_seq`, `line_hash`)
+        /// for a crewmate whose log is still there. `log` is `crewmate:<id>` and `seq`/`hash` (also the new head) the
+        /// pin the owner's machine holds of it: the server checks both, and the log's history is not replaced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_seq: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_hash: Option<String>,
     },
     /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
     CrewAuditKey {},

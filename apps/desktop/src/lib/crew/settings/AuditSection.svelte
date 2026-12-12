@@ -17,6 +17,7 @@
 	} from "#lib/crew/settings/audit.ts";
 	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
 	import {
+		type ChainChange,
 		chainSummary,
 		changeStatusLabel,
 		loadAccepted,
@@ -46,6 +47,8 @@
 	});
 	// Accepting is two steps: the person sees what they are accepting, then confirms.
 	let confirming = $state(false);
+	// What the dialog shows is what is accepted: a change that arrives while it is open waits for the next look.
+	let snapshot = $state<ChainChange[]>([]);
 	let acceptError = $state("");
 	const accepted = $derived(server && changes.length === 0 ? loadAccepted(server.key).slice(0, 3) : []);
 	const short = (h: string) => h.slice(0, 12);
@@ -54,7 +57,7 @@
 		if (!server) return;
 		acceptError = "";
 		try {
-			await crewStore.acceptAuditHistory(server.key);
+			await crewStore.acceptAuditHistory(server.key, snapshot);
 			confirming = false;
 		} catch (e) {
 			acceptError = String(e);
@@ -135,7 +138,13 @@
 			<span>
 				{m.crew_settings_audit_chain_changed_chip({ since: when(Math.min(...changes.map((c) => c.since))) })}
 			</span>
-			<button class="btn" onclick={() => (confirming = !confirming)}>
+			<button
+				class="btn"
+				onclick={() => {
+					if (!confirming) snapshot = [...changes];
+					confirming = !confirming;
+				}}
+			>
 				{m.crew_settings_audit_chain_accept()}
 			</button>
 		</div>
@@ -143,7 +152,7 @@
 			<div class="chain chain-bad" role="alertdialog" aria-label={m.crew_settings_audit_chain_accept_title()}>
 				<strong>{m.crew_settings_audit_chain_accept_title()}</strong>
 				<ul class="accept-rows">
-					{#each changes as c (c.log + c.seq)}
+					{#each snapshot as c (c.log + c.seq + (c.line?.seq ?? ""))}
 						<li>
 							{#if c.head && c.status !== "contradicted"}
 								{m.crew_settings_audit_chain_accept_row({

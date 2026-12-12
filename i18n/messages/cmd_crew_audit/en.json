@@ -1,5 +1,8 @@
 {
+	"cmd_crew_audit_accept_contradicted": "deletion line {seq} of the crew log; accepted against the pin proven here: line {pinSeq} ({pinHash}), the log's history is not replaced",
 	"cmd_crew_audit_accept_done": "Accepted {n} change(s) and recorded them on the server.",
+	"cmd_crew_audit_accept_failed": "Crewmate {id}: the server did not record the acceptance, so it stays: {error}",
+	"cmd_crew_audit_accept_no_pin": "Crewmate {id}: this machine holds no proven pin of its log yet, so the deletion line cannot be accepted. Run atlas crew audit verify first.",
 	"cmd_crew_audit_accept_nothing": "Nothing to accept: every audit pin of this machine holds.",
 	"cmd_crew_audit_accept_pinned": "pinned line {seq} ({hash}); the server's log now ends at line {head} ({headHash})",
 	"cmd_crew_audit_accept_prompt": "Accept this as the new baseline of this machine? It is recorded in the server's audit log. [y/N] ",
@@ -10,6 +13,7 @@
 	"cmd_crew_audit_break": "the chain breaks at line {seq}: {reason} (next line {next})",
 	"cmd_crew_audit_broken": "BROKEN",
 	"cmd_crew_audit_cannot_sign": "ssh-keygen could not sign with {key}",
+	"cmd_crew_audit_contradicted_more": "More deletion lines than are listed here say a crewmate was deleted while its log is still there. Someone wrote them: look at the crew log, then run atlas crew audit accept.",
 	"cmd_crew_audit_counter_valid": "Countersignature valid, made by key {key}.",
 	"cmd_crew_audit_deleted_alive": "The crew log says crewmate {id} was deleted, but its log is still there. Someone wrote that line: look at the crew log.",
 	"cmd_crew_audit_empty": "empty",

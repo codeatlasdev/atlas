@@ -39,6 +39,33 @@ fn keys_exposed(hub: &Hub) -> bool {
 
 /// The most logs a request takes the head of (a client asks for every log in one call, L6).
 const MAX_LOGS: usize = 512;
+/// What an accept is for.
+enum Reason<'a> {
+    /// A history or a key that no longer matched a pin.
+    History,
+    /// A `crewmate_deleted` line (`seq`, `hash`) for a crewmate whose log is still there.
+    Contradicted((u64, &'a str)),
+}
+
+impl<'a> Reason<'a> {
+    fn parse(
+        reason: Option<&str>,
+        seq: Option<u64>,
+        hash: Option<&'a str>,
+    ) -> Result<Self, Failure> {
+        match (reason, seq, hash) {
+            (None, ..) => Ok(Self::History),
+            (Some("contradicted"), Some(s), Some(h)) => Ok(Self::Contradicted((s, h))),
+            _ => Err(crate::protocol::invalid_argument(
+                "reason",
+                "invalid",
+                "contradicted needs line_seq and line_hash",
+            )
+            .into()),
+        }
+    }
+}
+
 /// The owner accepts by hand: more than this in a minute is a script, not a person.
 const MAX_ACCEPTS_PER_MINUTE: usize = 10;
 
@@ -66,6 +93,9 @@ pub(crate) async fn handle(
             new_seq,
             new_hash,
             key_id,
+            reason,
+            line_seq,
+            line_hash,
         } => accept(
             &hub,
             &origin,
@@ -73,6 +103,7 @@ pub(crate) async fn handle(
             (seq, &hash),
             (new_seq, &new_hash),
             key_id.as_deref(),
+            Reason::parse(reason.as_deref(), line_seq, line_hash.as_deref())?,
         ),
         HostCmd::CrewAuditKey {} => key(&hub),
         _ => Err("not an audit chain command".into()),
@@ -151,6 +182,7 @@ fn accept(
     pinned: (u64, &str),
     new: (u64, &str),
     key_id: Option<&str>,
+    reason: Reason<'_>,
 ) -> Result<Value, Failure> {
     {
         // Per origin: a phone or a stray connection cannot use up what the owner's own computer is allowed.
@@ -165,7 +197,12 @@ fn accept(
         recent.push((origin.to_string(), now));
     }
     let by = super::super::actor::Actor::from_origin(origin).to_value();
-    match hub.crew.audit.accept(by, log, pinned, new, key_id) {
+    let done = match reason {
+        Reason::History => hub.crew.audit.accept(by, log, pinned, new, key_id),
+        // The pin the owner holds is both the old and the new head: nothing of the log's history is replaced.
+        Reason::Contradicted(line) => hub.crew.audit.accept_contradicted(by, log, pinned, line),
+    };
+    match done {
         Ok(()) => Ok(json!({})),
         Err(Refused::Key(e)) => Err(Failure::Coded(key_unavailable(&e))),
         Err(Refused::Invalid(what)) => {

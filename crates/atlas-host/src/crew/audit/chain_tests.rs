@@ -1118,6 +1118,86 @@ fn accepting_records_who_and_refuses_a_head_that_is_not_in_the_log_or_a_key_that
     assert_eq!(kinds.last().map(String::as_str), Some("audit_key_accepted"));
 }
 
+// #1054: accepting a contradicted deletion line records exactly that line and the pin the owner proved (old = new head);
+// it never names another head, another line, or a log that is not a crewmate's.
+#[test]
+fn accepting_a_contradicted_deletion_records_the_line_and_the_pin_and_refuses_anything_else() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    write_n(&a, Some("c1"), 3);
+    let by = json!({"kind": "person", "by": "cli"});
+    let pin = a.head(&a.path(Some("c1"))).unwrap();
+    a.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": "c1", "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+    );
+    let crew = lines(&a.path(None));
+    let planted = crew.last().unwrap().clone();
+    let line = (
+        serde_json::from_str::<Value>(&planted).unwrap()["seq"]
+            .as_u64()
+            .unwrap(),
+        ac::hash_line(&planted),
+    );
+    // Another line, another hash, a pin the log does not hold, a log that is not a crewmate's, no such crewmate.
+    for (log, pin, line) in [
+        (
+            "crewmate:c1",
+            (pin.seq, pin.hash.as_str()),
+            (line.0 + 1, line.1.as_str()),
+        ),
+        (
+            "crewmate:c1",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, "b".repeat(64).as_str()),
+        ),
+        (
+            "crewmate:c1",
+            (pin.seq, "a".repeat(64).as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crew",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crewmate:../x",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crewmate:c2",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+    ] {
+        assert!(
+            a.accept_contradicted(by.clone(), log, pin, line).is_err(),
+            "{log} {pin:?} {line:?}"
+        );
+    }
+    assert!(
+        lines(&a.path(None))
+            .iter()
+            .all(|l| !l.contains("audit_history_accepted")),
+        "a refused accept leaves no record"
+    );
+    assert!(
+        a.accept_contradicted(by, "crewmate:c1", (pin.seq, &pin.hash), (line.0, &line.1))
+            .is_ok()
+    );
+    let recorded: Value = serde_json::from_str(lines(&a.path(None)).last().unwrap()).unwrap();
+    assert_eq!(recorded["kind"], "audit_history_accepted");
+    assert_eq!(recorded["reason"], "contradicted");
+    assert_eq!(recorded["pinned_seq"], pin.seq);
+    assert_eq!(recorded["new_head"]["hash"], pin.hash);
+    assert_eq!(recorded["deletion"]["seq"], line.0);
+    assert_eq!(recorded["deletion"]["hash"], line.1);
+}
+
 // A log the server does not have can be "accepted" only when the crew log says that crewmate was deleted.
 #[test]
 fn accepting_a_log_the_server_does_not_have_needs_its_deletion_in_the_crew_log() {

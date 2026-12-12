@@ -87,6 +87,9 @@ const chainChangeStatuses = {
   'contradicted',
 };
 
+/// An id as hostd writes it: one plain path component.
+final _validId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
 /// A log whose pinned line is not provably in the server's log any more.
 class ChainChange {
   const ChainChange({
@@ -99,6 +102,8 @@ class ChainChange {
     this.headSeq,
     this.headHash,
     this.keyId,
+    this.lineSeq,
+    this.lineHash,
   });
 
   final String log;
@@ -114,6 +119,11 @@ class ChainChange {
 
   /// For `key_changed`: the key the server signs with now.
   final String? keyId;
+
+  /// For `contradicted`: the deletion line of the crew log that is accepted. The row's [seq]/[hash] (and head) are
+  /// the pin this phone holds of the crewmate's log: what the server records the acceptance against, never replaced.
+  final int? lineSeq;
+  final String? lineHash;
 
   /// When this phone saw the line (unix seconds).
   final int since;
@@ -459,6 +469,7 @@ Future<Map<String, dynamic>> judgePins(
   List<AuditPin> pins,
   Future<Map<String, dynamic>> Function(AuditPin next) more, [
   List<String> deletions = const [],
+  List<ContradictedLine> accepted = const [],
 ]) async {
   var spent = 0;
   Map<dynamic, dynamic>? entryOf(Map<String, dynamic> r, String log, int seq) {
@@ -584,10 +595,21 @@ Future<Map<String, dynamic>> judgePins(
     return id != null && alive.contains('crewmate:$id');
   }
 
-  final contradicted = {
-    for (final l in provenNow)
-      if (isAlive(l)) idOf(l)!,
-  }.toList();
+  // The lines the person accepted are not said again (the pinned crew line is the first line of the next proof); one that
+  // cannot be listed (not an id hostd writes, no `seq`) still counts: it is `more`.
+  final contradicted = <ContradictedLine>[];
+  var contradictedMore = false;
+  for (final l in provenNow.where(isAlive)) {
+    final id = idOf(l)!, seq = _seqOf(l), hash = _sha256Hex(l);
+    if (seq != null && accepted.any((a) => a.seq == seq && a.hash == hash)) {
+      continue;
+    }
+    if (seq == null || !_validId.hasMatch(id)) {
+      contradictedMore = true;
+    } else if (!contradicted.any((c) => c.seq == seq && c.hash == hash)) {
+      contradicted.add(ContradictedLine(id: id, seq: seq, hash: hash));
+    }
+  }
   final known = [
     for (final l in [...deletions, ...provenNow])
       if (!isAlive(l)) l,
@@ -626,6 +648,7 @@ Future<Map<String, dynamic>> judgePins(
     'pins': decided,
     'keep': keep,
     'contradicted': contradicted,
+    'contradictedMore': contradictedMore,
   };
 }
 
@@ -775,57 +798,115 @@ applyHead(
 /// Tombstoned logs this session already told the person about.
 final _alertedGone = <String>{};
 
-/// A crewmate the crew log called deleted while its log was still there, since when. The planted line is proven in one
-/// read only (the next ones start past it), so this is what keeps the alert until the person accepts it.
-class ContradictedRec {
-  const ContradictedRec({required this.id, required this.since});
+/// A `crewmate_deleted` line of the crew log (its `seq` and the SHA-256 of the line) for a crewmate whose log is still
+/// there.
+class ContradictedLine {
+  const ContradictedLine({
+    required this.id,
+    required this.seq,
+    required this.hash,
+  });
 
   final String id;
-  final int since;
+  final int seq;
+  final String hash;
 
-  Map<String, dynamic> toJson() => {'id': id, 'since': since};
+  Map<String, dynamic> toJson() => {'id': id, 'seq': seq, 'hash': hash};
 
-  static ContradictedRec? fromJson(Object? j) {
+  static ContradictedLine? fromJson(Object? j) {
     if (j is! Map) return null;
-    final id = j['id'], since = j['since'];
-    if (id is! String || since is! num) return null;
-    return ContradictedRec(id: id, since: since.toInt());
+    final id = j['id'], seq = j['seq'], hash = j['hash'];
+    if (id is! String || !_validId.hasMatch(id)) return null;
+    if (seq is! num || hash is! String) return null;
+    return ContradictedLine(id: id, seq: seq.toInt(), hash: hash);
   }
 }
 
-/// The alerts of the crewmates whose deletion the crew log claims falsely: those kept from earlier reads and those
-/// [found] now, each with the head the server shows (what accepting would pin). They stay until accepted.
-({List<ContradictedRec> kept, List<ChainChange> changes}) contradictedChanges(
+/// A contradiction kept, since when. The planted line is proven in one read only (the next ones start past it), so this
+/// is what keeps the alert until the person accepts it.
+class ContradictedRec extends ContradictedLine {
+  const ContradictedRec({
+    required super.id,
+    required super.seq,
+    required super.hash,
+    required this.since,
+  });
+
+  final int since;
+
+  @override
+  Map<String, dynamic> toJson() => {...super.toJson(), 'since': since};
+
+  static ContradictedRec? fromJsonRec(Object? j) {
+    final line = ContradictedLine.fromJson(j);
+    final since = j is Map ? j['since'] : null;
+    if (line == null || since is! num) return null;
+    return ContradictedRec(
+      id: line.id,
+      seq: line.seq,
+      hash: line.hash,
+      since: since.toInt(),
+    );
+  }
+}
+
+/// The most contradictions kept, and the most accepted lines remembered.
+const maxContradicted = 100;
+const maxAcceptedLines = 200;
+
+/// The alerts of the deletion lines the crew log claims falsely: those kept from earlier reads and those [found] now,
+/// each against the pin this phone holds of the crewmate's log ([pins]), which is what accepting records and never
+/// replaces. Capped; what does not fit (or cannot be listed) is [more], a row of its own that keeps alerting. They stay
+/// until the person accepts them.
+({List<ContradictedRec> kept, bool more, List<ChainChange> changes})
+contradictedChanges(
   List<ContradictedRec> held,
-  List<String> found,
-  Map<String, dynamic> reply,
-  int now,
-) {
-  final kept = [
+  List<ContradictedLine> found,
+  List<AuditPin> pins,
+  int now, {
+  bool foundMore = false,
+  bool heldMore = false,
+}) {
+  final all = [
     ...held,
-    for (final id in found)
-      if (!held.any((h) => h.id == id)) ContradictedRec(id: id, since: now),
+    for (final f in found)
+      if (!held.any((h) => h.seq == f.seq && h.hash == f.hash))
+        ContradictedRec(id: f.id, seq: f.seq, hash: f.hash, since: now),
   ];
-  final heads = (reply['heads'] as List? ?? const []).whereType<Map>();
+  final kept = all.take(maxContradicted).toList();
+  final more = heldMore || foundMore || all.length > maxContradicted;
   final changes = <ChainChange>[];
   for (final r in kept) {
     final log = 'crewmate:${r.id}';
-    final head = heads.where((h) => h['log'] == log);
-    final h = head.isEmpty ? null : head.first;
+    final pin = pins.where((p) => p.log == log).firstOrNull;
     changes.add(
       ChainChange(
         log: log,
-        seq: 0,
-        hash: '',
+        seq: pin?.seq ?? 0,
+        hash: pin?.hash ?? '',
         status: 'contradicted',
-        headSeq: (h?['seq'] as num?)?.toInt(),
-        headHash: h?['hash'] as String?,
+        headSeq: pin?.seq,
+        headHash: pin?.hash,
+        lineSeq: r.seq,
+        lineHash: r.hash,
         since: r.since,
-        fresh: _alertedLies.add(log),
+        fresh: _alertedLies.add('$log:${r.seq}:${r.hash}'),
       ),
     );
   }
-  return (kept: kept, changes: changes);
+  if (more) {
+    changes.add(
+      ChainChange(
+        log: 'crew',
+        seq: 0,
+        hash: '',
+        status: 'contradicted',
+        since: now,
+        fresh: _alertedLies.add('more'),
+      ),
+    );
+  }
+  return (kept: kept, more: more, changes: changes);
 }
 
 /// Crewmates whose false deletion line this session already told the person about.
@@ -838,11 +919,17 @@ List<AuditPin> acceptHistory(
   List<ChainChange> changes,
   int now,
 ) {
-  final logs = {for (final c in changes) c.log};
+  // A contradicted deletion line is not a change of the crewmate's history: its pin is the one this phone proved and
+  // stays as it is.
+  final rows = [
+    for (final c in changes)
+      if (c.status != 'contradicted') c,
+  ];
+  final logs = {for (final c in rows) c.log};
   return [
     for (final p in pins)
       if (!logs.contains(p.log)) p,
-    for (final c in changes)
+    for (final c in rows)
       if (c.status != 'key_changed' && c.headSeq != null && c.headHash != null)
         AuditPin(log: c.log, seq: c.headSeq!, hash: c.headHash!, seen: now),
   ];

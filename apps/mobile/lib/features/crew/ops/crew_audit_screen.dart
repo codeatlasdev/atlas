@@ -265,6 +265,9 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
 
   /// Accepting is two steps: the person sees what they are accepting, then confirms.
   bool _confirming = false;
+
+  /// What the dialog shows is what is accepted: a change that arrives while it is open waits for the next look.
+  List<ChainChange> _snapshot = const [];
   String? _acceptError;
 
   String _statusLabel(ChainChange x) {
@@ -375,7 +378,10 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _confirming = !_confirming),
+                    onPressed: () => setState(() {
+                      if (!_confirming) _snapshot = changes;
+                      _confirming = !_confirming;
+                    }),
                     child: Text(context.l10n.mobile_crew_audit_chain_accept),
                   ),
                   if (_confirming) ...[
@@ -383,7 +389,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                       context.l10n.mobile_crew_audit_chain_accept_title,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    for (final x in changes)
+                    for (final x in _snapshot)
                       Text(
                         '${x.headSeq == null || x.status == 'contradicted' ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x)}',
                         style: TextStyle(color: c.muted),
@@ -397,7 +403,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     Row(
                       children: [
                         TextButton(
-                          onPressed: () => _accept(changes),
+                          onPressed: () => _accept(_snapshot),
                           child: Text(
                             context.l10n.mobile_crew_audit_chain_accept_confirm,
                           ),

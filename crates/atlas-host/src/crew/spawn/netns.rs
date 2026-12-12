@@ -1115,11 +1115,24 @@ pub mod sys {
         fd: &impl AsRawFd,
         f: impl FnOnce() -> io::Result<T> + Send,
     ) -> io::Result<T> {
+        in_namespace_with(fd, None, f)
+    }
+
+    /// [`in_namespace`] on a thread of `stack` bytes of stack (`None`: the default). The size is what a test uses to make the
+    /// OS refuse the thread, which in production is a crewmate's capped pids.
+    pub(crate) fn in_namespace_with<T: Send>(
+        fd: &impl AsRawFd,
+        stack: Option<usize>,
+        f: impl FnOnce() -> io::Result<T> + Send,
+    ) -> io::Result<T> {
         let raw = fd.as_raw_fd();
         std::thread::scope(|s| {
             // `Builder`: a thread the OS cannot create (the pids of a crewmate's leaves are capped) is an error, not a panic.
-            std::thread::Builder::new()
-                .name("netns-lookup".into())
+            let mut thread = std::thread::Builder::new().name("netns-lookup".into());
+            if let Some(stack) = stack {
+                thread = thread.stack_size(stack);
+            }
+            thread
                 .spawn_scoped(s, move || {
                     join(raw)?;
                     f()

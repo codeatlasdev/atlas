@@ -1159,4 +1159,39 @@ mod tests {
         assert_eq!(found.map(|f| f.0), Some(uid));
         drop(flood);
     }
+
+    // A thread the OS refuses (a crewmate's leaves have their pids capped) is an error that refuses the lookup: it never
+    // panics, and the error is not "unsupported", so the table is not read instead.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_namespace_thread_the_os_refuses_is_an_error_that_refuses_the_lookup() {
+        let (_c, _s, peer, local) = loopback_pair();
+        let ns = std::fs::File::open("/proc/self/ns/net").unwrap();
+        // A stack no machine can map: the thread cannot be created.
+        let huge = Some(isize::MAX as usize);
+        let e = super::super::netns::sys::in_namespace_with(&ns, huge, || Ok(())).unwrap_err();
+        // The OS's refusal to create it (EAGAIN or ENOMEM), not a `setns` that failed on a thread that did start.
+        assert!(
+            matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+            ),
+            "{e}"
+        );
+        let e = connection_via(
+            &[std::process::id()],
+            peer,
+            local,
+            Budget::standard(),
+            &|_, _, _, _, _| super::super::netns::sys::in_namespace_with(&ns, huge, || Ok(None)),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+            ),
+            "{e}"
+        );
+    }
 }

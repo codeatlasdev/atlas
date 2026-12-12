@@ -1708,7 +1708,7 @@ mod tests {
             Duration::from_secs(30),
             MAX_BODY_BYTES,
         );
-        tokio::spawn(accept_forever(l, handler(dir.path(), reading)));
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
         let body = r#"{"pane_key":"p1","payload":{"event":"agent_start"}}"#;
         let mut legit = TcpStream::connect(addr).await.unwrap();
         let head = format!(
@@ -1717,13 +1717,34 @@ mod tests {
         );
         legit.write_all(head.as_bytes()).await.unwrap();
         legit.write_all(&body.as_bytes()[..10]).await.unwrap();
+        // The flood starts only once the server holds the call in its pool (its place is the oldest): were it to start first,
+        // the call would be a newcomer and the flood's entries the ones displaced, whatever the rule.
+        let start = std::time::Instant::now();
+        while reading
+            .pools
+            .lock()
+            .values()
+            .map(|p| p.slots.lock().len())
+            .sum::<usize>()
+            < 1
+        {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the server never took the call"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         // A flood far over the pool's size, all of it younger than `min_age`: it is the flood that is closed.
         let mut flood = JoinSet::new();
         for _ in 0..40 {
             let mut c = TcpStream::connect(addr).await.unwrap();
             flood.spawn(async move { closed_by_server(&mut c).await });
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // Every connection the pool had no room for is closed by now (40 + the call, for 4 places): when the call is the one
+        // let go instead, it is closed too, and the answer below says so.
+        for _ in 0..36 {
+            flood.join_next().await.unwrap().unwrap();
+        }
         legit.write_all(&body.as_bytes()[10..]).await.unwrap();
         let mut answer = String::new();
         tokio::time::timeout(atlas_core::scaling::HANG, legit.read_to_string(&mut answer))

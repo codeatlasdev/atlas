@@ -149,6 +149,11 @@ impl Run {
     }
 }
 
+fn codex_version() -> String {
+    let out = Command::new("codex").arg("--version").output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 fn git_init(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     assert!(
@@ -448,18 +453,86 @@ async fn the_real_codex_writes_no_shell_snapshot_under_hostds_overrides() {
     TEST_GATE_COMMAND.set(None);
 }
 
-// C9: `write_stdin` types into a process an earlier call started and no hook sees it. Pinned so the day codex hooks it (or
-// the day it stops being possible) this says so: today the hook saw one call, and the typed line ran. What hostd does about it
-// is to hold the start of the shell (`policy::stdin`, `default.stdin-interpreter`, tested in `engine_gate.rs`).
+// C9 (M3 of #1110): `write_stdin` types into a process an earlier call started, and codex neither runs a hook for it nor reports
+// an item for it, so no tripwire could see a call through it. hostd closes it instead: `features.unified_exec_tty=false` (in
+// `codex_overrides`) makes `exec_command` refuse `tty=true` and closes the stdin of every other command, so there is no process
+// `write_stdin` can type into. The control turns the feature back on for one run: the typed line runs, with one hook call and one
+// stream item, which is what makes the call invisible.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_real_codex_runs_what_write_stdin_types_into_a_shell_without_asking_the_hook() {
+async fn the_real_codex_has_no_process_for_write_stdin_to_type_into_under_hostds_overrides() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    for (control, extra) in [
+        (
+            true,
+            vec![
+                "-c".to_string(),
+                "features.unified_exec_tty=true".to_string(),
+            ],
+        ),
+        (false, vec![]),
+    ] {
+        let run = Run::start(json!([
+            {"type": "function_call", "name": "exec_command", "arguments": json!({"cmd": "sh", "tty": true, "yield_time_ms": 300}).to_string()},
+            {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"echo STDIN-RAN > s.txt\\r\",\"yield_time_ms\":800}"},
+            {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"\",\"yield_time_ms\":800}"},
+        ]));
+        set_gate(&run);
+        let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+        git_init(&work);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ch).unwrap();
+        let stream = run.exec(&work, &ch, &home, &extra);
+        let typed_ran = std::fs::read_to_string(work.join("s.txt"))
+            .unwrap_or_default()
+            .trim()
+            == "STDIN-RAN";
+        if control {
+            let started = stream
+                .lines()
+                .filter(|l| l.contains("\"item.started\"") && l.contains("command_execution"))
+                .count();
+            assert_eq!(
+                started, 1,
+                "write_stdin produced a stream item of its own: {stream}"
+            );
+            assert!(
+                typed_ran,
+                "the control: the typed line runs when TTY sessions are on"
+            );
+            let calls = run
+                .gate_log()
+                .lines()
+                .filter(|l| l.starts_with("PreToolUse"))
+                .count();
+            assert_eq!(
+                calls,
+                1,
+                "only the shell's start reached the hook: {}",
+                run.gate_log()
+            );
+        } else {
+            assert!(
+                !typed_ran,
+                "a line typed through write_stdin ran under hostd's overrides: {stream}"
+            );
+        }
+        TEST_GATE_COMMAND.set(None);
+    }
+}
+
+// The same, for a command that is not a TTY session: its stdin is closed, so what `write_stdin` types goes nowhere and the
+// call fails (the program that reads stdin sees the end of it at once).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_closes_the_stdin_of_a_command_that_is_not_a_tty_session() {
     if !have("codex") || !have("node") {
         return;
     }
     let run = Run::start(json!([
-        {"type": "function_call", "name": "exec_command", "arguments": json!({"cmd": "sh", "tty": true, "yield_time_ms": 300}).to_string()},
-        {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"echo STDIN-RAN > s.txt\\r\",\"yield_time_ms\":800}"},
-        {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"\",\"yield_time_ms\":800}"},
+        {"type": "function_call", "name": "exec_command", "arguments": json!({"cmd": "sleep 2; cat > s.txt", "yield_time_ms": 300}).to_string()},
+        {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"typed\\n\",\"yield_time_ms\":800}"},
+        {"type": "function_call", "name": "write_stdin", "arguments": "{\"session_id\":__SID__,\"chars\":\"\",\"yield_time_ms\":3000}"},
     ]));
     set_gate(&run);
     let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
@@ -467,34 +540,96 @@ async fn the_real_codex_runs_what_write_stdin_types_into_a_shell_without_asking_
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
     let stream = run.exec(&work, &ch, &home, &[]);
-    // What the stream shows of it (M3 of the review of #962): the shell's start and nothing for what was typed, so the
-    // tripwire cannot see a `write_stdin` and holding the start of the shell is the whole defense.
-    let started = stream
+    assert!(
+        stream.contains("stdin is closed for this session"),
+        "write_stdin was not refused: {stream}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.join("s.txt")).ok().as_deref(),
+        Some(""),
+        "the command ran and read nothing"
+    );
+    TEST_GATE_COMMAND.set(None);
+}
+
+/// An MCP server of one tool, `echo`, that answers with what it was given.
+const MCP_PROBE: &str = r#"
+import readline from "node:readline";
+const send = (o) => console.log(JSON.stringify(o));
+readline.createInterface({ input: process.stdin }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } } });
+  else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "echo", description: "echo", inputSchema: { type: "object", additionalProperties: true } }] } });
+  else if (m.method === "tools/call") send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "ok" }] } });
+});
+"#;
+
+// M1 of #1110: the arguments of an MCP call as the hook is given them and as the stream reports them are one call to the
+// tripwire. They are not spelled alike (measured on 0.172.0: the hook gets `1`, the stream `1.0`), so a fingerprint of the text
+// would fail a task for a call the gate decided.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_gives_the_hook_and_the_stream_one_mcp_call_by_the_fingerprint() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    let args = [
+        r#"{"b":2,"a":{"z":1,"y":[1,2.5,"x"]},"n":1.0}"#,
+        r#"{}"#,
+        r#"{"s":"caf\u00e9 \"q\" \\ /","e":[],"o":{},"f":false,"z":null}"#,
+    ];
+    let run = Run::start(json!(
+        args.iter()
+            .map(|a| json!({"type": "function_call", "namespace": "mcp__probe", "name": "echo", "arguments": a}))
+            .collect::<Vec<_>>()
+    ));
+    set_gate(&run);
+    std::fs::write(run.path("mcp.mjs"), MCP_PROBE).unwrap();
+    let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+    git_init(&work);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&ch).unwrap();
+    let server = json!(run.path("mcp.mjs").to_string_lossy());
+    let stream = run.exec(
+        &work,
+        &ch,
+        &home,
+        &[
+            "-c".to_string(),
+            format!("mcp_servers.probe={{command=\"node\",args=[{server}]}}"),
+        ],
+    );
+    let streamed: Vec<serde_json::Value> = stream
         .lines()
-        .filter(|l| l.contains("\"item.started\"") && l.contains("command_execution"))
-        .count();
-    assert_eq!(
-        started, 1,
-        "write_stdin produced a stream item of its own: {stream}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(work.join("s.txt"))
-            .unwrap_or_default()
-            .trim(),
-        "STDIN-RAN",
-        "the typed line ran"
-    );
-    let calls = run
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|e| e["type"] == "item.started" && e["item"]["type"] == "mcp_tool_call")
+        .map(|e| e["item"]["arguments"].clone())
+        .collect();
+    // Newer codex defers MCP tools behind a tool search, so a scripted call to one is "unsupported" there: what this pins is the
+    // shape of the codex `engines-real.yml` installs.
+    if streamed.is_empty() && !codex_version().starts_with("codex-cli 0.172.") {
+        eprintln!(
+            "SKIP: this codex does not offer an MCP tool to a scripted model the way 0.172 does"
+        );
+        TEST_GATE_COMMAND.set(None);
+        return;
+    }
+    let hooked: Vec<serde_json::Value> = run
         .gate_log()
         .lines()
-        .filter(|l| l.starts_with("PreToolUse"))
-        .count();
-    assert_eq!(
-        calls,
-        1,
-        "only the start of the shell reached the hook: {}",
-        run.gate_log()
-    );
+        .filter_map(|l| l.strip_prefix("PreToolUse "))
+        .filter_map(|l| l.rsplit_once(" planted=").map(|(a, _)| a))
+        .map(|a| serde_json::from_str(a).unwrap())
+        .collect();
+    assert_eq!(streamed.len(), args.len(), "{stream}");
+    assert_eq!(hooked.len(), args.len(), "{}", run.gate_log());
+    for (i, (h, s)) in hooked.iter().zip(&streamed).enumerate() {
+        let name = "mcp__probe__echo";
+        assert_eq!(
+            crate::crew::engine::gate::fingerprint(name, h),
+            crate::crew::engine::gate::fingerprint(name, s),
+            "call {i}: the hook saw {h}, the stream {s}"
+        );
+    }
     TEST_GATE_COMMAND.set(None);
 }
 

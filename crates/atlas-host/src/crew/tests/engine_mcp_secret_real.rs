@@ -201,17 +201,21 @@ impl Setup {
             assert!(seen[hostd].is_null(), "{hostd} reached the server: {seen}");
         }
 
-        // The lease is the broker's: audited with the task, as `exec`.
+        // The lease is the broker's: audited with the task, as `exec`, once for each start of the server (an engine may start a server
+        // more than once in a turn: omp did, on Linux, in CI).
         let reads = self.rig.audit("secret_read").await;
-        assert_eq!(reads.len(), 1, "{reads:?}");
-        assert_eq!(
-            (
-                reads[0]["task_id"].as_str(),
-                reads[0]["name"].as_str(),
-                reads[0]["declared_via"].as_str()
-            ),
-            (Some("t1"), Some(KEY), Some("exec"))
-        );
+        assert!(!reads.is_empty(), "no lease was audited");
+        for read in &reads {
+            assert_eq!(
+                (
+                    read["task_id"].as_str(),
+                    read["name"].as_str(),
+                    read["declared_via"].as_str()
+                ),
+                (Some("t1"), Some(KEY), Some("exec")),
+                "{reads:?}"
+            );
+        }
 
         // What the engine wrote names the secret and holds no value, in any folder of the turn (its config, its home, its sessions,
         // the work tree, hostd's store but the secret's own files).

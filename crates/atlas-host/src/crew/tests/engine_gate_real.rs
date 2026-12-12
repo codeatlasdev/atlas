@@ -1280,3 +1280,71 @@ async fn the_real_codex_resumes_its_thread_after_a_held_call_answered_a_day_late
 async fn the_real_opencode_resumes_its_session_after_a_held_call_answered_a_day_later() {
     a_real_engine_resumes_after_a_day("opencode").await;
 }
+
+/// The answer is about the call that was shown: the real engine resumes and the model makes a different call, which the ticket
+/// does not cover. It is held again (a second card), the first answer is audited as unused, and the different call did not run.
+async fn a_real_engine_does_not_run_a_different_call_on_the_old_answer(kind: &'static str) {
+    if !have(kind) || !have("node") {
+        return;
+    }
+    let tmp_marker = format!("{kind}-swap-{}", crate::paths::new_id());
+    let one = |cmd: &str| {
+        if kind == "codex" {
+            call(cmd)
+        } else {
+            shell(cmd)
+        }
+    };
+    let run = Run::start(json!([
+        one("echo A >> README.md"),
+        one("echo B >> README.md")
+    ]));
+    let rig = durable_rig(&run, kind).await;
+    let a = rig.send(&format!("{tmp_marker} go")).await;
+    let first = rig.suspended(&a, None).await;
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    assert_eq!(
+        first["action"]["tool_input"]["command"], "echo A >> README.md",
+        "{first}"
+    );
+    rig.answer(true).await;
+    let second = rig.suspended(&a, Some(&req)).await;
+    assert_eq!(
+        second["action"]["tool_input"]["command"], "echo B >> README.md",
+        "{kind}: {second}"
+    );
+    let readme = std::fs::read_to_string(
+        rig.dir
+            .join("crew")
+            .join(&rig.crewmate)
+            .join("work/README.md"),
+    )
+    .unwrap_or_default();
+    assert!(
+        !readme.lines().any(|l| l == "A" || l == "B"),
+        "{kind}: a call ran on an answer that was about another: {readme}"
+    );
+    assert_eq!(rig.audit("approval_ticket_used").await.len(), 0, "{kind}");
+    let unused = rig.audit("approval_ticket_unused").await;
+    assert_eq!(unused.len(), 1, "{kind}: {unused:?}");
+    assert_eq!(unused[0]["req"], req, "{kind}: {unused:?}");
+    assert_eq!(
+        running_with(&tmp_marker),
+        0,
+        "{kind}: the engine is still running"
+    );
+    if kind == "codex" {
+        TEST_GATE_COMMAND.set(None);
+    }
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_does_not_run_a_different_call_on_the_answer_to_another() {
+    a_real_engine_does_not_run_a_different_call_on_the_old_answer("codex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_does_not_run_a_different_call_on_the_answer_to_another() {
+    a_real_engine_does_not_run_a_different_call_on_the_old_answer("opencode").await;
+}

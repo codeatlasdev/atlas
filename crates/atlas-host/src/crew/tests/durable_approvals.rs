@@ -570,6 +570,13 @@ async fn a_restart_while_suspended_keeps_the_call_and_the_answer_still_resumes()
 // The line below is the real producer's, with the kind renamed as an older reader sees an unknown one.
 #[test]
 fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
+    // The pin names the engine as an opaque string, so a codex or opencode card folds back the same way a claude one does.
+    for engine in ["claude", "codex", "opencode"] {
+        an_older_reader_skips_the_card_of(engine);
+    }
+}
+
+fn an_older_reader_skips_the_card_of(engine: &str) {
     use crate::crew::store::{CrewStore, SessionPin, Task, TaskAction, TaskState};
     let tmp = tempfile::tempdir().unwrap();
     let store = CrewStore::new(tmp.path());
@@ -590,7 +597,7 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
             suspended_at: 2,
             expires_at: 3,
             session: SessionPin {
-                engine: "claude".into(),
+                engine: engine.into(),
                 id: Some("s".into()),
                 file: None,
             },

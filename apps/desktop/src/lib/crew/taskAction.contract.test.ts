@@ -24,6 +24,7 @@ const READS: Record<string, string[]> = {
 	dropped: ["trigger_id", "cap", "dropped"],
 	budget: ["limit", "used", "max", "day", "code", "reason"],
 	delegation: ["from_crewmate", "from_name", "from_task", "objective", "code", "reason"],
+	approval: ["req", "tool", "action_hash", "expires_at", "code", "reason"],
 };
 
 describe("TaskAction wire shape", () => {

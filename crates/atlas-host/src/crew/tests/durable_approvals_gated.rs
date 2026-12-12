@@ -21,6 +21,13 @@ echo "$last" > "$LOG/prompt-$(wc -l < "$LOG/runs" | tr -d ' ')"
 [ -f "$LOG/nosession" ] || printf '%s\n' "$FIRST"
 case "$last" in *"was denied"*) printf '%s\n' "$END"; exit 0;; esac
 cmd="echo r15 >> README.md"
+# The call the owner is asked about, and (`swap`) a different one the resumed engine makes instead.
+if [ -f "$LOG/rm" ]; then
+  touch a.txt
+  [ -f "$LOG/swap" ] && touch b.txt
+  cmd="rm a.txt"
+  [ -n "$SID" ] && [ -f "$LOG/swap" ] && cmd="rm b.txt"
+fi
 r=$(curl -s -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
   -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"$TOOL\",\"tool_input\":{\"command\":\"$cmd\"}}}" \
   "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/$KIND/decision")
@@ -236,5 +243,212 @@ async fn a_cut_turn_that_never_printed_its_session_ends_the_task_by_name() {
         );
         assert_eq!(rig.runs().len(), 1, "{}: it was not run again", e.kind);
         rig.finish().await;
+    }
+}
+
+/// What the held call and the call of the resumed turn did to `a.txt` and `b.txt` of the work tree the first run used.
+fn exists(rig: &Rig, f: &str) -> bool {
+    std::path::Path::new(&rig.runs()[0][2]).join(f).exists()
+}
+
+// The owner's answer is about the call that was shown (`rm a.txt`). An engine that resumes and makes another (`rm b.txt`) does
+// not get it: the new call is held again, the answer is audited as unused, and neither file is removed. For the engines behind
+// the gate the call is the one hostd's hook or plugin was asked about, whose fingerprint is what the tripwire compares.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_to_a_gated_engines_call_does_not_cover_a_different_call_after_the_resume() {
+    for e in engines() {
+        let rig = rig_for(&e, json!({"suspend_after_s": 0})).await;
+        std::fs::create_dir_all(&rig.log).unwrap();
+        std::fs::write(rig.log.join("rm"), "").unwrap();
+        std::fs::write(rig.log.join("swap"), "").unwrap();
+        let a = rig.send("TASK-A").await;
+        let first = rig.suspended(&a, None).await;
+        assert_eq!(
+            first["action"]["tool_input"]["command"], "rm a.txt",
+            "{first}"
+        );
+        let req = first["action"]["req"].as_str().unwrap().to_string();
+        rig.answer(true).await;
+
+        let second = rig.suspended(&a, Some(&req)).await;
+        assert_eq!(
+            second["action"]["tool_input"]["command"], "rm b.txt",
+            "{}: the different call is a new question: {second}",
+            e.kind
+        );
+        assert!(
+            exists(&rig, "a.txt") && exists(&rig, "b.txt"),
+            "{}: a call ran on the old answer",
+            e.kind
+        );
+        assert_eq!(
+            rig.audit("approval_ticket_used").await.len(),
+            0,
+            "{}",
+            e.kind
+        );
+        let unused = rig.audit("approval_ticket_unused").await;
+        assert_eq!(unused.len(), 1, "{}: {unused:?}", e.kind);
+        assert_eq!(unused[0]["req"], req, "{}: {unused:?}", e.kind);
+        rig.finish().await;
+    }
+}
+
+// The same call after the resume uses the ticket, once, and runs: the answer is the one use of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_to_a_gated_engines_call_covers_the_same_call_once() {
+    for e in engines() {
+        let rig = rig_for(&e, json!({"suspend_after_s": 0})).await;
+        std::fs::create_dir_all(&rig.log).unwrap();
+        std::fs::write(rig.log.join("rm"), "").unwrap();
+        let a = rig.send("TASK-A").await;
+        rig.suspended(&a, None).await;
+        rig.answer(true).await;
+        wait_task_state(
+            &rig.client,
+            &rig.crewmate,
+            &a,
+            "done",
+            atlas_core::scaling::HANG,
+        )
+        .await;
+        assert!(
+            !exists(&rig, "a.txt"),
+            "{}: the allowed call did not run",
+            e.kind
+        );
+        assert_eq!(
+            rig.audit("approval_ticket_used").await.len(),
+            1,
+            "{}",
+            e.kind
+        );
+        assert_eq!(
+            rig.audit("approval_ticket_unused").await.len(),
+            0,
+            "{}",
+            e.kind
+        );
+        assert_eq!(
+            rig.audit("approval_suspended").await.len(),
+            1,
+            "{}: asked once",
+            e.kind
+        );
+        rig.finish().await;
+    }
+}
+
+// An isolated crewmate (its engine started by the spawn helper, in the sealed codex home / opencode config directory hostd
+// renders) suspends and resumes the same way: the helper's session is ended at the hold, nothing runs meanwhile, and the
+// resume goes through the helper with the pinned session.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_isolated_crewmate_of_a_gated_engine_resumes_after_a_day() {
+    use crate::crew::spawn::testing::rig;
+    for e in engines() {
+        let _bin_lock = super::fixture::lock_agent_bin().await;
+        crate::crew::engine::set_test_engine_bin(None);
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("log");
+        // The helper pins the engine's PATH to the rig's directory alone.
+        let script = format!(
+            "PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\n{}",
+            e.script.replace("LOGDIR", &log.to_string_lossy())
+        );
+        r.engine(e.kind, &script);
+        let hostd = tmp.path().join("hostd");
+        let client = super::fixture::daemon_with(&hostd, Some(r.setup())).await;
+        client
+            .call(
+                "crew_policy_set",
+                json!({"scope": "crew", "approvals": {"suspend_after_s": 0}}),
+            )
+            .await
+            .unwrap();
+        let v = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Iso", "role": "r", "agent": e.kind, "approval": "ask",
+                       "engine": {"kind": e.kind}}),
+            )
+            .await
+            .unwrap();
+        let id = v["id"].as_str().unwrap().to_string();
+        let t = client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": "TASK-A", "source": "test"}),
+            )
+            .await
+            .unwrap();
+        let a = t["task"]["id"].as_str().unwrap().to_string();
+        let started = std::time::Instant::now();
+        let card = loop {
+            let t = super::slot_limits::task_of(&client, &id, &a).await;
+            if t["state"] == "waiting_action" && t["action"]["kind"] == "approval" {
+                break t;
+            }
+            assert!(
+                started.elapsed() < atlas_core::scaling::HANG,
+                "{}: the isolated task never suspended: {t}",
+                e.kind
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        assert_eq!(card["action"]["session"]["id"], e.session, "{card}");
+        let runs: Vec<Vec<String>> = std::fs::read_to_string(log.join("runs"))
+            .unwrap()
+            .lines()
+            .map(|l| l.split('|').map(str::to_string).collect())
+            .collect();
+        assert_eq!(runs.len(), 1, "{}: {runs:?}", e.kind);
+        // The helper ends the session's group when the turn's future is dropped, without waiting for it: the engine is gone
+        // within moments of the card, never later.
+        for _ in 0..100 {
+            if !alive(&runs[0][0]) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            !alive(&runs[0][0]),
+            "{}: the engine is still running",
+            e.kind
+        );
+
+        hub_of(&hostd).await.crew.approvals.skew_clock(24 * 3600);
+        let st = client.call("agent_status_all", json!({})).await.unwrap();
+        let p = st["pending_approvals"][0].clone();
+        client
+            .call(
+                "agent_approve",
+                json!({"pane": p["pane_key"], "req": p["req"], "allow": true,
+                       "action_hash": p["action_hash"]}),
+            )
+            .await
+            .unwrap();
+        wait_task_state(&client, &id, &a, "done", atlas_core::scaling::HANG).await;
+        let runs: Vec<String> = std::fs::read_to_string(log.join("runs"))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(runs.len(), 2, "{}: {runs:?}", e.kind);
+        assert!(
+            runs[1].split('|').nth(1) == Some(e.session),
+            "{}: {runs:?}",
+            e.kind
+        );
+        let work = std::path::PathBuf::from(r.setup().root)
+            .join(
+                crate::crew::spawn::validate::user_for(&id)
+                    .unwrap()
+                    .trim_start_matches("atlas-cm-"),
+            )
+            .join("work");
+        let readme = std::fs::read_to_string(work.join("README.md")).unwrap_or_default();
+        assert_eq!(readme.matches("r15").count(), 1, "{}: {readme}", e.kind);
+        client.call("shutdown", json!({})).await.ok();
     }
 }

@@ -28,6 +28,68 @@ const VALUE: &str = "lin_api_Zq8841LmKd2207";
 const KEY: &str = "LINEAR_API_KEY";
 const DUMP: &str = include_str!("../engine/testdata/env_dump_mcp.mjs");
 
+/// One start of the server, as the server logged it: what the engine sent it, in order. The server only starts behind
+/// `atlas crew mcp-gate`, which starts it (and so leases the value for it) once the engine sent `initialize`.
+struct Start {
+    pid: u64,
+    /// The secret was in the server's environment when it started.
+    has_secret: bool,
+    requests: Vec<String>,
+    /// The server answered a `tools/call` (`response`).
+    served_call: bool,
+}
+
+impl Start {
+    fn initialized(&self) -> bool {
+        self.requests.iter().any(|m| m == "initialize")
+    }
+}
+
+/// Everything the server and hostd recorded so far in the test: a turn is the difference of two of these.
+struct Tally {
+    starts: Vec<Start>,
+    leases: usize,
+    /// How many requests of the agent the fake model has answered.
+    model_requests: usize,
+}
+
+/// What one turn did: the starts that sent `initialize` and the leases hostd made.
+struct Turn {
+    initialized: usize,
+    leases: usize,
+}
+
+/// What became of the tool call the fake model made in a turn (`get_issue` of the server).
+#[derive(Debug)]
+enum Call {
+    /// The model was handed `text` for its call (the last of them: a model that keeps at it calls again while the engine answers
+    /// that the tool is not there).
+    Returned { text: String, is_error: bool },
+    /// The model made no call, or its call got no result back.
+    Lost,
+}
+
+/// The tool of the server as `kind` names it to its model: claude `mcp__<server>__<tool>`, omp `mcp__<server>_<tool>`.
+fn tool_of(kind: &str) -> &'static str {
+    if kind == "omp" {
+        "mcp__linear_get_issue"
+    } else {
+        "mcp__linear__get_issue"
+    }
+}
+
+/// How many starts of the server one turn may make. claude starts it once. omp 19.5.1 negotiates the protocol of a server it does
+/// not know (`probeStdio`, one era verdict per server, kept for 7 days in its own state): a start sends `initialize` and then
+/// `server/discover`, which the server refuses; a second start sends `server/discover` alone (the gate answers it and never starts
+/// the server: no start here, no lease); the third, the one that serves the turn, sends `initialize` and `tools/list`. omp waits at
+/// most `MCP_DISCOVERY_TURN_WAIT_MS` (1.5 s) for a server on the first turn, then the turn runs without it and ends: omp stops
+/// before the third start is made (#1147: one start, run 48973618551) or while it is made (`initialize` sent, then killed: a
+/// start with a lease and no more requests, or a lease and no server line at all). So the first turn of a server makes 1 or 2 starts that sent `initialize`; a later
+/// turn, with the verdict and the tool list kept, negotiates nothing and refreshes the list with one start, if it lasts that long.
+fn starts_of(kind: &str) -> std::ops::RangeInclusive<usize> {
+    if kind == "omp" { 1..=2 } else { 1..=1 }
+}
+
 /// The atlas binary the wrapper runs as: `ATLAS_REAL_BIN`.
 fn real_atlas() -> Option<PathBuf> {
     let Some(bin) = std::env::var_os("ATLAS_REAL_BIN") else {
@@ -55,7 +117,8 @@ struct Setup {
     dump: PathBuf,
     pane: String,
     atlas: PathBuf,
-    kind: String,
+    /// What the fake model logs of the requests of the agent (`fake_anthropic.mjs`).
+    model_log: PathBuf,
 }
 
 async fn setup(kind: &str, atlas: PathBuf) -> Setup {
@@ -63,6 +126,7 @@ async fn setup(kind: &str, atlas: PathBuf) -> Setup {
     set(&rig.client, &rig.id, KEY, VALUE, None).await;
     let pane = task(&rig, "t1", |_| {}).await;
     let tmp = tempfile::tempdir().unwrap();
+    let tmp_path = tmp.path().to_path_buf();
     let script = tmp.path().join("server.mjs");
     std::fs::write(&script, DUMP).unwrap();
     let dump = tmp.path().join("dump").join("server.json");
@@ -92,14 +156,14 @@ async fn setup(kind: &str, atlas: PathBuf) -> Setup {
         dump,
         pane,
         atlas,
-        kind: kind.to_string(),
+        model_log: tmp_path.join("model.jsonl"),
     }
 }
 
 impl Setup {
-    /// One real turn of `kind` whose "model" makes no call: the engine starts its MCP servers, and the secret's one starts through
+    /// One real turn of `kind` whose "model" calls the server's tool once: the engine starts its MCP servers, and the secret's one starts through
     /// the wrapper. Returns the folders of the turn that hold what the engine wrote.
-    async fn turn(&self, kind: &str) -> Vec<PathBuf> {
+    async fn turn(&self, kind: &str, calling: bool) -> Vec<PathBuf> {
         let rig = &self.rig;
         let store = CrewStore::new(&rig.dir);
         let crewmate = store.load_crewmate(&rig.id).unwrap();
@@ -131,7 +195,13 @@ impl Setup {
                     .into_owned(),
             ],
         )));
-        let api = FakeApi::start(self.tmp.path(), &json!([]));
+        // The "model" calls the server's tool once: what the engine does with it is the engine's.
+        let calls = if calling {
+            json!([{"name": tool_of(kind), "input": {"id": "ATL-1"}}])
+        } else {
+            json!([])
+        };
+        let api = FakeApi::start_logged(self.tmp.path(), &calls, Some(&self.model_log), 500);
         let (home, crewmate_dir) = (
             self.tmp.path().join("home"),
             self.tmp.path().join("crewmate"),
@@ -189,8 +259,8 @@ impl Setup {
     }
 
     /// The turn of `kind` while a person answers every held card with yes, as the owner would: `(folders, how many cards asked)`.
-    async fn turn_answering(&self, kind: &str) -> (Vec<PathBuf>, usize) {
-        let turn = self.turn(kind);
+    async fn turn_answering(&self, kind: &str, calling: bool) -> (Vec<PathBuf>, usize) {
+        let turn = self.turn(kind, calling);
         tokio::pin!(turn);
         let mut asked: Vec<Value> = vec![];
         let folders = loop {
@@ -209,8 +279,7 @@ impl Setup {
         (folders, asked.len())
     }
 
-    /// Every start of the server in the turn, as the server wrote them (`<dump>.starts`), printed for the log. Nothing the server
-    /// started may be alive once the turn is over: it holds the value in its own environment.
+    /// Every start of the server in the test, as the server wrote them (`<dump>.starts`), printed for the log.
     fn events(&self) -> Vec<Value> {
         let text =
             std::fs::read_to_string(format!("{}.starts", self.dump.display())).unwrap_or_default();
@@ -242,40 +311,185 @@ impl Setup {
         lines
     }
 
-    async fn starts_end_with_the_turn(&self) {
-        let lines = self.events();
-        let pids: Vec<u32> = lines
+    /// What the server, the fake model and hostd recorded so far.
+    async fn tally(&self) -> Tally {
+        let mut starts: Vec<Start> = vec![];
+        for e in self.events() {
+            let (Some(pid), Some(event)) = (e["pid"].as_u64(), e["event"].as_str()) else {
+                continue;
+            };
+            if event == "start" {
+                starts.push(Start {
+                    pid,
+                    has_secret: e["has_first"] == true,
+                    requests: vec![],
+                    served_call: false,
+                });
+                continue;
+            }
+            let Some(start) = starts.iter_mut().find(|s| s.pid == pid) else {
+                continue;
+            };
+            match event {
+                "request" => start
+                    .requests
+                    .push(e["method"].as_str().unwrap_or_default().to_string()),
+                "response" => start.served_call = true,
+                _ => {}
+            }
+        }
+        Tally {
+            starts,
+            leases: self.rig.audit("secret_read").await.len(),
+            model_requests: self.model_requests().len(),
+        }
+    }
+
+    /// The requests the agent made to the fake model, as it logged them.
+    fn model_requests(&self) -> Vec<Value> {
+        std::fs::read_to_string(&self.model_log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    /// What became of the model's call in the turn that began at `before`.
+    fn call_of(&self, before: &Tally) -> Call {
+        let requests = self.model_requests();
+        let turn = &requests[before.model_requests.min(requests.len())..];
+        eprintln!("model requests of the turn: {turn:?}");
+        turn.iter()
+            .filter_map(|r| r["results"].as_array())
+            .flatten()
+            .next_back()
+            .map_or(Call::Lost, |r| Call::Returned {
+                text: r["text"].as_str().unwrap_or_default().to_string(),
+                is_error: r["is_error"] == true,
+            })
+    }
+
+    /// What a turn that began at `before` did to the server, and the invariant of it: every start of the server holds the value
+    /// from a lease of its own and has the value in its environment; a start never holds the value without the engine having sent
+    /// `initialize` to the gate (the gate keeps `server/discover` alone from the server: such a start is a lease the engine did not
+    /// ask for); and the starts that sent `initialize` are within `allowed`. A turn whose model called the tool (`calling`) lasts
+    /// until the call returned, so no start of it was cut short and leases and starts are the same number. In a turn that may end
+    /// at any moment the engine can stop a start after the wrapper leased and before the server printed its first line: that lease
+    /// has no start of the server to show for it (and no process left: `nothing_outlives_the_turn`), so leases are at least the
+    /// starts seen, and no more than the starts `allowed`.
+    async fn account(
+        &self,
+        before: &Tally,
+        allowed: std::ops::RangeInclusive<usize>,
+        calling: bool,
+    ) -> Turn {
+        let after = self.tally().await;
+        let starts = &after.starts[before.starts.len()..];
+        let leases = after.leases - before.leases;
+        let initialized = starts.iter().filter(|s| s.initialized()).count();
+        let log: Vec<(&u64, &Vec<String>)> = starts.iter().map(|s| (&s.pid, &s.requests)).collect();
+        for s in starts {
+            // A start ended before the server read its first line has logged nothing; any other start was initialized.
+            assert!(
+                s.initialized() || s.requests.is_empty(),
+                "a start that never sent `initialize` was given the value: {log:?}"
+            );
+            assert!(
+                s.has_secret,
+                "a start of the server has no secret in its environment: {log:?}"
+            );
+        }
+        if calling {
+            assert_eq!(
+                leases,
+                starts.len(),
+                "one lease for each start of the server: {log:?}"
+            );
+        } else {
+            assert!(
+                starts.len() <= leases && leases <= *allowed.end(),
+                "{leases} leases for the starts {log:?}, at most {allowed:?}"
+            );
+        }
+        assert!(
+            allowed.contains(&initialized),
+            "starts that sent `initialize`: {initialized}, allowed {allowed:?}: {log:?}"
+        );
+        Turn {
+            initialized,
+            leases,
+        }
+    }
+
+    /// The model's call returned the server's result, served by a start of the turn that began at `before`, which held the value
+    /// and answered it.
+    async fn assert_served(&self, before: &Tally) {
+        let call = self.call_of(before);
+        let Call::Returned { text, is_error } = &call else {
+            panic!("the tool call of the model did not come back: {call:?}");
+        };
+        assert!(!is_error, "the tool call failed: {text}");
+        let pid = text
+            .strip_prefix("issue ATL-1 served by ")
+            .and_then(|p| p.trim().parse::<u64>().ok())
+            .unwrap_or_else(|| panic!("the result is not the server's: {text:?}"));
+        let after = self.tally().await;
+        let start = after.starts[before.starts.len()..]
             .iter()
-            .filter(|l| l["event"] == "start")
-            .filter_map(|l| l["pid"].as_u64().map(|p| p as u32))
-            .collect();
-        assert!(!pids.is_empty(), "the server recorded no start");
-        let alive = |pid: u32| {
-            // A zombie (not yet reaped) holds no environment: only a running process counts.
-            std::process::Command::new("ps")
-                .args(["-o", "stat=", "-p", &pid.to_string()])
+            .find(|s| s.pid == pid)
+            .unwrap_or_else(|| panic!("served by {pid}, which is not a start of this turn"));
+        assert!(
+            start.has_secret,
+            "the start that served the call had no secret"
+        );
+        assert!(
+            start.initialized(),
+            "the start that served the call never initialized"
+        );
+        assert!(
+            start.served_call,
+            "the start that served the call did not log it"
+        );
+    }
+
+    /// Nothing the turn started may be alive once it is over, the server or a wrapper above it: the server holds the value in its
+    /// own environment. Every one of them has the server's script in its command line.
+    async fn nothing_outlives_the_turn(&self) {
+        let script = self.tmp.path().join("server.mjs");
+        let script = script.to_string_lossy();
+        let alive = || -> Vec<String> {
+            let out = std::process::Command::new("ps")
+                .args(["-axww", "-o", "pid=,stat=,args="])
                 .output()
-                .is_ok_and(|o| {
-                    let s = String::from_utf8_lossy(&o.stdout);
-                    !s.trim().is_empty() && !s.trim().starts_with('Z')
+                .expect("ps");
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|l| l.contains(&*script))
+                // A zombie (not yet reaped) holds no environment: only a running process counts.
+                .filter(|l| {
+                    !l.split_whitespace()
+                        .nth(1)
+                        .is_some_and(|s| s.starts_with('Z'))
                 })
+                .map(|l| l.chars().take(200).collect())
+                .collect()
         };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while pids.iter().any(|p| alive(*p)) && std::time::Instant::now() < deadline {
+        while !alive().is_empty() && std::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        let left: Vec<u32> = pids.into_iter().filter(|p| alive(*p)).collect();
+        let left = alive();
         assert!(
             left.is_empty(),
-            "the server outlived the turn, holding the value: {left:?}"
+            "a process of the server outlived the turn, holding the value: {left:?}"
         );
     }
 
     /// What the server was started with, and everything the secret's absence from the engine's side comes to.
     async fn check(&self, folders: &[PathBuf]) {
         // The trace first: a failing assertion below is read next to it.
-        let events = self.events();
-        let starts = events.iter().filter(|e| e["event"] == "start").count();
+        self.events();
         let seen: Value = serde_json::from_slice(
             &std::fs::read(&self.dump)
                 .unwrap_or_else(|e| panic!("the server never started (no {:?}): {e}", self.dump)),
@@ -289,15 +503,8 @@ impl Setup {
             assert!(seen[hostd].is_null(), "{hostd} reached the server: {seen}");
         }
 
-        // The lease is the broker's: audited with the task, as `exec`, one for each start that initializes the server. omp 19.5.1
-        // probes the protocol by starting it up to three times (`initialize` and, once answered, `server/discover`; `server/discover`
-        // alone; then `initialize` and `tools/list`). `crew mcp-gate` (#1117) never starts the server for the bare `server/discover`,
-        // so omp leases twice (its first start sends `initialize` to the real server: only omp can stop that) and claude, which starts
-        // it once, leases once.
-        let expected = if self.kind == "omp" { 2 } else { 1 };
+        // The lease is the broker's: audited with the task, as `exec` (how many there are is `account`'s).
         let reads = self.rig.audit("secret_read").await;
-        assert_eq!(starts, expected, "starts of the server: {events:?}");
-        assert_eq!(reads.len(), expected, "one lease for each start: {reads:?}");
         for read in &reads {
             assert_eq!(
                 (
@@ -367,9 +574,12 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_claud
         .lock()
         .await;
     let s = setup("claude", atlas).await;
-    let folders = s.turn("claude").await;
+    let before = s.tally().await;
+    let folders = s.turn("claude", true).await;
+    s.account(&before, starts_of("claude"), true).await;
+    s.assert_served(&before).await;
     s.check(&folders).await;
-    s.starts_end_with_the_turn().await;
+    s.nothing_outlives_the_turn().await;
 }
 
 // #1101: the same on omp. omp passes the engine's environment (the hook endpoint of the turn) to a stdio MCP server it hosts, so
@@ -386,15 +596,19 @@ async fn a_server_that_needs_a_secret_starts_with_the_value_under_the_real_omp_a
         .lock()
         .await;
     let s = setup("omp", atlas).await;
-    let folders = s.turn("omp").await;
+    let before = s.tally().await;
+    let folders = s.turn("omp", true).await;
+    s.account(&before, starts_of("omp"), true).await;
+    s.assert_served(&before).await;
     s.check(&folders).await;
-    s.starts_end_with_the_turn().await;
+    s.nothing_outlives_the_turn().await;
 }
 
 // #1117: under a rule that holds secret reads the owner is asked once for each start that initializes the server: omp 19.5.1 starts
-// it three times and the gate keeps the bare `server/discover` probe from asking, so two cards (was three); claude starts it once,
-// one card. The served start still has the value.
-async fn one_card_for_the_turn(kind: &str) {
+// it up to three times and the gate keeps the bare `server/discover` probe from asking, so at most two cards (was three; one
+// when the turn ends before omp's third start, #1147); claude starts it once, one card. The owner is asked exactly as often as
+// the broker leases, and the served start still has the value.
+async fn one_card_for_the_turn(kind: &str, calling: bool) {
     let Some(atlas) = real_atlas() else { return };
     if !have("node") || !have(kind) {
         return;
@@ -415,25 +629,98 @@ async fn one_card_for_the_turn(kind: &str) {
         )
         .await
         .unwrap();
-    let (folders, asked) = s.turn_answering(kind).await;
-    let expected = if kind == "omp" { 2 } else { 1 };
+    let before = s.tally().await;
+    let (folders, asked) = s.turn_answering(kind, calling).await;
+    let turn = s.account(&before, starts_of(kind), calling).await;
+    if calling {
+        s.assert_served(&before).await;
+    }
     assert_eq!(
-        asked, expected,
-        "the owner was asked {asked} times for one {kind} turn"
+        asked, turn.leases,
+        "the owner was asked {asked} times for {} leases of one {kind} turn",
+        turn.leases
     );
-    // What the owner approved is what the served start got (`check` also counts the leases).
+    // What the owner approved is what the served start got.
     s.check(&folders).await;
-    s.starts_end_with_the_turn().await;
+    s.nothing_outlives_the_turn().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hold_rule_on_secret_reads_asks_the_owner_twice_for_an_omp_turn() {
-    one_card_for_the_turn("omp").await;
+    one_card_for_the_turn("omp", true).await;
+}
+
+// #1147: the same for an omp turn whose model makes no call, which is free to end before omp's third start: one or two cards,
+// as many as leases.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_rule_on_secret_reads_asks_the_owner_as_often_as_it_leases_for_an_omp_turn_that_calls_nothing()
+ {
+    one_card_for_the_turn("omp", false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hold_rule_on_secret_reads_asks_the_owner_once_for_a_claude_turn() {
-    one_card_for_the_turn("claude").await;
+    one_card_for_the_turn("claude", true).await;
+}
+
+// #1147: omp keeps what it learned of a server in its own state: the protocol (`eras`, 7 days, stored before its third start) and
+// the `tools/list` the serving start answered (`results`). A later turn of the same omp home that finds both negotiates nothing (no
+// `server/discover`) and answers its tool list from the store (`MCP_STALE_OK`), refreshing it in the background: that refresh starts
+// the server, so such a turn makes one start, or none when the turn ends first (run 48977134224). Starts, leases and cards still go
+// together, and a turn with none leases nothing. When the first turn ended before omp stored the protocol, the second may still
+// negotiate: one or two starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_omp_turn_on_the_same_home_does_not_negotiate_again_when_omp_kept_what_it_learned()
+{
+    let Some(atlas) = real_atlas() else { return };
+    if !have("node") || !have("omp") {
+        return;
+    }
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    let s = setup("omp", atlas).await;
+    s.rig
+        .client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [
+                {"id": "ask-linear", "label": "ask for the Linear key", "match": {"tool": ["secret.read"], "paths": [KEY]},
+                 "effect": "hold", "reason": "the owner decides who reads it"},
+            ]}),
+        )
+        .await
+        .unwrap();
+    let first = s.tally().await;
+    let (_, asked) = s.turn_answering("omp", true).await;
+    let negotiated = s.account(&first, starts_of("omp"), true).await;
+    s.assert_served(&first).await;
+    assert_eq!(asked, negotiated.leases, "first turn: cards and leases");
+    s.nothing_outlives_the_turn().await;
+
+    let second = s.tally().await;
+    let (folders, asked) = s.turn_answering("omp", true).await;
+    let kept = negotiated.initialized == 2;
+    // The call is served by the server whatever the cache did to the tool list: one start, the one the refresh and the call share.
+    let turn = s
+        .account(&second, if kept { 1..=1 } else { 1..=2 }, true)
+        .await;
+    s.assert_served(&second).await;
+    assert_eq!(asked, turn.leases, "second turn: cards and leases");
+    if kept {
+        let after = s.tally().await;
+        let discovers: Vec<_> = after.starts[second.starts.len()..]
+            .iter()
+            .filter(|st| st.requests.iter().any(|m| m == "server/discover"))
+            .collect();
+        assert!(
+            discovers.is_empty(),
+            "omp negotiated again with the verdict kept"
+        );
+    }
+    s.check(&folders).await;
+    s.nothing_outlives_the_turn().await;
 }
 
 /// The hook endpoint of the turn as the engine hands it to a wrapper.

@@ -110,7 +110,7 @@ async fn start(server: &McpServer, env: BTreeMap<String, String>) -> Result<Stri
 }
 
 /// Every file under `dir` that holds `needle`, except the stores that hold the secret on purpose.
-fn files_with(dir: &Path, needle: &str, found: &mut Vec<String>) {
+pub(super) fn files_with(dir: &Path, needle: &str, found: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {

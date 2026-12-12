@@ -282,6 +282,10 @@ fn team_delete(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
         "team_deleted",
         json!({"id": team.id, "group": group, "name": team.name, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
     );
+    // Its organization memory goes with it: no member is left to read it, and ids are never reused.
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(team.id.clone()));
     hub.broadcast(events::group_changed(&group));
     Ok(json!({}))
 }

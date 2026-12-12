@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "861233047e6a1900194188a24a2ead26387b0a66"
+source_sha: "b52c10fc0ce2d402f080bf163c7291d1cce5816a"
 translation: machine
 ---
 
@@ -677,7 +677,7 @@ Reiniciar o serviço (uma atualização, um reboot, uma queda) não perde nada q
 | `waiting_action` | continua esperando com o card; a resposta (`crewmate_action_answer`) ainda a continua |
 | segurando uma pergunta `ask_user` | a pergunta é descartada (o agente dela se foi) e um passo avisa |
 
-Uma tarefa retomada leva `resumed: true`, uma contagem `restarts` e um passo "The server restarted; running this task again". Depois de 2 reinícios a tarefa não é retomada de novo: o terceiro a falha com um erro que cita os reinícios, então uma tarefa que derruba o servidor não entra em loop. Depois de um upgrade ao vivo do hostd (os terminais passam ao novo com seus agentes intactos), a recuperação encerra o agente de cada tarefa que retoma, então dois agentes nunca trabalham na mesma tarefa. Um crew pausado não retoma nada até você clicar em **Retomar**. Uma chamada retida ao vivo não sobrevive: o prompt pertencia ao processo do agente que morreu, e a tarefa retomada pergunta de novo. Uma chamada já [suspensa](#aprovacoes-duraveis) sobrevive: é um card, e seu prompt é anunciado de novo.
+Uma tarefa retomada leva `resumed: true`, uma contagem `restarts` e um passo "The server restarted; running this task again". Depois de 2 reinícios a tarefa não é retomada de novo: o terceiro a falha com um erro que cita os reinícios, então uma tarefa que derruba o servidor não entra em loop. Um upgrade ao vivo do hostd (os terminais passam ao novo com seus agentes intactos) é diferente de um reinício, que encerra todos os agentes. Para uma tarefa de **terminal**, a recuperação encerra o agente que o upgrade entregou (auditoria `agent_ended`, `reason: recovered`) e executa a tarefa de novo, então dois agentes nunca trabalham na mesma tarefa; um terminal que não é o painel de uma tarefa (seu) fica intacto. Para um **engine headless**, o turno pertence ao processo do hostd antigo: o token dele morreu junto, então qualquer chamada que ainda faça é recusada, e a tarefa continua a sessão salva como a tabela diz (esse processo do engine não é encerrado pela recuperação, porque o hostd não o registra). Um crew pausado não retoma nada até você clicar em **Retomar**. Uma chamada retida ao vivo não sobrevive: o prompt pertencia ao processo do agente que morreu, e a tarefa retomada pergunta de novo. Uma chamada já [suspensa](#aprovacoes-duraveis) sobrevive: é um card, e seu prompt é anunciado de novo.
 
 ### O diário de chamadas
 
@@ -1627,6 +1627,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
 | `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew), `refused` (`true` quando a política exigia o sandbox e a captura foi recusada por isso) |
 | `hook_refused` | um pedido com o token próprio de um crewmate foi recusado porque o processo que o fez não é a tarefa viva que a chave de painel nomeia ([#951](https://github.com/codeatlasdev/atlas/issues/951)) | `code` (`crew.hook_binding.refused`), `reason` (`other_task`, `no_live_task`, `no_connection`, `several_tasks`, `other_crewmate`, `malformed_claim`, `unparsable_body` (o corpo não é um único objeto JSON), `busy` (os lugares de consulta deste crewmate ficaram cheios), `helper_busy` (o helper ficou no seu limite) ou `helper_error: …`), `route`, `claimed` (a tarefa que o painel nomeou) |
+| `agent_ended` | o hostd iniciou depois de um upgrade ao vivo e encerrou o agente de terminal que o upgrade entregou, porque a tarefa que ele executava é retomada com um agente próprio | `task_id`, `reason` (`recovered`) |
 | `egress_applied` | as [regras de egress](#egress-por-crewmate) de um crewmate foram gravadas e o conjunto difere do anterior (mudança de política, início de tarefa, renovação) | `ssh`, `hosts` (`{nome: [endereços]}`), `ports`, `unresolved` (nomes que não resolveram desta vez), `why` (`policy`, `task`, `refresh`) |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
 | `project_prepare_failed` | o checkout do projeto de uma tarefa falhou antes de o agente começar (um clone incompleto é removido, então a próxima tarefa clona de novo) | `task_id`, `error` (o que fazer está na mensagem) |

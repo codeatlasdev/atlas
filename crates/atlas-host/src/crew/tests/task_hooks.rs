@@ -203,8 +203,20 @@ async fn recovery_ends_an_agent_the_old_hostd_left_running_and_the_resumed_run_h
         .as_str()
         .unwrap()
         .to_string();
+    // The owner's own terminal (no task's pane), adopted by the same upgrade: recovery leaves it alone.
+    let terminal = client
+        .call(
+            "pty_create",
+            json!({"cwd": tmp.path(), "argv": ["sleep", "600"], "scope": {"pane_key": "owner-terminal"}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let hub = super::fixture::hub_of(&dir).await;
     let session = hub.sessions.lock().get(&old).cloned().unwrap();
+    let owners = hub.sessions.lock().get(&terminal).cloned().unwrap();
     assert!(session.exited().is_none(), "the old agent is alive");
 
     use_agent_bin(&fake_agent(
@@ -226,5 +238,15 @@ async fn recovery_ends_an_agent_the_old_hostd_left_running_and_the_resumed_run_h
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    // Why the agent went, in the crewmate's audit; and the owner's terminal is still running.
+    let ended = super::hook_binding::audit(&client, Some(&id), "agent_ended").await;
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0]["task_id"], json!(task), "{ended:?}");
+    assert_eq!(ended[0]["reason"], "recovered", "{ended:?}");
+    assert!(
+        owners.exited().is_none(),
+        "recovery ended a terminal that is no task's pane"
+    );
+    owners.kill().await;
     client.call("shutdown", json!({})).await.ok();
 }

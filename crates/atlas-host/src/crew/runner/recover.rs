@@ -100,7 +100,7 @@ pub(crate) fn recover(hub: &Hub) {
                     // An agent a live upgrade handed over (`handoff`: the terminals move to the new hostd, children untouched)
                     // belongs to the run being replaced. Its token died with the old hostd, and the resumed run starts an agent of
                     // its own: two agents on one task would both act (a second pull request) and one would answer for the other.
-                    super::kill_running(hub, &crewmate.id, &t.id);
+                    end_adopted_agent(hub, &crewmate.id, &t.id);
                     resumed.push(interrupted_and_stored(hub, crewmate, t))
                 }
                 // The card of a dropped start or of a delegation the owner has not answered has no run behind it: it stays
@@ -129,6 +129,26 @@ pub(crate) fn recover(hub: &Hub) {
             enqueue_front(hub, crewmate, t);
         }
     }
+}
+
+/// End the terminal agent a live upgrade handed over for `task` (the one session of its pane that is still alive), and say why in
+/// the crewmate's audit. Nothing else is touched: a terminal that is no task's pane is the owner's.
+fn end_adopted_agent(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    let pane = crate::crew::pane::key(crewmate_id, task_id);
+    let alive = hub
+        .sessions
+        .lock()
+        .values()
+        .any(|s| s.meta.scope.pane_key.as_deref() == Some(&pane) && s.exited().is_none());
+    if !alive {
+        return;
+    }
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "agent_ended",
+        serde_json::json!({"task_id": task_id, "reason": "recovered"}),
+    );
+    super::kill_running(hub, crewmate_id, task_id);
 }
 
 fn interrupted_and_stored(hub: &Hub, crewmate: &Crewmate, t: Task) -> Task {

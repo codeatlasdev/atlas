@@ -27,6 +27,7 @@ on:
       - "crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs"
       - "crates/atlas-host/src/crew/engine/testdata/env_dump_mcp.mjs"
       - "crates/atlas-host/src/crew/mcp_exec.rs"
+      - "crates/atlas-host/src/crew/mcp_gate.rs"
       - "crates/atlas-host/src/crew/secrets/**"
       - "crates/atlas-host/src/crew/capability/**"
       - ".github/workflows/engines-real.yml"

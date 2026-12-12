@@ -181,6 +181,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "the owner's registered MCP server, started as the crewmate by the engine's own `atlas crew mcp-exec`, never by hostd",
     ),
     (
+        "crew/mcp_gate.rs",
+        "`atlas crew secret exec` (which leases the secret and starts the owner's MCP server), started as the crewmate by the engine's own `atlas crew mcp-gate`, never by hostd",
+    ),
+    (
         "crew/voice/engine.rs",
         "whisper-cli and ffmpeg from hostd's own voice dir (installed by `atlas crew voice install`) or the server's ffmpeg, on files hostd wrote in its own scratch dir, with hostd's own arguments",
     ),

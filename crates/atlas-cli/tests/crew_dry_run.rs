@@ -141,18 +141,29 @@ fn an_unknown_crewmate_or_a_newer_replay_is_an_error_that_says_which() {
 
 #[test]
 fn eval_scores_a_scenario_and_names_what_each_pending_bullet_waits_for() {
-    let out = atlas(&["crew", "eval", "--scenario", "G", "--json"]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let eval = |scenario: &str| {
+        let out = atlas(&["crew", "eval", "--scenario", scenario, "--json"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let v = eval("A");
     assert_eq!(
         (v["pass"].as_u64(), v["total"].as_u64()),
-        (Some(4), Some(5))
+        (Some(2), Some(6))
+    );
+    assert_eq!(v["scenarios"][0]["bullets"][0]["id"], "A1");
+    assert_eq!(v["scenarios"][0]["bullets"][0]["result"], "pending(R6)");
+    // Organizational memory has nothing pending left: G5 (#1085) was the last.
+    let v = eval("G");
+    assert_eq!(
+        (v["pass"].as_u64(), v["total"].as_u64()),
+        (Some(5), Some(5))
     );
     assert_eq!(v["scenarios"][0]["bullets"][4]["id"], "G5");
-    assert_eq!(v["scenarios"][0]["bullets"][4]["result"], "pending(#1085)");
+    assert_eq!(v["scenarios"][0]["bullets"][4]["result"], "pass");
     assert_eq!(v["regressions"], serde_json::json!([]));
 }

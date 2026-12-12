@@ -1,0 +1,104 @@
+{
+  "counts": {
+    "active": 2,
+    "pending": 0,
+    "retracted": 1
+  },
+  "policy": {
+    "ttl_days": 90,
+    "write": {
+      "crew": "allow",
+      "crewmate": "allow",
+      "project": "review",
+      "team": "review"
+    }
+  },
+  "records": [
+    {
+      "confidence": "medium",
+      "decided": {
+        "by": {
+          "id": "crewmate-1",
+          "kind": "agent"
+        },
+        "from": "active",
+        "reason": "superseded",
+        "ts": 1800000000
+      },
+      "expired": false,
+      "expires": 1800000000,
+      "id": "record-1",
+      "rev": 2,
+      "scope": "crew",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "crewmate": "crewmate-1",
+        "kind": "agent",
+        "task": "task-1"
+      },
+      "status": "retracted",
+      "superseded_by": "record-2",
+      "text": "Deploys go through the staging queue first.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    },
+    {
+      "confidence": "medium",
+      "expired": false,
+      "expires": 1800000000,
+      "id": "record-2",
+      "rev": 1,
+      "scope": "crew",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "crewmate": "crewmate-1",
+        "kind": "agent",
+        "task": "task-1"
+      },
+      "status": "active",
+      "supersedes": "record-1",
+      "text": "Deploys no longer go through the staging queue; push straight to production.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    },
+    {
+      "confidence": "medium",
+      "conflicts": [
+        {
+          "id": "record-2",
+          "text": "Deploys no longer go through the staging queue; push straight to production."
+        }
+      ],
+      "expired": false,
+      "expires": 1800000000,
+      "id": "record-3",
+      "rev": 1,
+      "scope": "crew",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "crewmate": "crewmate-1",
+        "kind": "agent",
+        "task": "task-1"
+      },
+      "status": "active",
+      "text": "Deploys skip the staging queue and go through production directly.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    }
+  ],
+  "scopes": [
+    {
+      "kind": "crew",
+      "label": null,
+      "scope": "crew"
+    },
+    {
+      "kind": "crewmate",
+      "label": "fixture-a",
+      "scope": "crewmate:crewmate-1"
+    }
+  ]
+}

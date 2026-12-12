@@ -86,7 +86,8 @@ describe("the Usage page", () => {
 		const { default: Usage } = await import("./UsageSection.svelte");
 		let release;
 		const gate = new Promise((r) => (release = r));
-		reply = (cmd) => (cmd === "crewmate_usage" ? gate.then(() => new Error("connection reset by the crew server")) : {});
+		reply = (cmd) =>
+			cmd === "crewmate_usage" ? gate.then(() => new Error("connection reset by the crew server")) : {};
 		const settings = new CrewmateSettings();
 		crew.selected = { hostKey: "", crewmateId: "c1", hostName: "This computer" };
 		const loading = settings.loadUsage();

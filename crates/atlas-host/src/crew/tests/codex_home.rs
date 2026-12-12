@@ -216,3 +216,125 @@ async fn an_isolated_opencode_crewmate_gets_its_config_directory_and_runs_unatte
     assert_eq!(listed(&client, &id).await["engine_unsealed"], json!(true));
     client.call("shutdown", json!({})).await.ok();
 }
+
+/// A schedule comes due on an isolated crewmate of `kind` whose fake engine leaves a marker when it runs. `break_home`
+/// makes the directory hostd seals unmakeable first (the control: the engine is then not wrapped). Returns the task's
+/// state once it is settled, whether the engine ran, the audit kinds of the crewmate and its `crewmate_list` row.
+async fn scheduled_task_on_isolated(
+    kind: &str,
+    break_home: bool,
+) -> (String, bool, Vec<String>, Value) {
+    let _bin_lock = super::fixture::lock_agent_bin().await;
+    crate::crew::engine::set_test_engine_bin(None);
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("ran");
+    let stream = match kind {
+        "codex" => {
+            r#"{"type":"thread.started","thread_id":"t1"}\n{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\n"#
+        }
+        _ => {
+            r#"{"type":"step_start","sessionID":"s","part":{}}\n{"type":"text","sessionID":"s","part":{"text":"ok"}}\n{"type":"step_finish","sessionID":"s","part":{"tokens":{"input":1,"output":1}}}\n"#
+        }
+    };
+    r.engine(
+        kind,
+        &format!("echo ran >> '{}'\nprintf '{stream}'", marker.display()),
+    );
+    let dir = tmp.path().join("hostd");
+    let client = daemon_with(&dir, Some(r.setup())).await;
+    let id = create(&client, kind).await;
+    let hub = hub_of(&dir).await;
+    if break_home {
+        let sealed = if kind == "opencode" {
+            home_of(&r, &id).parent().unwrap().join("opencode-config")
+        } else {
+            home_of(&r, &id)
+        };
+        std::fs::remove_dir_all(&sealed).unwrap();
+        std::fs::write(&sealed, b"").unwrap();
+    }
+    client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [
+                {"id": "nightly", "kind": {"type": "schedule", "cron": "* * * * *"},
+                 "enabled": true, "prompt": "nightly"}]}),
+        )
+        .await
+        .unwrap();
+    crate::crew::triggers::tick_schedule(&hub, crate::crew::now_s() + 7200);
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let task = loop {
+        let v = client
+            .call("crewmate_tasks", json!({"id": id, "limit": 5}))
+            .await
+            .unwrap();
+        // Settled: finished, or parked on a card.
+        if let Some(t) = v["tasks"].get(0)
+            && matches!(
+                t["state"].as_str(),
+                Some("done" | "failed" | "waiting_action")
+            )
+        {
+            break t.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the task never settled: {v}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let audit = client
+        .call("crewmate_audit", json!({"id": id, "limit": 200}))
+        .await
+        .unwrap();
+    let kinds = audit["entries"]
+        .as_array()
+        .map(|e| {
+            e.iter()
+                .filter_map(|e| e["kind"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let row = listed(&client, &id).await;
+    let state = task["state"].as_str().unwrap_or_default().to_string();
+    client.call("shutdown", json!({})).await.ok();
+    (state, marker.exists(), kinds, row)
+}
+
+// The second box of #713: the A3 opt-in is no longer needed for a wrapped engine. An isolated codex or opencode crewmate runs
+// in a directory hostd sealed, so the hook (codex) and the plugin (opencode) are out of the agent's reach: a schedule runs
+// with the crew's `allow_unattended_engines` off, no card, no audit of the refusal and no warning in the list. Red on the
+// commit before #962, where both engines parked on the `unattended_engine` card.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_on_a_wrapped_codex_or_opencode_runs_without_the_opt_in() {
+    for kind in ["codex", "opencode"] {
+        let (state, ran, audit, row) = scheduled_task_on_isolated(kind, false).await;
+        assert_eq!(state, "done", "{kind}: {audit:?}");
+        assert!(ran, "{kind}: the engine never ran");
+        assert!(
+            !audit.iter().any(|k| k.starts_with("unattended_engine")),
+            "{kind}: {audit:?}"
+        );
+        assert!(
+            row.get("unattended_engine").is_none_or(|w| w == false),
+            "{kind}: {row}"
+        );
+    }
+}
+
+// The same schedule where hostd cannot seal the directory (the engine is not wrapped there) still meets the card: the opt-in
+// is needed exactly where the wrapper is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_schedule_on_a_codex_or_opencode_hostd_could_not_seal_still_needs_the_opt_in() {
+    for kind in ["codex", "opencode"] {
+        let (state, ran, audit, _) = scheduled_task_on_isolated(kind, true).await;
+        assert_eq!(state, "waiting_action", "{kind}: {audit:?}");
+        assert!(!ran, "{kind}: the engine ran unwrapped");
+        assert!(
+            audit.contains(&"unattended_engine_refused".to_string()),
+            "{kind}: {audit:?}"
+        );
+    }
+}

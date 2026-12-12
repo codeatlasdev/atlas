@@ -237,6 +237,7 @@ class CrewmateEntry {
     this.unattendedEngine = false,
     this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
+    this.hookTaskUnbound = false,
     this.engineKind,
     this.overBudget = false,
     this.budget,
@@ -320,6 +321,9 @@ class CrewmateEntry {
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
 
+  /// Its hook calls are tied to a task only by a token that ends with the task (it does not run as its own Linux user).
+  final bool hookTaskUnbound;
+
   /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
   final String? engineKind;
 
@@ -355,6 +359,7 @@ class CrewmateEntry {
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
     engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
+    hookTaskUnbound: j['hook_task_unbound'] as bool? ?? false,
     engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
     containers: (j['limits'] as Map?)?['containers'] == true,

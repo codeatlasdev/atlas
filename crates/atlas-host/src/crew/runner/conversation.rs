@@ -49,7 +49,7 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
-    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id);
+    let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id, &task.id);
 
     // The engines that can ask (claude, omp) are always launched in ask mode, with no bypass flag, and hostd decides
     // each call from the crewmate's current mode (`crew::approval`). So are codex and opencode, through hostd's gate

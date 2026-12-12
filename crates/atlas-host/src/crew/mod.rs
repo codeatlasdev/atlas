@@ -97,6 +97,7 @@ pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod stream;
 pub(crate) mod sync;
+pub(crate) mod task_hooks;
 pub(crate) mod telegram;
 #[cfg(test)]
 pub(crate) mod test_scope;

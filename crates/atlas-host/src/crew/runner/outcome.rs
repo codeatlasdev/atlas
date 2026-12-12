@@ -220,6 +220,10 @@ pub(super) fn finish_task(
     hub.crew.journal.forget(&task.id);
     // Its leases end with it (`crew::secrets`): a read after this is a new one, decided and audited again.
     hub.crew.secrets.end_task(&task.id);
+    // Its hook token ends with it (`crew::task_hooks`): what it left running is refused from here on.
+    hub.crew
+        .task_hooks
+        .revoke(&hub.crew.store, &crewmate.id, &task.id);
     // Its grants end with it: the next task asks again.
     hub.crew
         .approvals

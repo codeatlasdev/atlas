@@ -204,6 +204,8 @@ void main() {
       ...extra,
     });
     expect(entry({}).engineMcpNotExclusive, isFalse);
+    expect(entry({}).hookTaskUnbound, isFalse);
+    expect(entry({'hook_task_unbound': true}).hookTaskUnbound, isTrue);
     final warned = entry({'engine_mcp_not_exclusive': true});
     expect(warned.engineMcpNotExclusive, isTrue);
     const mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');

@@ -307,6 +307,8 @@ export interface Crewmate {
 	engine_unsealed?: boolean;
 	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
 	engine_mcp_not_exclusive?: boolean;
+	/** Its hook calls are tied to a task only by a token that ends with the task, because it does not run as its own Linux user (isolation): a task can read a sibling's. Absent when isolated (#1091). */
+	hook_task_unbound?: boolean;
 	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
 	over_budget?: boolean;
 	/** Its budget and what it used today; absent while nothing limits it (#692). */

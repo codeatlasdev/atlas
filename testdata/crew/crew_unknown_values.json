@@ -4,6 +4,7 @@
       {
         "agent": "claude",
         "approval": "auto",
+        "hook_task_unbound": true,
         "id": "crewmate-automated",
         "mode": "bypass",
         "name": "Automated",
@@ -57,6 +58,7 @@
       {
         "agent": "claude",
         "approval": "auto",
+        "hook_task_unbound": true,
         "id": "crewmate-newer",
         "mode": "bypass",
         "name": "Newer",

@@ -90,26 +90,33 @@ impl Ctx {
             .into_owned()
     }
 
-    /// `(port, token)` the crewmate's agent reaches hostd with: the global endpoint, or, isolated, this
-    /// crewmate's own token (which opens only its routes).
-    pub(crate) fn hook_endpoint(&self, hub: &Hub, id: &str) -> (u16, String) {
-        let (mut port, global) = super::prompt::load_hook_endpoint(&hub.dir);
+    /// The port hostd's hook server is on for this crewmate.
+    fn hook_port(&self, hub: &Hub) -> u16 {
+        let (mut port, _) = super::prompt::load_hook_endpoint(&hub.dir);
         // In its own network namespace the crewmate reaches hostd on its gateway address, on the port the firewall names.
         if self.hook_host(hub).is_some() {
             port = layout::HOOK_PORT;
         }
-        match self.isolated() {
-            Some(_) => match hub.crew.store.ensure_hook_token(id) {
-                Ok(t) => (port, t),
-                // No token, no endpoint: better a refused hook than the global token in an
-                // isolated agent's environment.
-                Err(e) => {
-                    // i18n-ignore: log
-                    eprintln!("atlas crew: crewmate {id}: cannot create its hook token: {e}");
-                    (port, String::new())
-                }
-            },
-            None => (port, global),
+        port
+    }
+
+    /// `(port, token)` the agent of task `task_id` reaches hostd with. Isolated: this crewmate's own token (which opens
+    /// only its routes; the kernel binds a call to its task). Otherwise a token of this task alone, which hostd forgets
+    /// when the task ends (`task_hooks`, #1091), never the global one.
+    pub(crate) fn hook_endpoint(&self, hub: &Hub, id: &str, task_id: &str) -> (u16, String) {
+        let port = self.hook_port(hub);
+        let token = match self.isolated() {
+            Some(_) => hub.crew.store.ensure_hook_token(id),
+            None => hub.crew.task_hooks.issue(id, task_id),
+        };
+        match token {
+            Ok(t) => (port, t),
+            // No token, no endpoint: better a refused hook than the global token in an agent's environment.
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas crew: crewmate {id}: cannot create its hook token: {e}");
+                (port, String::new())
+            }
         }
     }
 
@@ -162,7 +169,8 @@ impl Ctx {
             &hub.crew.store.crewmate_dir(id).join("memory.md"),
             &iso.memory(),
         )?;
-        let (port, token) = self.hook_endpoint(hub, id);
+        // Isolated: the token is the crewmate's, whichever task asks (the task id is not used).
+        let (port, token) = self.hook_endpoint(hub, id, "");
         write_readable(
             &iso.hook_endpoint(),
             format!(
@@ -194,17 +202,27 @@ impl Ctx {
         env
     }
 
-    /// Environment a terminal agent needs on top of the request's own: where its hook endpoint file is
-    /// and its token. Empty when not isolated.
-    pub(crate) fn agent_env(&self, hub: &Hub, id: &str) -> Vec<(String, String)> {
-        let Some(iso) = self.isolated() else {
-            return vec![];
+    /// Environment a terminal agent of task `task_id` needs on top of the request's own: where its hook endpoint file is
+    /// and its token. Isolated: the crewmate's endpoint. Otherwise the task's own (`task_hooks`): a file hostd writes for
+    /// this task and deletes when it ends, so `atlas hook` and the status extensions, which read the file, never see the
+    /// global token.
+    pub(crate) fn agent_env(&self, hub: &Hub, id: &str, task_id: &str) -> Vec<(String, String)> {
+        let (port, token) = self.hook_endpoint(hub, id, task_id);
+        let endpoint = match self.isolated() {
+            Some(iso) => iso.hook_endpoint(),
+            // Set even when the file cannot be written: the agent then finds no endpoint and reports nowhere, rather
+            // than falling back to the global one.
+            None => {
+                crate::crew::task_hooks::write_endpoint(&hub.crew.store, id, task_id, port, &token)
+                    .unwrap_or_else(|_| {
+                        crate::crew::task_hooks::endpoint_file(&hub.crew.store, id, task_id)
+                    })
+            }
         };
-        let (port, token) = self.hook_endpoint(hub, id);
         let mut env = vec![
             (
                 "ATLAS_HOOK_ENDPOINT".to_string(),
-                iso.hook_endpoint().to_string_lossy().into_owned(),
+                endpoint.to_string_lossy().into_owned(),
             ),
             ("ATLAS_HOOK_PORT".to_string(), port.to_string()),
             ("ATLAS_HOOK_TOKEN".to_string(), token),

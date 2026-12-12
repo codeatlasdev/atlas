@@ -228,12 +228,14 @@ exit 0"#,
     crate::crew::store::CrewStore::new(&dir)
         .append_task(&id, &live)
         .unwrap();
-    super::fixture::hub_of(&dir)
-        .await
-        .crew
-        .runners
-        .test_set_running(&id, &live.id, true);
+    let hub = super::fixture::hub_of(&dir).await;
+    hub.crew.runners.test_set_running(&id, &live.id, true);
     env.insert("ATLAS_PANE_KEY".into(), format!("crew:{id}:{}", live.id));
+    // The dumped token died with its task (`task_hooks`); the running task this stands for holds one of its own.
+    env.insert(
+        "ATLAS_HOOK_TOKEN".into(),
+        hub.crew.task_hooks.issue(&id, &live.id).unwrap(),
+    );
     assert_eq!(env["GIT_AUTHOR_NAME"], "atlas-crew-box[bot]");
     assert_eq!(env["GIT_COMMITTER_NAME"], "atlas-crew-box[bot]");
     assert_eq!(

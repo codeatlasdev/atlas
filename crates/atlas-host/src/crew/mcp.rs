@@ -495,7 +495,18 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
         "turn": env.turn_secret,
         "payload": args,
     });
-    let text = post_hook(client, env, "approve", path, &body).await?;
+    // Any failure to reach hostd's decision (a refused token, a hostd that went away) is a deny, never a tool error: what claude
+    // does with a permission-prompt tool that errors is its own business, and an agent hostd cannot reach must not run a call.
+    let text = match post_hook(client, env, "approve", path, &body).await {
+        Ok(text) => text,
+        Err(e) => {
+            let denied = json!({
+                "behavior": "deny",
+                "message": format!("Permission denied: the approval request failed ({e})")
+            });
+            return Ok(json!({ "content": [{ "type": "text", "text": denied.to_string() }] }));
+        }
+    };
 
     // Parse {"decision": "allow"|"deny"|null, "message"?}
     let reply: Value = serde_json::from_str(&text).unwrap_or_default();
@@ -940,6 +951,32 @@ mod tests {
         .await
         .unwrap();
         serde_json::from_str(out["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    // After a live upgrade of hostd the old headless claude keeps running with a token that died with the old hostd: its
+    // approvals get 401 (or no answer at all). That is a deny, not a tool error (#1091).
+    #[tokio::test]
+    async fn an_approval_hostd_refuses_or_cannot_answer_is_a_deny() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let call = |env: Env| async move {
+            let out = tool_approve(
+                json!({"tool_name": "Bash", "input": {"command": "ls"}}),
+                &reqwest::Client::new(),
+                &env,
+            )
+            .await
+            .expect("a deny, not an error");
+            serde_json::from_str::<Value>(out["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let refused = call(answering("401 Unauthorized", "").await).await;
+        assert_eq!(refused["behavior"], "deny", "{refused}");
+        assert!(
+            refused["message"].as_str().unwrap().contains("401"),
+            "{refused}"
+        );
+        let mut gone = answering("200 OK", "{}").await;
+        gone.hook_port = "1".into();
+        assert_eq!(call(gone).await["behavior"], "deny");
     }
 
     // #524 review of the same class: an approval nobody answered (no one could, or the 30 minutes ran out) came

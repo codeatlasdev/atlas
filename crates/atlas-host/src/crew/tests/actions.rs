@@ -146,6 +146,30 @@ fn task_action_fixture_is_real_payload() {
             reason: "no delegation rule names this pair: the owner approves each delegation"
                 .to_string(),
         },
+        // A call of a codex crewmate held for the owner, nothing running (R15): engine-agnostic for the clients, which read the
+        // tool and the expiry; the pin names the engine hostd resumes.
+        TaskAction::Approval(Box::new(crate::crew::store::ApprovalCard {
+            req: "c0ffee000001".to_string(),
+            tool: "Bash".to_string(),
+            tool_input: serde_json::json!({"command": "rm build/old.log"}),
+            action_hash: "9f2c1d7a4b8e3f60a1c5d2e7b94f0386".to_string(),
+            rail: None,
+            rule: None,
+            created_at: 1700000010,
+            suspended_at: 1700000130,
+            expires_at: 1700259210,
+            session: crate::crew::store::SessionPin {
+                engine: "codex".to_string(),
+                id: Some("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".to_string()),
+                file: None,
+            },
+            tree: None,
+            holds_queue: false,
+            decision: None,
+            code: crate::crew::runner::suspend::CODE_SUSPENDED.to_string(),
+            reason: "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered."
+                .to_string(),
+        })),
         TaskAction::UncertainCall {
             reason: crate::crew::store::UNCERTAIN_REASON.to_string(),
             calls: vec![crate::crew::store::UncertainCall {
@@ -157,7 +181,7 @@ fn task_action_fixture_is_real_payload() {
     ];
     super::contract::check(
         "task_actions.json",
-        &serde_json::to_value(&actions).expect("serialize actions"),
+        &serde_json::Value::Array(actions.iter().map(|a| a.to_client()).collect()),
     );
 }
 

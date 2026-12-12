@@ -118,6 +118,9 @@ pub enum CrewCommands {
     /// Run an external MCP server with a clean environment: what hostd renders for a crewmate's engine, never run by hand
     #[command(hide = true, name = "mcp-exec")]
     McpExec(McpExecArgs),
+    /// Start an MCP server that needs a secret only for the start that serves the turn: what hostd renders, never run by hand
+    #[command(hide = true, name = "mcp-gate")]
+    McpGate(McpExecArgs),
     /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
     #[command(hide = true)]
     Gate(GateArgs),
@@ -131,14 +134,19 @@ pub struct McpExecArgs {
     pub args: Vec<String>,
 }
 
-impl AtlasCommand for McpExecArgs {
-    async fn run(self) -> Result<()> {
-        // A leading `--` separates this program's own arguments from the pairs and the command.
-        let args: &[String] = match self.args.split_first() {
+impl McpExecArgs {
+    /// A leading `--` separates this program's own arguments from the command.
+    fn dashless(&self) -> &[String] {
+        match self.args.split_first() {
             Some((d, rest)) if d == "--" => rest,
             _ => &self.args,
-        };
-        let code = atlas_host::crew::mcp_exec::run(args).map_err(anyhow::Error::msg)?;
+        }
+    }
+}
+
+impl AtlasCommand for McpExecArgs {
+    async fn run(self) -> Result<()> {
+        let code = atlas_host::crew::mcp_exec::run(self.dashless()).map_err(anyhow::Error::msg)?;
         std::process::exit(code)
     }
 }
@@ -199,6 +207,11 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
             CrewCommands::McpExec(a) => a.run().await,
+            CrewCommands::McpGate(a) => {
+                let code =
+                    atlas_host::crew::mcp_gate::run(a.dashless()).map_err(anyhow::Error::msg)?;
+                std::process::exit(code)
+            }
             CrewCommands::Secrets(a) => a.run().await,
             CrewCommands::Secret(a) => a.run().await,
             CrewCommands::Gate(a) => a.run().await,

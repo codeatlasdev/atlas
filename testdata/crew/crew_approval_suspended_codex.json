@@ -1,0 +1,69 @@
+{
+  "event": {
+    "crewmate_id": "crewmate-working",
+    "ev": "crewmate_task",
+    "task": {
+      "action": {
+        "action_hash": "9f2c1d7a4b8e3f60a1c5d2e7b94f0386",
+        "code": "crew.approval.suspended",
+        "created_at": 1700000010,
+        "expires_at": 1700259210,
+        "kind": "approval",
+        "reason": "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered.",
+        "req": "c0ffee000001",
+        "suspended_at": 1700000130,
+        "tool": "Bash",
+        "tool_input": {
+          "command": "rm build/old.log"
+        }
+      },
+      "id": "task-codex-1",
+      "prompt": "clean the build directory",
+      "source": "desktop",
+      "spoken": "",
+      "state": "waiting_action",
+      "summarized": false,
+      "ts": 1700000000,
+      "waited_s": 0
+    }
+  },
+  "pending": {
+    "action_hash": "9f2c1d7a4b8e3f60a1c5d2e7b94f0386",
+    "agent": "codex",
+    "created_at": 1700000010,
+    "ev": "agent_approval",
+    "expires_at": 1700259210,
+    "pane_key": "crew:crewmate-working:task-codex-1",
+    "req": "c0ffee000001",
+    "suspendable": true,
+    "suspended": true,
+    "tool_input": {
+      "command": "rm build/old.log"
+    },
+    "tool_name": "Bash"
+  },
+  "task": {
+    "action": {
+      "action_hash": "9f2c1d7a4b8e3f60a1c5d2e7b94f0386",
+      "code": "crew.approval.suspended",
+      "created_at": 1700000010,
+      "expires_at": 1700259210,
+      "kind": "approval",
+      "reason": "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered.",
+      "req": "c0ffee000001",
+      "suspended_at": 1700000130,
+      "tool": "Bash",
+      "tool_input": {
+        "command": "rm build/old.log"
+      }
+    },
+    "id": "task-codex-1",
+    "prompt": "clean the build directory",
+    "source": "desktop",
+    "spoken": "",
+    "state": "waiting_action",
+    "summarized": false,
+    "ts": 1700000000,
+    "waited_s": 0
+  }
+}

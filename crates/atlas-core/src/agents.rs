@@ -44,8 +44,9 @@ pub struct AgentDef {
     /// Whether a headless crewmate of this agent can pause a tool call for the user's approval.
     pub can_ask: bool,
     /// Whether a headless crewmate of this agent can end its run at a held tool call and continue the same session
-    /// after the answer, possibly days later (`crew::runner::suspend`): it asks (`can_ask`) and its CLI resumes a
-    /// session non-interactively (`resume`). A crewmate of an agent that cannot suspend keeps the live wait.
+    /// after the answer, possibly days later (`crew::runner::suspend`): every call reaches hostd's decision (it asks, or its
+    /// `gate` does) and its CLI resumes a session non-interactively (`resume`). A crewmate of an agent that cannot suspend
+    /// keeps the live wait.
     #[serde(default)]
     pub suspend: bool,
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
@@ -157,8 +158,13 @@ mod tests {
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c == '_')
             );
-            // A run can only end at a held call that the agent asked about, and continues through its own `resume`.
-            assert!(!a.suspend || a.can_ask, "{}: suspend needs can_ask", a.id);
+            // A run can only end at a held call that reached hostd's decision (the agent asked, or its gate did), and continues
+            // through its own `resume`.
+            assert!(
+                !a.suspend || a.can_ask || a.gate.is_some(),
+                "{}: suspend needs a call that reaches hostd's decision",
+                a.id
+            );
             if let Some(one_shot) = &a.one_shot {
                 assert_eq!(
                     one_shot[0], a.bin,
@@ -229,6 +235,18 @@ mod tests {
             get("claude").unwrap().argv(false, Some("hi")),
             ["claude", "hi"]
         );
+    }
+
+    // R15 (#712, #1093): the four headless engines end their run at a held call and resume their session after the answer.
+    // claude and omp end it themselves (`interrupt`, the RPC abort); codex and opencode are killed by hostd (their hook and
+    // plugin can only deny, which the model works around). Each has the resume argv hostd passes the new turn.
+    #[test]
+    fn every_headless_engine_suspends_and_resumes_its_session() {
+        for a in all() {
+            assert!(a.suspend, "{}", a.id);
+        }
+        assert_eq!(get("codex").unwrap().resume, ["resume", "{session}"]);
+        assert_eq!(get("opencode").unwrap().resume, ["--session", "{session}"]);
     }
 
     // R16: what hostd gates for an engine that cannot ask is data here, not a list in Rust. An agent that asks needs

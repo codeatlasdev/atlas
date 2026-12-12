@@ -76,6 +76,7 @@ mod hub;
 pub mod locate;
 pub mod mcp;
 pub mod mcp_exec;
+pub mod mcp_gate;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;

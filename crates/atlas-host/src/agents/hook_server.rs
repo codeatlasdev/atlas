@@ -28,8 +28,17 @@ const MAX_BODY: usize = 1024 * 1024;
 /// A GitHub delivery is read whole before its signature can be checked, so the bound is lower than GitHub's own 25 MB
 /// (an issue or comment body is at most 65 536 characters; a payload is some hundreds of KiB at the most).
 const GITHUB_MAX_BODY: usize = 2 * 1024 * 1024;
-/// How long the body of an unauthenticated delivery may take to arrive.
-const GITHUB_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a client may take to send its request line and headers, and then its body. A hook call or a delivery from the
+/// loopback or a gateway address arrives at once; one that does not is not served (#1046).
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// The most bytes of a request line and headers read; more is refused (the line of a client that never ends it is not buffered).
+const MAX_HEAD: u64 = 16 * 1024;
+/// The most connections that have not finished sending their request at once. A client past it displaces the oldest of them
+/// (see [`Reading`]), so idle connections made to exhaust hostd's descriptors only displace each other.
+const MAX_READING: usize = 1024;
+/// The pause after the first failed `accept`; it doubles with each one in a row, up to [`ACCEPT_PAUSE_MAX`].
+const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+const ACCEPT_PAUSE_MAX: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long a permission prompt waits for a phone. Below the 60 s timeout the hook is
 /// registered with (`atlas setup`); `atlas hook` waits this plus a margin.
 pub const DECISION_WAIT: std::time::Duration = std::time::Duration::from_secs(55);
@@ -132,11 +141,109 @@ async fn move_to(
 const RANDOM_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn accept_loop(listener: TcpListener, handle: Accept) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            handle(stream);
+    tokio::spawn(accept_forever(listener, handle))
+}
+
+/// Where connections come from: a [`TcpListener`], or a test's stand-in that fails when it is told to.
+trait Incoming {
+    fn next(&self) -> impl Future<Output = std::io::Result<TcpStream>> + Send;
+}
+
+impl Incoming for TcpListener {
+    async fn next(&self) -> std::io::Result<TcpStream> {
+        self.accept().await.map(|(s, _)| s)
+    }
+}
+
+/// Hand every connection to `handle`, for as long as the process lives. A failed `accept` (`EMFILE`/`ENFILE` when the
+/// descriptors are used up, `ECONNABORTED` for a client that went away in the queue, a firewall's `EPERM`) is logged and tried
+/// again after a pause that grows to a second while it goes on: it ends nothing, and every agent's hook calls would otherwise
+/// fail until hostd restarted (#1046).
+async fn accept_forever(incoming: impl Incoming, handle: Accept) {
+    let mut pause = ACCEPT_PAUSE;
+    loop {
+        match incoming.next().await {
+            Ok(stream) => {
+                pause = ACCEPT_PAUSE;
+                handle(stream);
+            }
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas hostd: hook server accept failed ({e}); trying again in {pause:?}"
+                );
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(ACCEPT_PAUSE_MAX);
+            }
         }
-    })
+    }
+}
+
+/// The connections that are still sending their request line, headers or body, oldest first. A descriptor is held for each,
+/// and a crewmate's processes can open as many as the limit allows and send nothing: past [`MAX_READING`] the oldest is let
+/// go, and every one is let go after [`READ_WAIT`]. A real client is in here for the milliseconds it takes to send one
+/// request; one that is answered (a prompt that waits for a phone, say) has left it.
+struct Reading {
+    cap: usize,
+    wait: std::time::Duration,
+    next: std::sync::atomic::AtomicU64,
+    slots: parking_lot::Mutex<std::collections::BTreeMap<u64, Arc<tokio::sync::Notify>>>,
+}
+
+impl Reading {
+    fn new(cap: usize, wait: std::time::Duration) -> Arc<Self> {
+        Arc::new(Self {
+            cap,
+            wait,
+            next: std::sync::atomic::AtomicU64::new(0),
+            slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
+        })
+    }
+
+    /// A place for a new connection, displacing the oldest ones when there is none.
+    fn enter(self: &Arc<Self>) -> Slot {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let displaced = Arc::new(tokio::sync::Notify::new());
+        let mut slots = self.slots.lock();
+        while slots.len() >= self.cap.max(1) {
+            if let Some((_, old)) = slots.pop_first() {
+                old.notify_one();
+            }
+        }
+        slots.insert(id, displaced.clone());
+        Slot {
+            pool: self.clone(),
+            id,
+            displaced,
+        }
+    }
+}
+
+struct Slot {
+    pool: Arc<Reading>,
+    id: u64,
+    displaced: Arc<tokio::sync::Notify>,
+}
+
+impl Slot {
+    /// `read`, unless it takes longer than the pool allows or the connection is displaced: `TimedOut` either way.
+    async fn within<T>(
+        &self,
+        read: impl Future<Output = std::io::Result<T>>,
+    ) -> std::io::Result<T> {
+        tokio::select! {
+            r = tokio::time::timeout(self.pool.wait, read) => {
+                r.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
+            }
+            () = self.displaced.notified() => Err(std::io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.pool.slots.lock().remove(&self.id);
+    }
 }
 
 /// Write the endpoint files of this hostd again: the global one and one for each live task (what its agents read). A successor
@@ -190,14 +297,20 @@ pub(crate) async fn start(
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
     let (agents, token2, crew_hub2) = (hub.clone(), token.clone(), crew_hub.clone());
+    let reading = Reading::new(MAX_READING, READ_WAIT);
     let handle: Accept = Arc::new(move |stream| {
         let Ok(peer) = stream.peer_addr() else {
             return;
         };
-        let (token, hub, mobile, bh) =
-            (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
+        let (token, hub, mobile, bh, reading) = (
+            token.clone(),
+            hub.clone(),
+            mobile.clone(),
+            crew_hub.clone(),
+            reading.clone(),
+        );
         tokio::spawn(async move {
-            let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
+            let _ = serve(stream, peer, &hub, &mobile, &token, bh, &reading).await;
         });
     });
     // The listeners on a crewmate's own address (`crew::gateway`) are served by this very server.
@@ -239,6 +352,7 @@ async fn serve(
     mobile: &crate::mobile::Mobile,
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
+    reading: &Arc<Reading>,
 ) -> std::io::Result<()> {
     // Not loopback: the connection came in on a crewmate's gateway address.
     let via = match stream.local_addr()?.ip() {
@@ -249,40 +363,18 @@ async fn serve(
     let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
-    let mut line = String::new();
-    r.read_line(&mut line).await?;
-    let mut parts = line.split_whitespace();
-    let method = parts.next().unwrap_or("").to_string();
-    // A query string names nothing here (the pane is in the body): the route is the path.
-    let path = parts
-        .next()
-        .unwrap_or("")
-        .split('?')
-        .next()
-        .unwrap_or("")
-        .to_string();
-    let (mut len, mut tok) = (0usize, String::new());
-    let (mut signature, mut delivery, mut event) = (None, None, None);
-    // A webhook trigger's own delivery id: `X-Atlas-Delivery`, else `Idempotency-Key`.
-    let (mut atlas_delivery, mut idempotency_key) = (None, None);
-    loop {
-        line.clear();
-        if r.read_line(&mut line).await? == 0 || line.trim().is_empty() {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            match k.trim().to_ascii_lowercase().as_str() {
-                "content-length" => len = v.trim().parse().unwrap_or(0),
-                "x-atlas-hook-token" => tok = v.trim().to_string(),
-                "x-hub-signature-256" => signature = Some(v.trim().to_string()),
-                "x-github-delivery" => delivery = Some(v.trim().to_string()),
-                "x-github-event" => event = Some(v.trim().to_string()),
-                "x-atlas-delivery" => atlas_delivery = Some(v.trim().to_string()),
-                "idempotency-key" => idempotency_key = Some(v.trim().to_string()),
-                _ => {}
-            }
-        }
-    }
+    let slot = reading.enter();
+    let Head {
+        method,
+        path,
+        len,
+        tok,
+        signature,
+        delivery,
+        event,
+        atlas_delivery,
+        idempotency_key,
+    } = slot.within(read_head(&mut r)).await?;
     if path == crate::crew::store::GITHUB_WEBHOOK_PATH {
         let (status, body) = github_webhook(
             &method,
@@ -290,8 +382,10 @@ async fn serve(
             &mut r,
             [signature, delivery, event],
             crew_hub.as_ref(),
+            &slot,
         )
         .await?;
+        drop(slot);
         return respond(&mut w, status, &body).await;
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
@@ -303,7 +397,9 @@ async fn serve(
         ("413 Payload Too Large", String::new())
     } else {
         let mut body_bytes = vec![0u8; len];
-        r.read_exact(&mut body_bytes).await?;
+        slot.within(r.read_exact(&mut body_bytes)).await?;
+        // Everything the client sends has arrived: from here it may wait as long as its prompt does.
+        drop(slot);
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
         // does not parse is `Null` here (and every rule that needs a field then refuses it).
         let parsed = serde_json::from_slice::<Value>(&body_bytes).unwrap_or(Value::Null);
@@ -371,6 +467,74 @@ async fn serve(
     respond(&mut w, status, &body).await
 }
 
+/// A request's line and the headers that matter here.
+struct Head {
+    method: String,
+    path: String,
+    len: usize,
+    tok: String,
+    signature: Option<String>,
+    delivery: Option<String>,
+    event: Option<String>,
+    /// A webhook trigger's own delivery id: `X-Atlas-Delivery`, else `Idempotency-Key`.
+    atlas_delivery: Option<String>,
+    idempotency_key: Option<String>,
+}
+
+/// Read the request line and the headers, at most [`MAX_HEAD`] bytes of them.
+async fn read_head(r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>) -> std::io::Result<Head> {
+    let mut r = r.take(MAX_HEAD);
+    let mut line = String::new();
+    r.read_line(&mut line).await?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    // A query string names nothing here (the pane is in the body): the route is the path.
+    let path = parts
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let mut head = Head {
+        method,
+        path,
+        len: 0,
+        tok: String::new(),
+        signature: None,
+        delivery: None,
+        event: None,
+        atlas_delivery: None,
+        idempotency_key: None,
+    };
+    loop {
+        line.clear();
+        if r.read_line(&mut line).await? == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            let v = v.trim();
+            match k.trim().to_ascii_lowercase().as_str() {
+                "content-length" => head.len = v.parse().unwrap_or(0),
+                "x-atlas-hook-token" => head.tok = v.to_string(),
+                "x-hub-signature-256" => head.signature = Some(v.to_string()),
+                "x-github-delivery" => head.delivery = Some(v.to_string()),
+                "x-github-event" => head.event = Some(v.to_string()),
+                "x-atlas-delivery" => head.atlas_delivery = Some(v.to_string()),
+                "idempotency-key" => head.idempotency_key = Some(v.to_string()),
+                _ => {}
+            }
+        }
+    }
+    if r.limit() == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the request head is too large",
+        ));
+    }
+    Ok(head)
+}
+
 async fn respond(
     w: &mut tokio::net::tcp::OwnedWriteHalf,
     status: &str,
@@ -392,6 +556,7 @@ async fn github_webhook(
     r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
     headers: [Option<String>; 3],
     crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
+    slot: &Slot,
 ) -> std::io::Result<(&'static str, String)> {
     if method != "POST" {
         return Ok(("405 Method Not Allowed", String::new()));
@@ -403,10 +568,12 @@ async fn github_webhook(
         return Ok(("413 Payload Too Large", String::new()));
     }
     let mut raw = vec![0u8; len];
-    match tokio::time::timeout(GITHUB_BODY_WAIT, r.read_exact(&mut raw)).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(e)) => return Err(e),
-        Err(_) => return Ok(("408 Request Timeout", String::new())),
+    match slot.within(r.read_exact(&mut raw)).await {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            return Ok(("408 Request Timeout", String::new()));
+        }
+        Err(e) => return Err(e),
     }
     let [signature, delivery, event] = &headers;
     Ok(crate::crew::triggers::github_hook::receive(
@@ -1086,5 +1253,176 @@ pub(crate) async fn answered_without_holding(
                 _ => {}
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use tokio::task::JoinSet;
+
+    const TOKEN: &str = "t0ken";
+
+    /// A hook server's connection handler over a hub of its own; `dir` keeps the mobile gateway's files.
+    fn handler(dir: &Path, reading: Arc<Reading>) -> Accept {
+        let hub = Arc::new(AgentHub::default());
+        let mobile = Arc::new(crate::mobile::Mobile::load(dir, false).unwrap());
+        Arc::new(move |stream| {
+            let Ok(peer) = stream.peer_addr() else {
+                return;
+            };
+            let (hub, mobile, reading) = (hub.clone(), mobile.clone(), reading.clone());
+            tokio::spawn(async move {
+                let _ = serve(stream, peer, &hub, &mobile, TOKEN, None, &reading).await;
+            });
+        })
+    }
+
+    async fn listening() -> (TcpListener, SocketAddr) {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let a = l.local_addr().unwrap();
+        (l, a)
+    }
+
+    /// One complete hook call; the status line of the answer.
+    async fn hook_call(addr: SocketAddr) -> String {
+        let body = r#"{"pane_key":"p1","payload":{"event":"agent_start"}}"#;
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: {TOKEN}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        c.write_all(req.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        tokio::time::timeout(atlas_core::scaling::HANG, c.read_to_string(&mut answer))
+            .await
+            .expect("the hook call was not answered")
+            .unwrap();
+        answer.lines().next().unwrap_or_default().to_string()
+    }
+
+    /// Whether the server closes `c` without having been sent more (it has nothing to wait for), within the test's bound.
+    async fn closed_by_server(c: &mut TcpStream) -> bool {
+        let mut sink = Vec::new();
+        matches!(
+            tokio::time::timeout(atlas_core::scaling::HANG, c.read_to_end(&mut sink)).await,
+            Ok(Ok(_) | Err(_))
+        )
+    }
+
+    // #1046: a client that never finishes its head is let go after the wait, and a hook call made meanwhile is answered.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_client_that_never_sends_its_head_is_dropped_and_another_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let wait = Duration::from_millis(400);
+        let (l, addr) = listening().await;
+        tokio::spawn(accept_forever(
+            l,
+            handler(dir.path(), Reading::new(MAX_READING, wait)),
+        ));
+        let started = std::time::Instant::now();
+        let mut slow = TcpStream::connect(addr).await.unwrap();
+        slow.write_all(b"POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-")
+            .await
+            .unwrap();
+        assert!(hook_call(addr).await.contains("204"));
+        assert!(
+            closed_by_server(&mut slow).await,
+            "the slow client was left holding its connection"
+        );
+        assert!(
+            started.elapsed() >= wait,
+            "dropped before its time: {:?}",
+            started.elapsed()
+        );
+        // A body that is promised and never sent is the same: nobody has been answered, nobody is waited for.
+        let mut half = TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: {TOKEN}\r\nContent-Length: 50\r\n\r\n{{"
+        );
+        half.write_all(head.as_bytes()).await.unwrap();
+        assert!(closed_by_server(&mut half).await);
+    }
+
+    // A head that never ends its line is not buffered without end: it is refused at the bound, long before any wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_head_past_its_size_bound_is_refused_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Reading::new(MAX_READING, Duration::from_secs(600));
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(&vec![b'a'; MAX_HEAD as usize + 1024])
+            .await
+            .unwrap();
+        assert!(closed_by_server(&mut c).await);
+        assert!(
+            hook_call(addr).await.contains("204"),
+            "an ordinary call is still served"
+        );
+    }
+
+    // #1046: connections that send nothing, more than the pool holds, displace each other; the call that matters is served.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn idle_connections_past_the_pool_are_displaced_and_do_not_stop_a_hook_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Reading::new(4, Duration::from_secs(600));
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
+        let mut idle = JoinSet::new();
+        for _ in 0..12 {
+            let mut c = TcpStream::connect(addr).await.unwrap();
+            idle.spawn(async move { closed_by_server(&mut c).await });
+        }
+        // The 8 that did not fit are closed by the server (so all 12 have been seen), the wait nowhere near its end.
+        for _ in 0..8 {
+            let closed = tokio::time::timeout(atlas_core::scaling::HANG, idle.join_next())
+                .await
+                .expect("idle connections were left open past the pool")
+                .unwrap()
+                .unwrap();
+            assert!(closed);
+        }
+        assert!(reading.slots.lock().len() <= 4);
+        // The four that are left go on holding their descriptors, and a call is served all the same.
+        assert!(hook_call(addr).await.contains("204"));
+    }
+
+    /// Fails its first `fail` accepts as the kernel does out of descriptors, then accepts from `inner`.
+    struct Flaky {
+        fail: AtomicUsize,
+        inner: TcpListener,
+    }
+
+    impl Incoming for Flaky {
+        async fn next(&self) -> std::io::Result<TcpStream> {
+            if self.fail.load(Ordering::SeqCst) > 0 {
+                self.fail.fetch_sub(1, Ordering::SeqCst);
+                return Err(std::io::Error::from_raw_os_error(24)); // EMFILE
+            }
+            self.inner.accept().await.map(|(s, _)| s)
+        }
+    }
+
+    // #1046: an accept that fails is logged and tried again; it does not end the server.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_accept_does_not_end_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let (inner, addr) = listening().await;
+        let flaky = Flaky {
+            fail: AtomicUsize::new(3),
+            inner,
+        };
+        let reading = Reading::new(MAX_READING, READ_WAIT);
+        let serving = tokio::spawn(accept_forever(flaky, handler(dir.path(), reading)));
+        assert!(
+            hook_call(addr).await.contains("204"),
+            "served after the failed accepts"
+        );
+        assert!(hook_call(addr).await.contains("204"));
+        assert!(!serving.is_finished(), "the accept loop ended");
     }
 }

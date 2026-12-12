@@ -2,8 +2,9 @@
 //!
 //! Every task of a crewmate runs as one Linux user with one hook token, so the pane key in a hook request is the
 //! caller's own word. The kernel knows better: the spawn helper started each task's agent and labelled it
-//! ([`Bound`]); a hook connection is a TCP socket whose client end sits in the kernel's table with the uid and the
-//! inode of its owner; the processes that hold that inode are in `/proc/<pid>/fd`. The task is the one such a process
+//! ([`Bound`]); a hook connection is a TCP socket whose client end the kernel knows with the uid and the inode of its
+//! owner (asked of `NETLINK_SOCK_DIAG` by the exact 4-tuple, `atlas_core::sock_diag`, so the cost is that socket's and not
+//! the table's; `/proc/net/tcp` is read only where the kernel cannot answer); the processes that hold that inode are in `/proc/<pid>/fd`. The task is the one such a process
 //! **descends from**: its parent chain leads to the agent the helper started, while that agent is alive.
 //!
 //! Descent, not session or process group, because the engines do not agree: claude runs its hook commands each in a
@@ -110,7 +111,7 @@ pub fn leader_of<'a>(procs: &impl Procs, table: &'a Table, pid: u32) -> Option<&
 pub const MAX_TABLE_ROWS: usize = 100_000;
 
 /// The owner uid and socket inode of the TCP connection whose client end is `client` and whose server end is
-/// `server`, read from `/proc/net/tcp` row by row: it stops at the match, at [`MAX_TABLE_ROWS`] or at the budget's
+/// `server`, read from `/proc/net/tcp` row by row (the fallback of [`connection_via`], where `sock_diag` is not available): it stops at the match, at [`MAX_TABLE_ROWS`] or at the budget's
 /// deadline (an error: the caller refuses the lookup), and holds one row at a time. Only an ESTABLISHED row (`01`) counts:
 /// one in SYN_SENT is what a socket bound to an address that is not its own (`IP_FREEBIND`) leaves, and one with inode 0
 /// (TIME_WAIT) belongs to nobody.
@@ -129,7 +130,7 @@ pub fn socket_of(
             return Ok(None);
         }
         rows += 1;
-        if rows > MAX_TABLE_ROWS {
+        if rows > budget.max_rows {
             return Err(over("table rows"));
         }
         if rows.is_multiple_of(64) && std::time::Instant::now() > budget.deadline {
@@ -187,6 +188,8 @@ pub struct Found {
 pub struct Budget {
     pub deadline: std::time::Instant,
     pub max_fds: usize,
+    /// The rows of `/proc/net/tcp` it may read when the kernel cannot answer by the exact 4-tuple ([`MAX_TABLE_ROWS`]).
+    pub max_rows: usize,
 }
 
 impl Budget {
@@ -195,6 +198,7 @@ impl Budget {
         Self {
             deadline: std::time::Instant::now() + LOOKUP_TIME,
             max_fds: MAX_FDS_SCANNED,
+            max_rows: MAX_TABLE_ROWS,
         }
     }
 }
@@ -363,8 +367,8 @@ pub fn lookup(
     ))
 }
 
-/// The connection's row, read through the network namespace of each pid given (one read per namespace): a crewmate in
-/// a namespace of its own (#968) has its sockets there, not in the helper's.
+/// The connection's owner and socket, looked up in the network namespace of each pid given (one lookup per namespace): a
+/// crewmate in a namespace of its own (#968) has its sockets there, not in the helper's.
 #[cfg(target_os = "linux")]
 fn connection_in_any_namespace(
     pids: &[u32],
@@ -372,11 +376,39 @@ fn connection_in_any_namespace(
     local: SocketAddrV4,
     budget: Budget,
 ) -> io::Result<Option<(u32, u64)>> {
+    connection_via(pids, peer, local, budget, &exact_in_namespace)
+}
+
+/// What asks the kernel for one connection by its exact 4-tuple in the network namespace of `pid` (`own`: the helper's own,
+/// where no `setns` is needed). The cost is the one socket's, whatever the namespace holds (#1043).
+#[cfg(target_os = "linux")]
+type Exact<'a> =
+    &'a dyn Fn(u32, bool, SocketAddrV4, SocketAddrV4, Budget) -> io::Result<Option<(u32, u64)>>;
+
+/// [`connection_in_any_namespace`] with the exact lookup as a parameter. It is tried first, in every namespace; the kernel's
+/// table of `/proc/net/tcp` is read (row cap and deadline apply) only where the kernel cannot answer it (`Unsupported`: no
+/// `tcp_diag`, no netlink, a namespace this process may not join). Over its budget is an error, never a reason to read the table.
+#[cfg(target_os = "linux")]
+fn connection_via(
+    pids: &[u32],
+    peer: SocketAddrV4,
+    local: SocketAddrV4,
+    budget: Budget,
+    exact: Exact<'_>,
+) -> io::Result<Option<(u32, u64)>> {
     let mut seen = std::collections::HashSet::new();
+    let own = std::fs::read_link("/proc/self/ns/net").ok();
     for pid in pids {
         let ns = std::fs::read_link(format!("/proc/{pid}/ns/net")).ok();
-        if !seen.insert(ns) {
+        if !seen.insert(ns.clone()) {
             continue;
+        }
+        let in_own = ns.is_some() && ns == own;
+        match exact(*pid, in_own, peer, local, budget) {
+            Ok(Some(found)) => return Ok(Some(found)),
+            Ok(None) => continue,
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+            Err(e) => return Err(e),
         }
         let Ok(file) = std::fs::File::open(format!("/proc/{pid}/net/tcp")) else {
             continue;
@@ -386,6 +418,39 @@ fn connection_in_any_namespace(
         }
     }
     Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+fn exact_in_namespace(
+    pid: u32,
+    in_own: bool,
+    peer: SocketAddrV4,
+    local: SocketAddrV4,
+    budget: Budget,
+) -> io::Result<Option<(u32, u64)>> {
+    let left = budget
+        .deadline
+        .saturating_duration_since(std::time::Instant::now());
+    if left.is_zero() {
+        return Err(io::Error::other("the lookup went over its budget (time)"));
+    }
+    let ask = move || {
+        atlas_core::sock_diag::established_tcp4(peer, local, left)
+            .map(|o| o.map(|o| (o.uid, o.inode)))
+    };
+    if in_own {
+        return ask();
+    }
+    // `setns` of another namespace needs `CAP_SYS_ADMIN` (the helper is root); without it the table is read instead.
+    let ns = std::fs::File::open(format!("/proc/{pid}/ns/net"))
+        .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;
+    super::netns::sys::in_namespace(&ns, ask).map_err(|e| {
+        if e.raw_os_error() == Some(libc::EPERM) {
+            io::Error::new(io::ErrorKind::Unsupported, e)
+        } else {
+            e
+        }
+    })
 }
 
 /// The pids of `uid` that hold socket `inode` open, and how many descriptors were looked at. Another user's `fd`
@@ -793,12 +858,14 @@ mod tests {
         let budget = |fds| Budget {
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(30),
             max_fds: fds,
+            max_rows: MAX_TABLE_ROWS,
         };
         let e = holders_of(me, nobody, budget(held / 2)).unwrap_err();
         assert!(e.to_string().contains("budget"), "{e}");
         let late = Budget {
             deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
             max_fds: usize::MAX,
+            max_rows: MAX_TABLE_ROWS,
         };
         assert!(holders_of(me, nobody, late).is_err());
         // Another user: none of the flooder's descriptors are read, so the flood is not felt.
@@ -932,6 +999,7 @@ mod tests {
         let far = Budget {
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             max_fds: usize::MAX,
+            max_rows: MAX_TABLE_ROWS,
         };
         let t = std::time::Instant::now();
         let e = socket_of(r, sa(0xC350), sa(0x1F5F), far).unwrap_err();
@@ -946,6 +1014,7 @@ mod tests {
         let late = Budget {
             deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
             max_fds: usize::MAX,
+            max_rows: MAX_TABLE_ROWS,
         };
         let e = socket_of(r, sa(0xC350), sa(0x1F5F), late).unwrap_err();
         assert!(e.to_string().contains("time"), "{e}");
@@ -969,5 +1038,125 @@ mod tests {
             socket_of(r, sa(0xC350), sa(0x1F5F), Budget::standard()).unwrap(),
             Some((995, 777))
         );
+    }
+
+    /// A connected loopback pair held open: the client's end (what hook calls name as the peer) and the server's end.
+    #[cfg(target_os = "linux")]
+    fn loopback_pair() -> (
+        std::net::TcpStream,
+        std::net::TcpStream,
+        SocketAddrV4,
+        SocketAddrV4,
+    ) {
+        let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (s, _) = l.accept().unwrap();
+        let v4 = |a: std::net::SocketAddr| match a {
+            std::net::SocketAddr::V4(a) => a,
+            std::net::SocketAddr::V6(_) => unreachable!(),
+        };
+        let (peer, local) = (v4(c.local_addr().unwrap()), v4(c.peer_addr().unwrap()));
+        (c, s, peer, local)
+    }
+
+    // #1043: the kernel answers for the one connection; the table is not read for it, and a definite "none" is final.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_exact_lookup_decides_and_the_table_is_read_only_where_it_is_unsupported() {
+        let (_c, _s, peer, local) = loopback_pair();
+        let me = std::process::id();
+        let uid = std::fs::metadata("/proc/self")
+            .map(|m| std::os::unix::fs::MetadataExt::uid(&m))
+            .unwrap();
+        let from_table =
+            connection_via(&[me], peer, local, Budget::standard(), &|_, _, _, _, _| {
+                Err(io::Error::new(io::ErrorKind::Unsupported, "no sock_diag"))
+            })
+            .unwrap();
+        let (row_uid, inode) = from_table.expect("the fallback reads /proc/net/tcp");
+        assert_eq!(row_uid, uid);
+        // The real exact lookup says the same as the table did.
+        let exact = connection_in_any_namespace(&[me], peer, local, Budget::standard()).unwrap();
+        assert_eq!(exact, Some((uid, inode)));
+        // A definite none is not a reason to read the table, where the connection is.
+        let none = connection_via(&[me], peer, local, Budget::standard(), &|_, _, _, _, _| {
+            Ok(None)
+        })
+        .unwrap();
+        assert_eq!(none, None);
+        // Any other failure is the lookup's, not a reason to read the table either.
+        let e = connection_via(&[me], peer, local, Budget::standard(), &|_, _, _, _, _| {
+            Err(io::Error::other("boom"))
+        })
+        .unwrap_err();
+        assert_eq!(e.to_string(), "boom");
+        // A budget that is spent is refused before the kernel is asked.
+        let late = Budget {
+            deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
+            max_fds: usize::MAX,
+            max_rows: MAX_TABLE_ROWS,
+        };
+        let e = connection_in_any_namespace(&[me], peer, local, late).unwrap_err();
+        assert!(e.to_string().contains("budget"), "{e}");
+    }
+
+    /// Raise the descriptor limit as far as it goes: a test that holds thousands of sockets.
+    #[cfg(target_os = "linux")]
+    fn raise_nofile() {
+        // SAFETY: `getrlimit`/`setrlimit` on a local struct.
+        unsafe {
+            let mut l = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 {
+                l.rlim_cur = l.rlim_max;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &l);
+            }
+        }
+    }
+
+    // #1043: a crewmate that fills the namespace with listening loopback sockets (the firewall filters packets, not `bind`)
+    // used to make every lookup of the others read that table to its cap and be refused. The kernel answers for the one
+    // connection, so the table's size is nothing to it: here the table is many times over the rows a lookup may read.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_flood_of_listening_sockets_neither_slows_nor_refuses_the_exact_lookup() {
+        raise_nofile();
+        let flood: Vec<_> = (0..3_000)
+            .map_while(|_| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok())
+            .collect();
+        assert!(flood.len() >= 2_000, "only {} listeners", flood.len());
+        let (_c, _s, peer, local) = loopback_pair();
+        let rows = std::fs::read_to_string("/proc/net/tcp")
+            .unwrap()
+            .lines()
+            .count();
+        let budget = Budget {
+            max_rows: 1_000,
+            ..Budget::standard()
+        };
+        assert!(
+            rows > budget.max_rows * 2,
+            "{rows} rows: the flood is not in the table"
+        );
+        // What it was: the table is refused for its size, before the end of it.
+        let table = std::fs::File::open("/proc/net/tcp").unwrap();
+        let e = socket_of(
+            io::BufReader::new(table),
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1),
+            local,
+            budget,
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("table rows"), "{e}");
+        // What it is: the answer for that one connection, with the owner and inode of its socket.
+        let uid = std::fs::metadata("/proc/self")
+            .map(|m| std::os::unix::fs::MetadataExt::uid(&m))
+            .unwrap();
+        let found =
+            connection_in_any_namespace(&[std::process::id()], peer, local, budget).unwrap();
+        assert_eq!(found.map(|f| f.0), Some(uid));
+        drop(flood);
     }
 }

@@ -1161,22 +1161,25 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
         return;
     }
     let tmp_marker = format!("{kind}-durable-{}", crate::paths::new_id());
-    // The same call twice: the held one, and the one the resumed model makes again; then "done". It writes outside the work
-    // tree, so the file says how many times it ran.
-    let ran_file = std::env::temp_dir().join(format!("atlas-{tmp_marker}.txt"));
-    let cmd = format!("echo r15 >> {}", ran_file.display());
+    // The same call twice: the held one, and the one the resumed model makes again; then "done". It appends to a file the
+    // project already has, so the file says how many times it ran.
+    let cmd = "echo r15 >> README.md";
     let one = || {
         if kind == "codex" {
-            call(&cmd)
+            call(cmd)
         } else {
-            shell(&cmd)
+            shell(cmd)
         }
     };
     let run = Run::start(json!([one(), one()]));
-    let ran = ran_file;
     let rig = durable_rig(&run, kind).await;
     let a = rig.send(&format!("{tmp_marker} go")).await;
     let card = rig.suspended(&a, None).await;
+    let ran = rig
+        .dir
+        .join("crew")
+        .join(&rig.crewmate)
+        .join("work/README.md");
 
     // Nothing waits: no process of this engine is running, and the model was asked once (the held call), not again after the
     // refusal: its turn ended there.
@@ -1190,7 +1193,14 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
         1,
         "{kind}: the model was asked again"
     );
-    assert!(!ran.exists(), "{kind}: the held call ran");
+    let times = |f: &Path| {
+        std::fs::read_to_string(f)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| *l == "r15")
+            .count()
+    };
+    assert_eq!(times(&ran), 0, "{kind}: the held call ran");
     let id = card["action"]["session"]["id"]
         .as_str()
         .unwrap()
@@ -1221,11 +1231,7 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
     )
     .await;
     assert_eq!(done["restarts"], serde_json::Value::Null, "{done}");
-    assert_eq!(
-        std::fs::read_to_string(&ran).unwrap_or_default(),
-        "r15\n",
-        "{kind}: the allowed call ran once"
-    );
+    assert_eq!(times(&ran), 1, "{kind}: the allowed call ran once");
     // The second request of the model is the engine's own resume of the session: the history holds the interrupted call with
     // what the engine stored for it (codex `aborted`; opencode the plugin's own refusal, which it had written when hostd ended
     // the turn, or `Tool execution interrupted` when it had not) and the prompt hostd sent says what the owner decided.
@@ -1260,7 +1266,6 @@ async fn a_real_engine_resumes_after_a_day(kind: &'static str) {
     if kind == "codex" {
         TEST_GATE_COMMAND.set(None);
     }
-    let _ = std::fs::remove_file(&ran);
     rig.finish().await;
 }
 

@@ -10,6 +10,7 @@
 //! |----------------|-------------------------------------------------------------------|
 //! | `mod.rs`       | the queue, `enqueue`/`cancel`, the worker loop                    |
 //! | `recover`      | what a hostd restart does to tasks in flight                      |
+//! | `handoff`      | what a live upgrade does to them: terminal agents stay, engine turns end |
 //! | `conversation` | a task of a crewmate with an engine                               |
 //! | `pty`          | a task whose agent runs in a terminal                             |
 //! | `prompt`       | working directory, instructions, agent env files, hook endpoint   |
@@ -36,6 +37,7 @@ mod exclusive;
 mod gate;
 mod github;
 mod guard;
+pub(crate) mod handoff;
 pub(crate) mod isolation;
 mod org_block;
 mod outcome;
@@ -232,18 +234,26 @@ impl Default for RunnerMap {
 /// the task waits in the queue (a new task still queues) and no worker starts.
 pub(crate) fn enqueue(hub: &Hub, store: &CrewStore, crewmate: &Crewmate, task: Task) {
     let _ = store; // store already written by caller before enqueue
-    push(hub, crewmate, task, false);
+    push(hub, crewmate, task, false, true);
 }
 
 /// Like `enqueue`, but the task goes to the HEAD of the queue: a task a restart interrupted runs
 /// before the ones the user sent after it (`recover`).
 pub(crate) fn enqueue_front(hub: &Hub, crewmate: &Crewmate, task: Task) {
-    push(hub, crewmate, task, true);
+    push(hub, crewmate, task, true, true);
 }
 
-fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool) {
+/// A `running` task whose agent a live upgrade left running (`handoff`): its worker takes the agent up. It was never
+/// queued, so nothing says so in the audit.
+pub(super) fn enqueue_adopted(hub: &Hub, crewmate: &Crewmate, task: Task) {
+    push(hub, crewmate, task, true, false);
+}
+
+fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool, audited: bool) {
     let crewmate_id = crewmate.id.clone();
-    audit_task(hub, &crewmate_id, "task_queued", &task);
+    if audited {
+        audit_task(hub, &crewmate_id, "task_queued", &task);
+    }
     let notify;
     let should_spawn;
     {
@@ -404,7 +414,12 @@ pub(crate) fn cancel_with(
     // After the log's lock is let go: clearing a taint mark reads the log.
     crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
 
-    if is_running {
+    // An agent a live upgrade left running whose worker has not taken it up yet is the task's too.
+    let adopted = hub.crew.handoff.take_adopted(task_id).is_some();
+    if adopted {
+        hub.crew.task_hooks.revoke(store, crewmate_id, task_id);
+    }
+    if is_running || adopted {
         kill_running(hub, crewmate_id, task_id);
         // A cancel and a pause end what the task leased at once, not when its process has been reaped.
         hub.crew.secrets.end_task(task_id);
@@ -542,7 +557,7 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             }
             // A stopping daemon starts nothing: what is queued stays queued in the store for the next one (`recover`),
             // and the task before it ending by the stop does not hand the worker the next to write `running` over it.
-            if hub.is_closing() {
+            if hub.is_closing() || hub.crew.handoff.is_over() {
                 runner.worker_active = false;
                 return;
             }
@@ -588,6 +603,11 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     let before = crate::crew::resources::snapshot(&hub, &crewmate.id).await;
                     let began = std::time::Instant::now();
                     run_one(&hub, &crewmate, task).await;
+                    // Handed over: what the task needs next (its tree, its services, its rules) is the successor's, which
+                    // resumes it.
+                    if hub.crew.handoff.is_over() {
+                        return;
+                    }
                     let shared = take_overlap(&hub, &crewmate.id, &task_id);
                     crate::crew::resources::task_ended(
                         &hub,
@@ -626,14 +646,33 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     // A task from GitHub answers there from the start, so a failure before the agent even runs
     // (project checkout, GitHub login) still edits a comment instead of leaving the issue silent.
     reporting::start(hub, &crewmate.id, &mut task).await;
-    // Isolation is installed but its helper is not there: never run the crewmate as the crew user instead.
-    if let Some(why) = hub.crew.store.isolation_fault() {
-        outcome::finish_task(hub, crewmate, &mut task, Err(why.to_string()), vec![]);
-        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+    // The agent a live upgrade left running for this task (`handoff`) has been admitted, checked out and started already:
+    // only its run is taken up.
+    if let Some(agent) = hub.crew.handoff.take_adopted(&task.id) {
+        run_one_pty(hub, crewmate, task, Some(agent)).await;
         return;
     }
-    if !unattended::admit(hub, crewmate, &mut task).await {
+    if !admit_start(hub, crewmate, &mut task).await {
         return;
+    }
+    if let Some(engine_cfg) = &crewmate.engine {
+        run_one_conversational(hub, crewmate, engine_cfg, task).await;
+    } else {
+        run_one_pty(hub, crewmate, task, None).await;
+    }
+}
+
+/// Everything a task passes before its agent starts: isolation, admission, the network, the budget, the engine's
+/// exclusivity. `false`: the task ended or is parked here, and nothing starts.
+async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
+    // Isolation is installed but its helper is not there: never run the crewmate as the crew user instead.
+    if let Some(why) = hub.crew.store.isolation_fault() {
+        outcome::finish_task(hub, crewmate, task, Err(why.to_string()), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return false;
+    }
+    if !unattended::admit(hub, crewmate, task).await {
+        return false;
     }
     // Its network is what its policy says now, and what this task is: applied before anything of the task runs (the checkout
     // included), from the triggers as they are and the origin of this task (not the owner's: nobody at the keyboard).
@@ -642,9 +681,9 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         match crate::crew::egress::sync_blocking(hub, &crewmate.id, "task", not_the_owners) {
             Ok(applied) => applied,
             Err(why) => {
-                outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+                outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
                 crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-                return;
+                return false;
             }
         };
     // This task's own apply denied ssh: the record a capture reads must still say so before anything of the task runs (a
@@ -656,23 +695,19 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
             "crewmate {}'s network rules no longer deny ssh, which this task runs without (it was not started by the owner): not starting it",
             crewmate.id
         );
-        outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+        outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-        return;
+        return false;
     }
     // A daily budget that is used up holds the task before it starts (`budget`); every origin, the owner's included.
-    if !budget::admit(hub, crewmate, &mut task).await {
-        return;
+    if !budget::admit(hub, crewmate, task).await {
+        return false;
     }
     // The last gate before the engine starts: an omp that cannot be told to load only hostd's MCP server (`exclusive`). After the
     // admission, the network and the budget, so a task they park or refuse never asks the binary, and before the checkout and the
     // turn, which are what it protects.
-    if !exclusive::admit(hub, crewmate, &mut task).await {
-        return;
+    if !exclusive::admit(hub, crewmate, task).await {
+        return false;
     }
-    if let Some(engine_cfg) = &crewmate.engine {
-        run_one_conversational(hub, crewmate, engine_cfg, task).await;
-    } else {
-        run_one_pty(hub, crewmate, task).await;
-    }
+    true
 }

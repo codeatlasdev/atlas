@@ -214,6 +214,10 @@ pub(super) fn finish_task(
     outcome: Result<String, String>,
     steps: Vec<Step>,
 ) {
+    // A turn the handing-over hostd ended is not the task's end: nothing is written, the successor resumes it (`handoff`).
+    if outcome.is_err() && hub.crew.handoff.is_over() {
+        return;
+    }
     task.finished_at = Some(now_s());
     // Every ending lands here: the commands of this run are no evidence for any other.
     hub.crew.tape.forget(&task.id);

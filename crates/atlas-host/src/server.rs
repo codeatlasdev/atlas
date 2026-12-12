@@ -904,6 +904,20 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         // i18n-ignore: log
         eprintln!("hostd: agent hook server: {e}");
     }
+    // The hook tokens of the crew's terminal agents came with their ptys: the successor serves the agents' next calls as before, on
+    // the port its hook server is on now. The crew's recovery waits for the old hostd to have ended its headless turns (below).
+    #[cfg(unix)]
+    let (released_tx, released_rx) = tokio::sync::oneshot::channel();
+    #[cfg(windows)]
+    let (released_tx, _) = tokio::sync::oneshot::channel();
+    #[cfg(unix)]
+    if let Some(t) = &takeover {
+        let port = *hub.agents.port.lock();
+        hub.crew
+            .task_hooks
+            .restore(&hub.crew.store, &t.crew_hooks, port);
+        hub.crew.handoff.hold_recovery(released_rx);
+    }
     // Only now the crew: it starts agents (tasks resumed after a restart, schedules and triggers due at
     // once), and an agent reads the hook endpoint the moment it starts. Before the hook server above had
     // bound and rewritten it, a resumed agent posted its `done` to the previous daemon's dead port and the
@@ -946,7 +960,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
 
     if let Some(t) = takeover {
         // Everything is adopted and bound: the old daemon may exit now.
-        t.confirm()?;
+        t.confirm(released_tx)?;
     }
     let mut term = Terminate::new()?;
     let limit = opts.idle.or_else(crate::idle::limit_from_env);

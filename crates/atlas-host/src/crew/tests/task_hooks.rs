@@ -250,3 +250,72 @@ async fn recovery_ends_an_agent_the_old_hostd_left_running_and_the_resumed_run_h
     owners.kill().await;
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A live upgrade that handed the agent's token over with its terminal leaves the agent running: the task stays `running` (not
+// queued again, not counted as a restart), nothing is audited as ended, and the agent finishes the task with the token it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn recovery_keeps_an_agent_whose_token_came_with_it_and_the_task_it_finishes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Upgraded").await;
+    let task = log_live_task(&dir, &id, "t-kept");
+    let pane = crate::crew::pane::key(&id, &task);
+    let pty = client
+        .call(
+            "pty_create",
+            json!({"cwd": tmp.path(), "argv": ["sleep", "600"], "scope": {"pane_key": pane}}),
+        )
+        .await
+        .unwrap()["pty"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hub = super::fixture::hub_of(&dir).await;
+    let session = hub.sessions.lock().get(&pty).cloned().unwrap();
+    // What the successor's `restore` makes of the handed tokens.
+    let handed = json!([{"crewmate": id, "task": task, "token": "handed-token-handed-token"}]);
+    hub.crew.task_hooks.restore(&hub.crew.store, &handed, 1);
+    crate::crew::runner::recover(&hub);
+
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(session.exited().is_none(), "recovery ended the agent");
+    let t = hub.crew.store.task(&id, &task).unwrap();
+    assert_eq!(t.state, crate::crew::store::TaskState::Running, "{t:?}");
+    assert_eq!((t.restarts, t.resumed), (0, false), "{t:?}");
+    assert!(
+        super::hook_binding::audit(&client, Some(&id), "agent_ended")
+            .await
+            .is_empty()
+    );
+    assert!(
+        crate::crew::task_hooks::endpoint_file(&hub.crew.store, &id, &task).exists(),
+        "the endpoint file stays"
+    );
+
+    // Its next hook call is served with the token it had, and its `done` ends the task and the agent.
+    let status = post_with(
+        &dir,
+        "handed-token-handed-token",
+        "/hook/claude",
+        json!({"pane_key": pane, "payload": {"event": "agent_end", "will_continue": false, "text": "kept"}}),
+    )
+    .await;
+    assert!(status < 300, "{status}");
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["result"], "kept", "{done}");
+    assert_eq!(done["restarts"].as_u64().unwrap_or(0), 0, "{done}");
+    assert!(
+        !crate::crew::task_hooks::endpoint_file(&hub.crew.store, &id, &task).exists(),
+        "its endpoint file goes with the task"
+    );
+    let start = std::time::Instant::now();
+    while session.exited().is_none() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the agent runs on"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

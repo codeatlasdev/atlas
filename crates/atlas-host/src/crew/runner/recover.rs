@@ -6,6 +6,9 @@
 //!   `resumed` and counted in `restarts`, and says so in a step. A conversational task continues its
 //!   agent session (`resume_prompt`); a terminal one runs again. After `MAX_RESTARTS` interruptions
 //!   it fails instead, so a task that takes the daemon down cannot loop.
+//! - a live upgrade is not a restart for a `running` task whose terminal agent it handed over with the agent's hook token:
+//!   the agent keeps running and the task stays `running` (`handoff`). A headless engine turn does not survive an
+//!   upgrade (the old hostd ends it), and the task is resumed like after a restart.
 //! - a `waiting_action` task stays waiting; the answer still reaches it (`recovered_wait`).
 //! - an `ask_user` question belonged to an agent process that is gone: it is closed with a step.
 //! - a paused crew starts nothing: `enqueue` holds the queue until `crew_resume`.
@@ -93,13 +96,24 @@ pub(crate) fn recover(hub: &Hub) {
         // Oldest first, so queued tasks keep their order; interrupted ones go to the head, last
         // one first, so the oldest of them ends up first.
         let mut resumed: Vec<Task> = vec![];
+        let mut adopted: Vec<Task> = vec![];
         for t in tasks.into_iter().rev() {
             match t.state {
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
                 TaskState::Running => {
-                    // An agent a live upgrade handed over (`handoff`: the terminals move to the new hostd, children untouched)
-                    // belongs to the run being replaced. Its token died with the old hostd, and the resumed run starts an agent of
-                    // its own: two agents on one task would both act (a second pull request) and one would answer for the other.
+                    // An agent a live upgrade handed over (the terminals move to the new hostd, children untouched) with its
+                    // hook token keeps running: the task stays `running` and its worker takes the agent up (`handoff`). No
+                    // second agent starts and the task is not queued again.
+                    if crewmate.engine.is_none()
+                        && let Some(agent) = super::handoff::live_agent(hub, crewmate, &t.id)
+                    {
+                        super::handoff::adopt(hub, &t.id, agent);
+                        adopted.push(t);
+                        continue;
+                    }
+                    // One whose token did not come (a daemon older than the handover of tokens) belongs to the run being
+                    // replaced, and the resumed run starts an agent of its own: two agents on one task would both act (a second
+                    // pull request) and one would answer for the other.
                     end_adopted_agent(hub, &crewmate.id, &t.id);
                     resumed.push(interrupted_and_stored(hub, crewmate, t))
                 }
@@ -127,6 +141,10 @@ pub(crate) fn recover(hub: &Hub) {
             .filter(|t| t.state == TaskState::Queued)
         {
             enqueue_front(hub, crewmate, t);
+        }
+        // Their agents run already: first in line.
+        for t in adopted {
+            super::enqueue_adopted(hub, crewmate, t);
         }
     }
 }

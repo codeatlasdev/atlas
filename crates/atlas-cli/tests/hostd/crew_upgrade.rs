@@ -1,0 +1,267 @@
+//! A live hostd upgrade and the crew's agents (issues #1124, #1125): two real daemons, a fake `claude` first on `PATH`.
+//!
+//! - A terminal agent keeps running: its token and endpoint file move with its pty, and its task is not resumed.
+//! - A headless engine turn does not outlive the old hostd, and its task is resumed once by the successor.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use atlas_host::HostClient;
+use serde_json::{Value, json};
+
+use crate::common::*;
+
+/// A crew-server hostd in `dir` whose `claude` is the script `script` (a `#!/bin/sh` is added).
+fn crew_hostd(dir: &Path, bin: &Path, script: &str) -> Daemon {
+    std::fs::create_dir_all(bin).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, format!("#!/bin/sh\n{script}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    // A terminal agent starts with the login shell's `PATH`, not hostd's: the per-agent env file is what overrides it.
+    std::fs::create_dir_all(dir.join("agent-env")).unwrap();
+    std::fs::write(dir.join("agent-env/claude.env"), format!("PATH={path}\n")).unwrap();
+    spawn_with(dir, &[("ATLAS_CREW_HOST", "1"), ("PATH", &path)])
+}
+
+async fn new_task(c: &HostClient, engine: Option<Value>) -> (String, String) {
+    let mut p = json!({"name": "Up", "role": "r", "agent": "claude", "approval": "auto"});
+    if let Some(e) = engine {
+        p["engine"] = e;
+    }
+    let id = c.call("crewmate_create", p).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task = c
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (id, task)
+}
+
+async fn task_of(c: &HostClient, id: &str, task: &str) -> Value {
+    let v = c
+        .call("crewmate_tasks", json!({"id": id, "limit": 20}))
+        .await
+        .unwrap();
+    v["tasks"]
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["id"] == task))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+async fn wait_state(c: &HostClient, id: &str, task: &str, state: &str) -> Value {
+    for _ in 0..400 {
+        let t = task_of(c, id, task).await;
+        if t["state"] == state {
+            return t;
+        }
+        if matches!(t["state"].as_str(), Some("failed" | "cancelled" | "done")) {
+            panic!("the task ended {}, expected {state}: {t}", t["state"]);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!(
+        "the task never reached {state}: {}",
+        task_of(c, id, task).await
+    );
+}
+
+fn alive(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+fn lines(p: &Path) -> Vec<String> {
+    std::fs::read_to_string(p)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+async fn audit(c: &HostClient, id: &str, kind: &str) -> Vec<Value> {
+    c.call(
+        "crewmate_audit",
+        json!({"id": id, "kind": kind, "limit": 100}),
+    )
+    .await
+    .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+// #1124. The old hostd runs a crewmate's terminal agent; a live upgrade hands the pty to the successor. The agent goes on
+// (the same process), its next hook call is served with the token it was started with (read from the endpoint file, which
+// now names the successor's port), no second agent starts and the task is not queued again: the agent finishes it.
+#[tokio::test]
+async fn an_upgrade_leaves_a_running_terminal_agent_running_with_its_token() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, run, bin) = (
+        tmp.path().join("hostd"),
+        tmp.path().join("run"),
+        tmp.path().join("bin"),
+    );
+    std::fs::create_dir_all(&run).unwrap();
+    let r = run.display();
+    // The agent reads its endpoint file for every call, as `atlas hook` and the status extensions do.
+    let script = format!(
+        r#"echo $$ >> {r}/started
+call() {{
+  . "$ATLAS_HOOK_ENDPOINT"
+  echo "$ATLAS_HOOK_PORT $ATLAS_HOOK_TOKEN" > {r}/endpoint.$1
+  curl -s -o /dev/null -w '%{{http_code}}' -X POST "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude" \
+    -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+    -d "{{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":$2}}" > {r}/code.$1
+}}
+call before '{{"event":"pre_tool_use","tool_name":"Bash","tool_input":{{"command":"ls"}}}}'
+touch {r}/ready
+n=0; while [ ! -e {r}/go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+call after '{{"event":"agent_end","will_continue":false,"text":"finished after the upgrade"}}'
+exit 0"#
+    );
+    let _old = crew_hostd(&dir, &bin, &script);
+    let c = connect_when_up(&dir).await;
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let (id, task) = new_task(&c, None).await;
+    wait_for("the agent's first call", || run.join("ready").exists()).await;
+    let agent: u32 = lines(&run.join("started"))[0].parse().unwrap();
+
+    let r = c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    assert!(r["handed_off"].as_u64().unwrap() >= 1, "{r}");
+    let c2 = connect_retry(&dir, old_pid).await;
+    let _kill_new = Pid(c2.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap() as u32);
+
+    // Past the successor's recovery: nothing ended the agent and the task was not put back in the queue.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(alive(agent), "the upgrade ended the agent");
+    let t = task_of(&c2, &id, &task).await;
+    assert_eq!(t["state"], "running", "{t}");
+    assert_eq!(t["restarts"].as_u64().unwrap_or(0), 0, "{t}");
+    assert_ne!(t["resumed"], true, "{t}");
+    assert!(
+        audit(&c2, &id, "agent_ended").await.is_empty(),
+        "nothing was ended"
+    );
+
+    std::fs::write(run.join("go"), "").unwrap();
+    let t = wait_state(&c2, &id, &task, "done").await;
+    assert_eq!(t["result"], "finished after the upgrade", "{t}");
+    assert_eq!(
+        lines(&run.join("started")).len(),
+        1,
+        "a second agent started"
+    );
+    let endpoint = |n: &str| lines(&run.join(format!("endpoint.{n}")))[0].clone();
+    let (before, after) = (endpoint("before"), endpoint("after"));
+    let (port_before, token_before) = before.split_once(' ').unwrap();
+    let (port_after, token_after) = after.split_once(' ').unwrap();
+    assert_eq!(token_before, token_after, "the agent's token changed");
+    assert_ne!(
+        port_before, port_after,
+        "the endpoint file names the successor's port"
+    );
+    for n in ["before", "after"] {
+        let code = lines(&run.join(format!("code.{n}")));
+        assert!(
+            code.len() == 1 && code[0].starts_with('2'),
+            "the call {n} the upgrade was not served: {code:?}"
+        );
+    }
+    // The token went with the task: what the agent left behind is refused now.
+    let late = post_hook(
+        &dir,
+        "claude",
+        &json!({"pane_key": format!("crew:{id}:{task}"), "payload": {"event": "pre_tool_use"}}),
+        Some(token_after),
+    );
+    assert!(late.starts_with("HTTP/1.1 401"), "{late}");
+}
+
+// #1125. A headless engine turn is the old hostd's child, and the exit that ends a handoff skips `kill_on_drop`: the turn
+// ran on, orphaned, while the successor resumed the task in a turn of its own. The old hostd ends the turn's process group
+// first, says so in the audit, and does not write the task failed: the successor resumes it once.
+#[tokio::test]
+async fn an_upgrade_ends_a_headless_turn_and_the_task_is_resumed_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, run, bin) = (
+        tmp.path().join("hostd"),
+        tmp.path().join("run"),
+        tmp.path().join("bin"),
+    );
+    std::fs::create_dir_all(&run).unwrap();
+    let r = run.display();
+    let script = format!(
+        r#"n=0; [ -f {r}/count ] && n=$(cat {r}/count)
+n=$((n+1)); echo $n > {r}/count
+echo $$ >> {r}/turns
+if [ "$n" = 1 ]; then
+  sleep 600 &
+  echo $! > {r}/tool
+  touch {r}/ready
+  wait
+  exit 0
+fi
+printf '{{"type":"result","session_id":"s2","result":"resumed once","is_error":false}}\n'
+exit 0"#
+    );
+    let _old = crew_hostd(&dir, &bin, &script);
+    let c = connect_when_up(&dir).await;
+    let old_pid = c.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap();
+    let (id, task) = new_task(&c, Some(json!({"kind": "claude"}))).await;
+    wait_for("the turn to run", || run.join("ready").exists()).await;
+    let pid = |f: &str| -> u32 { lines(&run.join(f))[0].trim().parse().unwrap() };
+    let (turn, tool) = (pid("turns"), pid("tool"));
+    assert!(alive(turn) && alive(tool));
+
+    c.call("upgrade", json!({"exe": BIN})).await.unwrap();
+    // The reply comes after the turn is ended: nothing of it is left, whatever the successor does next.
+    assert!(!alive(turn), "the engine turn outlived the old hostd");
+    assert!(
+        !alive(tool),
+        "a tool the turn started outlived the old hostd"
+    );
+    let c2 = connect_retry(&dir, old_pid).await;
+    let _kill_new = Pid(c2.call("info", json!({})).await.unwrap()["pid"]
+        .as_u64()
+        .unwrap() as u32);
+
+    let t = wait_state(&c2, &id, &task, "done").await;
+    assert_eq!(t["result"], "resumed once", "{t}");
+    assert_eq!(t["restarts"], 1, "{t}");
+    assert_eq!(t["resumed"], true, "{t}");
+    assert_eq!(
+        lines(&run.join("turns")).len(),
+        2,
+        "the task ran twice, once more"
+    );
+    let ended = audit(&c2, &id, "agent_ended").await;
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0]["task_id"], json!(task), "{ended:?}");
+    assert_eq!(ended[0]["reason"], "upgrade", "{ended:?}");
+}

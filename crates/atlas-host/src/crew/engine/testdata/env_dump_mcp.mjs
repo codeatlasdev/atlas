@@ -1,10 +1,57 @@
 // Stands in for `atlas mcp --crewmate <id>` in a real-claude test: writes the env it was started with (the names the test asks
 // for, argv[3..]) to the file named by argv[2] and answers an empty tool list, so the test can tell where each value came from.
+// On Linux it also records `__ancestors`: the environment of every process above it (its parent chain up to init), so a test can tell
+// what the engine and the wrappers between hold of it. When its parent was started with `--mcp-config <file>` (claude, which deletes the file
+// when the turn ends) it also records that file as `__mcp_config`. Every start appends a line to `<argv[2]>.starts` (pid, ppid, the
+// parent's command line, the time, and the server's own argv) and every end (stdin closed, a signal, exit) another with the time, so a
+// test can tell how many times an engine started the server, from what, and when each one ended.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 
+const now = () => Date.now();
+const log = (o) => fs.appendFileSync(process.argv[2] + ".starts", JSON.stringify({ pid: process.pid, ms: now(), ...o }) + "\n");
+const parentArgs = (() => {
+  try {
+    return execFileSync("ps", ["-o", "args=", "-p", String(process.ppid)], { encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+})();
+log({ event: "start", ppid: process.ppid, parent: parentArgs, argv: process.argv.slice(1) });
+process.stdin.on("close", () => log({ event: "stdin_closed" }));
+process.on("exit", (code) => log({ event: "exit", code }));
+for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
+  process.on(sig, () => {
+    log({ event: sig });
+    process.exit(0);
+  });
+}
+
 const seen = {};
 for (const name of process.argv.slice(3)) seen[name] = process.env[name] ?? null;
+try {
+  const config = (parentArgs ?? "").match(/--mcp-config (\S+)/);
+  if (config) seen.__mcp_config = fs.readFileSync(config[1], "utf8");
+} catch {}
+if (fs.existsSync("/proc/self/stat")) {
+  const ancestors = [];
+  let pid = process.ppid;
+  while (pid > 1) {
+    const read = (f) => {
+      try {
+        return fs.readFileSync(`/proc/${pid}/${f}`, "latin1");
+      } catch {
+        return null;
+      }
+    };
+    const stat = read("stat");
+    if (stat === null) break;
+    ancestors.push({ pid, comm: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), environ: read("environ") });
+    pid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  }
+  seen.__ancestors = ancestors;
+}
 fs.writeFileSync(process.argv[2], JSON.stringify(seen));
 
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
@@ -15,6 +62,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   } catch {
     return;
   }
+  log({ event: "request", method: m.method });
   if (m.method === "initialize") {
     send({
       jsonrpc: "2.0",
@@ -27,5 +75,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     });
   } else if (m.method === "tools/list") {
     send({ jsonrpc: "2.0", id: m.id, result: { tools: [] } });
+  } else if (m.id !== undefined) {
+    // A request it does not know is an error, as in any server: an engine that sends one (omp 19.5.1 opens with `server/discover`) and
+    // gets no answer waits, gives up on the connection and starts the server again.
+    send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: `method not found: ${m.method}` } });
   }
 });

@@ -6,6 +6,10 @@ name: Engines real
 # run here instead: weekly, by hand, and on pull requests that touch the gate, its tests or this file. Not part of the
 # required `CI` check: an engine release or a download outage must not block a merge. The versions are the ones the design
 # note measured (docs/architecture/crew-autonomous-organizations/engine-wrapper.md); moving them is a deliberate change.
+#
+# The second job (`secret`, #1101) runs the REAL claude and omp with the real `atlas` binary against a real hostd and a granted
+# external MCP server that needs a secret (crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs): the server receives the
+# value, and neither the engine's config files nor its environment hold it.
 on:
   workflow_dispatch:
   schedule:
@@ -18,6 +22,11 @@ on:
       - "crates/atlas-host/src/crew/runner/conversation.rs"
       - "crates/atlas-host/src/agents/hook_*.rs"
       - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
+      - "crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs"
+      - "crates/atlas-host/src/crew/engine/testdata/env_dump_mcp.mjs"
+      - "crates/atlas-host/src/crew/mcp_exec.rs"
+      - "crates/atlas-host/src/crew/secrets/**"
+      - "crates/atlas-host/src/crew/capability/**"
       - ".github/workflows/engines-real.yml"
 
 permissions:
@@ -32,6 +41,8 @@ env:
   CARGO_INCREMENTAL: "0"
   CODEX_VERSION: "0.172.0"
   OPENCODE_VERSION: "2.0.16"
+  CLAUDE_VERSION: "2.1.340"
+  OMP_VERSION: "19.5.1"
 
 jobs:
   real:
@@ -80,3 +91,58 @@ jobs:
       # cache-poisoning audit warns about.
       - name: Run the tests against the real engines
         run: cargo test -p atlas-host --lib --locked crew::tests::engine_gate_real -- --nocapture
+
+  secret:
+    name: claude and omp, an MCP server that needs a secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # claude comes from the vendor's npm registry (the platform tarball `@anthropic-ai/claude-code`'s installer fetches) and omp from
+      # the GitHub release of its repository (github.com/can1357/oh-my-pi, the maintainer of `@oh-my-pi/pi-coding-agent`), each checked
+      # against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
+      - name: Install claude and omp (pinned, hash-checked)
+        env:
+          CLAUDE_SHA256: b5af19ef0af81a2dda69525fcb759aed71163d8190d863c94e1fd6238889ae19
+          OMP_SHA256: c87d455208e2bb0787f5ede29384272aff0b1be833fe303cc53c0d494a893148
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/claude.tgz "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${CLAUDE_VERSION}.tgz"
+          echo "${CLAUDE_SHA256}  /tmp/claude.tgz" | sha256sum --check -
+          mkdir -p "$HOME/engines/claude"
+          tar -xzf /tmp/claude.tgz -C "$HOME/engines/claude" --strip-components=1
+          echo "$HOME/engines/claude" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-x64"
+          echo "${OMP_SHA256}  /tmp/omp" | sha256sum --check -
+          mkdir -p "$HOME/engines/omp"
+          install -m 0755 /tmp/omp "$HOME/engines/omp/omp"
+          echo "$HOME/engines/omp" >> "$GITHUB_PATH"
+
+      - name: The engines are there
+        run: |
+          claude --version
+          omp --version
+          node --version
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cargo cache on purpose (see the first job).
+      - name: Build the atlas binary
+        run: cargo build -p atlas-cli --bin atlas --locked
+
+      # The tests skip a missing engine or binary with a message; here a skip is a failure.
+      - name: Run the tests against the real engines
+        env:
+          ATLAS_REAL_BIN: ${{ github.workspace }}/target/debug/atlas
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          set -euo pipefail
+          cargo test -p atlas-host --lib --locked crew::tests::engine_mcp_secret_real -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/secret.log"
+          if grep -n "SKIP" "$RUNNER_TEMP/secret.log"; then
+            echo "a test skipped: an engine or the binary is missing" >&2
+            exit 1
+          fi

@@ -327,6 +327,7 @@ pub fn lookup(
     local: SocketAddrV4,
     budget: Budget,
 ) -> io::Result<Found> {
+    let t0 = std::time::Instant::now(); // TEMPMEASURE
     let mine: Table = table
         .values()
         .filter(|b| b.user == user && alive(&Proc, b))
@@ -336,15 +337,26 @@ pub fn lookup(
     // has ended (no live agent is left to read it through) is in the helper's, unless the crewmate has a namespace of its
     // own, where it is not found and so refused all the same.
     let views: Vec<u32> = mine.keys().copied().chain([std::process::id()]).collect();
+    let t1 = std::time::Instant::now(); // TEMPMEASURE
     let Some((row_uid, inode)) = connection_in_any_namespace(&views, peer, local, budget)? else {
         return Ok(Found::default());
     };
+    let t2 = std::time::Instant::now(); // TEMPMEASURE
     if row_uid != uid {
         return Ok(Found::default());
     }
     let (holders, scanned) = holders_of(uid, inode, budget)?;
+    let t3 = std::time::Instant::now(); // TEMPMEASURE
     let mut found = tasks_of(&Proc, &mine, &holders);
     found.scanned = scanned;
+    eprintln!(
+        "TEMPMEASURE stage alive_us={} net_us={} holders_us={} tasks_us={} scanned={}",
+        (t1 - t0).as_micros(),
+        (t2 - t1).as_micros(),
+        (t3 - t2).as_micros(),
+        t3.elapsed().as_micros(),
+        scanned
+    ); // TEMPMEASURE
     Ok(found)
 }
 

@@ -2130,15 +2130,29 @@ mod tests {
         q.task = Some("t1".into());
         let (_sp, _fd) = r.client.spawn(&q).unwrap();
         let (_c, peer, local) = accepted(&l);
-        let best = (0..5)
+        let mut all: Vec<Duration> = (0..50) // TEMPMEASURE
             .map(|_| {
                 let t = Instant::now();
                 let f = r.client.peer_task(USER, peer, local).unwrap();
                 assert_eq!(f.tasks, vec![task_ref("t1")]);
                 t.elapsed()
             })
-            .min()
-            .unwrap();
+            .collect();
+        all.sort();
+        let procs = std::fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+            })
+            .count();
+        eprintln!(
+            "TEMPMEASURE dist procs={procs} min={:?} p50={:?} p90={:?} p95={:?} max={:?} all={all:?}",
+            all[0], all[25], all[45], all[47], all[49]
+        );
+        let best = all[0];
         assert!(best < Duration::from_millis(20), "{best:?}");
     }
 

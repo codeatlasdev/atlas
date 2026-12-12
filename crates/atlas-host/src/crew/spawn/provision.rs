@@ -43,6 +43,9 @@ pub enum ProvRequest {
     /// A descriptor of `user`'s network namespace (made first if this service holds none), for the spawn helper, which
     /// joins it in the child it forks. Answered only to root: the helper is the one process that may join.
     NetnsFd { user: String },
+    /// Give `user` the subuid/subgid range its rootless containers map (idempotent). Answered only to root, like `NetnsFd`: the
+    /// ranges are a finite counter, and only the containers helper asks, when a daemon is started.
+    Subids { user: String },
     /// The version of this service, so `atlas crew status` can say a helper is older than hostd.
     Version,
 }
@@ -265,6 +268,15 @@ pub trait Host {
     /// A descriptor of the user's namespace, made if needed.
     fn net_fd(&self, _user: &str) -> io::Result<OwnedFd> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Give the user the subuid/subgid range its rootless containers map.
+    fn subids(&self, _user: &str) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    /// Whether the crewmates' firewall tables are loaded: a namespace is handed out only while they are (the helpers that join it
+    /// cannot look: `nft list` needs `CAP_NET_ADMIN`, which this service has and the containers unit must not).
+    fn egress_ready(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -533,6 +545,14 @@ pub struct System {
     pub subgid: PathBuf,
     /// The ranges are written through `usermod`; a test turns that off.
     pub subids_enabled: bool,
+    /// `/etc/group`, `/etc/nsswitch.conf`, `/etc/sssd/sssd.conf` and `/etc/samba/smb.conf`: what a block of subuids is checked
+    /// against (the files' own accounts, a directory service named in NSS, the id ranges SSSD and winbind map into).
+    pub group: PathBuf,
+    pub nsswitch: PathBuf,
+    pub sssd_conf: PathBuf,
+    pub smb_conf: PathBuf,
+    /// `extrausers`' passwd and group files (libnss-extrausers), whose accounts `nsswitch.conf` may add to the local ones.
+    pub extrausers: PathBuf,
     /// The network namespaces this service holds.
     pub nets: netns::Namespaces,
 }
@@ -558,6 +578,11 @@ impl System {
             subuid: PathBuf::from("/etc/subuid"),
             subgid: PathBuf::from("/etc/subgid"),
             subids_enabled: true,
+            group: PathBuf::from("/etc/group"),
+            nsswitch: PathBuf::from("/etc/nsswitch.conf"),
+            sssd_conf: PathBuf::from("/etc/sssd/sssd.conf"),
+            smb_conf: PathBuf::from("/etc/samba/smb.conf"),
+            extrausers: PathBuf::from("/var/lib/extrausers"),
             nets: Default::default(),
         }
     }
@@ -681,6 +706,10 @@ impl Host for System {
         ensure(path, Kind::File, mode, &self.owner_ids(owner, crewmate)?)
     }
 
+    fn subids(&self, user: &str) -> io::Result<()> {
+        self.give_subids(user)
+    }
+
     fn kill_user(&self, user: &str) -> io::Result<()> {
         // Its containers' processes run as ids of its subuid range, not as the crewmate: they go too, or they outlive the
         // account and the next crewmate to own those ids inherits them.
@@ -785,6 +814,10 @@ impl Host for System {
         }))
     }
 
+    fn egress_ready(&self) -> io::Result<()> {
+        super::server::egress_loaded_via(&self.bin("nft")?, &self.net_state)
+    }
+
     fn net_fd(&self, user: &str) -> io::Result<OwnedFd> {
         let net = netns::NetState::load(&self.net_state)?;
         let addr = net.addr_of(user).ok_or_else(|| {
@@ -860,6 +893,75 @@ impl System {
         run(target, false)
     }
 
+    /// The subuid/subgid range rootless containers map, given to `user` only now, when its containers are being started: a
+    /// crewmate with none has none. The range comes from the counter above [`netns::SUBID_BASE`] (never given twice) and overlaps
+    /// nothing in `/etc/subuid` or `/etc/subgid`; `usermod`'s failure is the caller's, not ignored.
+    fn give_subids(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Err(io::Error::other(
+                "this server does not run crewmates in network namespaces",
+            ));
+        }
+        let (uids, gids) = (
+            std::fs::read_to_string(&self.subuid).unwrap_or_default(),
+            std::fs::read_to_string(&self.subgid).unwrap_or_default(),
+        );
+        let mut taken = netns::subid_ranges_of(&uids, user);
+        taken.extend(netns::subid_ranges_of(&gids, user));
+        // Proved free from files, not sampled: every local account and group, and the id ranges a directory service maps.
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+        let extra = |f: &str| read(&self.extrausers.join(f));
+        taken.extend(netns::account_ids(
+            &format!("{}\n{}", read(&self.passwd), extra("passwd")),
+            &format!("{}\n{}", read(&self.group), extra("group")),
+        ));
+        taken.extend(netns::idmap_ranges(
+            &netns::read_sssd(&self.sssd_conf),
+            &netns::read_smb(&self.smb_conf),
+        ));
+        // Accounts a file cannot list: the default base is given only where all of them are local. With a directory service in
+        // NSS the admin names a base (`atlas crew install --containers --subid-base`) that lies outside its ids.
+        if net.subid_base.is_none()
+            && !net.subid_ranges.contains_key(user)
+            && let Some(source) = netns::remote_accounts(&read(&self.nsswitch))
+        {
+            return Err(io::Error::other(format!(
+                "this server takes accounts from a source other than files ({source} in nsswitch.conf), whose ids cannot be proved free of \
+                 the default subuid base {:#x}: name a base outside them with `atlas crew install <server> --containers --subid-base <N>` \
+                 (a multiple of 65536, below 2^31)",
+                netns::SUBID_BASE
+            )));
+        }
+        let had = net.subid_ranges.contains_key(user);
+        let (start, count) = net.subids_for(user, &taken).map_err(io::Error::other)?;
+        if !had {
+            // Recorded before `usermod` runs: a range is never given twice, whatever happens next.
+            net.save(&self.net_state)?;
+        }
+        if !self.subids_enabled {
+            return Ok(());
+        }
+        let range = format!("{start}-{}", start + count - 1);
+        let mut args = vec!["usermod"];
+        let have_uids = netns::has_subid_range(&uids, user, start, count);
+        let have_gids = netns::has_subid_range(&gids, user, start, count);
+        if !have_uids {
+            args.extend(["--add-subuids", &range]);
+        }
+        if !have_gids {
+            args.extend(["--add-subgids", &range]);
+        }
+        if have_uids && have_gids {
+            return Ok(());
+        }
+        args.push(user);
+        self.run(&args)
+            .map_err(|e| io::Error::other(format!("usermod {range}: {e}")))
+    }
+
     /// Remove from `/etc/subuid` and `/etc/subgid` every range of a crewmate user that lies outside the block this service hands out
     /// ([`netns::SUBID_BASE`] to 2^31): the slot-based ranges (from 600 000 up) of the build that offered containers. Those
     /// overlap what a person's account can be given, and no code of this build owns them. A person's lines and ranges inside the
@@ -873,13 +975,15 @@ impl System {
             return Ok(());
         }
         let users = self.users().unwrap_or_default();
+        let base =
+            netns::NetState::load(&self.net_state).map_or(netns::SUBID_BASE, |n| n.subid_base());
         let mut failed = vec![];
         for (file, del) in [
             (&self.subuid, "--del-subuids"),
             (&self.subgid, "--del-subgids"),
         ] {
             let text = std::fs::read_to_string(file).unwrap_or_default();
-            let (gone, present): (Vec<_>, Vec<_>) = netns::legacy_subid_lines(&text)
+            let (gone, present): (Vec<_>, Vec<_>) = netns::legacy_subid_lines(&text, base)
                 .into_iter()
                 .partition(|(user, _, _)| !users.iter().any(|u| u == user));
             for (user, start, count) in present {
@@ -1284,8 +1388,24 @@ impl Service {
                     }
                     Err(e) => return error(e.to_string()),
                 };
+                // Both tables, before any helper joins the namespace: a crewmate (or its containers) in a namespace nothing judges
+                // would reach the other crewmates' namespaces and the services on the host's side of the veth.
+                if let Err(e) = self.host.egress_ready() {
+                    return error(e.to_string());
+                }
                 return match self.host.net_fd(user) {
                     Ok(fd) => (ProvResponse::Net(info), Some(fd)),
+                    Err(e) => error(e.to_string()),
+                };
+            }
+            ProvRequest::Subids { user } => {
+                if peer_uid != 0 {
+                    return error(
+                        "only the containers helper may ask for a subuid range".to_string(),
+                    );
+                }
+                return match self.host.subids(user) {
+                    Ok(()) => (ProvResponse::Done, None),
                     Err(e) => error(e.to_string()),
                 };
             }
@@ -1383,6 +1503,18 @@ impl ProvClient {
             ProvResponse::Net(info) => Ok(info),
             other => Err(io::Error::other(format!(
                 "the provisioning service answered {other:?} to a network request"
+            ))),
+        }
+    }
+
+    /// The containers helper's call: give `user` its subuid/subgid range.
+    pub fn subids(&self, user: &str) -> io::Result<()> {
+        match self.request(&ProvRequest::Subids {
+            user: user.to_string(),
+        })? {
+            ProvResponse::Done => Ok(()),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a subuid request"
             ))),
         }
     }
@@ -2053,9 +2185,10 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         std::fs::write(
             &nft,
             format!(
-                "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -c ] && [ -e {fail} ] && {{ echo 'syntax error' >&2; exit 1; }}\nexit 0\n",
+                "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -c ] && [ -e {fail} ] && {{ echo 'syntax error' >&2; exit 1; }}\n[ \"$1 $2\" = 'list tables' ] && [ ! -e {missing} ] && {{ echo 'table inet atlas_crew'; echo 'table inet atlas_crew_net'; }}\nexit 0\n",
                 log = nft_log.display(),
-                fail = dir.path().join("nft-fails").display()
+                fail = dir.path().join("nft-fails").display(),
+                missing = dir.path().join("table-missing").display()
             ),
         )
         .unwrap();
@@ -2072,6 +2205,12 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.state = dir.path().join("egress-state.json");
         system.rules = dir.path().join("egress.nft");
         system.passwd = passwd;
+        // What a block of subuids is checked against: nothing of this machine's own.
+        system.group = dir.path().join("group");
+        system.nsswitch = dir.path().join("nsswitch.conf");
+        system.sssd_conf = dir.path().join("sssd.conf");
+        system.smb_conf = dir.path().join("smb.conf");
+        system.extrausers = dir.path().join("extrausers");
         system.resolv = dir.path().join("resolv.conf");
         system.net_state = dir.path().join("netns.json");
         system.net_rules = dir.path().join("netns.nft");
@@ -2701,6 +2840,241 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         for l in log.lines().filter(|l| l.contains(" -I DOCKER-USER ")) {
             assert!(l.contains("-m connmark --mark 0xa71a -j ACCEPT"), "{l}");
         }
+    }
+
+    // Rootless containers need a subuid range: given when a crewmate's daemon starts, and only to that crewmate.
+    #[test]
+    fn a_crewmate_gets_a_subuid_range_only_when_its_containers_start_and_never_one_that_overlaps() {
+        let mut sb = sandbox(&[A, B]);
+        sb.system.subids_enabled = true;
+        let bin = sb.system.sbin[0].clone();
+        let log = std::path::Path::new(&bin).join("usermod.log");
+        let um = std::path::Path::new(&bin).join("usermod");
+        std::fs::write(
+            &um,
+            format!("#!/bin/sh\necho \"$@\" >> {}\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A server not in namespace mode has no ranges to give.
+        assert!(sb.system.subids(A).is_err());
+        turn_on(&sb);
+        // Provisioning and asking for the network give no range: only the request does.
+        sb.system.net(A).unwrap();
+        sb.system.net(B).unwrap();
+        sb.system.net_info(A).unwrap();
+        assert!(
+            !log.exists(),
+            "a crewmate that never starts containers has no range"
+        );
+        // Someone else already holds the first block in /etc/subuid: the range is the next one.
+        let first = netns::SUBID_BASE;
+        std::fs::write(&sb.system.subuid, format!("alice:{}:10\n", first + 3)).unwrap();
+        sb.system.subids(A).unwrap();
+        let next = first + netns::SUBID_COUNT;
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            said.trim(),
+            format!(
+                "--add-subuids {next}-{} --add-subgids {next}-{} {A}",
+                next + netns::SUBID_COUNT - 1,
+                next + netns::SUBID_COUNT - 1
+            )
+        );
+        // Again: the range is the same one, and the files already have it, so usermod is not asked for it again.
+        std::fs::write(
+            &sb.system.subuid,
+            format!("{A}:{next}:{}\n", netns::SUBID_COUNT),
+        )
+        .unwrap();
+        std::fs::write(
+            &sb.system.subgid,
+            format!("{A}:{next}:{}\n", netns::SUBID_COUNT),
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+        // B's range is not A's, even though both used slot numbers 0 and 1.
+        sb.system.subids(B).unwrap();
+        assert!(
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .contains(&format!("{}-", next + netns::SUBID_COUNT))
+        );
+    }
+
+    /// A sandbox in namespace mode with the first account of the machine at `id` (a line in its passwd file).
+    fn with_account(id: u32) -> Sandbox {
+        let mut sb = sandbox(&[A]);
+        sb.system.subids_enabled = false;
+        let text = std::fs::read_to_string(&sb.system.passwd).unwrap();
+        std::fs::write(
+            &sb.system.passwd,
+            format!("{text}alice:x:{id}:100::/home/alice:/bin/sh\n"),
+        )
+        .unwrap();
+        turn_on(&sb);
+        sb.system.net(A).unwrap();
+        sb
+    }
+
+    fn range_of(sb: &Sandbox) -> Option<(u32, u32)> {
+        netns::NetState::load(&sb.system.net_state)
+            .unwrap()
+            .subids_of(A)
+    }
+
+    // F3: the block is chosen against the machine's accounts, read whole, not sampled: an account anywhere in a block, not only
+    // at a probed id, keeps the block from being given.
+    #[test]
+    fn a_range_is_not_given_over_any_id_of_a_local_account() {
+        let sb = with_account(netns::SUBID_BASE + 5);
+        sb.system.subids(A).unwrap();
+        assert_eq!(
+            range_of(&sb),
+            Some((netns::SUBID_BASE + netns::SUBID_COUNT, netns::SUBID_COUNT))
+        );
+    }
+
+    // F3a: where NSS lists a directory service, the default base is not given; the admin's base is, and a range SSSD maps into
+    // is skipped.
+    #[test]
+    fn with_a_directory_service_the_default_base_is_refused_and_an_admin_base_is_given_outside_its_ranges()
+     {
+        let sb = with_account(1);
+        std::fs::write(&sb.system.nsswitch, "passwd: files sss\ngroup: files sss\n").unwrap();
+        let e = sb.system.subids(A).unwrap_err().to_string();
+        assert!(
+            e.contains("sss in nsswitch.conf") && e.contains("--subid-base"),
+            "{e}"
+        );
+        assert_eq!(range_of(&sb), None, "nothing was given");
+        // The admin names a base (the install records it), and SSSD maps the first block of it: the second is given.
+        let mut net = netns::NetState::load(&sb.system.net_state).unwrap();
+        net.subid_base = Some(0x6000_0000);
+        net.save(&sb.system.net_state).unwrap();
+        std::fs::write(
+            &sb.system.sssd_conf,
+            "[domain/corp]\nid_provider = ldap\nldap_idmap_range_min = 1610612736\nldap_idmap_range_max = 1610678271\n",
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(range_of(&sb), Some((0x6001_0000, netns::SUBID_COUNT)));
+    }
+
+    // F3a: any source of accounts a file does not list is a reason to ask for a base (oslogin, aad, nis ...), and the accounts of
+    // `extrausers`, the drop-ins of sssd and the files smb.conf includes are part of what the block is checked against.
+    #[test]
+    fn any_unlisted_account_source_needs_a_base_and_extrausers_and_drop_ins_are_read() {
+        for src in ["cache_oslogin oslogin", "aad", "nis", "db", "vendorx"] {
+            let sb = with_account(1);
+            std::fs::write(
+                &sb.system.nsswitch,
+                format!("passwd: files {src}\ngroup: files\n"),
+            )
+            .unwrap();
+            let e = sb.system.subids(A).unwrap_err().to_string();
+            assert!(e.contains("--subid-base"), "{src}: {e}");
+            assert_eq!(range_of(&sb), None, "{src}");
+        }
+        // extrausers is local: listed, and its accounts are read from its own files.
+        let sb = with_account(1);
+        std::fs::write(
+            &sb.system.nsswitch,
+            "passwd: files extrausers\ngroup: files extrausers\n",
+        )
+        .unwrap();
+        std::fs::create_dir(&sb.system.extrausers).unwrap();
+        std::fs::write(
+            sb.system.extrausers.join("passwd"),
+            format!("eve:x:{}:100::/h:/bin/sh\n", netns::SUBID_BASE + 5),
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(
+            range_of(&sb),
+            Some((netns::SUBID_BASE + netns::SUBID_COUNT, netns::SUBID_COUNT)),
+            "the block of eve's id is skipped"
+        );
+        // A domain in a conf.d drop-in of sssd and an smb.conf include, both mapping into blocks of the admin's base.
+        let sb = with_account(2);
+        let mut net = netns::NetState::load(&sb.system.net_state).unwrap();
+        net.subid_base = Some(0x6000_0000);
+        net.save(&sb.system.net_state).unwrap();
+        let conf_d = sb.system.sssd_conf.with_file_name("conf.d");
+        std::fs::create_dir(&conf_d).unwrap();
+        std::fs::write(
+            conf_d.join("corp.conf"),
+            "[domain/corp]\nid_provider = ldap\nldap_idmap_range_min = 1610612736\nldap_idmap_range_max = 1610678271\n",
+        )
+        .unwrap();
+        let inc = sb.system.smb_conf.with_file_name("idmap.conf");
+        std::fs::write(&inc, "idmap config X : range = 1610678272-1610743807\n").unwrap();
+        std::fs::write(
+            &sb.system.smb_conf,
+            format!("[global]\ninclude = {}\n", inc.display()),
+        )
+        .unwrap();
+        sb.system.subids(A).unwrap();
+        assert_eq!(range_of(&sb), Some((0x6002_0000, netns::SUBID_COUNT)));
+    }
+
+    // F1: the crewmates' tables are checked where `nft list` can run (this service has `CAP_NET_ADMIN`): a namespace is not handed
+    // out while a table is missing, for the spawn helper and the containers helper alike, and is again once it is back.
+    #[test]
+    fn a_namespace_is_not_handed_out_while_the_firewall_tables_are_missing() {
+        let sb = sandbox(&[A]);
+        turn_on(&sb);
+        let missing = sb.system.passwd.with_file_name("table-missing");
+        let svc = Service::new(cfg(), 990, Box::new(sb.system));
+        std::fs::write(&missing, "").unwrap();
+        let (r, fd) = svc.handle_from(0, ProvRequest::NetnsFd { user: A.into() });
+        assert!(fd.is_none());
+        assert!(
+            matches!(&r, ProvResponse::Error { reason } if reason.contains("is not loaded")),
+            "{r:?}"
+        );
+        std::fs::remove_file(&missing).unwrap();
+        // Back: the table is no longer what stops it (a sandbox cannot make a real namespace, so it may stop on that).
+        let (r, _) = svc.handle_from(0, ProvRequest::NetnsFd { user: A.into() });
+        assert!(
+            !matches!(&r, ProvResponse::Error { reason } if reason.contains("is not loaded")),
+            "{r:?}"
+        );
+    }
+
+    // A failing usermod is the caller's error: the container daemon must not start with a range the system does not know.
+    #[test]
+    fn a_failed_usermod_is_an_error_and_the_range_stays_taken() {
+        let mut sb = sandbox(&[A]);
+        sb.system.subids_enabled = true;
+        let bin = sb.system.sbin[0].clone();
+        let um = std::path::Path::new(&bin).join("usermod");
+        std::fs::write(&um, "#!/bin/sh\necho nope >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
+        turn_on(&sb);
+        sb.system.net(A).unwrap();
+        assert!(sb.system.subids(A).is_err());
+        let net = netns::NetState::load(&sb.system.net_state).unwrap();
+        assert_eq!(net.subid_next, 1, "the block is spent: {net:?}");
+    }
+
+    // Only root (the containers helper) may ask for a range: the crew user's hostd, and anyone else, is refused and nothing runs.
+    #[test]
+    fn only_root_may_ask_for_a_subuid_range() {
+        let mut sb = sandbox(&[A]);
+        sb.system.subids_enabled = false;
+        turn_on(&sb);
+        let svc = Service::new(cfg(), 990, Box::new(sb.system));
+        for who in [990, 1000] {
+            let (r, _) = svc.handle_from(who, ProvRequest::Subids { user: A.into() });
+            assert!(
+                matches!(&r, ProvResponse::Error { reason } if reason.contains("containers helper")),
+                "{who}: {r:?}"
+            );
+        }
+        let (r, _) = svc.handle_from(0, ProvRequest::Subids { user: A.into() });
+        assert_eq!(r, ProvResponse::Done);
     }
 
     // The slot-based subuid ranges the build that offered containers wrote (from 600000) are taken back at start: they overlap

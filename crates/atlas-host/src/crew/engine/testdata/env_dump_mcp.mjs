@@ -1,7 +1,8 @@
 // Stands in for `atlas mcp --crewmate <id>` in a real-claude test: writes the env it was started with (the names the test asks
 // for, argv[3..]) to the file named by argv[2] and answers an empty tool list, so the test can tell where each value came from.
-// On Linux it also records `__ancestors`: the environment of every process above it (its parent chain up to init), so a test can tell
-// what the engine and the wrappers between hold of it. When an ancestor was started with `--mcp-config <file>` (claude, which deletes the file
+// On Linux (`/proc`) and macOS (`ps -E`, which reads `KERN_PROCARGS2`) it also records `__ancestors`: the environment of every process
+// above it (its parent chain up to init), so a test can tell what the engine and the wrappers between hold of it. On macOS the text is
+// the command line followed by the environment (what `ps -E` prints): a test that looks for a name or a value in it reads both. When an ancestor was started with `--mcp-config <file>` (claude, which deletes the file
 // when the turn ends) it also records that file as `__mcp_config`. Every start appends a line to `<argv[2]>.starts` (pid, ppid, the
 // parent's command line, the time, and the server's own argv) and every end (stdin closed, a signal, exit) another with the time, so a
 // test can tell how many times an engine started the server, from what, and when each one ended.
@@ -58,6 +59,22 @@ if (fs.existsSync("/proc/self/stat")) {
     if (stat === null) break;
     ancestors.push({ pid, comm: stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")), environ: read("environ") });
     pid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  }
+  seen.__ancestors = ancestors;
+}
+if (process.platform === "darwin") {
+  // The same walk on macOS: `ps -E` appends the environment block of a process of our own user to its command line.
+  const ancestors = [];
+  let pid = process.ppid;
+  while (pid > 1) {
+    try {
+      const row = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
+      const environ = execFileSync("ps", ["-wwE", "-o", "command=", "-p", String(pid)], { encoding: "utf8", maxBuffer: 64 << 20 });
+      ancestors.push({ pid, comm: row.replace(/^\d+\s+/, ""), environ });
+      pid = Number(row.split(/\s+/)[0]);
+    } catch {
+      break;
+    }
   }
   seen.__ancestors = ancestors;
 }

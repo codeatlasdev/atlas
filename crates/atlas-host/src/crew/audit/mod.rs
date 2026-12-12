@@ -19,7 +19,9 @@
 //!   and the archives, and no writer ever waits for an archive, its own log's or another's.
 //!   Both invariants hold together: at most one file per log is pending archive, and nothing waits under the writer's
 //!   lock (a rotation is skipped while that log's archive is still running, never waited for). A failing archive is logged and retried at the next rotation; it
-//!   never stops the audit. Queries read the live files; the archives are for `zcat`.
+//!   never stops the audit. A file that cannot be moved (Windows refuses a rename while another program holds the
+//!   file open) skips the rotation the same way, logged once: nothing is deleted or overwritten to make room, so a
+//!   segment of the chain is never lost to a rotation. Queries read the live files; the archives are for `zcat`.
 //! - Durable: approval lines (`approval_*`), secret lines (`secret_*`) and policy changes are flushed to disk before `record` returns, with no
 //!   lock held: one lock per log numbers the lines and rotates, the write and the fsync happen after it is released
 //!   (`O_APPEND` keeps each line whole), so approvals of different tasks do not queue behind each other's disk.
@@ -105,6 +107,8 @@ struct LogState {
     lock_misses: u64,
     /// The thread compressing the file this log last set aside: at most one per log.
     archive: Option<std::thread::JoinHandle<()>>,
+    /// A rotation failed and has not worked since: said once, not at every record while the file stays over its size.
+    rotation_failed: bool,
 }
 
 pub(crate) struct Audit {
@@ -128,9 +132,10 @@ pub(crate) struct Audit {
     /// in for a slow disk: a test blocks in it to see which writers are inside at once.
     #[cfg(test)]
     write_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
-    /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
+    /// Test seam: runs first in every archive thread, standing in for a slow disk or a busy machine; a test blocks in
+    /// it to hold an archive back for as long as it likes.
     #[cfg(test)]
-    archive_delay_ms: Arc<std::sync::atomic::AtomicU64>,
+    archive_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Audit {
@@ -152,7 +157,7 @@ impl Audit {
             #[cfg(test)]
             write_hook: Mutex::new(None),
             #[cfg(test)]
-            archive_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            archive_hook: Mutex::new(None),
         }
     }
 
@@ -265,8 +270,13 @@ impl Audit {
 
     #[cfg(test)]
     pub(crate) fn set_archive_delay(&self, d: std::time::Duration) {
-        self.archive_delay_ms
-            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+        self.set_archive_hook(move || std::thread::sleep(d));
+    }
+
+    /// Hold every archive thread started from now on in `hook` before it archives.
+    #[cfg(test)]
+    pub(crate) fn set_archive_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.archive_hook.lock() = Some(Arc::new(hook));
     }
 
     #[cfg(test)]
@@ -363,7 +373,6 @@ impl Audit {
     /// line is written. So the order on disk is the order of the chain. The flush, which can take a disk's time, is
     /// after the locks, on the file that was written. The cursor moves only once the write succeeded: a failed write
     /// leaves no hole in `seq` and no hash nobody wrote.
-    #[allow(unused_assignments)]
     fn append(
         &self,
         path: &Path,
@@ -371,20 +380,15 @@ impl Audit {
         durable: bool,
         make_dir: bool,
     ) -> std::io::Result<()> {
-        let t_start = std::time::Instant::now();
-        let mut ph: [u128; 5] = [0; 5];
         let log = self.log(path);
         let file = {
             let mut state = log.lock();
-            ph[0] = t_start.elapsed().as_micros();
             // A crewmate's folder is never made here (`try_record` checked it): a line for one deleted since fails to
             // open instead of bringing the folder back with only an audit in it.
             if make_dir && let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
-            let t1 = std::time::Instant::now();
             let (_file_lock, locked) = lock_log(path);
-            ph[1] = t1.elapsed().as_micros();
             if !locked {
                 // Another process holds the log (or the lock file cannot be had): write anyway, say so loudly, and
                 // leave a line in the log itself (`audit_lock_skipped`), so a false alarm in verify has its reason.
@@ -479,16 +483,11 @@ impl Audit {
             }
             number(entry);
             let added: u64 = lines.iter().map(|l| l.len() as u64 + 1).sum();
-            let t2 = std::time::Instant::now();
             if std::fs::metadata(path).is_ok_and(|m| m.len() + added > self.max_bytes) {
                 self.rotate(path, &mut state);
             }
-            ph[2] = t2.elapsed().as_micros();
             let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-            let t3 = std::time::Instant::now();
-            let r = jsonl::append_lines_unsynced(path, &refs);
-            ph[3] = t3.elapsed().as_micros();
-            let (file, new_len) = match r {
+            let (file, new_len) = match jsonl::append_lines_unsynced(path, &refs) {
                 Ok(w) => w,
                 Err(e) => {
                     // The log is not kept: count it, and say so in the log on the next write that works.
@@ -508,18 +507,6 @@ impl Audit {
             });
             file
         };
-        #[cfg(test)]
-        if t_start.elapsed().as_millis() > 40 {
-            eprintln!(
-                "AUDITSLOW {} total_ms={} state_lock_us={} file_lock_us={} rotate_us={} write_us={}",
-                path.display(),
-                t_start.elapsed().as_millis(),
-                ph[0],
-                ph[1],
-                ph[2],
-                ph[3]
-            );
-        }
         #[cfg(test)]
         {
             let hook = self.write_hook.lock().clone();
@@ -580,43 +567,49 @@ impl Audit {
             if let Some(h) = state.archive.take() {
                 let _ = h.join();
             }
-            archive = true;
-            // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed.
+            // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed. A
+            // file that will not move stays where it is (it holds entries nothing else has): the rotation is
+            // skipped and the next record tries again.
             let pending = pending_name(path, first_seq(&oldest));
             if let Err(e) = std::fs::rename(&oldest, &pending) {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: audit: cannot set {} aside to archive: {e}",
-                    oldest.display()
-                );
-                let _ = std::fs::remove_file(&oldest);
+                note_rotation_failed(state, &oldest, &e);
+                return;
             }
+            archive = true;
         }
-        for n in (1..self.keep.saturating_sub(1)).rev() {
-            if nth(n).exists()
-                && let Err(e) = std::fs::rename(nth(n), nth(n + 1))
-            {
-                // i18n-ignore: log
-                eprintln!("atlas crew: audit: cannot rotate {}: {e}", nth(n).display());
-            }
-        }
-        if self.keep > 1
-            && let Err(e) = std::fs::rename(path, nth(1))
-        {
-            // i18n-ignore: log
-            eprintln!("atlas crew: audit: cannot rotate {}: {e}", path.display());
+        // Each step moves a file onto a name the step before freed, so one that fails leaves every file where it
+        // was (the next record starts the shift again) instead of letting a later step overwrite what is there.
+        let shifted = (1..self.keep.saturating_sub(1))
+            .rev()
+            .try_for_each(|n| {
+                if nth(n).exists() {
+                    std::fs::rename(nth(n), nth(n + 1)).map_err(|e| (nth(n), e))
+                } else {
+                    Ok(())
+                }
+            })
+            .and_then(|()| {
+                if self.keep > 1 {
+                    std::fs::rename(path, nth(1)).map_err(|e| (path.to_path_buf(), e))
+                } else {
+                    Ok(())
+                }
+            });
+        match shifted {
+            Ok(()) => state.rotation_failed = false,
+            Err((file, e)) => note_rotation_failed(state, &file, &e),
         }
         if !archive {
             return;
         }
         let (log, cap) = (path.to_path_buf(), self.archives_kept);
         #[cfg(test)]
-        let delay = self.archive_delay_ms.clone();
+        let hook = self.archive_hook.lock().clone();
         state.archive = Some(std::thread::spawn(move || {
             #[cfg(test)]
-            std::thread::sleep(std::time::Duration::from_millis(
-                delay.load(std::sync::atomic::Ordering::Relaxed),
-            ));
+            if let Some(hook) = hook {
+                hook();
+            }
             archive_pending(&log, cap);
         }));
     }
@@ -665,11 +658,35 @@ impl Audit {
     }
 }
 
-/// `<log>.<first seq>.archiving`: a rotated file waiting to be compressed.
+/// Say once that a rotation could not move `file` (and that nothing was deleted for it).
+fn note_rotation_failed(state: &mut LogState, file: &Path, e: &std::io::Error) {
+    if !std::mem::replace(&mut state.rotation_failed, true) {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: audit: cannot rotate {} (it stays, and the next record tries again): {e}",
+            file.display()
+        );
+    }
+}
+
+/// `<log>.<first seq>.archiving`: a rotated file waiting to be compressed. The number is the first `seq` of the file
+/// unless a file of the archive already has it (a chain that started again from 1, or a file without a numbered line,
+/// which is 0): the next free number then, so the name never replaces one segment with another (a rename over an
+/// existing file replaces it on every platform, and an archive whose `.gz` exists is dropped as already done).
 fn pending_name(log: &Path, first_seq: u64) -> PathBuf {
-    let mut s = log.as_os_str().to_owned();
-    s.push(format!(".{first_seq}.archiving"));
-    PathBuf::from(s)
+    let named = |n: u64, kind: &str| {
+        let mut s = log.as_os_str().to_owned();
+        s.push(format!(".{n}.{kind}"));
+        PathBuf::from(s)
+    };
+    let n = (first_seq..)
+        .find(|&n| {
+            ["archiving", "gz", "tmp"]
+                .iter()
+                .all(|k| std::fs::symlink_metadata(named(n, k)).is_err())
+        })
+        .unwrap_or(first_seq);
+    named(n, "archiving")
 }
 
 /// The `seq` of the first line of `file` (0 when it has none).
@@ -734,22 +751,6 @@ fn archive_pending(log: &Path, cap: usize) {
             Archive::Waiting => {}
         }
         if let Err(e) = archive_one(&file) {
-            #[cfg(test)]
-            {
-                ARCHIVE_ERRORS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let dir = log.parent().unwrap();
-                let names: Vec<_> = std::fs::read_dir(dir)
-                    .map(|r| {
-                        r.filter_map(|e| e.ok()?.file_name().into_string().ok())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                eprintln!(
-                    "AUDITARCHIVEERR dir_exists={} dir_listing={names:?} file_exists={}",
-                    dir.exists(),
-                    file.exists()
-                );
-            }
             // i18n-ignore: log
             eprintln!("atlas crew: audit: cannot archive {}: {e}", file.display());
         }
@@ -759,10 +760,6 @@ fn archive_pending(log: &Path, cap: usize) {
         let _ = std::fs::remove_file(file);
     }
 }
-
-#[cfg(test)]
-pub(crate) static ARCHIVE_ERRORS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
 
 fn archive_one(file: &Path) -> std::io::Result<()> {
     use std::io::Write;

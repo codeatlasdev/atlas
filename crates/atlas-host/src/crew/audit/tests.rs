@@ -502,79 +502,195 @@ fn files_waiting_for_the_archive_never_pile_up_behind_a_slow_archiver() {
     );
 }
 
-/// Write `n` lines to crewmate `who`'s log from a thread of its own and say how long the slowest one took.
-fn slowest_append(a: &std::sync::Arc<Audit>, who: &str, n: usize) -> std::time::Duration {
-    let (a, who) = (a.clone(), who.to_string());
+/// Archive threads held back until the test lets them go: a disk that does not answer, for exactly as long as the
+/// test needs, with no clock in it. Dropping it (a failed assertion included) lets them go and waits for them, so no
+/// archive thread outlives the folder it works in.
+struct HeldArchives {
+    audit: std::sync::Arc<Audit>,
+    open: std::sync::Arc<(parking_lot::Mutex<bool>, parking_lot::Condvar)>,
+}
+
+impl HeldArchives {
+    fn new(f: &Fx) -> Self {
+        // A cap no test reaches: the archives of a log are all kept, so that what is missing is a loss.
+        let audit =
+            std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(10_000));
+        let open =
+            std::sync::Arc::new((parking_lot::Mutex::new(false), parking_lot::Condvar::new()));
+        let gate = open.clone();
+        audit.set_archive_hook(move || {
+            let mut released = gate.0.lock();
+            while !*released {
+                gate.1.wait(&mut released);
+            }
+        });
+        Self { audit, open }
+    }
+
+    /// Let the archives go and wait until they are done.
+    fn release(&self) {
+        *self.open.0.lock() = true;
+        self.open.1.notify_all();
+        self.audit.flush_archives();
+    }
+}
+
+impl Drop for HeldArchives {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+fn record_n(a: &Audit, who: &str, from: usize, to: usize) {
+    for i in from..to {
+        a.record(
+            Some(who),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+    }
+}
+
+/// `record_n` on a thread of its own that must end while the archives are still held: an append that waited for an
+/// archive would wait for the test, which lets them go only after, so it fails here instead of hanging. No budget:
+/// how long an append takes on a busy disk is not what is asked.
+fn records_while_held(a: &std::sync::Arc<Audit>, who: &str, from: usize, to: usize) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (a, id) = (a.clone(), who.to_string());
     std::thread::spawn(move || {
-        let mut worst = std::time::Duration::ZERO;
-        for i in 0..n {
-            let t = std::time::Instant::now();
-            a.record(
-                Some(&who),
-                "tool_call",
-                json!({"n": i, "pad": "p".repeat(100)}),
-            );
-            worst = worst.max(t.elapsed());
-        }
-        worst
-    })
-    .join()
-    .unwrap()
-}
-
-/// A log whose archive thread is blocked (2.5 s before it compresses), with a rotated file waiting for it.
-fn log_with_a_blocked_archive(f: &Fx) -> std::sync::Arc<Audit> {
-    let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
-    a.set_archive_delay(std::time::Duration::from_millis(2500));
-    // c1 rotates until a file waits for its blocked archive (this priming itself is not what is measured).
-    slowest_append(&a, "c1", 60);
-    let names = listing(&f.store.crewmate_dir("c1"));
+        record_n(&a, &id, from, to);
+        let _ = tx.send(());
+    });
     assert!(
-        names.iter().any(|n| n.ends_with(".archiving")),
-        "a file of c1 waits for its archive: {names:?}"
+        rx.recv_timeout(std::time::Duration::from_secs(30)).is_ok(),
+        "the appends to {who} did not end while an archive was held back: they waited for it"
     );
-    a
 }
 
-fn nothing_is_lost(a: &Audit, f: &Fx, who: &str) {
-    let mut seqs: Vec<u64> = a
-        .read(Some(who), &all())
-        .iter()
-        .map(|e| e["seq"].as_u64().unwrap())
-        .collect();
-    seqs.sort_unstable();
-    assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "{who}: {seqs:?}");
-    let _ = f;
+/// c1 has been rotated until a file waits for its held archive.
+fn held_archive_of_c1(f: &Fx) -> HeldArchives {
+    let held = HeldArchives::new(f);
+    let dir = f.store.crewmate_dir("c1");
+    let mut n = 0;
+    while !listing(&dir).iter().any(|f| f.ends_with(".archiving")) {
+        assert!(n < 400, "no rotation set a file aside: {:?}", listing(&dir));
+        record_n(&held.audit, "c1", n, n + 1);
+        n += 1;
+    }
+    held
+}
+
+/// Every `seq` of `kind` that the files of crewmate `who` hold, live, rotated, waiting and archived, in file order
+/// (`.gz` decompressed): what a verifier walking the whole chain would read.
+fn seqs_on_disk(f: &Fx, who: &str, kind: &str) -> Vec<u64> {
+    use std::io::Read;
+    let dir = f.store.crewmate_dir(who);
+    let mut out = vec![];
+    for name in listing(&dir) {
+        let bytes = std::fs::read(dir.join(&name)).unwrap();
+        let text = if name.ends_with(".gz") {
+            let mut t = String::new();
+            flate2::read::GzDecoder::new(&bytes[..])
+                .read_to_string(&mut t)
+                .unwrap();
+            t
+        } else {
+            String::from_utf8(bytes).unwrap()
+        };
+        out.extend(
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .filter(|v| v["kind"] == kind)
+                .filter_map(|v| v["seq"].as_u64()),
+        );
+    }
+    out.sort_unstable();
+    out
+}
+
+fn every_seq_survives(f: &Fx, who: &str, count: usize) {
+    let seqs = seqs_on_disk(f, who, "tool_call");
+    let want: Vec<u64> = (1..=count as u64).collect();
+    assert_eq!(
+        seqs,
+        want,
+        "{who}: a segment of the chain is lost or twice on disk: {:?}",
+        listing(&f.store.crewmate_dir(who))
+    );
 }
 
 // A rotation never waits for an archive under the writer's lock. Writers of a log (approval lines included, each one
 // fsynced) must not queue behind a slow gzip. The bound of one pending file per log is kept by skipping a rotation,
-// not by waiting: the live file runs over its size for a moment and the next record tries again.
+// not by waiting: the live file runs over its size for a moment and the next record tries again. While the archive is
+// held, many rotations are skipped; once it is let go, every entry is on disk exactly once.
 #[test]
-fn an_append_never_waits_for_its_own_logs_archive() {
+fn an_append_never_waits_for_its_own_logs_archive_and_no_entry_is_lost() {
     let f = fx();
-    let a = log_with_a_blocked_archive(&f);
-    let same = slowest_append(&a, "c1", 80);
-    assert!(
-        same < std::time::Duration::from_millis(800),
-        "an append to c1 waited {same:?} for c1's own archive"
-    );
-    a.flush_archives();
-    nothing_is_lost(&a, &f, "c1");
+    let held = held_archive_of_c1(&f);
+    let primed = seqs_on_disk(&f, "c1", "tool_call").len();
+    records_while_held(&held.audit, "c1", primed, primed + 300);
+    held.release();
+    // The rotations after the release go on as before.
+    record_n(&held.audit, "c1", primed + 300, primed + 400);
+    held.release();
+    every_seq_survives(&f, "c1", primed + 400);
 }
 
+// Issue #1136: an append to c2 waited 826 ms on the Windows runner for c1's archive, which is held back here until c2
+// is done. Nothing is shared between two logs (not a lock, not a thread), and the proof is that c2 finishes at all.
 #[test]
 fn an_append_never_waits_for_another_crewmates_archive() {
     let f = fx();
-    let a = log_with_a_blocked_archive(&f);
-    // c2's own rotations (and its own archive thread) while c1's archive is still blocked.
-    let other = slowest_append(&a, "c2", 120);
-    assert!(
-        other < std::time::Duration::from_millis(800),
-        "an append to c2 waited {other:?} for c1's archive"
-    );
-    a.flush_archives();
-    nothing_is_lost(&a, &f, "c2");
+    let held = held_archive_of_c1(&f);
+    let primed = seqs_on_disk(&f, "c1", "tool_call").len();
+    records_while_held(&held.audit, "c2", 0, 200);
+    held.release();
+    every_seq_survives(&f, "c1", primed);
+    every_seq_survives(&f, "c2", 200);
+}
+
+// An archive does not take a name another segment has. The first `seq` of a file names it, and two files can have
+// the same one: a chain that started again from 1 (its tail was planted or cut), or a file with no numbered line (0).
+// A rename over a waiting file replaces it, and a waiting file whose `.gz` exists is dropped as already archived:
+// either way a whole segment of an audit that is checked end to end would be gone.
+#[test]
+fn a_segment_never_takes_the_name_of_one_that_is_archived_or_waiting() {
+    use std::io::Write;
+    for squatter in ["archiving", "gz"] {
+        let f = fx();
+        let a = Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(10_000);
+        let dir = f.store.crewmate_dir("c1");
+        let mut n = 0;
+        while !listing(&dir).contains(&"audit.jsonl.1".to_string()) {
+            record_n(&a, "c1", n, n + 1);
+            n += 1;
+        }
+        // The older segment of the other chain, under the name the next one is about to be given.
+        let older = "{\"seq\":1,\"ts\":1,\"kind\":\"older_chain\"}\n";
+        let at = dir.join(format!("audit.jsonl.1.{squatter}"));
+        if squatter == "gz" {
+            let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+            gz.write_all(older.as_bytes()).unwrap();
+            std::fs::write(&at, gz.finish().unwrap()).unwrap();
+        } else {
+            std::fs::write(&at, older).unwrap();
+        }
+        // The rotation that sets `.1` aside (its first seq is 1, the squatter's name).
+        while listing(&dir).iter().any(|f| f == "audit.jsonl.1") && n < 400 {
+            record_n(&a, "c1", n, n + 1);
+            n += 1;
+            a.flush_archives();
+        }
+        record_n(&a, "c1", n, n + 40);
+        a.flush_archives();
+        assert_eq!(
+            seqs_on_disk(&f, "c1", "older_chain"),
+            [1],
+            "the other chain's segment ({squatter}) was replaced: {:?}",
+            listing(&dir)
+        );
+        every_seq_survives(&f, "c1", n + 40);
+    }
 }
 
 // Entries are on disk when written: a new Audit (a restarted hostd) reads them, and numbering continues.
@@ -878,177 +994,4 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
             "{out}"
         );
     }
-}
-
-// THROWAWAY (issue #1136): per-append latency distribution, for Windows CI. Reverted before the final push.
-static REPORT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-fn measure_out(line: &str) {
-    eprintln!("AUDITMEASURE {line}");
-    REPORT.lock().unwrap().push(line.to_string());
-}
-
-fn pct(v: &mut [std::time::Duration]) -> String {
-    v.sort();
-    let at = |q: f64| v[((v.len() as f64 - 1.0) * q) as usize].as_micros();
-    format!(
-        "n={} p50={}us p90={}us p99={}us max={}us",
-        v.len(),
-        at(0.5),
-        at(0.9),
-        at(0.99),
-        v[v.len() - 1].as_micros()
-    )
-}
-
-fn every_append(a: &std::sync::Arc<Audit>, who: &str, n: usize) -> Vec<std::time::Duration> {
-    let mut out = vec![];
-    for i in 0..n {
-        let t = std::time::Instant::now();
-        a.record(
-            Some(who),
-            "tool_call",
-            json!({"n": i, "pad": "p".repeat(100)}),
-        );
-        out.push(t.elapsed());
-    }
-    out
-}
-
-#[test]
-fn zz_measure_audit_latency() {
-    use std::sync::atomic::Ordering::SeqCst;
-    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let label = std::env::var("AUDIT_MEASURE_LABEL").unwrap_or_else(|_| "nextest".into());
-    measure_out(&format!(
-        "--- start label={label} os={} host={host} cpus={:?}",
-        std::env::consts::OS,
-        std::thread::available_parallelism()
-    ));
-    // A: c2 while c1's archive is blocked (the failing test's shape).
-    let mut all_a = vec![];
-    for rep in 0..8 {
-        let f = fx();
-        let a = log_with_a_blocked_archive(&f);
-        let mut v = every_append(&a, "c2", 120);
-        measure_out(&format!("A(c2 while c1 blocked) rep{rep} {}", pct(&mut v)));
-        all_a.extend(v);
-        a.flush_archives();
-    }
-    measure_out(&format!("A total {}", pct(&mut all_a)));
-    // B: c2 alone, no blocked archive, same 2 KiB rotation.
-    let mut all_b = vec![];
-    for rep in 0..6 {
-        let f = fx();
-        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
-        a.set_archive_delay(std::time::Duration::from_millis(100));
-        let mut v = every_append(&a, "c2", 120);
-        if rep < 2 {
-            measure_out(&format!("B(c2 alone) rep{rep} {}", pct(&mut v)));
-        }
-        all_b.extend(v);
-        a.flush_archives();
-    }
-    measure_out(&format!("B total {}", pct(&mut all_b)));
-    // C: the file lock alone: a new handle each time, right after the previous one closed.
-    let f = fx();
-    let p = f.store.crewmate_dir("c2").join(FILE);
-    let mut retried = 0;
-    let mut lat = vec![];
-    for _ in 0..3000 {
-        let t = std::time::Instant::now();
-        let (g, locked) = lock_log(&p);
-        let d = t.elapsed();
-        if d > std::time::Duration::from_micros(1500) {
-            retried += 1;
-        }
-        if !locked {
-            measure_out("C lock not obtained");
-        }
-        lat.push(d);
-        drop(g);
-    }
-    measure_out(&format!(
-        "C lock_log x3000 slower_than_1.5ms={retried} {}",
-        pct(&mut lat)
-    ));
-    // D: one create/stat/rename/remove on this disk, no audit code.
-    let d = f.store.crewmate_dir("c3");
-    let mut lat = vec![];
-    for _ in 0..500 {
-        let t = std::time::Instant::now();
-        let q = d.join("x.1");
-        std::fs::write(d.join("x"), b"hello\n").unwrap();
-        let _ = std::fs::metadata(d.join("x"));
-        std::fs::rename(d.join("x"), &q).unwrap();
-        std::fs::remove_file(&q).unwrap();
-        lat.push(t.elapsed());
-    }
-    measure_out(&format!(
-        "D write+stat+rename+remove x500 {}",
-        pct(&mut lat)
-    ));
-    // E: normal runs of the failing test's shape, archives released: does an archive error ever happen on its own?
-    let before = ARCHIVE_ERRORS.load(SeqCst);
-    for _ in 0..15 {
-        let f = fx();
-        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
-        a.set_archive_delay(std::time::Duration::from_millis(150));
-        every_append(&a, "c1", 60);
-        every_append(&a, "c2", 120);
-        a.flush_archives();
-    }
-    measure_out(&format!(
-        "E 15 runs, archives released: archive errors = {}",
-        ARCHIVE_ERRORS.load(SeqCst) - before
-    ));
-    // F: the folder goes away while an archive is blocked (a test that panics before flush_archives).
-    let before = ARCHIVE_ERRORS.load(SeqCst);
-    for _ in 0..5 {
-        let f = fx();
-        let a = log_with_a_blocked_archive_ms(&f, 400);
-        drop(f);
-        std::thread::sleep(std::time::Duration::from_millis(900));
-        drop(a);
-    }
-    measure_out(&format!(
-        "F 5 runs, folder removed while the archive was blocked: archive errors = {}",
-        ARCHIVE_ERRORS.load(SeqCst) - before
-    ));
-    let report = REPORT.lock().unwrap().join("\n");
-    panic!("AUDITREPORT (a deliberate failure to put the numbers in the log)\n{report}");
-}
-
-fn log_with_a_blocked_archive_ms(f: &Fx, ms: u64) -> std::sync::Arc<Audit> {
-    let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
-    a.set_archive_delay(std::time::Duration::from_millis(ms));
-    every_append(&a, "c1", 60);
-    a
-}
-
-// THROWAWAY experiment G (issue #1136): the archive thread wakes while the test's folder is being deleted (what a
-// failed assertion leaves: the temp dir goes, the archive thread of the log that was blocked wakes up).
-#[test]
-fn zz_teardown_race() {
-    use std::sync::atomic::Ordering::SeqCst;
-    let before = ARCHIVE_ERRORS.load(SeqCst);
-    for i in 0..150u64 {
-        let f = fx();
-        let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
-        a.set_archive_delay(std::time::Duration::from_millis(i % 75));
-        let dir = f.store.crewmate_dir("c1");
-        let mut n = 0;
-        while !listing(&dir).iter().any(|x| x.ends_with(".archiving")) {
-            every_append(&a, "c1", 1);
-            n += 1;
-            assert!(n < 400);
-        }
-        // a few more files in the folder, as a real test leaves
-        every_append(&a, "c2", 30);
-        drop(f); // teardown: the folder is deleted while the archive thread sleeps/wakes
-        std::thread::sleep(std::time::Duration::from_millis(120));
-        drop(a);
-    }
-    let errs = ARCHIVE_ERRORS.load(SeqCst) - before;
-    panic!("AUDITMEASURE G 150 teardown races: archive errors = {errs}");
 }

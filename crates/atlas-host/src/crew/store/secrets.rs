@@ -573,6 +573,12 @@ impl CrewStore {
         Lookup::Unknown
     }
 
+    /// Whether the crewmate can lease `name` now (its own or its group's, not revoked). Says nothing of the value: what
+    /// an external MCP server's definition is checked against (`capability::missing_secrets`).
+    pub fn can_lease_secret(&self, id: &str, name: &str) -> bool {
+        matches!(self.lookup_secret(id, name), Lookup::Found(_))
+    }
+
     /// The value hostd itself uses for the crewmate (a checkout's own `GITHUB_TOKEN`, the voice key). Not a lease.
     pub fn secret_value(&self, id: &str, name: &str) -> Option<String> {
         match self.lookup_secret(id, name) {

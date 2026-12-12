@@ -166,3 +166,28 @@ test("a merge that breaks the changelog lint is not pushed", async () => {
 		),
 	).toBe("z\n");
 });
+
+test("the lint reads the merged CHANGELOG.md, not the one in the directory land runs from", async () => {
+	// The lint reads its argument, else ./CHANGELOG.md, like scripts/changelog-lint.ts.
+	const lint =
+		'const t = require("node:fs").readFileSync(process.argv[2] ?? "CHANGELOG.md", "utf8");\n' +
+		'if (t.includes("stale")) { console.log("stale entry"); process.exit(1); }\n';
+	commit(root, { "scripts/changelog-lint.ts": lint, "CHANGELOG.md": "stale\n" }, "old changelog");
+	git(root, "push", "-q", "origin", "main");
+	git(root, "checkout", "-q", "-b", "feat/w");
+	commit(root, { "src.txt": "w\n" }, "branch");
+	git(root, "push", "-q", "origin", "feat/w");
+	git(root, "checkout", "-q", "main");
+	commit(root, { "CHANGELOG.md": "fresh\n" }, "main fixes the changelog");
+	git(root, "push", "-q", "origin", "main");
+	// The queue's own checkout still holds the old changelog, as a long-lived queue worktree does.
+	git(root, "checkout", "-q", "feat/w");
+
+	const cwd = process.cwd();
+	process.chdir(root);
+	try {
+		expect(await update(view("feat/w"), root)).toBeNull();
+	} finally {
+		process.chdir(cwd);
+	}
+});

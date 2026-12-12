@@ -1,5 +1,7 @@
 {
 	"cmd_crew_caps_crewmate": "O que este crewmate tem (engine {engine}); ferramentas desligadas e depois servidores:",
 	"cmd_crew_caps_error": "Um arquivo não pôde ser usado: {file}: {error}",
+	"cmd_crew_caps_missing": "este crewmate não pode usar: {secrets}",
+	"cmd_crew_caps_needs": "precisa dos segredos: {secrets}",
 	"cmd_crew_caps_servers": "Servidores de ferramentas externos ({count}):"
 }

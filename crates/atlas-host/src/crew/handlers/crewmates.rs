@@ -653,6 +653,8 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         // i18n-ignore: log
         eprintln!("atlas crew: delete {id}: checkout not fully removed: {e}");
     }
+    // Its container daemon and containers end first: they are in the containers unit's cgroup tree, not the spawn helper's.
+    super::super::containers::stop(hub, &id, "deleted").await;
     // The Linux user first, while the definition still exists: a failure leaves a crewmate that can be
     // deleted again, not an orphan account nobody lists.
     // Under the crewmate's egress lock: an apply that read the crewmate before this delete finishes first, and none starts

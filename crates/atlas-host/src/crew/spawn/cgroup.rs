@@ -211,6 +211,9 @@ pub fn delegated_root_of(own: &str) -> &str {
         .unwrap_or(own)
 }
 
+/// The child of a delegated leaf (`Pool::delegating`) the crewmate's daemon joins.
+pub const DAEMON_SUBGROUP: &str = "daemon";
+
 /// Where the cgroup file system is mounted.
 pub const CGROUP_MOUNT: &str = "/sys/fs/cgroup";
 
@@ -229,8 +232,8 @@ mod linux {
 
     use super::super::limits::{Control, Controllers, LeafStats, Limits, not_delegated};
     use super::{
-        CGROUP_MOUNT, HELPER_SUBGROUP, PIDS_MAX, Status, counter, delegated_root_of, leaf_name,
-        own_cgroup_of,
+        CGROUP_MOUNT, DAEMON_SUBGROUP, HELPER_SUBGROUP, PIDS_MAX, Status, counter,
+        delegated_root_of, leaf_name, own_cgroup_of,
     };
 
     /// One leaf: its node (where the limits are written and the counters read) and the directory a session joins
@@ -320,6 +323,9 @@ mod linux {
         io: Control,
         /// The `io` controller is enabled below the root; the disk it applies to is [`Pool::with_io_device`]'s.
         io_enabled: bool,
+        /// The containers helper's tree (#1003): each crewmate's leaf is handed to this owner so its daemon manages the cgroups
+        /// of its containers below it ([`Pool::delegating`]).
+        delegate: Option<fn(&str) -> io::Result<super::super::exec::Ids>>,
         /// The heavy node's memory budget ([`super::HEAVY_NODE`]) and whether the node exists yet.
         heavy: Mutex<(u64, bool)>,
         next_job: std::sync::atomic::AtomicU64,
@@ -426,6 +432,7 @@ mod linux {
                 cpu,
                 io,
                 io_enabled,
+                delegate: None,
                 heavy: Mutex::new((
                     super::compute_heavy_cap(
                         None,
@@ -439,6 +446,18 @@ mod linux {
                 )),
                 next_job: std::sync::atomic::AtomicU64::new(1),
             })
+        }
+
+        /// Hand every crewmate's leaf to the crewmate (`owner` says who that is), as cgroup v2 delegation wants it: the leaf's
+        /// node holds no process and has the controllers enabled for its children, the crewmate owns it and the one child
+        /// (`daemon`) its processes join. The crewmate's own memory cap stays on the node, root-owned, and covers everything
+        /// below it: the daemon, the cgroups it makes for its containers, and the containers.
+        pub fn delegating(
+            mut self,
+            owner: fn(&str) -> io::Result<super::super::exec::Ids>,
+        ) -> Self {
+            self.delegate = Some(owner);
+            self
         }
 
         /// Say which disk `io.max` is written for (see [`super::super::limits::io_device_of`]), or why there is none. Only
@@ -575,17 +594,77 @@ mod linux {
                 // i18n-ignore: log
                 eprintln!("atlas crew-spawn: cannot set the CPU or disk limit of {name}: {e}");
             }
-            let procs = OpenOptions::new()
-                .write(true)
-                .open(dir.join("cgroup.procs"))?;
+            let (join_dir, procs) = match self.delegate {
+                Some(owner) => self.delegate_leaf(&dir, owner(user)?)?,
+                None => {
+                    let procs = OpenOptions::new()
+                        .write(true)
+                        .open(dir.join("cgroup.procs"))?;
+                    (dir.clone(), procs)
+                }
+            };
             let leaf = std::sync::Arc::new(Leaf {
-                join_dir: dir.clone(),
+                join_dir,
                 node: dir,
                 procs,
                 ephemeral: false,
             });
             leaves.insert(name, leaf.clone());
             Ok(leaf)
+        }
+
+        /// Delegate the leaf `dir` to `ids` ([`Pool::delegating`]): its controllers are enabled for children (the kernel allows
+        /// that only while the node holds no process), the node and the child `daemon` are chowned together with the three
+        /// files a delegatee writes, and the child is where the processes go; returns it with its open `cgroup.procs`.
+        ///
+        /// The helper has no `CAP_DAC_OVERRIDE`: once a file is the crewmate's it cannot open it, so everything is taken back
+        /// first (a helper that restarted finds the leaf already handed over), done, and handed over again, with the file the
+        /// processes join opened in between and kept open (an open descriptor stays good after the chown).
+        fn delegate_leaf(
+            &self,
+            dir: &Path,
+            ids: super::super::exec::Ids,
+        ) -> io::Result<(PathBuf, File)> {
+            let child = dir.join(DAEMON_SUBGROUP);
+            let owned = [dir, child.as_path()];
+            let files = [
+                "",
+                "cgroup.procs",
+                "cgroup.subtree_control",
+                "cgroup.threads",
+            ];
+            let give = |uid: u32, gid: u32, missing_ok: bool| -> io::Result<()> {
+                for d in owned {
+                    for f in files {
+                        match std::os::unix::fs::chown(d.join(f), Some(uid), Some(gid)) {
+                            Err(e) if missing_ok && e.kind() == io::ErrorKind::NotFound => {}
+                            r => r?,
+                        }
+                    }
+                }
+                Ok(())
+            };
+            give(0, 0, true)?;
+            let enabled = std::fs::read_to_string(self.root.join("cgroup.subtree_control"))
+                .unwrap_or_default();
+            let line = enabled
+                .split_whitespace()
+                .filter(|c| matches!(*c, "memory" | "pids" | "cpu" | "io"))
+                .map(|c| format!("+{c}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !line.is_empty() {
+                std::fs::write(dir.join("cgroup.subtree_control"), line)?;
+            }
+            match std::fs::create_dir(&child) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+            let procs = OpenOptions::new()
+                .write(true)
+                .open(child.join("cgroup.procs"))?;
+            give(ids.uid, ids.gid, false)?;
+            Ok((child, procs))
         }
 
         /// The budget the heavy node runs under (memory of every gate at once).
@@ -1003,6 +1082,76 @@ mod tests {
         assert!(
             std::fs::create_dir(Path::new(CGROUP_MOUNT).join("atlas-memcap-escape")).is_err(),
             "ProtectControlGroups=yes must keep the rest of the hierarchy read-only"
+        );
+    }
+
+    // #1003: the containers helper's leaf is handed to the crewmate as cgroup v2 delegation wants it: no process in the node, the
+    // controllers enabled for its children, node and `daemon` child owned by the crewmate (and the three files it writes), the
+    // cap on the root-owned `memory.max` of the node, and the processes joined in the child. Run in a real delegated unit.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_delegated_leaf_belongs_to_the_crewmate_with_the_cap_above_it() {
+        if let Err(why) = in_delegated_unit("inside_delegated_leaf") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_delegated_leaf_belongs_to_the_crewmate_with_the_cap_above_it"]
+    fn inside_delegated_leaf() {
+        use std::os::unix::fs::MetadataExt;
+        if !inside("inside_delegated_leaf") {
+            return;
+        }
+        let owner = |_: &str| {
+            Ok(super::super::exec::Ids {
+                uid: 65534,
+                gid: 65534,
+            })
+        };
+        let pool = Pool::detect(256 << 20).unwrap().delegating(owner);
+        let leaf = pool.leaf("atlas-cm-3f2a9c1e5b7d").unwrap();
+        let node = leaf.node();
+        let read = |f: &str| std::fs::read_to_string(node.join(f)).unwrap();
+        assert_eq!(read("memory.max").trim(), (256u64 << 20).to_string());
+        assert!(
+            read("cgroup.subtree_control").contains("memory"),
+            "the node enables the controllers for its children"
+        );
+        assert_eq!(read("cgroup.procs").trim(), "", "no process in the node");
+        assert_eq!(leaf.join_dir(), node.join(DAEMON_SUBGROUP));
+        for (path, uid) in [
+            (node.to_path_buf(), 65534),
+            (node.join("cgroup.procs"), 65534),
+            (node.join("cgroup.subtree_control"), 65534),
+            (leaf.join_dir().to_path_buf(), 65534),
+            (leaf.join_dir().join("cgroup.procs"), 65534),
+            // The limits stay the helper's: a crewmate cannot raise its own cap.
+            (node.join("memory.max"), 0),
+            (node.join("pids.max"), 0),
+        ] {
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().uid(),
+                uid,
+                "{}",
+                path.display()
+            );
+        }
+        // The cap written later lands on the node, above the daemon's subtree.
+        pool.set_cap(128 << 20).unwrap();
+        assert_eq!(read("memory.max").trim(), (128u64 << 20).to_string());
+        // The same leaf again, not a second delegation.
+        assert_eq!(pool.leaf("atlas-cm-3f2a9c1e5b7d").unwrap().node(), node);
+        // A helper that restarted finds the leaf already handed over, which root (no `CAP_DAC_OVERRIDE` needed or given) could
+        // not open: it takes it back, joins, and hands it over again.
+        let again = Pool::detect(256 << 20).unwrap().delegating(owner);
+        let leaf = again.leaf("atlas-cm-3f2a9c1e5b7d").unwrap();
+        assert_eq!(leaf.join_dir(), node.join(DAEMON_SUBGROUP));
+        assert_eq!(
+            std::fs::metadata(node.join("cgroup.procs")).unwrap().uid(),
+            65534
         );
     }
 

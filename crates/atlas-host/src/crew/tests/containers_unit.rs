@@ -1,0 +1,151 @@
+//! A crewmate's containers go to the containers unit, not the spawn helper (#1003), over a real hostd and a real spawn
+//! helper (`spawn::testing`) with a stand-in for the containers helper, which records what hostd asks it: a server without
+//! the unit refuses the setting with the reason, a server with it gets `ContainersUp` and `ContainersDown` on its own socket
+//! (the real spawn helper refuses both), and the crewmate's caps are written to its leaf there as well.
+
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde_json::json;
+
+use super::fixture::{daemon_with, hub_of};
+use super::isolation::{create, user_of};
+use crate::crew::spawn::cgroup::Status;
+use crate::crew::spawn::protocol::{Request, Response};
+use crate::crew::spawn::testing::rig;
+use crate::crew::spawn::wire;
+
+/// A containers helper that answers like the real one and records the requests it got, as `op user` lines.
+fn containers_helper(socket: &std::path::Path) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let log = log.clone();
+            std::thread::spawn(move || {
+                while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
+                    let (note, reply) = match f.msg {
+                        Request::ContainersUp { user } => (format!("up {user}"), Response::Done),
+                        Request::ContainersDown { user } => {
+                            (format!("down {user}"), Response::Done)
+                        }
+                        Request::SetUserMemoryCap { user, bytes, .. } => (
+                            format!("cap {user} {}", bytes.unwrap_or(0)),
+                            Response::MemoryCap(Status::on(1)),
+                        ),
+                        Request::SetMemoryCap { .. } => {
+                            ("common cap".to_string(), Response::MemoryCap(Status::on(1)))
+                        }
+                        Request::SetHeavyMemory { .. } | Request::SetUserLimits { .. } => {
+                            ("other".to_string(), Response::Done)
+                        }
+                        other => (format!("{other:?}"), Response::Done),
+                    };
+                    log.lock().push(note);
+                    if wire::send(&conn, &reply, &[]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    seen
+}
+
+fn calls(seen: &Mutex<Vec<String>>, prefix: &str) -> Vec<String> {
+    seen.lock()
+        .iter()
+        .filter(|l| l.starts_with(prefix))
+        .cloned()
+        .collect()
+}
+
+// Before: the setting was refused on every server. Now it is refused where there is no containers unit, with the reason and
+// the command that adds it, and nothing about the crewmate changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_without_the_containers_unit_refuses_the_setting_and_says_how_to_get_it() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+    let id = create(&client, "A").await;
+    let e = client
+        .call("crewmate_limits_set", json!({"id": id, "containers": true}))
+        .await
+        .unwrap_err();
+    let e = format!("{e:#}");
+    assert!(
+        e.contains("no containers unit") && e.contains("--containers"),
+        "{e}"
+    );
+    // Off is always allowed.
+    client
+        .call(
+            "crewmate_limits_set",
+            json!({"id": id, "containers": false}),
+        )
+        .await
+        .unwrap();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// With the unit: the setting is accepted, the daemon is asked for on the containers socket (never the spawn helper's, which
+// refuses it), the crewmate's cap is written to its leaf there too, and turning containers off or deleting the crewmate ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_unit_the_daemon_is_asked_for_on_its_own_socket_with_the_crewmates_cap_and_ended_by_off_and_delete()
+ {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let seen = containers_helper(&setup.containers_socket);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let hub = hub_of(&hostd).await;
+    let id = create(&client, "A").await;
+    let user = user_of(&id);
+    client
+        .call(
+            "crewmate_limits_set",
+            json!({"id": id, "containers": true, "memory_max": 2_147_483_648u64}),
+        )
+        .await
+        .unwrap();
+    // The cap reached the containers helper for this crewmate, next to the spawn helper's own copy.
+    assert!(
+        calls(&seen, "cap").contains(&format!("cap {user} 2147483648")),
+        "{:?}",
+        seen.lock()
+    );
+    // A task starts: its daemon is asked for there.
+    crate::crew::containers::ensure(&hub, &id).await.unwrap();
+    assert_eq!(calls(&seen, "up"), [format!("up {user}")]);
+    // Off ends it.
+    client
+        .call(
+            "crewmate_limits_set",
+            json!({"id": id, "containers": false}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(calls(&seen, "down"), [format!("down {user}")]);
+    // And so does the crewmate's deletion, which also ends what its leaf holds.
+    client
+        .call("crewmate_delete", json!({"id": id}))
+        .await
+        .unwrap();
+    assert_eq!(calls(&seen, "down").len(), 2, "{:?}", seen.lock());
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The daemon is the containers helper's alone: asked for on the spawn helper's socket it is refused with where to go.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_spawn_helper_never_serves_the_container_requests() {
+    let r = rig();
+    let e = r
+        .client
+        .containers_up(&user_of("3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("atlas-crew-containers.service"), "{e}");
+    assert!(r.client.containers_down("atlas-cm-3f2a9c1e5b7d").is_err());
+}

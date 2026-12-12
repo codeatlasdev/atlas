@@ -3,7 +3,8 @@
 //! goes in and out, so every line is tested without ssh or root.
 //!
 //! Two root services, both `atlas crew-spawn`, both socket-activated (nothing runs until hostd
-//! connects) and both serving only the crew user:
+//! connects) and both serving only the crew user (a third, the containers helper, is installed only with `--containers`:
+//! [`containers_service_unit`]):
 //!
 //! - the **spawn helper** (`atlas-crew-spawn`) can only start an engine binary as `atlas-cm-<slug>`,
 //!   signal it and read its exit; five capabilities, a read-only filesystem.
@@ -16,8 +17,9 @@
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
 use atlas_host::crew::spawn::layout::{
-    EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE,
-    NET_STATE_FILE, NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH,
+    CONTAINERS_GROUP, CONTAINERS_SOCKET_PATH, EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX,
+    NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE, PROVISION_SOCKET_PATH,
+    SOCKET_PATH,
 };
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
@@ -34,6 +36,8 @@ pub const MOUNT_SYSCALLS: &str =
 pub const SPAWN_UNIT: &str = "atlas-crew-spawn";
 /// ... of the provisioning service.
 pub const PROVISION_UNIT: &str = "atlas-crew-provision";
+/// ... of the containers helper, which runs the crewmates' rootless Docker daemons and nothing else (`--containers`, #1003).
+pub const CONTAINERS_UNIT: &str = "atlas-crew-containers";
 /// ... of the oneshot that loads the egress rules at boot.
 pub const EGRESS_UNIT: &str = "atlas-crew-egress";
 /// ... of the oneshot that loads the crewmates' network namespace rules at boot (`inet atlas_crew_net`, the NAT, the
@@ -135,6 +139,74 @@ pub fn cgroup_path() -> String {
     atlas_host::crew::spawn::cgroup::unit_cgroup_path(&format!("{SPAWN_UNIT}.service"))
         .to_string_lossy()
         .into_owned()
+}
+
+/// `atlas-crew-containers.socket`: the same crew-only socket as the other helpers, with its own path.
+pub fn containers_socket_unit(a: &Account) -> String {
+    socket_unit_of(
+        "Atlas Crew containers helper socket",
+        CONTAINERS_SOCKET_PATH,
+        a,
+    )
+}
+
+/// `atlas-crew-containers.service` (#1003): the one unit that runs a crewmate's rootless Docker daemon, apart from
+/// [`service_unit`] so that one keeps every protection it has on every server, containers or not. It serves two requests
+/// (`ContainersUp`, `ContainersDown`) plus the memory and CPU limits of the crewmates' leaves in its own cgroup tree, and the
+/// spawn helper answers the container requests with a refusal.
+///
+/// What this unit gives up against the helper, each one measured on a real systemd server by putting the option back and
+/// starting a crewmate's daemon (`systemctl show` and the daemon's own log are in the pull request of #1003):
+///
+/// - no `RestrictSUIDSGID=`: with it, the daemon cannot extract an image layer that holds a setuid file (`ubuntu`'s `su`): the
+///   `chmod` with the setuid bit is refused, and `docker run` fails with `failed to extract layer`;
+/// - no `ProtectKernelTunables=`: with it a container does not start (the daemon mounts `/proc` and `/sys` of its own);
+/// - no `ProtectProc=invisible`: with it the daemon ends before its socket exists (rootlesskit mounts a `/proc` of its own pid
+///   namespace);
+/// - no `ProtectControlGroups=`: with it the unit's cgroup is read-only and no crewmate's leaf can be made;
+/// - no mount-syscall filter: with it the daemon never comes up (rootlesskit mounts in a namespace of its own);
+/// - no `NoNewPrivileges=`: with it the child cannot even `setuid` to the crewmate (the same reason the helper has none), and
+///   `newuidmap` could not gain what it maps ids with;
+/// - **no `ReadWritePaths=` for the cgroup**, which the helper has: runc opens the cgroups of the containers below the daemon's
+///   with `openat2(RESOLVE_NO_XDEV)`, and that fails with `invalid cross-device link` when the unit's cgroup is a bind mount of its
+///   own inside `/sys/fs/cgroup` (what that option makes). `/sys/fs/cgroup` stays one mount, and what a crewmate's tree can write
+///   in it is decided by ownership: the unit's cgroup tree is delegated (`Delegate=`), one subgroup per crewmate chowned to it
+///   with the controllers enabled for its children and the daemon in a `daemon` child, and the crewmate's memory cap sits on the
+///   root-owned `memory.max` of the node above, so the daemon and every container it makes count against it.
+///
+/// What it keeps: `ProtectSystem=strict` (only the crewmates' directories are writable), `ProtectHome=yes`, `PrivateTmp=yes`,
+/// `ProtectKernelModules=yes`, `LockPersonality=yes` and the address families the daemon uses.
+///
+/// The bounding set is the least that does the work: `CAP_SETUID` and `CAP_SETGID` for `newuidmap` and `newgidmap`,
+/// `CAP_DAC_OVERRIDE` because those, setuid root, open `/proc/<pid>/uid_map` of a process the crewmate owns with mode 0644
+/// (found on a real server: without it `newuidmap: open of uid_map failed: Permission denied`), `CAP_SYS_ADMIN` for the `setns`
+/// into the crewmate's network namespace (only before the uid changes; the daemon tree has none of it permitted), `CAP_CHOWN`
+/// to hand the cgroup subtree over, `CAP_KILL` to end a tree. A daemon's processes run as the crewmate with an empty permitted
+/// set, gaining capabilities only inside their own user namespaces and through the setuid-root helpers. Only this tree has the
+/// supplementary group [`CONTAINERS_GROUP`], the one `rootlesskit` is restricted to, and no other process of a crewmate can run it.
+pub fn containers_service_unit() -> String {
+    format!(
+        "[Unit]\n\
+Description=Atlas Crew containers helper (each crewmate's rootless Docker daemon, nothing else)\n\
+Requires={CONTAINERS_UNIT}.socket\n\
+After={CONTAINERS_UNIT}.socket {PROVISION_UNIT}.socket\n\
+[Service]\n\
+Type=simple\n\
+User=root\n\
+ExecStart={INSTALL_DIR}/atlas crew-spawn --containers\n\
+KillMode=process\n\
+Restart=on-failure\n\
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SYS_ADMIN CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE\n\
+ProtectSystem=strict\n\
+ReadWritePaths={CM_ROOT}\n\
+Delegate=memory pids cpu io\n\
+DelegateSubgroup=helper\n\
+ProtectHome=yes\n\
+PrivateTmp=yes\n\
+ProtectKernelModules=yes\n\
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
+LockPersonality=yes\n"
+    )
 }
 
 /// `atlas-crew-provision.service`: the one root process that may create and remove accounts.
@@ -390,6 +462,79 @@ pub fn start_steps() -> Vec<String> {
     v
 }
 
+/// The two units of the containers helper, written only on a server installed with `--containers` ([`ContainersMode`]).
+pub fn containers_unit_files(a: &Account) -> [(String, String); 2] {
+    let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
+    [
+        f(
+            &format!("{CONTAINERS_UNIT}.socket"),
+            containers_socket_unit(a),
+        ),
+        f(
+            &format!("{CONTAINERS_UNIT}.service"),
+            containers_service_unit(),
+        ),
+    ]
+}
+
+/// Shell that says, before anything is written, what `--containers` needs and the server does not have, all at once, and
+/// exits non-zero then. It changes nothing.
+///
+/// - the packages: `uidmap` (`newuidmap`, `newgidmap`), rootless Docker (`dockerd-rootless.sh` and `rootlesskit`, from
+///   `docker-ce-rootless-extras`) and a `docker` CLI with its compose plugin;
+/// - `kernel.yama.ptrace_scope` of 1 or more: the daemon's tree runs without `no_new_privs` (`newuidmap` needs that), so a
+///   crewmate's process could otherwise `ptrace` another of its own user and be it;
+/// - user namespaces for an unprivileged user, which is a setting of the whole server, never of one program: on Ubuntu 23.10 and
+///   later `kernel.apparmor_restrict_unprivileged_userns=1` needs a profile that lets `/usr/bin/rootlesskit` create them
+///   (the `rootlesskit` profile of the `apparmor` package, or one of the admin's own), on Debian 12 `kernel.unprivileged_userns_clone`
+///   must be 1. This install changes neither; it says which one is missing.
+pub fn containers_check_script() -> String {
+    "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; \
+command -v newuidmap >/dev/null 2>&1 && command -v newgidmap >/dev/null 2>&1 || need 'newuidmap and newgidmap are missing (apt install uidmap)'; \
+command -v dockerd-rootless.sh >/dev/null 2>&1 && command -v rootlesskit >/dev/null 2>&1 || need 'rootless Docker is missing: dockerd-rootless.sh and rootlesskit (apt install docker-ce-rootless-extras, from Docker apt repository)'; \
+command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || need 'the docker CLI with the compose plugin is missing (apt install docker-ce-cli docker-compose-plugin)'; \
+command -v dpkg-statoverride >/dev/null 2>&1 || need 'dpkg-statoverride is missing: --containers restricts rootlesskit to one group with it, on a dpkg-based server'; \
+[ \"$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)\" -ge 1 ] || need 'kernel.yama.ptrace_scope is 0: set it to 1 or more (sysctl -w kernel.yama.ptrace_scope=1 and a file in /etc/sysctl.d) before containers, whose daemon tree has no no_new_privs'; \
+if [ \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)\" = 1 ]; then ls /etc/apparmor.d/*rootlesskit* >/dev/null 2>&1 || need 'kernel.apparmor_restrict_unprivileged_userns is 1 and there is no AppArmor profile for /usr/bin/rootlesskit that allows userns: install one (it applies to the whole server), then run this again'; fi; \
+[ \"$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo 1)\" = 1 ] || need 'kernel.unprivileged_userns_clone is 0: set it to 1 (it applies to the whole server) before containers'; \
+exit $bad"
+        .to_string()
+}
+
+/// Shell that restricts `rootlesskit` to the group only a daemon's tree has ([`CONTAINERS_GROUP`]): the group, and a
+/// `dpkg-statoverride` of `root:<group> 0750` on the binary (`--list` prints the mode as `750`), which survives upgrades of its package. An override someone else made
+/// for that file is never replaced: the step says so and fails.
+pub fn containers_group_step() -> String {
+    format!(
+        "getent group {CONTAINERS_GROUP} >/dev/null || sudo groupadd --system {CONTAINERS_GROUP}; \
+rk=$(readlink -f \"$(command -v rootlesskit)\") && [ -n \"$rk\" ] || {{ echo 'rootlesskit not found' >&2; exit 1; }}; \
+cur=$(dpkg-statoverride --list \"$rk\" 2>/dev/null); want=\"root {CONTAINERS_GROUP} 750 $rk\"; \
+if [ -z \"$cur\" ]; then sudo dpkg-statoverride --update --add root {CONTAINERS_GROUP} 0750 \"$rk\"; \
+elif [ \"$cur\" != \"$want\" ]; then echo \"$rk has a dpkg-statoverride already ($cur): not replacing it\" >&2; exit 1; fi"
+    )
+}
+
+/// What `uninstall` runs to take the group restriction off `rootlesskit` again: only an override that names our group, the binary
+/// back to `root:root 0755`, then the group.
+pub fn containers_group_removal() -> String {
+    format!(
+        "for rk in $(dpkg-statoverride --list 2>/dev/null | awk '$1==\"root\" && $2==\"{CONTAINERS_GROUP}\" {{print $4}}'); do \
+sudo dpkg-statoverride --remove \"$rk\" 2>/dev/null; sudo chown root:root \"$rk\" 2>/dev/null; sudo chmod 0755 \"$rk\" 2>/dev/null; done; \
+sudo groupdel {CONTAINERS_GROUP} 2>/dev/null || true"
+    )
+}
+
+/// Steps that start the containers helper after its units are written: the socket is enabled (never the service) and the
+/// service, when it runs, picks up a rewritten unit. Run after [`start_steps`] (which reloads systemd).
+pub fn containers_start_steps() -> Vec<String> {
+    vec![
+        format!("sudo systemctl enable {CONTAINERS_UNIT}.socket"),
+        format!("sudo systemctl restart {CONTAINERS_UNIT}.socket"),
+        // The directory systemd makes for the sockets is the one `start_steps` opens; a first container socket changes nothing there.
+        format!("sudo systemctl try-restart {CONTAINERS_UNIT}.service"),
+    ]
+}
+
 /// Shell that brings one crewmate under isolation, idempotently: its Linux user and its directories, made
 /// by `atlas crew-spawn --provision-user`, which runs the plan the provisioning service runs for every
 /// task (`atlas_host::crew::spawn::provision`). One code path, so the installer cannot drift from the
@@ -417,8 +562,9 @@ pub fn uninstall_script() -> String {
     // A container's processes run as ids of the crewmate's subuid range, not as the crewmate: they are in the crewmate's cgroup
     // leaf (ended by `cgroup.kill`, which a kernel before 5.14 lacks) and, for what left it, in the range `/etc/subuid` names.
     let kill_leaves = format!(
-        "for k in /sys/fs/cgroup/system.slice/{SPAWN_UNIT}.service/cm-*/cgroup.kill; do [ -e \"$k\" ] && echo 1 | sudo tee \"$k\" >/dev/null 2>&1; done"
+        "for k in /sys/fs/cgroup/system.slice/{SPAWN_UNIT}.service/cm-*/cgroup.kill /sys/fs/cgroup/system.slice/{CONTAINERS_UNIT}.service/cm-*/cgroup.kill; do [ -e \"$k\" ] && echo 1 | sudo tee \"$k\" >/dev/null 2>&1; done"
     );
+    let containers_group = containers_group_removal();
     let kill_range = "r=$(awk -F: -v u=\"$u\" '$1==u{print $2\" \"$3; exit}' /etc/subuid 2>/dev/null); \
 if [ -n \"$r\" ]; then set -- $r; ps -eo pid=,uid= | awk -v s=\"$1\" -v e=$(($1+$2)) '$2>=s && $2<e{print $1}' | xargs -r sudo kill -KILL 2>/dev/null; fi;";
     let containers_down = format!(
@@ -431,12 +577,16 @@ if [ -n \"$r\" ]; then set -- $r; ps -eo pid=,uid= | awk -v s=\"$1\" -v e=$(($1+
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
 sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
 sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
+sudo systemctl stop {CONTAINERS_UNIT}.socket {CONTAINERS_UNIT}.service 2>/dev/null || true; \
+sudo systemctl disable {CONTAINERS_UNIT}.socket 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
 {net_down}; \
 {release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
 /etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service /etc/systemd/system/{NET_DOCKER_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE} {FORWARD_SYSCTL_FILE}; \
+sudo rm -f /etc/systemd/system/{CONTAINERS_UNIT}.socket /etc/systemd/system/{CONTAINERS_UNIT}.service; \
+{containers_group}; \
 {containers_down}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
@@ -611,6 +761,21 @@ pub struct NetOpts {
     pub prefix: Option<String>,
     /// `--no-namespaces`: keep crewmates on the host's loopback, as before.
     pub off: bool,
+    /// The containers helper: [`ContainersMode`].
+    pub containers: ContainersMode,
+}
+
+/// What the install does about the containers helper (`atlas-crew-containers`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ContainersMode {
+    /// A server that never had it: nothing is written, started or changed for it.
+    #[default]
+    Off,
+    /// `--containers`: its checks passed; the group, the units and the socket are installed.
+    Install,
+    /// An install that did not say `--containers` on a server that has the unit already: it is rewritten and restarted with the
+    /// binary it runs (its text is part of this build), its checks and group are kept as they were.
+    Refresh,
 }
 
 /// Shell that decides, on the server, whether crewmates run in network namespaces (`atlas crew-spawn --net-setup`: a real
@@ -652,6 +817,16 @@ pub fn install_actions_with(
     v.push(Action::Run(net_setup_step(net)));
     v.push(Action::Run(legacy_userns_cleanup()));
     v.extend(start_steps().into_iter().map(Action::Run));
+    if net.containers != ContainersMode::Off {
+        if net.containers == ContainersMode::Install {
+            v.push(Action::Run(containers_group_step()));
+        }
+        for (file, contents) in containers_unit_files(a) {
+            v.push(Action::Write { file, contents });
+        }
+        v.push(Action::Run("sudo systemctl daemon-reload".to_string()));
+        v.extend(containers_start_steps().into_iter().map(Action::Run));
+    }
     v.push(Action::Run(gh_shim_step()));
     for (agent, cmd) in engines {
         if let Some(script) = engine_install_script(agent, cmd) {
@@ -954,6 +1129,8 @@ mod tests {
             egress_unit(),
             net_unit(),
             net_docker_unit(),
+            containers_service_unit(),
+            containers_socket_unit(&acct()),
         ] {
             for line in unit.lines().filter(|l| l.contains('=')) {
                 let key = line.split('=').next().unwrap();
@@ -1776,6 +1953,7 @@ mod tests {
         let opts = NetOpts {
             prefix: Some("10.77.0.0/16".into()),
             off: false,
+            ..NetOpts::default()
         };
         let acts = install_actions_with(&acct(), &ids, &[], &opts);
         let run_at = |needle: &str| {
@@ -1812,5 +1990,329 @@ mod tests {
             evil.contains("--net-prefix '1.2.3.4/8; rm -rf / #'"),
             "{evil}"
         );
+    }
+
+    // ---- the containers unit (#1003) ----------------------------------------------------------------------------------
+
+    /// The text of the unit file `name` among what an install writes.
+    fn written<'a>(acts: &'a [Action], name: &str) -> Option<&'a str> {
+        acts.iter().find_map(|a| match a {
+            Action::Write { file, contents } if file.ends_with(name) => Some(contents.as_str()),
+            _ => None,
+        })
+    }
+
+    fn with(mode: ContainersMode) -> Vec<Action> {
+        install_actions_with(
+            &acct(),
+            &[],
+            &[],
+            &NetOpts {
+                containers: mode,
+                ..NetOpts::default()
+            },
+        )
+    }
+
+    // The point of the separate unit: an install with `--containers` writes the spawn helper's unit byte for byte as one
+    // without, with every protection the daemons would have needed given up (`RestrictSUIDSGID`, `ProtectKernelTunables`,
+    // `ProtectControlGroups`, a writable `/sys/fs/cgroup`) still in it.
+    #[test]
+    fn the_spawn_unit_keeps_its_hardening_on_a_server_installed_with_containers_and_on_one_without()
+    {
+        for mode in [
+            ContainersMode::Off,
+            ContainersMode::Install,
+            ContainersMode::Refresh,
+        ] {
+            let acts = with(mode);
+            let unit = written(&acts, "atlas-crew-spawn.service").unwrap();
+            assert_eq!(unit, service_unit(), "{mode:?}");
+            for want in [
+                "RestrictSUIDSGID=yes\n",
+                "ProtectKernelTunables=yes\n",
+                "ProtectControlGroups=yes\n",
+                "ProtectKernelModules=yes\n",
+                "ProtectSystem=strict\n",
+                "SystemCallFilter=~mount umount2 pivot_root move_mount fsopen fsmount fsconfig fspick open_tree mount_setattr\n",
+            ] {
+                assert!(unit.contains(want), "{mode:?}: {want} missing in {unit}");
+            }
+            // The only cgroup path it may write is its own unit's subtree, never the hierarchy and never the containers unit's.
+            let rw = unit
+                .lines()
+                .find_map(|l| l.strip_prefix("ReadWritePaths="))
+                .unwrap();
+            let cg: Vec<&str> = rw
+                .split(' ')
+                .filter(|p| p.contains("/sys/fs/cgroup"))
+                .collect();
+            assert_eq!(
+                cg,
+                ["-/sys/fs/cgroup/system.slice/atlas-crew-spawn.service"],
+                "{mode:?}: {rw}"
+            );
+            assert!(!unit.contains("CAP_SYS_MODULE") && !unit.contains("atlas-crew-containers"));
+        }
+    }
+
+    // The containers unit is written only when asked for (or already there), never on a plain install.
+    #[test]
+    fn the_containers_units_are_written_only_with_containers_and_refreshed_where_they_exist() {
+        let off = with(ContainersMode::Off);
+        assert!(written(&off, "atlas-crew-containers.service").is_none());
+        assert!(written(&off, "atlas-crew-containers.socket").is_none());
+        assert!(!off.iter().any(|a| matches!(a, Action::Run(sh) if sh.contains("atlas-crew-containers") || sh.contains("dpkg-statoverride"))));
+        let on = with(ContainersMode::Install);
+        assert_eq!(
+            written(&on, "atlas-crew-containers.service").unwrap(),
+            containers_service_unit()
+        );
+        assert_eq!(
+            written(&on, "atlas-crew-containers.socket").unwrap(),
+            containers_socket_unit(&acct())
+        );
+        let run_at = |acts: &[Action], needle: &str| {
+            acts.iter()
+                .position(|a| matches!(a, Action::Run(sh) if sh.contains(needle)))
+        };
+        let write_at = |acts: &[Action], name: &str| {
+            acts.iter()
+                .position(|a| matches!(a, Action::Write { file, .. } if file.ends_with(name)))
+        };
+        // The group and the restriction of rootlesskit come before the daemons can run; the units before they start.
+        let group = run_at(
+            &on,
+            "dpkg-statoverride --update --add root atlas-crew-ctr 0750",
+        )
+        .unwrap();
+        let sock = write_at(&on, "atlas-crew-containers.socket").unwrap();
+        let svc = write_at(&on, "atlas-crew-containers.service").unwrap();
+        let enable = run_at(&on, "enable atlas-crew-containers.socket").unwrap();
+        let restart = run_at(&on, "restart atlas-crew-containers.socket").unwrap();
+        let try_restart = run_at(&on, "try-restart atlas-crew-containers.service").unwrap();
+        assert!(
+            group < sock && sock < svc && svc < enable && enable < restart && restart < try_restart
+        );
+        // The install of the other helpers' units and sockets is not reordered by it: the containers part is after theirs.
+        assert!(
+            write_at(&on, "atlas-crew-provision.service").unwrap() < group
+                && run_at(&on, "restart atlas-crew-provision.socket").unwrap() < group
+        );
+        // The service is socket-activated, never enabled itself.
+        assert!(!on.iter().any(
+            |a| matches!(a, Action::Run(sh) if sh.ends_with("enable atlas-crew-containers.service"))
+        ));
+        // A refresh rewrites the units but changes neither the group nor rootlesskit.
+        let refresh = with(ContainersMode::Refresh);
+        assert!(written(&refresh, "atlas-crew-containers.service").is_some());
+        assert!(run_at(&refresh, "dpkg-statoverride").is_none());
+        assert!(run_at(&refresh, "restart atlas-crew-containers.socket").is_some());
+    }
+
+    // The containers unit: its own socket (and a path of its own), the bounding set the issue names and nothing the spawn helper's
+    // hardening is for, the delegated cgroup tree the daemons' limits live in.
+    #[test]
+    fn the_containers_unit_has_its_own_socket_six_capabilities_and_a_delegated_cgroup_tree() {
+        let sock = containers_socket_unit(&acct());
+        for want in [
+            "ListenStream=/run/atlas-crew/containers.sock\n",
+            "SocketUser=root\n",
+            "SocketGroup=atlas-crew\n",
+            "SocketMode=0660\n",
+            "WantedBy=sockets.target",
+        ] {
+            assert!(sock.contains(want), "{want} in {sock}");
+        }
+        for other in [socket_unit(&acct()), provision_socket_unit(&acct())] {
+            let path = |u: &str| {
+                u.lines()
+                    .find(|l| l.starts_with("ListenStream="))
+                    .unwrap()
+                    .to_string()
+            };
+            assert_ne!(path(&sock), path(&other), "two units on one socket");
+        }
+        let u = containers_service_unit();
+        let mut caps = caps_of(&u);
+        caps.sort();
+        assert_eq!(
+            caps,
+            [
+                "CAP_CHOWN",
+                "CAP_DAC_OVERRIDE",
+                "CAP_KILL",
+                "CAP_SETGID",
+                "CAP_SETUID",
+                "CAP_SYS_ADMIN"
+            ]
+        );
+        let s = section(&u, "Service");
+        for want in [
+            "User=root\n",
+            "ExecStart=/usr/local/lib/atlas-crew/atlas crew-spawn --containers\n",
+            "Delegate=memory pids cpu io\n",
+            "DelegateSubgroup=helper\n",
+            "ProtectSystem=strict\n",
+            "ReadWritePaths=/var/lib/atlas-cm\n",
+        ] {
+            assert!(s.contains(want), "{want} in {s}");
+        }
+        // The cgroup is not bind mounted: runc's `openat2(RESOLVE_NO_XDEV)` below the daemon's cgroup would fail across it.
+        assert!(!s.contains("/sys/fs/cgroup"), "{s}");
+        assert!(section(&u, "Unit").contains("Requires=atlas-crew-containers.socket\n"));
+        assert!(
+            !u.contains("[Install]"),
+            "socket-activated: the service is never enabled itself"
+        );
+        // What the daemons need and the spawn helper must never give up: the unit does not carry the three, so an `extra` of the
+        // helper's text is not copied here by accident, and it has no `NoNewPrivileges` (newuidmap).
+        for gone in [
+            "RestrictSUIDSGID",
+            "ProtectKernelTunables",
+            "ProtectControlGroups",
+            "NoNewPrivileges",
+            "SystemCallFilter",
+            "MemoryDenyWriteExecute",
+        ] {
+            assert!(!u.contains(gone), "{gone} in {u}");
+        }
+    }
+
+    /// Run `script` with `PATH` set to a directory of `stubs` (name, body) and the few tools the script itself uses.
+    #[cfg(unix)]
+    fn run_script(script: &str, stubs: &[(&str, &str)]) -> (i32, String, tempfile::TempDir) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        for tool in ["cat", "ls", "awk", "readlink", "id"] {
+            let real = ["/bin", "/usr/bin"]
+                .iter()
+                .map(|d| std::path::Path::new(d).join(tool))
+                .find(|p| p.exists())
+                .unwrap();
+            let _ = std::os::unix::fs::symlink(real, dir.path().join(tool));
+        }
+        for (name, body) in stubs {
+            let p = dir.path().join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let out = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .env_clear()
+            .env("PATH", dir.path())
+            .env("LOG", dir.path().join("log"))
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            dir,
+        )
+    }
+
+    // The checks say everything that is missing, at once, and the install changes nothing before they pass.
+    #[cfg(unix)]
+    #[test]
+    fn the_containers_check_names_every_missing_piece_together_and_passes_when_there_is_none() {
+        let (code, said, _d) = run_script(&containers_check_script(), &[]);
+        assert_eq!(code, 1, "{said}");
+        for want in [
+            "uidmap",
+            "rootless Docker",
+            "compose plugin",
+            "dpkg-statoverride",
+        ] {
+            assert!(said.contains(want), "{want} in {said}");
+        }
+        // Each piece present: none of the package messages is left (the kernel settings are the machine's own).
+        let ok = "exit 0";
+        let (_, said, _d) = run_script(
+            &containers_check_script(),
+            &[
+                ("newuidmap", ok),
+                ("newgidmap", ok),
+                ("dockerd-rootless.sh", ok),
+                ("rootlesskit", ok),
+                ("docker", ok),
+                ("dpkg-statoverride", ok),
+            ],
+        );
+        for gone in [
+            "uidmap",
+            "rootless Docker",
+            "compose plugin",
+            "dpkg-statoverride is missing",
+        ] {
+            assert!(!said.contains(gone), "{gone} in {said}");
+        }
+    }
+
+    // rootlesskit is restricted to the daemons' group, and a override somebody else made is never replaced.
+    #[cfg(unix)]
+    #[test]
+    fn rootlesskit_is_given_to_the_containers_group_and_a_foreign_override_is_left_alone() {
+        let log = "echo \"$@\" >> \"$LOG\"";
+        fn tools(statoverride: &str) -> [(&str, &str); 4] {
+            [
+                ("sudo", "exec \"$@\""),
+                ("getent", "exit 0"),
+                ("rootlesskit", "exit 0"),
+                ("dpkg-statoverride", statoverride),
+            ]
+        }
+        // No override yet: it is added, for the real path of the binary.
+        let none = format!("{log}; exit 0");
+        let (code, said, d) = run_script(&containers_group_step(), &tools(&none));
+        assert_eq!(code, 0, "{said}");
+        let logged = std::fs::read_to_string(d.path().join("log")).unwrap();
+        let add = format!(
+            "--update --add root atlas-crew-ctr 0750 {}",
+            std::fs::canonicalize(d.path().join("rootlesskit"))
+                .unwrap()
+                .display()
+        );
+        assert!(logged.lines().any(|l| l == add), "{logged}");
+        // Somebody's own override on the binary: neither replaced nor reported as done.
+        let foreign = format!("{log}; [ \"$1\" = --list ] && echo \"root docker 0750 $2\"; exit 0");
+        let (code, said, d) = run_script(&containers_group_step(), &tools(&foreign));
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("dpkg-statoverride already"), "{said}");
+        let logged = std::fs::read_to_string(d.path().join("log")).unwrap();
+        assert!(!logged.contains("--add"), "{logged}");
+        // Ours already there: nothing is added again.
+        let ours =
+            format!("{log}; [ \"$1\" = --list ] && echo \"root atlas-crew-ctr 750 $2\"; exit 0");
+        let (code, said, d) = run_script(&containers_group_step(), &tools(&ours));
+        assert_eq!(code, 0, "{said}");
+        assert!(
+            !std::fs::read_to_string(d.path().join("log"))
+                .unwrap()
+                .contains("--add")
+        );
+    }
+
+    // Uninstall takes the group restriction off rootlesskit again, and only an override that names our group.
+    #[test]
+    fn uninstall_stops_the_containers_unit_removes_its_files_and_the_rootlesskit_restriction() {
+        let sh = uninstall_script();
+        let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n} in {sh}"));
+        for want in [
+            "systemctl stop atlas-crew-containers.socket atlas-crew-containers.service",
+            "systemctl disable atlas-crew-containers.socket",
+            "/etc/systemd/system/atlas-crew-containers.socket /etc/systemd/system/atlas-crew-containers.service",
+            "/sys/fs/cgroup/system.slice/atlas-crew-containers.service/cm-*/cgroup.kill",
+            "dpkg-statoverride --remove",
+            "groupdel atlas-crew-ctr",
+        ] {
+            assert!(sh.contains(want), "{want} in {sh}");
+        }
+        // The daemons' leaves end and the users go before the unit and the group do.
+        assert!(at("cgroup.kill") < at("userdel"));
+        assert!(at("userdel") < at("systemctl stop atlas-crew-containers"));
+        assert!(at("systemctl stop atlas-crew-containers") < at("groupdel"));
+        // Only what is ours: an override naming another group is not matched.
+        assert!(sh.contains("$2==\"atlas-crew-ctr\""));
     }
 }

@@ -28,10 +28,22 @@ use super::validate::{CM_ROOT, dir_in, slug_of, user_for};
 pub const SOCKET_PATH: &str = "/run/atlas-crew/spawn.sock";
 /// Where the provisioning service listens: the second root service, which alone may create users.
 pub const PROVISION_SOCKET_PATH: &str = "/run/atlas-crew/provision.sock";
+/// Where the containers helper listens (`atlas-crew-containers.socket`, installed with `atlas crew install --containers`): the
+/// unit that runs the crewmates' rootless Docker daemons, apart from the spawn helper so that one keeps its hardening.
+pub const CONTAINERS_SOCKET_PATH: &str = "/run/atlas-crew/containers.sock";
+/// What the spawn helper answers a container request with: they are served by the containers helper, on its own socket.
+pub const NOT_IN_THIS_HELPER: &str = "the spawn helper never starts container daemons: they run in atlas-crew-containers.service (`atlas crew install <server> --containers` adds it)";
+/// The group that alone may run `/usr/bin/rootlesskit` (`dpkg-statoverride root:<group> 0750`): the containers helper gives it
+/// as the one supplementary group of a daemon's tree, and every other process of a crewmate has none.
+pub const CONTAINERS_GROUP: &str = "atlas-crew-ctr";
+/// The `caps` entry of the containers helper's `Version` answer.
+pub const CAP_CONTAINERS: &str = "containers";
 /// Overrides [`SOCKET_PATH`] (tests, and an operator running a helper by hand).
 pub const SOCKET_ENV: &str = "ATLAS_CREW_SPAWN_SOCK";
 /// Overrides [`PROVISION_SOCKET_PATH`].
 pub const PROVISION_SOCKET_ENV: &str = "ATLAS_CREW_PROVISION_SOCK";
+/// Overrides [`CONTAINERS_SOCKET_PATH`].
+pub const CONTAINERS_SOCKET_ENV: &str = "ATLAS_CREW_CONTAINERS_SOCK";
 /// Overrides [`CM_ROOT`]: tests keep crewmate directories in a temp dir.
 pub const ROOT_ENV: &str = atlas_core::heavy::CREW_CM_ROOT_ENV;
 
@@ -117,6 +129,13 @@ pub fn provision_socket_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(PROVISION_SOCKET_PATH))
 }
 
+/// The containers helper's socket path.
+pub fn containers_socket_path() -> PathBuf {
+    std::env::var_os(CONTAINERS_SOCKET_ENV)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONTAINERS_SOCKET_PATH))
+}
+
 /// Is there a helper to ask? Its socket exists and is a socket (not a stale file, not a directory).
 #[cfg(unix)]
 pub fn active_at(sock: &Path) -> bool {
@@ -190,6 +209,8 @@ pub struct Setup {
     pub socket: PathBuf,
     /// The provisioning service's socket.
     pub provision_socket: PathBuf,
+    /// The containers helper's socket (it exists only on a server installed with `--containers`).
+    pub containers_socket: PathBuf,
     /// Parent of the crewmates' directories.
     pub root: String,
     /// The loopback port hostd's hook server listens on, which the firewall lets crewmates reach
@@ -228,6 +249,7 @@ impl Setup {
             return Detected::On(Self {
                 socket: socket.to_path_buf(),
                 provision_socket: provision_socket_path(),
+                containers_socket: containers_socket_path(),
                 root: root.to_string(),
                 hook_port: HOOK_PORT,
                 capture_dir: PathBuf::from(CAPTURE_DIR),
@@ -815,8 +837,6 @@ pub const NAT_TABLE: &str = "atlas_crew_nat";
 pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
 /// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
 pub const HOST_IF_PREFIX: &str = "vh-";
-/// What a request to start containers is answered with, by the helper and by hostd's limits (#1003).
-pub const CONTAINERS_UNAVAILABLE: &str = "containers are not available yet: the container daemons will run in a unit of their own, tracked in https://github.com/codeatlasdev/atlas/issues/1003";
 /// The connection mark the crewmates' forward chains put on every flow they accept (`ct mark set`). Docker's `DOCKER-USER` accepts
 /// exactly this mark on a crewmate's interface: when our table is missing (a flushed ruleset) nothing carries the mark, and
 /// Docker's own drop applies, so the extension fails closed.
@@ -878,6 +898,7 @@ mod tests {
         let s = Setup {
             socket: "/s".into(),
             provision_socket: "/p".into(),
+            containers_socket: "/c".into(),
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
@@ -959,6 +980,7 @@ mod tests {
         let s = Setup {
             socket: "/s".into(),
             provision_socket: "/p".into(),
+            containers_socket: "/c".into(),
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),

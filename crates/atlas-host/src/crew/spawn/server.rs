@@ -153,6 +153,17 @@ impl Memory {
     /// The helper's own cgroup, with the default cap for this machine (`agent_memory_max` unset,
     /// 4 agents until hostd says otherwise). One log line when there is none.
     pub fn detect() -> Self {
+        Self::detect_with(false)
+    }
+
+    /// [`Memory::detect`] for the containers helper: every crewmate's leaf is delegated to the crewmate ([`cgroup::Pool::delegating`]).
+    pub fn detect_delegating() -> Self {
+        Self::detect_with(true)
+    }
+
+    fn detect_with(delegating: bool) -> Self {
+        #[cfg(not(target_os = "linux"))]
+        let _ = delegating;
         #[cfg(target_os = "linux")]
         {
             let total = std::fs::read_to_string("/proc/meminfo")
@@ -163,7 +174,11 @@ impl Memory {
             // The disk `io.max` is written for: the one `/var/lib/atlas-cm` is on.
             let disk = super::limits::io_device_for_path(std::path::Path::new(CM_ROOT));
             match cgroup::Pool::detect(cap).map(|p| p.with_io_device(disk)) {
-                Ok(p) => Self::On(Box::new(p)),
+                Ok(p) => Self::On(Box::new(if delegating {
+                    p.delegating(exec::lookup)
+                } else {
+                    p
+                })),
                 Err(why) => {
                     // i18n-ignore: log
                     eprintln!("atlas crew-spawn: no per-agent memory cap: {why}");
@@ -189,7 +204,7 @@ impl Memory {
     }
 
     /// End everything in `user`'s leaf (containers' processes run as subuids of the crewmate, not as its uid).
-    fn kill_leaf(&self, user: &str) -> io::Result<()> {
+    pub(super) fn kill_leaf(&self, user: &str) -> io::Result<()> {
         match self {
             #[cfg(target_os = "linux")]
             Self::On(pool) => pool.kill_leaf(user),
@@ -234,7 +249,7 @@ impl Memory {
         }
     }
 
-    fn status(&self) -> cgroup::Status {
+    pub(super) fn status(&self) -> cgroup::Status {
         match self {
             #[cfg(target_os = "linux")]
             Self::On(p) => p.status(),
@@ -269,6 +284,19 @@ impl Config {
             egress: egress_loaded,
             netns: production_netns,
             sessions_file: Some(std::path::Path::new(CM_ROOT).join(SESSIONS_FILE)),
+        }
+    }
+}
+
+impl Config {
+    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree, no sessions file, and no check of
+    /// the egress table here: the namespace it asks the provisioning service for is handed out only while that table is loaded.
+    pub fn production_containers(crew_uid: u32) -> Self {
+        Self {
+            memory: Arc::new(Memory::detect_delegating()),
+            egress: || Ok(()),
+            sessions_file: None,
+            ..Self::production(crew_uid)
         }
     }
 }
@@ -457,10 +485,8 @@ impl Server {
             return (err(r), None);
         }
         // What a crewmate runs (an agent, or the hooks of its git) starts only with its egress rules loaded.
-        if matches!(
-            req,
-            Request::Spawn(_) | Request::Git(_) | Request::ContainersUp { .. }
-        ) && let Err(e) = (self.cfg.egress)()
+        if matches!(req, Request::Spawn(_) | Request::Git(_))
+            && let Err(e) = (self.cfg.egress)()
         {
             return (
                 Response::Error {
@@ -498,16 +524,14 @@ impl Server {
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::SetHeavyMemory { bytes } => (self.cfg.memory.set_heavy(bytes), None),
             Request::Git(g) => git::run(&self.cfg, &g),
-            // The container daemons wait for a unit of their own (#1003): the one helper unit keeps every protection it has, so it
-            // never builds a daemon, whatever the owner's setting or an old state file says.
-            Request::ContainersUp { .. } => (
+            // The container daemons run in a unit of their own (`containers`, #1003): this helper keeps every protection it has,
+            // so it never builds a daemon, whatever the owner's setting or an old state file says.
+            Request::ContainersUp { .. } | Request::ContainersDown { .. } => (
                 Response::Error {
-                    reason: super::layout::CONTAINERS_UNAVAILABLE.to_string(),
+                    reason: super::layout::NOT_IN_THIS_HELPER.to_string(),
                 },
                 None,
             ),
-            // Nothing runs, so there is nothing to end.
-            Request::ContainersDown { .. } => (Response::Done, None),
             Request::ReadFile(r) => readfile::run(&self.cfg, &r),
             Request::Version => (
                 Response::Version {
@@ -1177,36 +1201,31 @@ pub fn listener_from_fd(fd: std::os::fd::OwnedFd) -> UnixListener {
 
 #[cfg(test)]
 mod tests {
-    // #1003: the helper never builds a container daemon, whatever the owner's setting or an old state file says; `Down` has
-    // nothing to end and answers done.
+    // #1003: the spawn helper never builds a container daemon, whatever the owner's setting or an old state file says: both
+    // container requests are answered with where they are served.
     #[test]
-    fn a_request_to_start_containers_is_refused_with_the_issue_and_nothing_is_started() {
+    fn the_spawn_helper_answers_the_container_requests_with_the_unit_that_serves_them() {
         let r = super::super::testing::rig();
         let who = atlas_core::sys::PeerCred {
             uid: 0,
             gid: 0,
             pid: 1,
         };
-        let (resp, fd) = r.server.handle(
-            who,
-            0,
+        for req in [
             Request::ContainersUp {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
             },
-        );
-        assert!(fd.is_none());
-        let Response::Error { reason } = resp else {
-            panic!("{resp:?}")
-        };
-        assert!(reason.contains("issues/1003"), "{reason}");
-        let (resp, _) = r.server.handle(
-            who,
-            0,
             Request::ContainersDown {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
             },
-        );
-        assert!(matches!(resp, Response::Done), "{resp:?}");
+        ] {
+            let (resp, fd) = r.server.handle(who, 0, req);
+            assert!(fd.is_none());
+            let Response::Error { reason } = resp else {
+                panic!("{resp:?}")
+            };
+            assert!(reason.contains("atlas-crew-containers"), "{reason}");
+        }
     }
 
     use super::*;

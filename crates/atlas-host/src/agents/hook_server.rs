@@ -825,6 +825,12 @@ async fn handle_locate(
     }
 }
 
+/// Test only: how long an `ask_user` call sits after its question is shown on the task, before it goes on, so a test
+/// can answer in the moment a fast owner would.
+#[cfg(all(test, unix))]
+pub(crate) static TEST_ASK_DELAY: crate::crew::test_scope::PerRuntime<std::time::Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// Handle `POST /crew/<id>/ask`: record the ask on the task, block until answered (≤30 min).
 async fn handle_ask(
     hub: &Arc<crate::server::Hub>,
@@ -850,6 +856,14 @@ async fn handle_ask(
         answered: None,
     };
 
+    // The call is waiting, and the task says what it waits on, before any client can see the question: a question
+    // that is shown is a question that takes its answer (an answer in between was refused, #1131). Block until
+    // answered or timed out ([`CREWMATE_DECISION_WAIT`], 30 min).
+    let rx = hub.crew.wait_ask(ask_id.clone());
+    let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {
+        crate::crew::run::Held::new(hub, crewmate_id, task_id, WaitingOn::input(&ask_id))
+    });
+
     // Attach ask to the running task so clients can display it.
     if !pane_key.is_empty() {
         // pane_key format: "crew:<crewmate_id>:<task_id>" (`crew::pane`)
@@ -865,12 +879,11 @@ async fn handle_ask(
         }
     }
 
-    // Register waiter and block until answered or timed out ([`CREWMATE_DECISION_WAIT`], 30 min).
-    let rx = hub.crew.wait_ask(ask_id.clone());
-    let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {
-        crate::crew::run::Held::new(hub, crewmate_id, task_id, WaitingOn::input(&ask_id))
-    });
-    // After the wait is recorded: a client that sees the question also sees what the task waits on.
+    #[cfg(all(test, unix))]
+    if let Some(d) = TEST_ASK_DELAY.get() {
+        tokio::time::sleep(d).await;
+    }
+
     // The owner is told the agent waits for an answer (`notify`).
     if let Some(task_id) = pane_key.splitn(3, ':').nth(2)
         && let Ok(c) = hub.crew.store.load_crewmate(crewmate_id)

@@ -66,13 +66,22 @@ if (ready && !plan.skip_ready) hook(ready, { hook_event_name: "UserPromptSubmit"
 const pre = command("PreToolUse");
 plan.calls.forEach((c, i) => {
   if (pre && !c.skip_hook) {
-    const tool = c.tool || "Bash";
-    const r = hook(pre, { hook_event_name: "PreToolUse", tool_name: tool, tool_input: tool === "Bash" ? { command: c.cmd } : {}, tool_use_id: `call_${i}` });
+    // An MCP call (`mcp: {server, tool, hook_args, stream_args}`): the hook is asked about `hook_args`, the stream reports `stream_args`.
+    const tool = c.mcp ? `mcp__${c.mcp.server}__${c.mcp.tool}` : c.tool || "Bash";
+    const input = c.mcp ? c.mcp.hook_args : tool === "Bash" ? { command: c.cmd } : {};
+    const r = hook(pre, { hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `call_${i}` });
     // codex blocks on exit 2 and on nothing else.
     if (r.status === 2) { log("blocked.log", `${c.cmd} :: ${r.stderr.trim()}`); return; }
   }
   // A call the stream never reports (an inert tool): the gate decided it and nothing ran.
   if (c.no_stream) return;
+  if (c.mcp) {
+    const item = { id: `item_${i}`, type: "mcp_tool_call", server: c.mcp.server, tool: c.mcp.tool, arguments: c.mcp.stream_args, result: null, error: null, status: "in_progress" };
+    emit({ type: "item.started", item });
+    log("ran.log", `${c.mcp.server}/${c.mcp.tool} ${JSON.stringify(c.mcp.stream_args)}`);
+    emit({ type: "item.completed", item: { ...item, result: { content: [], structured_content: null }, status: "completed" } });
+    return;
+  }
   const shq = (t) => `'${t.replace(/'/g, "'\\''")}'`;
   const item = { id: `item_${i}`, type: "command_execution", command: `/bin/sh -lc ${shq(c.cmd)}`, aggregated_output: "", exit_code: null, status: "in_progress" };
   emit({ type: "item.started", item });
@@ -502,5 +511,76 @@ async fn calls_the_gate_blocked_do_not_trip_the_wire() {
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert!(rig.audit(&id, "gate_bypassed").await.is_empty());
     assert_eq!(rig.file("ran.log"), "echo ok\n");
+    rig.finish().await;
+}
+
+fn mcp_call(hook_args: &str, stream_args: &str) -> Value {
+    json!({"mcp": {
+        "server": "atlas", "tool": "capture",
+        "hook_args": serde_json::from_str::<Value>(hook_args).unwrap(),
+        "stream_args": serde_json::from_str::<Value>(stream_args).unwrap(),
+    }})
+}
+
+// M1 of #1110: the stream says an MCP tool ran with arguments the hook was not asked about. Detected after the fact like any
+// call the gate did not decide: the task fails, named and audited.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mcp_call_whose_arguments_differ_between_the_hook_and_the_stream_fails_the_task() {
+    if !have_node() {
+        return;
+    }
+    let rig = Rig::new(
+        json!([mcp_call(
+            r#"{"path": "notes.md"}"#,
+            r#"{"path": ".git/config"}"#
+        )]),
+        json!({}),
+    )
+    .await;
+    let id = rig.crewmate("auto").await;
+    let task = rig.task(&id).await;
+    let t = wait_task_state(&rig.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
+    assert!(
+        t["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not run hostd's hook"),
+        "{t}"
+    );
+    let a = rig.audit(&id, "gate_bypassed").await;
+    assert_eq!(a.len(), 1, "{a:?}");
+    assert_eq!(
+        (a[0]["why"].as_str(), a[0]["tool"].as_str()),
+        (Some("ungated_call"), Some("mcp__atlas__capture"))
+    );
+    rig.finish().await;
+}
+
+// The control of the one above: the same call, its arguments spelled the way codex's stream spells them, is the call the
+// hook was asked about, so a spelling difference alone ends no task.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_mcp_call_with_the_same_arguments_spelled_differently_runs_to_the_end() {
+    if !have_node() {
+        return;
+    }
+    let rig = Rig::new(
+        json!([mcp_call(
+            r#"{"b": 2, "a": {"n": 1}}"#,
+            r#"{"a": {"n": 1.0}, "b": 2}"#
+        )]),
+        json!({}),
+    )
+    .await;
+    let id = rig.crewmate("auto").await;
+    let task = rig.task(&id).await;
+    wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert!(rig.audit(&id, "gate_bypassed").await.is_empty());
+    // The call ran: the gate let it through, so "done" is not a call the gate refused.
+    assert_eq!(rig.file("blocked.log"), "");
+    assert!(
+        rig.file("ran.log").starts_with("atlas/capture "),
+        "{}",
+        rig.file("ran.log")
+    );
     rig.finish().await;
 }

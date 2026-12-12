@@ -397,7 +397,7 @@ fn connection_via(
     exact: Exact<'_>,
 ) -> io::Result<Option<(u32, u64)>> {
     let mut seen = std::collections::HashSet::new();
-    let own = std::fs::read_link("/proc/self/ns/net").ok();
+    let own = std::fs::read_link("/proc/thread-self/ns/net").ok();
     for pid in pids {
         let ns = std::fs::read_link(format!("/proc/{pid}/ns/net")).ok();
         if !seen.insert(ns.clone()) {

@@ -1117,12 +1117,15 @@ pub mod sys {
     ) -> io::Result<T> {
         let raw = fd.as_raw_fd();
         std::thread::scope(|s| {
-            s.spawn(move || {
-                join(raw)?;
-                f()
-            })
-            .join()
-            .map_err(|_| io::Error::other("the namespace thread panicked"))?
+            // `Builder`: a thread the OS cannot create (the pids of a crewmate's leaves are capped) is an error, not a panic.
+            std::thread::Builder::new()
+                .name("netns-lookup".into())
+                .spawn_scoped(s, move || {
+                    join(raw)?;
+                    f()
+                })?
+                .join()
+                .map_err(|_| io::Error::other("the namespace thread panicked"))?
         })
     }
 

@@ -33,8 +33,8 @@ const GITHUB_MAX_BODY: usize = 2 * 1024 * 1024;
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// The most bytes of a request line and headers read; more is refused (the line of a client that never ends it is not buffered).
 const MAX_HEAD: u64 = 16 * 1024;
-/// The most connections that have not finished sending their request at once. A client past it displaces the oldest of them
-/// (see [`Reading`]), so idle connections made to exhaust hostd's descriptors only displace each other.
+/// The most connections of one address that have not finished sending their request at once. A client past it displaces the
+/// oldest of them (see [`Reading`]), so idle connections made to exhaust hostd's descriptors only displace each other.
 const MAX_READING: usize = 1024;
 /// The pause after the first failed `accept`; it doubles with each one in a row, up to [`ACCEPT_PAUSE_MAX`].
 const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
@@ -144,8 +144,15 @@ fn accept_loop(listener: TcpListener, handle: Accept) -> tokio::task::JoinHandle
     tokio::spawn(accept_forever(listener, handle))
 }
 
+/// Serve a crewmate's gateway listener (see [`accept_extra`]) the way the hook server serves its own: a failed accept on it is
+/// logged and retried, never the end of that crewmate's hook path.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) async fn accept_gateway(incoming: impl Incoming) {
+    accept_forever(incoming, Arc::new(accept_extra)).await;
+}
+
 /// Where connections come from: a [`TcpListener`], or a test's stand-in that fails when it is told to.
-trait Incoming {
+pub(crate) trait Incoming {
     fn next(&self) -> impl Future<Output = std::io::Result<TcpStream>> + Send;
 }
 
@@ -159,7 +166,7 @@ impl Incoming for TcpListener {
 /// descriptors are used up, `ECONNABORTED` for a client that went away in the queue, a firewall's `EPERM`) is logged and tried
 /// again after a pause that grows to a second while it goes on: it ends nothing, and every agent's hook calls would otherwise
 /// fail until hostd restarted (#1046).
-async fn accept_forever(incoming: impl Incoming, handle: Accept) {
+pub(crate) async fn accept_forever(incoming: impl Incoming, handle: Accept) {
     let mut pause = ACCEPT_PAUSE;
     loop {
         match incoming.next().await {
@@ -179,43 +186,105 @@ async fn accept_forever(incoming: impl Incoming, handle: Accept) {
     }
 }
 
-/// The connections that are still sending their request line, headers or body, oldest first. A descriptor is held for each,
-/// and a crewmate's processes can open as many as the limit allows and send nothing: past [`MAX_READING`] the oldest is let
-/// go, and every one is let go after [`READ_WAIT`]. A real client is in here for the milliseconds it takes to send one
-/// request; one that is answered (a prompt that waits for a phone, say) has left it.
-struct Reading {
+/// How long an entry of the pool is safe from displacement: a client that connected a moment ago is not made room for a
+/// newcomer, the newcomer is closed instead (a flood cannot push out the call that is being sent right now).
+const MIN_AGE: std::time::Duration = std::time::Duration::from_millis(250);
+/// The bytes of bodies announced and still being read that one pool admits; a body over [`SMALL_BODY`] takes its announced
+/// length from it, and a request over what is left is answered `503`.
+const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+/// A body up to this size takes nothing from [`MAX_BODY_BYTES`] (every hook call is far below it), so a flood of large
+/// announcements never refuses an ordinary call. Its memory is bounded by the pool's size instead.
+const SMALL_BODY: usize = 64 * 1024;
+
+/// The pools of connections that are still sending, one for each address they came in on (loopback, and the gateway
+/// address of each crewmate that has a namespace): a flood on one cannot touch another.
+struct Guard {
     cap: usize,
     wait: std::time::Duration,
-    next: std::sync::atomic::AtomicU64,
-    slots: parking_lot::Mutex<std::collections::BTreeMap<u64, Arc<tokio::sync::Notify>>>,
+    min_age: std::time::Duration,
+    body_bytes: usize,
+    pools: parking_lot::Mutex<std::collections::HashMap<std::net::IpAddr, Arc<Reading>>>,
 }
 
-impl Reading {
-    fn new(cap: usize, wait: std::time::Duration) -> Arc<Self> {
+impl Guard {
+    fn new(
+        cap: usize,
+        wait: std::time::Duration,
+        min_age: std::time::Duration,
+        body_bytes: usize,
+    ) -> Arc<Self> {
         Arc::new(Self {
             cap,
             wait,
+            min_age,
+            body_bytes,
+            pools: parking_lot::Mutex::new(std::collections::HashMap::new()),
+        })
+    }
+
+    /// A place for a connection that came in on `local`; `None` when that pool is full of connections that are too young
+    /// to be displaced.
+    fn enter(&self, local: std::net::IpAddr) -> Option<Slot> {
+        let pool = self
+            .pools
+            .lock()
+            .entry(local)
+            .or_insert_with(|| Reading::new(self))
+            .clone();
+        pool.enter()
+    }
+}
+
+/// The connections of one address that are still sending their request line, headers or body, oldest first. A descriptor is
+/// held for each, and a crewmate's processes can open as many as the limit allows and send nothing: past the cap the oldest
+/// (if it is [`MIN_AGE`] old) is let go, and every one is let go after [`READ_WAIT`]. A real client is in here for the
+/// milliseconds it takes to send one request; one that is answered (a prompt that waits for a phone, say) has left it.
+struct Reading {
+    cap: usize,
+    wait: std::time::Duration,
+    min_age: std::time::Duration,
+    next: std::sync::atomic::AtomicU64,
+    body_bytes: Arc<tokio::sync::Semaphore>,
+    slots: parking_lot::Mutex<
+        std::collections::BTreeMap<u64, (std::time::Instant, Arc<tokio::sync::Notify>)>,
+    >,
+}
+
+impl Reading {
+    fn new(g: &Guard) -> Arc<Self> {
+        Arc::new(Self {
+            cap: g.cap.max(1),
+            wait: g.wait,
+            min_age: g.min_age,
             next: std::sync::atomic::AtomicU64::new(0),
+            body_bytes: Arc::new(tokio::sync::Semaphore::new(g.body_bytes)),
             slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
         })
     }
 
-    /// A place for a new connection, displacing the oldest ones when there is none.
-    fn enter(self: &Arc<Self>) -> Slot {
+    fn enter(self: Arc<Self>) -> Option<Slot> {
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let displaced = Arc::new(tokio::sync::Notify::new());
         let mut slots = self.slots.lock();
-        while slots.len() >= self.cap.max(1) {
-            if let Some((_, old)) = slots.pop_first() {
+        while slots.len() >= self.cap {
+            // Entries are in the order they came in: when the oldest is too young, so are all the others.
+            if slots
+                .first_key_value()
+                .is_some_and(|(_, (born, _))| born.elapsed() < self.min_age)
+            {
+                return None;
+            }
+            if let Some((_, (_, old))) = slots.pop_first() {
                 old.notify_one();
             }
         }
-        slots.insert(id, displaced.clone());
-        Slot {
-            pool: self.clone(),
+        slots.insert(id, (std::time::Instant::now(), displaced.clone()));
+        drop(slots);
+        Some(Slot {
+            pool: self,
             id,
             displaced,
-        }
+        })
     }
 }
 
@@ -226,17 +295,49 @@ struct Slot {
 }
 
 impl Slot {
-    /// `read`, unless it takes longer than the pool allows or the connection is displaced: `TimedOut` either way.
+    /// `read`, unless it takes longer than the pool allows or the connection is displaced: `TimedOut` either way. A read that
+    /// is complete wins over a displacement.
     async fn within<T>(
         &self,
         read: impl Future<Output = std::io::Result<T>>,
     ) -> std::io::Result<T> {
         tokio::select! {
+            biased;
             r = tokio::time::timeout(self.pool.wait, read) => {
                 r.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
             }
             () = self.displaced.notified() => Err(std::io::ErrorKind::TimedOut.into()),
         }
+    }
+
+    /// The `len` bytes of a body, or `None` when the pool has no room for one that large (see [`MAX_BODY_BYTES`]). The
+    /// buffer grows with what the client sends: announcing a length costs nothing but the permit.
+    async fn body(
+        &self,
+        r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
+        len: usize,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        let _permit = if len > SMALL_BODY {
+            let Ok(p) = self
+                .pool
+                .body_bytes
+                .clone()
+                .try_acquire_many_owned(u32::try_from(len).unwrap_or(u32::MAX))
+            else {
+                return Ok(None);
+            };
+            Some(p)
+        } else {
+            None
+        };
+        let mut buf = Vec::with_capacity(len.min(8192));
+        let got = self
+            .within((&mut *r).take(len as u64).read_to_end(&mut buf))
+            .await?;
+        if got != len {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(Some(buf))
     }
 }
 
@@ -297,7 +398,7 @@ pub(crate) async fn start(
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
     let (agents, token2, crew_hub2) = (hub.clone(), token.clone(), crew_hub.clone());
-    let reading = Reading::new(MAX_READING, READ_WAIT);
+    let reading = Guard::new(MAX_READING, READ_WAIT, MIN_AGE, MAX_BODY_BYTES);
     let handle: Accept = Arc::new(move |stream| {
         let Ok(peer) = stream.peer_addr() else {
             return;
@@ -314,7 +415,7 @@ pub(crate) async fn start(
         });
     });
     // The listeners on a crewmate's own address (`crew::gateway`) are served by this very server.
-    *ACCEPT.lock() = Some(handle.clone());
+    set_accept(handle.clone());
     let serving = accept_loop(listener, handle.clone());
     if let Some(want) = fixed_port.filter(|p| *p != 0 && *p != port) {
         tokio::spawn(move_to(
@@ -333,13 +434,38 @@ pub(crate) async fn start(
 type Accept = Arc<dyn Fn(TcpStream) + Send + Sync>;
 
 /// How a connection is served: set by [`start`], used by the listeners on the crewmates' gateway addresses.
+#[cfg(not(test))]
 static ACCEPT: parking_lot::Mutex<Option<Accept>> = parking_lot::Mutex::new(None);
+/// Tests run many hostds in one process: each sees the handler its own runtime set.
+#[cfg(test)]
+static ACCEPT: crate::crew::test_scope::PerRuntime<Accept> =
+    crate::crew::test_scope::PerRuntime::new();
+
+fn set_accept(handle: Accept) {
+    #[cfg(not(test))]
+    {
+        *ACCEPT.lock() = Some(handle);
+    }
+    #[cfg(test)]
+    ACCEPT.set(Some(handle));
+}
+
+fn current_accept() -> Option<Accept> {
+    #[cfg(not(test))]
+    {
+        ACCEPT.lock().clone()
+    }
+    #[cfg(test)]
+    {
+        ACCEPT.get()
+    }
+}
 
 /// Serve a connection that came in on another listener (a crewmate's gateway address) as the hook server does its own.
 /// Dropped when the hook server has not started: a crewmate cannot report to a hostd that is not listening yet.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn accept_extra(stream: TcpStream) {
-    let handle = ACCEPT.lock().clone();
+    let handle = current_accept();
     if let Some(h) = handle {
         h(stream);
     }
@@ -352,7 +478,7 @@ async fn serve(
     mobile: &crate::mobile::Mobile,
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
-    reading: &Arc<Reading>,
+    reading: &Guard,
 ) -> std::io::Result<()> {
     // Not loopback: the connection came in on a crewmate's gateway address.
     let via = match stream.local_addr()?.ip() {
@@ -363,7 +489,9 @@ async fn serve(
     let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
-    let slot = reading.enter();
+    let Some(slot) = reading.enter(local.ip()) else {
+        return Ok(());
+    };
     let Head {
         method,
         path,
@@ -396,8 +524,10 @@ async fn serve(
     } else if len > MAX_BODY {
         ("413 Payload Too Large", String::new())
     } else {
-        let mut body_bytes = vec![0u8; len];
-        slot.within(r.read_exact(&mut body_bytes)).await?;
+        let Some(body_bytes) = slot.body(&mut r, len).await? else {
+            drop(slot);
+            return respond(&mut w, "503 Service Unavailable", "").await;
+        };
         // Everything the client sends has arrived: from here it may wait as long as its prompt does.
         drop(slot);
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
@@ -567,14 +697,14 @@ async fn github_webhook(
     if len > GITHUB_MAX_BODY {
         return Ok(("413 Payload Too Large", String::new()));
     }
-    let mut raw = vec![0u8; len];
-    match slot.within(r.read_exact(&mut raw)).await {
-        Ok(_) => {}
+    let raw = match slot.body(r, len).await {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return Ok(("503 Service Unavailable", String::new())),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
             return Ok(("408 Request Timeout", String::new()));
         }
         Err(e) => return Err(e),
-    }
+    };
     let [signature, delivery, event] = &headers;
     Ok(crate::crew::triggers::github_hook::receive(
         &hub,
@@ -706,6 +836,11 @@ async fn crew_decision(
         .as_str()
         .filter(|p| crate::crew::pane::is_crewmate_pane(p))?;
     let hub = crew_hub?.upgrade()?;
+    let Some(_place) =
+        crate::crew::pane::crewmate_id(pane).map_or_else(|| Waiting::of(pane), Waiting::of)
+    else {
+        return Some(too_many_waits());
+    };
     let turn = v["turn"].as_str();
     let reply =
         crate::crew::approval::decide(&hub, agent, pane, turn, &v["payload"], can_approve).await;
@@ -1100,6 +1235,65 @@ async fn handle_locate(
 pub(crate) static TEST_ASK_DELAY: crate::crew::test_scope::PerRuntime<std::time::Duration> =
     crate::crew::test_scope::PerRuntime::new();
 
+/// The calls of one crewmate that may be waiting for an answer at once (`ask`, a permission decision): each holds a connection
+/// and a descriptor for up to 30 minutes after its request was read, and a task cannot ask more than a few things at a time.
+const MAX_WAITS_PER_CREWMATE: usize = 128;
+
+/// Test only: a lower cap, for the runtime of the test that sets it.
+#[cfg(all(test, unix))]
+pub(crate) static TEST_MAX_WAITS: crate::crew::test_scope::PerRuntime<usize> =
+    crate::crew::test_scope::PerRuntime::new();
+
+static WAITING: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, usize>>> =
+    std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+
+/// A place among the calls of `crewmate` that are waiting; `None` when it already has [`MAX_WAITS_PER_CREWMATE`].
+struct Waiting {
+    crewmate: String,
+}
+
+impl Waiting {
+    fn take(crewmate: &str, cap: usize) -> Option<Self> {
+        let mut w = WAITING.lock();
+        let n = w.entry(crewmate.to_string()).or_insert(0);
+        if *n >= cap {
+            return None;
+        }
+        *n += 1;
+        Some(Self {
+            crewmate: crewmate.to_string(),
+        })
+    }
+
+    fn of(crewmate: &str) -> Option<Self> {
+        #[cfg(all(test, unix))]
+        let cap = TEST_MAX_WAITS.get().unwrap_or(MAX_WAITS_PER_CREWMATE);
+        #[cfg(not(all(test, unix)))]
+        let cap = MAX_WAITS_PER_CREWMATE;
+        Self::take(crewmate, cap)
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let mut w = WAITING.lock();
+        if let Some(n) = w.get_mut(&self.crewmate) {
+            *n -= 1;
+            if *n == 0 {
+                w.remove(&self.crewmate);
+            }
+        }
+    }
+}
+
+/// The refusal of a call whose crewmate already has [`MAX_WAITS_PER_CREWMATE`] waiting.
+fn too_many_waits() -> (&'static str, String) {
+    (
+        "429 Too Many Requests",
+        serde_json::json!({"error": "too many of this crewmate's calls are already waiting for an answer"}).to_string(),
+    )
+}
+
 /// Handle `POST /crew/<id>/ask`: record the ask on the task, block until answered (≤30 min).
 async fn handle_ask(
     hub: &Arc<crate::server::Hub>,
@@ -1108,6 +1302,9 @@ async fn handle_ask(
 ) -> (&'static str, String) {
     use crate::crew::store::{AskAnswer, AskOption, AskRequest, WaitingOn};
 
+    let Some(_place) = Waiting::of(crewmate_id) else {
+        return too_many_waits();
+    };
     let ask_id = v["ask_id"].as_str().unwrap_or("").to_string();
     let question = v["question"].as_str().unwrap_or("").to_string();
     if ask_id.is_empty() || question.is_empty() {
@@ -1267,7 +1464,7 @@ mod tests {
     const TOKEN: &str = "t0ken";
 
     /// A hook server's connection handler over a hub of its own; `dir` keeps the mobile gateway's files.
-    fn handler(dir: &Path, reading: Arc<Reading>) -> Accept {
+    fn handler(dir: &Path, reading: Arc<Guard>) -> Accept {
         let hub = Arc::new(AgentHub::default());
         let mobile = Arc::new(crate::mobile::Mobile::load(dir, false).unwrap());
         Arc::new(move |stream| {
@@ -1321,7 +1518,10 @@ mod tests {
         let (l, addr) = listening().await;
         tokio::spawn(accept_forever(
             l,
-            handler(dir.path(), Reading::new(MAX_READING, wait)),
+            handler(
+                dir.path(),
+                Guard::new(MAX_READING, wait, Duration::ZERO, MAX_BODY_BYTES),
+            ),
         ));
         let started = std::time::Instant::now();
         let mut slow = TcpStream::connect(addr).await.unwrap();
@@ -1352,7 +1552,12 @@ mod tests {
     async fn a_head_past_its_size_bound_is_refused_at_once() {
         let dir = tempfile::tempdir().unwrap();
         let (l, addr) = listening().await;
-        let reading = Reading::new(MAX_READING, Duration::from_secs(600));
+        let reading = Guard::new(
+            MAX_READING,
+            Duration::from_secs(600),
+            Duration::ZERO,
+            MAX_BODY_BYTES,
+        );
         tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
         let mut c = TcpStream::connect(addr).await.unwrap();
         c.write_all(&vec![b'a'; MAX_HEAD as usize + 1024])
@@ -1370,7 +1575,7 @@ mod tests {
     async fn idle_connections_past_the_pool_are_displaced_and_do_not_stop_a_hook_call() {
         let dir = tempfile::tempdir().unwrap();
         let (l, addr) = listening().await;
-        let reading = Reading::new(4, Duration::from_secs(600));
+        let reading = Guard::new(4, Duration::from_secs(600), Duration::ZERO, MAX_BODY_BYTES);
         tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
         let mut idle = JoinSet::new();
         for _ in 0..12 {
@@ -1386,7 +1591,13 @@ mod tests {
                 .unwrap();
             assert!(closed);
         }
-        assert!(reading.slots.lock().len() <= 4);
+        assert!(
+            reading
+                .pools
+                .lock()
+                .values()
+                .all(|p| p.slots.lock().len() <= 4)
+        );
         // The four that are left go on holding their descriptors, and a call is served all the same.
         assert!(hook_call(addr).await.contains("204"));
     }
@@ -1416,7 +1627,7 @@ mod tests {
             fail: AtomicUsize::new(3),
             inner,
         };
-        let reading = Reading::new(MAX_READING, READ_WAIT);
+        let reading = Guard::new(MAX_READING, READ_WAIT, MIN_AGE, MAX_BODY_BYTES);
         let serving = tokio::spawn(accept_forever(flaky, handler(dir.path(), reading)));
         assert!(
             hook_call(addr).await.contains("204"),
@@ -1424,5 +1635,174 @@ mod tests {
         );
         assert!(hook_call(addr).await.contains("204"));
         assert!(!serving.is_finished(), "the accept loop ended");
+    }
+
+    fn ip(last: u8) -> std::net::IpAddr {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, last))
+    }
+
+    // M1: the pool of one address is not the pool of another: a flood that fills and churns the pool of a crewmate's gateway
+    // address leaves the loopback pool, and the calls in it, alone.
+    #[tokio::test]
+    async fn a_flood_on_one_address_does_not_touch_the_pool_of_another() {
+        let g = Guard::new(3, Duration::from_secs(600), Duration::ZERO, MAX_BODY_BYTES);
+        let legit: Vec<_> = (0..3).map(|_| g.enter(ip(1)).unwrap()).collect();
+        // Many connections on the other address displace each other, never these.
+        let flood: Vec<_> = (0..50).map(|_| g.enter(ip(2)).unwrap()).collect();
+        for s in &legit {
+            let r = tokio::time::timeout(Duration::from_millis(50), s.displaced.notified()).await;
+            assert!(
+                r.is_err(),
+                "a connection of the first address was displaced"
+            );
+        }
+        assert_eq!(legit[0].pool.slots.lock().len(), 3);
+        drop(flood);
+    }
+
+    // M1: an entry younger than `min_age` is not made room for a newcomer: the newcomer is refused, and a pool that has aged
+    // entries displaces the oldest as before.
+    #[tokio::test]
+    async fn a_young_entry_is_not_displaced_and_the_newcomer_is_refused() {
+        let g = Guard::new(
+            2,
+            Duration::from_secs(600),
+            Duration::from_millis(150),
+            MAX_BODY_BYTES,
+        );
+        let (a, b) = (g.enter(ip(1)).unwrap(), g.enter(ip(1)).unwrap());
+        assert!(g.enter(ip(1)).is_none(), "a young pool takes no newcomer");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(20), a.displaced.notified())
+                .await
+                .is_err()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let c = g.enter(ip(1)).expect("an aged entry gives its place");
+        a.within(std::future::pending::<std::io::Result<()>>())
+            .await
+            .expect_err("the oldest was displaced");
+        drop((b, c));
+    }
+
+    // M1: a read that is complete wins over a displacement that is pending.
+    #[tokio::test]
+    async fn a_finished_read_is_not_lost_to_a_displacement() {
+        let g = Guard::new(1, Duration::from_secs(600), Duration::ZERO, MAX_BODY_BYTES);
+        let a = g.enter(ip(1)).unwrap();
+        let _b = g.enter(ip(1)).unwrap(); // displaces `a`
+        for _ in 0..50 {
+            assert_eq!(a.within(async { Ok(7) }).await.unwrap(), 7);
+            a.displaced.notify_one();
+        }
+    }
+
+    // M1, end to end: a legitimate call whose request is half sent when a flood arrives is still served when the rest comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_flood_does_not_evict_a_call_that_is_being_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Guard::new(
+            4,
+            Duration::from_secs(600),
+            Duration::from_secs(30),
+            MAX_BODY_BYTES,
+        );
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading)));
+        let body = r#"{"pane_key":"p1","payload":{"event":"agent_start"}}"#;
+        let mut legit = TcpStream::connect(addr).await.unwrap();
+        let head = format!(
+            "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: {TOKEN}\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        legit.write_all(head.as_bytes()).await.unwrap();
+        legit.write_all(&body.as_bytes()[..10]).await.unwrap();
+        // A flood far over the pool's size, all of it younger than `min_age`: it is the flood that is closed.
+        let mut flood = JoinSet::new();
+        for _ in 0..40 {
+            let mut c = TcpStream::connect(addr).await.unwrap();
+            flood.spawn(async move { closed_by_server(&mut c).await });
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        legit.write_all(&body.as_bytes()[10..]).await.unwrap();
+        let mut answer = String::new();
+        tokio::time::timeout(atlas_core::scaling::HANG, legit.read_to_string(&mut answer))
+            .await
+            .expect("no answer")
+            .unwrap();
+        assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+        flood.abort_all();
+    }
+
+    // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
+    // answered 503; an ordinary call is still served.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn large_announced_bodies_that_never_arrive_are_bounded_and_a_normal_call_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Guard::new(
+            1024,
+            Duration::from_secs(600),
+            Duration::ZERO,
+            2 * 1024 * 1024,
+        );
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading)));
+        let mut held = Vec::new();
+        let mut refused = 0;
+        for _ in 0..6 {
+            let mut c = TcpStream::connect(addr).await.unwrap();
+            let head = format!(
+                "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: {TOKEN}\r\nContent-Length: {}\r\n\r\n",
+                MAX_BODY
+            );
+            c.write_all(head.as_bytes()).await.unwrap();
+            let mut buf = [0u8; 64];
+            match tokio::time::timeout(Duration::from_millis(300), c.read(&mut buf)).await {
+                Ok(Ok(n)) if n > 0 => {
+                    assert!(String::from_utf8_lossy(&buf[..n]).contains("503"));
+                    refused += 1;
+                }
+                _ => held.push(c), // waiting for a body that never comes
+            }
+        }
+        assert_eq!(
+            (held.len(), refused),
+            (2, 4),
+            "2 MiB admit two bodies of 1 MiB"
+        );
+        assert!(hook_call(addr).await.contains("204"));
+    }
+
+    // M2: an accept that fails on a crewmate's gateway listener does not end the way its hook calls come in.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_accept_on_a_gateway_listener_does_not_end_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (inner, addr) = listening().await;
+        let handle = handler(
+            dir.path(),
+            Guard::new(MAX_READING, READ_WAIT, MIN_AGE, MAX_BODY_BYTES),
+        );
+        set_accept(handle);
+        let serving = tokio::spawn(accept_gateway(Flaky {
+            fail: AtomicUsize::new(3),
+            inner,
+        }));
+        assert!(hook_call(addr).await.contains("204"));
+        assert!(!serving.is_finished());
+    }
+
+    // L1: the places for waiting calls are counted by crewmate, and a place comes back when its call ends.
+    #[test]
+    fn a_crewmate_has_a_bounded_number_of_waiting_calls() {
+        let held: Vec<_> = (0..3)
+            .map(|_| Waiting::take("c-limit-test", 3).unwrap())
+            .collect();
+        assert!(Waiting::take("c-limit-test", 3).is_none());
+        assert!(
+            Waiting::take("c-other-test", 3).is_some(),
+            "another crewmate is not counted"
+        );
+        drop(held);
+        assert!(Waiting::take("c-limit-test", 3).is_some());
     }
 }

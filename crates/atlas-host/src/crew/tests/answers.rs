@@ -766,3 +766,74 @@ async fn a_spoken_answer_and_a_tap_on_the_same_card_deliver_one() {
         client.call("shutdown", json!({})).await.ok();
     }
 }
+
+// A call that waits for an answer holds a connection for up to 30 minutes: a crewmate (whoever holds its token) cannot have
+// more than the cap waiting at once, and one that is answered gives its place back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_cannot_have_more_asks_waiting_than_the_cap() {
+    crate::agents::hook_server::TEST_MAX_WAITS.set(Some(2));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Asker").await;
+    let task = log_task(&dir, &id, "task-ask");
+    let ask = |ask_id: &'static str| {
+        let (d, crewmate) = (dir.clone(), id.clone());
+        tokio::spawn(async move {
+            post(
+                &d,
+                &format!("/crew/{crewmate}/ask"),
+                json!({"ask_id": ask_id, "question": "Which?", "allow_text": true,
+                       "pane_key": format!("crew:{crewmate}:task-ask"), "options": []}),
+            )
+            .await
+        })
+    };
+    let shown = |q: &'static str| {
+        let (client, id, task) = (&client, &id, &task);
+        async move {
+            let start = std::time::Instant::now();
+            while task_json(client, id, task).await["ask"]["id"] != q {
+                assert!(
+                    start.elapsed() < atlas_core::scaling::HANG,
+                    "never asked {q}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    };
+    let first = ask("q1");
+    shown("q1").await;
+    let second = ask("q2");
+    shown("q2").await;
+    let refused: Value = serde_json::from_str(&ask("q3").await.unwrap()).unwrap();
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("too many"),
+        "{refused}"
+    );
+    // One answered gives its place back (the task's card is the latest ask: `q2`).
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q2", "text": "a"}),
+        )
+        .await
+        .unwrap();
+    second.await.unwrap();
+    let fourth = ask("q4");
+    shown("q4").await;
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q4", "text": "a"}),
+        )
+        .await
+        .unwrap();
+    fourth.await.unwrap();
+    first.abort();
+    crate::agents::hook_server::TEST_MAX_WAITS.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}

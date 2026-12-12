@@ -39,8 +39,11 @@ pub fn established_tcp4(
 mod imp {
     use super::{Duration, SocketAddrV4, TcpOwner, io};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::sync::OnceLock;
+    use std::sync::Mutex;
+    use std::time::Instant;
 
+    /// How long a "the kernel does not answer" is believed.
+    const RETRY_AFTER: Duration = Duration::from_secs(60);
     const NETLINK_SOCK_DIAG: libc::c_int = 4;
     const SOCK_DIAG_BY_FAMILY: u16 = 20;
     const NLMSG_ERROR: u16 = 2;
@@ -217,21 +220,26 @@ mod imp {
         }
     }
 
-    /// Whether the kernel answers `SOCK_DIAG_BY_FAMILY` for TCP at all, asked once (a dump of the established sockets: its
-    /// first datagram is a socket or the end, never an error, where an exact lookup's "no such socket" and "no such
-    /// handler" are the same `ENOENT`). A failure that is not the kernel's answer (descriptors, memory) is not cached.
-    fn available() -> io::Result<bool> {
-        static AVAILABLE: OnceLock<bool> = OnceLock::new();
-        if let Some(a) = AVAILABLE.get() {
-            return Ok(*a);
+    /// Whether the kernel answers `SOCK_DIAG_BY_FAMILY` for TCP at all (a dump of the established sockets: its first datagram
+    /// is a socket or the end, never an error, where an exact lookup's "no such socket" and "no such handler" are the same
+    /// `ENOENT`). A yes is kept for good; a no is kept for [`RETRY_AFTER`] (a module loaded since, `tcp_diag`, would otherwise
+    /// never be seen), and a failure that is not the kernel's answer (descriptors, memory, the wait) is not kept at all.
+    fn available(timeout: Duration) -> io::Result<bool> {
+        static KNOWN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+        let known = *KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, up)) = known
+            && (up || at.elapsed() < RETRY_AFTER)
+        {
+            return Ok(up);
         }
         let any = SocketAddrV4::new(std::net::Ipv4Addr::UNSPECIFIED, 0);
-        let up = match ask(&request(any, any, true), Duration::from_secs(1)) {
+        let up = match ask(&request(any, any, true), timeout) {
             Ok(r) => matches!(u16_at(&r, 4), Some(SOCK_DIAG_BY_FAMILY | NLMSG_DONE)),
             Err(e) if e.kind() == io::ErrorKind::Unsupported => false,
             Err(e) => return Err(e),
         };
-        Ok(*AVAILABLE.get_or_init(|| up))
+        *KNOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), up));
+        Ok(up)
     }
 
     pub fn established_tcp4(
@@ -239,7 +247,7 @@ mod imp {
         server: SocketAddrV4,
         timeout: Duration,
     ) -> io::Result<Option<TcpOwner>> {
-        if !available()? {
+        if !available(timeout)? {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "the kernel does not answer NETLINK_SOCK_DIAG for TCP",
@@ -383,7 +391,7 @@ mod imp {
 
         #[test]
         fn the_kernel_answers_sock_diag_here() {
-            assert!(available().unwrap());
+            assert!(available(Duration::from_secs(1)).unwrap());
         }
     }
 }

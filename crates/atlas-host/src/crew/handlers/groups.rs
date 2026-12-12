@@ -297,10 +297,13 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
-    // The group's own scope goes with it (it has no member, and no team to read it).
-    hub.crew
-        .knowledge
-        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(g.id.clone()));
+    // The scope of each of its teams goes with them (nobody is left to read it), and so does a record that was stored
+    // under the group's own id when `team` meant the group (#1086): no team is called by it any more.
+    for key in teams.iter().map(|t| &t.id).chain([&g.id]) {
+        hub.crew
+            .knowledge
+            .drop_scope(&crate::crew::knowledge::scope::Scope::Team(key.clone()));
+    }
     for t in &teams {
         hub.crew.audit.record(
             None,

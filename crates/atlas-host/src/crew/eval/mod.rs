@@ -470,9 +470,8 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "F3" => outcome(f3()),
         // ── G: organizational memory ──
         "G1" => outcome(memory::g1()),
-        // G2 and G3 are about a team's records: the `team` scope is the group, not R1's team (#1086), so "stored in the
-        // team's scope" and "the team's members retrieve it" would be checks of today's group boundary.
-        "G2" | "G3" => Outcome::Pending("#1086"),
+        "G2" => outcome(memory::g2()),
+        "G3" => outcome(memory::g3()),
         "G4" => outcome(memory::g4()),
         // Expiry, retraction and the order of a search deal with stale records; two active records that disagree are
         // both returned and nothing says so: detecting that needs a model (organization-memory.md, Risks).

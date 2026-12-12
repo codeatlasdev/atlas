@@ -650,3 +650,63 @@ async fn a_card_asked_after_an_answer_parks_the_task_again() {
     assert!(seen.contains("\"B\""), "the third turn got B: {seen}");
     client.call("shutdown", json!({})).await.ok();
 }
+
+async fn say_aloud(client: &HostClient, id: &str, task: &str, said: &str) -> Result<Value, String> {
+    client
+        .call(
+            "crewmate_action_answer_voice",
+            json!({"id": id, "task": task, "transcript": said}),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// The voice door shares the card's one waiter with the tap: while the runner has not taken the first answer the card
+// still shows, and a spoken answer on top of a tap (or a tap on top of a spoken one) is refused, is not audited as an
+// answer, and the agent hears the first one only (#1126).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spoken_answer_and_a_tap_on_the_same_card_deliver_one() {
+    for spoken_first in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_engine, client, id, task) = parked_on_a_card(tmp.path()).await;
+        let (first, second) = if spoken_first {
+            (("B", say_aloud(&client, &id, &task, "two").await), "A")
+        } else {
+            (("A", answer(&client, &id, &task, "A").await), "B")
+        };
+        first.1.unwrap();
+        let lag = task_json(&client, &id, &task).await;
+        assert_eq!(lag["state"], "waiting_action", "the lag window: {lag}");
+
+        let late = if spoken_first {
+            answer(&client, &id, &task, second).await
+        } else {
+            say_aloud(&client, &id, &task, "two").await
+        };
+        let late = late.unwrap_err();
+        assert!(late.contains("not waiting for an answer"), "{late}");
+
+        std::fs::write(tmp.path().join("run/release"), "").unwrap();
+        let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+        assert_eq!(done["answer"], first.0, "{done}");
+        let seen = prompts(tmp.path());
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[1].contains(&format!("\"{}\"", first.0)), "{seen:?}");
+        assert!(!seen[1].contains(&format!("\"{second}\"")), "{seen:?}");
+        let audit = client
+            .call(
+                "crewmate_audit",
+                json!({"id": id, "kind": "card_answered", "limit": 50}),
+            )
+            .await
+            .unwrap();
+        let entries = audit["entries"].as_array().unwrap();
+        assert_eq!(
+            entries.len(),
+            usize::from(spoken_first),
+            "only a delivered spoken answer is audited: {entries:?}"
+        );
+        crate::crew::runner::TEST_PARK_DELAY.set(None);
+        client.call("shutdown", json!({})).await.ok();
+    }
+}

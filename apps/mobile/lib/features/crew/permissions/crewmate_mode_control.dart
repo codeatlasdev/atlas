@@ -129,6 +129,15 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
               ),
             ),
           ),
+        if (crewmate.hookTaskUnbound)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Text(
+              l.mobile_crew_mode_hook_unbound,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.warning),
+            ),
+          ),
         if (_error != null)
           Semantics(
             liveRegion: true,

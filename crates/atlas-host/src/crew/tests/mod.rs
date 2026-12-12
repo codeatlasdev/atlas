@@ -257,6 +257,8 @@ mod stream_sync;
 #[cfg(unix)]
 mod taint_per_task;
 #[cfg(unix)]
+mod task_hooks;
+#[cfg(unix)]
 mod tasks;
 #[cfg(unix)]
 mod telegram;

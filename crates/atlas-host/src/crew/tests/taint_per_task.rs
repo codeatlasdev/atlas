@@ -164,17 +164,18 @@ mod linux {
         let add = |text: &str| json!({"pane_key": key, "args": {"scope": "crew", "text": text}});
         let path = |tool: &str| format!("/crew/{a}/{tool}");
 
-        // An engine's login terminal (no task) and the clean task's own agent run, as sleeps.
-        r.engine("claude", &format!("exec {sleep} 300"));
-        let (login, _login_fd) = r
-            .client
-            .spawn(&{
-                let mut q = spawn_req(&r, &a, "x", &[]);
-                q.task = None;
-                q
-            })
-            .unwrap();
-        let (agent, _agent_fd) = r.client.spawn(&spawn_req(&r, &a, &t2, &[])).unwrap();
+        // An engine's login terminal (no task) and the clean task's own agent run, as sleeps. They are a `codex` of their own: the
+        // calls below rewrite the `claude` script of the rig for every post, and a shell that has not read its script yet when that
+        // happens would run the poster instead of the sleep and end at once (a 1% flake under load, #1091).
+        r.engine("codex", &format!("exec {sleep} 300"));
+        let sleeper = |task: Option<&str>| {
+            let mut q = spawn_req(&r, &a, task.unwrap_or("x"), &[]);
+            q.argv = vec!["codex".into()];
+            q.task = task.map(str::to_string);
+            q
+        };
+        let (login, _login_fd) = r.client.spawn(&sleeper(None)).unwrap();
+        let (agent, _agent_fd) = r.client.spawn(&sleeper(Some(&t2))).unwrap();
 
         // The tainted sibling is live and the clean task is not held back by it: it reads the crew scope and writes clean.
         assert_eq!(

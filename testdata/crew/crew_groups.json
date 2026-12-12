@@ -2,6 +2,7 @@
   "crewmate_in_default_group": {
     "agent": "claude",
     "approval": "auto",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-c",
     "mode": "bypass",
     "name": "Cy",
@@ -17,6 +18,7 @@
     "agent": "claude",
     "approval": "auto",
     "group": "group-fixture-a",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-a",
     "mode": "bypass",
     "name": "Aria",
@@ -150,6 +152,7 @@
     "agent": "claude",
     "approval": "auto",
     "group": "group-fixture-a",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-b",
     "mode": "bypass",
     "name": "Bo",

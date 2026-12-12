@@ -17,9 +17,9 @@
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
 use atlas_host::crew::spawn::layout::{
-    CONTAINERS_GROUP, CONTAINERS_SOCKET_PATH, EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX,
-    LOCAL_ACCOUNT_SOURCES, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE,
-    PROVISION_SOCKET_PATH, SOCKET_PATH, SUBID_BASE,
+    COMPAT_SOURCE, CONTAINERS_GROUP, CONTAINERS_SOCKET_PATH, EGRESS_FILE, FORWARD_SYSCTL_FILE,
+    HOST_IF_PREFIX, LOCAL_ACCOUNT_SOURCES, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE,
+    NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH, SUBID_BASE, USERDB_DIRS, USERDB_SUFFIXES,
 };
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
@@ -489,11 +489,36 @@ pub fn containers_unit_files(a: &Account) -> [(String, String); 2] {
 ///   (the `rootlesskit` profile of the `apparmor` package, or one of the admin's own), on Debian 12 `kernel.unprivileged_userns_clone`
 ///   must be 1. This install changes neither; it says which one is missing.
 pub fn containers_check_script(subid_base: Option<u32>) -> String {
-    containers_check_script_at(subid_base, NET_STATE_FILE, "/etc/nsswitch.conf")
+    containers_check_script_at(
+        subid_base,
+        &AccountFiles {
+            net_state: NET_STATE_FILE,
+            nsswitch: "/etc/nsswitch.conf",
+            passwd: "/etc/passwd",
+            group: "/etc/group",
+            userdb: &USERDB_DIRS,
+        },
+    )
 }
 
-/// [`containers_check_script`] reading the namespace state and `nsswitch.conf` at the given paths (a test's own files).
-fn containers_check_script_at(subid_base: Option<u32>, net_state: &str, nsswitch: &str) -> String {
+/// The files the pre-flight reads: the namespace state, what `nsswitch.conf` names, the compat files and the userdb directories.
+struct AccountFiles<'a> {
+    net_state: &'a str,
+    nsswitch: &'a str,
+    passwd: &'a str,
+    group: &'a str,
+    userdb: &'a [&'a str],
+}
+
+/// [`containers_check_script`] reading the files at the given paths (a test's own files).
+fn containers_check_script_at(subid_base: Option<u32>, files: &AccountFiles) -> String {
+    let AccountFiles {
+        net_state,
+        nsswitch,
+        passwd,
+        group,
+        userdb,
+    } = files;
     let mut sh = String::from(
         "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; fail() { need \"$1\"; }; \
 command -v newuidmap >/dev/null 2>&1 && command -v newgidmap >/dev/null 2>&1 || need 'newuidmap and newgidmap are missing (apt install uidmap)'; \
@@ -515,10 +540,22 @@ if [ \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)\" =
         Some(base) => sh.push_str(&format!(
             "cur=${{stored:-{SUBID_BASE}}}; if [ \"$cur\" != {base} ] && printf '%s\\n' \"$nj\" | grep -Eq '\"subid_ranges\": *\\{{ *$'; then need \"crewmates already have subuid ranges from $cur: --subid-base {base} cannot move them\"; fi; "
         )),
-        None => sh.push_str(&format!(
-            "if [ -z \"$stored\" ]; then other=$(grep -E '^(passwd|group):' {nsswitch} 2>/dev/null | sed 's/#.*//; s/^[a-z]*://; s/\\[[^]]*\\]//g' | tr ' \\t' '\\n\\n' | grep -Ev '^({local})?$' | head -n 1); \
-if [ -n \"$other\" ]; then need \"accounts come from a source other than files ($other in {nsswitch}), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges\"; fi; fi; "
-        )),
+        // The same three questions as the provisioning service's `netns::unlisted_accounts`, about the same files: a source other
+        // than the local ones, `compat` with a `+` line (NIS), a systemd userdb record (not parsed: any one needs the base).
+        None => {
+            let userdb_dirs = userdb.join(" ");
+            let record = format!(
+                "({})$",
+                USERDB_SUFFIXES.map(|s| s.replace('.', "\\.")).join("|")
+            );
+            sh.push_str(&format!(
+                "if [ -z \"$stored\" ]; then srcs=$(grep -E '^(passwd|group):' {nsswitch} 2>/dev/null | sed 's/#.*//; s/^[a-z]*://; s/\\[[^]]*\\]//g' | tr ' \\t' '\\n\\n'); \
+other=$(printf '%s\\n' \"$srcs\" | grep -Ev '^({local})?$' | head -n 1); \
+if [ -n \"$other\" ]; then need \"accounts come from a source other than files ($other in {nsswitch}), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges\"; fi; \
+if printf '%s\\n' \"$srcs\" | grep -qx {COMPAT_SOURCE} && grep -qs '^+' {passwd} {group}; then need \"accounts come from NIS ({COMPAT_SOURCE} in {nsswitch}, and a line starting with + in {passwd} or {group}), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges\"; fi; \
+for d in {userdb_dirs}; do if sudo ls -A \"$d\" 2>/dev/null | grep -Eq '{record}'; then need \"accounts come from systemd userdb records ($d), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges\"; break; fi; done; fi; "
+            ));
+        }
     }
     sh.push_str(&containers_group_checks());
     sh.push_str("exit $bad");
@@ -2439,6 +2476,20 @@ mod tests {
         nsswitch: &str,
         more: &[(&str, &str)],
     ) -> (i32, String, tempfile::TempDir) {
+        preflight_accounts(base, netns, nsswitch, ("", ""), &[], more)
+    }
+
+    /// [`preflight`] with the contents of the scratch `passwd` and `group`, and the userdb files (`<dir>/<name>`, `dir` one of
+    /// `d1` and `d2`; a third directory, `d3`, is never there).
+    #[cfg(unix)]
+    fn preflight_accounts(
+        base: Option<u32>,
+        netns: Option<&str>,
+        nsswitch: &str,
+        (passwd, group): (&str, &str),
+        userdb: &[&str],
+        more: &[(&str, &str)],
+    ) -> (i32, String, tempfile::TempDir) {
         let files = tempfile::tempdir().unwrap();
         let state = files.path().join("netns.json");
         if let Some(n) = netns {
@@ -2446,10 +2497,17 @@ mod tests {
         }
         let ns = files.path().join("nsswitch.conf");
         std::fs::write(&ns, nsswitch).unwrap();
+        std::fs::write(files.path().join("passwd"), passwd).unwrap();
+        std::fs::write(files.path().join("group"), group).unwrap();
+        for f in userdb {
+            let p = files.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "{}").unwrap();
+        }
         let mut stubs = vec![
             (
                 "sudo",
-                "[ \"$1\" = cat ] && exec \"$@\"; echo sudo \"$@\" >> \"$LOG\"; exit 0",
+                "{ [ \"$1\" = cat ] || [ \"$1\" = ls ]; } && exec \"$@\"; echo sudo \"$@\" >> \"$LOG\"; exit 0",
             ),
             (
                 "dpkg-statoverride",
@@ -2457,14 +2515,98 @@ mod tests {
             ),
         ];
         stubs.extend_from_slice(more);
+        let at = |name: &str| files.path().join(name).display().to_string();
+        let dirs = [at("d1"), at("d2"), at("d3")];
         let sh = containers_check_script_at(
             base,
-            &state.display().to_string(),
-            &ns.display().to_string(),
+            &AccountFiles {
+                net_state: &state.display().to_string(),
+                nsswitch: &ns.display().to_string(),
+                passwd: &at("passwd"),
+                group: &at("group"),
+                userdb: &dirs.iter().map(String::as_str).collect::<Vec<_>>(),
+            },
         );
         let (code, said, d) = run_script(&sh, &stubs);
         drop(files);
         (code, said, d)
+    }
+
+    // #1127: `compat` with a line starting with `+` in passwd or group pulls NIS accounts no file lists: the pre-flight asks for a
+    // base, like the provisioning service (`a_plus_line_behind_compat_needs_a_base`), and not for what is not NIS.
+    #[cfg(unix)]
+    #[test]
+    fn the_preflight_asks_for_a_base_for_a_plus_line_behind_compat() {
+        let compat = "passwd: compat systemd\ngroup: compat systemd\n";
+        for (passwd, group) in [
+            ("+::::::\n", ""),
+            ("root:x:0:0:::\n+@staff::::::\n", ""),
+            ("", "staff:x:50:\n+:::\n"),
+            ("", "+@netgroup:::\n"),
+        ] {
+            let (code, said, _d) =
+                preflight_accounts(None, None, compat, (passwd, group), &[], &[]);
+            assert_eq!(code, 1, "{passwd}{group}: {said}");
+            assert!(said.contains("accounts come from NIS"), "{said}");
+            // The admin's base, given now or recorded before, is what lets it through.
+            let (_, said, _d) =
+                preflight_accounts(Some(0x6000_0000), None, compat, (passwd, group), &[], &[]);
+            assert!(!said.contains("NIS"), "{said}");
+            let (_, said, _d) = preflight_accounts(
+                None,
+                Some("{\n  \"subid_base\": 1610612736,\n  \"subid_ranges\": {}\n}\n"),
+                compat,
+                (passwd, group),
+                &[],
+                &[],
+            );
+            assert!(!said.contains("NIS"), "{said}");
+        }
+        for (nsswitch, passwd, group) in [
+            ("passwd: files\ngroup: files\n", "+::::::\n", "+:::\n"),
+            (compat, "bob:x:2000:100:+:/h:/bin/sh\n", ""),
+            (compat, " +::::::\n", ""),
+            (compat, "", ""),
+        ] {
+            let (_, said, _d) = preflight_accounts(None, None, nsswitch, (passwd, group), &[], &[]);
+            assert!(!said.contains("NIS"), "{nsswitch}{passwd}: {said}");
+        }
+    }
+
+    // #1127: any `*.user` or `*.group` record in a userdb directory needs a base, as in the provisioning service
+    // (`a_systemd_userdb_record_needs_a_base`); other files and a directory that is not there do not.
+    #[cfg(unix)]
+    #[test]
+    fn the_preflight_asks_for_a_base_for_a_systemd_userdb_record() {
+        let nss = "passwd: files systemd\ngroup: files systemd\n";
+        for record in ["d1/alice.user", "d2/1610612736.user", "d2/staff.group"] {
+            let (code, said, _d) = preflight_accounts(None, None, nss, ("", ""), &[record], &[]);
+            assert_eq!(code, 1, "{record}: {said}");
+            assert!(
+                said.contains("systemd userdb records") && said.contains(&record[..2]),
+                "{record}: {said}"
+            );
+            let (_, said, _d) =
+                preflight_accounts(Some(0x6000_0000), None, nss, ("", ""), &[record], &[]);
+            assert!(!said.contains("userdb"), "{record}: {said}");
+            let (_, said, _d) = preflight_accounts(
+                None,
+                Some("{\n  \"subid_base\": 1610612736,\n  \"subid_ranges\": {}\n}\n"),
+                nss,
+                ("", ""),
+                &[record],
+                &[],
+            );
+            assert!(!said.contains("userdb"), "{record}: {said}");
+        }
+        let noise = [
+            "d1/README",
+            "d1/alice.user.bak",
+            "d2/user",
+            "d2/alice.users",
+        ];
+        let (_, said, _d) = preflight_accounts(None, None, nss, ("", ""), &noise, &[]);
+        assert!(!said.contains("userdb"), "{said}");
     }
 
     // F3a: only the sources whose ids a file lists are local; any other one needs the admin's base. A base the server has already

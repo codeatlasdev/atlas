@@ -220,6 +220,11 @@ impl Rig {
         task_of(&self.client, &self.crewmate, task).await
     }
 
+    /// The task as hostd stores it (`tasks.jsonl`), which is what resuming reads: the card with its session pin and tree.
+    fn stored(&self, task: &str) -> Value {
+        stored_task(&self.dir, &self.crewmate, task)
+    }
+
     /// The task, once it waits on a card of a suspended call that is not `not_req` (the one answered before).
     async fn suspended(&self, task: &str, not_req: Option<&str>) -> Value {
         let start = std::time::Instant::now();
@@ -294,6 +299,13 @@ impl Rig {
     }
 }
 
+fn stored_task(dir: &Path, crewmate: &str, task: &str) -> Value {
+    let t = crate::crew::store::CrewStore::new(dir)
+        .task(crewmate, task)
+        .expect("the task is stored");
+    serde_json::to_value(t).unwrap()
+}
+
 fn alive(pid: &str) -> bool {
     atlas_core::sys::pid_alive(pid.parse().unwrap())
 }
@@ -311,7 +323,11 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert!(!alive(&runs[0][1]), "the engine is still running");
     assert_eq!(card["action"]["tool"], "Bash", "{card}");
-    assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
+    assert_eq!(
+        rig.stored(&a)["action"]["session"]["id"],
+        "sess-a",
+        "hostd keeps the pin it resumes with"
+    );
     let stored = crate::crew::store::CrewStore::new(&rig.dir)
         .task(&rig.crewmate, &a)
         .unwrap();
@@ -412,6 +428,82 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     );
     assert_eq!(rig.audit("approval_resumed").await.len(), 1);
     assert_eq!(rig.audit("approval_ticket_used").await.len(), 1);
+    rig.finish().await;
+}
+
+// R15: the card is hostd-private where it resumes the engine. Every way a task reaches a client (`crewmate_tasks`, the
+// `crewmate_task` push, `crew_sync`, `crewmate_list`'s waiting task) omits the session pin and the tree state; what the owner
+// reads and answers with stays; `tasks.jsonl` keeps both, and the resume reads them from there. The card is the contract
+// fixture the clients read (`testdata/crew/crew_approval_suspended.json`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_card_reaches_clients_without_the_engine_session_and_the_tree() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let mut events = rig.client.events();
+    let first = rig.client.call("crew_sync", json!({})).await.unwrap();
+    let cursor = first["cursor"].as_str().unwrap().to_string();
+    let a = rig.send("TASK-A").await;
+    let listed = rig.suspended(&a, None).await;
+
+    let stored = rig.stored(&a);
+    assert_eq!(stored["action"]["session"]["id"], "sess-a", "{stored}");
+    assert!(stored["action"]["tree"].is_string(), "{stored}");
+
+    let private = |action: &Value, via: &str| {
+        for key in ["session", "tree"] {
+            assert!(action.get(key).is_none(), "{via} carries {key}: {action}");
+        }
+        assert_eq!(action["tool"], "Bash", "{via}: {action}");
+        assert_eq!(action["tool_input"]["command"], "echo r15 >> README.md");
+        assert!(action["action_hash"].is_string(), "{via}: {action}");
+        assert!(action["expires_at"].is_u64(), "{via}: {action}");
+    };
+    private(&listed["action"], "crewmate_tasks");
+
+    let crewmates = rig.client.call("crewmate_list", json!({})).await.unwrap();
+    let row = crewmates["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == rig.crewmate)
+        .expect("the crewmate is listed");
+    private(&row["waiting_task"]["action"], "crewmate_list");
+
+    // The change after the cursor is read as the whole task, in the page of a client that watches the crewmate.
+    let delta = rig
+        .client
+        .call(
+            "crew_sync",
+            json!({"since": cursor, "watch": [rig.crewmate]}),
+        )
+        .await
+        .unwrap();
+    let whole = delta["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["task"]["action"]["kind"] == "approval")
+        .unwrap_or_else(|| panic!("crew_sync has the task: {delta}"));
+    private(&whole["task"]["action"], "crew_sync");
+
+    let mut pushed = None;
+    while let Ok(ev) = events.try_recv() {
+        if ev["ev"] == "crewmate_task" && ev["task"]["action"]["kind"] == "approval" {
+            pushed = Some(ev["task"]["action"].clone());
+        }
+    }
+    private(
+        &pushed.expect("the task was pushed with its card"),
+        "crewmate_task",
+    );
+
+    // The fixture: the card a client reads, with what a run makes up pinned.
+    let mut card = listed["action"].clone();
+    card["req"] = json!("req-1");
+    card["action_hash"] = json!("0123456789abcdef0123456789abcdef");
+    card["created_at"] = json!(1761213000u64);
+    card["suspended_at"] = json!(1761213001u64);
+    card["expires_at"] = json!(1761472201u64);
+    super::contract::check("crew_approval_suspended.json", &card);
     rig.finish().await;
 }
 
@@ -685,7 +777,10 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
-    assert_eq!(card["action"]["session"]["file"], "/s.jsonl", "{card}");
+    assert_eq!(
+        stored_task(&dir, &id, &task)["action"]["session"]["file"],
+        "/s.jsonl"
+    );
     assert_eq!(card["action"]["tool_input"]["command"], "echo hi", "{card}");
 
     let st = client.call("agent_status_all", json!({})).await.unwrap();
@@ -814,8 +909,8 @@ async fn the_pin_is_the_turns_own_session_not_the_crewmates_file() {
     let _ = std::fs::remove_file(&file);
     std::fs::create_dir_all(&file).unwrap();
     let a = rig.send("TASK-A").await;
-    let card = rig.suspended(&a, None).await;
-    assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
+    rig.suspended(&a, None).await;
+    assert_eq!(rig.stored(&a)["action"]["session"]["id"], "sess-a");
     rig.finish().await;
 }
 
@@ -919,8 +1014,9 @@ async fn an_allow_does_not_stand_when_the_work_tree_changed_while_it_waited() {
     let rig = rig(json!({"suspend_after_s": 0})).await;
     let a = rig.send("TASK-A").await;
     let first = rig.suspended(&a, None).await;
-    let tree = first["action"]["tree"].as_str().unwrap_or_default();
-    assert!(tree.contains(':'), "the card names the tree: {first}");
+    let stored = rig.stored(&a);
+    let tree = stored["action"]["tree"].as_str().unwrap_or_default();
+    assert!(tree.contains(':'), "the card names the tree: {stored}");
     let req = first["action"]["req"].as_str().unwrap().to_string();
     let dir = rig.runs()[0][3].clone();
     std::fs::write(Path::new(&dir).join("stray.txt"), "changed meanwhile").unwrap();
@@ -981,7 +1077,7 @@ async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wi
     )
     .await;
     let a = rig.send("TASK-A").await;
-    let card = rig.suspended(&a, None).await;
+    rig.suspended(&a, None).await;
     wait_task_state(
         &rig.client,
         &rig.crewmate,
@@ -990,7 +1086,7 @@ async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wi
         atlas_core::scaling::HANG,
     )
     .await;
-    assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
+    assert_eq!(rig.stored(&a)["action"]["session"]["id"], "sess-a");
     let kept = crate::crew::store::CrewStore::new(&rig.dir).load_session(&rig.crewmate);
     assert_eq!(
         kept.session_id.as_deref(),
@@ -1570,7 +1666,8 @@ async fn a_tree_over_the_budget_voids_the_allow() {
     std::fs::create_dir_all(&rig.log).unwrap();
     std::fs::write(rig.log.join("many"), "").unwrap();
     let a = rig.send("TASK-A").await;
-    let first = rig.suspended(&a, None).await;
+    rig.suspended(&a, None).await;
+    let first = rig.stored(&a);
     assert!(
         first["action"]["tree"]
             .as_str()
@@ -1625,7 +1722,8 @@ async fn a_huge_changed_file_does_not_make_the_tree_unverifiable() {
     std::fs::create_dir_all(&rig.log).unwrap();
     std::fs::write(rig.log.join("huge"), "").unwrap();
     let a = rig.send("TASK-A").await;
-    let first = rig.suspended(&a, None).await;
+    rig.suspended(&a, None).await;
+    let first = rig.stored(&a);
     assert!(
         !first["action"]["tree"]
             .as_str()

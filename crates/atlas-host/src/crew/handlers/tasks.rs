@@ -48,7 +48,7 @@ pub(crate) fn send_task(
             attachments::discard_uploads(store, &id, &images);
             let task = store
                 .task(&id, &task_id)
-                .and_then(|t| serde_json::to_value(t).ok())
+                .map(|t| t.to_client())
                 .ok_or_else(|| {
                     format!(
                         "task {task_id} of command {} is gone",
@@ -106,7 +106,7 @@ fn queue_task(
         let _ = std::fs::remove_dir_all(attachments::task_dir(store, id, &task.id));
         return Err(format!("append_task: {e}").into());
     }
-    let task_val = serde_json::to_value(&task).map_err(|e| e.to_string())?;
+    let task_val = task.to_client();
     let task_id = task.id.clone();
     runner::enqueue(hub, store, &crewmate, task);
     hub.broadcast(events::task(id, None));
@@ -154,7 +154,13 @@ pub(crate) fn attachment(
 
 /// `CrewmateTasks`
 pub(crate) fn tasks(hub: &Hub, id: String, limit: usize) -> Result<Value, String> {
-    let tasks = hub.crew.store.read_tasks(&id, limit);
+    let tasks: Vec<Value> = hub
+        .crew
+        .store
+        .read_tasks(&id, limit)
+        .iter()
+        .map(Task::to_client)
+        .collect();
     Ok(json!({ "tasks": tasks }))
 }
 

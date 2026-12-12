@@ -42,16 +42,25 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  CODEX_VERSION: "0.172.0"
   OPENCODE_VERSION: "2.0.16"
   CLAUDE_VERSION: "2.1.340"
   OMP_VERSION: "19.5.1"
 
 jobs:
   real:
-    name: codex and opencode against the gate
+    name: codex ${{ matrix.codex }} and opencode against the gate
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Two codex releases run side by side: 0.172.0, whose MCP tools a scripted model calls directly, and 0.177.1, which defers them
+    # behind `tool_search` (#1130). Each carries the sha256 of its own tarball.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - codex: "0.172.0"
+            codex_sha256: 48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
+          - codex: "0.177.1"
+            codex_sha256: 26b4b7fdce1219ec28debee321fa1472d18272c08a2ca1c8d041f81dd9c23eb1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +71,8 @@ jobs:
       # fetch), checked against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
       - name: Install codex and opencode (pinned, hash-checked)
         env:
-          CODEX_SHA256: 48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
+          CODEX_VERSION: ${{ matrix.codex }}
+          CODEX_SHA256: ${{ matrix.codex_sha256 }}
           OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
         run: |
           set -euo pipefail
@@ -82,8 +92,11 @@ jobs:
 
       # The tests skip a missing binary with a message; here a missing binary is a failure.
       - name: The engines are there
+        env:
+          CODEX_VERSION: ${{ matrix.codex }}
         run: |
           codex --version
+          test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"
           opencode --version
           node --version
 

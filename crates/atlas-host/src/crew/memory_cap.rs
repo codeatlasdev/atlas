@@ -160,17 +160,27 @@ impl Plan {
                 }
             };
             let server_cap = cap_for(&self.settings, mem_total());
+            // The containers helper (#1003) has a cgroup tree of its own, with a leaf per crewmate for its daemon: the same
+            // caps are written there, so what the daemon and its containers use counts against the crewmate's limit too.
+            // Only a server installed with `--containers` has it.
+            let containers = super::spawn::layout::active_at(&setup.containers_socket)
+                .then(|| super::spawn::client::Client::at(&setup.containers_socket));
+            if let Some(c) = &containers {
+                let _ = c.set_memory_cap(server_cap);
+            }
             for (user, own, at_once, rates) in &self.users {
                 let cap = leaf_cap(*own, server_cap, *at_once);
-                // An older helper does not know this request: the common cap stays, as it always was.
-                let _ = client.set_user_memory_cap(
-                    user,
-                    cap.map(|o| o.0),
-                    cap.map_or(CapSource::Server, |o| o.1),
-                );
-                // The CPU and disk caps (#710): an older helper does not know them either, and a leaf is never
-                // refused its agent for them; `crew_resources_get` reports what could not be applied.
-                let _ = client.set_user_limits(user, *rates);
+                for helper in std::iter::once(&client).chain(containers.as_ref()) {
+                    // An older helper does not know this request: the common cap stays, as it always was.
+                    let _ = helper.set_user_memory_cap(
+                        user,
+                        cap.map(|o| o.0),
+                        cap.map_or(CapSource::Server, |o| o.1),
+                    );
+                    // The CPU and disk caps (#710): an older helper does not know them either, and a leaf is never
+                    // refused its agent for them; `crew_resources_get` reports what could not be applied.
+                    let _ = helper.set_user_limits(user, *rates);
+                }
             }
             status
         }

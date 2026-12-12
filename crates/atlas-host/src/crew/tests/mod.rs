@@ -141,6 +141,8 @@ mod command_ids;
 #[cfg(unix)]
 mod concurrency;
 #[cfg(unix)]
+mod containers_unit;
+#[cfg(unix)]
 mod crewmate_state;
 #[cfg(unix)]
 mod crewmate_status;

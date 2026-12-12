@@ -606,9 +606,11 @@ async fn the_real_codex_gives_the_hook_and_the_stream_one_mcp_call_by_the_finger
         .collect();
     // Newer codex defers MCP tools behind a tool search, so a scripted call to one is "unsupported" there: what this pins is the
     // shape of the codex `engines-real.yml` installs.
-    if streamed.is_empty() && !codex_version().starts_with("codex-cli 0.172.") {
+    let version = codex_version();
+    if streamed.is_empty() && !version.starts_with("codex-cli 0.172.") {
         eprintln!(
-            "SKIP: this codex does not offer an MCP tool to a scripted model the way 0.172 does"
+            "SKIP: {version} does not offer an MCP tool to a scripted model the way 0.172 does (it defers MCP tools behind tool search), \
+             so the arguments of an MCP call are not compared on this codex's real stream; the fake-codex test covers M1 (#1130)"
         );
         TEST_GATE_COMMAND.set(None);
         return;

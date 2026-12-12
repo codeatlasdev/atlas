@@ -998,3 +998,165 @@ async fn the_real_wrapper_fails_closed_without_the_endpoint_and_after_a_revoke()
         "{stderr}"
     );
 }
+
+/// What one real claude turn did when its model asked to run `touch <marker>` with hostd's hook token in `state`.
+struct Approval {
+    /// The command ran.
+    ran: bool,
+    /// What the model was handed for its call: `(text, is_error)`.
+    result: Option<(String, bool)>,
+    /// How the turn itself ended.
+    turn: Result<(), String>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Hook {
+    /// The task's token is good: the owner's mode (`bypass`) allows the call.
+    Live,
+    /// The task ended (`TaskHooks::revoke`, what `finish_task` does) while its claude still runs: hostd answers 401.
+    Revoked,
+    /// Nothing listens where the hook server was (hostd went away, or its hook server stopped).
+    Gone,
+}
+
+/// The real claude with the real `atlas mcp --crewmate` as its permission-prompt server (`mcp__atlas__approve`), a real hostd and
+/// the fake model, which asks to run a command once.
+async fn approval_turn(atlas: PathBuf, hook: Hook) -> Approval {
+    let rig = rig("claude", "bypass").await;
+    let pane = task(&rig, "t1", |_| {}).await;
+    let hub = super::secrets::hub(&rig).await;
+    let token = hub.crew.task_hooks.issue(&rig.id, "t1").unwrap();
+    let endpoint = endpoint_env(&rig, &pane);
+    let mut port: u16 = endpoint["ATLAS_HOOK_PORT"].parse().unwrap();
+    match hook {
+        Hook::Live => {}
+        Hook::Revoked => hub.crew.task_hooks.revoke(&hub.crew.store, &rig.id, "t1"),
+        Hook::Gone => {
+            port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+        }
+    }
+    // What the runner registers for a running turn: the decision route takes the pane's calls only with its secret.
+    let cancel = TurnCancel::for_turn();
+    hub.crew
+        .turn_cancels
+        .lock()
+        .insert("t1".into(), cancel.clone());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (home, crewmate_dir) = (tmp.path().join("home"), tmp.path().join("crewmate"));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&crewmate_dir).unwrap();
+    let marker = rig.work.join("ran.txt");
+    let log = tmp.path().join("model.jsonl");
+    let api = FakeApi::start_logged(
+        tmp.path(),
+        &json!([{"name": "Bash", "input": {"command": format!("touch {}", marker.display())}}]),
+        Some(&log),
+        0,
+    );
+    let env = BTreeMap::from([
+        ("HOME".to_string(), home.to_string_lossy().into_owned()),
+        ("ANTHROPIC_API_KEY".into(), "sk-ant-not-a-real-key".into()),
+        ("ANTHROPIC_BASE_URL".into(), api.url.clone()),
+    ]);
+    // The atlas MCP server of the turn is the real binary: `atlas mcp --crewmate <id>`.
+    crate::crew::engine::launch::TEST_ATLAS_EXE.set(Some(atlas.to_string_lossy().into_owned()));
+    let exec = Exec::local();
+    let out = run_turn(TurnCtx {
+        engine: &EngineConfig {
+            kind: "claude".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        },
+        session: CrewmateSession::default(),
+        prompt: "go",
+        crewmate_dir: &crewmate_dir,
+        crewmate_id: &rig.id,
+        hook_port: port,
+        hook_token: &token,
+        pane_key: &pane,
+        gate_nonce: "",
+        extra_env: &env,
+        work_dir: rig.work.to_str().unwrap(),
+        tools: None,
+        mcp: &[],
+        health: None,
+        cancel: &cancel,
+        exec: &exec,
+        text: None,
+        agui_dir: None,
+    })
+    .await;
+    crate::crew::engine::launch::TEST_ATLAS_EXE.set(None);
+    let requests: Vec<Value> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let turn = out.map(|_| ());
+    eprintln!("{hook:?}: model requests {requests:?}, turn {turn:?}");
+    Approval {
+        ran: marker.exists(),
+        result: requests
+            .iter()
+            .filter_map(|r| r["results"].as_array())
+            .flatten()
+            .next_back()
+            .map(|r| {
+                (
+                    r["text"].as_str().unwrap_or_default().to_string(),
+                    r["is_error"] == true,
+                )
+            }),
+        turn,
+    }
+}
+
+// #1114 (#1091): a claude that outlives its task's hook token (the task ended, or hostd's hook server is gone) asks the permission-prompt tool
+// `mcp__atlas__approve`, and hostd cannot answer. The call is DENIED and nothing runs. The same claude with a live token is allowed
+// by the owner's mode, so the command is one the harness would run. Before #1114 `tool_approve` returned an MCP error for a
+// refused token or a hostd that did not answer, which left the call to claude's own handling of a permission-prompt tool that fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_claude_does_not_run_a_call_whose_approval_hostd_cannot_answer() {
+    let Some(atlas) = real_atlas() else { return };
+    if !have("claude") {
+        return;
+    }
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+
+    let live = approval_turn(atlas.clone(), Hook::Live).await;
+    assert!(
+        live.turn.is_ok() && live.ran,
+        "with a live token the owner's mode runs the call: {:?} ran={}",
+        live.turn,
+        live.ran
+    );
+
+    for hook in [Hook::Revoked, Hook::Gone] {
+        let dead = approval_turn(atlas.clone(), hook).await;
+        assert!(
+            !dead.ran,
+            "{hook:?}: claude ran a call hostd never approved"
+        );
+        let (text, is_error) = dead.result.unwrap_or_else(|| {
+            panic!(
+                "{hook:?}: the model got no result for its call: {:?}",
+                dead.turn
+            )
+        });
+        assert!(is_error, "{hook:?}: {text}");
+        assert!(
+            text.contains("Permission denied: the approval request failed"),
+            "{hook:?}: the call was denied by the permission-prompt tool, not failed by claude: {text}"
+        );
+        assert!(dead.turn.is_ok(), "{hook:?}: {:?}", dead.turn);
+    }
+}

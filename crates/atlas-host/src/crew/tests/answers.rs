@@ -15,8 +15,11 @@ use crate::HostClient;
 
 const CHOOSE: &str = r#"Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"A\",\"B\"]}"#;
 
-/// An omp that asks a `choose` question on each of its first `asks` turns (the second one is the question that follows
-/// an answer) and finishes on the next, writing each prompt it was given to `<dir>/run/prompt.<n>`.
+/// The question that follows an answer: another text, so the second card can be told from the first.
+const CHOOSE_AGAIN: &str = r#"Again?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Again?\",\"options\":[\"A\",\"B\"]}"#;
+
+/// An omp that asks a `choose` question on each of its first `asks` turns (the second one, "Again?", is the question
+/// that follows an answer) and finishes on the next, writing each prompt it was given to `<dir>/run/prompt.<n>`.
 fn asking_omp(dir: &Path, asks: u32) -> PathBuf {
     let run = dir.join("run");
     std::fs::create_dir_all(&run).unwrap();
@@ -28,8 +31,10 @@ fn asking_omp(dir: &Path, asks: u32) -> PathBuf {
 read -r prompt
 n=$(ls "$d" | grep -c '^prompt\.')
 printf '%s\n' "$prompt" > "$d/prompt.$n"
-if [ "$n" -lt {asks} ]; then
+if [ "$n" = 0 ]; then
   printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"{CHOOSE}"}}]}}'
+elif [ "$n" -lt {asks} ]; then
+  printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"{CHOOSE_AGAIN}"}}]}}'
 else
   printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"all answered"}}]}}'
 fi
@@ -505,11 +510,16 @@ async fn a_card_asked_after_an_answer_parks_the_task_again() {
     assert_eq!(first["action"]["kind"], "choose", "{first}");
 
     answer(&client, &id, &task, "A").await.unwrap();
-    // The turn that carried "A" asked again: back to waiting, on a card with no answer yet.
+    // The turn that carried "A" asked again: back to waiting, on the new card with no answer yet. Until the runner
+    // takes the answer the task still shows the first card (waiting, unanswered), so the new card is told by what it
+    // asks: acting on the first one would answer a card that is already gone.
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     let second = loop {
         let t = task_json(&client, &id, &task).await;
-        if t["state"] == "waiting_action" && t["answer"].is_null() {
+        if t["state"] == "waiting_action"
+            && t["answer"].is_null()
+            && t["action"]["question"] == "Again?"
+        {
             break t;
         }
         assert_ne!(t["state"], "done", "the second card ended the task: {t}");

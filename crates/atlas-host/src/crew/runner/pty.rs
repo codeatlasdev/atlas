@@ -257,9 +257,9 @@ async fn run_pty_inner(
     // Per-agent env overrides from <dir>/agent-env/<agent>.env.
     req.env.extend(load_agent_env(&hub.dir, &crewmate.agent));
 
-    // An isolated agent reports to its own endpoint (a token that opens only its routes); the
-    // request's values win over `hook_env`'s defaults, which name the crew user's global endpoint.
-    req.env.extend(ctx.agent_env(hub, &crewmate.id));
+    // The agent reports to an endpoint of its own (a token that opens only its routes: the crewmate's, or this task's
+    // when the crewmate is not isolated); the request's values win over `hook_env`'s defaults, which name the global one.
+    req.env.extend(ctx.agent_env(hub, &crewmate.id, &task.id));
     // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
     req.env.extend(hub.crew.devenv.env(&task.id));
     // What bounds a heavy-queue job of this agent (`atlas run --heavy`, #710).

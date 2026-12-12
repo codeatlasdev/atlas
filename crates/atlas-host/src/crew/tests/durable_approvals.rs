@@ -60,10 +60,11 @@ if [ "$who" = a ]; then
 else
   # A task that ends once `a-saved` exists: it outlives the suspension of A, to save its own session after A's.
   case "$last" in *HOLD-B*) while [ ! -f "$LOG/a-saved" ]; do sleep 0.05; done;; esac
-  # A command of this task (it holds the crewmate's hook token) puts a call under the pane of another task.
+  # A command of this task puts a call under the pane of another task, with the crewmate's own token (`Rig::inject`): the
+  # decision route's own rules, which a token that is not bound to a task reaches.
   if [ -f "$LOG/inject" ]; then
     while read -r pane; do
-      r=$(curl -s --max-time 10 -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
+      r=$(curl -s --max-time 10 -X POST -H "x-atlas-hook-token: $(cat "$LOG/inject-token")" \
         -d "{\"pane_key\":\"$pane\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo injected\"}}}" \
         "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude/decision")
       echo "$pane $r" >> "$LOG/injected"
@@ -211,6 +212,19 @@ pub(super) async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
 }
 
 impl Rig {
+    /// The panes (one per line) the next task's command puts a call under, with the crewmate's own hook token. A task of a
+    /// crewmate that is not its own Linux user holds a token of its own, which is refused for another task's pane before
+    /// the route sees it (`task_hooks`); the crewmate's token is what an isolated crewmate's task holds when the helper cannot
+    /// bind (served as before), so these tests keep the route's own rules covered.
+    fn inject(&self, panes: &str) {
+        std::fs::create_dir_all(&self.log).unwrap();
+        let token = crate::crew::store::CrewStore::new(&self.dir)
+            .ensure_hook_token(&self.crewmate)
+            .unwrap();
+        std::fs::write(self.log.join("inject-token"), token).unwrap();
+        std::fs::write(self.log.join("inject"), panes).unwrap();
+    }
+
     pub(super) async fn send(&self, prompt: &str) -> String {
         let v = self
             .client
@@ -889,8 +903,7 @@ async fn a_call_under_the_pane_of_a_task_with_no_running_turn_is_refused() {
     let rig = rig(json!({"suspend_after_s": 0})).await;
     let a = rig.send("TASK-A").await;
     let card = rig.suspended(&a, None).await;
-    let panes = format!("crew:{}:{a}\n", rig.crewmate);
-    std::fs::write(rig.log.join("inject"), panes).unwrap();
+    rig.inject(&format!("crew:{}:{a}\n", rig.crewmate));
     let b = rig.send("TASK-B").await;
     wait_task_state(
         &rig.client,
@@ -1372,11 +1385,7 @@ async fn a_sibling_task_cannot_speak_for_a_running_turn() {
     let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
     std::fs::create_dir_all(&rig.log).unwrap();
     let a = rig.send("HOLD-A TASK-A").await;
-    std::fs::write(
-        rig.log.join("inject"),
-        format!("crew:{}:{a}\n", rig.crewmate),
-    )
-    .unwrap();
+    rig.inject(&format!("crew:{}:{a}\n", rig.crewmate));
     // A's engine has started (and took the session it starts from) before B ends and saves a session of its own: the
     // crewmate's tasks share `session.json`, so a turn that started after B's save would resume B's session.
     let start = std::time::Instant::now();
@@ -1415,11 +1424,7 @@ async fn a_sibling_task_cannot_speak_for_a_running_turn() {
 async fn a_call_under_the_pane_of_no_task_is_refused() {
     let rig = rig(json!({"suspend_after_s": 0})).await;
     std::fs::create_dir_all(&rig.log).unwrap();
-    std::fs::write(
-        rig.log.join("inject"),
-        format!("crew:{}:no-such-task\n", rig.crewmate),
-    )
-    .unwrap();
+    rig.inject(&format!("crew:{}:no-such-task\n", rig.crewmate));
     let b = rig.send("INJECT").await;
     wait_task_state(
         &rig.client,

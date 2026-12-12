@@ -113,6 +113,8 @@ pub(crate) struct CrewHub {
     pub(crate) devenv: super::devenv::Devenv,
     /// Whether the spawn helper can say which task a hook connection belongs to (`hook_binding`, #951).
     pub(crate) hook_binding: super::hook_binding::Binder,
+    /// The hook token of each running task of a crewmate that is not its own Linux user (`task_hooks`, #1091).
+    pub(crate) task_hooks: super::task_hooks::TaskHooks,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
     /// The live secret leases (`secrets`): memory only.
@@ -185,6 +187,7 @@ impl CrewHub {
             notifier: Default::default(),
             devenv: Default::default(),
             hook_binding: Default::default(),
+            task_hooks: Default::default(),
             budget: Default::default(),
             secrets: Default::default(),
             delegations: Default::default(),

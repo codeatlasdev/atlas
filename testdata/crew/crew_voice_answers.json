@@ -50,6 +50,7 @@
     "engine": {
       "kind": "omp"
     },
+    "hook_task_unbound": true,
     "id": "0123456789abcdef",
     "last": {
       "state": "done",

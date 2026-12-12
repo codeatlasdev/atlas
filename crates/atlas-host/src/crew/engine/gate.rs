@@ -20,6 +20,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 
@@ -95,6 +96,12 @@ pub(crate) fn codex_overrides(kind: &str) -> Vec<String> {
         // The two tools no hook sees: removed (measured: gone from the tools the model is sent).
         "web_search=\"disabled\"".to_string(),
         "features.multi_agent=false".to_string(),
+        // No process that keeps its stdin open (M3 of #1110): `write_stdin` types into a process an earlier call started and
+        // codex hooks it never, nor does its stream show an item for it, so a call through it would be invisible to hostd. With
+        // TTY sessions off, `exec_command` refuses `tty=true` and every other command's stdin is closed, so `write_stdin`
+        // fails with "stdin is closed for this session" (measured on 0.172.0 and 0.177.1). A crewmate is headless: nothing
+        // needs an interactive terminal program.
+        "features.unified_exec_tty=false".to_string(),
         // No shell snapshot (O3 of the final review): codex writes `shell_snapshots/<id>.sh` where the crewmate can write and
         // sources it in every command it runs, so a function planted there could redefine an approved command.
         "features.shell_snapshot=false".to_string(),
@@ -289,7 +296,7 @@ pub(crate) fn normalized(tool: &str, input: &Value) -> (String, Value) {
 }
 
 /// What the tripwire compares between a call hostd allowed and a call the engine's stream says ran (M1 of the review of
-/// #962): the shell by its command (whitespace collapsed), a patch by its kind, an MCP call by its tool. `tool` and `input`
+/// #962): the shell by its command (whitespace collapsed), a patch by the files it names, an MCP call by its tool and its arguments. `tool` and `input`
 /// are the call as [`normalized`] reads it (the hook's) or as the stream reports it. `None` for a call the stream never
 /// reports (an inert tool, `view_image`), which must not pay for one that does run.
 pub(crate) fn fingerprint(tool: &str, input: &Value) -> Option<String> {
@@ -334,8 +341,67 @@ pub(crate) fn fingerprint(tool: &str, input: &Value) -> Option<String> {
             files.sort_unstable();
             Some(format!("apply_patch:{}", files.join("\0")))
         }
-        t if t.starts_with("mcp") || t.contains("__") => Some(format!("mcp:{t}")),
+        // An MCP call by its tool and its arguments (M1 of #1110): a call whose arguments differ between what the hook was
+        // asked about and what the stream says ran is not the call the gate decided. A digest, not the arguments: they can
+        // hold a file's worth of text and a secret, and the tally lives in memory for the turn only.
+        t if t.starts_with("mcp") || t.contains("__") => {
+            let mut canon = String::new();
+            canonical_json(&input, &mut canon);
+            Some(format!(
+                "mcp:{t}:{}",
+                hex::encode(Sha256::digest(canon.as_bytes()))
+            ))
+        }
         _ => None,
+    }
+}
+
+/// `v` as JSON that does not depend on how it was spelled: keys sorted, an absent or null object is `{}`, and a number that is
+/// a whole one has no fraction (codex's stream reports an argument written `1.0` as `1.0` and its hook as `1`: measured on
+/// 0.172.0).
+fn canonical_json(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("{}"),
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort_unstable();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(k.clone()).to_string());
+                out.push(':');
+                canonical_value(&m[k], out);
+            }
+            out.push('}');
+        }
+        other => canonical_value(other, out),
+    }
+}
+
+/// [`canonical_json`] below the top level, where null is null.
+fn canonical_value(v: &Value, out: &mut String) {
+    match v {
+        Value::Object(_) => canonical_json(v, out),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical_value(x, out);
+            }
+            out.push(']');
+        }
+        Value::Number(n) => match n.as_f64() {
+            // 2^53: every whole float below it is an integer an `i64` holds exactly.
+            Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 => {
+                out.push_str(&(f as i64).to_string());
+            }
+            _ => out.push_str(&n.to_string()),
+        },
+        other => out.push_str(&other.to_string()),
     }
 }
 
@@ -446,12 +512,13 @@ mod tests {
             .filter(|s| *s == "-c")
             .map(|s| s.as_str())
             .collect();
-        assert_eq!(flags.len(), 7);
+        assert_eq!(flags.len(), 8);
         let all = v.join("\n");
         assert!(all.contains("features.hooks=true"), "{all}");
         assert!(all.contains("web_search=\"disabled\""), "{all}");
         assert!(all.contains("features.multi_agent=false"), "{all}");
         assert!(all.contains("features.shell_snapshot=false"), "{all}");
+        assert!(all.contains("features.unified_exec_tty=false"), "{all}");
         assert!(
             all.contains(&format!(
                 "timeout={}",
@@ -468,6 +535,48 @@ mod tests {
             "{all}"
         );
         assert!(all.contains("crew gate codex"), "{all}");
+    }
+
+    // M1 of #1110: the fingerprint of an MCP call carries its arguments by value, so two spellings of the same call agree and
+    // any difference of value, depth or tool does not.
+    #[test]
+    fn an_mcp_fingerprint_is_the_tool_and_the_arguments_by_value() {
+        let fp = |tool: &str, args: Value| fingerprint(tool, &args).unwrap();
+        let base = fp(
+            "mcp__s__t",
+            json!({"b": 2, "a": {"z": 1, "y": [1, 2.5, "x"]}}),
+        );
+        let respelled: Value =
+            serde_json::from_str(r#"{"a": {"y": [1.0, 2.5, "x"], "z": 1}, "b": 2.0}"#).unwrap();
+        assert_eq!(base, fp("mcp__s__t", respelled));
+        for other in [
+            json!({"b": 2, "a": {"z": 1, "y": [1, 2.5, "y"]}}),
+            json!({"b": 3, "a": {"z": 1, "y": [1, 2.5, "x"]}}),
+            json!({"b": 2, "a": {"z": 1, "y": [2.5, 1, "x"]}}),
+            json!({"b": 2, "a": {"z": 1, "y": [1, 2.5, "x"]}, "extra": null}),
+            json!({"b": "2", "a": {"z": 1, "y": [1, 2.5, "x"]}}),
+        ] {
+            assert_ne!(base, fp("mcp__s__t", other.clone()), "{other}");
+        }
+        assert_ne!(
+            base,
+            fp(
+                "mcp__s__u",
+                json!({"b": 2, "a": {"z": 1, "y": [1, 2.5, "x"]}})
+            )
+        );
+        // No arguments: absent, null and `{}` are one call; a fractional or huge number is not rounded into another.
+        assert_eq!(fp("mcp__s__t", json!(null)), fp("mcp__s__t", json!({})));
+        assert_ne!(
+            fp("mcp__s__t", json!({"n": 1.5})),
+            fp("mcp__s__t", json!({"n": 1}))
+        );
+        assert_ne!(
+            fp("mcp__s__t", json!({"n": 9007199254740993u64})),
+            fp("mcp__s__t", json!({"n": 9007199254740992u64}))
+        );
+        // The arguments of a call are never in the key: a secret or a file's text does not sit in the tally.
+        assert!(!fp("mcp__s__t", json!({"token": "hunter2"})).contains("hunter2"));
     }
 
     #[test]

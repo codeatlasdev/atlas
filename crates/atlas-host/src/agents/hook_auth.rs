@@ -57,6 +57,9 @@ pub(crate) enum Caller {
     Global,
     /// A crewmate's own token: this crewmate and nothing else.
     Crewmate(String),
+    /// The token of one running task of a crewmate that is not its own Linux user (`crew::task_hooks`, #1091): that
+    /// crewmate's routes, for that task's pane only, until the task ends.
+    Task { crewmate: String, task: String },
 }
 
 /// What to do with a request.
@@ -79,7 +82,8 @@ pub(crate) fn via_gateway_ok(
     match (via, caller) {
         (None, _) => true,
         (Some(gw), Caller::Crewmate(_)) => own_gateway == Some(gw),
-        (Some(_), Caller::Global) => false,
+        // A task token is for a crewmate with no namespace: it has no gateway to come in on.
+        (Some(_), Caller::Global | Caller::Task { .. }) => false,
     }
 }
 
@@ -89,6 +93,15 @@ pub(crate) fn authorize(caller: &Caller, path: &str, body: &Value) -> Verdict {
     let id = match caller {
         Caller::Global => return Verdict::Allow,
         Caller::Crewmate(id) => id.as_str(),
+        Caller::Task { crewmate, task } => {
+            // The pane key is text the caller writes: a task's token never speaks for another task's pane.
+            match claim_of(crewmate, body) {
+                Claim::None => {}
+                Claim::Task(t) if t == task => {}
+                _ => return Verdict::Forbidden,
+            }
+            crewmate.as_str()
+        }
     };
     if let Some(rest) = path.strip_prefix("/crew/") {
         // `/crew/<id>/ask`, `/crew/<id>/set_profile`: its own id only. The webhook route
@@ -202,7 +215,7 @@ pub(crate) fn bind(
 /// files or `hostd.token`. The session files of such a crewmate live in its own home, which hostd cannot read
 /// anyway, so the path is dropped, not checked. The global token (hostd's own agents, the desktop's) keeps it.
 pub(crate) fn scrub(caller: &Caller, body: &mut Value) {
-    if matches!(caller, Caller::Crewmate(_))
+    if !matches!(caller, Caller::Global)
         && let Some(p) = body.get_mut("payload").and_then(Value::as_object_mut)
     {
         p.remove("session_file");
@@ -529,6 +542,59 @@ mod tests {
             bind(USER, Claim::Malformed, 1, &one),
             Err(Refusal::MalformedClaim)
         );
+    }
+
+    // #1091: a task's own token opens its crewmate's agent routes for that task's pane only.
+    #[test]
+    fn a_task_token_opens_the_agent_routes_for_its_own_pane_only() {
+        let me = Caller::Task {
+            crewmate: A.into(),
+            task: "t1".into(),
+        };
+        let own = json!({"pane_key": format!("crew:{A}:t1")});
+        let sibling = json!({"pane_key": format!("crew:{A}:t2")});
+        let other_crewmate = json!({"pane_key": format!("crew:{B}:t1")});
+        for route in AGENT_ROUTES {
+            let path = format!("/crew/{A}/{route}");
+            assert_eq!(authorize(&me, &path, &own), Verdict::Allow, "{route}");
+            assert_eq!(
+                authorize(&me, &path, &json!({})),
+                Verdict::Allow,
+                "{route} with no pane"
+            );
+            assert_eq!(
+                authorize(&me, &path, &sibling),
+                Verdict::Forbidden,
+                "{route} as a sibling"
+            );
+            assert_eq!(authorize(&me, &path, &other_crewmate), Verdict::Forbidden);
+            assert_eq!(
+                authorize(&me, &format!("/crew/{B}/{route}"), &own),
+                Verdict::Forbidden,
+                "{route} of another crewmate"
+            );
+        }
+        assert_eq!(authorize(&me, "/hook/claude", &own), Verdict::Allow);
+        assert_eq!(authorize(&me, "/hook/omp/decision", &own), Verdict::Allow);
+        assert_eq!(authorize(&me, "/hook/claude", &sibling), Verdict::Forbidden);
+        assert_eq!(
+            authorize(&me, "/hook/claude", &json!({})),
+            Verdict::Forbidden
+        );
+        assert_eq!(
+            authorize(&me, &format!("/crew/{A}/hook/tok"), &own),
+            Verdict::Forbidden,
+            "the webhook route is never an agent's"
+        );
+        // A task token never comes in on a gateway, and its events lose `session_file` as a crewmate's do.
+        assert!(!via_gateway_ok(
+            Some(std::net::Ipv4Addr::new(198, 18, 0, 1)),
+            &me,
+            None
+        ));
+        let mut body = json!({"payload": {"session_file": "/x", "k": 1}});
+        scrub(&me, &mut body);
+        assert_eq!(body, json!({"payload": {"k": 1}}));
     }
 
     #[test]

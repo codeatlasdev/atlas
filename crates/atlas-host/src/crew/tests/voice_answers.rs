@@ -467,6 +467,11 @@ async fn unclear_words_leave_the_card_waiting_and_other_cards_need_a_tap() {
     assert_eq!(t["state"], "waiting_action", "{t}");
     assert!(flow.audit("card_answered").await.is_empty());
     assert_eq!(flow.say(&task, "two").await["verdict"], "choice");
+    // The answer starts a turn of the agent. The engine override belongs to the runtime of the test, not to this
+    // hostd: a turn still starting when the next flow sets its own would start that flow's fake agent, which then
+    // answers the next flow's first turn with its second reply (#1126).
+    let done = wait_task_state(&flow.client, &flow.id, &task, "done", HANG).await;
+    assert_eq!(done["answer"], "Create a branch", "{done}");
     flow.client.call("shutdown", json!({})).await.ok();
     // The engine override is one at a time: the next flow starts after this one ends.
     drop(flow);

@@ -284,6 +284,12 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         if crate::crew::engine::sealed_home::is_sealed(hub, &b) == Some(false) {
             v["engine_unsealed"] = json!(true);
         }
+        // A warning for clients: this crewmate runs as the crew user, so a hook call is tied to a task only by a token
+        // that ends with it (`task_hooks`, #1091), not by the kernel (`hook_binding`): a task can read a sibling's.
+        // Absent for a crewmate with a Linux user of its own.
+        if hub.crew.store.isolated(&b.id).is_none() {
+            v["hook_task_unbound"] = json!(true);
+        }
         // What it may spend per day and per task, what it used today, and whether a daily limit is used up
         // (`over_budget`); absent for a crewmate nothing limits (`crew::budget`, #692).
         if let Some(budget) = crate::crew::budget::list_value(hub, &b, crate::crew::budget::now()) {

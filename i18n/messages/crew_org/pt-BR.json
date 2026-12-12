@@ -42,8 +42,42 @@
 	"crew_org_team_policy_hint": "Estas regras valem para todos os membros da equipe, além das deste crewmate. Edite-as junto com a equipe, nas equipes do grupo.",
 	"crew_org_team_policy_none": "Sem política da equipe",
 	"crew_org_team_policy_title": "Política de {name}",
-	"crew_org_team_rules": "{count} regras",
-	"crew_org_team_rules_budget": "{count} regras e um orçamento",
+	"crew_org_team_rules": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhuma regra",
+				"countExact=*, countPlural=one": "{count} regra",
+				"countExact=*, countPlural=*": "{count} regras"
+			}
+		}
+	],
+	"crew_org_team_rules_budget": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhuma regra e um orçamento",
+				"countExact=*, countPlural=one": "{count} regra e um orçamento",
+				"countExact=*, countPlural=*": "{count} regras e um orçamento"
+			}
+		}
+	],
 	"crew_org_teams": "Equipes",
 	"crew_org_teams_add": "Adicionar equipe",
 	"crew_org_teams_budget": "Orçamento (JSON)",

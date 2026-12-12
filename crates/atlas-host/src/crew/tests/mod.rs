@@ -156,6 +156,8 @@ mod digest;
 mod dry_run;
 #[cfg(all(test, unix))]
 mod durable_approvals;
+#[cfg(all(test, unix))]
+mod durable_approvals_gated;
 #[cfg(unix)]
 mod egress;
 #[cfg(unix)]

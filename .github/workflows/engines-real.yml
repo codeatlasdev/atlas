@@ -1,7 +1,8 @@
 name: Engines real
 
 # crates/atlas-host/src/crew/tests/engine_gate_real.rs runs the REAL `codex` and `opencode` binaries against hostd's gate
-# (R16, #713) with a scripted fake model: a hook or plugin interface that moves between engine releases fails there
+# (R16, #713) and, through a real hostd, their durable approvals (R15, #1093: a held call ends the run and the engine's own
+# `exec resume` / `run --session` continues it after the answer) with a scripted fake model: a hook or plugin interface that moves between engine releases fails there
 # before it fails in a crewmate's task. The tests skip when a binary is absent, so the gate (`CI`) does not run them; they
 # run here instead: weekly, by hand, and on pull requests that touch the gate, its tests or this file. Not part of the
 # required `CI` check: an engine release or a download outage must not block a merge. The versions are the ones the design
@@ -20,6 +21,7 @@ on:
       - "crates/atlas-host/src/crew/approval.rs"
       - "crates/atlas-host/src/crew/policy/**"
       - "crates/atlas-host/src/crew/runner/conversation.rs"
+      - "crates/atlas-host/src/crew/runner/suspend.rs"
       - "crates/atlas-host/src/agents/hook_*.rs"
       - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
       - "crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs"

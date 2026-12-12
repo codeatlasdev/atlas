@@ -588,6 +588,56 @@ async fn an_ask_user_question_takes_typed_text_even_when_the_agent_allowed_none(
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The question is shown on the task the moment it is stored, and an owner who answers at once must be heard: the
+// agent's call is already waiting when the question can be seen (#1131). The call is held after it shows the question,
+// so an answer in that gap is the one a fast owner sends.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_user_answer_sent_the_moment_the_question_shows_is_taken() {
+    crate::agents::hook_server::TEST_ASK_DELAY.set(Some(Duration::from_millis(1500)));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Asker").await;
+    let task = log_task(&dir, &id, "task-ask");
+    let (d, crewmate) = (dir.clone(), id.clone());
+    let asked = tokio::spawn(async move {
+        post(
+            &d,
+            &format!("/crew/{crewmate}/ask"),
+            json!({"ask_id": "q2", "question": "Which?", "allow_text": false,
+                   "pane_key": format!("crew:{crewmate}:task-ask"),
+                   "options": [{"key": "a", "title": "A"}]}),
+        )
+        .await
+    });
+    let start = std::time::Instant::now();
+    while task_json(&client, &id, &task).await["ask"]["id"] != "q2" {
+        assert!(start.elapsed() < atlas_core::scaling::HANG, "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let sent = client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q2", "text": "outro domínio"}),
+        )
+        .await;
+    crate::agents::hook_server::TEST_ASK_DELAY.set(None);
+    sent.unwrap();
+    let reply: Value = serde_json::from_str(&asked.await.unwrap()).unwrap();
+    assert_eq!(reply["answer"], "outro domínio", "{reply}");
+    let shown = task_json(&client, &id, &task).await;
+    assert_eq!(
+        shown["ask"]["answered"],
+        json!({"kind": "text", "value": "outro domínio"}),
+        "{shown}"
+    );
+    assert!(
+        shown["run"]["waiting_on"].is_null(),
+        "nothing left to wait on: {shown}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // A card answered, and the turn that carried the answer asks again: the task parks on the second card (#1001). Before,
 // that reply ended the task as `done`, with the raw `ATLAS_ACTION:` line in it and no card for any client.
 #[tokio::test(flavor = "multi_thread")]

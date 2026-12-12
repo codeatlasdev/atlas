@@ -27,7 +27,7 @@ use super::validate::{Refused, slug_of};
 
 pub use super::layout::{
     FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE,
-    NET_TABLE,
+    NET_TABLE, check_subid_base,
 };
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
@@ -46,8 +46,6 @@ pub const SUBID_COUNT: u32 = 65_536;
 /// systemd's "foreign" uid range (`0x7FFE0000` to `0x7FFEFFFF`, v257 and later): the ids of a container image's own users when
 /// the image is mapped by `systemd-nspawn` and `mountfsd`. Never part of a crewmate's range.
 pub const FOREIGN_UIDS: std::ops::Range<u32> = 0x7FFE_0000..0x7FFF_0000;
-/// How far apart the ids checked against the machine's accounts are: a range of accounts is not narrower than this.
-pub const SUBID_PROBE_STEP: u32 = 4096;
 
 /// A block of addresses the crewmates' `/30`s are cut from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +146,10 @@ pub struct NetState {
     /// The next index no crewmate has had.
     #[serde(default)]
     pub subid_next: u32,
+    /// The first id of the block the ranges are cut from, set by the admin (`atlas crew install --subid-base`); `None` is
+    /// [`SUBID_BASE`], which is only given on a server whose accounts are all local ([`remote_accounts`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subid_base: Option<u32>,
 }
 
 impl Default for NetState {
@@ -159,6 +161,7 @@ impl Default for NetState {
             slots: BTreeMap::new(),
             subid_ranges: BTreeMap::new(),
             subid_next: 0,
+            subid_base: None,
         }
     }
 }
@@ -200,8 +203,11 @@ impl NetState {
             )
         })?;
         // A range index outside the block would wrap into ids of real users: a corrupt or tampered file is refused, never read.
-        if state.subid_next > SUBID_RANGES
-            || state.subid_ranges.values().any(|i| *i >= SUBID_RANGES)
+        if state.subid_next > state.subid_blocks()
+            || state
+                .subid_ranges
+                .values()
+                .any(|i| *i >= state.subid_blocks())
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -272,35 +278,30 @@ impl NetState {
         })
     }
 
+    /// The first id of the block the ranges are cut from.
+    pub fn subid_base(&self) -> u32 {
+        self.subid_base.unwrap_or(SUBID_BASE)
+    }
+
+    /// How many ranges fit between [`NetState::subid_base`] and 2^31.
+    pub fn subid_blocks(&self) -> u32 {
+        (0x8000_0000 - self.subid_base()) / SUBID_COUNT
+    }
+
     /// The subuid/subgid range of `user`: `(start, count)`, when it was given one.
     pub fn subids_of(&self, user: &str) -> Option<(u32, u32)> {
         let index = *self.subid_ranges.get(user)?;
         let start = index
             .checked_mul(SUBID_COUNT)
-            .and_then(|o| SUBID_BASE.checked_add(o))?;
-        (index < SUBID_RANGES).then_some((start, SUBID_COUNT))
+            .and_then(|o| self.subid_base().checked_add(o))?;
+        (index < self.subid_blocks()).then_some((start, SUBID_COUNT))
     }
 
-    /// The range of `user`: the one it has, else the next that no crewmate ever had and that overlaps none of `taken`
-    /// (`(start, count)` pairs already in `/etc/subuid` and `/etc/subgid` for someone else).
-    ///
-    /// `in_use(id)` says whether an account or group of this machine, from any source of NSS, has that id: a block is skipped
-    /// when it resolves one of the ids probed in it (every [`SUBID_PROBE_STEP`], and the last), and the foreign range of systemd
-    /// is never given.
-    pub fn subids_for(
-        &mut self,
-        user: &str,
-        taken: &[(u32, u32)],
-        in_use: &dyn Fn(u32) -> bool,
-    ) -> Result<(u32, u32), String> {
+    /// The range of `user`: the one it has, else the next that no crewmate ever had and that overlaps none of `taken`: what
+    /// `/etc/subuid` and `/etc/subgid` give to someone else, the ids of every local account and group, the id ranges a directory
+    /// service maps ([`idmap_ranges`]). The foreign range of systemd is never given.
+    pub fn subids_for(&mut self, user: &str, taken: &[(u32, u32)]) -> Result<(u32, u32), String> {
         slug_of(user).map_err(|e| e.to_string())?;
-        let blocked = |start: u32| {
-            FOREIGN_UIDS.contains(&start)
-                || (0..SUBID_COUNT / SUBID_PROBE_STEP)
-                    .map(|i| start + i * SUBID_PROBE_STEP)
-                    .chain([start + SUBID_COUNT - 1])
-                    .any(in_use)
-        };
         let overlaps = |start: u32| {
             let end = start + SUBID_COUNT;
             taken
@@ -309,33 +310,109 @@ impl NetState {
         };
         // The range it has is checked again every time: a root tool or the admin may have written an overlapping line since.
         if let Some((start, count)) = self.subids_of(user) {
-            if blocked(start) {
-                return Err(format!(
-                    "the range {start}-{} of this crewmate now holds an id of a real account or group of this machine",
-                    start + count - 1
-                ));
-            }
             return match overlaps(start) {
                 Some((s, c)) => Err(format!(
-                    "the range {start}-{} of this crewmate overlaps {s}:{c} in /etc/subuid or /etc/subgid",
+                    "the range {start}-{} of this crewmate overlaps {s}:{c} (/etc/subuid, /etc/subgid, an account or group of this machine, or an id range of its directory service)",
                     start + count - 1
                 )),
                 None => Ok((start, count)),
             };
         }
+        let (base, blocks) = (self.subid_base(), self.subid_blocks());
         let mut index = self.subid_next;
-        while index < SUBID_RANGES {
-            let start = SUBID_BASE + index * SUBID_COUNT;
+        while index < blocks {
+            let start = base + index * SUBID_COUNT;
             index += 1;
-            if overlaps(start).is_some() || blocked(start) {
+            if overlaps(start).is_some() || FOREIGN_UIDS.contains(&start) {
                 continue;
             }
             self.subid_ranges.insert(user.to_string(), index - 1);
             self.subid_next = index;
             return Ok((start, SUBID_COUNT));
         }
-        Err(format!("all {SUBID_RANGES} subuid ranges are used"))
+        Err(format!("all {blocks} subuid ranges are used"))
     }
+}
+
+/// The directory service `nsswitch.conf` names for passwd or group (`sss`, `winbind`, `ldap`), if any: accounts that
+/// `getpwuid` can find and no file lists, so a block of ids cannot be proved free by reading files.
+pub fn remote_accounts(nsswitch: &str) -> Option<&'static str> {
+    nsswitch
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or_default())
+        .filter_map(|l| l.split_once(':'))
+        .filter(|(db, _)| matches!(db.trim(), "passwd" | "group"))
+        .flat_map(|(_, sources)| sources.split_whitespace())
+        .find_map(|src| {
+            let src = src.split('[').next().unwrap_or(src);
+            ["sss", "winbind", "ldap"].into_iter().find(|s| *s == src)
+        })
+}
+
+/// Every id of an account in `passwd` or a group in `group` (`name:x:id:...`): single ids, as ranges of one.
+pub fn account_ids(passwd: &str, group: &str) -> Vec<(u32, u32)> {
+    let ids = |text: &str, field: usize| -> Vec<(u32, u32)> {
+        text.lines()
+            .filter_map(|l| l.split(':').nth(field)?.trim().parse::<u32>().ok())
+            .map(|id| (id, 1))
+            .collect()
+    };
+    let mut v = ids(passwd, 2);
+    v.extend(ids(passwd, 3));
+    v.extend(ids(group, 2));
+    v
+}
+
+/// The id ranges a directory service maps accounts into, from `sssd.conf` (`ldap_idmap_range_min`/`_max`, and for a domain with
+/// `id_provider = ad` or `ldap_id_mapping = true` and no explicit range, SSSD's default of 200000 to 2000200000) and from
+/// `smb.conf` (`idmap config DOMAIN : range = A-B`). A block that overlaps one is never given.
+pub fn idmap_ranges(sssd: &str, smb: &str) -> Vec<(u32, u32)> {
+    let mut out = vec![];
+    // sssd.conf: INI sections; the pieces of the section in progress.
+    let mut section: Option<(Option<u32>, Option<u32>, bool)> = None;
+    let close = |sec: Option<(Option<u32>, Option<u32>, bool)>, out: &mut Vec<(u32, u32)>| {
+        if let Some((min, max, maps)) = sec
+            && (min.is_some() || max.is_some() || maps)
+        {
+            let (lo, hi) = (min.unwrap_or(200_000), max.unwrap_or(2_000_200_000));
+            out.push((lo, hi.saturating_sub(lo).saturating_add(1)));
+        }
+    };
+    for line in sssd.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            close(section.take(), &mut out);
+            section = Some((None, None, false));
+        } else if let (Some(sec), Some((k, v))) = (section.as_mut(), line.split_once('=')) {
+            let (k, v) = (k.trim(), v.trim());
+            match k {
+                "ldap_idmap_range_min" => sec.0 = v.parse().ok(),
+                "ldap_idmap_range_max" => sec.1 = v.parse().ok(),
+                "id_provider" if v == "ad" => sec.2 = true,
+                "ldap_id_mapping" if v.eq_ignore_ascii_case("true") => sec.2 = true,
+                _ => {}
+            }
+        }
+    }
+    close(section.take(), &mut out);
+    for line in smb.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("idmap config") else {
+            continue;
+        };
+        let Some((key, value)) = rest.split_once('=') else {
+            continue;
+        };
+        if !key.trim_end().ends_with("range") {
+            continue;
+        }
+        if let Some((a, b)) = value.trim().split_once('-')
+            && let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>())
+        {
+            out.push((a, b.saturating_sub(a).saturating_add(1)));
+        }
+    }
+    out
 }
 
 /// The ranges `/etc/subuid` or `/etc/subgid` (`name:start:count` lines) give to anyone but `except`.
@@ -376,7 +453,7 @@ pub fn drop_legacy_containers(path: &Path) -> io::Result<bool> {
 
 /// The `name:start:count` lines of `/etc/subuid` or `/etc/subgid` that a crewmate user (`atlas-cm-<12 hex>`) has outside the block
 /// of [`SUBID_BASE`] up to 2^31: what the build that offered containers wrote, from 600 000 up, one block per slot.
-pub fn legacy_subid_lines(text: &str) -> Vec<(String, u32, u32)> {
+pub fn legacy_subid_lines(text: &str, base: u32) -> Vec<(String, u32, u32)> {
     text.lines()
         .filter_map(|l| {
             let mut f = l.split(':');
@@ -385,7 +462,7 @@ pub fn legacy_subid_lines(text: &str) -> Vec<(String, u32, u32)> {
             let (start, count): (u32, u32) =
                 (start.trim().parse().ok()?, count.trim().parse().ok()?);
             let inside =
-                start >= SUBID_BASE && start.checked_add(count).is_some_and(|e| e <= 0x8000_0000);
+                start >= base && start.checked_add(count).is_some_and(|e| e <= 0x8000_0000);
             (!inside).then(|| (name.to_string(), start, count))
         })
         .collect()
@@ -604,6 +681,9 @@ pub struct SetupOpts {
     pub prefix: Option<String>,
     /// Turn namespace mode off (crewmates share the host's loopback behind their `meta skuid` chains, as before #968).
     pub off: bool,
+    /// The first id of the block the crewmates' subuid ranges come from (`--subid-base`); `None` keeps the one in `netns.json`.
+    /// Cannot change while a crewmate has a range.
+    pub subid_base: Option<u32>,
 }
 
 /// Decide, by looking at this machine, whether crewmates can run in namespaces, and record the answer in `state_path`.
@@ -617,6 +697,18 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
     let _lock = NetState::lock(state_path).map_err(|e| e.to_string())?;
     let mut state = NetState::load(state_path).map_err(|e| e.to_string())?;
     let mut said = vec![];
+    if let Some(base) = opts.subid_base {
+        check_subid_base(base)?;
+        if state.subid_base() != base && !state.subid_ranges.is_empty() {
+            return Err(format!(
+                "{} crewmates already have subuid ranges from {:#x}: the base cannot change while they exist",
+                state.subid_ranges.len(),
+                state.subid_base()
+            ));
+        }
+        state.subid_base = Some(base);
+        said.push(format!("the crewmates' subuid ranges start at {base:#x}"));
+    }
     if opts.off {
         state.enabled = false;
         state.save(state_path).map_err(|e| e.to_string())?;
@@ -1433,7 +1525,7 @@ mod tests {
             0x8000_0000u32 - 10
         );
         assert_eq!(
-            legacy_subid_lines(&text),
+            legacy_subid_lines(&text, SUBID_BASE),
             vec![
                 ("atlas-cm-aaaaaaaaaaaa".to_string(), 600_000, 65_536),
                 (
@@ -1512,31 +1604,94 @@ mod tests {
         );
     }
 
-    // F3: a block that holds an id some account or group of this machine has (SSSD hands out real uids this high) is never
-    // given, one that holds it later is refused for the crewmate that has it, and systemd's foreign range is never given.
+    // F3: the ids of the machine's accounts and groups, and the ranges a directory service maps, are `taken`; systemd's foreign
+    // range is never given.
     #[test]
-    fn a_block_with_a_real_accounts_id_is_skipped_and_systemds_foreign_range_is_never_given() {
+    fn a_block_with_an_account_or_in_a_mapped_range_is_skipped_and_systemds_foreign_range_is_never_given()
+     {
         let mut s = NetState::default();
         let (a, b) = (user('a'), user('b'));
-        let second_slice_of_the_first_block = SUBID_BASE + SUBID_PROBE_STEP;
-        let in_use = |id: u32| id == second_slice_of_the_first_block;
-        let (start, _) = s.subids_for(&a, &[], &in_use).unwrap();
+        // A local user of the first block, found by reading the files (not by sampling): any id of the block counts.
+        let passwd = format!("alice:x:{}:{}::/home/alice:/bin/sh\n", SUBID_BASE + 7, 100);
+        let taken = account_ids(&passwd, "");
+        let (start, _) = s.subids_for(&a, &taken).unwrap();
         assert_eq!(
             start,
             SUBID_BASE + SUBID_COUNT,
             "the first block holds an account"
         );
-        // Later one appears in the crewmate's own block: refused, naming why.
-        let e = s
-            .subids_for(&a, &[], &|id| id == start + 5 * SUBID_PROBE_STEP)
-            .unwrap_err();
-        assert!(e.contains("real account"), "{e}");
+        // A group's gid too.
+        let taken = account_ids("", &format!("staff:x:{}:\n", start + 65_535));
+        let mut s2 = NetState {
+            subid_next: 1,
+            ..NetState::default()
+        };
+        assert_eq!(
+            s2.subids_for(&b, &taken).unwrap().0,
+            SUBID_BASE + 2 * SUBID_COUNT
+        );
         // The foreign range is skipped even when nothing resolves in it.
-        let foreign = (FOREIGN_UIDS.start - SUBID_BASE) / SUBID_COUNT;
-        s.subid_next = foreign;
-        let (start, _) = s.subids_for(&b, &[], &|_| false).unwrap();
+        let mut s3 = NetState {
+            subid_next: (FOREIGN_UIDS.start - SUBID_BASE) / SUBID_COUNT,
+            ..NetState::default()
+        };
+        let (start, _) = s3.subids_for(&b, &[]).unwrap();
         assert_eq!(start, FOREIGN_UIDS.end, "the block after systemd's");
-        assert!(!FOREIGN_UIDS.contains(&start));
+    }
+
+    // F3a: a directory service in NSS, and the id ranges it maps accounts into.
+    #[test]
+    fn a_directory_service_in_nsswitch_is_found_and_its_id_ranges_are_read() {
+        assert_eq!(
+            remote_accounts("passwd: files systemd\ngroup: files systemd\n"),
+            None
+        );
+        assert_eq!(
+            remote_accounts("passwd:         files sss systemd\n"),
+            Some("sss")
+        );
+        assert_eq!(
+            remote_accounts("group: files winbind # comment\n"),
+            Some("winbind")
+        );
+        assert_eq!(remote_accounts("passwd: compat ldap\n"), Some("ldap"));
+        assert_eq!(
+            remote_accounts("hosts: files sss\n"),
+            None,
+            "only passwd and group are about ids"
+        );
+        assert_eq!(
+            remote_accounts("passwd: files [NOTFOUND=return] sss\n"),
+            Some("sss")
+        );
+        // sssd: an explicit range, the AD default (no range written), and a domain that maps nothing.
+        let sssd = "[sssd]\ndomains = a, b, c\n[domain/a]\nid_provider = ldap\nldap_idmap_range_min = 1000000\nldap_idmap_range_max = 1999999\n\
+                    [domain/b]\nid_provider = ad\n[domain/c]\nid_provider = files\n";
+        assert_eq!(
+            idmap_ranges(sssd, ""),
+            vec![(1_000_000, 1_000_000), (200_000, 2_000_000_001)]
+        );
+        let smb = "[global]\n   idmap config * : backend = tdb\n   idmap config * : range = 3000-7999\n   idmap config CORP : range = 10000 - 999999\n";
+        assert_eq!(idmap_ranges("", smb), vec![(3000, 5000), (10_000, 990_000)]);
+    }
+
+    // The admin's base: valid ones only, and the legacy purge treats ranges inside it as ours.
+    #[test]
+    fn an_admin_base_is_a_multiple_of_the_range_width_below_2_31_and_moves_the_block() {
+        assert!(check_subid_base(0x6000_0000).is_ok());
+        for bad in [0x6000_0001, 0, 0x7FFF_8000, 0x8000_0000, 65_536] {
+            assert!(check_subid_base(bad).is_err(), "{bad:#x}");
+        }
+        let mut s = NetState {
+            subid_base: Some(0x6000_0000),
+            ..NetState::default()
+        };
+        let (start, _) = s.subids_for(&user('a'), &[]).unwrap();
+        assert_eq!(start, 0x6000_0000);
+        assert_eq!(s.subids_of(&user('a')), Some((0x6000_0000, SUBID_COUNT)));
+        let text = format!("{}:{}:65536\n", user('a'), 0x6000_0000u32);
+        assert!(legacy_subid_lines(&text, 0x6000_0000).is_empty());
+        assert_eq!(legacy_subid_lines(&text, SUBID_BASE).len(), 1);
     }
 
     // N2: a range a crewmate already has is checked again at every request.
@@ -1544,20 +1699,13 @@ mod tests {
     fn a_range_that_someone_else_now_overlaps_is_refused_naming_the_colliding_line() {
         let mut s = NetState::default();
         let a = user('a');
-        let (start, _) = s.subids_for(&a, &[], &|_| false).unwrap();
-        let e = s
-            .subids_for(&a, &[(start + 10, 5)], &|_| false)
-            .unwrap_err();
+        let (start, _) = s.subids_for(&a, &[]).unwrap();
+        let e = s.subids_for(&a, &[(start + 10, 5)]).unwrap_err();
         assert!(
             e.contains("overlaps") && e.contains(&format!("{}:5", start + 10)),
             "{e}"
         );
-        assert_eq!(
-            s.subids_for(&a, &[(start + 65_536, 5)], &|_| false)
-                .unwrap()
-                .0,
-            start
-        );
+        assert_eq!(s.subids_for(&a, &[(start + 65_536, 5)]).unwrap().0, start);
     }
 
     // N3: two writers (the provisioning service and the install) never write an older state over the other's.
@@ -1709,21 +1857,21 @@ mod tests {
     fn subuid_ranges_start_above_every_distribution_maximum_and_are_never_given_twice() {
         let mut s = NetState::default();
         let (a, b, c) = (user('a'), user('b'), user('c'));
-        let first = s.subids_for(&a, &[], &|_| false).unwrap();
+        let first = s.subids_for(&a, &[]).unwrap();
         assert!(
             first.0 > 600_100_000 && first.0 < 0x8000_0000,
             "above SUB_UID_MAX: {first:?}"
         );
         assert_eq!(
-            s.subids_for(&a, &[], &|_| false).unwrap(),
+            s.subids_for(&a, &[]).unwrap(),
             first,
             "asking again changes nothing"
         );
-        let second = s.subids_for(&b, &[], &|_| false).unwrap();
+        let second = s.subids_for(&b, &[]).unwrap();
         assert_eq!(second.0, first.0 + SUBID_COUNT);
         // The crewmate is deleted (its slot is freed): its range is not handed to the next one.
         s.slots.remove(&a);
-        let third = s.subids_for(&c, &[], &|_| false).unwrap();
+        let third = s.subids_for(&c, &[]).unwrap();
         assert_eq!(third.0, second.0 + SUBID_COUNT, "the first range came back");
         // The state keeps the counter across a reload.
         let reloaded: NetState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
@@ -1742,7 +1890,7 @@ mod tests {
         assert_eq!(taken, vec![(100_000, 65_536), (SUBID_BASE + 5, 10)]);
         // bob's 10 ids fall inside the first block: the crewmate gets the next one.
         assert_eq!(
-            s.subids_for(&a, &taken, &|_| false).unwrap().0,
+            s.subids_for(&a, &taken).unwrap().0,
             SUBID_BASE + SUBID_COUNT
         );
         assert!(has_subid_range(&etc, &a, SUBID_BASE, SUBID_COUNT));

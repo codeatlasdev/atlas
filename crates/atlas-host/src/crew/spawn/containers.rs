@@ -157,17 +157,14 @@ impl Containers {
             };
         }
         match req {
-            // A daemon starts only with the crewmates' firewall in place, as an agent does (`Server::handle`): its containers
-            // are in the crewmate's namespace, and with the forward and input chains missing they would reach the other
-            // crewmates' namespaces and the host's services on the veth.
-            Request::ContainersUp { user } => {
-                match (self.cfg().egress)().and_then(|()| self.up(&user)) {
-                    Ok(()) => Response::Done,
-                    Err(e) => Response::Error {
-                        reason: format!("containers: {e}"),
-                    },
-                }
-            }
+            // The firewall tables are checked where `nft list` can run, in the provisioning service that hands out the crewmate's
+            // namespace (`ProvRequest::NetnsFd`): this unit has no `CAP_NET_ADMIN` and must not.
+            Request::ContainersUp { user } => match self.up(&user) {
+                Ok(()) => Response::Done,
+                Err(e) => Response::Error {
+                    reason: format!("containers: {e}"),
+                },
+            },
             Request::ContainersDown { user } => match self.down(&user) {
                 Ok(()) => Response::Done,
                 Err(e) => Response::Error {
@@ -473,14 +470,14 @@ mod tests {
 
     fn rig_with(memory: Memory, subids: fn(&str) -> io::Result<()>) -> Arc<Containers> {
         let dir = tempfile::tempdir().unwrap().keep();
-        rig_in(dir, memory, subids, || Ok(()), || Some(1))
+        rig_in(dir, memory, subids, |_| Ok(None), || Some(1))
     }
 
     fn rig_in(
         dir: std::path::PathBuf,
         memory: Memory,
         subids: fn(&str) -> io::Result<()>,
-        egress: fn() -> io::Result<()>,
+        netns: fn(&str) -> io::Result<Option<std::os::fd::OwnedFd>>,
         ptrace_scope: fn() -> Option<u32>,
     ) -> Arc<Containers> {
         Containers::new(
@@ -497,8 +494,8 @@ mod tests {
                     })
                 },
                 memory: Arc::new(memory),
-                egress,
-                netns: |_| Ok(None),
+                egress: || Ok(()),
+                netns,
                 sessions_file: None,
             },
             Seams {
@@ -642,16 +639,16 @@ mod tests {
         }
     }
 
-    // F1: the crewmates' firewall tables are checked before a daemon starts, as for an agent: with them missing the containers
-    // would sit in a namespace nothing judges.
+    // F1: the namespace comes from the provisioning service, which refuses it while the firewall tables are missing; the
+    // refusal reaches the owner as it is and no daemon is left behind.
     #[test]
-    fn no_daemon_starts_while_the_firewall_tables_are_missing() {
+    fn no_daemon_starts_when_the_namespace_is_refused_for_a_missing_firewall() {
         let dir = tempfile::tempdir().unwrap().keep();
         let c = rig_in(
             dir,
             Memory::Verdict(1 << 30),
-            |_| panic!("no range may be asked for with the firewall missing"),
-            || {
+            |_| Ok(()),
+            |_| {
                 Err(io::Error::other(
                     "the firewall table atlas_crew_net is not loaded",
                 ))
@@ -661,11 +658,6 @@ mod tests {
         let e = error_of(c.handle(who(), 10, Request::ContainersUp { user: USER.into() }));
         assert!(e.contains("atlas_crew_net is not loaded"), "{e}");
         assert!(c.daemons.lock().is_empty());
-        // Ending one needs no firewall.
-        assert!(matches!(
-            c.handle(who(), 10, Request::ContainersDown { user: USER.into() }),
-            Response::Done
-        ));
     }
 
     // F4: the daemon's tree has no no_new_privs, so Yama is what stops one agent attaching to another's process; checked at
@@ -678,7 +670,7 @@ mod tests {
                 dir,
                 Memory::Verdict(1 << 30),
                 |_| panic!("no range may be asked for with Yama off"),
-                || Ok(()),
+                |_| Ok(None),
                 if scope.is_some() { || Some(0) } else { || None },
             );
             let e = error_of(c.handle(who(), 10, Request::ContainersUp { user: USER.into() }));
@@ -761,7 +753,7 @@ mod tests {
             dir.clone(),
             Memory::On(Box::new(pool)),
             |_| panic!("a daemon that is running needs no range"),
-            || Ok(()),
+            |_| Ok(None),
             || Some(1),
         );
         let mut listeners = vec![];

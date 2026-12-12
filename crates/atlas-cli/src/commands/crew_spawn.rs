@@ -59,6 +59,10 @@ pub struct CrewSpawnArgs {
     /// this server is an error
     #[arg(long, value_name = "CIDR", requires = "net_setup")]
     pub net_prefix: Option<String>,
+    /// With `--net-setup`: the first id of the block the crewmates' subuid ranges come from (`atlas crew install --containers
+    /// --subid-base`); cannot change while a crewmate has a range
+    #[arg(long, value_name = "ID", requires = "net_setup")]
+    pub subid_base: Option<u32>,
     /// With `--net-setup`: turn namespace mode off
     #[arg(long, requires = "net_setup")]
     pub net_off: bool,
@@ -83,6 +87,7 @@ impl AtlasCommand for CrewSpawnArgs {
             let opts = atlas_host::crew::spawn::netns::SetupOpts {
                 prefix: self.net_prefix.clone(),
                 off: self.net_off,
+                subid_base: self.subid_base,
             };
             let said = atlas_host::crew::spawn::netns::setup(
                 &opts,
@@ -273,6 +278,7 @@ mod tests {
             net_setup: false,
             net_prefix: None,
             net_off: false,
+            subid_base: None,
         }
         .run()
         .await

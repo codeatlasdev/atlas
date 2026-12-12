@@ -33,6 +33,18 @@ pub const PROVISION_SOCKET_PATH: &str = "/run/atlas-crew/provision.sock";
 pub const CONTAINERS_SOCKET_PATH: &str = "/run/atlas-crew/containers.sock";
 /// What the spawn helper answers a container request with: they are served by the containers helper, on its own socket.
 pub const NOT_IN_THIS_HELPER: &str = "the spawn helper never starts container daemons: they run in atlas-crew-containers.service (`atlas crew install <server> --containers` adds it)";
+/// Whether `base` can start the block of subuid ranges (`atlas crew install --subid-base`): a multiple of the range width (65536)
+/// that leaves room for at least one range below 2^31. Here, not in `netns`, because the CLI checks it on every OS.
+pub fn check_subid_base(base: u32) -> Result<(), String> {
+    const WIDTH: u32 = 65_536;
+    if !base.is_multiple_of(WIDTH) || !(0x0100_0000..=0x8000_0000 - WIDTH).contains(&base) {
+        return Err(format!(
+            "{base:#x} cannot be a subid base: a multiple of {WIDTH} from 0x01000000 to {:#x}",
+            0x8000_0000 - WIDTH
+        ));
+    }
+    Ok(())
+}
 /// The group that alone may run `/usr/bin/rootlesskit` (`dpkg-statoverride root:<group> 0750`): the containers helper gives it
 /// as the one supplementary group of a daemon's tree, and every other process of a crewmate has none.
 pub const CONTAINERS_GROUP: &str = "atlas-crew-ctr";

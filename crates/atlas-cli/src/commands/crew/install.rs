@@ -76,6 +76,12 @@ pub struct InstallArgs {
     /// namespaces allowed for an unprivileged user (a setting of the whole server); the install says what is missing.
     #[arg(long, conflicts_with = "no_namespaces")]
     pub containers: bool,
+    /// With `--containers`: the first id of the block the crewmates' subuid ranges come from (decimal or `0x` hex, a multiple of
+    /// 65536 below 2^31). Required where accounts come from a directory service (SSSD, winbind, LDAP in `nsswitch.conf`): choose
+    /// a block outside the ids it maps. Cannot change once a crewmate has a range. Default `0x70000000`, given only on a server
+    /// whose accounts are all local.
+    #[arg(long, value_name = "ID", requires = "containers", value_parser = isolation::parse_subid_base)]
+    pub subid_base: Option<u32>,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
     #[arg(long, value_enum, default_value_t = Progress::Text)]
@@ -205,7 +211,11 @@ pub(super) fn swap_outcome(code: i32, stderr: &str, target: &str) -> Result<()> 
 async fn containers_mode(p: &Priv<'_>, args: &InstallArgs) -> Result<isolation::ContainersMode> {
     use isolation::ContainersMode::{Install, Off, Refresh};
     if args.containers {
-        let o = p.exec(&isolation::containers_check_script()).await?;
+        let o = p
+            .exec(&isolation::containers_check_script(
+                args.subid_base.is_some(),
+            ))
+            .await?;
         if o.code != 0 {
             bail!(
                 "{}",
@@ -381,6 +391,7 @@ async fn run_install(args: InstallArgs) -> Result<()> {
         prefix: args.net_prefix.clone(),
         off: args.no_namespaces,
         containers,
+        subid_base: args.subid_base,
     };
     for action in isolation::install_actions_with(
         &account,
@@ -805,6 +816,7 @@ mod tests {
             net_prefix: None,
             no_namespaces: false,
             containers: false,
+            subid_base: None,
             progress: Progress::Text,
         };
     }

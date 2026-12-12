@@ -75,12 +75,18 @@ pub fn egress_loaded() -> io::Result<()> {
         .map(|d| format!("{d}/nft"))
         .find(|p| std::path::Path::new(p).is_file())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nft is not installed"))?;
-    let out = std::process::Command::new(&nft)
+    egress_loaded_via(&nft, std::path::Path::new(super::netns::NET_STATE_FILE))
+}
+
+/// [`egress_loaded`] with the `nft` to ask and the namespace state file to read (the provisioning service asks with its own: it
+/// has `CAP_NET_ADMIN`, which `nft list` needs even to read, and the containers unit has not).
+pub fn egress_loaded_via(nft: &str, net_state: &std::path::Path) -> io::Result<()> {
+    let out = std::process::Command::new(nft)
         .args(["list", "table", "inet", "atlas_crew"])
         .stdin(std::process::Stdio::null())
         .output()?;
     if out.status.success() {
-        return net_table_loaded(&nft);
+        return net_table_loaded(nft, net_state);
     }
     Err(io::Error::other(format!(
         "the firewall table atlas_crew is not loaded ({}), so crewmates are not started: they would reach each other and the \
@@ -91,11 +97,8 @@ pub fn egress_loaded() -> io::Result<()> {
 
 /// In namespace mode the forward and input chains of the crewmates' veths are a table of their own, and a crewmate must
 /// not start without it either.
-fn net_table_loaded(nft: &str) -> io::Result<()> {
-    if !matches!(
-        super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE)),
-        Ok(true) | Err(_)
-    ) {
+fn net_table_loaded(nft: &str, net_state: &std::path::Path) -> io::Result<()> {
+    if !matches!(super::netns::enabled_in(net_state), Ok(true) | Err(_)) {
         return Ok(());
     }
     let out = std::process::Command::new(nft)
@@ -289,11 +292,13 @@ impl Config {
 }
 
 impl Config {
-    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree and no sessions file. It checks
-    /// the firewall tables like the spawn helper does, before every daemon it starts (`Containers::handle`).
+    /// The containers helper's (`atlas crew-spawn --containers`): its own delegated cgroup tree and no sessions file. It does not
+    /// check the firewall tables itself (`nft list` needs `CAP_NET_ADMIN`, which this unit must not have): the namespace it asks the
+    /// provisioning service for is handed out only while both tables are loaded (`ProvRequest::NetnsFd`).
     pub fn production_containers(crew_uid: u32) -> Self {
         Self {
             memory: Arc::new(Memory::detect_delegating()),
+            egress: || Ok(()),
             sessions_file: None,
             ..Self::production(crew_uid)
         }
@@ -1059,39 +1064,62 @@ pub fn pids_of_uid(_uid: u32) -> io::Result<Vec<u32>> {
     ))
 }
 
-/// The name of the account with this uid (`getpwuid_r`: the passwd file and whatever NSS adds, SSSD and LDAP included).
-pub fn user_name(uid: u32) -> Option<String> {
+/// What NSS says about a uid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Account {
+    /// An account of this name.
+    Named(String),
+    /// The lookup worked and there is none.
+    Nobody,
+    /// The lookup failed (a directory service that does not answer, a failing module): nothing is known.
+    Unknown,
+}
+
+/// Run `lookup` (`getpwuid_r` shaped: it fills the buffer, returns the errno and whether it found an entry) with a buffer that
+/// doubles on `ERANGE` (a large directory account does not fit 4 KiB), up to 1 MiB. Only a success that found nobody, or
+/// `ENOENT`-like answers, mean "nobody"; every other error is [`Account::Unknown`].
+fn lookup_account(mut lookup: impl FnMut(&mut Vec<u8>) -> (i32, Option<String>)) -> Account {
     let mut buf = vec![0u8; 4096];
-    // SAFETY: zeroed passwd is a valid out-parameter for getpwuid_r.
-    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut out: *mut libc::passwd = std::ptr::null_mut();
-    // SAFETY: all pointers are live for the call; the buffer length is passed.
-    let rc =
-        unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
-    if rc != 0 || out.is_null() {
-        return None;
+    loop {
+        let (rc, found) = lookup(&mut buf);
+        match (rc, found) {
+            (0, Some(name)) => return Account::Named(name),
+            (0, None) => return Account::Nobody,
+            (libc::ENOENT | libc::ESRCH | libc::EBADF | libc::EPERM, _) => return Account::Nobody,
+            (libc::ERANGE, _) if buf.len() < (1 << 20) => buf = vec![0u8; buf.len() * 2],
+            _ => return Account::Unknown,
+        }
     }
-    // SAFETY: pw_name points into `buf`, NUL terminated, alive here.
-    Some(
-        unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
-            .to_string_lossy()
-            .into_owned(),
-    )
 }
 
-/// Whether some account or group of this machine, local or from NSS, has this id.
-pub fn id_resolves(id: u32) -> bool {
-    user_name(id).is_some() || group_name(id).is_ok()
+/// `getpwuid_r` for this uid: the passwd file and whatever NSS adds (SSSD, LDAP).
+pub fn account_of(uid: u32) -> Account {
+    lookup_account(|buf| {
+        // SAFETY: zeroed passwd is a valid out-parameter for getpwuid_r.
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: all pointers are live for the call; the buffer length is passed.
+        let rc =
+            unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+        let name = (rc == 0 && !out.is_null()).then(|| {
+            // SAFETY: pw_name points into `buf`, NUL terminated, alive here.
+            unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
+                .to_string_lossy()
+                .into_owned()
+        });
+        (rc, name)
+    })
 }
 
-/// Whether a process of `uid` may be ended as part of a crewmate's subuid range: not when the id belongs to a real account that
-/// is not a crewmate's (a range that overlaps a person's uid must never take that person's processes).
-fn range_kill_allowed(uid: u32, name_of: impl Fn(u32) -> Option<String>) -> bool {
-    name_of(uid).is_none_or(|n| slug_of_name_ok(&n))
-}
-
-fn slug_of_name_ok(name: &str) -> bool {
-    validate::slug_of(name).is_ok()
+/// Whether a process of `uid` may be ended as part of a crewmate's subuid range: only when the id is nobody's, or a crewmate's.
+/// An id that belongs to a real account, and an id whose lookup failed, is never killed: a range that overlaps a person's uid
+/// must never take that person's processes.
+fn range_kill_allowed(uid: u32, account: impl Fn(u32) -> Account) -> bool {
+    match account(uid) {
+        Account::Nobody => true,
+        Account::Named(n) => validate::slug_of(&n).is_ok(),
+        Account::Unknown => false,
+    }
 }
 
 /// SIGKILL every process whose uid is in `start..start + count`: the ids a crewmate's containers run as (its subuid range),
@@ -1107,7 +1135,7 @@ pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     }
     let me = std::process::id();
     let mut n = 0;
-    for pid in pids_where(|u| (start..end).contains(&u) && range_kill_allowed(u, user_name))? {
+    for pid in pids_where(|u| (start..end).contains(&u) && range_kill_allowed(u, account_of))? {
         if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
             n += 1;
         }
@@ -1361,17 +1389,49 @@ mod tests {
     }
 
     // F3: a range that overlaps a real account's uid must never take that account's processes; ids that resolve to nobody, and
-    // to a crewmate, may be ended.
+    // to a crewmate, may be ended; an id whose lookup failed is not known to be free.
     #[test]
-    fn a_range_kill_spares_the_ids_that_belong_to_real_accounts() {
+    fn a_range_kill_spares_the_ids_that_belong_to_real_accounts_or_cannot_be_looked_up() {
         let names = |u: u32| match u {
-            1000 => Some("alice".to_string()),
-            1001 => Some("atlas-cm-3f2a9c1e5b7d".to_string()),
-            _ => None,
+            1000 => Account::Named("alice".to_string()),
+            1001 => Account::Named("atlas-cm-3f2a9c1e5b7d".to_string()),
+            1003 => Account::Unknown,
+            _ => Account::Nobody,
         };
         assert!(!range_kill_allowed(1000, names), "a person");
         assert!(range_kill_allowed(1001, names), "a crewmate");
         assert!(range_kill_allowed(1002, names), "nobody");
+        assert!(
+            !range_kill_allowed(1003, names),
+            "the directory did not answer"
+        );
+    }
+
+    // F3: a lookup that does not fit its buffer is retried bigger, and only a clean "no such entry" is nobody.
+    #[test]
+    fn an_nss_lookup_retries_a_small_buffer_and_treats_only_a_clean_miss_as_nobody() {
+        let mut sizes = vec![];
+        let got = lookup_account(|buf| {
+            sizes.push(buf.len());
+            if buf.len() < 16384 {
+                (libc::ERANGE, None)
+            } else {
+                (0, Some("alice".into()))
+            }
+        });
+        assert_eq!(got, Account::Named("alice".into()));
+        assert_eq!(sizes, [4096, 8192, 16384]);
+        assert_eq!(lookup_account(|_| (0, None)), Account::Nobody);
+        assert_eq!(lookup_account(|_| (libc::ENOENT, None)), Account::Nobody);
+        for errno in [libc::EIO, libc::EAGAIN, libc::ECONNREFUSED, libc::EINTR] {
+            assert_eq!(
+                lookup_account(|_| (errno, None)),
+                Account::Unknown,
+                "{errno}"
+            );
+        }
+        // A buffer that never fits is given up on, not retried forever.
+        assert_eq!(lookup_account(|_| (libc::ERANGE, None)), Account::Unknown);
     }
 
     #[test]

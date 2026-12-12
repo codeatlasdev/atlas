@@ -488,8 +488,9 @@ pub fn containers_unit_files(a: &Account) -> [(String, String); 2] {
 ///   later `kernel.apparmor_restrict_unprivileged_userns=1` needs a profile that lets `/usr/bin/rootlesskit` create them
 ///   (the `rootlesskit` profile of the `apparmor` package, or one of the admin's own), on Debian 12 `kernel.unprivileged_userns_clone`
 ///   must be 1. This install changes neither; it says which one is missing.
-pub fn containers_check_script() -> String {
-    "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; \
+pub fn containers_check_script(has_subid_base: bool) -> String {
+    let mut sh = String::from(
+        "bad=0; need() { echo \"containers: $1\" >&2; bad=1; }; \
 command -v newuidmap >/dev/null 2>&1 && command -v newgidmap >/dev/null 2>&1 || need 'newuidmap and newgidmap are missing (apt install uidmap)'; \
 command -v dockerd-rootless.sh >/dev/null 2>&1 && command -v rootlesskit >/dev/null 2>&1 || need 'rootless Docker is missing: dockerd-rootless.sh and rootlesskit (apt install docker-ce-rootless-extras, from Docker apt repository)'; \
 command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 || need 'the docker CLI with the compose plugin is missing (apt install docker-ce-cli docker-compose-plugin)'; \
@@ -497,8 +498,16 @@ command -v dpkg-statoverride >/dev/null 2>&1 || need 'dpkg-statoverride is missi
 [ \"$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)\" -ge 1 ] || need 'kernel.yama.ptrace_scope is 0: set it to 1 or more (sysctl -w kernel.yama.ptrace_scope=1 and a file in /etc/sysctl.d) before containers, whose daemon tree has no no_new_privs'; \
 if [ \"$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)\" = 1 ]; then ls /etc/apparmor.d/*rootlesskit* >/dev/null 2>&1 || need 'kernel.apparmor_restrict_unprivileged_userns is 1 and there is no AppArmor profile for /usr/bin/rootlesskit that allows userns: install one (it applies to the whole server), then run this again'; fi; \
 [ \"$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo 1)\" = 1 ] || need 'kernel.unprivileged_userns_clone is 0: set it to 1 (it applies to the whole server) before containers'; \
-exit $bad"
-        .to_string()
+",
+    );
+    // Accounts from a directory service cannot be proved free of the default subuid base by reading files: the admin names one.
+    if !has_subid_base {
+        sh.push_str(
+            "if grep -E '^(passwd|group):' /etc/nsswitch.conf 2>/dev/null | sed 's/#.*//' | grep -Eq '(^|[[:space:]])(sss|winbind|ldap)([[:space:]]|\\[|$)'; then need 'accounts come from a directory service (sss, winbind or ldap in /etc/nsswitch.conf), whose ids cannot be proved free of the default subuid base: pass --subid-base <N>, a multiple of 65536 below 2147483648 that lies outside its id ranges'; fi; ",
+        );
+    }
+    sh.push_str("exit $bad");
+    sh
 }
 
 /// Shell that restricts `rootlesskit` to the group only a daemon's tree has ([`CONTAINERS_GROUP`]): the group, and a
@@ -506,10 +515,10 @@ exit $bad"
 /// `containers::DAEMON_PATH`) and always on `/usr/bin/rootlesskit`: the AppArmor profile that allows user namespaces attaches by
 /// that path, so a second, unrestricted copy elsewhere, or the profile's path left at 0755, would be the way round the group. An
 /// override someone else made for a file is never replaced (the step says so and fails), and a group of that name that already
-/// has members is refused: it would give them `rootlesskit`.
+/// has members, supplementary or by primary gid, is refused: it would give them `rootlesskit`.
 pub fn containers_group_step() -> String {
     format!(
-        "g={CONTAINERS_GROUP}; if getent group $g >/dev/null; then [ -z \"$(getent group $g | cut -d: -f4)\" ] || {{ echo \"the group $g exists and has members: not reusing it\" >&2; exit 1; }}; else sudo groupadd --system $g; fi; \
+        "g={CONTAINERS_GROUP}; if getent group $g >/dev/null; then gid=$(getent group $g | cut -d: -f3); [ -z \"$(getent group $g | cut -d: -f4)\" ] && [ -z \"$(getent passwd | awk -F: -v g=\"$gid\" '$4==g {{print $1}}')\" ] || {{ echo \"the group $g exists and has members (or accounts with it as their primary group): not reusing it\" >&2; exit 1; }}; else sudo groupadd --system $g; fi; \
 all=/usr/bin/rootlesskit; for d in /usr/local/bin /usr/bin /usr/sbin /bin /sbin; do [ -e $d/rootlesskit ] && all=\"$all $(readlink -f $d/rootlesskit)\"; done; \
 [ -n \"$(command -v rootlesskit)\" ] && all=\"$all $(readlink -f \"$(command -v rootlesskit)\")\"; \
 for rk in $(printf '%s\\n' $all | sort -u); do \
@@ -768,6 +777,21 @@ pub struct NetOpts {
     pub off: bool,
     /// The containers helper: [`ContainersMode`].
     pub containers: ContainersMode,
+    /// `--subid-base`: the first id of the block the crewmates' subuid ranges come from; required where a directory service
+    /// (SSSD, winbind, LDAP) supplies accounts, whose ids cannot be proved free of the default.
+    pub subid_base: Option<u32>,
+}
+
+/// A `--subid-base`: decimal, or hexadecimal with `0x`; a multiple of 65536 from `0x01000000` below 2^31.
+pub fn parse_subid_base(text: &str) -> Result<u32, String> {
+    let t = text.trim();
+    let n = match t.strip_prefix("0x") {
+        Some(h) => u32::from_str_radix(h, 16),
+        None => t.parse(),
+    }
+    .map_err(|e| format!("{text:?} is not a number: {e}"))?;
+    atlas_host::crew::spawn::layout::check_subid_base(n)?;
+    Ok(n)
 }
 
 /// What the install does about the containers helper (`atlas-crew-containers`).
@@ -794,6 +818,9 @@ pub fn net_setup_step(o: &NetOpts) -> String {
     }
     if o.off {
         args.push_str(" --net-off");
+    }
+    if let Some(b) = o.subid_base {
+        args.push_str(&format!(" --subid-base {b}"));
     }
     format!(
         "b={INSTALL_DIR}/atlas; [ -x {INSTALL_DIR}/atlas.new ] && b={INSTALL_DIR}/atlas.new; sudo \"$b\" crew-spawn {args}"
@@ -823,9 +850,8 @@ pub fn install_actions_with(
     v.push(Action::Run(legacy_userns_cleanup()));
     v.extend(start_steps().into_iter().map(Action::Run));
     if net.containers != ContainersMode::Off {
-        if net.containers == ContainersMode::Install {
-            v.push(Action::Run(containers_group_step()));
-        }
+        // Also on a refresh: idempotent, and it covers a `rootlesskit` that appeared (or moved) since.
+        v.push(Action::Run(containers_group_step()));
         for (file, contents) in containers_unit_files(a) {
             v.push(Action::Write { file, contents });
         }
@@ -2104,10 +2130,10 @@ mod tests {
         assert!(!on.iter().any(
             |a| matches!(a, Action::Run(sh) if sh.ends_with("enable atlas-crew-containers.service"))
         ));
-        // A refresh rewrites the units but changes neither the group nor rootlesskit.
+        // A refresh rewrites the units and repeats the group step (idempotent: it covers a rootlesskit that appeared since).
         let refresh = with(ContainersMode::Refresh);
         assert!(written(&refresh, "atlas-crew-containers.service").is_some());
-        assert!(run_at(&refresh, "dpkg-statoverride").is_none());
+        assert!(run_at(&refresh, "dpkg-statoverride").is_some());
         assert!(run_at(&refresh, "restart atlas-crew-containers.socket").is_some());
     }
 
@@ -2217,7 +2243,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_containers_check_names_every_missing_piece_together_and_passes_when_there_is_none() {
-        let (code, said, _d) = run_script(&containers_check_script(), &[]);
+        let (code, said, _d) = run_script(&containers_check_script(true), &[]);
         assert_eq!(code, 1, "{said}");
         for want in [
             "uidmap",
@@ -2230,7 +2256,7 @@ mod tests {
         // Each piece present: none of the package messages is left (the kernel settings are the machine's own).
         let ok = "exit 0";
         let (_, said, _d) = run_script(
-            &containers_check_script(),
+            &containers_check_script(true),
             &[
                 ("newuidmap", ok),
                 ("newgidmap", ok),
@@ -2248,6 +2274,28 @@ mod tests {
         ] {
             assert!(!said.contains(gone), "{gone} in {said}");
         }
+    }
+
+    // F3a: a directory service in nsswitch.conf makes the install ask for a base, and the base's text is checked at the install.
+    // (The check reads the real /etc/nsswitch.conf: the Linux machines this runs on do not list sss, winbind or ldap for ids.)
+    #[test]
+    fn the_subid_base_option_is_checked_and_reaches_the_server_s_setup() {
+        assert_eq!(parse_subid_base("0x60000000"), Ok(0x6000_0000));
+        assert_eq!(parse_subid_base("1610612736"), Ok(0x6000_0000));
+        for bad in ["0x60000001", "abc", "0", "2147483648"] {
+            assert!(parse_subid_base(bad).is_err(), "{bad}");
+        }
+        let sh = net_setup_step(&NetOpts {
+            subid_base: Some(0x6000_0000),
+            ..NetOpts::default()
+        });
+        assert!(sh.ends_with("--net-setup --subid-base 1610612736"), "{sh}");
+        assert!(!net_setup_step(&NetOpts::default()).contains("subid"));
+        // The check names a directory service unless a base is given.
+        let with_base = containers_check_script(true);
+        let without = containers_check_script(false);
+        assert!(!with_base.contains("directory service"));
+        assert!(without.contains("directory service") && without.contains("--subid-base"));
     }
 
     // rootlesskit is restricted to the daemons' group, and a override somebody else made is never replaced.
@@ -2323,6 +2371,25 @@ mod tests {
             "nothing ran: {:?}",
             std::fs::read_to_string(d.path().join("log"))
         );
+    }
+
+    // F6a: accounts that have the group as their primary group are its members too.
+    #[cfg(unix)]
+    #[test]
+    fn a_group_that_is_somebodys_primary_group_is_refused_too() {
+        let stubs = [
+            ("sudo", "echo sudo \"$@\" >> \"$LOG\"; exit 0"),
+            (
+                "getent",
+                "case $1 in group) echo 'atlas-crew-ctr:x:988:';; passwd) echo 'bob:x:1000:988::/home/bob:/bin/sh'; echo 'root:x:0:0::/root:/bin/sh';; esac",
+            ),
+            ("rootlesskit", "exit 0"),
+            ("dpkg-statoverride", "echo \"$@\" >> \"$LOG\""),
+        ];
+        let (code, said, d) = run_script(&containers_group_step(), &stubs);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("primary group"), "{said}");
+        assert!(!d.path().join("log").exists());
     }
 
     // Uninstall takes the group restriction off rootlesskit again, and only an override that names our group.

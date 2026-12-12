@@ -72,9 +72,14 @@ for a in "$@"; do
   [ "$prev" = "--session" ] && SID="$a"
   prev="$a"; last="$a"
 done
+# A session id as opencode makes one (`opencode::session_created_ms36`), made now (`gate-fresh`) or an hour ago (`gate-old`).
+ocid() {{ printf 'ses_%012xAbCdEfGhIjKlMn' $(( (~($1 * 4096)) & 0xffffffffffff )); }}
+NOW=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
 FIRSTSID=ses-1
-FIRST='{{"type":"step_start","sessionID":"'${{SID:-ses-1}}'","part":{{"type":"step-start"}}}}'
-END='{{"type":"text","sessionID":"'${{SID:-ses-1}}'","part":{{"text":"opencode done"}}}}'
+[ -f "$LOG/gate-fresh" ] && FIRSTSID=$(ocid $NOW)
+[ -f "$LOG/gate-old" ] && FIRSTSID=$(ocid $((NOW - 3600000)))
+FIRST='{{"type":"step_start","sessionID":"'${{SID:-$FIRSTSID}}'","part":{{"type":"step-start"}}}}'
+END='{{"type":"text","sessionID":"'${{SID:-$FIRSTSID}}'","part":{{"text":"opencode done"}}}}'
 {BODY}
 "#
     )
@@ -256,18 +261,37 @@ async fn a_cut_turn_that_never_printed_its_session_ends_the_task_by_name() {
 }
 
 // hostd can cut the turn at the hold before the engine's first event reached it (opencode prints it a moment after it starts the
-// call, and on a loaded machine the plugin's request can come first: #1139). The session the gate names with the call is the one
-// the call is of, so the run still parks and resumes it: the owner's answer is not lost.
+// call, and on a loaded machine the plugin's request can come first: #1139). The session the plugin names with the call is the one
+// the call is of, so the run still parks and resumes it when it is this turn's own: the owner's answer is not lost. codex's hook
+// is not asked for a session: its run ends by name as before.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_cut_turn_whose_session_the_gate_named_is_parked_and_resumed() {
+async fn a_cut_turn_whose_session_its_own_plugin_named_is_parked_and_resumed() {
     for e in engines() {
         let rig = rig_for(&e, json!({"suspend_after_s": 0})).await;
         std::fs::create_dir_all(&rig.log).unwrap();
         std::fs::write(rig.log.join("nosession"), "").unwrap();
+        std::fs::write(rig.log.join("gate-fresh"), "").unwrap();
         let a = rig.send("TASK-A").await;
+        if e.kind == "codex" {
+            let t = wait_task_state(
+                &rig.client,
+                &rig.crewmate,
+                &a,
+                "failed",
+                Duration::from_secs(60),
+            )
+            .await;
+            assert_eq!(t["error_code"], "crew.approval.session_gone", "{t}");
+            rig.finish().await;
+            continue;
+        }
         rig.suspended(&a, None).await;
         let stored = rig.stored(&a);
-        assert_eq!(stored["action"]["session"]["id"], e.session, "{stored}");
+        let id = stored["action"]["session"]["id"].as_str().unwrap();
+        assert!(
+            id.starts_with("ses_") && id.len() == 30,
+            "the pin is the session the plugin named: {stored}"
+        );
         rig.answer(true).await;
         wait_task_state(
             &rig.client,
@@ -279,9 +303,135 @@ async fn a_cut_turn_whose_session_the_gate_named_is_parked_and_resumed() {
         .await;
         let runs = rig.runs();
         assert_eq!(runs.len(), 2, "{}: {runs:?}", e.kind);
-        assert_eq!(runs[1][1], e.session, "{}: {runs:?}", e.kind);
+        assert_eq!(runs[1][1], id, "{}: {runs:?}", e.kind);
         rig.finish().await;
     }
+}
+
+// A session the plugin names that opencode made before this turn began is not this turn's (it is another conversation, e.g. a
+// sibling's): the task ends by name, audited, and nothing resumes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_the_plugin_names_that_existed_before_the_turn_is_refused() {
+    let e = &engines()[1];
+    let rig = rig_for(e, json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("nosession"), "").unwrap();
+    std::fs::write(rig.log.join("gate-old"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    let t = wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "failed",
+        Duration::from_secs(60),
+    )
+    .await;
+    assert_eq!(t["error_code"], "crew.approval.session_gone", "{t}");
+    let refused = rig.audit("approval_session_refused").await;
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0]["why"], "not_created_in_this_turn", "{refused:?}");
+    assert_eq!(rig.runs().len(), 1, "it was not resumed");
+    rig.finish().await;
+}
+
+// A session made during this turn that another task has is not this task's: pinned on another card of the crewmate, stored as the
+// crewmate's session, printed by a live turn of any task, or returned by a turn that is being parked. The task's own is accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_another_task_has_is_not_taken_from_the_plugin() {
+    use crate::crew::engine::TurnCancel;
+    use crate::crew::runner::suspend::gate_named_session;
+    let e = &engines()[1];
+    let rig = rig_for(e, json!({"suspend_after_s": 0})).await;
+    // Task A parks on a card that pins the session its first event printed.
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("gate-fresh"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    let pinned = rig.stored(&a)["action"]["session"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hub = hub_of(&rig.dir).await;
+    let now_ms = crate::crew::now_s() * 1000;
+    // A turn of another task that began an hour ago and is cut at a call made now, naming `id`.
+    let named = |task: &str, id: &str| {
+        let call = crate::crew::runner::suspend::Call {
+            crewmate_id: rig.crewmate.clone(),
+            task_id: task.to_string(),
+            payload: json!({"tool_name": "shell", "session_id": id, "tool_input": {}}),
+            req: "r".into(),
+            action_hash: "h".into(),
+            rail: None,
+            rule: None,
+            rule_id: None,
+            created_at: now_ms / 1000,
+            expires_at: now_ms / 1000 + 60,
+            nobody: false,
+        };
+        gate_named_session(&hub, &rig.crewmate, task, &call, Some(now_ms - 3_600_000))
+    };
+    assert_eq!(
+        named("TASK-B", &pinned),
+        Err("another_tasks_session"),
+        "pinned on A's card"
+    );
+    assert_eq!(
+        named(&a, &pinned),
+        Ok(pinned.clone()),
+        "A's own session is A's"
+    );
+
+    // The crewmate's stored session, a live turn's printed session and a turn being parked.
+    let fresh = |n: u64| {
+        format!(
+            "ses_{:012x}AbCdEfGhIjKlMn",
+            (!((now_ms - n) * 4096)) & 0xffff_ffff_ffff
+        )
+    };
+    let stored = fresh(10);
+    hub.crew
+        .store
+        .save_session(
+            &rig.crewmate,
+            &crate::crew::store::CrewmateSession {
+                session_id: Some(stored.clone()),
+                session_file: None,
+                created_at: 1,
+            },
+        )
+        .unwrap();
+    assert_eq!(named("TASK-B", &stored), Err("another_tasks_session"));
+    let live = fresh(20);
+    let cancel = TurnCancel::for_turn();
+    cancel.note_session(&live);
+    hub.crew.turn_cancels.lock().insert("TASK-C".into(), cancel);
+    assert_eq!(named("TASK-B", &live), Err("another_tasks_session"));
+    assert_eq!(
+        named("TASK-C", &live),
+        Ok(live.clone()),
+        "its own live turn"
+    );
+    let returned = fresh(30);
+    hub.crew.approvals.set_turn_session(
+        "TASK-D",
+        crate::crew::store::CrewmateSession {
+            session_id: Some(returned.clone()),
+            session_file: None,
+            created_at: 1,
+        },
+    );
+    assert_eq!(named("TASK-B", &returned), Err("another_tasks_session"));
+    // A session nobody has, made during the turn, is B's; one made before the turn, or that is no id of opencode, is not.
+    let own = fresh(40);
+    assert_eq!(named("TASK-B", &own), Ok(own.clone()));
+    assert_eq!(
+        named("TASK-B", &fresh(2 * 3_600_000)),
+        Err("not_created_in_this_turn")
+    );
+    assert_eq!(named("TASK-B", "ses-1"), Err("not_created_in_this_turn"));
+    hub.crew.turn_cancels.lock().remove("TASK-C");
+    hub.crew.approvals.take_turn_session("TASK-D");
+    rig.finish().await;
 }
 
 /// What the held call and the call of the resumed turn did to `a.txt` and `b.txt` of the work tree the first run used.

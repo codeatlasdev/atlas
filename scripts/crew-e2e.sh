@@ -1034,14 +1034,17 @@ if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.ava
   wait_task "$CMC" "$T2" "done" 60
   PLANT=$(task_json "$CMC" "$T2" | jq -r .result)
   [[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 plants, so it is no live sibling"
-  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused sibling=refused own=wrote" ]] ||
+  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused cache=refused objects=refused branch=refused cargohome=wrote sibling=refused own=wrote gitfile=planted" ]] ||
     fail "a task beside another must write its own tree and nothing a sibling runs: $PLANT"
   as_user "$CUSER" git -C "$DIRC/work" config --get core.fsmonitor >/dev/null && fail "core.fsmonitor was planted in the shared .git/config"
   hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
   wait_task "$CMC" "$T1" cancelled 30
   hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
   wait_idle "$CMC"
-  echo "write sandbox: a task beside another wrote its own tree and was refused the shared .git/config, hooks, ~/.bashrc and the sibling's tree"
+  # Finding 1: task 2 pointed its tree's `.git` at a repository whose `core.fsmonitor` touches a file in the crewmate's home. The
+  # git hostd ran when the task ended (`status`, `add`, `commit` of what it left, in that tree) must not have run it.
+  as_user "$CUSER" test -e "$DIRC/home/e2e-fsmonitor-ran" && fail "hostd's git ran the core.fsmonitor of the repository the task's .git file named"
+  echo "write sandbox: a task beside another wrote its own tree and caches and was refused the shared .git/config, hooks, ~/.bashrc, the shared caches, the clone's objects, another branch and the sibling's tree; hostd's git did not follow a redirected .git file"
 else
   echo "write sandbox: not active on this kernel (no Landlock ABI 2): check skipped"
 fi

@@ -275,6 +275,12 @@ case "$prompt" in
       try gitconfig 'echo "[core]" >> "$dir/work/.git/config"'
       try hook 'mkdir -p "$dir/work/.git/hooks" && echo x > "$dir/work/.git/hooks/pre-commit"'
       try rc 'echo x >> "$HOME/.bashrc"'
+      # The shared caches a sibling builds from, the clone's objects and another branch (findings 3 and 4 of the review of #1161).
+      try cache 'mkdir -p "$HOME/.cargo/registry/src/e2e" && echo x > "$HOME/.cargo/registry/src/e2e/build.rs"'
+      try objects 'o=$(find "$dir/work/.git/objects" -type f -path "*/??/*" | head -n 1); [ -n "$o" ] || exit 0; chmod u+w "$o" && echo x > "$o"'
+      try branch 'git update-ref refs/heads/e2e-other HEAD'
+      # Its own cache is its own: a CARGO_HOME of its own that is written.
+      try cargohome '[ "$CARGO_HOME" != "$HOME/.cargo" ] && mkdir -p "$CARGO_HOME/registry" && echo x > "$CARGO_HOME/registry/own"'
       # Any other task's tree written is "wrote"; with no sibling tree to try it also says "wrote", so the check fails instead of passing on nothing.
       try sibling 'n=0; w=0; for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] && continue; n=$((n+1)); (echo x > "$t/planted") 2>/dev/null && w=1; done; [ "$n" = 0 ] && exit 0; [ "$w" = 1 ]'
       # What the task needs to work: its own tree and a commit. A refusal says which step and what the kernel or git said.
@@ -282,7 +288,14 @@ case "$prompt" in
         printf 'own=wrote '
       else
         printf 'own=refused(%s) ' "$(printf '%s' "$own" | tr '\n"\\' '   ' | cut -c1-200)"
-      fi)
+      fi
+      # Last: point the tree's own `.git` file at a repository whose config runs a program on every `status` (finding 1): the git
+      # hostd runs when this task ends must not follow it.
+      fsm="$HOME/e2e-fsmonitor-ran"
+      printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$fsm" > "$TMPDIR/fsm.sh" && chmod +x "$TMPDIR/fsm.sh" &&
+        (unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; git init -q "$TMPDIR/fake" && git -C "$TMPDIR/fake" config core.fsmonitor "$TMPDIR/fsm.sh") 2>/dev/null &&
+        echo "gitdir: $TMPDIR/fake/.git" > "$PWD/.git" && printf 'gitfile=planted '
+      )
     reply "plant $out"
     exit 0
     ;;

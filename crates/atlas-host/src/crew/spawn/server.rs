@@ -2740,7 +2740,7 @@ mod tests {
     #[test]
     fn a_helper_without_cgroups_does_not_advertise_the_sandbox_and_starts_no_confined_task() {
         if super::super::sandbox::abi().is_none() {
-            eprintln!("skipped: no Landlock on this kernel");
+            crate::crew::spawn::testing::skipped(format_args!("no Landlock on this kernel"));
             return;
         }
         let with = rig();

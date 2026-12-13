@@ -2425,7 +2425,7 @@ mod tests {
     async fn a_link_in_the_tasks_ref_namespace_does_not_make_the_end_of_the_task_delete_a_siblings_refs()
      {
         if crate::crew::spawn::sandbox::abi().is_none() {
-            eprintln!("skipped: no Landlock on this kernel");
+            crate::crew::spawn::testing::skipped(format_args!("no Landlock on this kernel"));
             return;
         }
         let tmp = tempfile::tempdir().unwrap();
@@ -2490,7 +2490,7 @@ mod tests {
     #[tokio::test]
     async fn a_symbolic_ref_in_the_tasks_namespace_does_not_make_its_end_delete_its_target() {
         if crate::crew::spawn::sandbox::abi().is_none() {
-            eprintln!("skipped: no Landlock on this kernel");
+            crate::crew::spawn::testing::skipped(format_args!("no Landlock on this kernel"));
             return;
         }
         let tmp = tempfile::tempdir().unwrap();

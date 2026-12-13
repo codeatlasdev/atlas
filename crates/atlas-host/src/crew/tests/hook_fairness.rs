@@ -46,7 +46,12 @@ async fn exchange(port: &str, head: String, body: &[u8]) -> String {
 
 /// Connections that announce `announced` bytes of body to `path` and send none, until the server has refused one (`503`: its
 /// budget for them is used up). They are returned still open: they hold the budget until they are dropped.
-async fn exhaust(port: &str, path: &str, token: Option<&str>, announced: usize) -> Vec<tokio::net::TcpStream> {
+async fn exhaust(
+    port: &str,
+    path: &str,
+    token: Option<&str>,
+    announced: usize,
+) -> Vec<tokio::net::TcpStream> {
     let mut held = Vec::new();
     let mut refusals = JoinSet::new();
     // More than any budget of these tests can hold, so that at least one is refused whatever its size.
@@ -94,7 +99,8 @@ async fn a_flood_of_webhook_bodies_does_not_refuse_an_authenticated_hook_body() 
     let (port, token) = endpoint(&dir);
     let held = exhaust(&port, "/github/webhook", None, 2 * 1024 * 1024).await;
     let pad = "x".repeat(100 * 1024);
-    let body = json!({"pane_key": "p1", "payload": {"event": "agent_start", "pad": pad}}).to_string();
+    let body =
+        json!({"pane_key": "p1", "payload": {"event": "agent_start", "pad": pad}}).to_string();
     let reply = exchange(
         &port,
         format!(

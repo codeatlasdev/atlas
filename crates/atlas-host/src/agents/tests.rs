@@ -531,3 +531,69 @@ async fn an_answer_naming_another_call_is_stale_and_the_prompt_keeps_waiting() {
     hub.approve("p1", &req, true).unwrap();
     assert_eq!(asked.await.unwrap(), Some(true));
 }
+
+// Q1 of the review of #1153: an event stays in the hub's ring of 256 until every receiver has read it, long after the call
+// that made it was answered and its body released. A large input or output goes into it as a marker with the digest of what it
+// stands for; a normal one is unchanged.
+#[test]
+fn a_large_tool_input_or_output_goes_into_events_as_a_marker_and_a_normal_one_is_unchanged() {
+    use sha2::{Digest, Sha256};
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let body = |p: Value| json!({"pane_key": "crew:b:t", "payload": p});
+    // Tiny arrays: a few hundred KiB of text that holds hundreds of MiB parsed.
+    let big = Value::Array((0..90_000).map(|_| json!([0])).collect());
+    let big_len = serde_json::to_vec(&big).unwrap().len();
+    let huge_text = "x".repeat(3 * 1024 * 1024);
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_call","tool_name":"Write","tool_input":big,"tool_response":huge_text})),
+    );
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_call","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":"a.txt"})),
+    );
+    let steps: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter(|v| v["ev"] == "agent_step")
+        .collect();
+    assert_eq!(steps.len(), 2);
+    let marker = &steps[0]["tool_input"];
+    assert_eq!(marker["truncated"], true, "{marker}");
+    assert_eq!(marker["bytes"], big_len);
+    assert_eq!(
+        marker["sha256"],
+        hex::encode(Sha256::digest(serde_json::to_vec(&big).unwrap()))
+    );
+    assert!(marker.to_string().len() < 200, "the event holds no body");
+    // A string is digested as its text, which is what the audit's `result_digest` of the whole would be.
+    let out = &steps[0]["tool_output"];
+    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(
+        crate::crew::audit::output_digest(out),
+        crate::crew::audit::output_digest(&json!(huge_text))
+    );
+    // A normal call is as it was.
+    assert_eq!(steps[1]["tool_input"], json!({"command": "ls"}));
+    assert_eq!(steps[1]["tool_output"], "a.txt");
+}
+
+// The same bound on the permission prompt's event, which the hub also keeps while the prompt waits.
+#[test]
+fn a_large_tool_input_goes_into_the_approval_event_as_a_marker() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let big = Value::Array((0..90_000).map(|_| json!([0])).collect());
+    let payload = json!({"tool_name": "Write", "tool_input": big});
+    hub.open("crew:b:t", "claude", &payload, true, None, None, None)
+        .unwrap();
+    let ev = rx.try_recv().unwrap();
+    assert_eq!(ev["ev"], "agent_approval");
+    assert_eq!(ev["tool_input"]["truncated"], true, "{ev}");
+    let small = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+    hub.open("crew:b:t", "claude", &small, true, None, None, None)
+        .unwrap();
+    assert_eq!(
+        rx.try_recv().unwrap()["tool_input"],
+        json!({"command": "ls"})
+    );
+}

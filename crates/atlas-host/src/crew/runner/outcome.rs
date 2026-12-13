@@ -25,6 +25,15 @@ fn clean_title(raw: &str) -> Option<String> {
 /// Steps kept on one task: the first ones; the audit keeps every call.
 pub(super) const MAX_STEPS: usize = 50;
 
+/// The first string of a tool's input: what a step names. An input too large for an event is a marker (`agents::shown`): its
+/// digest is not a command to show.
+fn step_target(tool_input: &serde_json::Value) -> Option<&str> {
+    tool_input
+        .as_object()
+        .filter(|_| crate::agents::too_large(tool_input).is_none())
+        .and_then(|m| m.values().find_map(|v| v.as_str()))
+}
+
 /// A tool call as the task's step list shows it: the tool and the first string of its input (a command, a
 /// path), cut at 80 characters, under the task's title. A terminal agent's hook and a headless engine's own
 /// output both become steps through this, so the two read the same.
@@ -37,17 +46,14 @@ pub(super) fn tool_step(
 ) -> Step {
     // What the chat, the phone and Telegram show: a leased value the command carried never reaches them. Scrubbed whole,
     // then cut: a value that crossed the cut would no longer match, and its first characters would be shown.
-    let target = tool_input
-        .as_object()
-        .and_then(|m| m.values().find_map(|v| v.as_str()))
-        .map(|s| {
-            hub.crew
-                .audit
-                .scrubbed_full(crewmate_id, s)
-                .chars()
-                .take(80)
-                .collect::<String>()
-        });
+    let target = step_target(tool_input).map(|s| {
+        hub.crew
+            .audit
+            .scrubbed_full(crewmate_id, s)
+            .chars()
+            .take(80)
+            .collect::<String>()
+    });
     let text = match target {
         Some(t) => format!("{tool_name} {t}"),
         None => tool_name.to_string(),
@@ -436,5 +442,24 @@ mod tests {
             Some("DANFE: Add DANFE and XML download")
         );
         assert_eq!(clean_title("  "), None);
+    }
+}
+
+#[cfg(test)]
+mod marker_tests {
+    use serde_json::json;
+
+    // Q1 of the review of #1153: a step names the first string of its tool's input; an input that is a marker has no string
+    // of its own, and its digest must not be shown as if it were the command.
+    #[test]
+    fn a_step_of_a_marker_input_names_no_target() {
+        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        assert_eq!(super::step_target(&marker), None);
+        assert_eq!(super::step_target(&json!({"command": "ls"})), Some("ls"));
+        // An input that merely has a `truncated` key is an input.
+        assert_eq!(
+            super::step_target(&json!({"truncated": true, "path": "a.rs"})),
+            Some("a.rs")
+        );
     }
 }

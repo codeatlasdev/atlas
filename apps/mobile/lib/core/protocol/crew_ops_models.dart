@@ -60,8 +60,27 @@ String _clip(String s) =>
     s.length > _listMax ? '${s.substring(0, _listMax)}…' : s;
 
 /// A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON.
-String _inputText(Object? input) {
+/// What replaces a tool input that hostd left out of its event because it was too large to keep: a marker
+/// `{truncated: true, bytes, sha256}`. The sentence to show (size and the start of the digest), or null for an input that is
+/// itself.
+String? approvalInputTooLarge(Object? input, AppLocalizations l) {
+  if (input is Map &&
+      input['truncated'] == true &&
+      input['bytes'] is int &&
+      input['sha256'] is String) {
+    final sha = input['sha256'] as String;
+    return l.mobile_crew_approval_input_too_large(
+      input['bytes'] as int,
+      sha.length > 12 ? sha.substring(0, 12) : sha,
+    );
+  }
+  return null;
+}
+
+String _inputText(Object? input, AppLocalizations l) {
   if (input == null) return '';
+  final tooLarge = approvalInputTooLarge(input, l);
+  if (tooLarge != null) return tooLarge;
   if (input is String) return input;
   if (input is Map && input.length == 1 && input.values.first is String) {
     return input.values.first as String;
@@ -174,7 +193,7 @@ class AuditEntry {
     String s(String k) => raw[k] as String? ?? '';
     switch (kind) {
       case 'tool_call':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(raw['tool_input'], l);
         final name = raw['tool_name'] as String? ?? '?';
         return _clip(input.isEmpty ? name : '$name: $input');
       case 'tool_result':
@@ -184,7 +203,7 @@ class AuditEntry {
           digest.length > 12 ? digest.substring(0, 12) : digest,
         );
       case 'approval_asked':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(raw['tool_input'], l);
         final name = raw['tool_name'] as String? ?? '?';
         if (raw['reasked_after_restart'] == true) {
           return _clip(l.mobile_crew_audit_asked_again(name, input));

@@ -150,6 +150,10 @@ pub(crate) fn output_digest(output: &Value) -> Option<String> {
     match output {
         Value::Null => None,
         Value::String(s) => Some(digest(s)),
+        // Too large for an event (`agents::shown`): the digest it carries is the one the whole would have had.
+        marker if crate::agents::too_large(marker).is_some() => {
+            crate::agents::too_large(marker).map(|(_, sha)| sha.to_string())
+        }
         other => Some(digest(&other.to_string())),
     }
 }

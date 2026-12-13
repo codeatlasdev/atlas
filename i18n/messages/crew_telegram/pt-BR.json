@@ -84,6 +84,7 @@
 	"crew_telegram_digest_title": "Resumo {name}: {from} a {until}",
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_error_unknown": "desconhecido",
+	"crew_telegram_input_too_large": "Entrada grande demais para mostrar ({bytes} bytes, sha256 {digest})",
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",

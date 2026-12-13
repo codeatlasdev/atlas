@@ -2,6 +2,7 @@
 	"crew_chat_action_images_add_a_screenshot": "Button on a refused-work card: adds the marked screenshot that goes with a retry.",
 	"crew_chat_action_images_group": "Accessible name of the group of screenshots attached to a retry on a refused-work card.",
 	"crew_chat_action_text_answer_submit": "Button that sends the typed answer of an action card.",
+	"crew_chat_approval_input_too_large": "Shown in place of a tool call's input (approval prompt, audit line) when hostd left it out because it is too large to keep in an event; {digest} is the start of its SHA-256",
 	"crew_chat_approval_prompt_allow": "Button of the approval bubble: lets the crewmate run the tool.",
 	"crew_chat_approval_prompt_deny": "Button of the approval bubble: refuses the tool.",
 	"crew_chat_approval_prompt_wants_to_run": "Start of the approval bubble title: the crewmate asks permission to run a tool; the tool name follows in bold.",

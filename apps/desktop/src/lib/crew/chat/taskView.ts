@@ -3,6 +3,7 @@
  * summary, date separators and the "who started this task" label. No Svelte, no stores.
  */
 import { dateTime, formatNumber, relative, upperFirst } from "#lib/i18n/fmt.ts";
+import { m } from "#lib/i18n/m.ts";
 
 /** A reply longer than this many lines is folded behind "Show more". */
 export const COLLAPSE_LINES = 12;
@@ -51,10 +52,23 @@ export function collapsedText(text: string): string {
 }
 
 /**
+ * What replaces a tool input that hostd left out of its event because it was too large to keep: `{truncated: true, bytes,
+ * sha256}` (`agents::shown`). The sentence to show, or `undefined` for an input that is itself.
+ */
+export function inputTooLarge(input: unknown): string | undefined {
+	if (!input || typeof input !== "object") return undefined;
+	const o = input as Record<string, unknown>;
+	if (o.truncated !== true || typeof o.bytes !== "number" || typeof o.sha256 !== "string") return undefined;
+	return m.crew_chat_approval_input_too_large({ bytes: o.bytes, digest: o.sha256.slice(0, 12) });
+}
+
+/**
  * Format tool_input for approval bubble: Bash -> show command; Edit/Write -> file path;
  * else compact key: value lines.
  */
 export function formatApprovalInput(toolName: string, toolInput: unknown): string {
+	const tooLarge = inputTooLarge(toolInput);
+	if (tooLarge) return tooLarge;
 	if (!toolInput || typeof toolInput !== "object") return String(toolInput ?? "");
 	const inp = toolInput as Record<string, unknown>;
 	if (toolName === "Bash" && typeof inp.command === "string") return inp.command;

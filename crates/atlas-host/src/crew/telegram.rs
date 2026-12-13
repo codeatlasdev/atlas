@@ -96,6 +96,20 @@ fn card_images_of(
         .collect()
 }
 
+/// What an approval message shows of the call's input: the input, or for one too large for the event (`agents::shown`) the
+/// size and the start of its digest, in the chat's language.
+fn approval_input_text(lang: &str, input: &serde_json::Value) -> String {
+    match crate::agents::too_large(input) {
+        Some((bytes, sha)) => t_in!(
+            lang,
+            "crew_telegram_input_too_large",
+            bytes = bytes,
+            digest = sha.chars().take(12).collect::<String>()
+        ),
+        None => serde_json::to_string_pretty(input).unwrap_or_default(),
+    }
+}
+
 /// The `callback_data` of an Allow (`allow`) or Deny tap: `a:<req>:<1|0>[:<action hash>]`. Telegram allows 64 bytes.
 fn approval_data(req: &str, allow: bool, action_hash: &str) -> String {
     let base = format!("a:{req}:{}", u8::from(allow));
@@ -359,7 +373,7 @@ impl TelegramBridge {
             "crew_telegram_approval_prompt",
             name = crewmate_name,
             tool = tool_name,
-            input = serde_json::to_string_pretty(tool_input).unwrap_or_default()
+            input = approval_input_text(lang, tool_input)
         );
         // The tap carries the hash of the call the message shows (`agent_approve {action_hash}`): an answer for a call
         // that has changed since is refused. 2 + 12 + 3 + 32 bytes, inside Telegram's 64.
@@ -1367,6 +1381,25 @@ fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    // Q1 of the review of #1153: the approval message of a call whose input is a marker says what it stands for, in the chat's
+    // language, instead of printing the marker; any other input is printed as before.
+    #[test]
+    fn an_approval_message_names_an_input_too_large_to_show_and_prints_any_other() {
+        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        let en = super::approval_input_text("en", &marker);
+        assert!(
+            en.contains("5000000") && en.contains(&"ab".repeat(6)),
+            "{en}"
+        );
+        assert!(!en.contains("sha256\""), "{en}");
+        let pt = super::approval_input_text("pt-BR", &marker);
+        assert!(pt.contains("grande demais"), "{pt}");
+        assert_eq!(
+            super::approval_input_text("en", &json!({"command": "ls"})),
+            "{\n  \"command\": \"ls\"\n}"
+        );
+    }
+
     use super::TelegramBridge;
     use serde_json::{Value, json};
     use std::time::Duration;

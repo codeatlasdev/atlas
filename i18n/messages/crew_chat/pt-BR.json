@@ -2,6 +2,7 @@
 	"crew_chat_action_images_add_a_screenshot": "Adicionar captura de tela",
 	"crew_chat_action_images_group": "Capturas de tela para a nova tentativa",
 	"crew_chat_action_text_answer_submit": "Enviar",
+	"crew_chat_approval_input_too_large": "Entrada grande demais para mostrar ({bytes} bytes, sha256 {digest})",
 	"crew_chat_approval_prompt_allow": "Permitir",
 	"crew_chat_approval_prompt_deny": "Negar",
 	"crew_chat_approval_prompt_wants_to_run": "Quer executar",

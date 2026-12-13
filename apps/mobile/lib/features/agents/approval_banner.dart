@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
+import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 class ApprovalBanner extends StatelessWidget {
   const ApprovalBanner({
@@ -18,9 +20,12 @@ class ApprovalBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final input = approval.toolInput;
-    final detail = input is Map && input['command'] is String
-        ? input['command'] as String
-        : const JsonEncoder.withIndent('  ').convert(input);
+    // hostd leaves a very large input out of its event and sends a marker (`{truncated, bytes, sha256}`) instead.
+    final detail =
+        approvalInputTooLarge(input, context.l10n) ??
+        (input is Map && input['command'] is String
+            ? input['command'] as String
+            : const JsonEncoder.withIndent('  ').convert(input));
     return SizedBox(
       width: double.infinity,
       child: AttentionCard(

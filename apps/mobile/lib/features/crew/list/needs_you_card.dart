@@ -49,7 +49,7 @@ class NeedsYouCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final pa = entry.crewmate.pendingApproval;
-    final cmd = approvalCommand(pa);
+    final cmd = approvalCommand(pa, context.l10n);
     final task = entry.crewmate.waitingTask;
 
     // One button for the whole card, named for what it asks; Deny / Allow / Retry stay their own buttons

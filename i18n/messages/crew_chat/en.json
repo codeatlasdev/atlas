@@ -2,6 +2,7 @@
 	"crew_chat_action_images_add_a_screenshot": "Add a screenshot",
 	"crew_chat_action_images_group": "Screenshots for the retry",
 	"crew_chat_action_text_answer_submit": "Submit",
+	"crew_chat_approval_input_too_large": "Input too large to show ({bytes} bytes, sha256 {digest})",
 	"crew_chat_approval_prompt_allow": "Allow",
 	"crew_chat_approval_prompt_deny": "Deny",
 	"crew_chat_approval_prompt_wants_to_run": "Wants to run",

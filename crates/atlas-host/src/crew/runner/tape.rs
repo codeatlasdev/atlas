@@ -248,6 +248,25 @@ mod tests {
         );
     }
 
+    // Q1 of the review of #1153: an output or an input too large for an event arrives as a marker. The marker is no command and
+    // no output text, so it records nothing and proves nothing (the safe direction: the claim is judged without it).
+    #[test]
+    fn a_marker_input_or_output_records_no_command_and_no_proof() {
+        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        let t = Tape::default();
+        t.record("t1", &json!("bash"), &marker, &Value::Null);
+        assert!(t.of("t1").is_empty(), "a marker is not a command");
+        t.record(
+            "t1",
+            &json!("bash"),
+            &json!({"command": "cargo test"}),
+            &marker,
+        );
+        let ran = t.of("t1");
+        assert_eq!(ran.len(), 1);
+        assert_eq!(ran[0].output, None, "a marker is not test output");
+    }
+
     #[test]
     fn an_error_result_never_proves_anything() {
         let t = Tape::default();

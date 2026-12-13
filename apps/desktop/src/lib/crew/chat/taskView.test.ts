@@ -95,6 +95,15 @@ describe("formatApprovalInput", () => {
 	test("Bash without a string command falls back to the lines", () => {
 		expect(formatApprovalInput("Bash", { command: 5 })).toBe("command: 5");
 	});
+	test("an input hostd left out as too large says so instead of listing its marker", () => {
+		const marker = { truncated: true, bytes: 1234567, sha256: "ab".repeat(32) };
+		// The size and the start of the digest: what a person can compare with the audit before answering.
+		expect(formatApprovalInput("Write", marker)).toContain("1234567");
+		expect(formatApprovalInput("Write", marker)).toContain("ab".repeat(6));
+		expect(formatApprovalInput("Write", marker)).not.toContain("truncated");
+		// A real input that happens to have a `truncated` key is not the marker.
+		expect(formatApprovalInput("Other", { truncated: true, x: 1 })).toBe("truncated: true\nx: 1");
+	});
 	test("non-object input is stringified", () => {
 		expect(formatApprovalInput("Bash", "raw")).toBe("raw");
 		expect(formatApprovalInput("Bash", null)).toBe("");

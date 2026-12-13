@@ -6,16 +6,19 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 
-/// The shell command the tool wants to run, when its input has one.
-String? approvalCommand(CrewmatePendingApproval? approval) {
+/// The shell command the tool wants to run, when its input has one; for an input hostd left out because it was too large,
+/// what says so (the size and the start of its digest), so the person still sees what they answer.
+String? approvalCommand(CrewmatePendingApproval? approval, AppLocalizations l) {
   final input = approval?.toolInput;
-  return input is Map && input['command'] is String
-      ? input['command'] as String
-      : null;
+  if (input is Map && input['command'] is String) {
+    return input['command'] as String;
+  }
+  return approvalInputTooLarge(input, l);
 }
 
 /// "Wants to run" plus the tool name, with the shield.

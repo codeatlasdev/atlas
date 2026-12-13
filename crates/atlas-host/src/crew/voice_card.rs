@@ -74,17 +74,25 @@ fn tap_reason(hub: &Hub, event: &Value) -> Option<&'static str> {
     let in_bypass = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
         .is_some_and(|c| c.mode == Mode::Bypass);
+    tap_reason_of(event, in_bypass)
+}
+
+fn tap_reason_of(event: &Value, in_bypass: bool) -> Option<&'static str> {
     if in_bypass {
         Some("bypass")
     } else if event["rail"].is_string() || event["rule"].is_object() {
         // A policy rule that holds a call is a rail the owner wrote: a tap, like the others.
         Some("rail")
-    } else if approval::destructive(&approval::Call {
-        tool: event["tool_name"].as_str().unwrap_or_default(),
-        input: &event["tool_input"],
-        work_dir: None,
-        no_auto: false,
-    }) {
+    } else if crate::agents::too_large(&event["tool_input"]).is_some()
+        || approval::destructive(&approval::Call {
+            tool: event["tool_name"].as_str().unwrap_or_default(),
+            input: &event["tool_input"],
+            work_dir: None,
+            no_auto: false,
+        })
+    {
+        // An input too large for the event is a marker with nothing in it to judge: it cannot be called harmless by what was
+        // said, so it is a tap on the screen that shows the call, like a destructive one.
         Some("destructive")
     } else {
         None
@@ -241,6 +249,20 @@ pub(crate) fn waiting(hub: &Hub, crewmate_id: &str) -> Waiting {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Q1 of the review of #1153: a spoken allow of a call whose input is a marker (too large for the event) is a tap, not a
+    // word: the marker has no `rm -rf` in it for the destructive check to find.
+    #[test]
+    fn a_spoken_allow_of_an_input_too_large_to_judge_needs_a_tap() {
+        let ev = |input: Value| json!({"tool_name": "Bash", "tool_input": input});
+        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        assert_eq!(tap_reason_of(&ev(marker), false), Some("destructive"));
+        assert_eq!(tap_reason_of(&ev(json!({"command": "ls"})), false), None);
+        assert_eq!(
+            tap_reason_of(&ev(json!({"command": "rm -rf /"})), false),
+            Some("destructive")
+        );
+    }
 
     // #648: only the owner's own clients answer by voice. A crewmate's own connection, a chat that is not linked
     // and any other name never do, whatever they said.

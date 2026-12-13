@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
@@ -33,7 +34,7 @@ class CrewmateApprovalBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cmd = approvalCommand(approval);
+    final cmd = approvalCommand(approval, context.l10n);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.xs),
       child: Row(

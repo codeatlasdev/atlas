@@ -174,7 +174,7 @@ class _AnswerSheetState extends State<_AnswerSheet> {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final approval = widget.approval;
-    final cmd = approvalCommand(approval);
+    final cmd = approvalCommand(approval, l);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         Space.xl,

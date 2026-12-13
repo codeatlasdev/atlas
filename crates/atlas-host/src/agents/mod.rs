@@ -122,6 +122,42 @@ impl Answer {
     }
 }
 
+/// What of a tool's input or output an event may carry: the most a field is charged by `hook_server::parsed_cost`, which is
+/// about a third of the memory it holds. The events live in a ring of 256 that a slow receiver (the audit's writer) keeps
+/// after the call was answered and its body released, so what is put in them is bounded: each event holds at most two such
+/// fields (an input and an output of one body), about 1.4 MiB each, which makes the ring at most about 700 MiB.
+pub(crate) const EVENT_FIELD_COST: usize = 4 * 1024 * 1024;
+
+/// `(bytes, sha256)` of what `value` stands for when it is the marker [`shown`] puts in an event in place of something too
+/// large, else `None`. Every consumer of an event's `tool_input` or `tool_output` that reads inside it asks this first: a marker
+/// has no command, no path and no text to look at, and must never be read as an input that is harmless.
+pub(crate) fn too_large(value: &Value) -> Option<(u64, &str)> {
+    let o = value.as_object()?;
+    (o.get("truncated") == Some(&Value::Bool(true)))
+        .then(|| Some((o.get("bytes")?.as_u64()?, o.get("sha256")?.as_str()?)))
+        .flatten()
+}
+
+/// `value` as it goes into an event: itself when it is small, else a marker `{"truncated": true, "bytes": n, "sha256": hex}`,
+/// the digest being the one the audit keeps of an output (`audit::output_digest`: the text of a string, the compact JSON of
+/// anything else), so a record made from the marker names the same bytes the whole would have.
+pub(crate) fn shown(value: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+    let own;
+    let bytes: &[u8] = match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => return value.clone(),
+        Value::String(s) => s.as_bytes(),
+        other => {
+            own = serde_json::to_vec(other).unwrap_or_default();
+            &own
+        }
+    };
+    if hook_server::parsed_cost(bytes) <= EVENT_FIELD_COST {
+        return value.clone();
+    }
+    json!({"truncated": true, "bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(bytes))})
+}
+
 /// A prompt waiting for a remote answer: (pane, its `agent_approval` event, answer channel).
 /// The answer carries who gave it (`desktop`, `phone:<node>`, `telegram:<chat>`): the crew audit records it.
 type Pending = (String, Value, oneshot::Sender<Answer>);
@@ -370,9 +406,9 @@ impl AgentHub {
                 "ev": "agent_step",
                 "pane_key": out.0,
                 "tool_name": p["tool_name"],
-                "tool_input": p["tool_input"],
+                "tool_input": shown(&p["tool_input"]),
                 // What the tool printed, when the hook reports it (Claude's `post_tool_use` sends `tool_response`).
-                "tool_output": p["tool_response"],
+                "tool_output": shown(&p["tool_response"]),
             }));
         }
         // omp reports what a tool printed when it ends (`tool_execution_end`), apart from the call it reported
@@ -382,7 +418,7 @@ impl AgentHub {
                 "ev": "agent_tool_output",
                 "pane_key": out.0,
                 "tool_name": p["tool_name"],
-                "tool_output": p["tool_output"],
+                "tool_output": shown(&p["tool_output"]),
                 "is_error": p["is_error"],
             }));
         }
@@ -502,7 +538,7 @@ impl AgentHub {
             "agent": agent,
             "req": req,
             "tool_name": payload["tool_name"],
-            "tool_input": payload["tool_input"],
+            "tool_input": shown(&payload["tool_input"]),
         });
         if let Some(rail) = rail {
             event["rail"] = json!(rail);

@@ -5,6 +5,7 @@
  */
 import type { PermissionMode } from "#lib/crew.ts";
 import { PERMISSION_MODES, modeLabel } from "#lib/crew/permissionMode.ts";
+import { inputTooLarge } from "#lib/crew/chat/taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type AuditKind =
@@ -182,6 +183,8 @@ const clip = (s: string) => (s.length > LIST_MAX ? `${s.slice(0, LIST_MAX)}…` 
 /** A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON. */
 function inputText(input: unknown): string {
 	if (input == null) return "";
+	const tooLarge = inputTooLarge(input);
+	if (tooLarge) return tooLarge;
 	if (typeof input === "string") return input;
 	if (typeof input === "object") {
 		const vals = Object.values(input as Record<string, unknown>);

@@ -54,6 +54,25 @@ fn a_tool_call_keeps_its_full_tool_name_and_input() {
     assert!(got[0]["ts"].as_u64().unwrap() > 0);
 }
 
+// Q1 of the review of #1153: a tool input too large for the agent hub's event arrives as a marker; the audit keeps it as it
+// is, so the record names the size and the digest of what the call carried, and `result_digest` of a marker output is the
+// digest of the whole output.
+#[test]
+fn a_tool_call_of_a_marker_input_is_recorded_with_its_size_and_digest() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    let sha = "ab".repeat(32);
+    let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": sha});
+    a.record(
+        Some("c1"),
+        "tool_call",
+        json!({"task_id": "t1", "tool_name": "Write", "tool_input": marker}),
+    );
+    let got = a.read(Some("c1"), &all());
+    assert_eq!(got[0]["tool_input"], marker);
+    assert_eq!(super::output_digest(&marker).as_deref(), Some(sha.as_str()));
+}
+
 // A secret the crewmate holds (or the hook token) never reaches the file, wherever it sits in the input.
 #[test]
 fn secret_values_and_the_hook_token_are_redacted_by_name() {

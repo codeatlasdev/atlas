@@ -70,6 +70,7 @@ Map<String, Object?> approvalAnswerArgs({
   ApprovalRail? rail,
   String? comment,
   String? actionHash,
+  String? inputSha256,
 }) {
   var text = (comment ?? '').trim();
   if (text.length > approvalCommentMax) {
@@ -84,6 +85,9 @@ Map<String, Object?> approvalAnswerArgs({
     if (text.isNotEmpty) 'comment': text,
     // The call as it was shown: hostd refuses the answer when the call that waits is another.
     if (actionHash != null && actionHash.isNotEmpty) 'action_hash': actionHash,
+    // For a call whose event left its input out: the digest of the input the app showed before Allow (never on a deny).
+    if (allow && inputSha256 != null && inputSha256.isNotEmpty)
+      'input_sha256': inputSha256,
   };
 }
 
@@ -114,6 +118,9 @@ const approvalBypassDisabled = 'crew.approval.bypass_disabled';
 const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
 const approvalStale = 'crew.approval.stale';
+
+/// An Allow of a call whose input the event left out, without the digest of the input the app showed.
+const approvalInputUnseen = 'crew.approval.input_unseen';
 
 /// `crewmate_task` on an archived crewmate (args `{id}`).
 const crewmateArchived = 'crew.crewmate.archived';

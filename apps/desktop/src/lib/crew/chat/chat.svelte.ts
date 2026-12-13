@@ -210,6 +210,11 @@ export class ChatState {
 		return new VoiceAnswer(this.voiceDeps(), kind, submit, onview);
 	}
 
+	/** The whole input of an approval whose event left it out (`agent_approval_input`). */
+	approvalInput(paneKey: string, req: string): Promise<unknown> {
+		return crew.approvalInput(paneKey, req);
+	}
+
 	/** The transcript of an approval, as heard: hostd's rules decide (`agent_approve_voice`); the reply is its verdict. */
 	approvalVoice(paneKey: string, req: string, transcript: string): Promise<unknown> {
 		return crew.approveVoice(paneKey, req, transcript, voiceLang());

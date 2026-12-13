@@ -7,6 +7,10 @@
     "mobile_crew_limits_missed_skip": "b5631594712e",
     "mobile_crew_limits_none": "69d9f48accd7",
     "mobile_crew_limits_per_hour": "5be405e4f901",
+    "mobile_crew_limits_queued": "65249885c97a",
+    "mobile_crew_limits_queued_default_none": "e2ac25cf109d",
+    "mobile_crew_limits_queued_default_one": "9efb5766c510",
+    "mobile_crew_limits_queued_hint": "7328e644ead4",
     "mobile_crew_limits_quiet": "318d9715f1f6",
     "mobile_crew_limits_quiet_hint": "ef05ec1f52ee",
     "mobile_crew_limits_title": "de426ff2905e"

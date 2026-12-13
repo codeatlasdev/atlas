@@ -265,20 +265,49 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
 
   /// Accepting is two steps: the person sees what they are accepting, then confirms.
   bool _confirming = false;
+
+  /// What the dialog shows is what is accepted: a change that arrives while it is open waits for the next look.
+  List<ChainChange> _snapshot = const [];
   String? _acceptError;
 
-  String _statusLabel(String status) {
+  String _statusLabel(ChainChange x) {
     final l = context.l10n;
-    return switch (status) {
+    return switch (x.status) {
       'changed' => l.mobile_crew_audit_chain_status_changed,
       'shorter' => l.mobile_crew_audit_chain_status_shorter,
       'aged_out' => l.mobile_crew_audit_chain_status_aged_out,
       'too_long' => l.mobile_crew_audit_chain_status_too_long,
+      'contradicted' when x.lineSeq == null =>
+        l.mobile_crew_audit_chain_notice_deleted_more,
+      'contradicted' => l.mobile_crew_audit_chain_notice_deleted_alive(
+        x.log.replaceFirst('crewmate:', ''),
+      ),
       _ => l.mobile_crew_audit_chain_status_key_changed,
     };
   }
 
   String _short(String h) => h.length > 12 ? h.substring(0, 12) : h;
+
+  /// What the accept dialog says of one row: the history it replaces, the deletion line it calls false (with its seq), or
+  /// the overflow.
+  String _acceptRow(ChainChange x) {
+    final l = context.l10n;
+    if (x.status == 'contradicted') {
+      return x.lineSeq == null
+          ? l.mobile_crew_audit_chain_accept_more_row
+          : x.headSeq == null
+          ? l.mobile_crew_audit_chain_accept_deleted_row_no_pin(
+              x.log.replaceFirst('crewmate:', ''),
+              x.lineSeq!,
+            )
+          : l.mobile_crew_audit_chain_accept_deleted_row(
+              x.log.replaceFirst('crewmate:', ''),
+              x.lineSeq!,
+            );
+    }
+    if (x.headSeq == null) return '${x.log}\n${_statusLabel(x)}';
+    return '${l.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x)}';
+  }
 
   Future<void> _accept(List<ChainChange> changes) async {
     try {
@@ -341,11 +370,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: Text(
-                n.contradicted
-                    ? context.l10n.mobile_crew_audit_chain_notice_deleted_alive(
-                        n.log.replaceFirst('crewmate:', ''),
-                      )
-                    : n.unproven
+                n.unproven
                     ? context.l10n
                           .mobile_crew_audit_chain_notice_deleted_unproven(
                             n.log.replaceFirst('crewmate:', ''),
@@ -376,7 +401,10 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _confirming = !_confirming),
+                    onPressed: () => setState(() {
+                      if (!_confirming) _snapshot = changes;
+                      _confirming = !_confirming;
+                    }),
                     child: Text(context.l10n.mobile_crew_audit_chain_accept),
                   ),
                   if (_confirming) ...[
@@ -384,11 +412,8 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                       context.l10n.mobile_crew_audit_chain_accept_title,
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    for (final x in changes)
-                      Text(
-                        '${x.headSeq == null ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x.status)}',
-                        style: TextStyle(color: c.muted),
-                      ),
+                    for (final x in _snapshot)
+                      Text(_acceptRow(x), style: TextStyle(color: c.muted)),
                     Text(
                       context.l10n.mobile_crew_audit_chain_accept_hint,
                       style: TextStyle(color: c.muted),
@@ -398,7 +423,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     Row(
                       children: [
                         TextButton(
-                          onPressed: () => _accept(changes),
+                          onPressed: () => _accept(_snapshot),
                           child: Text(
                             context.l10n.mobile_crew_audit_chain_accept_confirm,
                           ),

@@ -390,6 +390,9 @@ pub struct Server {
     /// process to be gone from one that only asked for it.
     #[cfg(test)]
     signal_delay_ms: AtomicU64,
+    /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
+    #[cfg(test)]
+    spawn_delay_ms: AtomicU64,
 }
 
 impl Server {
@@ -409,6 +412,8 @@ impl Server {
             next: AtomicU64::new(1),
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
+            #[cfg(test)]
+            spawn_delay_ms: AtomicU64::new(0),
         })
     }
 
@@ -416,6 +421,13 @@ impl Server {
     #[cfg(test)]
     pub fn delay_signals(&self, delay: Duration) {
         self.signal_delay_ms
+            .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Test-only: from now on a spawn starts its process `delay` after it was asked for.
+    #[cfg(test)]
+    pub fn delay_spawns(&self, delay: Duration) {
+        self.spawn_delay_ms
             .store(delay.as_millis() as u64, Ordering::SeqCst);
     }
 
@@ -491,7 +503,14 @@ impl Server {
             drop(in_flight.take());
             let (resp, fd) = self.handle(who, frame.len, frame.msg);
             let fds: Vec<_> = fd.iter().map(|f| f.as_raw_fd()).collect();
-            wire::send(&conn, &resp, &fds)?;
+            if let Err(e) = wire::send(&conn, &resp, &fds) {
+                // A spawn whose answer nobody received (the client gave up waiting, or died): it never learns the session,
+                // so this is the only one that can end the process.
+                if let Response::Spawned { session, .. } = resp {
+                    let _ = self.signal(session, atlas_core::sys::SIGKILL);
+                }
+                return Err(e);
+            }
             in_flight = fd;
         }
     }
@@ -572,6 +591,13 @@ impl Server {
     }
 
     fn spawn(&self, s: &super::protocol::SpawnReq) -> io::Result<(Response, std::os::fd::OwnedFd)> {
+        #[cfg(test)]
+        {
+            let ms = self.spawn_delay_ms.load(Ordering::SeqCst);
+            if ms > 0 {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+        }
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
@@ -1518,6 +1544,28 @@ mod tests {
             cols: 80,
             rows: 24,
             task: None,
+        }
+    }
+
+    // A client that is gone when the helper answers a spawn (its reply timeout passed, or it died) never learns the session:
+    // the helper itself ends the process it started for it, or nothing would.
+    #[test]
+    fn a_spawn_whose_answer_cannot_be_delivered_ends_the_process_it_started() {
+        let r = rig();
+        // Prints nothing: the shared fake's banner would kill it with SIGPIPE on the closed socket, fix or not.
+        r.engine("claude", "/bin/sleep 600");
+        let (server_end, client_end) = std::os::unix::net::UnixStream::pair().unwrap();
+        super::wire::send(&client_end, &Request::Spawn(req(&r, Mode::Pipe, "")), &[]).unwrap();
+        drop(client_end);
+        assert!(r.server.connection(server_end).is_err());
+        let session = *r.server.sessions.lock().keys().next().expect("a session");
+        let start = Instant::now();
+        while !matches!(r.server.wait(session), Response::Exit { exited: true, .. }) {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the process outlived the spawn whose answer nobody received"
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 

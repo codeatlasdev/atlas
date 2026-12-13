@@ -1295,12 +1295,11 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 // Only a phone can be named, and only on a connection that names nobody (never a crewmate's).
                 let via = req.via.filter(|v| v.starts_with("phone:"));
                 tokio::spawn(async move {
-                    let work = answer(&hub, cmd, conn_id);
-                    let res = match via {
+                    let work = answer_line(&hub, cmd, conn_id, id, &tx);
+                    match via {
                         Some(via) => VIA.scope(via, work).await,
                         None => work.await,
-                    };
-                    let _ = tx.force(protocol::reply_failure(id, res));
+                    }
                 });
                 continue;
             }
@@ -1456,6 +1455,54 @@ tokio::task_local! {
     static VIA: String;
 }
 
+/// [`answer`] and queue its reply line on `tx`. The whole input of a held call (`agent_approval_input`) is serialized straight into
+/// its line, from the shared handle, with no copy of the value; the line is queued only if it fits under the connection's byte
+/// cap, else the read is refused (the client reads again when it reads), never forced into the memory of a client that stopped
+/// reading.
+pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: u64, tx: &Out) {
+    use crate::protocol::Failure;
+    let HostCmd::AgentApprovalInput { pane, req } = &cmd else {
+        let _ = tx.force(protocol::reply_failure(id, answer(hub, cmd, conn_id).await));
+        return;
+    };
+    // Whoever may not answer a call may not read what it is for either (a crewmate's own process, above all).
+    let input = crate::crew::approval::owner_only(&hub.origin_of(conn_id), "read a call's input")
+        .map_err(Failure::from)
+        .and_then(|()| hub.agents.approval_input(pane, req).map_err(Failure::from));
+    let input = match input {
+        Ok(input) => input,
+        Err(f) => {
+            let _ = tx.force(protocol::reply_failure(id, Err(f)));
+            return;
+        }
+    };
+    #[derive(serde::Serialize)]
+    struct Data<'a> {
+        tool_input: &'a Value,
+    }
+    #[derive(serde::Serialize)]
+    struct Line<'a> {
+        id: u64,
+        ok: bool,
+        data: Data<'a>,
+    }
+    let line = serde_json::to_string(&Line {
+        id,
+        ok: true,
+        data: Data { tool_input: &input },
+    });
+    let refused = match line {
+        Ok(line) => tx.send_within(line).err() == Some(crate::pty::Refused::Full),
+        Err(_) => true,
+    };
+    if refused {
+        let _ = tx.force(protocol::reply(
+            id,
+            Err("this connection has too much waiting to be sent: read again".into()),
+        ));
+    }
+}
+
 /// [`handle`] for every command, with the code of a failure that has one: the filesystem and `exec` (see
 /// `protocol::REPLY_CODES`). Every other failure is the text it always was.
 pub(crate) async fn answer(
@@ -1501,6 +1548,7 @@ pub(crate) async fn answer(
             comment,
             command_id,
             action_hash,
+            input_sha256,
         } => {
             // A crewmate's own process never answers a call: with its other tasks running while one is suspended, a command of
             // one task could otherwise answer the card of another (the owner's clients are not `crewmate:` connections).
@@ -1509,6 +1557,10 @@ pub(crate) async fn answer(
             // An answer for a call that is not the one waiting is refused; the call keeps waiting.
             hub.agents
                 .check_action_hash(&req, action_hash.as_deref())
+                .map_err(Failure::from)?;
+            // An allow of a call whose input the event left out is for a client that showed it: it names the digest it read.
+            hub.agents
+                .check_input_proof(&req, allow, input_sha256.as_deref())
                 .map_err(Failure::from)?;
             let answer = || {
                 hub.agents
@@ -1537,6 +1589,10 @@ pub(crate) async fn answer(
                     .map_err(Failure::from),
                 None => answer().map(|(v, _)| v).map_err(Failure::from),
             }
+        }
+        // Answered by [`answer_line`], which writes the input straight into the reply.
+        HostCmd::AgentApprovalInput { .. } => {
+            Err("agent_approval_input is answered line by line".into())
         }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
@@ -2042,6 +2098,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::AgentApprove { .. }
+        | HostCmd::AgentApprovalInput { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

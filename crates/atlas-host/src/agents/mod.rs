@@ -19,6 +19,7 @@ mod tests;
 pub mod tree;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -122,9 +123,85 @@ impl Answer {
     }
 }
 
-/// A prompt waiting for a remote answer: (pane, its `agent_approval` event, answer channel).
-/// The answer carries who gave it (`desktop`, `phone:<node>`, `telegram:<chat>`): the crew audit records it.
-type Pending = (String, Value, oneshot::Sender<Answer>);
+/// What of a tool's input or output an event may carry: the most a field is charged by `hook_server::parsed_cost`, which is
+/// about a third of the memory it holds. The events live in a ring of 256 that a slow receiver (the audit's writer) keeps
+/// after the call was answered and its body released, so what is put in them is bounded: each event holds at most two such
+/// fields (an input and an output of one body), about 1.4 MiB each, which makes the ring at most about 700 MiB.
+pub(crate) const EVENT_FIELD_COST: usize = 4 * 1024 * 1024;
+
+/// `(bytes, sha256)` of what an event's `tool_input_omitted` (or `tool_output_omitted`) says was left out of it, else `None`.
+/// The field is hostd's: [`put`] writes it and nothing an agent sends reaches the top level of an event, so it is the one
+/// thing a consumer asks. It never reads inside `tool_input`: an agent writes that, and an input that looks like an omission
+/// is an input.
+pub(crate) fn omitted<'a>(event: &'a Value, key: &str) -> Option<(u64, &'a str)> {
+    let o = event.get(key)?.as_object()?;
+    Some((o.get("bytes")?.as_u64()?, o.get("sha256")?.as_str()?))
+}
+
+/// What [`put`] writes in place of `value` when it is too large for an event: `{"bytes": n, "sha256": hex}`, the digest being
+/// the one the audit keeps of an output (`audit::output_digest`: the text of a string, the compact JSON of anything else), so
+/// a record made from it names the same bytes the whole would have. A string is charged at [`COPIES`] times its length and is
+/// never scanned as if it were JSON (its commas and brackets are text); anything else by what it parses to.
+fn omission(value: &Value) -> Option<Value> {
+    use sha2::{Digest, Sha256};
+    let own;
+    let bytes: &[u8] = match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => return None,
+        Value::String(s) => {
+            if hook_server::COPIES * s.len() <= EVENT_FIELD_COST {
+                return None;
+            }
+            s.as_bytes()
+        }
+        other => {
+            own = serde_json::to_vec(other).unwrap_or_default();
+            if hook_server::parsed_cost(&own) <= EVENT_FIELD_COST {
+                return None;
+            }
+            &own
+        }
+    };
+    Some(json!({"bytes": bytes.len(), "sha256": hex::encode(Sha256::digest(bytes))}))
+}
+
+/// Put `value` into `event` as `key`: itself when it is small, else `key: null` and `<key>_omitted: {bytes, sha256}`.
+/// `true` when it was left out.
+pub(crate) fn put(event: &mut Value, key: &str, value: &Value) -> bool {
+    match omission(value) {
+        None => {
+            event[key] = value.clone();
+            false
+        }
+        Some(o) => {
+            event[key] = Value::Null;
+            event[format!("{key}_omitted")] = o;
+            true
+        }
+    }
+}
+
+/// The longest tool name an event carries, in characters (an ellipsis included).
+const TOOL_NAME_MAX: usize = 128;
+
+/// A tool name as an event carries it: a string cut at [`TOOL_NAME_MAX`] characters, the last one an ellipsis (`…`) when it was
+/// cut, else `null`. What an agent sent as a name is data of its own choosing and lives in the ring of events after the call: it
+/// is never copied whole, and never as anything but text.
+fn tool_name(p: &Value) -> Value {
+    p["tool_name"].as_str().map_or(Value::Null, |s| {
+        let mut name: String = s.chars().take(TOOL_NAME_MAX).collect();
+        if s.chars().nth(TOOL_NAME_MAX).is_some() {
+            name.pop();
+            name.push('…');
+        }
+        Value::String(name)
+    })
+}
+
+/// A prompt waiting for a remote answer: (pane, its `agent_approval` event, answer channel, the call's whole input when the
+/// event left it out because it was too large). The answer carries who gave it (`desktop`, `phone:<node>`, `telegram:<chat>`):
+/// the crew audit records it. The whole input lives here, charged to the call that waits, and not in the ring of events; it is
+/// shared, so a read takes a handle and never copies it under the lock.
+type Pending = (String, Value, oneshot::Sender<Answer>, Option<Arc<Value>>);
 
 /// A prompt [`AgentHub::open`] announced, to wait on with [`AgentHub::wait`].
 pub struct Prompt {
@@ -366,25 +443,24 @@ impl AgentHub {
         // One step per tool call: Claude/Codex send pre/post_tool_use, omp sends `tool_call` (its tool_execution_*
         // events are the same call again and are not counted).
         if matches!(payload_ev, "pre_tool_use" | "post_tool_use" | "tool_call") {
-            let _ = self.tx.send(json!({
-                "ev": "agent_step",
-                "pane_key": out.0,
-                "tool_name": p["tool_name"],
-                "tool_input": p["tool_input"],
-                // What the tool printed, when the hook reports it (Claude's `post_tool_use` sends `tool_response`).
-                "tool_output": p["tool_response"],
-            }));
+            let mut ev = json!({"ev": "agent_step", "pane_key": out.0, "tool_name": tool_name(p)});
+            put(&mut ev, "tool_input", &p["tool_input"]);
+            // What the tool printed, when the hook reports it (Claude's `post_tool_use` sends `tool_response`).
+            put(&mut ev, "tool_output", &p["tool_response"]);
+            let _ = self.tx.send(ev);
         }
         // omp reports what a tool printed when it ends (`tool_execution_end`), apart from the call it reported
         // earlier (`tool_call`): not a step of its own, so it travels as its own event for the crew's guards.
         if payload_ev == "tool_execution_end" {
-            let _ = self.tx.send(json!({
+            let mut ev = json!({
                 "ev": "agent_tool_output",
                 "pane_key": out.0,
-                "tool_name": p["tool_name"],
-                "tool_output": p["tool_output"],
-                "is_error": p["is_error"],
-            }));
+                "tool_name": tool_name(p),
+                // Only a bool: anything else an agent sent is not a verdict.
+                "is_error": p["is_error"].as_bool(),
+            });
+            put(&mut ev, "tool_output", &p["tool_output"]);
+            let _ = self.tx.send(ev);
         }
         if changed || self.heartbeat_due(&out.0, now) {
             self.push_status(&out.0, &out.1, now);
@@ -501,9 +577,11 @@ impl AgentHub {
             "pane_key": pane,
             "agent": agent,
             "req": req,
-            "tool_name": payload["tool_name"],
-            "tool_input": payload["tool_input"],
+            "tool_name": tool_name(payload),
         });
+        // A call too large for the ring keeps its whole input here, with the prompt, while it waits.
+        let whole = put(&mut event, "tool_input", &payload["tool_input"])
+            .then(|| Arc::new(payload["tool_input"].clone()));
         if let Some(rail) = rail {
             event["rail"] = json!(rail);
         }
@@ -518,7 +596,7 @@ impl AgentHub {
         }
         self.pending
             .lock()
-            .insert(req.clone(), (pane.to_string(), event.clone(), otx));
+            .insert(req.clone(), (pane.to_string(), event.clone(), otx, whole));
         let _ = self.tx.send(event);
         Some(Prompt {
             req,
@@ -571,7 +649,7 @@ impl AgentHub {
     /// so every client shows it as it is.
     pub fn mark_suspended(&self, req: &str) {
         let mut p = self.pending.lock();
-        let Some((_, ev, _)) = p.get_mut(req) else {
+        let Some((_, ev, _, _)) = p.get_mut(req) else {
             return;
         };
         ev["suspended"] = json!(true);
@@ -580,7 +658,7 @@ impl AgentHub {
 
     /// Take `req` away without an answer (its task was cancelled): its waiter sees the prompt go, clients are told it ended.
     pub fn forget(&self, req: &str) {
-        let Some((pane, _, _)) = self.pending.lock().remove(req) else {
+        let Some((pane, _, _, _)) = self.pending.lock().remove(req) else {
             return;
         };
         let _ = self.tx.send(json!({
@@ -606,12 +684,59 @@ impl AgentHub {
     pub fn answer(&self, pane: &str, req: &str, answer: Answer) -> Result<(), String> {
         let mut p = self.pending.lock();
         match p.get(req) {
-            Some((owner, _, _)) if owner == pane => {}
+            Some((owner, _, _, _)) if owner == pane => {}
             _ => return Err("no such pending request".into()),
         }
-        let (_, _, tx) = p.remove(req).expect("checked above");
+        let (_, _, tx, _) = p.remove(req).expect("checked above");
         tx.send(answer)
             .map_err(|_| "no such pending request".to_string())
+    }
+
+    /// The whole input of the call `req` of `pane` waits on, for a client that is to answer it: what its event left out because
+    /// it was too large (`tool_input_omitted`), else the input the event carries. Read-only. An error once the prompt is not
+    /// waiting (answered, expired, cancelled) or is another pane's, like [`answer`](Self::answer).
+    pub fn approval_input(&self, pane: &str, req: &str) -> Result<Arc<Value>, String> {
+        match self.pending.lock().get(req) {
+            Some((owner, ev, _, whole)) if owner == pane => Ok(whole
+                .clone()
+                .unwrap_or_else(|| Arc::new(ev["tool_input"].clone()))),
+            _ => Err("no such pending request".into()),
+        }
+    }
+
+    /// Whether an answer may go ahead as far as the input of the call `req` waits on is concerned: an allow of a call whose event
+    /// left the input out (`tool_input_omitted`) must carry the `input_sha256` of what was left out, which a client sends once it
+    /// has read the input (`agent_approval_input`) and put it on screen; a client that did not is refused with
+    /// `crew.approval.input_unseen` and the call keeps waiting. A deny never needs it, nor does a call whose event holds its
+    /// input. A request that is not waiting passes: the answer itself says what is wrong with it.
+    pub fn check_input_proof(
+        &self,
+        req: &str,
+        allow: bool,
+        input_sha256: Option<&str>,
+    ) -> Result<(), atlas_core::progress::Coded> {
+        if !allow {
+            return Ok(());
+        }
+        let held = self.pending.lock();
+        match held
+            .get(req)
+            .and_then(|(_, ev, _, _)| omitted(ev, "tool_input_omitted"))
+        {
+            Some((_, sha)) if input_sha256 != Some(sha) => {
+                Err(crate::crew::approval::input_unseen())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the call `req` waits on has an input its event left out (`tool_input_omitted`): a person who cannot read it
+    /// (Telegram, a voice) must not allow it.
+    pub fn input_omitted(&self, req: &str) -> bool {
+        self.pending
+            .lock()
+            .get(req)
+            .is_some_and(|(_, ev, _, _)| omitted(ev, "tool_input_omitted").is_some())
     }
 
     /// Whether an answer that names `action_hash` is for the call `req` waits on: `crew.approval.stale` when it is
@@ -628,7 +753,7 @@ impl AgentHub {
         let held = self.pending.lock();
         match held
             .get(req)
-            .and_then(|(_, ev, _)| ev["action_hash"].as_str())
+            .and_then(|(_, ev, _, _)| ev["action_hash"].as_str())
         {
             Some(h) if h != given => Err(crate::crew::approval::stale()),
             _ => Ok(()),
@@ -638,7 +763,7 @@ impl AgentHub {
     /// End a pending prompt hostd itself decided now (the mode changed, a task grant covers it): same as
     /// [`answer`](Self::answer) without a pane check. `false` when it was no longer waiting.
     pub fn resolve(&self, req: &str, answer: Answer) -> bool {
-        let Some((_, _, tx)) = self.pending.lock().remove(req) else {
+        let Some((_, _, tx, _)) = self.pending.lock().remove(req) else {
             return false;
         };
         tx.send(answer).is_ok()
@@ -651,7 +776,7 @@ impl AgentHub {
             .pending
             .lock()
             .values()
-            .map(|(_, ev, _)| ev.clone())
+            .map(|(_, ev, _, _)| ev.clone())
             .collect();
         all.extend(self.mirrored.lock().values().cloned());
         all

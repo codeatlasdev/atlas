@@ -367,6 +367,10 @@ async fn output_lines_to(
     }
     let _ = exec;
     let mut c = tokio_cmd(&cmd);
+    // Nothing to send: a CLI that reads its stdin to the end before it starts (`omp -p`, `opencode run`, codex) gets its EOF at once
+    // and not hostd's own stdin, which an open pipe or a terminal never ends (the reply summary hung on it, #1060). Through the
+    // helper the same is done by closing hostd's end of the socket (`output_isolated`).
+    c.stdin(std::process::Stdio::null());
     c.stdout(std::process::Stdio::piped());
     c.stderr(std::process::Stdio::piped());
     let out = TurnProc::spawn(&mut c)
@@ -510,12 +514,32 @@ fn stream(fd: std::os::fd::OwnedFd) -> std::io::Result<tokio::net::UnixStream> {
     tokio::net::UnixStream::from_std(s)
 }
 
-/// How many helper sessions are being ended (signalled, and not yet seen gone).
+/// How many helper sessions are being started or ended (see [`Counted`]).
 #[cfg(unix)]
 static ENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// How many helper-run turns are being ended and are not gone yet: the old hostd of a live upgrade waits for none
-/// before it tells its successor to go on (`runner::handoff::end_turns`).
+/// One unit of [`ending`] for as long as it lives.
+#[cfg(unix)]
+struct Counted;
+
+#[cfg(unix)]
+impl Counted {
+    fn new() -> Self {
+        ENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Counted {
+    fn drop(&mut self) {
+        ENDING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// How many helper spawns are waiting for their answer, plus helper sessions that are being ended and are not gone yet: the
+/// old hostd of a live upgrade waits for none before it tells its successor to go on (`runner::handoff::end_turns`). A spawn
+/// counts although the turn that asked for it is gone (its future was dropped): the process it starts is ended by its job.
 #[cfg(unix)]
 pub(crate) fn ending() -> usize {
     ENDING.load(std::sync::atomic::Ordering::SeqCst)
@@ -542,13 +566,13 @@ impl Session {
         }
         let (client, session) = (self.client.clone(), self.session);
         // Counted until the process is gone, so a handover can wait for it (`ending`) before its exit takes this thread.
-        ENDING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let counted = Counted::new();
         // Off the caller's thread: the helper answers quickly, but this may run in a runtime.
         std::thread::spawn(move || {
+            let _counted = counted;
             if client.signal(session, atlas_core::sys::SIGKILL).is_ok() {
                 client.wait_exit(session);
             }
-            ENDING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
 }
@@ -569,17 +593,19 @@ async fn spawn_isolated(
 ) -> Result<(Session, tokio::net::UnixStream), String> {
     let req = wire_req(user, cmd);
     let c = client.clone();
-    // The session guard is made where the helper's answer arrives, not after this future was polled again: a turn
-    // dropped meanwhile (a busy runtime) drops the finished job's result, and that ends the process it started.
-    let (session, fd) = tokio::task::spawn_blocking(move || {
-        c.spawn(&req).map(|(sp, fd)| {
-            let session = Session {
-                client: c,
-                session: sp.session,
-                live: true,
-            };
-            (session, fd)
-        })
+    // The job owns the session from the moment the helper answers: a caller dropped while the helper is still starting the
+    // process (the turn aborted) leaves the job to run on, and the result it cannot deliver is dropped here, which ends the
+    // process. Counted until then, so the handover does not exit with a process the helper is about to start.
+    let counted = Counted::new();
+    let (session, fd, _) = tokio::task::spawn_blocking(move || {
+        let (sp, fd) = c.spawn(&req)?;
+        let session = Session {
+            client: c,
+            session: sp.session,
+            live: true,
+        };
+        // Dropped last: a session that ends is counted by then.
+        Ok::<_, std::io::Error>((session, fd, counted))
     })
     .await
     .map_err(|e| e.to_string())?

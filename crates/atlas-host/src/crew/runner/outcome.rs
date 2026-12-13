@@ -25,6 +25,13 @@ fn clean_title(raw: &str) -> Option<String> {
 /// Steps kept on one task: the first ones; the audit keeps every call.
 pub(super) const MAX_STEPS: usize = 50;
 
+/// The first string of a tool's input: what a step names. An input too large for an event is not in it (`null`): no target.
+fn step_target(tool_input: &serde_json::Value) -> Option<&str> {
+    tool_input
+        .as_object()
+        .and_then(|m| m.values().find_map(|v| v.as_str()))
+}
+
 /// A tool call as the task's step list shows it: the tool and the first string of its input (a command, a
 /// path), cut at 80 characters, under the task's title. A terminal agent's hook and a headless engine's own
 /// output both become steps through this, so the two read the same.
@@ -37,17 +44,14 @@ pub(super) fn tool_step(
 ) -> Step {
     // What the chat, the phone and Telegram show: a leased value the command carried never reaches them. Scrubbed whole,
     // then cut: a value that crossed the cut would no longer match, and its first characters would be shown.
-    let target = tool_input
-        .as_object()
-        .and_then(|m| m.values().find_map(|v| v.as_str()))
-        .map(|s| {
-            hub.crew
-                .audit
-                .scrubbed_full(crewmate_id, s)
-                .chars()
-                .take(80)
-                .collect::<String>()
-        });
+    let target = step_target(tool_input).map(|s| {
+        hub.crew
+            .audit
+            .scrubbed_full(crewmate_id, s)
+            .chars()
+            .take(80)
+            .collect::<String>()
+    });
     let text = match target {
         Some(t) => format!("{tool_name} {t}"),
         None => tool_name.to_string(),

@@ -207,6 +207,9 @@ done
 
     #[tokio::test]
     async fn lsp_commands_and_pushes_over_the_wire() {
+        if atlas_core::own_process::in_own_process() {
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         // The registry resolves `rust-analyzer` from PATH first (probing `--version`).
         let bin = tmp.path().join("bin");
@@ -222,7 +225,7 @@ done
         .unwrap();
         std::fs::set_permissions(&ra, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = format!("{}:/usr/bin:/bin", bin.display());
-        // SAFETY: set before the server starts; this test owns the process env for PATH.
+        // SAFETY: set before the server starts; this process runs this test only.
         unsafe { std::env::set_var("PATH", &path) };
 
         let dir = tmp.path().join("hostd");

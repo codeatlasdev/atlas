@@ -24,6 +24,9 @@ mod tests {
 
     #[test]
     fn test_expand_tilde() {
+        if crate::own_process::in_own_process() {
+            return;
+        }
         // An absolute home on this OS (`C:\…` on Windows, where `/home/dev` is not absolute).
         let home = std::env::temp_dir().join("home-dev");
         unsafe { std::env::set_var("HOME", &home) };

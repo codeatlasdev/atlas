@@ -18,7 +18,7 @@
 		type ApprovalAnswer,
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import { fmtTime, formatApprovalInput, inputOmitted } from "./taskView.ts";
+	import { fmtTime, formatApprovalInput, inputOmitted, moreBelow } from "./taskView.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { ChatState } from "./chat.svelte.ts";
@@ -67,6 +67,21 @@
 		};
 	});
 	const full = $derived(loaded?.req === pa.req ? loaded : undefined);
+	/** What the box shows: every argument of the input, whole when it was read from hostd, else the one the event carries. */
+	const shown = $derived(formatApprovalInput(pa.tool_name ?? "", omitted ? full?.input : pa.tool_input));
+	/** The scrolling box of the input, and whether more of it is below what is visible: the cue says to scroll. */
+	let box = $state<HTMLElement | undefined>();
+	let more = $state(false);
+	const measure = () => (more = !!box && moreBelow(box));
+	$effect(() => {
+		void shown;
+		if (!box) return;
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(measure);
+		ro.observe(box);
+		return () => ro.disconnect();
+	});
 	const failed = $derived(loadError?.req === pa.req ? loadError : undefined);
 	const canAllow = $derived(!omitted || full !== undefined);
 	/**
@@ -83,7 +98,12 @@
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
-		onanswer(pa.pane_key, pa.req, makeAnswer(allow, scope, note, pa.action_hash));
+		// Only an Allow of an input that is on screen names its digest: hostd refuses one that does not.
+		onanswer(
+			pa.pane_key,
+			pa.req,
+			makeAnswer(allow, scope, note, pa.action_hash, full ? omitted?.sha256 : undefined),
+		);
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.defaultPrevented || e.isComposing) return;
@@ -113,6 +133,13 @@
 	);
 </script>
 
+{#snippet inputBox()}
+	<pre class="approval-input approval-input-large" bind:this={box} onscroll={measure}>{shown}</pre>
+	{#if more}
+		<div class="approval-more">{m.crew_chat_approval_input_more()}</div>
+	{/if}
+{/snippet}
+
 {#if answered}
 	<div class="approval-answered" in:msgIn>
 		{#if answered.allow}<Check size={12} aria-hidden="true" />{:else}<X size={12} aria-hidden="true" />{/if}
@@ -129,10 +156,7 @@
 				{m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) })}
 			</div>
 			{#if full}
-				<pre class="approval-input approval-input-large">{formatApprovalInput(
-						pa.tool_name ?? "",
-						full.input,
-					)}</pre>
+				{@render inputBox()}
 			{:else if failed}
 				<div class="approval-rail">{m.crew_chat_approval_input_failed()}</div>
 				<Button size="sm" variant="ghost" onclick={() => ((loadError = undefined), attempt++)}>
@@ -142,7 +166,7 @@
 				<div class="approval-rail">{m.crew_chat_approval_input_loading()}</div>
 			{/if}
 		{:else}
-			<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
+			{@render inputBox()}
 		{/if}
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
@@ -223,10 +247,15 @@
 		white-space: pre-wrap;
 		word-break: break-all;
 	}
-	/* The whole input of a large call: a box of its own that scrolls, so Allow and Deny stay in reach. */
+	/* The whole input of a call: a box of its own that scrolls, so Allow and Deny stay in reach however many arguments it has. */
 	.approval-input-large {
 		max-height: 40vh;
 		overflow: auto;
+	}
+	.approval-more {
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+		margin: -2px 0 4px;
 	}
 	.approval-rail {
 		font-size: 12px;

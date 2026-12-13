@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../../../../testdata/crew/crewmate_task_prove_ui.json" with { type: "json" };
 import attachmentsFixture from "../../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
@@ -28,8 +28,11 @@ const { ChatState } = await import("./chat.svelte.ts");
 const { clearAttachmentCache } = await import("../attachmentCache.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
+// Put back when the file ends: the next file in the process (the i18n compile) loads its plugin through an object URL (#1186).
+const { createObjectURL, revokeObjectURL } = URL;
 URL.createObjectURL = () => "blob:test/x";
 URL.revokeObjectURL = () => {};
+afterAll(() => Object.assign(URL, { createObjectURL, revokeObjectURL }));
 
 let done: (() => void) | undefined;
 beforeEach(() => {

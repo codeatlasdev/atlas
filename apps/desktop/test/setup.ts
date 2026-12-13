@@ -5,6 +5,7 @@
  * real runes. `#lib/*` resolves through package.json `imports` like in the app.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { jest } from "bun:test";
 import { plugin } from "bun";
 import { compile, compileModule } from "svelte/compiler";
 import { compileMessages } from "../scripts/paraglide.ts";
@@ -38,6 +39,17 @@ HTMLElement.prototype.hidePopover ??= function () {
 const matches = Element.prototype.matches;
 Element.prototype.matches = function (selector) {
 	return selector === ":popover-open" ? open.has(this) : matches.call(this, selector);
+};
+
+// Bun's fake timers take over the native timers, which is what happy-dom's `setTimeout` schedules on, and happy-dom
+// batches every zero-delay timeout into one native timer. A zero-delay timeout still pending when `useRealTimers()`
+// runs is dropped with that timer, but happy-dom keeps waiting for it: every later `setTimeout(fn, 0)` in the process
+// queues behind it and never fires (#1186: the tour, the crew setup and the debug agent tests hung after
+// blinkRest.test.ts in one process). Run what is pending first, so the batch is spent when the real timers come back.
+const useRealTimers = jest.useRealTimers.bind(jest);
+jest.useRealTimers = () => {
+	jest.runOnlyPendingTimers();
+	return useRealTimers();
 };
 
 plugin({

@@ -333,7 +333,7 @@ async fn a_helper_that_answers_slow_late_every_time_is_asked_for_a_bounded_time(
     assert_eq!(status, 403);
     let asks = asked.load(std::sync::atomic::Ordering::SeqCst);
     assert!(
-        asks < BUSY_TRIES && asks >= 2,
+        (2..BUSY_TRIES).contains(&asks),
         "stopped by the time, not the count: {asks} asks"
     );
     assert!(

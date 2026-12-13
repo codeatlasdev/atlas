@@ -103,9 +103,27 @@ enum Mode {
 
 /// How often a call asks again when the helper says it is busy, and how long it waits between asks.
 #[cfg(unix)]
-const BUSY_TRIES: usize = 8;
+pub(crate) const BUSY_TRIES: usize = 8;
 #[cfg(unix)]
-const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+pub(crate) const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// How long a call goes on asking again after a `Busy` or `Slow` answer, whatever the count: the pauses are small, a lookup
+/// that answers late is not.
+#[cfg(unix)]
+pub(crate) const RETRY_FOR: std::time::Duration = MAX_WAIT;
+
+/// Why a helper's answer is worth asking again for a moment: it is full, or its lookup ran out of time by a little.
+#[cfg(unix)]
+fn retry_reason(e: &std::io::Error) -> Option<&'static str> {
+    use crate::crew::spawn::client::{is_busy, is_slow};
+    if is_busy(e) {
+        Some("helper_busy")
+    } else if is_slow(e) {
+        Some("helper_slow")
+    } else {
+        None
+    }
+}
 
 /// How long a helper that lacks the capability is believed.
 #[cfg(unix)]
@@ -142,16 +160,18 @@ impl Binder {
             return Verdict::Serve { bound: false };
         }
         let mut tries = 0;
+        let started = std::time::Instant::now();
         let found = loop {
             let (c, user) = (client.clone(), iso.user.clone());
             match tokio::task::spawn_blocking(move || c.peer_task(&user, peer, local)).await {
                 Ok(Ok(f)) => break f,
-                // The helper runs as many lookups as it allows (every crewmate counts): a lookup takes milliseconds, so a
-                // call tries again a few times before it is refused.
-                Ok(Err(e)) if crate::crew::spawn::client::is_busy(&e) => {
+                // The helper runs as many lookups as it allows (every crewmate counts), or its lookup ran out of time by a
+                // little: a lookup takes milliseconds, so a call tries again a few times, for [`RETRY_FOR`] at the most,
+                // before it is refused (with its own reason: a full helper and a slow machine are not the same to an owner).
+                Ok(Err(e)) if retry_reason(&e).is_some() => {
                     tries += 1;
-                    if tries >= BUSY_TRIES {
-                        return Verdict::Refuse("helper_busy".into());
+                    if tries >= BUSY_TRIES || started.elapsed() >= RETRY_FOR {
+                        return Verdict::Refuse(retry_reason(&e).unwrap_or("helper_busy").into());
                     }
                     tokio::time::sleep(BUSY_PAUSE).await;
                 }

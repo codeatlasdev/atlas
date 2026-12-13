@@ -305,22 +305,29 @@ mod tests {
     }
 
     // Local time follows the machine's zone: `TZ` on unix. The zone is read once per process (jiff caches it
-    // for five minutes), so each test owns one zone and the suite runs under nextest, one process per
-    // test; a second zone in the same process is refused instead of passing on the first one's clock.
+    // for five minutes), so each test owns one zone: it runs in a process of its own (`in_own_process`, as under
+    // nextest); a second zone in the same process is refused instead of passing on the first one's clock.
+    /// `false` in the process that only ran this test in a child: the caller returns.
     #[cfg(unix)]
-    fn set_zone(tz: &str) {
+    fn set_zone(tz: &str) -> bool {
+        if crate::own_process::in_own_process() {
+            return false;
+        }
         static SET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let first = SET.get_or_init(|| {
             // SAFETY: first thing the test does, before any local-time read; the process runs this one test.
             unsafe { std::env::set_var("TZ", tz) };
             tz.to_string()
         });
-        assert_eq!(first, tz, "one zone per process: run with `cargo nextest`");
+        assert_eq!(first, tz, "one zone per process");
+        true
     }
 
     #[cfg(unix)]
     fn local_text_in(tz: &str, rfc: &str, hms: &str, date_hm: &str) {
-        set_zone(tz);
+        if !set_zone(tz) {
+            return;
+        }
         let t = at(1_794_909_605, 123_456_789); // 2026-11-17T10:00:05.123456789Z
         assert_eq!(local_rfc3339_millis(t), rfc);
         assert_eq!(local_hms(t), hms);
@@ -396,7 +403,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn local_text_in_berlin_follows_the_dst_changes() {
-        set_zone("Europe/Berlin");
+        if !set_zone("Europe/Berlin") {
+            return;
+        }
         // 2026-03-29: 00:30Z is 01:30 CET (+01:00), 01:00Z is 03:00 CEST (+02:00).
         assert_eq!(
             local_rfc3339_millis(at(1_774_744_200, 0)),
@@ -422,7 +431,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn berlin_seconds_of_day_are_wall_clock_and_a_gap_has_no_second() {
-        set_zone("Europe/Berlin");
+        if !set_zone("Europe/Berlin") {
+            return;
+        }
         let ms = |secs: u64| secs * 1000;
         // 2026-03-29T01:00Z is 03:00 CEST: wall clock, not elapsed time (which would be 02:00).
         assert_eq!(local_secs_of_day(ms(1_774_746_000)), 3 * 3600);
@@ -464,7 +475,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn sao_paulo_midnight_gap_of_2018() {
-        set_zone("America/Sao_Paulo");
+        if !set_zone("America/Sao_Paulo") {
+            return;
+        }
         let ms = |secs: u64| secs * 1000;
         // 2018-11-04 00:00 did not exist (clocks went to 01:00).
         let day = ms(1_541_332_800);
@@ -478,7 +491,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn utc_seconds_of_day_and_local_midnight() {
-        set_zone("UTC");
+        if !set_zone("UTC") {
+            return;
+        }
         let ms = |secs: u64| secs * 1000;
         assert_eq!(local_secs_of_day(ms(1_794_909_605)), 10 * 3600 + 5);
         assert_eq!(

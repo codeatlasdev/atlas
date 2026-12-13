@@ -590,7 +590,7 @@ async fn what_a_phone_does_through_the_relay_is_audited_as_the_phone_s() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_relay_dials_a_crew_server_on_its_registered_port() {
-    if crate::own_process::in_own_process() {
+    if atlas_core::own_process::in_own_process() {
         return;
     }
     use std::os::unix::fs::PermissionsExt as _;

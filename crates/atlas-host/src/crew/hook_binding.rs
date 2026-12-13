@@ -103,9 +103,9 @@ enum Mode {
 
 /// How often a call asks again when the helper says it is busy, and how long it waits between asks.
 #[cfg(unix)]
-const BUSY_TRIES: usize = 8;
+pub(crate) const BUSY_TRIES: usize = 8;
 #[cfg(unix)]
-const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+pub(crate) const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// How long a helper that lacks the capability is believed.
 #[cfg(unix)]

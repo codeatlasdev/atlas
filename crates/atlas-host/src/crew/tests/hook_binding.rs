@@ -668,6 +668,45 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
     }
 }
 
+// A helper that is busy for ever (a flood, a machine that never catches up) never lets a call through and never keeps it waiting:
+// the call is asked `BUSY_TRIES` times, `BUSY_PAUSE` apart, and then refused with `helper_busy` (403, the route never runs). Without
+// the bound the call would wait for ever, so it is run under a timeout of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_is_always_busy_ends_the_call_refused_after_the_retry_bound() {
+    use crate::crew::hook_binding::{BUSY_PAUSE, BUSY_TRIES};
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("busy-helper.sock");
+    let asked = helper_that_is_busy(&setup.socket, usize::MAX);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+    let start = std::time::Instant::now();
+    let status = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        post(&port, &ta, "/hook/claude", &ev),
+    )
+    .await
+    .expect("a helper that is busy for ever must end the call, not hold it");
+    let took = start.elapsed();
+    assert_eq!(status, 403, "busy is a refusal, never a pass");
+    assert_eq!(
+        asked.load(std::sync::atomic::Ordering::SeqCst),
+        BUSY_TRIES,
+        "asked exactly the bound"
+    );
+    // The pauses between the asks, plus room for a loaded machine: far under what an unbounded retry would take.
+    assert!(
+        took < BUSY_PAUSE * BUSY_TRIES as u32 + std::time::Duration::from_secs(3),
+        "{took:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // L1 of the review: an ended task cannot mark itself a UI task through its pane key (the claim of the docs, on every platform).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ended_tasks_pane_cannot_set_ui_and_a_running_ones_can() {

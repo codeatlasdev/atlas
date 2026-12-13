@@ -40,7 +40,9 @@ const row = (name: string, cpu = 1) => ({
 });
 
 /** A running project with the given services, one metrics sample taken (so the timeline has bands). */
-function running(names: string[], id = "shop") {
+// Its own project id: `metrics` keeps a project's history by slot, so samples at the wall clock left on "shop" made
+// liveCharts.test.ts (a fixed clock in 2023, same id) draw nothing after it in the same process (#1186).
+function running(names: string[], id = "rows") {
 	const project = {
 		...views.detected,
 		id,
@@ -91,7 +93,7 @@ test("the same rows sent again do not hand the charts a new set of names or move
 		attributes: true,
 		characterData: true,
 	});
-	for (let i = 0; i < 3; i++) resend("shop", ["api", "web"], 1 + i);
+	for (let i = 0; i < 3; i++) resend("rows", ["api", "web"], 1 + i);
 	await Promise.resolve();
 	expect(globalThis.__chartNames).toEqual([["api", "web"]]);
 	expect(mo.takeRecords().length + touched.length).toBe(0);
@@ -100,9 +102,9 @@ test("the same rows sent again do not hand the charts a new set of names or move
 
 test("a service that appears or goes does reach the charts and the timeline lanes", () => {
 	const t = open(running(["api", "web"]));
-	resend("shop", ["api", "web", "worker"]);
+	resend("rows", ["api", "web", "worker"]);
 	expect(globalThis.__chartNames.at(-1)).toEqual(["api", "web", "worker"]);
-	resend("shop", ["api", "worker"]);
+	resend("rows", ["api", "worker"]);
 	expect(globalThis.__chartNames.at(-1)).toEqual(["api", "worker"]);
 	expect([...t.querySelectorAll(".tl .lane .label")].map((l) => l.textContent)).toEqual(["api", "worker"]);
 });
@@ -113,7 +115,7 @@ test("a service that appears or goes does reach the charts and the timeline lane
 test("a new sample moves the timeline's right edge to the sample's time, whatever the wall clock says", () => {
 	setSystemTime(Date.now());
 	try {
-		// Its own project: `metrics` is one store for the process, and a history other files left on "shop" can already
+		// Its own project: `metrics` is one store for the process, and a history other files left on "rows" can already
 		// fill the whole window, where no new sample moves anything.
 		const t = open(running(["api"], "edge"));
 		const band = () => t.querySelector(".tl .band")?.getAttribute("style");

@@ -833,3 +833,120 @@ async fn a_polled_event_of_a_repository_outside_the_group_starts_no_task_and_is_
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// Incident #923 item 9 (#1058): the Manager's tasks opened issues and were then started by their own `issue_opened`
+// (193 of 268 turns). A real hostd and a real agent hook stream: Nami's task runs `gh issue create`, which prints the URL
+// of the issue it made; the next polls see GitHub list that issue as opened. Nami starts nothing for it and audits why;
+// Zoro, who listens for the same event and did not create the issue, starts a task; and an issue a person opened is
+// Nami's to triage as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_a_crewmate_created_does_not_start_it_while_another_crewmate_still_starts() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    for (n, who) in [(7, "nami"), (8, "a person")] {
+        api.issues.lock().insert(
+            n,
+            json!({"number": n, "title": format!("Issue by {who}"), "body": "text",
+                   "author_association": "MEMBER", "user": {"login": "nami-bot"}}),
+        );
+    }
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new()
+            .sleep(1)
+            .post(json!({"event": "tool_call", "tool_name": "bash",
+                         "tool_input": {"command": "gh issue create --title 'Issue by nami' --body text"}}))
+            .post(json!({"event": "tool_execution_end", "tool_name": "bash",
+                         "tool_output": "https://github.com/o/r/issues/7\n", "is_error": false}))
+            .done("Opened o/r#7.")
+            .script(),
+    ));
+    let client = daemon(&dir).await;
+    let (nami, zoro) = (
+        create_crewmate(&client, "Nami").await,
+        create_crewmate(&client, "Zoro").await,
+    );
+    let made = client
+        .call(
+            "crewmate_task",
+            json!({"id": nami, "prompt": "open an issue", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    super::fixture::wait_task_state(&client, &nami, &made, "done", atlas_core::scaling::HANG).await;
+
+    let issue_opened = |n: u64| {
+        json!({"id": format!("ev-{n}"), "type": "IssuesEvent", "actor": {"login": "nami-bot", "id": 1},
+               "payload": {"action": "opened", "issue": {"number": n}}})
+    };
+    api.events.lock().extend([issue_opened(7), issue_opened(8)]);
+    for id in [&nami, &zoro] {
+        watch_repo(
+            &client,
+            &dir,
+            &api,
+            id,
+            json!({"events": ["issue_opened"], "authors": ["member"]}),
+        )
+        .await;
+    }
+
+    // Zoro: both issues. Nami: only the one she did not make.
+    let zoro_tasks = until("Zoro's two tasks", async || {
+        let t = tasks_of(&client, &zoro).await;
+        (t.len() == 2).then_some(t)
+    })
+    .await;
+    assert!(
+        zoro_tasks
+            .iter()
+            .all(|t| t["origin"]["kind"] == "issue_opened"),
+        "{zoro_tasks:?}"
+    );
+    let nami_event = until("Nami's task for the issue she did not make", async || {
+        tasks_of(&client, &nami)
+            .await
+            .into_iter()
+            .find(|t| t["origin"]["kind"] == "issue_opened")
+    })
+    .await;
+    assert_eq!(nami_event["origin"]["number"], 8, "{nami_event}");
+    let skipped = until("the audit line", async || {
+        let entries = client
+            .call("crewmate_audit", json!({"id": nami, "limit": 100}))
+            .await
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "trigger_skipped")
+            .cloned()
+            .collect::<Vec<_>>();
+        (!entries.is_empty()).then_some(entries)
+    })
+    .await;
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0]["reason"], "own_creation");
+    assert_eq!(
+        (skipped[0]["repo"].as_str(), skipped[0]["number"].as_u64()),
+        (Some("o/r"), Some(7))
+    );
+    assert_eq!(
+        tasks_of(&client, &nami)
+            .await
+            .iter()
+            .filter(|t| t["origin"]["number"] == 7)
+            .count(),
+        0
+    );
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}

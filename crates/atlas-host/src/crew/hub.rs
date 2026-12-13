@@ -135,6 +135,8 @@ pub(crate) struct CrewHub {
     dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
     /// Organization memory: the records of every scope and their write policy (`knowledge`).
     pub(crate) knowledge: super::knowledge::Knowledge,
+    /// What the last reply summary of each engine came to (`runner::summary`), for `crew_settings_get`.
+    pub(crate) summaries: runner::SummaryHealth,
 }
 
 impl CrewHub {
@@ -199,6 +201,7 @@ impl CrewHub {
             agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
+            summaries: Default::default(),
         })
     }
 

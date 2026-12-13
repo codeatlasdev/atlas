@@ -73,6 +73,9 @@ pub(crate) struct Fired {
     /// claimed already: what makes `ci_passed` fire once per head commit however many check runs (or deliveries, or
     /// polls) say the same thing.
     pub claim: Option<String>,
+    /// Whoever set the event off is the account the crew writes as, or a bot, not a person (`stamp_actor`). What the
+    /// gate needs to know for an assignment or a review request on an issue or PR a crewmate created itself.
+    pub by_crew: bool,
 }
 
 pub(crate) async fn decide(
@@ -411,6 +414,7 @@ pub(crate) async fn decide(
                 event: untrusted_event("a GitHub event", &text),
                 origin: None,
                 claim: None,
+                by_crew: false,
             }))
         }
         _ => Ok(None),
@@ -487,6 +491,18 @@ impl<'a> Refs<'a> {
 }
 
 impl Fired {
+    /// Say who set the event off (the feed's `actor`, a delivery's `sender`): the requester of the task, and whether it
+    /// was the crew's own account (`own_login`) or a bot.
+    pub(super) fn stamp_actor(&mut self, ev: &Value, own_login: &str) {
+        let actor = super::github::actor_of(ev);
+        self.by_crew = actor
+            .as_ref()
+            .is_some_and(|a| a.login.eq_ignore_ascii_case(own_login) || a.login.ends_with("[bot]"));
+        if let Some(origin) = &mut self.origin {
+            origin.requester = actor;
+        }
+    }
+
     fn base(mut self, base: Option<&str>) -> Self {
         if let Some(o) = &mut self.origin {
             o.base = base.map(String::from);
@@ -506,6 +522,7 @@ fn fired(
     Fired {
         event: untrusted_event("a GitHub event", &text),
         claim: None,
+        by_crew: false,
         origin: Some(GithubOrigin {
             repo: repo.to_string(),
             kind,

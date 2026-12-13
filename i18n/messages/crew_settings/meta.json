@@ -124,6 +124,7 @@
 	"crew_settings_engine_section_test_connection": "Button that checks the custom provider's base URL and key.",
 	"crew_settings_engine_section_testing": "Label of the Test connection button while the check runs.",
 	"crew_settings_engine_section_the_coding_agent_that_runs": "Text in a <span> element, in EngineSection (apps/desktop/src/lib/crew/settings/EngineSection.svelte). {name} is crewmate.name. Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_memory_could_not_read": "Memory page of a crewmate when the crew server's read failed; the notes are not editable then",
 	"crew_settings_memory_section_crewmate_memory": "Accessible name (aria-label, read by screen readers) of a <textarea> element, in MemorySection (apps/desktop/src/lib/crew/settings/MemorySection.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_memory_section_notes_name_writes_for_itself": "Paragraph in a <p> element, in MemorySection (apps/desktop/src/lib/crew/settings/MemorySection.svelte). {name} is crewmate.name. Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_memory_section_nothing_yet_it_learns_as": "Placeholder of the field of a <textarea> element, in MemorySection (apps/desktop/src/lib/crew/settings/MemorySection.svelte). Extracted by i18n:extract: refine this description on review.",
@@ -149,6 +150,7 @@
 	"crew_settings_telegram_row_task_results_and_allow_deny": "description prop (help line) of a <Row> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_telegram_row_telegram": "label prop of a <Row> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_telegram_row_telegram_bot_token": "Accessible name (aria-label, read by screen readers) of a <TextField> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_usage_could_not_read": "Usage page of a crewmate when the crew server's read failed (the totals are not shown as zero then)",
 	"crew_settings_usage_section_30d": "Token total of the last 30 days. {tokens} is a compact number (\"12.3k\").",
 	"crew_settings_usage_section_7d": "Token total of the last 7 days. {tokens} is a compact number (\"12.3k\").",
 	"crew_settings_usage_section_today": "Token total since local midnight. {tokens} is a compact number (\"12.3k\")."

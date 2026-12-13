@@ -135,10 +135,10 @@ pub const HOLD: std::time::Duration = std::time::Duration::from_secs(30);
 const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// How long the first connect to a service's loopback port waits. A listening port answers in microseconds, but on
 /// Windows a refused one takes ~2 s (the TCP stack retries the SYN on RST), and the proxy must know the port is down
-/// to ask the run to start the service (#1170). Later attempts wait [`CONNECT_LATER`].
+/// to ask the run to start the service (#1170). Only the first: a later attempt is not cut short, because a service
+/// that has bound its port and does not listen yet (python's `http.server` looks the host name up in between, which
+/// took over 30 s on a CI runner) leaves the SYN unanswered on macOS until it does, and the retried SYN then connects.
 const CONNECT_FIRST: std::time::Duration = std::time::Duration::from_millis(250);
-/// What a connect after the first one waits: long enough for a listener whose backlog was full to answer a retried SYN.
-const CONNECT_LATER: std::time::Duration = std::time::Duration::from_secs(3);
 /// Log lines a failure explains itself with.
 const LAST_LINES: usize = 20;
 
@@ -633,26 +633,12 @@ async fn forward(
 async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
     let started = Instant::now();
     let mut waking = false;
-    let mut limit = CONNECT_FIRST;
-    let mut trail = String::new(); // DEBUG-1170
+    let mut limit = Some(CONNECT_FIRST);
     loop {
         match connect(route.port, limit).await {
             Ok(s) => return Ok(s),
             Err(e) => {
                 let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
-                let ls = std::process::Command::new("lsof")
-                    .args(["-nP", &format!("-iTCP:{}", route.port)])
-                    .output()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).replace('\n', "|"))
-                    .unwrap_or_default(); // DEBUG-1170
-                trail.push_str(&ls); // DEBUG-1170
-                trail.push_str(&format!(
-                    " [{}ms {} {:?} waking={}]",
-                    started.elapsed().as_millis(),
-                    e,
-                    state,
-                    waking
-                )); // DEBUG-1170
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx
@@ -662,23 +648,26 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
                 }
                 let starting = waking || state.as_deref() == Some("starting");
                 if started.elapsed() >= if starting { ctx.hold } else { GRACE } {
-                    return Err(io::Error::other(format!("{e}{trail}"))); // DEBUG-1170
+                    return Err(e);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                limit = CONNECT_LATER;
+                limit = None;
             }
         }
     }
 }
 
 /// Connect to `127.0.0.1` and `::1` at once (a refusal on Windows is slow per address, so one after the other adds
-/// up), each for at most `limit`: the first to answer wins. A service that listens only on `::1` (a dev server bound
-/// to `localhost` on macOS) is reached too. Both failing is the IPv4 error.
-async fn connect(port: u16, limit: std::time::Duration) -> io::Result<TcpStream> {
+/// up), each for at most `limit` when there is one: the first to answer wins. A service that listens only on `::1`
+/// (a dev server bound to `localhost` on macOS) is reached too. Both failing is the IPv4 error.
+async fn connect(port: u16, limit: Option<std::time::Duration>) -> io::Result<TcpStream> {
     let one = |ip: IpAddr| async move {
-        match tokio::time::timeout(limit, TcpStream::connect((ip, port))).await {
-            Ok(r) => r,
-            Err(_) => Err(io::ErrorKind::TimedOut.into()),
+        let connect = TcpStream::connect((ip, port));
+        match limit {
+            Some(limit) => tokio::time::timeout(limit, connect)
+                .await
+                .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
+            None => connect.await,
         }
     };
     let (mut v4, mut v6) = (
@@ -698,7 +687,7 @@ async fn connect(port: u16, limit: std::time::Duration) -> io::Result<TcpStream>
             },
         }
         if e4.is_some() && e6.is_some() {
-            return Err(io::Error::other(format!("v4={:?} v6={:?}", e4, e6))); // DEBUG-1170
+            return Err(e4.take().expect("checked"));
         }
     }
 }

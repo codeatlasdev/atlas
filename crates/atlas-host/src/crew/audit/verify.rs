@@ -154,6 +154,15 @@ impl Audit {
         files
     }
 
+    /// The archive of the log that holds line `seq`, unpacked, with the first `seq` of that archive (a caller that asks
+    /// for several lines of one archive unpacks it once). `None`: the line is in a text file, or older than anything
+    /// kept. Archives are immutable, so no lock is held.
+    pub(crate) fn archive_holding(&self, path: &Path, seq: u64) -> Option<(u64, Vec<String>)> {
+        let files = self.numbered_files(path);
+        let (first, file, gz) = files.iter().rev().find(|(n, _, _)| *n <= seq)?;
+        gz.then(|| (*first, read_gz(file)))
+    }
+
     /// The files of the log that can hold line `from_seq` onward, read as a snapshot under the log's locks. The live
     /// and rotated files are text read then; an archive is only named (`Err(path)`): it is immutable, so it is
     /// unpacked after the locks are let go, never while a writer or another process waits for them.

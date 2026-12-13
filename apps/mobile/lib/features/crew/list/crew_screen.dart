@@ -403,6 +403,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                             for (final e in needsYou)
                               NeedsYouCard(
                                 entry: e,
+                                loadInput: (pane, req) =>
+                                    loadApprovalInput(ref, e.device, pane, req),
                                 voiceAnswer:
                                     e.crewmate.pendingApproval == null ||
                                         !(ref

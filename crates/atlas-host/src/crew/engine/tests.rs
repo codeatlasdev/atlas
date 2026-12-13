@@ -609,6 +609,46 @@ async fn dropping_an_isolated_turn_kills_its_tree() {
     wait_gone(h.pid, "abort").await;
 }
 
+// A turn dropped while the helper's answer to its spawn is still on its way (the runtime was busy: a loaded machine) must
+// not leave the engine it started running: the process exists for the helper as soon as it answers, whoever polls next.
+// The only runtime thread is blocked until the engine's tool is up, so the turn never sees the answer before it is dropped.
+#[tokio::test]
+async fn dropping_an_isolated_turn_before_it_saw_the_spawn_answer_kills_its_tree() {
+    let rig = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let pidfile = tmp.path().join("tool.pid");
+    rig.engine(
+        "claude",
+        &format!(
+            "(/bin/sleep 600 & echo $! > \"{}\"; wait) &\nwait",
+            pidfile.display()
+        ),
+    );
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    let cmd = super::launch::Cmd::new("claude", &rig.work().to_string_lossy());
+    let cancel = TurnCancel::new();
+    let mut turn = Box::pin(super::launch::output_lines(
+        &exec, cmd, &cancel, "claude", None,
+    ));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(turn.as_mut().poll(&mut cx).is_pending());
+    let start = std::time::Instant::now();
+    let pid = loop {
+        if let Ok(s) = std::fs::read_to_string(&pidfile)
+            && let Ok(pid) = s.trim().parse::<u32>()
+        {
+            break pid;
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the isolated engine never started its tool"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    drop(turn);
+    wait_gone(pid, "drop before the spawn answer").await;
+}
+
 // An isolated codex crewmate cannot write into `crew-runtime` (hostd's, read-only for the agent), so the reply file
 // `--output-last-message` names must be where the crewmate can write: its work tree. The reply still reaches hostd,
 // which reads it beneath the tree, and the file is gone afterwards.
@@ -752,6 +792,10 @@ const CLAUDE_STREAM: &str = include_str!("testdata/claude.jsonl");
 const CODEX_STREAM: &str = include_str!("testdata/codex-from-schema.jsonl");
 const OPENCODE_STREAM: &str = include_str!("testdata/opencode.jsonl");
 const OMP_STREAM: &str = include_str!("testdata/omp.jsonl");
+/// A real omp 19.5.1 `--mode rpc` turn (a `bash` call, then the answer) against `testdata/fake_anthropic.mjs`, which reported
+/// 11 input, 7 output, 5 cache-read and 3 cache-write tokens for each of the two model calls: the numbers differ, so a
+/// field read from the wrong key shows. Recorded as printed; recorded again by running the real omp the same way.
+pub(crate) const OMP_USAGE_STREAM: &str = include_str!("testdata/omp-usage.jsonl");
 
 /// A fake CLI that prints `stream` the way `kind`'s real CLI does for a finished turn.
 fn replay_cli(dir: &Path, kind: &str, stream: &str) -> std::path::PathBuf {
@@ -924,6 +968,21 @@ async fn omp_records_the_tokens_and_cost_of_every_model_call_of_the_turn() {
     let cost = u.cost_usd.expect("omp reports the cost");
     assert!((cost - (0.0855532 + 0.006721)).abs() < 1e-9, "{cost}");
     assert_eq!(u.model.as_deref(), Some("cc/claude-opus-5-5"));
+}
+
+// #1059: the usage of a real omp turn is on the assistant message of each `message_end` (`input`, `output`, `cacheRead`,
+// `cacheWrite`, `cost.total`), not at the top of the event. All four counts of both model calls reach the record, each on its
+// own field.
+#[tokio::test]
+async fn a_recorded_real_omp_turn_gives_a_usage_record_with_all_four_counts() {
+    let (out, _) = replay("omp", OMP_USAGE_STREAM).await;
+    let u = out.usage.expect("usage from the assistant messages");
+    assert_eq!(
+        (u.input_tokens, u.output_tokens, u.cache_read, u.cache_write),
+        (Some(22), Some(14), Some(10), Some(6))
+    );
+    let cost = u.cost_usd.expect("omp reports the cost");
+    assert!((cost - 2.0 * 0.0002).abs() < 1e-9, "{cost}");
 }
 
 #[tokio::test]

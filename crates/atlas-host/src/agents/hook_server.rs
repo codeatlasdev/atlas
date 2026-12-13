@@ -199,17 +199,27 @@ const MIN_AGE: std::time::Duration = std::time::Duration::from_millis(250);
 /// the connections (see [`Guard`]) may hold: two owners can use all of it, one cannot.
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BODY_BYTES_OWNER: usize = 32 * 1024 * 1024;
+/// A body up to [`SMALL_BODY`] (every hook call is far below it) takes nothing from those budgets, so a flood of large
+/// announcements never refuses an ordinary call; it is charged, for what has arrived from the first byte, against a budget of
+/// its own, which is #1153's 64 MiB for the address however many connections it has (4096 of 64 KiB would hold 256 MiB), and
+/// half of it for one owner.
+const MAX_SMALL_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SMALL_BYTES_OWNER: usize = 32 * 1024 * 1024;
 /// The same for the bodies of `/github/webhook`, which nobody has been authenticated for: a budget of its own, so that what a
 /// local user holds of it never refuses a hook call (and what hook calls hold never refuses a GitHub delivery, which GitHub
-/// does not send again). It is charged for the bytes that have arrived, never for the length a sender announces: announcing
-/// costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut (see [`Slot::body`]).
-/// 32 MiB for the address, 16 MiB for any one owner of the connections: every real delivery comes from one uid, the operator's
-/// front end (Caddy, cloudflared, Funnel), so another local user can never take more than half of it, and the front end's
-/// own uid keeps at least that half (16 MiB is 8 deliveries of the 2 MiB a delivery may be, [`GITHUB_MAX_BODY`]; GitHub sends
-/// a few at a time). What a sender can still hold through a front end that streams its body is bounded by its bandwidth, at
-/// 256 KiB/s or more for each connection, which is why a front end that buffers request bodies is recommended.
+/// does not send again). It is charged, whatever the size, for the bytes that have arrived, never for the length a sender
+/// announces: announcing costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut
+/// (see [`Slot::body`]). 32 MiB for the address, in two halves: one is reserved for the owner of the connections that last sent
+/// a correctly signed delivery (the operator's front end, Caddy, cloudflared, Funnel: [`Guard::trust`], for [`TRUST_FOR`]), which
+/// no other uid can take, so any number of other local users cannot leave it without; the other half is shared by everyone else,
+/// the front end too once its own is used. 16 MiB is 8 of the 2 MiB a delivery may be ([`GITHUB_MAX_BODY`]); GitHub sends a few
+/// at a time. Until a signed delivery has been seen (a fresh hostd, an uid that is not known, a system that cannot say) there is
+/// no reserve to protect and only the shared half exists. What a sender can still hold through a front end that streams its
+/// body is bounded by its bandwidth, at 256 KiB/s or more for each connection, which is why a front end that buffers request
+/// bodies is recommended.
 const MAX_WEBHOOK_BYTES: usize = 32 * 1024 * 1024;
-const MAX_WEBHOOK_BYTES_OWNER: usize = 16 * 1024 * 1024;
+/// How long the owner of the last signed delivery keeps the reserve without another.
+const TRUST_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 /// The slowest a body may arrive: it is read until `BODY_GRACE + bytes so far / BODY_MIN_RATE` after it was started, a sender
 /// that has sent nothing is cut after the grace, one that sends faster than the rate is never cut by it (only by the pool's
 /// `READ_WAIT` for the whole body), and one that sends a burst and stops is cut when the burst's credit has run out. A 2 MiB
@@ -217,8 +227,9 @@ const MAX_WEBHOOK_BYTES_OWNER: usize = 16 * 1024 * 1024;
 /// one write its client makes, is far above it.
 const BODY_MIN_RATE: usize = 256 * 1024;
 const BODY_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
-/// A body up to this size takes nothing from those budgets (every hook call is far below it), so a flood of large
-/// announcements never refuses an ordinary call. Its memory is bounded by the pool's size instead.
+/// The least a body's buffer is made, and so the least a sender is charged for the first byte of it.
+const MIN_BODY_BUFFER: usize = 1024;
+/// What a body of up to this size is (see [`MAX_SMALL_BYTES`]).
 const SMALL_BODY: usize = 64 * 1024;
 
 /// What the pools of connections are made of; [`Sizes::default`] is what hostd runs with.
@@ -232,7 +243,8 @@ struct Sizes {
     min_age: std::time::Duration,
     hook_owner: usize,
     hook_addr: usize,
-    webhook_owner: usize,
+    small_owner: usize,
+    small_addr: usize,
     webhook_addr: usize,
     body_grace: std::time::Duration,
     body_rate: usize,
@@ -247,7 +259,8 @@ impl Default for Sizes {
             min_age: MIN_AGE,
             hook_owner: MAX_BODY_BYTES_OWNER,
             hook_addr: MAX_BODY_BYTES,
-            webhook_owner: MAX_WEBHOOK_BYTES_OWNER,
+            small_owner: MAX_SMALL_BYTES_OWNER,
+            small_addr: MAX_SMALL_BYTES,
             webhook_addr: MAX_WEBHOOK_BYTES,
             body_grace: BODY_GRACE,
             body_rate: BODY_MIN_RATE,
@@ -270,12 +283,43 @@ struct Addr {
     pools: std::collections::HashMap<Option<u32>, Arc<Reading>>,
 }
 
+impl Addr {
+    fn new(s: &Sizes) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                count: std::sync::atomic::AtomicUsize::new(0),
+                hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_addr)),
+                small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_addr)),
+                webhook_reserve: Arc::new(tokio::sync::Semaphore::new(s.webhook_addr / 2)),
+                webhook_rest: Arc::new(tokio::sync::Semaphore::new(
+                    s.webhook_addr - s.webhook_addr / 2,
+                )),
+                trusted: parking_lot::Mutex::new(None),
+            }),
+            pools: std::collections::HashMap::new(),
+        }
+    }
+}
+
 /// What the pools of one address draw on together.
 struct Shared {
     /// Connections in all the pools.
     count: std::sync::atomic::AtomicUsize,
     hook_bytes: Arc<tokio::sync::Semaphore>,
-    webhook_bytes: Arc<tokio::sync::Semaphore>,
+    small_bytes: Arc<tokio::sync::Semaphore>,
+    /// The half of the webhook's budget that is the trusted owner's alone, and the half everyone else shares.
+    webhook_reserve: Arc<tokio::sync::Semaphore>,
+    webhook_rest: Arc<tokio::sync::Semaphore>,
+    /// The uid that last sent a correctly signed delivery, and when.
+    trusted: parking_lot::Mutex<Option<(u32, std::time::Instant)>>,
+}
+
+impl Shared {
+    /// Whether `owner` is the front end: the uid of the last signed delivery, if it was within [`TRUST_FOR`].
+    fn trusts(&self, owner: Option<u32>) -> bool {
+        let trusted = *self.trusted.lock();
+        matches!((owner, trusted), (Some(o), Some((t, at))) if o == t && at.elapsed() < TRUST_FOR)
+    }
 }
 
 /// Owners an address may have pools for before the pools that are empty are let go (one per user that is sending; a pool
@@ -320,21 +364,14 @@ impl Guard {
     fn enter(&self, local: std::net::IpAddr, owner: Option<u32>) -> Option<Slot> {
         let s = &self.sizes;
         let mut addrs = self.addrs.lock();
-        let addr = addrs.entry(local).or_insert_with(|| Addr {
-            shared: Arc::new(Shared {
-                count: std::sync::atomic::AtomicUsize::new(0),
-                hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_addr)),
-                webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_addr)),
-            }),
-            pools: std::collections::HashMap::new(),
-        });
+        let addr = addrs.entry(local).or_insert_with(|| Addr::new(s));
         if addr.pools.len() >= PRUNE_OWNERS {
             addr.pools.retain(|_, p| p.len() > 0);
         }
         let pool = addr
             .pools
             .entry(owner)
-            .or_insert_with(|| Reading::new(s, addr.shared.clone()))
+            .or_insert_with(|| Reading::new(s, addr.shared.clone(), owner))
             .clone();
         // The address is full: the owner with the most connections gives up its oldest (this one, when it is the one), so a
         // flood of one user is what is displaced and a newcomer of another is admitted.
@@ -352,8 +389,15 @@ impl Guard {
         pool.enter()
     }
 
-    /// The owner of the connections on `local` that has just sent a correctly signed delivery: the operator's front end.
-    fn trust(&self, _local: std::net::IpAddr, _owner: Option<u32>) {}
+    /// The owner of the connections on `local` that has just sent a correctly signed delivery: the operator's front end. It keeps
+    /// the reserve of the webhook's budget (`TRUST_FOR`, or until another uid sends one). An owner that is not known is none.
+    fn trust(&self, local: std::net::IpAddr, owner: Option<u32>) {
+        if let Some(owner) = owner {
+            let mut addrs = self.addrs.lock();
+            let addr = addrs.entry(local).or_insert_with(|| Addr::new(&self.sizes));
+            *addr.shared.trusted.lock() = Some((owner, std::time::Instant::now()));
+        }
+    }
 
     /// Connections held now, in every pool.
     #[cfg(test)]
@@ -376,8 +420,9 @@ struct Reading {
     min_age: std::time::Duration,
     next: std::sync::atomic::AtomicU64,
     shared: Arc<Shared>,
+    owner: Option<u32>,
     hook_bytes: Arc<tokio::sync::Semaphore>,
-    webhook_bytes: Arc<tokio::sync::Semaphore>,
+    small_bytes: Arc<tokio::sync::Semaphore>,
     body_grace: std::time::Duration,
     body_rate: usize,
     slots: parking_lot::Mutex<
@@ -395,15 +440,16 @@ enum Body {
 }
 
 impl Reading {
-    fn new(s: &Sizes, shared: Arc<Shared>) -> Arc<Self> {
+    fn new(s: &Sizes, shared: Arc<Shared>, owner: Option<u32>) -> Arc<Self> {
         Arc::new(Self {
             cap: s.cap.max(1),
             wait: s.wait,
             min_age: s.min_age,
             next: std::sync::atomic::AtomicU64::new(0),
             shared,
+            owner,
             hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_owner)),
-            webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_owner)),
+            small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_owner)),
             body_grace: s.body_grace,
             body_rate: s.body_rate.max(1),
             slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
@@ -487,11 +533,11 @@ impl Slot {
         }
     }
 
-    /// The `len` bytes of a body, or `None` when the budget of `kind` has no room for them (see [`MAX_BODY_BYTES`] and
-    /// [`MAX_WEBHOOK_BYTES`]). A hook call's body takes its announced length from the owner's share and the address's before it
-    /// is read; a delivery's is charged for what has arrived, the buffer growing with it. Either way the sender must keep up with
-    /// [`BODY_MIN_RATE`] (after [`BODY_GRACE`]) and finish within the pool's `READ_WAIT`: `TimedOut` otherwise, or when the
-    /// connection is displaced.
+    /// The `len` bytes of a body, or `None` when the budget of `kind` has no room for them (see [`MAX_BODY_BYTES`],
+    /// [`MAX_SMALL_BYTES`] and [`MAX_WEBHOOK_BYTES`]). A hook call's body over [`SMALL_BODY`] takes its announced length from the
+    /// owner's share and the address's before it is read; every other body is charged for what has arrived, from the first byte,
+    /// the buffer growing with it (to the next power of two). Either way the sender must keep up with [`BODY_MIN_RATE`] (after [`BODY_GRACE`]) and finish
+    /// within the pool's `READ_WAIT`: `TimedOut` otherwise, or when the connection is displaced.
     async fn body(
         &self,
         r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
@@ -516,47 +562,59 @@ impl Slot {
             }
             _ => None,
         };
-        let charge_arrivals = big && matches!(kind, Body::Webhook);
         let mut charged: Vec<tokio::sync::OwnedSemaphorePermit> = Vec::new();
-        let mut buf = Vec::with_capacity(len.min(8192));
+        let mut buf: Vec<u8> = Vec::new();
         let start = std::time::Instant::now();
         let end = start + self.pool.wait;
         while buf.len() < len {
-            if buf.len() == buf.capacity() {
-                // Room for more (the buffer doubles, never past the announced length): charged before it is made, so what is
-                // charged is at least what is allocated.
-                let grow = (len - buf.len()).min(buf.capacity().max(8192));
-                if charge_arrivals {
-                    let n = u32::try_from(grow).unwrap_or(u32::MAX);
-                    let (Ok(a), Ok(b)) = (
-                        self.pool.webhook_bytes.clone().try_acquire_many_owned(n),
-                        self.pool
-                            .shared
-                            .webhook_bytes
-                            .clone()
-                            .try_acquire_many_owned(n),
-                    ) else {
-                        return Ok(None);
-                    };
-                    charged.extend([a, b]);
-                }
-                buf.reserve_exact(grow);
-            }
             let credit =
                 std::time::Duration::from_secs_f64(buf.len() as f64 / self.pool.body_rate as f64);
             let due = (start + self.pool.body_grace + credit).min(end);
-            let rest = (len - buf.len()) as u64;
-            let mut part = (&mut *r).take(rest);
-            let n = tokio::select! {
+            // What has arrived, looked at before it is taken: nothing is allocated or charged for what has not.
+            let got = tokio::select! {
                 biased;
-                r = tokio::time::timeout_at(due.into(), part.read_buf(&mut buf)) => {
-                    r.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))?
+                g = tokio::time::timeout_at(due.into(), r.fill_buf()) => {
+                    g.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))?
                 }
                 () = self.displaced.notified() => return Err(std::io::ErrorKind::TimedOut.into()),
             };
+            let n = got.len().min(len - buf.len());
             if n == 0 {
                 return Err(std::io::ErrorKind::UnexpectedEof.into());
             }
+            if buf.capacity() < buf.len() + n {
+                // The buffer is a power of two (a KiB at the least, never past the announced length) and the growth is charged
+                // before it is made, so what is charged is at least what is allocated and at most twice what has arrived, and a
+                // connection that sends a byte costs a KiB, not more.
+                let want = (buf.len() + n)
+                    .next_power_of_two()
+                    .max(MIN_BODY_BUFFER)
+                    .min(len);
+                let grow = want - buf.capacity();
+                let n = u32::try_from(grow).unwrap_or(u32::MAX);
+                let shared = &self.pool.shared;
+                let budgets = match kind {
+                    Body::Hook if big => None,
+                    Body::Hook => Some((Some(&self.pool.small_bytes), &shared.small_bytes)),
+                    Body::Webhook if shared.trusts(self.pool.owner) => {
+                        Some((None, &shared.webhook_reserve))
+                    }
+                    Body::Webhook => Some((None, &shared.webhook_rest)),
+                };
+                if let Some((owner, addr)) = budgets {
+                    let a = owner.map(|o| o.clone().try_acquire_many_owned(n));
+                    let b = addr.clone().try_acquire_many_owned(n);
+                    let (Ok(b), true) = (b, a.as_ref().is_none_or(Result::is_ok)) else {
+                        return Ok(None);
+                    };
+                    charged.extend(a.and_then(Result::ok));
+                    charged.push(b);
+                }
+                // `reserve_exact` counts from the length: the capacity is `want`, which is what was charged.
+                buf.reserve_exact(want - buf.len());
+            }
+            buf.extend_from_slice(&got[..n]);
+            r.consume(n);
         }
         Ok(Some(buf))
     }
@@ -765,6 +823,10 @@ async fn serve(
         )
         .await?;
         drop(slot);
+        // Accepted, or recognised as a delivery already taken: it was signed, so this is the operator's front end.
+        if status.starts_with("202") || status.starts_with("200") {
+            reading.trust(local.ip(), owner);
+        }
         return respond(&mut w, status, &body).await;
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
@@ -2280,6 +2342,7 @@ mod tests {
         assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
         let (l, addr) = listening().await;
         let g = Guard::production();
+        g.trust(addr.ip(), Some(0));
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
             loop {
@@ -2605,14 +2668,28 @@ mod tests {
         (task, client)
     }
 
+    /// Every body in `held` is still being read: none has finished, with a refusal or an error.
+    async fn still_reading(
+        held: &mut [(
+            tokio::task::JoinHandle<std::io::Result<Option<usize>>>,
+            TcpStream,
+        )],
+    ) {
+        for (i, (t, _)) in held.iter_mut().enumerate() {
+            if t.is_finished() {
+                panic!("body {i} ended: {:?}", t.await);
+            }
+        }
+    }
+
     /// Long enough for a refusal, which is at once, to have happened.
     async fn settle() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    // R2: a delivery's body is charged for the bytes that have arrived and not for the length its sender announced, against the
-    // owner's share (half of the address's: every real delivery has the front end's uid) and the address's; the hook calls' bodies are
-    // charged what they announce, against the owner's share and the address's. Neither budget is touched by the other.
+    // R2: a delivery's body is charged for the bytes that have arrived and not for the length its sender announced. The webhook's
+    // budget is half the front end's (the owner of the last signed delivery) and half shared by every other owner; the hook calls'
+    // bodies are charged what they announce, against the owner's share and the address's. Neither budget is touched by the other.
     #[tokio::test(flavor = "multi_thread")]
     async fn webhook_and_hook_bodies_have_budgets_of_their_own() {
         const MIB: usize = 1 << 20;
@@ -2623,8 +2700,7 @@ mod tests {
             body_grace: Duration::from_secs(600),
             hook_owner: 3 * MIB,
             hook_addr: 4 * MIB,
-            webhook_owner: 2 * MIB,
-            webhook_addr: 3 * MIB,
+            webhook_addr: 4 * MIB,
             ..Sizes::default()
         });
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2635,26 +2711,32 @@ mod tests {
         }
         settle().await;
         assert!(held.iter().all(|(t, _)| !t.is_finished()));
-        // Senders that have sent 1 MiB less a little hold 1 MiB each. An owner may hold 2 MiB of the webhook's 3: two fit, the
-        // third does not; another owner has the MiB that is left, and then the address is full.
-        for _ in 0..2 {
-            held.push(read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await);
-        }
-        settle().await;
-        assert!(held.iter().all(|(t, _)| !t.is_finished()));
-        let (refused, _c) = read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await;
-        assert!(
-            matches!(refused.await.unwrap(), Ok(None)),
-            "the owner's share of the webhook budget"
-        );
+        // Senders that have sent 1 MiB less a little hold 1 MiB each. No owner is the front end yet: they share 2 MiB, so two
+        // fit, from whichever owners, and the third does not.
+        held.push(read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await);
         held.push(read_body(&g, &l, 98, Body::Webhook, 2 * MIB, MIB - 1000).await);
         settle().await;
-        assert!(!held.last().unwrap().0.is_finished());
+        still_reading(&mut held).await;
         let (refused, _c) = read_body(&g, &l, 97, Body::Webhook, 2 * MIB, MIB - 1000).await;
         assert!(
             matches!(refused.await.unwrap(), Ok(None)),
-            "the address's webhook budget"
+            "what everyone shares"
         );
+        // The front end sent a signed delivery: the other 2 MiB are its own, whatever the others hold.
+        g.trust(ip(1), Some(5));
+        for _ in 0..2 {
+            held.push(read_body(&g, &l, 5, Body::Webhook, 2 * MIB, MIB - 1000).await);
+        }
+        settle().await;
+        still_reading(&mut held).await;
+        let (refused, _c) = read_body(&g, &l, 5, Body::Webhook, 2 * MIB, MIB - 1000).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the reserve of the front end"
+        );
+        // And no other owner can take it: they are refused with the reserve not even used.
+        let (refused, _c) = read_body(&g, &l, 4, Body::Webhook, 2 * MIB, MIB - 1000).await;
+        assert!(matches!(refused.await.unwrap(), Ok(None)));
         // The hook budget is whole meanwhile: 3 MiB for an owner, 4 for the address.
         for _ in 0..3 {
             held.push(read_body(&g, &l, 1, Body::Hook, MIB, 0).await);
@@ -2670,6 +2752,50 @@ mod tests {
             matches!(refused.await.unwrap(), Ok(None)),
             "the address's hook budget"
         );
+    }
+
+    // M1 of the re-review of #1197: a body up to 64 KiB is charged too, for what has arrived from its first byte, against a
+    // budget for the address and a share of it for one owner: many connections cannot hold 64 KiB each without limit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn small_bodies_are_charged_for_what_has_arrived() {
+        const KIB: usize = 1 << 10;
+        let g = Guard::sized(Sizes {
+            cap: 100,
+            min_age: Duration::ZERO,
+            wait: Duration::from_secs(600),
+            body_grace: Duration::from_secs(600),
+            small_owner: 100 * KIB,
+            small_addr: 150 * KIB,
+            ..Sizes::default()
+        });
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut held = Vec::new();
+        // 40 KiB announced, 39 KiB sent: 40 KiB charged (the buffer is 40 KiB). An owner holds two of them in 100 KiB.
+        for _ in 0..2 {
+            held.push(read_body(&g, &l, 1, Body::Hook, 40 * KIB, 39 * KIB).await);
+        }
+        settle().await;
+        assert!(held.iter().all(|(t, _)| !t.is_finished()));
+        let (refused, _c) = read_body(&g, &l, 1, Body::Hook, 40 * KIB, 39 * KIB).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the owner's share"
+        );
+        // Another owner has the rest of the address's 150 KiB: one, not two.
+        held.push(read_body(&g, &l, 2, Body::Hook, 40 * KIB, 39 * KIB).await);
+        settle().await;
+        assert!(!held.last().unwrap().0.is_finished());
+        let (refused, _c) = read_body(&g, &l, 2, Body::Hook, 40 * KIB, 39 * KIB).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the address's budget"
+        );
+        // A body announced and not sent holds nothing, and a call that arrives whole is served meanwhile.
+        let (idle, _c) = read_body(&g, &l, 3, Body::Hook, 40 * KIB, 0).await;
+        settle().await;
+        assert!(!idle.is_finished());
+        let (whole, _c) = read_body(&g, &l, 4, Body::Hook, KIB, KIB).await;
+        assert_eq!(whole.await.unwrap().unwrap(), Some(KIB));
     }
 
     // F3 of the review of #1197: the pools hostd runs with (`Guard::production`, what `start` builds) give one owner 32 MiB of

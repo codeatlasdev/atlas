@@ -1083,17 +1083,19 @@ impl Server {
         }
         // The gates the task ran: every process of their cgroups, and none left before this answers.
         #[cfg(target_os = "linux")]
-        if let Some(leaves) = self
-            .task_heavy
-            .lock()
-            .remove(&(user.to_string(), task.to_string()))
         {
-            for l in &leaves {
-                if let Err(e) = l.kill().and_then(|()| l.wait_empty()) {
-                    return Response::Error {
-                        reason: format!("ending the task's gates: {e}"),
-                    };
+            let key = (user.to_string(), task.to_string());
+            // Taken out of the table only once every one is empty: a retry after a failure finds the leaves again.
+            let leaves = self.task_heavy.lock().get(&key).cloned();
+            if let Some(leaves) = leaves {
+                for l in &leaves {
+                    if let Err(e) = l.kill().and_then(|()| l.wait_empty()) {
+                        return Response::Error {
+                            reason: format!("ending the task's gates: {e}"),
+                        };
+                    }
                 }
+                self.task_heavy.lock().remove(&key);
             }
         }
         match self.cfg.memory.end_task_cgroup(user, task) {

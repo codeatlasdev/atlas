@@ -165,6 +165,14 @@ srv test -x /usr/local/lib/atlas-crew/atlas.prev || fail "the second install did
 [[ $(srv stat -c %s /usr/local/lib/atlas-crew/atlas.prev) == "$(stat -c %s "$ATLAS")" ]] || fail "atlas.prev is not the first binary"
 [[ $(srv stat -c %s /usr/local/lib/atlas-crew/atlas) == "$(stat -c %s "$WORK/atlas-second")" ]] || fail "atlas is not the second binary"
 [[ $(srv systemctl is-active atlas-crew) == active ]] || fail "atlas-crew.service is not active after the second install"
+# #1049: the root helpers are restarted with the swap, so none keeps executing the binary that is now atlas.prev (a
+# helper that did would make the next swap fail with "Text file busy"). A helper that is not running has nothing to check.
+for u in atlas-crew-spawn atlas-crew-provision; do
+  pid=$(srv systemctl show -p MainPID --value "$u.service")
+  [[ -z $pid || $pid == 0 ]] && continue
+  exe=$(srv readlink "/proc/$pid/exe")
+  [[ $exe == /usr/local/lib/atlas-crew/atlas ]] || fail "$u still runs the previous binary after the update: $exe"
+done
 
 # ── the client: hostd's socket through an ssh tunnel, as the crew user the install made ──────────────
 say "2. connecting to hostd as atlas-crew over ssh (the desktop's path)"

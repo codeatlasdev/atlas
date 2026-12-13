@@ -16,26 +16,16 @@ pub(super) async fn daemon(dir: &Path) -> HostClient {
 
 /// [`daemon`] on a server that has isolation installed and no helper (`ServeOpts::isolation_fault`).
 pub(super) async fn daemon_with_fault(dir: &Path, fault: &str) -> HostClient {
-    let (d, fault) = (dir.to_path_buf(), fault.to_string());
-    tokio::spawn(async move {
-        let _ = crate::server::serve_with(
-            &d,
-            ServeOpts {
-                crew_host: true,
-                mobile_loopback: true,
-                isolation_fault: Some(fault),
-                ..Default::default()
-            },
-        )
-        .await;
-    });
-    for _ in 0..1200 {
-        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
-            return c;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("hostd did not start");
+    start(
+        dir,
+        ServeOpts {
+            crew_host: true,
+            mobile_loopback: true,
+            isolation_fault: Some(fault.to_string()),
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 /// [`daemon`] whose crewmates run as their own users through the helper `isolation` names.
@@ -43,22 +33,35 @@ pub(super) async fn daemon_with(
     dir: &Path,
     isolation: Option<crate::crew::spawn::layout::Setup>,
 ) -> HostClient {
+    start(
+        dir,
+        ServeOpts {
+            crew_host: true,
+            mobile_loopback: true,
+            isolation,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+/// Serve `opts` on `dir` and connect, once the daemon this directory had (a restart is `shutdown` and the next
+/// `daemon`) has let go of its socket and its pid file: a daemon started before that finds the lock held, ends with
+/// "another atlas hostd is running" and nobody ever connects. A server that ends before a client got in is a failed start and says why,
+/// instead of leaving the connect loop to run out its minute with the error thrown away.
+async fn start(dir: &Path, opts: ServeOpts) -> HostClient {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while !ended(dir) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     let d = dir.to_path_buf();
-    tokio::spawn(async move {
-        let _ = crate::server::serve_with(
-            &d,
-            ServeOpts {
-                crew_host: true,
-                mobile_loopback: true,
-                isolation,
-                ..Default::default()
-            },
-        )
-        .await;
-    });
+    let serving = tokio::spawn(async move { crate::server::serve_with(&d, opts).await });
     for _ in 0..1200 {
         if let Ok(c) = HostClient::connect_dir(dir, "test").await {
             return c;
+        }
+        if serving.is_finished() {
+            panic!("hostd did not start: {:?}", serving.await);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -235,6 +238,11 @@ impl Hooks {
     }
 }
 
+/// No daemon holds `dir`: its socket is gone and its pid file goes after the lock on it is released.
+fn ended(dir: &Path) -> bool {
+    !crate::paths::socket(dir).exists() && !crate::paths::pid(dir).exists()
+}
+
 /// Stop the daemon of `client` (in `dir`) and wait until a new one can take its place and the old one has written its
 /// last line. Its socket and its pid file are gone (the pid file goes after the lock on it is released: a daemon started
 /// before that fails to bind and `daemon` never connects), and none of its runners is still ending a task. The old hub
@@ -252,7 +260,7 @@ pub(super) async fn stop_daemon(client: impl std::borrow::Borrow<HostClient>, di
     drop(client);
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     loop {
-        let gone = !crate::paths::socket(dir).exists() && !crate::paths::pid(dir).exists();
+        let gone = ended(dir);
         let quiet = old
             .as_ref()
             .and_then(std::sync::Weak::upgrade)

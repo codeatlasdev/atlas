@@ -428,3 +428,33 @@ async fn several_tasks_at_once_are_refused_where_the_helper_cannot_confine_them(
     );
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1004 (round 4, M3, fail closed): a helper that does not answer is one that did not say it confines. The setting is refused, as for a
+// helper that answers without `write_sandbox`, instead of being taken as fine and left to the spawn.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn several_tasks_at_once_are_refused_where_the_helper_does_not_answer() {
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("no-such-helper.sock");
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let e = client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap_err();
+    let e = format!("{e:#}");
+    assert!(e.contains("write sandbox"), "{e}");
+    client.call("shutdown", json!({})).await.ok();
+}

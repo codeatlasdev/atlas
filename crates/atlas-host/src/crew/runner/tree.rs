@@ -80,7 +80,7 @@ pub(super) fn uses_main_tree(
 /// (`EndTask` needs a cgroup per task). Without it the tasks would run side by side unconfined, so the setting and the start of such a
 /// task are refused, and `atlas crew status` says so.
 #[cfg(target_os = "linux")]
-pub(crate) const NO_CONFINEMENT: &str = "several tasks at once need the write sandbox between tasks, and this server's spawn helper does not offer it: it needs Linux 5.19 or newer with Landlock and cgroup v2, and a helper of this version (run: atlas crew update); `atlas crew status` says which is missing";
+pub(crate) const NO_CONFINEMENT: &str = "several tasks at once need the write sandbox between tasks, and this server's spawn helper does not offer it, or did not answer: it needs Linux 5.19 or newer with Landlock, cgroup v2 and a helper of this version (run: atlas crew update); `atlas crew status` names what is missing";
 
 /// [`NO_CONFINEMENT`] when `crewmate_id` runs as its own Linux user and its helper answers without `write_sandbox`; `None` otherwise (a
 /// crewmate that is not isolated has no helper, and one whose helper does not answer is refused elsewhere).
@@ -93,15 +93,18 @@ pub(crate) async fn confinement_missing(hub: &Hub, crewmate_id: &str) -> Option<
         .zip(hub.crew.store.isolated(crewmate_id))
     {
         let client = crate::crew::spawn::client::Client::at(&setup.socket);
-        let about = tokio::task::spawn_blocking(move || client.about())
+        // A helper that does not answer is a helper that did not say it confines: refused, never taken as fine.
+        let confines = tokio::task::spawn_blocking(move || client.about())
             .await
-            .ok()?
-            .ok()?;
-        return (!about
-            .caps
-            .iter()
-            .any(|c| c == crate::crew::spawn::protocol::CAP_WRITE_SANDBOX))
-        .then(|| NO_CONFINEMENT.to_string());
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|about| {
+                about
+                    .caps
+                    .iter()
+                    .any(|c| c == crate::crew::spawn::protocol::CAP_WRITE_SANDBOX)
+            });
+        return (!confines).then(|| NO_CONFINEMENT.to_string());
     }
     let _ = (hub, crewmate_id);
     None

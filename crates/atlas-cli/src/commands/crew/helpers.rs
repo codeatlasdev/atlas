@@ -185,16 +185,37 @@ pub fn binding(helpers: &[Helper], text: &str) -> Value {
 /// worktree of its own; a task in the crewmate's own tree is never run beside another one. Not available, the tasks of a crewmate that run beside each other can write what the
 /// others run (the clone's `.git/config` and hooks, the home's rc files) and the hook binding of #951 is weaker.
 pub fn write_sandbox(helpers: &[Helper]) -> Value {
-    let available = helpers
-        .iter()
-        .any(|h| h.name == "spawn" && h.caps.iter().any(|c| c == "write_sandbox"));
-    json!({ "available": available })
+    let spawn = helpers.iter().find(|h| h.name == "spawn");
+    let has = |cap: &str| spawn.is_some_and(|h| h.caps.iter().any(|c| c == cap));
+    let available = has("write_sandbox");
+    // What the helper says keeps it off (a helper older than this one says nothing).
+    let missing: Vec<&str> = [("no_landlock", "Landlock"), ("no_cgroup_v2", "cgroup v2")]
+        .into_iter()
+        .filter(|(cap, _)| has(cap))
+        .map(|(_, name)| name)
+        .collect();
+    if available || missing.is_empty() {
+        json!({ "available": available })
+    } else {
+        json!({ "available": false, "missing": missing })
+    }
 }
 
-/// The line `status` prints when crewmates have users of their own and the write sandbox is not active.
+/// The line `status` prints when crewmates have users of their own and the write sandbox is not active: it names what is missing when
+/// the helper says (Landlock, cgroup v2).
 pub fn write_sandbox_line(sandbox: &Value, separate_users: Option<bool>) -> Option<String> {
-    (separate_users == Some(true) && sandbox["available"] != true)
-        .then(|| t!("cmd_crew_sandbox_off"))
+    if separate_users != Some(true) || sandbox["available"] == true {
+        return None;
+    }
+    let missing: Vec<&str> = sandbox["missing"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    Some(if missing.is_empty() {
+        t!("cmd_crew_sandbox_off")
+    } else {
+        t!("cmd_crew_sandbox_missing", missing = missing.join(", "))
+    })
 }
 
 /// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
@@ -279,6 +300,22 @@ mod tests {
         assert_eq!(write_sandbox_line(&on, Some(true)), None);
         let off = write_sandbox(&[]);
         assert!(write_sandbox_line(&off, Some(true)).is_some());
+        // A helper that says what is missing: the line names it.
+        spawn.caps = vec!["peer_task".into(), "no_cgroup_v2".into()];
+        let named = write_sandbox(std::slice::from_ref(&spawn));
+        assert_eq!(named, json!({"available": false, "missing": ["cgroup v2"]}));
+        let line = write_sandbox_line(&named, Some(true)).unwrap();
+        assert!(
+            line.contains("cgroup v2") && !line.contains("Landlock,"),
+            "{line}"
+        );
+        spawn.caps = vec!["no_landlock".into(), "no_cgroup_v2".into()];
+        let both = write_sandbox(std::slice::from_ref(&spawn));
+        assert!(
+            write_sandbox_line(&both, Some(true))
+                .unwrap()
+                .contains("Landlock, cgroup v2")
+        );
         assert_eq!(write_sandbox_line(&off, Some(false)), None);
         assert_eq!(write_sandbox_line(&off, None), None);
     }

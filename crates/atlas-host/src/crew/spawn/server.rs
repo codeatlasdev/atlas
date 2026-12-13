@@ -458,9 +458,18 @@ pub struct Server {
 fn capabilities(memory: &Memory) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
-        let mut caps = vec![super::protocol::CAP_PEER_TASK.to_string()];
-        if super::sandbox::abi().is_some() && memory.confines() {
-            caps.push(super::protocol::CAP_WRITE_SANDBOX.to_string());
+        use super::protocol::{CAP_NO_CGROUP, CAP_NO_LANDLOCK, CAP_PEER_TASK, CAP_WRITE_SANDBOX};
+        let mut caps = vec![CAP_PEER_TASK.to_string()];
+        let landlock = super::sandbox::abi().is_some();
+        if landlock && memory.confines() {
+            caps.push(CAP_WRITE_SANDBOX.to_string());
+        }
+        // What keeps the sandbox off, for `atlas crew status` to name.
+        if !landlock {
+            caps.push(CAP_NO_LANDLOCK.to_string());
+        }
+        if !memory.confines() {
+            caps.push(CAP_NO_CGROUP.to_string());
         }
         caps
     }
@@ -2750,6 +2759,18 @@ mod tests {
                 .caps
                 .iter()
                 .any(|c| c == super::super::protocol::CAP_WRITE_SANDBOX),
+            "{about:?}"
+        );
+        // The status names what is missing: here the cgroup (Landlock is there, the test returned above otherwise).
+        assert!(
+            about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_NO_CGROUP)
+                && !about
+                    .caps
+                    .iter()
+                    .any(|c| c == super::super::protocol::CAP_NO_LANDLOCK),
             "{about:?}"
         );
         // The same request of a task in its own worktree is refused; the crewmate's own tree still starts.

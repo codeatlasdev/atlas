@@ -1,3 +1,4 @@
 {
+	"cmd_crew_sandbox_missing": "Line of atlas crew status when crewmates have users of their own and the spawn helper names what keeps it from confining tasks (write_sandbox): {missing} is Landlock, cgroup v2 or both, comma separated.",
 	"cmd_crew_sandbox_off": "Line of atlas crew status when crewmates have users of their own and the spawn helper does not confine tasks to their own work tree (write_sandbox)."
 }

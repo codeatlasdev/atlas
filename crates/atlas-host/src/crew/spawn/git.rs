@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use super::exec::{Becoming, identity_for, spawn_becoming};
 use super::protocol::{GitReq, Response};
 use super::server::Config;
-use super::validate::{COMMIT_IDENTITY, dir_in};
+use super::validate::{COMMIT_IDENTITY, dir_in, task_of_cwd};
 
 /// Where `git` is looked up, in order. Pinned, never taken from the request or the crewmate's `PATH`.
 pub const GIT_DIRS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
@@ -31,6 +31,44 @@ const GIT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 pub const MAX_OUTPUT: u64 = 64 * 1024 * 1024;
 /// How much of stderr the reply keeps (the end of it, where git says why it failed).
 const MAX_STDERR: u64 = 16 * 1024;
+
+/// Options of every git call in a task's tree: no `core.fsmonitor` program and no hooks, whatever any config says.
+const PINNED_CONFIG: [&str; 4] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+];
+
+/// Where git's state of the task `task` is, as hostd made it (`git worktree add` of the crewmate's clone `<dir>/work`):
+/// the variables make git use exactly these and never follow the task's `.git` file or its `commondir`, which the task can
+/// rewrite.
+fn pinned_env(dir: &str, task: &str) -> [(&'static str, String); 3] {
+    [
+        ("GIT_DIR", format!("{dir}/work/.git/worktrees/{task}")),
+        ("GIT_COMMON_DIR", format!("{dir}/work/.git")),
+        ("GIT_WORK_TREE", format!("{dir}/tasks/{task}")),
+    ]
+}
+
+/// Whether a git call in a task's tree runs inside that task's write sandbox: the subcommands that only read the tree or
+/// write its index and objects.
+#[cfg(target_os = "linux")]
+fn confined(sub: &str) -> bool {
+    matches!(
+        sub,
+        "status"
+            | "diff"
+            | "ls-files"
+            | "log"
+            | "rev-parse"
+            | "rev-list"
+            | "for-each-ref"
+            | "symbolic-ref"
+            | "merge-base"
+            | "add"
+    )
+}
 
 /// Run one request. The reply carries stdout as an fd.
 pub fn run(cfg: &Config, req: &GitReq) -> (Response, Option<OwnedFd>) {
@@ -69,6 +107,12 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             "credential.https://github.com.helper=!f() { echo username=x-access-token; echo \"password=$ATLAS_GIT_TOKEN\"; }; f",
         ]);
     }
+    // A task's tree is the task's own: its `.git` file and its entry of the clone's `worktrees/` can name any repository.
+    // So git there is told where everything is (never read from those files) and runs none of the programs a config names.
+    let task = task_of_cwd(&dir, &req.cwd);
+    if task.is_some() {
+        cmd.args(PINNED_CONFIG);
+    }
     cmd.args(&req.args)
         .env_clear()
         .env("PATH", GIT_PATH)
@@ -86,9 +130,19 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     if let Some(t) = &req.token {
         cmd.env("ATLAS_GIT_TOKEN", t);
     }
+    if let Some(task) = task {
+        cmd.envs(pinned_env(&dir, task));
+    }
     if req.args[0] == "commit" {
         cmd.envs(COMMIT_IDENTITY);
     }
+    // What only reads the tree or writes its own index and objects runs inside the task's write sandbox too; what writes
+    // branches or the clone's config (`checkout --track`, `commit`, `fetch`) cannot, and relies on the pinned paths alone.
+    #[cfg(target_os = "linux")]
+    let sandbox = match task {
+        Some(_) if confined(&req.args[0]) => super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids)?,
+        _ => None,
+    };
     // The crewmate's memory cap applies to its git too: a hook that eats memory is killed with the leaf, not the helper.
     #[cfg(target_os = "linux")]
     let leaf = cfg.memory.leaf(&req.user)?;
@@ -109,7 +163,7 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             tty: false,
             cwd: &req.cwd,
             #[cfg(target_os = "linux")]
-            sandbox: None,
+            sandbox: sandbox.as_ref().map(super::sandbox::Sandbox::fd),
             // The limit is for what git prints (a runaway diff). A clone, fetch, pull or checkout writes pack and
             // working files into the tree (a file of the project may be larger), `add` and `commit` write objects, so
             // they have none (their stdout is a few lines).

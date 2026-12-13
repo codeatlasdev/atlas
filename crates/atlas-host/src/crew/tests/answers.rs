@@ -866,11 +866,11 @@ async fn a_crewmate_past_its_calls_in_flight_is_refused_and_another_is_served() 
 }
 
 // N1: a padded body costs what it parses to, not what it weighs on the wire: with a budget for one such body in flight, a
-// second is refused (`bytes`) while the first waits, and admitted once it is answered.
+// second is refused (`bytes`, once its body is read) while the first waits, and admitted once it is answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn padded_bodies_in_flight_are_held_to_the_byte_budget() {
-    // 17 x 1000 bytes of budget: one padded body of 800 bytes fits, two do not.
-    crate::agents::hook_server::TEST_LIMITS.set(Some((100, 17 * 1000)));
+    // A padded body of 800 bytes parses to about 200 KB with its copies: 250 KB of budget holds one, not two.
+    crate::agents::hook_server::TEST_LIMITS.set(Some((100, 250_000)));
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;

@@ -640,7 +640,13 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
             Ok(s) => return Ok(s),
             Err(e) => {
                 let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
-                trail.push_str(&format!(" [{}ms {} {:?} waking={}]", started.elapsed().as_millis(), e, state, waking)); // DEBUG-1170
+                trail.push_str(&format!(
+                    " [{}ms {} {:?} waking={}]",
+                    started.elapsed().as_millis(),
+                    e,
+                    state,
+                    waking
+                )); // DEBUG-1170
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx

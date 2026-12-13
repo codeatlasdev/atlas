@@ -91,7 +91,7 @@ pub(crate) use recover::TEST_BEFORE_INTERRUPT;
 #[cfg(test)]
 pub(crate) use recover::interrupted_for_fixture;
 pub(crate) use recover::recover;
-pub(crate) use tape::{Tape, observe as observe_tape};
+pub(crate) use tape::{FAILURE_MARK, Tape, observe as observe_tape};
 
 use crate::crew::store::{CrewStore, Crewmate, Task, TaskState};
 use crate::crew::{now_s, pane};
@@ -217,6 +217,16 @@ impl RunnerMap {
                 map.remove(crewmate_id);
             }
         }
+    }
+
+    /// Count of tasks of the automation `trigger_id` waiting in the queue of `crewmate_id` (not the running ones).
+    pub fn queued_of_trigger(&self, crewmate_id: &str, trigger_id: &str) -> usize {
+        self.0.lock().get(crewmate_id).map_or(0, |r| {
+            r.queue
+                .iter()
+                .filter(|t| t.trigger_id.as_deref() == Some(trigger_id))
+                .count()
+        })
     }
 
     /// Count of tasks waiting in the queue for `crewmate_id` (not including the running one).

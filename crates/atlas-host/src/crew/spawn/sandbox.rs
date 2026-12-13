@@ -111,6 +111,23 @@ pub const ENGINE_STATE: [(&str, &[&str], &[&str]); 3] = [
     ),
 ];
 
+/// Where git of task `task` keeps the objects it makes, and where it reads the clone's: `GIT_OBJECT_DIRECTORY` is the task's
+/// own store and the clone's objects its alternate, which the task cannot write. An object a task rewrote in the clone would
+/// be checked out by the next worktree without a hash check (git does not hash a blob again); in its own store it reaches
+/// nobody but the task. The set the helper gives every git of a task, its agent's and hostd's.
+pub fn object_env(dir: &str, task: &str) -> [(&'static str, String); 2] {
+    [
+        (
+            "GIT_OBJECT_DIRECTORY",
+            format!("{dir}/work/.git/worktrees/{task}/atlas-repo.git/objects"),
+        ),
+        (
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            format!("{dir}/work/.git/objects"),
+        ),
+    ]
+}
+
 /// The caches and tool state of one task, below `root` ([`Sandbox::cache`]), as the variables the tools read: a
 /// task builds from the packages it fetched itself, never from ones another task could have changed. Set by the helper, after
 /// the request's own variables.
@@ -141,6 +158,8 @@ pub struct Sandbox {
     /// The task's own caches ([`cache_env`]): `<worktree>/.atlas-task`, which git ignores and which goes with the worktree when
     /// the task ends.
     pub cache: PathBuf,
+    /// [`object_env`] of the task.
+    pub git: [(&'static str, String); 2],
 }
 
 /// The Landlock ABI of this kernel when it is one the sandbox accepts ([`MIN_ABI`]), else `None`.
@@ -166,6 +185,11 @@ impl Sandbox {
     }
 }
 
+/// [`linux::ensure_store`]: the task's object store exists.
+pub fn ensure_store(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
+    linux::ensure_store(dir, task, ids)
+}
+
 /// Apply the ruleset to the calling thread: `landlock_restrict_self`. Async-signal-safe (one syscall).
 pub(super) fn restrict_self(fd: std::os::fd::RawFd) -> bool {
     // SAFETY: a plain syscall on a ruleset descriptor the parent made.
@@ -178,7 +202,7 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::path::PathBuf;
 
-    use super::{ENGINE_STATE, HOME_DIRS, HOME_FILES, Ids, Sandbox};
+    use super::{ENGINE_STATE, HOME_DIRS, HOME_FILES, Ids, Sandbox, object_env};
 
     const CREATE_RULESET_VERSION: u32 = 1;
     const RULE_PATH_BENEATH: libc::c_int = 1;
@@ -386,13 +410,9 @@ mod linux {
         }
     }
 
-    /// `rel` below `base` as a directory for the crewmate that holds a `.gitignore` of `*`, made when missing: it ignores
-    /// everything in it, itself included.
-    fn ignored_dir(base: RawFd, rel: &str, ids: Ids) -> io::Result<()> {
-        let Some(dir) = open_below(base, rel, false, If::Missing, ids)? else {
-            return Ok(());
-        };
-        let name = c(".gitignore")?;
+    /// A file `name` below the directory `dir` with `body`, owned by the crewmate, unless it is already there.
+    fn put_new(dir: &OwnedFd, name: &str, body: &[u8], ids: Ids) -> io::Result<()> {
+        let name = c(name)?;
         // SAFETY: `dir` is open, `name` is NUL-terminated; `O_EXCL | O_NOFOLLOW` never writes through a link.
         let fd = unsafe {
             libc::openat(
@@ -409,7 +429,7 @@ mod linux {
             };
         }
         let mut f = std::fs::File::from(own(fd)?);
-        io::Write::write_all(&mut f, b"*\n")?;
+        io::Write::write_all(&mut f, body)?;
         if atlas_core::sys::euid() == 0
             // SAFETY: `f` is open.
             && unsafe { libc::fchown(f.as_raw_fd(), ids.uid, ids.gid) } != 0
@@ -417,6 +437,83 @@ mod linux {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// `rel` below `base` as a directory for the crewmate that holds a `.gitignore` of `*`, made when missing: it ignores
+    /// everything in it, itself included.
+    fn ignored_dir(base: RawFd, rel: &str, ids: Ids) -> io::Result<()> {
+        match open_below(base, rel, false, If::Missing, ids)? {
+            Some(dir) => put_new(&dir, ".gitignore", b"*\n", ids),
+            None => Ok(()),
+        }
+    }
+
+    /// The object store of task `task` (see [`object_env`]): a bare repository's skeleton below the task's own git directory,
+    /// where git takes `git worktree remove` with it, and where hostd can `fetch` what the task made into the clone at the
+    /// end (the one way an object enters the clone: git hashes what it receives).
+    pub fn ensure_store(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
+        let root = own(
+            // SAFETY: a NUL-terminated path of the crewmate's directory (root's: nobody can replace it).
+            unsafe {
+                libc::open(
+                    c(dir)?.as_ptr(),
+                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            },
+        )?;
+        let store = format!("work/.git/worktrees/{task}/atlas-repo.git");
+        for sub in ["objects", "refs"] {
+            open_below(
+                root.as_raw_fd(),
+                &format!("{store}/{sub}"),
+                false,
+                If::Missing,
+                ids,
+            )?;
+        }
+        // The clone's objects are the store's alternate, for the `upload-pack` that serves the fetch at the end of the task.
+        if let Some(d) = open_below(
+            root.as_raw_fd(),
+            &format!("{store}/objects/info"),
+            false,
+            If::Missing,
+            ids,
+        )? {
+            put_new(
+                &d,
+                "alternates",
+                format!("{dir}/work/.git/objects\n").as_bytes(),
+                ids,
+            )?;
+        }
+        if let Some(d) = open_below(root.as_raw_fd(), &store, false, If::Fail, ids)? {
+            put_new(&d, "HEAD", b"ref: refs/heads/atlas\n", ids)?;
+            put_new(
+                &d,
+                "config",
+                b"[core]\n\trepositoryformatversion = 0\n\tbare = true\n",
+                ids,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The names under `refs/heads/atlas/` (a crewmate's id each): the branches hostd makes for a task are
+    /// `atlas/<crewmate>/task-<task>/<base>`.
+    fn crewmate_ids(base: RawFd, ids: Ids) -> Vec<String> {
+        let Ok(Some(dir)) = open_below(base, "work/.git/refs/heads/atlas", false, If::Skip, ids)
+        else {
+            return vec![];
+        };
+        std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+            .map(|d| {
+                d.flatten()
+                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| crate::crew::pane::is_plain_name(n))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn prepare(
@@ -457,14 +554,40 @@ mod linux {
         let mut below: Vec<(String, bool, If)> = vec![
             (format!("tasks/{task}"), false, If::Fail),
             (format!("work/.git/worktrees/{task}"), false, If::Fail),
-            ("work/.git/objects".into(), false, If::Fail),
-            ("work/.git/refs".into(), false, If::Fail),
-            ("work/.git/logs".into(), false, If::Missing),
+            // What a fetch updates: remote-tracking refs and tags (hostd's next fetch puts them right). Not `refs/heads`, but the
+            // task's own branches below (a task moving another's branch is a task losing work).
+            ("work/.git/refs/remotes".into(), false, If::Missing),
+            ("work/.git/refs/tags".into(), false, If::Missing),
+            ("work/.git/logs/refs/remotes".into(), false, If::Missing),
+            ("work/.git/logs/refs/tags".into(), false, If::Missing),
             (format!("tmp/{task}"), false, If::Missing),
             ("run".into(), false, If::Skip),
             ("memory.md".into(), true, If::Skip),
             ("crew-runtime/codex-home".into(), false, If::Skip),
         ];
+        // Its own branches: `refs/heads/atlas/<crewmate>/task-<task>` (made by hostd's checkout) and their reflogs.
+        let branch = format!(
+            "task-{}",
+            task.chars()
+                .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                    c
+                } else {
+                    '-'
+                })
+                .collect::<String>()
+        );
+        for id in crewmate_ids(base, ids) {
+            below.push((
+                format!("work/.git/refs/heads/atlas/{id}/{branch}"),
+                false,
+                If::Skip,
+            ));
+            below.push((
+                format!("work/.git/logs/refs/heads/atlas/{id}/{branch}"),
+                false,
+                If::Missing,
+            ));
+        }
         below.extend(
             HOME_DIRS
                 .iter()
@@ -539,6 +662,7 @@ mod linux {
                 allow(&ruleset, &own(fd)?, rights, false).map_err(|e| step(&abs, e))?;
             }
         }
+        ensure_store(dir, task, ids).map_err(|e| step("the task's object store", e))?;
         // The task's caches live in its worktree, where `git worktree remove` takes them with the tree at the end of the task
         // (a Rust project's registry is about 1 GB unpacked). The directory ignores itself, so a leftover never commits it.
         let cache = format!("{dir}/tasks/{task}/.atlas-task");
@@ -550,6 +674,7 @@ mod linux {
             ruleset,
             tmp: PathBuf::from(format!("{dir}/tmp/{task}")),
             cache: PathBuf::from(cache),
+            git: object_env(dir, task),
         })
     }
 }
@@ -594,6 +719,10 @@ mod tests {
                 &["worktree", "add", "-q", "--detach", tree.to_str().unwrap()],
             );
         }
+        // The branches hostd makes for the tasks (`atlas/<crewmate>/task-<task>/<base>`).
+        for t in ["a", "b"] {
+            git(&work, &["branch", &format!("atlas/cm/task-{t}/main")]);
+        }
         // The fake engine: a shell that runs what the request's `FAKE` says.
         r.engine("claude", "eval \"$FAKE\"");
         r
@@ -611,6 +740,11 @@ mod tests {
                 ("FAKE".to_string(), script.to_string()),
                 ("GIT".to_string(), git_path),
                 ("MKDIR".to_string(), mkdir),
+                (
+                    "CHMOD".to_string(),
+                    tool("chmod").expect("chmod is installed"),
+                ),
+                ("MV".to_string(), tool("mv").expect("mv is installed")),
                 ("W".to_string(), r.work().to_string_lossy().into_owned()),
                 (
                     "T".to_string(),
@@ -651,7 +785,7 @@ mod tests {
                 "{TRY}\
                  try own-tree 'echo x > \"$T/b/mine\"'\n\
                  try commit '\"$GIT\" -C \"$T/b\" add mine && \"$GIT\" -C \"$T/b\" commit -qm m'\n\
-                 try own-branch '\"$GIT\" -C \"$T/b\" switch -q -c feature'\n\
+                 try own-branch '\"$GIT\" -C \"$T/b\" switch -q -c atlas/cm/task-b/feature'\n\
                  try tmp 'echo x > \"$TMPDIR/t\"'\n\
                  try cache '\"$MKDIR\" -p \"$XDG_CACHE_HOME/x\" && echo x > \"$XDG_CACHE_HOME/x/y\"'\n\
                  try shared-config 'echo x >> \"$W/.git/config\"'\n\
@@ -878,6 +1012,93 @@ mod tests {
                 "{label} should be {word}:\n{out}"
             );
         }
+    }
+
+    // #1004 (review of #1161, finding 4): the clone's `objects/` and `refs/` were writable by every task. Git does not hash a blob
+    // again when it checks it out, so task B rewrites an object the next worktree is made from (`build.rs` of a base commit) and
+    // task A runs it; B also moves A's branch. A task writes the objects it makes to a store of its own, the clone's being read-only
+    // beside it, and the refs of its own branches (and the remote-tracking ones a fetch updates), never another task's branch.
+    #[test]
+    fn a_task_cannot_rewrite_the_clones_objects_or_move_a_siblings_branch_and_keeps_its_own() {
+        let r = two_tasks();
+        let work = r.work();
+        // A loose object of the clone (the commit of `two_tasks`): what B tries to overwrite.
+        let head = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&work)
+            .output()
+            .unwrap();
+        let head = String::from_utf8_lossy(&head.stdout).trim().to_string();
+        let loose = work
+            .join(".git/objects")
+            .join(&head[..2])
+            .join(&head[2..])
+            .display()
+            .to_string();
+        assert!(Path::new(&loose).exists(), "the commit is a loose object");
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try new-object-in-clone 'echo x > \"$W/.git/objects/pack/planted.pack\"'\n\
+                 try sibling-branch '\"$GIT\" -C \"$T/b\" update-ref refs/heads/atlas/cm/task-a/main HEAD'\n\
+                 try other-branch '\"$GIT\" -C \"$T/b\" update-ref refs/heads/loose-branch HEAD'\n\
+                 try tag '\"$GIT\" -C \"$T/b\" update-ref refs/tags/v1 HEAD'\n\
+                 try own-branch '\"$GIT\" -C \"$T/b\" update-ref refs/heads/atlas/cm/task-b/main HEAD'\n\
+                 try remote-tracking '\"$GIT\" -C \"$T/b\" update-ref refs/remotes/origin/main HEAD'\n\
+                 try commit 'echo x > \"$T/b/n\" && \"$GIT\" -C \"$T/b\" add n && \"$GIT\" -C \"$T/b\" commit -qm n'\n\
+                 try overwrite-object '\"$CHMOD\" u+w \"{loose}\" && echo x > \"{loose}\"'\n\
+                 try replace-object 'echo x > \"$W/.git/objects/replaced\" && \"$MV\" \"$W/.git/objects/replaced\" \"{loose}\"'\n\
+                 echo \"objects:$GIT_OBJECT_DIRECTORY:$GIT_ALTERNATE_OBJECT_DIRECTORIES\""
+            ),
+        );
+        for (label, wrote) in [
+            ("overwrite-object", false),
+            ("replace-object", false),
+            ("new-object-in-clone", false),
+            ("sibling-branch", false),
+            ("other-branch", false),
+            ("own-branch", true),
+            ("tag", true),
+            ("remote-tracking", true),
+            ("commit", true),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                out.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{out}"
+            );
+        }
+        // The commit went to the task's own store, and the clone's objects are its alternate.
+        let own = work.join(".git/worktrees/b/atlas-repo.git/objects");
+        assert!(
+            out.lines().any(|l| l
+                == format!(
+                    "objects:{}:{}",
+                    own.display(),
+                    work.join(".git/objects").display()
+                )),
+            "{out}"
+        );
+        let tip = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(r.cm.join("tasks/b"))
+            .output()
+            .unwrap();
+        let tip = String::from_utf8_lossy(&tip.stdout).trim().to_string();
+        assert!(
+            own.join(&tip[..2]).join(&tip[2..]).exists(),
+            "the commit is not in the task's store"
+        );
+        assert!(
+            !work
+                .join(".git/objects")
+                .join(&tip[..2])
+                .join(&tip[2..])
+                .exists(),
+            "the commit is in the clone"
+        );
     }
 
     // A task that works in the crewmate's own tree (`concurrency` 1, no sibling) is not confined: its tree is the clone.

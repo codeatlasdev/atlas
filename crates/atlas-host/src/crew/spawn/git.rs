@@ -132,6 +132,12 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     }
     if let Some(task) = task {
         cmd.envs(pinned_env(&dir, task));
+        // Objects the task made are in its own store (see `sandbox::object_env`): hostd's git reads them and writes there too.
+        #[cfg(target_os = "linux")]
+        if super::sandbox::abi().is_some() {
+            super::sandbox::ensure_store(&dir, task, ids)?;
+            cmd.envs(super::sandbox::object_env(&dir, task));
+        }
     }
     if req.args[0] == "commit" {
         cmd.envs(COMMIT_IDENTITY);

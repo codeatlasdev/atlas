@@ -113,17 +113,26 @@ pub(super) async fn prepare_task(
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
     )) {
-        // A repository whose profile lists services gives the task ports of its own (`crew::devenv`).
+        // A repository whose profile lists services gives the task ports of its own (`crate::crew::devenv`).
+        // Branches: the work tree lets a task move only its own (`spawn::sandbox`), so a new one is made under its namespace.
+        let branches = format!(
+            "Git: make your own branches only as {}/<name>, and push with `git push origin HEAD:<branch>`; the work tree allows no other local branch names.\n",
+            project::task_branch(&crewmate.id, &task.id)
+        );
         if hub.crew.devenv.env(&task.id).is_empty() {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Do not start services (atlas dev) for this task: another task may need the same ports.\n{branches}"
+            )
         } else {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Your task has ports of its own: start the services it needs only with atlas_start_service, \
-             never with atlas dev or a dev server of your own.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Your task has ports of its own: start the services it needs only with atlas_start_service, \
+                 never with atlas dev or a dev server of your own.\n{branches}"
+            )
         }
     } else {
-        ""
+        String::new()
     };
     let prompt = task_prompt(
         crewmate,

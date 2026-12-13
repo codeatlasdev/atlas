@@ -196,6 +196,7 @@ pub fn spawn_confined(
     #[cfg(target_os = "linux")]
     if let Some(sb) = sandbox {
         cmd.envs(super::sandbox::cache_env(&sb.cache.to_string_lossy()));
+        cmd.envs(sb.git.iter().map(|(k, v)| (*k, v)));
     }
 
     let (fd, child_end) = match req.mode {

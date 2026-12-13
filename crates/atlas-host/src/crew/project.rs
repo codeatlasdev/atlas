@@ -286,7 +286,20 @@ pub async fn start_task(
     mirror: Option<&Mirror>,
     t: &TaskStart<'_>,
 ) -> Result<Vec<String>, String> {
-    fetch(work, git, mirror).await?;
+    start_task_at(work, work, git, mirror, t).await
+}
+
+/// [`start_task`] where the fetches run in `fetch_in`: the crewmate's clone for a task's own worktree, so what is fetched lands in
+/// the clone's objects (a task's git writes the objects it makes to a store of its own, `spawn::sandbox::object_env`) and every
+/// later task finds it.
+async fn start_task_at(
+    work: &Path,
+    fetch_in: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    t: &TaskStart<'_>,
+) -> Result<Vec<String>, String> {
+    fetch(fetch_in, git, mirror).await?;
     if t.resume {
         return Ok(vec![]);
     }
@@ -297,6 +310,10 @@ pub async fn start_task(
         ));
     }
     let g = Tree { git, work };
+    let fetcher = Tree {
+        git,
+        work: fetch_in,
+    };
 
     // The base: the PR's branch (fetched by name when the general fetch did not bring it), the project's, the default.
     let mut base = None;
@@ -307,7 +324,7 @@ pub async fn start_task(
             let refspec = format!("{p}:{remote_ref}");
             let mut args = fetch_args("fetch", &upload_pack);
             args.extend(["origin", &refspec]);
-            let _ = g.out(&args, true).await;
+            let _ = fetcher.out(&args, true).await;
         }
         if g.has_ref(&remote_ref).await {
             base = Some(p.to_string());
@@ -409,7 +426,7 @@ pub async fn start_task_tree(
         )
         .await?;
     }
-    start_task(tree, git, mirror, t).await
+    start_task_at(tree, main, git, mirror, t).await
 }
 
 /// End of a task that had a worktree of its own: what is left in it (edits, new files, commits no remote has) goes on a
@@ -433,6 +450,11 @@ pub async fn remove_task_tree(
     let kept = g
         .keep_what_is_left(&wanted, "Atlas crew: what the task left in its work tree")
         .await?;
+    // What the task committed is in its own object store, which goes with the worktree: the clone fetches it first, from the
+    // store, and git hashes everything it receives (an object the task rewrote cannot come in under another's name).
+    if kept.is_some() {
+        import_task_objects(main, &g, git, task_id).await?;
+    }
     let tree_str = tree.to_string_lossy().into_owned();
     git_out(
         git,
@@ -464,6 +486,53 @@ pub async fn remove_task_tree(
         }
     }
     Ok(Released { kept, undeleted })
+}
+
+/// Fetch the tip of the tree's `HEAD` (the leftover branch, just made) from the task's object store into the clone `main`.
+/// `upload-pack` is given without the store's `core.alternateRefsCommand` (the task writes that file, and git would run the
+/// command as the crewmate).
+async fn import_task_objects(
+    main: &Path,
+    g: &Tree<'_>,
+    git: &Git,
+    task_id: &str,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (main, g, git, task_id);
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let tip = g.out(&["rev-parse", "HEAD"], false).await?;
+        let store = main
+            .join(".git/worktrees")
+            .join(task_id)
+            .join("atlas-repo.git");
+        // tree-access: existence of the task's own store (made by the helper); nothing is read
+        if !store.is_dir() {
+            return Ok(());
+        }
+        let store = store.to_string_lossy().into_owned();
+        git_out(
+            git,
+            Some(main),
+            &[
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--upload-pack",
+                "git -c core.alternateRefsCommand= upload-pack",
+                &store,
+                &tip,
+            ],
+            false,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("the task's commits could not be copied into the clone: {e}"))
+    }
 }
 
 /// What [`remove_task_tree`] leaves to say.
@@ -1751,6 +1820,72 @@ mod tests {
                 std::fs::read_to_string(&marker).unwrap_or_default()
             );
         }
+    }
+
+    // #1004 (finding 4): on a kernel with Landlock a task's git writes the objects it makes to a store inside its own git
+    // directory, which goes with the worktree. What the task committed is kept on the leftover branch, so the end of the task
+    // copies it into the clone first: the commit and its files must be readable in the clone once the worktree is gone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_task_committed_is_in_the_clone_after_its_worktree_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+        git_out_in(&git, &tree, &["add", "-A"]).await;
+        git_out_in(&git, &tree, &["commit", "-q", "-m", "the task's commit"]).await;
+
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        let kept = released
+            .kept
+            .expect("the commit is kept on a leftover branch");
+        assert!(!tree.exists(), "the worktree is removed");
+        assert_eq!(
+            git_out(&w, &["show", &format!("{kept}:left.txt")]),
+            "work\n",
+            "the task's commit is not in the clone"
+        );
+        assert_eq!(
+            git_out(&w, &["fsck", "--no-dangling"]).trim(),
+            "",
+            "the clone is not whole"
+        );
+    }
+
+    #[cfg(unix)]
+    async fn git_out_in(git: &Git, dir: &Path, args: &[&str]) {
+        let out = git.run(Some(dir), args).await.unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     // A task branch the spawn helper refuses to delete (a base with a `+` is a valid ref but not a plain name) does not fail

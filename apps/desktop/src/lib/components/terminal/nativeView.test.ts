@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { mockModule } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
@@ -37,7 +37,10 @@ await mockModule(
 	}),
 	{ real: false },
 );
-// the colour payload normalizes CSS colours through a 2D canvas, which the test DOM lacks
+// the colour payload normalizes CSS colours through a 2D canvas, which the test DOM lacks. Put back when the file ends:
+// the next one in the process (chartMotion.test.ts: ECharts measures text on a canvas) gets the DOM's own (#1186).
+const realGetContext = HTMLCanvasElement.prototype.getContext;
+afterAll(() => (HTMLCanvasElement.prototype.getContext = realGetContext));
 HTMLCanvasElement.prototype.getContext = () => ({
 	fillStyle: "#000000",
 	fillRect() {},

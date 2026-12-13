@@ -267,6 +267,16 @@ impl Cache {
                 )));
             }
         }
+        // A root is emptied before the outputs are written: the project itself (`.`) is not one.
+        if let Some(r) = entry.output_roots.iter().find(|r| {
+            !Path::new(r)
+                .components()
+                .any(|c| matches!(c, std::path::Component::Normal(_)))
+        }) {
+            return Err(bad(format!(
+                "the entry names the project as an output root: {r}"
+            )));
+        }
         for o in &entry.outputs {
             if o.blob.len() != 64 || !o.blob.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(bad(format!(
@@ -274,7 +284,18 @@ impl Cache {
                     o.blob
                 )));
             }
-            if hex::encode(Sha256::digest(fs::read(self.blob_path(&o.blob))?)) != o.blob {
+            // Streamed: a blob can be gigabytes, and the check must not hold it in memory.
+            let mut hasher = Sha256::new();
+            let mut blob = fs::File::open(self.blob_path(&o.blob))?;
+            let mut buf = vec![0u8; 1 << 16];
+            loop {
+                let n = io::Read::read(&mut blob, &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
+            if hex::encode(hasher.finalize()) != o.blob {
                 return Err(bad(format!(
                     "the blob {} is not what its name says",
                     o.blob

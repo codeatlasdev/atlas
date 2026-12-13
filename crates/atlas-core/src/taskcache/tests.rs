@@ -274,6 +274,9 @@ fn a_restore_refuses_an_entry_that_leaves_the_project_and_a_blob_that_is_not_wha
             "out/new.txt".to_string(),
             outside.to_string_lossy().into_owned(),
         ),
+        // A root that is the project itself would empty the whole tree.
+        ("out/new.txt".to_string(), ".".to_string()),
+        ("out/new.txt".to_string(), "./".to_string()),
     ] {
         let mut e = good.clone();
         e.outputs[0].path = path.clone();

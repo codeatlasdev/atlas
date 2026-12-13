@@ -221,6 +221,10 @@ async fn stop_checked(hub: &Hub, id: &str, why: &str) -> Result<(), String> {
     let result = if let (Some(setup), Some(iso)) =
         (hub.crew.store.isolation(), hub.crew.store.isolated(id))
     {
+        // A server without the containers unit has no daemon to stop.
+        if !crate::crew::spawn::layout::active_at(&setup.containers_socket) {
+            return finish_stop(hub, id, why, was_up, Ok(()));
+        }
         let client = crate::crew::spawn::client::Client::at(&setup.containers_socket);
         let user = iso.user;
         match tokio::task::spawn_blocking(move || client.containers_down(&user)).await {
@@ -235,6 +239,17 @@ async fn stop_checked(hub: &Hub, id: &str, why: &str) -> Result<(), String> {
     };
     #[cfg(not(unix))]
     let result = Ok(());
+    finish_stop(hub, id, why, was_up, result)
+}
+
+/// The end of [`stop_checked`]: the audit line when a daemon was up, and the answer.
+fn finish_stop(
+    hub: &Hub,
+    id: &str,
+    why: &str,
+    was_up: bool,
+    result: Result<(), String>,
+) -> Result<(), String> {
     if was_up {
         hub.crew
             .audit

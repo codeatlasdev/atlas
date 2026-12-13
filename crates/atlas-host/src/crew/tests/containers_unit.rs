@@ -338,3 +338,30 @@ async fn a_daemon_is_stopped_before_a_confined_task_whatever_the_setting_and_one
         client.call("shutdown", json!({})).await.ok();
     }
 }
+
+// A server installed without the containers unit has no daemon to stop: the several tasks of a crewmate there start as ever, and no
+// request goes to a socket that is not there.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_containers_unit_several_tasks_at_once_start_with_nothing_to_stop() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let hub = hub_of(&hostd).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    crate::crew::containers::ensure(&hub, &id).await.unwrap();
+    client.call("shutdown", json!({})).await.ok();
+}

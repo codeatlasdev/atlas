@@ -609,3 +609,19 @@ async fn a_task_resumed_in_the_crewmates_own_tree_runs_alone_and_its_sibling_wai
     }
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A restart is `shutdown` and the next daemon at once: the old one is still ending (its socket goes, then its pid
+// file, and only then is its lock free), and a daemon started in that window finds "another hostd is running", ends,
+// and leaves nobody to connect to. Eight restarts in a row, none with a pause for the old daemon to finish.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_started_right_after_a_shutdown_comes_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let mut client = daemon(&dir).await;
+    for _ in 0..8 {
+        client.call("shutdown", json!({})).await.ok();
+        client = daemon(&dir).await;
+        assert!(client.call("info", json!({})).await.is_ok());
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

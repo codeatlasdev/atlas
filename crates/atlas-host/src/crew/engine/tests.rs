@@ -1048,9 +1048,88 @@ async fn an_omp_that_has_the_flag_gets_it_and_one_that_has_not_runs_without_it()
     );
 }
 
+// #946: the tokens of a turn RECORDED from the real codex, one recording per pinned release of `engines-real.yml`
+// (`testdata/codex-0.172.0.jsonl`, `codex-0.177.1.jsonl`: `codex exec --json` against the scripted fake OpenAI model, the first line
+// says the version and the date). The model reported 1200 + 1300 input tokens (1024 + 1152 of them cached) and 31 + 11 output
+// tokens over two requests; the recorded `turn.completed` is codex's own sum, so the parser is checked against what the shipped
+// codex prints: cached input is counted inside `input_tokens`, and `cache_write_input_tokens` is there (0) or absent by release.
+// `crew::tests::engine_gate_real::the_real_codex_prints_the_tokens_of_a_turn_that_calls_a_tool` re-records them.
+#[tokio::test]
+async fn codex_records_the_tokens_of_a_turn_recorded_from_each_pinned_release() {
+    for (version, stream) in [
+        ("0.172.0", include_str!("testdata/codex-0.172.0.jsonl")),
+        ("0.177.1", include_str!("testdata/codex-0.177.1.jsonl")),
+    ] {
+        let header: serde_json::Value =
+            serde_json::from_str(stream.lines().next().unwrap()).unwrap();
+        assert_eq!(
+            header["version"], version,
+            "the recording is of another release"
+        );
+        let (out, calls) = replay("codex", stream).await;
+        let u = out
+            .usage
+            .unwrap_or_else(|| panic!("{version}: usage from turn.completed"));
+        assert_eq!(
+            (u.input_tokens, u.output_tokens, u.cache_read, u.cost_usd),
+            (Some(2500), Some(42), Some(2176), None),
+            "{version}"
+        );
+        assert!(
+            out.session.session_id.is_some_and(|id| !id.is_empty()),
+            "{version}"
+        );
+        assert_eq!(summary(&calls), [("Bash", "ls -1", false)], "{version}");
+    }
+}
+
+// #1135: an omp turn whose cancel fired before its RPC started (a live upgrade ended the turns while this one was still preparing
+// its package) starts no omp. The program is one that cannot start: a turn that tried to spawn it says "spawn failed", one that
+// refused first says "cancelled".
+#[tokio::test]
+async fn an_omp_turn_cancelled_before_its_rpc_starts_runs_no_omp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    TEST_ENGINE_PROGRAM.set(Some(("omp".into(), "/no/such/omp".into())));
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cancel = TurnCancel::for_turn();
+    cancel.fire();
+    let out = run_turn(TurnCtx {
+        engine: &EngineConfig {
+            kind: "omp".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        },
+        session: CrewmateSession::default(),
+        prompt: "do it",
+        crewmate_dir: &tmp.path().join("crewmate"),
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &BTreeMap::new(),
+        work_dir: work.to_str().unwrap(),
+        tools: None,
+        text: None,
+        cancel: &cancel,
+        exec: &Exec::local(),
+        mcp: &[],
+        health: None,
+        agui_dir: None,
+    })
+    .await;
+    TEST_ENGINE_PROGRAM.set(None);
+    assert_eq!(out.err().as_deref(), Some("omp: cancelled"));
+}
+
 // The sample stream of OpenAI's own documentation of `codex exec --json` (https://developers.openai.com/codex/noninteractive,
-// "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`. It is the vendor's published output, not a run
-// recorded here (a real `codex exec --json` run on this machine ended at the account's usage limit, `turn.failed`). Its
+// "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`: the vendor's published output. Its
 // `turn.completed` has no `cache_write_input_tokens`: the tokens still count, and the missing field stays absent.
 #[tokio::test]
 async fn codex_records_the_tokens_of_the_vendors_published_sample() {

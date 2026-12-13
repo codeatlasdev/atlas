@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "889c080cbeb80645e77a875632f72300eaa9e344"
+source_sha: "eaa398f93548ff99d52d4936a132f1121ac884c0"
 translation: machine
 ---
 
@@ -107,13 +107,13 @@ atlas crew update ubuntu@myserver.example.com --rollback      # volta ao binári
 `atlas crew update` precisa do servidor já instalado (`atlas crew install`), de sudo sem senha e do mesmo host Linux x86_64 ou aarch64 da instalação. No servidor, nesta ordem:
 
 1. Baixa o asset da versão para a arquitetura do servidor (`atlas-<version>-x86_64-unknown-linux-gnu.tar.gz` ou `…-aarch64-unknown-linux-gnu.tar.gz`), confere o `.sha256` e o coloca em `/usr/local/lib/atlas-crew/atlas.new`. Sem internet no servidor, envia o binário [offline](#instalação-offline); `--binary PATH` envia esse arquivo (sem verificação de versão nesse caso: qualquer hostd que responda é aceito).
-2. Copia o `atlas` em execução para `atlas.prev`, move o `atlas.new` sobre o `atlas` e reinicia o `atlas-crew.service`.
+2. Copia o `atlas` em execução para `atlas.prev` (escrito com outro nome e renomeado para o lugar, então um `atlas.prev` que um helper ainda executa nunca falha com "Text file busy"), move o `atlas.new` sobre o `atlas`, reinicia os dois helpers root (`atlas-crew-spawn`, `atlas-crew-provision`; os agentes que eles iniciaram continuam rodando) e depois o `atlas-crew.service`.
 3. Espera até 60 s o `atlas hostd --status` responder como usuário crew.
 4. Se o hostd não responder, **restaura o `atlas.prev` e reinicia de novo sozinho**, depois termina com um erro dizendo que voltou atrás (o código de saída do comando é diferente de zero). Se nem o binário antigo subir, ele diz isso e aponta para `atlas crew logs`.
 
 **O que um rollback não leva.** Um hostd mais antigo ignora os arquivos que não conhece e os deixa como estão: grupos, equipes, o lugar de um crewmate e a política de uma equipe voltam intactos quando você atualiza de novo. O que ele não faz é aplicá-los: as regras de uma equipe não valem em um hostd mais antigo, então ponha as regras que precisam sobreviver a um rollback no escopo do crew, do projeto ou do crewmate ([Organização](#organização-equipes-cartas-e-reporta-a)).
 
-`--rollback` faz os passos 2 e 3 com o `atlas.prev` explicitamente; o binário que ele substitui vira o novo `atlas.prev`, então rodar duas vezes volta ao ponto de partida. Falha com uma mensagem clara quando não há `atlas.prev`.
+`--rollback` faz os passos 2 e 3 com o `atlas.prev` explicitamente; o binário que ele substitui vira o novo `atlas.prev` (e os helpers reiniciam no binário restaurado), então rodar duas vezes volta ao ponto de partida. Falha com uma mensagem clara quando não há `atlas.prev`.
 
 5. **Atualiza o runner de captura**, depois que o novo hostd sobe, em um servidor que já tem os [navegadores de captura](#capturas) (`/usr/local/lib/atlas-crew/capture/runner.mjs` existe): `runner.mjs` e `detectors.mjs` são reescritos como usuário crew, do mesmo jeito que o `atlas crew browsers install` os escreve. Sem root, sem npm, sem download de navegador; o pacote e o lock dele não são tocados (eles andam com o `atlas crew browsers install`, que o `atlas crew browsers status` pede quando o Playwright fixado difere). Um servidor sem o runtime de captura fica como está (um que ainda o tem na home do crew, de antes do [#693](https://github.com/codeatlasdev/atlas/issues/693), o vê movido pelo `atlas crew browsers install`), e o `--rollback` mantém o runner que já tem. Sem esse passo, um hostd novo pediria os [detectores de UI](#detectores-de-ui-temporário) a um runner antigo, não receberia achados e falharia todo cenário do UI gate; se isso acontecer, o erro diz `this server's capture runner predates the UI detectors` e indica a correção (`atlas crew update` ou `atlas crew browsers install`).
 

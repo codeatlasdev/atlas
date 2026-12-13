@@ -961,7 +961,7 @@ echo "real Chromium: ran as A (uid $AUID) only, a page in it read none of B's fi
 
 # (10) the crew user's GitHub login never reaches a process that runs as a crewmate (N2). A fake `gh` stands in for
 # the operator's login; crewmate C has a project and no token of its own, so hostd mirrors the project into
-# C's crew-runtime/ with that login and C clones the mirror. Hooks in C's own ~/.gitconfig record the environment
+# C's crew-runtime/ with that login and C clones the mirror. Hooks in the global git configuration hostd keeps for C (crew-runtime/gitconfig) record the environment
 # of every git process of its clone and fetch.
 LOGIN_TOKEN=ghp_e2e_login_token_0123456789
 docker exec -i "$NAME" sh -c 'cat > /usr/local/bin/gh && chmod 755 /usr/local/bin/gh' <<EOF
@@ -978,8 +978,9 @@ SLUGC=${SLUGC:0:12}
 CUSER=atlas-cm-$SLUGC
 DIRC=/var/lib/atlas-cm/$SLUGC
 docker exec -i "$NAME" setpriv --reuid="$CUSER" --regid="$CUSER" --clear-groups sh -c "mkdir -p '$DIRC/home/hooks' &&
-  for h in post-checkout reference-transaction post-merge; do printf '#!/bin/sh\nenv >> \"$DIRC/home/env.log\"\n' > '$DIRC/home/hooks/'\$h; chmod +x '$DIRC/home/hooks/'\$h; done &&
-  printf '[core]\n\thooksPath = $DIRC/home/hooks\n' > '$DIRC/home/.gitconfig'" </dev/null || fail "C cannot set up its own git hooks"
+  for h in post-checkout reference-transaction post-merge; do printf '#!/bin/sh\nenv >> \"$DIRC/home/env.log\"\n' > '$DIRC/home/hooks/'\$h; chmod +x '$DIRC/home/hooks/'\$h; done" </dev/null || fail "C cannot set up its own git hooks"
+# hostd's git reads no `~/.gitconfig` of the crewmate (#1004): the recording hooks are in the global configuration hostd keeps for the crewmate's git.
+srv_sh "mkdir -p $DIRC/crew-runtime && printf '[core]\n\thooksPath = $DIRC/home/hooks\n' > $DIRC/crew-runtime/gitconfig"
 hostd crewmate_update "$(jq -nc --arg id "$CMC" '{id: $id, project: {kind: "git", url: "file:///srv/e2e-src"}}')" >/dev/null
 T=$(send_task "$CMC" "E2E_OK mirror$RANDOM")
 wait_task "$CMC" "$T" "done" 120

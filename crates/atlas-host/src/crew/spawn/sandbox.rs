@@ -647,6 +647,59 @@ mod linux {
         Ok(())
     }
 
+    /// Whether the directory `dir` holds, at any depth, a regular file with more than one name, or more entries than are worth
+    /// looking at: a rule sits on the inode, so a name of a protected file (the clone's `.git/config`) that an unconfined task made in a
+    /// directory granted to every task would let each of them write it (#1004, N5). Links are never followed.
+    fn holds_linked_file(dir: &OwnedFd) -> bool {
+        const MOST_ENTRIES: usize = 20_000;
+        fn scan(dir: RawFd, left: &mut usize, depth: u32) -> bool {
+            let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{dir}")) else {
+                return true;
+            };
+            for e in entries.flatten() {
+                if *left == 0 {
+                    return true;
+                }
+                *left -= 1;
+                let Ok(name) = c(&e.file_name().to_string_lossy()) else {
+                    return true;
+                };
+                // SAFETY: `st` is written by fstatat; `dir` is open and `name` NUL-terminated.
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                if unsafe { libc::fstatat(dir, name.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) }
+                    != 0
+                {
+                    return true;
+                }
+                match st.st_mode & libc::S_IFMT {
+                    libc::S_IFREG if st.st_nlink > 1 => return true,
+                    libc::S_IFDIR => {
+                        // SAFETY: as above.
+                        let fd = unsafe {
+                            libc::openat(
+                                dir,
+                                name.as_ptr(),
+                                libc::O_PATH
+                                    | libc::O_DIRECTORY
+                                    | libc::O_NOFOLLOW
+                                    | libc::O_CLOEXEC,
+                            )
+                        };
+                        let Ok(sub) = own(fd) else {
+                            return true;
+                        };
+                        if depth == 0 || scan(sub.as_raw_fd(), left, depth - 1) {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            false
+        }
+        scan(dir.as_raw_fd(), &mut MOST_ENTRIES.clone(), 8)
+    }
+
     /// The names under `refs/heads/atlas/` (a crewmate's id each): the branches hostd makes for a task are
     /// `atlas/<crewmate>/task-<task>/<base>`.
     fn crewmate_ids(base: RawFd, ids: Ids) -> Vec<String> {
@@ -751,6 +804,14 @@ mod linux {
         for (rel, file, when) in &below {
             let fd = open_below(base, rel, *file, *when, ids);
             match fd {
+                // What the crewmate keeps in its home for everything (not what is made for this task alone) is checked: a name of a
+                // protected file in it is a way into that file for every task.
+                Ok(Some(fd)) if !*file && rel.starts_with("home/") && holds_linked_file(&fd) => {
+                    // i18n-ignore: log
+                    eprintln!(
+                        "atlas crew-spawn: write sandbox: {rel} is left read-only: it holds a file with more than one name"
+                    );
+                }
                 Ok(Some(fd)) => {
                     allow(&ruleset, &fd, rights, *file).map_err(|e| step(rel, e))?;
                 }
@@ -1488,6 +1549,37 @@ mod tests {
                 .map(str::to_string)
                 .collect::<Vec<_>>(),
             "a ref hostd fetched changed"
+        );
+    }
+
+    // #1004 (round 3, N5): a rule sits on the inode, and a directory granted to every task that holds a name of a protected file (a
+    // hard link an unconfined task made, `~/.atlas/cache/x` to the clone's `.git/config`) lets every task write that file through it.
+    // Such a directory is left read-only, and the others are still granted.
+    #[test]
+    fn a_granted_directory_that_holds_a_hard_link_to_something_else_is_left_read_only() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::create_dir_all(home.join(".atlas/cache")).unwrap();
+        std::fs::create_dir_all(home.join(".atlas/ports/sub")).unwrap();
+        std::fs::write(home.join(".atlas/ports/sub/own"), "p").unwrap();
+        std::fs::hard_link(r.work().join(".git/config"), home.join(".atlas/cache/x")).unwrap();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try linked-dir 'echo x >> \"$HOME/.atlas/cache/x\"'\n\
+                 try linked-dir-new-file 'echo x > \"$HOME/.atlas/cache/y\"'\n\
+                 try clean-dir 'echo x >> \"$HOME/.atlas/ports/sub/own\"'"
+            ),
+        );
+        assert!(out.contains("refused:linked-dir\n"), "{out}");
+        assert!(out.contains("refused:linked-dir-new-file\n"), "{out}");
+        assert!(out.contains("wrote:clean-dir\n"), "{out}");
+        let config = std::fs::read_to_string(r.work().join(".git/config")).unwrap();
+        assert!(
+            !config.contains("\nx\n"),
+            "the clone's config was written: {config}"
         );
     }
 

@@ -265,6 +265,12 @@ async fn prepare_work_dir(
                     };
                     // `p` is the crewmate's clone; the task works in its own worktree of it.
                     let started = if own_tree {
+                        // Its `origin` is what hostd knows before the confined tasks read the clone's configuration (#1004, N5).
+                        if git.is_crewmate()
+                            && let ProjectRef::Git { url, .. } = proj
+                        {
+                            project::pin_origin(&p, &git, mirror.as_ref(), url).await?;
+                        }
                         project::start_task_tree(&p, &work, &git, mirror.as_ref(), &start).await?
                     } else {
                         project::start_task(&p, &git, mirror.as_ref(), &start).await?

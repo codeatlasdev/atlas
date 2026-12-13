@@ -72,6 +72,17 @@ fn confined(sub: &str) -> bool {
     )
 }
 
+/// The global configuration of the git hostd runs for the crewmate whose directory is `dir`: `crew-runtime/gitconfig` if hostd made
+/// one, else nothing (`/dev/null`).
+fn hostd_gitconfig(dir: &str) -> String {
+    let own = format!("{dir}/crew-runtime/gitconfig");
+    if std::path::Path::new(&own).is_file() {
+        own
+    } else {
+        "/dev/null".to_string()
+    }
+}
+
 /// Run one request. The reply carries stdout as an fd.
 pub fn run(cfg: &Config, req: &GitReq) -> (Response, Option<OwnedFd>) {
     match run_inner(cfg, req) {
@@ -124,6 +135,11 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
         // Never ask: a prompt would wait on a terminal nobody has.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // Nor the crewmate's own: `~/.gitconfig` is something an unconfined task of it could have written (a clean/smudge filter, an
+        // `includeIf` of a file it can still write), and hostd's `clone`, `checkout` and `fetch` run outside every task's sandbox (#1004,
+        // N5). The global configuration of this git is `crew-runtime/gitconfig`, a file of hostd's (the crewmate cannot write that
+        // directory), when there is one.
+        .env("GIT_CONFIG_GLOBAL", hostd_gitconfig(&dir))
         // A read must not rewrite the index under an agent that is running git itself.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())

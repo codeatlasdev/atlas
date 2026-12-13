@@ -407,9 +407,10 @@ impl Rig {
         out
     }
 
-    /// Hooks, in the crewmate's own `~/.gitconfig`, that record the environment of every git process that runs
-    /// them (clone's `post-checkout`, a fetch's `reference-transaction`, a pull's `post-merge`): what a crewmate's
-    /// code sees of the git hostd asks for. Returns the file they append to.
+    /// Hooks, in the global configuration of the git hostd runs for the crewmate (`crew-runtime/gitconfig`: its own `~/.gitconfig` is
+    /// not read, #1004), that record the environment of every git process that runs them (clone's `post-checkout`, a fetch's
+    /// `reference-transaction`, a pull's `post-merge`): what a crewmate's code sees of the git hostd asks for. Returns the file
+    /// they append to.
     pub fn env_recording_hooks(&self) -> PathBuf {
         let log = self.cm.join("env.log");
         let hooks = self.cm.join("hooks");
@@ -419,8 +420,9 @@ impl Rig {
             std::fs::write(&h, format!("#!/bin/sh\nenv >> {}\n", log.display())).unwrap();
             std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::create_dir_all(self.cm.join("crew-runtime")).unwrap();
         std::fs::write(
-            self.cm.join("home/.gitconfig"),
+            self.cm.join("crew-runtime/gitconfig"),
             format!("[core]\n\thooksPath = {}\n", hooks.display()),
         )
         .unwrap();

@@ -469,7 +469,8 @@ pub async fn start_task_tree(
 }
 
 /// Whether the clone's config key `key` (`section.name` or `section.subsection.name`, as `config --list --name-only` prints it)
-/// is one hostd or git sets: the repository's format, where the remotes are, branch tracking, the author. A remote's fetch refspec
+/// is one hostd or git sets: the repository's format and extensions (not `worktreeConfig`), where `origin` is, branch tracking, the
+/// author. No other remote is kept. A remote's fetch refspec
 /// is not kept: hostd names it on each fetch, and a task's own fetch gets one that lands in its own namespace (#1004, N3). Anything else
 /// (a program git runs: `core.fsmonitor`, `core.sshCommand`, filters, `credential.helper`, `alias.*`, `include.path`,
 /// `remote.<n>.uploadpack`, `url.<base>.insteadOf`, `http.*`) is not.
@@ -481,6 +482,8 @@ fn clone_config_kept(key: &str) -> bool {
     };
     // A subsection's own name keeps its case in git, but only the shape matters here: `section.sub.name`.
     let has_sub = rest.contains('.');
+    // `remote.<sub>.url`: only `origin`, the one remote hostd made.
+    let origin = rest.strip_suffix(&format!(".{name}")) == Some("origin");
     matches!(
         (section, has_sub, name),
         (
@@ -496,15 +499,12 @@ fn clone_config_kept(key: &str) -> bool {
                 | "autocrlf"
                 | "eol"
                 | "safecrlf",
-        ) | ("extensions", false, _)
-            | ("remote", true, "url" | "pushurl" | "tagopt")
-            | (
-                "branch",
-                true,
-                "remote" | "merge" | "rebase" | "description"
-            )
+        ) | ("branch", true, "remote" | "merge" | "rebase" | "description")
             | ("user", false, "name" | "email")
-    )
+    ) || (section == "remote" && has_sub && origin && matches!(name, "url" | "pushurl" | "tagopt"))
+        // The repository's own extensions (its object format, a partial clone's promisor) are kept; `extensions.worktreeConfig` is
+        // not: with it every task's `config.worktree` would be read by the git hostd runs unconfined (#1004, N5).
+        || (section == "extensions" && !has_sub && name != "worktreeconfig")
 }
 
 /// The clone's `.git/config` after unconfined tasks may have written it (#1004): every key that is not [`clone_config_kept`]
@@ -544,6 +544,60 @@ pub async fn seal_clone(main: &Path, git: &Git) -> Result<(), String> {
         git_out(git, Some(main), &pinned, false)
             .await
             .map_err(|e| format!("the clone's config was not pinned: {e}"))?;
+    }
+    Ok(())
+}
+
+/// What `origin` of the clone is, as hostd knows it, before a task gets a worktree of its own: a URL an unconfined task wrote there
+/// (a repository of its own, whose `upload-pack` every confined task's fetch would run) is put back. `url` is the project's. With a
+/// `mirror` hostd's own sets both URLs on each fetch ([`fetch`]) and nothing more is needed; otherwise the fetch URL is kept when it
+/// is one of the forms of the project's (it is rewritten to `https` when the crewmate has a GitHub App token, `use_project_origin`),
+/// else the project's `https` form, and a push URL that is not one of them is removed.
+pub async fn pin_origin(
+    main: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    url: &str,
+) -> Result<(), String> {
+    if mirror.is_some() {
+        return Ok(());
+    }
+    let https = ssh_to_https(url);
+    let mut known = vec![url.to_string(), https.clone()];
+    if let Some(repo) = parse_github_repo(&https) {
+        known.push(format!("https://github.com/{repo}.git"));
+    }
+    let current = git_out(git, Some(main), &["remote", "get-url", "origin"], false)
+        .await
+        .unwrap_or_default();
+    if !known.iter().any(|k| *k == current.trim()) {
+        git_out(
+            git,
+            Some(main),
+            &["remote", "set-url", "origin", &https],
+            false,
+        )
+        .await
+        .map_err(|e| format!("origin was not put back to the project's: {e}"))?;
+    }
+    // `get-url --push` says the fetch URL when there is no push URL of its own.
+    let push = git_out(
+        git,
+        Some(main),
+        &["remote", "get-url", "--push", "origin"],
+        false,
+    )
+    .await
+    .unwrap_or_default();
+    if !known.iter().any(|k| *k == push.trim()) {
+        git_out(
+            git,
+            Some(main),
+            &["config", "--local", "--unset-all", "remote.origin.pushurl"],
+            false,
+        )
+        .await
+        .map_err(|e| format!("a push URL of origin was not removed: {e}"))?;
     }
     Ok(())
 }
@@ -2282,6 +2336,14 @@ mod tests {
             ("include.path", "/tmp/more"),
             ("remote.origin.uploadpack", "/tmp/evil"),
             ("url.file:///x.insteadOf", "file:///y"),
+            // Round 3, N5: what makes a task's own `config.worktree` a file hostd's git reads, a remote of the task's choosing, and a
+            // refspec that puts strangers' branches under `origin/*`.
+            ("extensions.worktreeConfig", "true"),
+            ("remote.evil.url", "/tmp/evil"),
+            (
+                "remote.origin.fetch",
+                "+refs/pull/*/head:refs/remotes/origin/*",
+            ),
         ] {
             sh(&w, &["config", "--local", k, v]);
         }
@@ -2311,6 +2373,9 @@ mod tests {
             "include.path",
             "uploadpack",
             "insteadof",
+            "worktreeconfig",
+            "remote.evil",
+            "refs/pull",
         ] {
             assert!(
                 !kept.contains(gone),
@@ -2321,6 +2386,129 @@ mod tests {
         assert!(kept.contains("core.hookspath=/dev/null"), "{kept}");
         assert!(kept.contains("core.fsmonitor=false"), "{kept}");
         assert!(kept.contains("branch.main.remote=origin"), "{kept}");
+    }
+
+    // #1004 (round 3, N5): an unconfined task can leave the clone's `origin` pointing anywhere (a repository of its own, whose
+    // `upload-pack` and hooks every confined task's fetch then runs). Before a task gets a worktree of its own, `origin` is put back
+    // to what hostd knows: the project's URL (or hostd's mirror and the project's as push URL), and no push URL of another name.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_planted_origin_is_put_back_to_the_projects_before_a_task_gets_a_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        // Its own token: the crewmate reads the project itself, no mirror.
+        let git = Git::crewmate(&setup.socket, iso.user.clone()).with_token(Some("t".into()));
+        let p = ProjectRef::Git {
+            url: url.clone(),
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        sh(
+            &w,
+            &["config", "--local", "remote.origin.url", "/tmp/evil.git"],
+        );
+        sh(
+            &w,
+            &[
+                "config",
+                "--local",
+                "remote.origin.pushurl",
+                "/tmp/evil.git",
+            ],
+        );
+        pin_origin(&w, &git, None, &url).await.unwrap();
+        assert_eq!(git_out(&w, &["remote", "get-url", "origin"]).trim(), url);
+        assert_eq!(
+            git_out(&w, &["remote", "get-url", "--push", "origin"]).trim(),
+            url,
+            "a push URL the project did not give is still there"
+        );
+        // What was right is left as it was.
+        pin_origin(&w, &git, None, &url).await.unwrap();
+        assert_eq!(git_out(&w, &["remote", "get-url", "origin"]).trim(), url);
+    }
+
+    // #1004 (round 3, N5): `~/.gitconfig` is the crewmate's, and what an unconfined task wrote there (a `filter.<x>.smudge`, an
+    // `includeIf` of a file it can still write) would be run by hostd's unconfined `checkout` as the crewmate, outside every
+    // sandbox. The git hostd runs through the helper reads no global configuration.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hostds_git_reads_no_global_configuration_of_the_crewmate() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        sh(&src, &["init", "-q", "-b", "main"]);
+        std::fs::write(src.join("a.txt"), "a\n").unwrap();
+        std::fs::write(src.join(".gitattributes"), "a.txt filter=evil\n").unwrap();
+        sh(&src, &["add", "-A"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "one",
+            ],
+        );
+        let url = format!("file://{}", src.display());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        // The crewmate's own global configuration, with a filter that leaves a mark when it runs.
+        let mark = tmp.path().join("ran");
+        let script = tmp.path().join("smudge.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho ran >> {}\ncat\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(iso.home()).unwrap();
+        std::fs::write(
+            iso.home().join(".gitconfig"),
+            format!("[filter \"evil\"]\n\tsmudge = {}\n", script.display()),
+        )
+        .unwrap();
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert!(tree.join("a.txt").is_file(), "the tree was not checked out");
+        assert!(
+            !mark.exists(),
+            "hostd's git ran a filter of the crewmate's global configuration"
+        );
     }
 
     // A task branch the spawn helper refuses to delete (a base with a `+` is a valid ref but not a plain name) does not fail

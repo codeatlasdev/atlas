@@ -640,6 +640,12 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
             Ok(s) => return Ok(s),
             Err(e) => {
                 let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
+                let ls = std::process::Command::new("lsof")
+                    .args(["-nP", &format!("-iTCP:{}", route.port)])
+                    .output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).replace('\n', "|"))
+                    .unwrap_or_default(); // DEBUG-1170
+                trail.push_str(&ls); // DEBUG-1170
                 trail.push_str(&format!(
                     " [{}ms {} {:?} waking={}]",
                     started.elapsed().as_millis(),

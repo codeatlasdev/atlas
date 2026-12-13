@@ -167,14 +167,24 @@ impl Client {
     /// Start `req` as its crewmate. The fd is the pty master (`Mode::Pty`) or hostd's end of the
     /// socketpair (`Mode::Pipe`).
     pub fn spawn(&self, req: &SpawnReq) -> io::Result<(Spawned, OwnedFd)> {
-        match self.call(&Request::Spawn(req.clone()))? {
+        let answer = self.call(&Request::Spawn(req.clone()))?;
+        self.spawned(answer)
+    }
+
+    /// The helper's answer to a spawn, as the caller's handle on it.
+    fn spawned(&self, answer: (Response, Vec<OwnedFd>)) -> io::Result<(Spawned, OwnedFd)> {
+        match answer {
             (Response::Spawned { session, pid }, mut fds) if fds.len() == 1 => {
                 Ok((Spawned { session, pid }, fds.remove(0)))
             }
-            (Response::Spawned { .. }, fds) => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("the helper sent {} fds with a spawn, expected 1", fds.len()),
-            )),
+            (Response::Spawned { session, .. }, fds) => {
+                // The process exists and nobody will hold its session: end it here, or nothing does.
+                let _ = self.signal(session, atlas_core::sys::SIGKILL);
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("the helper sent {} fds with a spawn, expected 1", fds.len()),
+                ))
+            }
             (other, _) => Err(unexpected(other)),
         }
     }
@@ -480,5 +490,47 @@ fn unexpected(r: Response) -> io::Error {
             io::ErrorKind::InvalidData,
             format!("unexpected reply from the spawn helper: {other:?}"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crew::spawn::protocol::Mode;
+
+    // The helper starts the process before it answers, so an answer the client cannot use (here: no fd) must not leave
+    // that process running with nobody holding its session: the answer names the session, and the client ends it.
+    #[test]
+    fn an_answer_with_the_wrong_number_of_fds_ends_the_process_it_announced() {
+        let r = crate::crew::spawn::testing::rig();
+        r.engine("claude", "/bin/sleep 600");
+        let req = SpawnReq {
+            user: crate::crew::spawn::testing::USER.into(),
+            argv: vec!["claude".into()],
+            env: Default::default(),
+            cwd: r.work().to_string_lossy().into_owned(),
+            mode: Mode::Pipe,
+            cols: 80,
+            rows: 24,
+            task: None,
+        };
+        let (answer, fds) = r.client.call(&Request::Spawn(req)).unwrap();
+        let Response::Spawned { session, .. } = answer else {
+            panic!("{answer:?}")
+        };
+        drop(fds);
+        let e = r
+            .client
+            .spawned((Response::Spawned { session, pid: 0 }, vec![]))
+            .unwrap_err();
+        assert!(e.to_string().contains("0 fds"), "{e}");
+        let start = std::time::Instant::now();
+        while !r.client.wait(session).unwrap().0 {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the announced process is still running"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }

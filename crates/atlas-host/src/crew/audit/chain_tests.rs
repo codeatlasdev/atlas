@@ -1417,7 +1417,9 @@ fn a_listed_line_that_rotated_into_an_archive_is_still_accepted_and_a_pinless_on
     );
     // Two lines asked for, one archive: unpacked once.
     assert_eq!(super::accept::ARCHIVES_OPENED.with(|n| n.get()), 1);
-    let recorded: Value = serde_json::from_str(lines(&a.path(None)).last().unwrap()).unwrap();
+    a.flush_archives();
+    let recorded: Value =
+        serde_json::from_str(a.lines_of(&a.path(None), true).last().unwrap()).unwrap();
     assert_eq!(recorded["kind"], "audit_history_accepted");
     assert_eq!(recorded["by_line"], true);
     assert_eq!(recorded["deletion"]["seq"], line.0);
@@ -1442,7 +1444,7 @@ fn a_line_inside_the_text_window_opens_no_archive_and_by_line_follows_what_the_s
         );
     }
     a.flush_archives();
-    let crew = lines(&a.path(None));
+    let crew = a.lines_of(&a.path(None), false);
     let line_of = |id: &str| {
         let l = crew
             .iter()
@@ -1483,7 +1485,10 @@ fn a_line_inside_the_text_window_opens_no_archive_and_by_line_follows_what_the_s
         [true, false, true]
     );
     assert_eq!(super::accept::ARCHIVES_OPENED.with(|n| n.get()), 0);
-    let recorded: Vec<Value> = lines(&a.path(None))
+    // The small log rotates while it is written: every record is read, rotated and archived files included.
+    a.flush_archives();
+    let recorded: Vec<Value> = a
+        .lines_of(&a.path(None), true)
         .iter()
         .filter(|l| l.contains("audit_history_accepted"))
         .map(|l| serde_json::from_str(l).unwrap())

@@ -1,5 +1,12 @@
 {
   "commands": {
+    "agent_approval_input": {
+      "optional": [],
+      "required": [
+        "pane",
+        "req"
+      ]
+    },
     "agent_approve": {
       "optional": [
         "action_hash",

@@ -564,6 +564,14 @@ pub enum HostCmd {
         #[serde(default)]
         action_hash: Option<String>,
     },
+    /// The whole input of the call a pending permission prompt waits on: `{tool_input}`. The `agent_approval` event leaves an
+    /// input too large for its ring out (`tool_input: null`, `tool_input_omitted: {bytes, sha256}`); a client that is to
+    /// answer reads it here before it enables Allow. Read-only, for whoever may answer the prompt; once the prompt is answered
+    /// or gone it is refused (`no such pending request`).
+    AgentApprovalInput {
+        pane: String,
+        req: String,
+    },
     /// Answer a pending permission prompt with what was heard (#648). hostd decides what the words mean
     /// (`crew::voice_card`): `{verdict: allow|deny|comment|needs_tap|unclear, comment?, reason?}`. An allow is
     /// once, and never for Bypass, a rail, a destructive call or an untrusted source.

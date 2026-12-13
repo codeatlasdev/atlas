@@ -40,6 +40,15 @@ pub(crate) fn observe(hub_w: Weak<Hub>) {
     });
 }
 
+/// The digest of what an event says a tool printed: the one hostd computed when the output was too large to keep
+/// (`tool_output_omitted`, the digest of the whole), else of the output it carries.
+fn event_output_digest(ev: &Value) -> Option<String> {
+    match crate::agents::omitted(ev, "tool_output_omitted") {
+        Some((_, sha)) => Some(sha.to_string()),
+        None => super::output_digest(&ev["tool_output"]),
+    }
+}
+
 fn record_event(crew: &CrewHub, ev: &Value) {
     let Some(pane_key) = ev["pane_key"]
         .as_str()
@@ -58,8 +67,12 @@ fn record_event(crew: &CrewHub, ev: &Value) {
                 "tool_name": ev["tool_name"],
                 "tool_input": ev["tool_input"],
             });
+            // An input too large for the event is not in it: the record says so, with its size and digest.
+            if ev.get("tool_input_omitted").is_some() {
+                f["tool_input_omitted"] = ev["tool_input_omitted"].clone();
+            }
             // A hook that reports what the tool printed (claude's `post_tool_use`): its digest, never the output.
-            if let Some(d) = super::output_digest(&ev["tool_output"]) {
+            if let Some(d) = event_output_digest(ev) {
                 f["result_digest"] = d.into();
             }
             crew.audit.record(Some(crewmate_id), "tool_call", f);
@@ -68,7 +81,7 @@ fn record_event(crew: &CrewHub, ev: &Value) {
         // (a person's answer, the mode, a grant, a rail, a timeout), not here.
         // omp, in a terminal, reports what a tool printed apart from the call: its digest is a line of its own.
         Some("agent_tool_output") => {
-            if let Some(d) = super::output_digest(&ev["tool_output"]) {
+            if let Some(d) = event_output_digest(ev) {
                 crew.audit.record(
                     Some(crewmate_id),
                     "tool_result",
@@ -92,6 +105,9 @@ fn record_event(crew: &CrewHub, ev: &Value) {
                 "action_hash": ev["action_hash"],
                 "expires_at": ev["expires_at"],
             });
+            if ev.get("tool_input_omitted").is_some() {
+                f["tool_input_omitted"] = ev["tool_input_omitted"].clone();
+            }
             if let Some(rule) = ev["rule"]["id"].as_str() {
                 f["rule"] = rule.into();
             }

@@ -1538,6 +1538,15 @@ pub(crate) async fn answer(
                 None => answer().map(|(v, _)| v).map_err(Failure::from),
             }
         }
+        HostCmd::AgentApprovalInput { pane, req } => {
+            // Whoever may not answer a call may not read what it is for either (a crewmate's own process, above all).
+            crate::crew::approval::owner_only(&hub.origin_of(conn_id), "read a call's input")
+                .map_err(Failure::from)?;
+            hub.agents
+                .approval_input(&pane, &req)
+                .map(|input| json!({"tool_input": input}))
+                .map_err(Failure::from)
+        }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
         }
@@ -2042,6 +2051,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::AgentApprove { .. }
+        | HostCmd::AgentApprovalInput { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

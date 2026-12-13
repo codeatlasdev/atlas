@@ -146,7 +146,7 @@ async fn run_inner(hub: &Hub, exe: &Path) -> Result<Value> {
 /// the sessions are thawed and the daemon is authoritative again.
 #[cfg(unix)]
 pub(crate) async fn hand_over(hub: &Hub, stream: UnixStream) -> Result<usize> {
-    let sessions = hub.sessions_snapshot();
+    let sessions = hub.sessions_to_hand();
     let mut states = Vec::new();
     let mut fds = Vec::new();
     let mut frozen = Vec::new();

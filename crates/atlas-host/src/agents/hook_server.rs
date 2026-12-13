@@ -352,6 +352,9 @@ impl Guard {
         pool.enter()
     }
 
+    /// The owner of the connections on `local` that has just sent a correctly signed delivery: the operator's front end.
+    fn trust(&self, _local: std::net::IpAddr, _owner: Option<u32>) {}
+
     /// Connections held now, in every pool.
     #[cfg(test)]
     fn held(&self) -> usize {
@@ -2325,6 +2328,75 @@ mod tests {
             got.unwrap(),
             Some(MIB),
             "a delivery was refused while another uid held the webhook's budget"
+        );
+    }
+
+    // F1'' of the re-review of #1197, end to end: two other users that each fill what they may of the webhook's budget do not leave
+    // the front end's uid (here: root, that has sent a signed delivery) without the half of it that is its own. Run as root in a
+    // Linux container, like the test of R1.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the floods come from other uids"]
+    async fn two_local_users_holding_webhook_bodies_leave_the_front_ends_reserve() {
+        use std::os::unix::process::CommandExt;
+        const MIB: usize = 1 << 20;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let (l, addr) = listening().await;
+        let g = Guard::production();
+        g.trust(addr.ip(), Some(0));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let served = g.clone();
+        tokio::spawn(async move {
+            loop {
+                let (s, peer) = l.accept().await.unwrap();
+                let (g, tx) = (served.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let local = s.local_addr().unwrap();
+                    let uid = peer_uid(peer, local);
+                    let Some(slot) = g.enter(local.ip(), uid) else {
+                        return;
+                    };
+                    let (r, _w) = s.into_split();
+                    let mut r = BufReader::new(r);
+                    let len = if uid == Some(0) { MIB } else { 2 * MIB };
+                    let got = slot.body(&mut r, len, Body::Webhook).await;
+                    if uid == Some(0) {
+                        tx.send(got.map(|b| b.map(|b| b.len()))).ok();
+                    }
+                });
+            }
+        });
+        let mut floods = Vec::new();
+        for uid in [4001, 4002] {
+            floods.push(
+                std::process::Command::new("bash")
+                    .args([
+                        "-c",
+                        &format!(
+                            "for i in $(seq 40); do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; head -c 1047576 /dev/zero >&$fd; done; sleep 60",
+                            addr.port()
+                        ),
+                    ])
+                    .uid(uid)
+                    .spawn()
+                    .unwrap(),
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(&vec![7u8; MIB]).await.unwrap();
+        let got = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("the delivery was never read")
+            .unwrap();
+        for f in &mut floods {
+            f.kill().ok();
+            f.wait().ok();
+        }
+        assert_eq!(
+            got.unwrap(),
+            Some(MIB),
+            "a delivery from the front end was refused while two other uids held the budget"
         );
     }
 

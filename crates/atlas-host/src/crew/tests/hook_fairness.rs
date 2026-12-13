@@ -52,11 +52,12 @@ async fn exhaust(
     token: Option<&str>,
     announced: usize,
     sent: usize,
+    connections: usize,
 ) -> Vec<tokio::net::TcpStream> {
     let mut held = Vec::new();
     let mut refusals = JoinSet::new();
     // More than any budget of these tests can hold, so that at least one is refused whatever its size.
-    for _ in 0..80 {
+    for _ in 0..connections {
         let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
             .await
             .unwrap();
@@ -81,6 +82,8 @@ async fn exhaust(
     while let Some(r) = refusals.join_next().await {
         match r.unwrap() {
             (Some(s), _) => held.push(s),
+            // Cut for arriving too slowly (`408`): it held its place until then, and is no refusal for room.
+            (None, reply) if reply.contains("408") => {}
             (None, reply) => {
                 assert!(reply.contains("503"), "{reply}");
                 refused += 1;
@@ -101,7 +104,15 @@ async fn a_flood_of_webhook_bodies_does_not_refuse_an_authenticated_hook_body() 
     let client = daemon(&dir).await;
     let (port, token) = endpoint(&dir);
     // 80 deliveries announce 2 MiB and send 1 MiB each: more than the webhook's budget holds, whatever it is charged for.
-    let held = exhaust(&port, "/github/webhook", None, 2 * 1024 * 1024, 1024 * 1024).await;
+    let held = exhaust(
+        &port,
+        "/github/webhook",
+        None,
+        2 * 1024 * 1024,
+        1024 * 1024,
+        80,
+    )
+    .await;
     let pad = "x".repeat(100 * 1024);
     let body =
         json!({"pane_key": "p1", "payload": {"event": "agent_start", "pad": pad}}).to_string();
@@ -131,7 +142,7 @@ async fn a_flood_of_authenticated_bodies_does_not_refuse_a_github_delivery() {
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let (port, token) = endpoint(&dir);
-    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0).await;
+    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0, 80).await;
     let body = vec![b'x'; 100 * 1024];
     let reply = exchange(
         &port,
@@ -290,12 +301,40 @@ async fn one_owner_cannot_hold_all_of_the_hook_body_budget() {
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let (port, token) = endpoint(&dir);
-    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0).await;
+    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0, 80).await;
     assert!(
         held.len() <= 32,
         "one owner holds {} MiB of the budget",
         held.len()
     );
+    drop(held);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// M1 of the re-review of #1197: a body of 64 KiB or less took nothing from any budget, so the loopback's 4096 connections could
+// hold 256 MiB of them. They are charged for what arrives, from the first byte, against a budget of their own for hook calls
+// (64 MiB for the address, half of it for one owner) and against the webhook's for deliveries: connections that send 60 KB of
+// the 60 KiB they announce, and stop, are refused (`503`) once the owner's share is used up.
+#[tokio::test(flavor = "multi_thread")]
+async fn small_hook_bodies_that_stall_are_charged_for_what_arrived() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, token) = endpoint(&dir);
+    let held = exhaust(&port, "/hook/omp", Some(&token), 60 * 1024, 60_000, 700).await;
+    drop(held);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// M1, for deliveries: the same on `/github/webhook` (700 deliveries of 60 KB, announced 60 KiB, are more than its 16 MiB for one
+// owner).
+#[tokio::test(flavor = "multi_thread")]
+async fn small_webhook_bodies_that_stall_are_charged_for_what_arrived() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, _) = endpoint(&dir);
+    let held = exhaust(&port, "/github/webhook", None, 60 * 1024, 60_000, 700).await;
     drop(held);
     client.call("shutdown", json!({})).await.ok();
 }

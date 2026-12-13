@@ -155,7 +155,7 @@
 					{#each snapshot as c (c.log + c.seq + (c.line?.seq ?? ""))}
 						<li>
 							{acceptRowText(c)}
-							<span class="row-hint">{changeStatusLabel(c.status)}</span>
+							<span class="row-hint">{changeStatusLabel(c)}</span>
 						</li>
 					{/each}
 				</ul>

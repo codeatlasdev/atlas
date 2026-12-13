@@ -1303,3 +1303,60 @@ fn accepting_a_list_of_contradicted_lines_records_each_and_refuses_only_the_bad_
         ["crewmate:c1", "crewmate:c2"]
     );
 }
+
+// #1054 security review round 3 (S1): a client with no pin of a crewmate's log accepts a deletion line by the line alone
+// (the pin `0` with no hash). The server takes that only for a log it does not have, and still checks the exact line.
+#[test]
+fn a_deletion_line_accepted_by_itself_is_recorded_only_for_a_log_that_is_gone() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    enroll(&f, "c2", "two");
+    write_n(&a, Some("c1"), 3);
+    write_n(&a, Some("c2"), 3);
+    for id in ["c1", "c2"] {
+        a.record(
+            None,
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+        );
+    }
+    let crew = lines(&a.path(None));
+    let line_of = |id: &str| {
+        let l = crew
+            .iter()
+            .find(|l| l.contains("crewmate_deleted") && l.contains(&format!("\"{id}\"")))
+            .unwrap();
+        (
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap(),
+            ac::hash_line(l),
+        )
+    };
+    let (l1, l2) = (line_of("c1"), line_of("c2"));
+    let by = json!({"kind": "person", "by": "cli"});
+    let zero = "0".repeat(64);
+    // c1's log is there: the line alone is refused.
+    let live = a.accept_contradicted_many(
+        &by,
+        &[("crewmate:c1", (0, zero.as_str()), (l1.0, l1.1.as_str()))],
+    );
+    assert!(live[0].is_err(), "a live log needs its pin");
+    // c2's log is removed.
+    std::fs::remove_dir_all(f.store.crewmate_dir("c2")).unwrap();
+    let wrong = "a".repeat(64);
+    let gone = a.accept_contradicted_many(
+        &by,
+        &[
+            // Another crewmate's line, a line that is not in the crew log, then the right one.
+            ("crewmate:c2", (0, zero.as_str()), (l1.0, l1.1.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (l2.0, wrong.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (l2.0, l2.1.as_str())),
+        ],
+    );
+    assert_eq!(
+        gone.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+}

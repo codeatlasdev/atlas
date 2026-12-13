@@ -469,23 +469,22 @@ where
     let key_id = key["key_id"].as_str().unwrap_or("").to_string();
     let wanted = |log: &str| logs.is_empty() || logs.iter().any(|l| l == log);
     // A contradiction is accepted against the pin this machine just proved of that crewmate's log, never against a
-    // head the server names now: nothing of the log's history is replaced.
+    // head the server names now: nothing of the log's history is replaced. One with no such pin (the crewmate's log is
+    // gone, or was never pinned) is accepted by the line alone, with no pin at all: the server records it only for a
+    // log it does not have, and checks the exact deletion line either way, so it can never be stuck for good.
     let proven_pin = |log: &str| {
         checked
             .iter()
             .find(|c| c.rec.log == log && c.status == "ok")
             .map(|c| c.rec.clone())
     };
-    let mut ready: Vec<(Contradiction, PinRec)> = vec![];
+    let mut ready: Vec<(Contradiction, Option<PinRec>)> = vec![];
     for c in known
         .contradicted
         .iter()
         .filter(|c| wanted(&format!("crewmate:{}", c.id)))
     {
-        match proven_pin(&format!("crewmate:{}", c.id)) {
-            Some(pin) => ready.push((c.clone(), pin)),
-            None => println!("{}", t!("cmd_crew_audit_accept_no_pin", id = c.id.as_str())),
-        }
+        ready.push((c.clone(), proven_pin(&format!("crewmate:{}", c.id))));
     }
     let more = known.contradicted_more && logs.is_empty();
     let mut failed: Vec<Checked> = checked
@@ -523,15 +522,25 @@ where
     let short = |h: &str| h.chars().take(12).collect::<String>();
     for (c, pin) in &ready {
         println!("{}", t!("cmd_crew_audit_deleted_alive", id = c.id.as_str()));
-        println!(
-            "  {}",
-            t!(
-                "cmd_crew_audit_accept_contradicted",
-                seq = c.seq,
-                pinSeq = pin.seq,
-                pinHash = short(&pin.hash)
-            )
-        );
+        match pin {
+            Some(pin) => println!(
+                "  {}",
+                t!(
+                    "cmd_crew_audit_accept_contradicted",
+                    seq = c.seq,
+                    pinSeq = pin.seq,
+                    pinHash = short(&pin.hash)
+                )
+            ),
+            None => println!(
+                "  {}",
+                t!(
+                    "cmd_crew_audit_accept_no_pin",
+                    id = c.id.as_str(),
+                    seq = c.seq
+                )
+            ),
+        }
     }
     if more {
         println!("{}", t!("cmd_crew_audit_contradicted_more"));
@@ -582,11 +591,13 @@ where
     // one the server refuses stays an alert without stopping the others.
     let mut accepted = 0;
     for (c, pin) in ready {
-        let done = ask(
-            json!({"op": "accept", "log": pin.log, "seq": pin.seq, "hash": pin.hash,
-                   "new_seq": pin.seq, "new_hash": pin.hash,
-                   "reason": "contradicted", "line_seq": c.seq, "line_hash": c.hash}),
-        )
+        let (log, seq, hash) = pin.map_or_else(
+            || (format!("crewmate:{}", c.id), 0, "0".repeat(64)),
+            |p| (p.log, p.seq, p.hash),
+        );
+        let done = ask(json!({"op": "accept", "log": log, "seq": seq, "hash": hash,
+                   "new_seq": seq, "new_hash": hash,
+                   "reason": "contradicted", "line_seq": c.seq, "line_hash": c.hash}))
         .await;
         match done {
             Ok(_) => {
@@ -2388,9 +2399,10 @@ mod tests {
         assert_eq!(k.pins.len(), pins_before.len());
     }
 
-    // A crewmate with no proven pin on this machine cannot be accepted: nothing to record it against.
+    // A crewmate with no proven pin on this machine is accepted by the line alone, and the server takes that only for a
+    // log it does not have: while the crewmate's log is there it is refused and the alert stays.
     #[tokio::test]
-    async fn a_contradiction_without_a_proven_pin_is_not_accepted() {
+    async fn a_contradiction_without_a_proven_pin_is_refused_while_its_log_is_there() {
         let mut h = Hostd::new(1);
         let mut known = ServerPins::default();
         let id = planted(&mut h, &mut known).await;
@@ -2398,9 +2410,70 @@ mod tests {
         known.pins.retain(|p| p.log != format!("crewmate:{id}"));
         assert_eq!(
             accept_flow(&h.tool(), &mut known, &[], true).await.unwrap(),
-            None
+            Some(0)
         );
         assert_eq!(known.contradicted.len(), 1);
+        assert!(known.accepted_lines.is_empty());
+    }
+
+    // #1054 security review round 3 (S1): a listed contradiction whose crewmate then really went away (its log is gone and
+    // its pin dropped) is accepted by the line alone. Held lines were stuck for good, and a full list left no room, so
+    // the crew proof stopped at the next line and a later removal of another log read as `more`, not `changed`.
+    #[tokio::test]
+    async fn a_listed_contradiction_of_a_crewmate_that_is_gone_can_be_accepted_and_the_proof_moves_again()
+     {
+        let mut h = Hostd::new(3);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        let (x, xlog) = clone_parts(&h.mates[0]);
+        let (z, _) = clone_parts(&h.mates[1]);
+        let (y, _) = clone_parts(&h.mates[2]);
+        // A full list of lines for X, while its log is there.
+        for _ in 0..MAX_CONTRADICTED {
+            h.crew.push(
+                "crewmate_deleted",
+                json!({"id": x, "audit_head": {"seq": 9, "hash": "f".repeat(64)}}),
+            );
+        }
+        let j = sync(&h, &mut known).await;
+        assert_eq!(j.contradicted.len(), MAX_CONTRADICTED);
+        // X really goes: a fresh deletion line, its log removed. Its pin is dropped with the deletion notice.
+        std::fs::remove_dir_all(h.dir.path().join("crew").join(&x)).unwrap();
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": x, "audit_head": xlog.head()}),
+        );
+        let j = sync(&h, &mut known).await;
+        assert_eq!(j.notices.len(), 1);
+        assert_eq!(known.contradicted.len(), MAX_CONTRADICTED, "still listed");
+        // A new false line for Z has no room behind a full list: the crew proof stops before it, so a later removal of Y
+        // is `more`, a wait with no name.
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": z, "audit_head": {"seq": 9, "hash": "f".repeat(64)}}),
+        );
+        // Accepting reaches the lines of the gone X.
+        let n = accept_flow(&h.tool(), &mut known, &[], true).await.unwrap();
+        assert_eq!(n, Some(MAX_CONTRADICTED));
+        assert!(
+            known.contradicted.is_empty(),
+            "{}",
+            known.contradicted.len()
+        );
+        std::fs::remove_dir_all(h.dir.path().join("crew").join(&y)).unwrap();
+        let j = sync(&h, &mut known).await;
+        assert_eq!(ids(&j.contradicted), [z.as_str()], "Z's line is listed now");
+        assert!(!j.contradicted_more);
+        let target = format!("crewmate:{y}");
+        assert!(
+            j.alerts.iter().any(|a| a.0 == target && a.2 == "changed"),
+            "{:?} {:?}",
+            j.alerts,
+            j.checked
+                .iter()
+                .map(|c| (&c.rec.log, c.status))
+                .collect::<Vec<_>>()
+        );
     }
 
     // More lines than the list keeps: the list is capped and the crew log is proven only up to the last line that fits, so

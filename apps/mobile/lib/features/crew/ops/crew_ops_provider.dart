@@ -223,8 +223,7 @@ final capabilitiesProvider = FutureProvider.autoDispose
     });
 
 /// Where this phone keeps the heads it saw of [device]'s audit logs.
-String _pinsKey(MacDevice device) =>
-    'audit-pins:${device.nodeId}|${device.crewServer ?? ''}';
+String _pinsKey(MacDevice device) => _auditKey(device, 'pins');
 
 SharedPreferencesAsync? _prefs() {
   try {
@@ -262,15 +261,16 @@ final auditChainProvider = FutureProvider.autoDispose
       }
       final reply = {'heads': heads, 'pins': answered};
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final deletionsKey = _deletionsKey(scope.device);
       final deletions = [
-        for (final d in jsonDecodeList(await prefs?.getString(deletionsKey)))
+        for (final d in jsonDecodeList(
+          await prefs?.getString(_deletionsKey(scope.device)),
+        ))
           '$d',
       ];
-      final contradictedKey = _contradictedKey(scope.device);
-      final moreKey = _contradictedMoreKey(scope.device);
       final heldLies = [
-        for (final c in jsonDecodeList(await prefs?.getString(contradictedKey)))
+        for (final c in jsonDecodeList(
+          await prefs?.getString(_contradictedKey(scope.device)),
+        ))
           ?ContradictedRec.fromJsonRec(c),
       ];
       final judged = await judgePins(
@@ -291,131 +291,31 @@ final auditChainProvider = FutureProvider.autoDispose
         ],
         heldLies,
       );
-      final goneKey = _goneKey(scope.device);
-      final goneBefore = [
-        for (final g in jsonDecodeList(await prefs?.getString(goneKey))) '$g',
-      ];
-      final r = applyHead(judged, held, now, goneBefore);
-      // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
-      // the person accepts it, against the pin this phone holds of that crewmate's log.
-      final heldMore = await prefs?.getString(moreKey) == '1';
-      final lies = contradictedChanges(
-        heldLies,
-        [for (final c in judged['contradicted'] as List) c as ContradictedLine],
-        r.pins,
-        now,
-        foundMore:
-            judged['contradictedMore'] == true ||
-            judged['contradictedCut'] == true,
-        heldMore: heldMore,
+      return settleRead(
+        judged: judged,
+        reply: reply,
+        held: held,
+        now: now,
+        heldLies: heldLies,
+        read: (name) async => prefs?.getString(_auditKey(scope.device, name)),
+        write: (name, value) async =>
+            prefs?.setString(_auditKey(scope.device, name), value),
       );
-      // First: what keeps the alert is written before the crew pin moves past the line that raised it. A write that
-      // fails leaves every pin where it was, so the line is proven again by the next read instead of being lost; this
-      // read still shows it.
-      if (prefs != null &&
-          !await keepContradictions(
-            prefs.setString,
-            listKey: contradictedKey,
-            moreKey: moreKey,
-            kept: lies.kept,
-            more: !heldMore && judged['contradictedMore'] == true,
-          )) {
-        return [...r.changes, ...lies.changes];
-      }
-      // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which
-      // logs stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
-      final kept = [for (final d in judged['keep'] as List) '$d'];
-      await prefs?.setString(
-        deletionsKey,
-        jsonEncode(
-          kept.skip(kept.length > 200 ? kept.length - 200 : 0).toList(),
-        ),
-      );
-      final behindKey = _behindKey(scope.device);
-      final behind = updateBehind(
-        [
-          for (final b in jsonDecodeList(await prefs?.getString(behindKey)))
-            ?BehindRec.fromJson(b),
-        ],
-        [
-          for (final p in judged['pins'] as List)
-            (p as Map).cast<String, dynamic>(),
-        ],
-        DateTime.now().millisecondsSinceEpoch ~/ 1000,
-      );
-      await prefs?.setString(
-        behindKey,
-        jsonEncode([for (final r in behind.recs) r.toJson()]),
-      );
-      await prefs?.setString(
-        _behindShownKey(scope.device),
-        jsonEncode([
-          for (final b in behind.shown) {'log': b.log, 'gap': b.gap},
-        ]),
-      );
-      await prefs?.setString(key, encodePins(r.pins));
-      await prefs?.setString(goneKey, jsonEncode(r.gone));
-      final newNotices = r.notices;
-      if (newNotices.isNotEmpty) {
-        final noticesKey = _noticesKey(scope.device);
-        final before = decodeNotices(await prefs?.getString(noticesKey), now);
-        final all = <ChainNotice>[];
-        for (final n in [...newNotices, ...before]) {
-          if (!all.any((x) => x.log == n.log)) all.add(n);
-        }
-        await prefs?.setString(
-          noticesKey,
-          jsonEncode([for (final n in all.take(20)) n.toJson()]),
-        );
-      }
-      // The signing key is pinned too: another key is a change of its own.
-      final keyId = headKeyId(reply);
-      final stored = await prefs?.getString(_keyIdKey(scope.device));
-      final state = keyState(stored, keyId);
-      if (state == 'first') {
-        await prefs?.setString(_keyIdKey(scope.device), keyId!);
-      }
-      final changes = [...r.changes, ...lies.changes];
-      if (state != 'changed') return changes;
-      final alertedKey = _keyAlertedKey(scope.device);
-      final fresh = await prefs?.getString(alertedKey) != keyId;
-      await prefs?.setString(alertedKey, keyId!);
-      return [
-        ...changes,
-        ChainChange(
-          log: 'key',
-          seq: 0,
-          hash: '',
-          status: 'key_changed',
-          keyId: keyId,
-          since: now,
-          fresh: fresh,
-        ),
-      ];
     });
 
-String _deletionsKey(MacDevice device) =>
-    'audit-deletions:${device.nodeId}|${device.crewServer ?? ''}';
-String _behindKey(MacDevice device) =>
-    'audit-behind:${device.nodeId}|${device.crewServer ?? ''}';
-String _behindShownKey(MacDevice device) =>
-    'audit-behind-shown:${device.nodeId}|${device.crewServer ?? ''}';
-String _noticesKey(MacDevice device) =>
-    'audit-notices:${device.nodeId}|${device.crewServer ?? ''}';
-String _contradictedKey(MacDevice device) =>
-    'audit-contradicted:${device.nodeId}|${device.crewServer ?? ''}';
-String _contradictedMoreKey(MacDevice device) =>
-    'audit-contradicted-more:${device.nodeId}|${device.crewServer ?? ''}';
+/// Where this phone keeps one thing of [device]'s audit pins (`pins`, `deletions`, `gone`, ...).
+String _auditKey(MacDevice device, String name) =>
+    'audit-$name:${device.nodeId}|${device.crewServer ?? ''}';
+
+String _deletionsKey(MacDevice device) => _auditKey(device, 'deletions');
+String _behindShownKey(MacDevice device) => _auditKey(device, 'behind-shown');
+String _noticesKey(MacDevice device) => _auditKey(device, 'notices');
+String _contradictedKey(MacDevice device) => _auditKey(device, 'contradicted');
 String _acceptedLinesKey(MacDevice device) =>
-    'audit-accepted-lines:${device.nodeId}|${device.crewServer ?? ''}';
-String _goneKey(MacDevice device) =>
-    'audit-gone:${device.nodeId}|${device.crewServer ?? ''}';
-String _keyIdKey(MacDevice device) =>
-    'audit-key:${device.nodeId}|${device.crewServer ?? ''}';
-String _keyAlertedKey(MacDevice device) =>
-    'audit-key-alerted:${device.nodeId}|${device.crewServer ?? ''}';
-String _acceptedKey(MacDevice device) =>
-    'audit-accepted:${device.nodeId}|${device.crewServer ?? ''}';
+    _auditKey(device, 'accepted-lines');
+String _goneKey(MacDevice device) => _auditKey(device, 'gone');
+String _keyIdKey(MacDevice device) => _auditKey(device, 'key');
+String _acceptedKey(MacDevice device) => _auditKey(device, 'accepted');
 
 /// The pins dropped by a deletion in the last week, newest first: said on the audit screen, nothing to accept.
 final auditNoticesProvider = FutureProvider.autoDispose
@@ -518,47 +418,15 @@ Future<void> acceptAuditHistory(
   final overflow = changes.any(
     (c) => c.status == 'contradicted' && c.lineSeq == null,
   );
-  if (done.isNotEmpty || overflow) {
-    final contradictedKey = _contradictedKey(scope.device);
-    final left = [
-      for (final c in jsonDecodeList(await prefs?.getString(contradictedKey)))
-        if (ContradictedRec.fromJsonRec(c) case final r?)
-          if (!done.any(
-            (d) =>
-                d.lineSeq == r.seq &&
-                d.lineHash == r.hash &&
-                d.log == 'crewmate:${r.id}',
-          ))
-            r,
-    ];
-    await prefs?.setString(
-      contradictedKey,
-      jsonEncode([for (final r in left) r.toJson()]),
+  if (prefs != null && (done.isNotEmpty || overflow)) {
+    await recordAcceptedContradictions(
+      done: done,
+      overflow: overflow,
+      read: (name) => prefs.getString(_auditKey(scope.device, name)),
+      write: (name, value) =>
+          prefs.setString(_auditKey(scope.device, name), value),
+      remove: (name) => prefs.remove(_auditKey(scope.device, name)),
     );
-    final linesKey = _acceptedLinesKey(scope.device);
-    final lines = [
-      for (final a in jsonDecodeList(await prefs?.getString(linesKey)))
-        ?ContradictedLine.fromJson(a),
-      for (final d in done)
-        ContradictedLine(
-          id: d.log.substring('crewmate:'.length),
-          seq: d.lineSeq!,
-          hash: d.lineHash!,
-        ),
-    ];
-    await prefs?.setString(
-      linesKey,
-      jsonEncode([
-        for (final l in lines.skip(
-          lines.length > maxAcceptedLines ? lines.length - maxAcceptedLines : 0,
-        ))
-          l.toJson(),
-      ]),
-    );
-    // The overflow row clears when every listed line is accepted: the ones that did not fit are accepted with them.
-    if (overflow && left.isEmpty) {
-      await prefs?.remove(_contradictedMoreKey(scope.device));
-    }
   }
   if (history.any((c) => c.status == 'key_changed')) {
     await prefs?.remove(_keyIdKey(scope.device));
@@ -588,14 +456,3 @@ final auditVerifyProvider = FutureProvider.autoDispose
         await callCrew(ref, scope.device, 'crew_audit_verify', {'id': ?id}),
       );
     });
-
-/// A JSON list from preferences, empty when there is none or it does not read.
-List<dynamic> jsonDecodeList(String? text) {
-  if (text == null || text.isEmpty) return const [];
-  try {
-    final v = jsonDecode(text);
-    return v is List ? v : const [];
-  } on FormatException {
-    return const [];
-  }
-}

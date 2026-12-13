@@ -56,6 +56,7 @@ class HostInfo {
 
   /// This crew server has secrets as leases (#705): the profile lists them and can revoke one.
   bool get hasSecrets => caps.contains(secretsCap);
+
   /// This crew server has teams, charters and `reports_to` (#698).
   bool get hasOrg => caps.contains(crewOrgCap);
 

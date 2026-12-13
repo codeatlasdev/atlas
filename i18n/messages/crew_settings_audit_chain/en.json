@@ -26,6 +26,7 @@
 	"crew_settings_audit_chain_status_aged_out": "The line is older than anything the server keeps: this could be retention or a rewritten log",
 	"crew_settings_audit_chain_status_changed": "A line this computer saw is no longer in the log, or was changed",
 	"crew_settings_audit_chain_status_contradicted": "The crew log says this crewmate was deleted, but its log is still there",
+	"crew_settings_audit_chain_status_contradicted_more": "The crew log says more crewmates were deleted than are listed here, but their logs are still there",
 	"crew_settings_audit_chain_status_key_changed": "The server signs with another key than the one this computer first saw",
 	"crew_settings_audit_chain_status_shorter": "The log ends before a line this computer saw",
 	"crew_settings_audit_chain_status_too_long": "Too many lines came after it to check them here",

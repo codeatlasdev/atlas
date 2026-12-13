@@ -27,6 +27,7 @@
     "crew_settings_audit_chain_status_aged_out": "d95a3bae127c",
     "crew_settings_audit_chain_status_changed": "14f3a6916036",
     "crew_settings_audit_chain_status_contradicted": "c250f364be00",
+    "crew_settings_audit_chain_status_contradicted_more": "65b83d477320",
     "crew_settings_audit_chain_status_key_changed": "39abfc71ed58",
     "crew_settings_audit_chain_status_shorter": "1ff188238922",
     "crew_settings_audit_chain_status_too_long": "2eb6e68f15da",

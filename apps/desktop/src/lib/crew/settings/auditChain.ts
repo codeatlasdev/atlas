@@ -876,8 +876,8 @@ export function chainSummary(r: LogReport): string {
 }
 
 /** What went wrong with a pin, for the person who is asked to accept it. */
-export function changeStatusLabel(status: ChainChange["status"]): string {
-	switch (status) {
+export function changeStatusLabel(c: ChainChange): string {
+	switch (c.status) {
 		case "changed":
 			return m.crew_settings_audit_chain_status_changed();
 		case "shorter":
@@ -887,7 +887,10 @@ export function changeStatusLabel(status: ChainChange["status"]): string {
 		case "too_long":
 			return m.crew_settings_audit_chain_status_too_long();
 		case "contradicted":
-			return m.crew_settings_audit_chain_status_contradicted();
+			// The overflow row is no crewmate's: it has no line.
+			return c.line
+				? m.crew_settings_audit_chain_status_contradicted()
+				: m.crew_settings_audit_chain_status_contradicted_more();
 		default:
 			return m.crew_settings_audit_chain_status_key_changed();
 	}
@@ -1087,8 +1090,10 @@ export async function acceptAuditChain(
 		),
 	);
 	// The whole list in one call (the server counts a call, not a line, against the accepts a minute): the person
-	// confirmed it once. A line the server refuses stays an alert and does not stop the others.
-	const lies = changes.filter((c) => c.status === "contradicted" && c.line && c.head);
+	// confirmed it once. A line the server refuses stays an alert and does not stop the others. A row with no pin of that
+	// crewmate's log (it is gone, or was never pinned) goes by its line alone, with no pin: the server records that only
+	// for a log it does not have and checks the exact deletion line either way, so a held line is never stuck for good.
+	const lies = changes.filter((c) => c.status === "contradicted" && c.line);
 	let refused: { index: number; error: string }[] = [];
 	// A call the server does not answer leaves every line an alert; what was accepted before it is still kept below.
 	let failure: unknown;
@@ -1099,7 +1104,7 @@ export async function acceptAuditChain(
 				lines: lies.map((c) => ({
 					log: c.log,
 					seq: c.seq,
-					hash: c.hash,
+					hash: c.hash || "0".repeat(64),
 					line_seq: c.line?.seq,
 					line_hash: c.line?.hash,
 				})),
@@ -1122,10 +1127,8 @@ export async function acceptAuditChain(
 	}
 	if (done.length || changes.some((c) => c.status === "contradicted" && !c.line)) {
 		try {
-			const left = loadContradicted(key).filter(
-				(c) => !done.some((d) => d.line && sameLine(d.line, c) && d.log === `crewmate:${c.id}`),
-			);
-			localStorage.setItem(CONTRADICTED(key), JSON.stringify(left));
+			// The accepted lines first: a write that fails after them leaves the line in the accepted ones, never in neither
+			// (a line that is neither listed nor accepted could answer a later `no_log`).
 			localStorage.setItem(
 				ACCEPTED_LINES(key),
 				JSON.stringify(
@@ -1138,6 +1141,10 @@ export async function acceptAuditChain(
 					].slice(-MAX_ACCEPTED_LINES),
 				),
 			);
+			const left = loadContradicted(key).filter(
+				(c) => !done.some((d) => d.line && sameLine(d.line, c) && d.log === `crewmate:${c.id}`),
+			);
+			localStorage.setItem(CONTRADICTED(key), JSON.stringify(left));
 			// The overflow row clears when every listed line is accepted: the ones that did not fit are accepted with them.
 			if (changes.some((c) => c.status === "contradicted" && !c.line) && left.length === 0) {
 				localStorage.removeItem(CONTRADICTED_MORE(key));

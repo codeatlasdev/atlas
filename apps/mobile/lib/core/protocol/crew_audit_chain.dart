@@ -718,6 +718,168 @@ String? headKeyId(Map<String, dynamic> reply) {
   return null;
 }
 
+/// A JSON list from preferences, empty when there is none or it does not read.
+List<dynamic> jsonDecodeList(String? text) {
+  if (text == null || text.isEmpty) return const [];
+  try {
+    final v = jsonDecode(text);
+    return v is List ? v : const [];
+  } on FormatException {
+    return const [];
+  }
+}
+
+/// What one read keeps and returns once its pins are judged ([judged], from [judgePins]): the preferences are named by
+/// what they hold (`pins`, `deletions`, `behind`, `behind-shown`, `gone`, `notices`, `contradicted`,
+/// `contradicted-more`, `key`, `key-alerted`) and reached through [read] and [write].
+///
+/// The contradiction list is written first: the crew pin moves past the line that raised the alert only after it, so a
+/// write that fails leaves every pin where it was and the line is proven again by the next read. It never skips the
+/// signing key: a changed key is still a change when that write failed.
+Future<List<ChainChange>> settleRead({
+  required Map<String, dynamic> judged,
+  required Map<String, dynamic> reply,
+  required List<AuditPin> held,
+  required int now,
+  required List<ContradictedRec> heldLies,
+  required Future<String?> Function(String name) read,
+  required Future<void> Function(String name, String value) write,
+}) async {
+  final goneBefore = [for (final g in jsonDecodeList(await read('gone'))) '$g'];
+  final r = applyHead(judged, held, now, goneBefore);
+  // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until the
+  // person accepts it, against the pin this phone holds of that crewmate's log.
+  final heldMore = await read('contradicted-more') == '1';
+  final lies = contradictedChanges(
+    heldLies,
+    [for (final c in judged['contradicted'] as List) c as ContradictedLine],
+    r.pins,
+    now,
+    foundMore:
+        judged['contradictedMore'] == true || judged['contradictedCut'] == true,
+    heldMore: heldMore,
+  );
+  final kept = await keepContradictions(
+    write,
+    listKey: 'contradicted',
+    moreKey: 'contradicted-more',
+    kept: lies.kept,
+    more: !heldMore && judged['contradictedMore'] == true,
+  );
+  if (kept) {
+    // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which logs
+    // stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
+    final deletions = [for (final d in judged['keep'] as List) '$d'];
+    await write(
+      'deletions',
+      jsonEncode(
+        deletions
+            .skip(deletions.length > 200 ? deletions.length - 200 : 0)
+            .toList(),
+      ),
+    );
+    final behind = updateBehind(
+      [
+        for (final b in jsonDecodeList(await read('behind')))
+          ?BehindRec.fromJson(b),
+      ],
+      [
+        for (final p in judged['pins'] as List)
+          (p as Map).cast<String, dynamic>(),
+      ],
+      now,
+    );
+    await write(
+      'behind',
+      jsonEncode([for (final b in behind.recs) b.toJson()]),
+    );
+    await write(
+      'behind-shown',
+      jsonEncode([
+        for (final b in behind.shown) {'log': b.log, 'gap': b.gap},
+      ]),
+    );
+    await write('pins', encodePins(r.pins));
+    await write('gone', jsonEncode(r.gone));
+    if (r.notices.isNotEmpty) {
+      final before = decodeNotices(await read('notices'), now);
+      final all = <ChainNotice>[];
+      for (final n in [...r.notices, ...before]) {
+        if (!all.any((x) => x.log == n.log)) all.add(n);
+      }
+      await write(
+        'notices',
+        jsonEncode([for (final n in all.take(20)) n.toJson()]),
+      );
+    }
+  }
+  // The signing key is pinned too: another key is a change of its own.
+  final keyId = headKeyId(reply);
+  final state = keyState(await read('key'), keyId);
+  if (state == 'first') await write('key', keyId!);
+  final changes = [...r.changes, ...lies.changes];
+  if (state != 'changed') return changes;
+  final fresh = await read('key-alerted') != keyId;
+  await write('key-alerted', keyId!);
+  return [
+    ...changes,
+    ChainChange(
+      log: 'key',
+      seq: 0,
+      hash: '',
+      status: 'key_changed',
+      keyId: keyId,
+      since: now,
+      fresh: fresh,
+    ),
+  ];
+}
+
+/// What accepting the contradictions in [done] leaves on this phone: the accepted lines FIRST, then the shortened list
+/// (a write that fails between them leaves the line in the accepted ones, never in neither, where it could answer a
+/// later `no_log`), and the overflow flag cleared when [overflow] was accepted and nothing is left listed.
+Future<void> recordAcceptedContradictions({
+  required List<ChainChange> done,
+  required bool overflow,
+  required Future<String?> Function(String name) read,
+  required Future<void> Function(String name, String value) write,
+  required Future<void> Function(String name) remove,
+}) async {
+  final lines = [
+    for (final a in jsonDecodeList(await read('accepted-lines')))
+      ?ContradictedLine.fromJson(a),
+    for (final d in done)
+      ContradictedLine(
+        id: d.log.substring('crewmate:'.length),
+        seq: d.lineSeq!,
+        hash: d.lineHash!,
+      ),
+  ];
+  await write(
+    'accepted-lines',
+    jsonEncode([
+      for (final l in lines.skip(
+        lines.length > maxAcceptedLines ? lines.length - maxAcceptedLines : 0,
+      ))
+        l.toJson(),
+    ]),
+  );
+  final left = [
+    for (final c in jsonDecodeList(await read('contradicted')))
+      if (ContradictedRec.fromJsonRec(c) case final r?)
+        if (!done.any(
+          (d) =>
+              d.lineSeq == r.seq &&
+              d.lineHash == r.hash &&
+              d.log == 'crewmate:${r.id}',
+        ))
+          r,
+  ];
+  await write('contradicted', jsonEncode([for (final r in left) r.toJson()]));
+  // The overflow row clears when every listed line is accepted: the ones that did not fit are accepted with them.
+  if (overflow && left.isEmpty) await remove('contradicted-more');
+}
+
 /// The `crew_audit_head` arguments: the head of every log (`all`, so every log is pinned on every read) with the first
 /// batch of pins; the next batches ask for the heads of the logs they carry.
 Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
@@ -983,18 +1145,16 @@ Future<bool> keepContradictions(
 /// The contradicted rows of [changes] accepted in ONE call (the server counts a call, not a line, against the accepts a
 /// minute): the person confirmed the list once. [call] sends the arguments and answers the server's data (it throws on a refusal); the lines it
 /// refuses (`refused: [{index, error}]`) are not in [done] and stay alerts, and a call that fails leaves every line one.
-/// A row with no pin to record it against, and the overflow row, are not sent.
+/// A row with no pin of that crewmate's log (it is gone, or was never pinned) goes by its line alone, with no pin: the
+/// server records that only for a log it does not have and checks the exact deletion line either way, so a held line is
+/// never stuck for good. The overflow row (no line) is not sent.
 Future<({List<ChainChange> done, String? error})> acceptContradictions(
   List<ChainChange> changes,
   Future<Map<String, dynamic>> Function(Map<String, dynamic> args) call,
 ) async {
   final rows = [
     for (final c in changes)
-      if (c.status == 'contradicted' &&
-          c.lineSeq != null &&
-          c.headSeq != null &&
-          c.headHash != null)
-        c,
+      if (c.status == 'contradicted' && c.lineSeq != null) c,
   ];
   if (rows.isEmpty) return (done: const <ChainChange>[], error: null);
   try {
@@ -1005,7 +1165,7 @@ Future<({List<ChainChange> done, String? error})> acceptContradictions(
           {
             'log': c.log,
             'seq': c.seq,
-            'hash': c.hash,
+            'hash': c.hash.isEmpty ? '0' * 64 : c.hash,
             'line_seq': c.lineSeq,
             'line_hash': c.lineHash,
           },

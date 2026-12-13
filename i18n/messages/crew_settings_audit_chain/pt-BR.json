@@ -26,6 +26,7 @@
 	"crew_settings_audit_chain_status_aged_out": "A linha é mais antiga que tudo que o servidor guarda: pode ser retenção ou um log reescrito",
 	"crew_settings_audit_chain_status_changed": "Uma linha que este computador viu não está mais no log, ou foi alterada",
 	"crew_settings_audit_chain_status_contradicted": "O log da crew diz que este crewmate foi excluído, mas o log dele ainda existe",
+	"crew_settings_audit_chain_status_contradicted_more": "O log do crew diz que mais crewmates foram excluídos do que os listados aqui, mas os logs deles ainda existem",
 	"crew_settings_audit_chain_status_key_changed": "O servidor assina com outra chave que a que este computador viu primeiro",
 	"crew_settings_audit_chain_status_shorter": "O log termina antes de uma linha que este computador viu",
 	"crew_settings_audit_chain_status_too_long": "Vieram linhas demais depois dela para conferir aqui",

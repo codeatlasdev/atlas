@@ -26,6 +26,7 @@
 	"crew_settings_audit_chain_status_aged_out": "Audit chain: pinned line older than the retained history",
 	"crew_settings_audit_chain_status_changed": "Audit chain: why a pinned line failed the check",
 	"crew_settings_audit_chain_status_contradicted": "Audit section, accept dialog: what is wrong with a crewmate whose deletion line is contradicted by its live log",
+	"crew_settings_audit_chain_status_contradicted_more": "Audit section, accept dialog: hint under the overflow row, more false crewmate_deleted lines than the list holds",
 	"crew_settings_audit_chain_status_key_changed": "Audit chain: the signing key changed",
 	"crew_settings_audit_chain_status_shorter": "Audit chain: pinned line past the end of the log",
 	"crew_settings_audit_chain_status_too_long": "Audit chain: the proof was longer than a client checks",

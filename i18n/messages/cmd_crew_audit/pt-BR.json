@@ -2,7 +2,7 @@
 	"cmd_crew_audit_accept_contradicted": "linha de exclusão {seq} do log da crew; aceita contra o pin provado aqui: linha {pinSeq} ({pinHash}), o histórico do log não é substituído",
 	"cmd_crew_audit_accept_done": "{n} mudança(s) aceita(s) e registrada(s) no servidor.",
 	"cmd_crew_audit_accept_failed": "Crewmate {id}: o servidor não registrou a aceitação, então o alerta continua: {error}",
-	"cmd_crew_audit_accept_no_pin": "Crewmate {id}: esta máquina ainda não tem um pin provado do log dele, então a linha de exclusão não pode ser aceita. Rode atlas crew audit verify antes.",
+	"cmd_crew_audit_accept_no_pin": "Crewmate {id}: esta máquina não tem pin provado do log dele, então a linha de exclusão {seq} é aceita só pela linha; o servidor a registra apenas quando esse log não existe mais.",
 	"cmd_crew_audit_accept_nothing": "Nada a aceitar: todos os pins de auditoria deste computador seguem valendo.",
 	"cmd_crew_audit_accept_pinned": "linha {seq} fixada ({hash}); o log do servidor agora termina na linha {head} ({headHash})",
 	"cmd_crew_audit_accept_prompt": "Aceitar isto como a nova referência deste computador? Fica registrado no log de auditoria do servidor. [s/N] ",

@@ -1,0 +1,10 @@
+{"date":"2026-12-12","engine":"codex","how":"`codex exec --json` against the scripted fake OpenAI model of crew::tests::engine_gate_real","type":"atlas.recording","version":"0.177.1"}
+{"type":"thread.started","thread_id":"01a26afe-10dd-7862-aeaf-1e648b39e22c"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."}}
+{"type":"item.completed","item":{"id":"item_2","type":"error","message":"Model metadata for `fake-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -c 'ls -1'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"command_execution","command":"/bin/zsh -c 'ls -1'","aggregated_output":"a.txt\nb.rs\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"done"}}
+{"type":"turn.completed","usage":{"input_tokens":2500,"cached_input_tokens":2176,"cache_write_input_tokens":0,"output_tokens":42,"reasoning_output_tokens":0}}

@@ -715,7 +715,11 @@ impl HostClient {
         Self::connect_dir_within(dir, client, HANDSHAKE_DEADLINE).await
     }
 
-    async fn connect_dir_within(dir: &Path, client: &str, handshake: Duration) -> Result<Self> {
+    pub(crate) async fn connect_dir_within(
+        dir: &Path,
+        client: &str,
+        handshake: Duration,
+    ) -> Result<Self> {
         let token = paths::read_token(dir).map_err(|e| Unusable(format!("hostd token: {e}")))?;
         let log: Arc<Path> = paths::log(dir).into();
         Self::connect_within(&paths::socket(dir), &token, client, handshake, Some(log)).await

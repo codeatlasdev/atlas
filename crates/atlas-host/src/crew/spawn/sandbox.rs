@@ -16,7 +16,7 @@
 //!   hostd fetches (`refs/remotes/origin`) or the tags, which every task starts from;
 //! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
 //!   `/dev/ptmx` and `/dev/shm`, and the shared `/tmp` and `/var/tmp` (a task's own is `TMPDIR`);
-//! - the crewmate's `run` directory, `memory.md`, codex's home and the server's heavy queue;
+//! - the crewmate's `memory.md`, codex's home and the server's heavy queue;
 //! - atlas's own state in the crewmate's home ([`HOME_DIRS`]);
 //! - the caches of the toolchains and the home of each engine are the task's own, below its worktree ([`cache_env`],
 //!   [`engine_env`]): claude's and omp's state is code their agents run (a shell snapshot, a daemon, a memory injected into
@@ -769,7 +769,6 @@ mod linux {
                 If::Missing,
             ),
             (format!("tmp/{task}"), false, If::Missing),
-            ("run".into(), false, If::Skip),
             ("memory.md".into(), true, If::Skip),
             ("crew-runtime/codex-home".into(), false, If::Skip),
         ];
@@ -1581,6 +1580,26 @@ mod tests {
             !config.contains("\nx\n"),
             "the clone's config was written: {config}"
         );
+    }
+
+    // #1004 (round 3, N7): the crewmate's `run/` holds its Docker socket, and was granted whole. Reaching the socket takes no write right (a
+    // Unix socket is connected to, not written), so a task does not get `run/`: it cannot replace the socket or plant beside it.
+    #[test]
+    fn a_task_cannot_write_the_crewmates_run_directory() {
+        let r = two_tasks();
+        std::fs::create_dir_all(r.cm.join("run")).unwrap();
+        std::fs::write(r.cm.join("run/docker.sock"), "").unwrap();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try run-new 'echo x > \"$T/../run/planted\"'\n\
+                 try run-socket 'echo x >> \"$T/../run/docker.sock\"'"
+            ),
+        );
+        assert!(out.contains("refused:run-new\n"), "{out}");
+        assert!(out.contains("refused:run-socket\n"), "{out}");
     }
 
     // #1004 (finding 6): a rule sits on the inode. A granted file that is another name of the clone's `.git/config` (the crewmate

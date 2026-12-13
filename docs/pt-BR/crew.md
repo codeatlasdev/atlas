@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "b48bb13d25380b9fad4961408f672f1485fb674e"
+source_sha: "9ea104dc0ed0f1c633dd135d1fc39ab620244d03"
 translation: machine
 ---
 
@@ -1924,7 +1924,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; `crewmate_update`, `crewmate_triggers_set` e `crewmate_set_group` acrescentam `crew.group.project_outside`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
 | `group_pause`, `group_resume` | `{id}` | o grupo, com o `status`; veja [Pausar e retomar](#pausar-e-retomar). Recusas com código `crew.group.not_found`, `crew.group.forbidden`; push `group_changed`; capacidade `group_status`, escopo `act` do Mobile |
 | `crewmate_set_group` | `{id, group?}` | o crewmate; `group` ausente ou `null` é o grupo padrão; escopo `act` no Mobile |
-| `agent_approve` | `{pane, req, allow, scope?, comment?, action_hash?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente; um hash que não é o da chamada que espera é recusado com `crew.approval.stale` |
+| `agent_approve` | `{pane, req, allow, scope?, comment?, action_hash?, input_sha256?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente; um hash que não é o da chamada que espera é recusado com `crew.approval.stale`; um `allow` de uma chamada cujo `agent_approval` traz `tool_input_omitted` precisa de `input_sha256` igual ao seu `sha256` (o cliente leu a entrada com `agent_approval_input` e a mostrou, cap `approval_input_proof`), senão é recusado com `crew.approval.input_unseen`; um deny nunca precisa dele |
 | `agent_approval_input` | `{pane, req}` | `{tool_input}`: a entrada inteira da chamada retida, para um `agent_approval` que traz `tool_input_omitted` em vez de `tool_input`. Só leitura; escopo Mobile `approve`; recusado para a conexão do próprio crewmate (`crew.approval.forbidden`) e depois que a chamada é respondida |
 | `agent_approve_voice` | `{pane, req, transcript, lang?}` | `{verdict, comment?, reason?}`; escopo Mobile `approve`. Veja [Respostas por voz aos cards](#respostas-por-voz-aos-cards) |
 | `crewmate_action_answer_voice` | `{id, task, transcript, lang?}` | `{verdict, choice?, reason?}`; escopo Mobile `act` |

@@ -12,6 +12,7 @@
         "action_hash",
         "command_id",
         "comment",
+        "input_sha256",
         "scope"
       ],
       "required": [

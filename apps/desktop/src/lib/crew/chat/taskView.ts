@@ -75,20 +75,53 @@ export function inputOmittedText(omitted: unknown): string | undefined {
 	return o && m.crew_chat_approval_input_too_large({ bytes: o.bytes, digest: o.sha256.slice(0, 12) });
 }
 
+// Characters that change what a line looks like without being part of it: C0 and C1 controls, zero-width and bidi marks and
+// embeddings and isolates, line and paragraph separators, the BOM. A line break is one too: a value of 300 of them pushes the
+// next argument out of the box.
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
 /**
- * Format tool_input for approval bubble: Bash -> show command; Edit/Write -> file path;
- * else compact key: value lines.
+ * An argument's text as it is shown: every character that is not what it looks like is written as an escape (`\n`, `\t`,
+ * `\u202e`), so a value cannot hide the arguments after it nor reorder what is read. `keepLines` leaves line breaks and tabs
+ * (the command or the path an input leads with), escaping the rest.
+ */
+export function escapeUnseen(text: string, keepLines = false): string {
+	return text.replace(UNSEEN, (c) => {
+		if (c === "\n") return keepLines ? c : "\\n";
+		if (c === "\t") return keepLines ? c : "\\t";
+		if (c === "\r") return "\\r";
+		return `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+	});
+}
+
+/** Whether a scrollable box has more below what it shows: the cue that says to scroll. */
+export const moreBelow = (box: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean =>
+	box.scrollHeight - box.scrollTop - box.clientHeight > 1;
+
+/**
+ * Format tool_input for the approval bubble: every argument, so nobody allows what they have not seen. Bash leads with its
+ * command and Edit/Write with their file path, as the text they are; every other argument follows as `key: value` lines
+ * (an object as JSON), and a tool without a headline is those lines alone. No value can run into the next line or look like
+ * something else: its line breaks and invisible or direction-changing characters are written as escapes. The prompt scrolls
+ * the result and says when there is more below.
  */
 export function formatApprovalInput(toolName: string, toolInput: unknown): string {
-	if (!toolInput || typeof toolInput !== "object") return String(toolInput ?? "");
+	if (!toolInput || typeof toolInput !== "object") return escapeUnseen(String(toolInput ?? ""), true);
 	const inp = toolInput as Record<string, unknown>;
-	if (toolName === "Bash" && typeof inp.command === "string") return inp.command;
-	if ((toolName === "Write" || toolName === "Edit") && typeof inp.file_path === "string")
-		return inp.file_path;
-	return Object.entries(inp)
-		.slice(0, 6)
-		.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
-		.join("\n");
+	const headKey =
+		toolName === "Bash" && typeof inp.command === "string"
+			? "command"
+			: (toolName === "Write" || toolName === "Edit") && typeof inp.file_path === "string"
+				? "file_path"
+				: undefined;
+	const lines = Object.entries(inp)
+		.filter(([k]) => k !== headKey)
+		.map(
+			([k, v]) =>
+				`${escapeUnseen(k)}: ${escapeUnseen(typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)))}`,
+		);
+	return headKey ? [escapeUnseen(inp[headKey] as string, true), ...lines].join("\n") : lines.join("\n");
 }
 
 /** Keys of the per-task "expanded" set: one set holds the folded/full/dismissed flags of every reply. */

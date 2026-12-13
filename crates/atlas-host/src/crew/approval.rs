@@ -49,8 +49,8 @@ use super::{events, pane, project};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::agents::{Answer, ApproveScope};
 use crate::protocol::{
-    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_STALE, APPROVAL_UNSUPPORTED_ENGINE,
-    Failure,
+    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_INPUT_UNSEEN, APPROVAL_STALE,
+    APPROVAL_UNSUPPORTED_ENGINE, Failure,
 };
 use crate::server::Hub;
 use atlas_core::progress::Coded;
@@ -1882,6 +1882,17 @@ pub(crate) fn stale() -> Coded {
         APPROVAL_STALE,
         json!({}),
         "this approval is for a call that has changed: look at it again",
+    )
+}
+
+/// `crew.approval.input_unseen`: an Allow of a call whose event left its input out (`tool_input_omitted`) did not carry the
+/// `input_sha256` of that input, so the client did not show it (an app from before the proof, or one that has not read it).
+/// The call keeps waiting: update the app, or answer on a screen that shows the input.
+pub(crate) fn input_unseen() -> Coded {
+    Coded::new(
+        APPROVAL_INPUT_UNSEEN,
+        json!({}),
+        "this call's input was too large for the event and this app did not show it: update the app, or approve it on a screen that shows the input",
     )
 }
 

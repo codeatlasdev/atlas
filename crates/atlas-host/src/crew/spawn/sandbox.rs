@@ -1873,8 +1873,13 @@ mod tests {
     // Which common tools still write or execute below `/tmp` in a confined task whose `TMPDIR` is its own (a measurement, run in the
     // Linux container: the rig lives outside `/tmp` there, `TMPDIR=<elsewhere>`, so that `/tmp` is granted as it is on a server).
     #[test]
-    #[ignore = "needs bun, node, npm, go, cargo, python3, git, gcc and strace; see the PR"]
+    #[ignore = "a measurement: needs bun, node, npm, go, cargo, python3, git, gcc, strace and ATLAS_MEASURE_TOOLS=1; see the PR"]
     fn tools_that_write_below_tmp_in_a_confined_task() {
+        // CI's root job runs every ignored `crew::spawn` test: this one is run by hand, in a container whose `TMPDIR` is not `/tmp`.
+        if std::env::var_os("ATLAS_MEASURE_TOOLS").is_none() {
+            eprintln!("not run: a measurement, set ATLAS_MEASURE_TOOLS=1");
+            return;
+        }
         let strace = tool("strace").expect("strace is installed");
         let r = two_tasks();
         assert!(!r.cm.starts_with("/tmp"), "run with TMPDIR outside /tmp");

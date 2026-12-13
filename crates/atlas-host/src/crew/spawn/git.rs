@@ -453,6 +453,112 @@ mod tests {
         );
     }
 
+    // #1004 (round 4, H3), for real. `ssh` reads `~/.ssh/config` of the user's passwd home (the crewmate's `home/`, which an unconfined
+    // task of it can write): a `ProxyCommand` or a `Match exec` planted there runs on any `git fetch` / `ls-remote` over ssh, before
+    // anything connects. Run as the crewmate through the helper's `git` request, hostd's git must not read it. The control: the same
+    // `git ls-remote` as that user without hostd's `GIT_SSH_COMMAND` runs both planted commands, so the plant is the kind ssh obeys.
+    // Needs root on Linux (CI's root job runs `crew::spawn --ignored`) and `ssh`.
+    #[test]
+    #[ignore = "needs root on Linux: creates a system user and changes uid (see docs/contributing.md)"]
+    fn a_planted_ssh_config_of_the_crewmate_does_not_run_on_hostds_fetch() {
+        use std::process::Command as C;
+        assert_eq!(atlas_core::sys::euid(), 0, "this test must run as root");
+        assert!(
+            std::path::Path::new("/usr/bin/ssh").exists(),
+            "this test needs /usr/bin/ssh (openssh-client)"
+        );
+        let user = "atlas-cm-fffffffffffd";
+        let sh = |cmd: &str| C::new("sh").args(["-c", cmd]).status().unwrap().success();
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("cm");
+        let dir = root.join("fffffffffffd");
+        let home = dir.join("home");
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        assert!(sh(&format!(
+            "useradd --system --no-create-home --home-dir {h} --shell /usr/sbin/nologin {user}",
+            h = home.display()
+        )));
+        struct Cleanup(&'static str);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = C::new("userdel").arg(self.0).status();
+            }
+        }
+        let _guard = Cleanup("atlas-cm-fffffffffffd");
+        let proxy = dir.join("proxy-ran");
+        let matched = dir.join("match-ran");
+        std::fs::write(
+            home.join(".ssh/config"),
+            format!(
+                "Match exec \"touch {m}; false\"\n  User nobody\nHost *\n  ProxyCommand sh -c 'touch {p}; exit 1'\n",
+                m = matched.display(),
+                p = proxy.display()
+            ),
+        )
+        .unwrap();
+        assert!(sh(&format!(
+            "chmod 755 {t} {r} {d} && chmod 700 {h}/.ssh && chmod 600 {h}/.ssh/config && chown -R {user}:{user} {d}",
+            t = t.path().display(),
+            r = root.display(),
+            d = dir.display(),
+            h = home.display(),
+        )));
+        assert!(sh(&format!(
+            "cd {w} && su -s /bin/sh {user} -c 'git init -q'",
+            w = work.display()
+        )));
+        let url = "ssh://git@planted.invalid/repo.git";
+        // Control: without hostd's `GIT_SSH_COMMAND` the plant runs.
+        let ran = sh(&format!(
+            "cd {w} && su -s /bin/sh {user} -c 'GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote {url}' >/dev/null 2>&1; true",
+            w = work.display()
+        ));
+        assert!(ran);
+        assert!(
+            proxy.exists() && matched.exists(),
+            "the control did not run the planted ssh config: proxy={} match={}",
+            proxy.exists(),
+            matched.exists()
+        );
+        std::fs::remove_file(&proxy).unwrap();
+        std::fs::remove_file(&matched).unwrap();
+
+        let (_listener, _socket) = systemd_listener(t.path());
+        let cfg = Config {
+            crew_uid: 0,
+            cm_root: root.to_string_lossy().into_owned(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
+            engines: vec![],
+            resolve: super::super::exec::lookup,
+            memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),
+            egress: || Ok(()),
+            netns: |_| Ok(None),
+            sessions_file: None,
+        };
+        for args in [vec!["ls-remote", url], vec!["fetch", "--no-tags", url]] {
+            let (resp, _fd) = run(
+                &cfg,
+                &GitReq {
+                    user: user.into(),
+                    args: args.iter().map(|a| a.to_string()).collect(),
+                    cwd: work.to_string_lossy().into_owned(),
+                    token: None,
+                    timeout_secs: 30,
+                },
+            );
+            assert!(matches!(resp, Response::Git { .. }), "{resp:?}");
+            assert!(
+                !proxy.exists() && !matched.exists(),
+                "hostd's `git {args:?}` ran the crewmate's planted ssh config: proxy={} match={}",
+                proxy.exists(),
+                matched.exists()
+            );
+        }
+    }
+
     // Needs root on Linux: the real identity switch. The planted `core.fsmonitor` of a crewmate's repo must
     // run with that crewmate's uid, not root's and not the crew user's (CI's root job runs `crew::spawn --ignored`).
     #[test]

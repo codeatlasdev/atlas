@@ -8,6 +8,7 @@
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
 		"crew.approval.stale",
+		"crew.approval.input_unseen",
 		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
@@ -186,6 +187,11 @@
 			"args": {},
 			"code": "crew.approval.stale",
 			"message": "this approval is for a call that has changed: look at it again"
+		},
+		{
+			"args": {},
+			"code": "crew.approval.input_unseen",
+			"message": "this call's input was too large for the event and this app did not show it: update the app, or approve it on a screen that shows the input"
 		},
 		{
 			"args": {

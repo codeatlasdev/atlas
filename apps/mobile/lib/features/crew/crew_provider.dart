@@ -128,6 +128,8 @@ Future<void> answerApproval(
         rail: approval.rail,
         comment: comment,
         actionHash: approvalHashToSend(info, approval),
+        // Allow is only reachable once the whole input is on screen: the digest hostd gave names what was shown.
+        inputSha256: approval.inputOmitted?.sha256,
       ),
       'command_id': commandId,
     }),

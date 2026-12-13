@@ -5,6 +5,7 @@
 	"crew_chat_approval_input_failed": "Shown in an approval whose large input could not be read from hostd",
 	"crew_chat_approval_input_large": "Line above the whole input of an approval whose event left it out because it was large; {digest} is the start of its SHA-256",
 	"crew_chat_approval_input_loading": "Shown in an approval whose input was too large for its event, while the desktop reads it from hostd; Allow is off until it is on screen",
+	"crew_chat_approval_input_more": "Cue under the scrolling box of an approval's arguments when more of them are below what is visible",
 	"crew_chat_approval_input_retry": "Button under the failure to read the whole input of an approval",
 	"crew_chat_approval_input_too_large": "Shown in place of a tool call's input (approval prompt, audit line) when hostd left it out because it is too large to keep in an event; {digest} is the start of its SHA-256",
 	"crew_chat_approval_prompt_allow": "Button of the approval bubble: lets the crewmate run the tool.",

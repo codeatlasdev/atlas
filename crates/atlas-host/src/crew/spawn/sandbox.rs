@@ -36,38 +36,111 @@ use super::exec::Ids;
 /// moved or linked between directories (git's `objects/tmp_obj_*` to `objects/ab/...` is one).
 pub const MIN_ABI: u32 = 2;
 
-/// Directories of the crewmate's home a task may write, `/`-separated below it. Caches and state that tools write
-/// as they work and that no other tool reads as configuration or runs. Made when missing, so a tool's first run
-/// works. Not here, so read-only: every other file or directory of the home.
-pub const HOME_DIRS: [&str; 14] = [
-    ".cache",
-    ".npm",
-    ".claude",
-    ".omp",
-    ".local/share",
-    ".local/state",
-    ".cargo/registry",
-    ".cargo/git",
-    ".bun/install",
+/// Directories of the crewmate's home a task may write, `/`-separated below it: atlas's own state (ports, proxy, heavy queue).
+/// Made when missing. Not here, so read-only: every other file or directory of the home, the toolchains' caches included
+/// (`.cargo/registry`, `.cache`, `.npm`, `.bun/install`, `go/pkg`, `.local/share`): code another task builds from, so a task
+/// has caches of its own ([`cache_env`]).
+pub const HOME_DIRS: [&str; 4] = [
     ".atlas/cache",
     ".atlas/ports",
     ".atlas/proxy",
     ".atlas/heavy",
-    "go/pkg",
 ];
 
-/// Files of the home a task may write: cargo's lock files (it refuses to run without them), and claude's state file.
-const HOME_FILES: [&str; 3] = [
-    ".cargo/.package-cache",
-    ".cargo/.package-cache-mutate",
-    ".claude.json",
+/// Files of the home a task may write: claude's state file.
+const HOME_FILES: [&str; 1] = [".claude.json"];
+
+/// What the engines keep in the crewmate's home that a task may write, and nothing else of their directories: omp loads
+/// extensions, hooks, tools, settings and plugins from `~/.omp`, claude its skills, commands, agents and plugins from `~/.claude`
+/// (code and instructions another task's agent starts with), so each directory is read-only but for the state named here: for
+/// each `(base, directories, files)`, the directories (made when missing) and the files below `base`. A database also gets its
+/// `-wal` and `-shm`, which SQLite makes beside it.
+pub const ENGINE_STATE: [(&str, &[&str], &[&str]); 3] = [
+    (
+        ".omp/agent",
+        &[
+            "sessions",
+            "blobs",
+            "memories",
+            "cache",
+            "logs",
+            "terminal-sessions",
+            "custom-session-files",
+            "predict",
+            "tmp",
+            "run",
+        ],
+        &[
+            "agent.db",
+            "history.db",
+            "models.db",
+            "transcripts.db",
+            "skill-descriptions.db",
+        ],
+    ),
+    (".omp", &["cache", "logs", "run", "tmp", "debug"], &[]),
+    (
+        ".claude",
+        &[
+            "projects",
+            "sessions",
+            "session-env",
+            "shell-snapshots",
+            "file-history",
+            "todos",
+            "statsig",
+            "cache",
+            "backups",
+            "downloads",
+            "state",
+            "telemetry",
+            "paste-cache",
+            "jobs",
+            "daemon",
+            "ide",
+            "bridge-spawn",
+            "child-logs",
+        ],
+        &[
+            "history.jsonl",
+            ".credentials.json",
+            "daemon.log",
+            "mcp-needs-auth-cache.json",
+            "gh-pr-status-cache.json",
+        ],
+    ),
 ];
+
+/// The caches and tool state of one task, below `root` ([`Sandbox::cache`]), as the variables the tools read: a
+/// task builds from the packages it fetched itself, never from ones another task could have changed. Set by the helper, after
+/// the request's own variables.
+pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
+    let c = |p: &str| format!("{root}/{p}");
+    vec![
+        ("CARGO_HOME", c("cargo")),
+        ("GOMODCACHE", c("go/mod")),
+        ("GOCACHE", c("go/build")),
+        ("GOPATH", c("go")),
+        ("BUN_INSTALL", c("bun")),
+        ("BUN_INSTALL_CACHE_DIR", c("bun/install/cache")),
+        ("npm_config_cache", c("npm")),
+        ("npm_config_prefix", c("npm-global")),
+        ("COREPACK_HOME", c("corepack")),
+        ("PLAYWRIGHT_BROWSERS_PATH", c("playwright")),
+        ("XDG_CACHE_HOME", c("xdg/cache")),
+        ("XDG_DATA_HOME", c("xdg/data")),
+        ("XDG_STATE_HOME", c("xdg/state")),
+    ]
+}
 
 /// A ruleset for one task, ready to be applied in the child between `fork` and `exec`.
 pub struct Sandbox {
     ruleset: std::os::fd::OwnedFd,
     /// The task's private temporary directory, `TMPDIR` of its processes.
     pub tmp: PathBuf,
+    /// The task's own caches ([`cache_env`]): `<worktree>/.atlas-task`, which git ignores and which goes with the worktree when
+    /// the task ends.
+    pub cache: PathBuf,
 }
 
 /// The Landlock ABI of this kernel when it is one the sandbox accepts ([`MIN_ABI`]), else `None`.
@@ -105,7 +178,7 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::path::PathBuf;
 
-    use super::{HOME_DIRS, HOME_FILES, Ids, Sandbox};
+    use super::{ENGINE_STATE, HOME_DIRS, HOME_FILES, Ids, Sandbox};
 
     const CREATE_RULESET_VERSION: u32 = 1;
     const RULE_PATH_BENEATH: libc::c_int = 1;
@@ -313,6 +386,39 @@ mod linux {
         }
     }
 
+    /// `rel` below `base` as a directory for the crewmate that holds a `.gitignore` of `*`, made when missing: it ignores
+    /// everything in it, itself included.
+    fn ignored_dir(base: RawFd, rel: &str, ids: Ids) -> io::Result<()> {
+        let Some(dir) = open_below(base, rel, false, If::Missing, ids)? else {
+            return Ok(());
+        };
+        let name = c(".gitignore")?;
+        // SAFETY: `dir` is open, `name` is NUL-terminated; `O_EXCL | O_NOFOLLOW` never writes through a link.
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        };
+        if fd < 0 {
+            return match io::Error::last_os_error().kind() {
+                io::ErrorKind::AlreadyExists => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            };
+        }
+        let mut f = std::fs::File::from(own(fd)?);
+        io::Write::write_all(&mut f, b"*\n")?;
+        if atlas_core::sys::euid() == 0
+            // SAFETY: `f` is open.
+            && unsafe { libc::fchown(f.as_raw_fd(), ids.uid, ids.gid) } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     pub fn prepare(
         abi: u32,
         cm_root: &str,
@@ -364,18 +470,43 @@ mod linux {
                 .iter()
                 .map(|d| (format!("home/{d}"), false, If::Missing)),
         );
-        below.extend(HOME_FILES.iter().map(|f| {
-            let when = if f.starts_with(".cargo/") {
-                If::Missing
-            } else {
-                If::Skip
-            };
-            (format!("home/{f}"), true, when)
-        }));
+        below.extend(
+            HOME_FILES
+                .iter()
+                .map(|f| (format!("home/{f}"), true, If::Skip)),
+        );
+        for (base, dirs, files) in ENGINE_STATE {
+            below.extend(
+                dirs.iter()
+                    .map(|d| (format!("home/{base}/{d}"), false, If::Missing)),
+            );
+            for f in files {
+                below.push((format!("home/{base}/{f}"), true, If::Skip));
+            }
+        }
         for (rel, file, when) in &below {
             let fd = open_below(base, rel, *file, *when, ids);
             match fd {
-                Ok(Some(fd)) => allow(&ruleset, &fd, rights, *file).map_err(|e| step(rel, e))?,
+                Ok(Some(fd)) => {
+                    allow(&ruleset, &fd, rights, *file).map_err(|e| step(rel, e))?;
+                    // SQLite makes these beside a database, in a directory the task cannot write: they are there before it asks.
+                    if rel.ends_with(".db") {
+                        for sfx in ["-wal", "-shm"] {
+                            let side = format!("{rel}{sfx}");
+                            match open_below(base, &side, true, If::Missing, ids) {
+                                Ok(Some(fd)) => allow(&ruleset, &fd, rights, true)
+                                    .map_err(|e| step(&side, e))?,
+                                Ok(None) => {}
+                                Err(e) => {
+                                    // i18n-ignore: log
+                                    eprintln!(
+                                        "atlas crew-spawn: write sandbox: {side} is left read-only: {e}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
                 Ok(None) => {}
                 // What a tool's own directory may be is the crewmate's business (a link it made, a file in the way):
                 // that tool's writes fail; the task still starts. Only what git and the tree need is required.
@@ -408,9 +539,17 @@ mod linux {
                 allow(&ruleset, &own(fd)?, rights, false).map_err(|e| step(&abs, e))?;
             }
         }
+        // The task's caches live in its worktree, where `git worktree remove` takes them with the tree at the end of the task
+        // (a Rust project's registry is about 1 GB unpacked). The directory ignores itself, so a leftover never commits it.
+        let cache = format!("{dir}/tasks/{task}/.atlas-task");
+        if let Err(e) = ignored_dir(base, &format!("tasks/{task}/.atlas-task"), ids) {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn: write sandbox: {cache}: {e}");
+        }
         Ok(Sandbox {
             ruleset,
             tmp: PathBuf::from(format!("{dir}/tmp/{task}")),
+            cache: PathBuf::from(cache),
         })
     }
 }
@@ -514,7 +653,7 @@ mod tests {
                  try commit '\"$GIT\" -C \"$T/b\" add mine && \"$GIT\" -C \"$T/b\" commit -qm m'\n\
                  try own-branch '\"$GIT\" -C \"$T/b\" switch -q -c feature'\n\
                  try tmp 'echo x > \"$TMPDIR/t\"'\n\
-                 try cache '\"$MKDIR\" -p \"$HOME/.cache/x\" && echo x > \"$HOME/.cache/x/y\"'\n\
+                 try cache '\"$MKDIR\" -p \"$XDG_CACHE_HOME/x\" && echo x > \"$XDG_CACHE_HOME/x/y\"'\n\
                  try shared-config 'echo x >> \"$W/.git/config\"'\n\
                  try git-config '\"$GIT\" -C \"$T/b\" config core.fsmonitor /tmp/evil'\n\
                  try shared-hook '\"$MKDIR\" -p \"$W/.git/hooks\" && echo x > \"$W/.git/hooks/pre-commit\"'\n\
@@ -590,6 +729,155 @@ mod tests {
             "task a's git ran the command task b planted: {}",
             std::fs::read_to_string(&marker).unwrap_or_default()
         );
+    }
+
+    // #1004 (review of #1161, finding 3): the toolchains' caches were writable by every task and read by every other: task B
+    // edits `~/.cargo/registry/src/*/<crate>/build.rs` (or a proc-macro, a Go module, a bun package, a playwright browser) and
+    // task A's next build, in a fresh worktree whose `target/` is empty, runs B's code as A. So the shared ones are read-only for
+    // a task, and each task gets a cache of its own (its `TMPDIR`) through the variables the tools read.
+    #[test]
+    fn a_task_cannot_write_the_caches_another_task_builds_from_and_has_its_own() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        for d in [
+            ".cargo/registry/src/x/dep",
+            ".cache/go-build",
+            ".local/share/pnpm",
+            ".bun/install/cache",
+            ".npm/_cacache",
+            "go/pkg/mod",
+        ] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        let script = format!(
+            "{TRY}\
+             try cargo-registry 'echo x > \"$HOME/.cargo/registry/src/x/dep/build.rs\"'\n\
+             try cache 'echo x > \"$HOME/.cache/go-build/x\"'\n\
+             try local-share 'echo x > \"$HOME/.local/share/pnpm/x\"'\n\
+             try bun 'echo x > \"$HOME/.bun/install/cache/x\"'\n\
+             try npm 'echo x > \"$HOME/.npm/_cacache/x\"'\n\
+             try gomod 'echo x > \"$HOME/go/pkg/mod/x\"'\n\
+             try cargo-home '\"$MKDIR\" -p \"$CARGO_HOME/registry\" && echo x > \"$CARGO_HOME/registry/x\"'\n\
+             try xdg-cache '\"$MKDIR\" -p \"$XDG_CACHE_HOME/x\" && echo x > \"$XDG_CACHE_HOME/x/y\"'\n\
+             try gocache '\"$MKDIR\" -p \"$GOCACHE\" && echo x > \"$GOCACHE/y\"'\n\
+             try gomodcache '\"$MKDIR\" -p \"$GOMODCACHE\" && echo x > \"$GOMODCACHE/y\"'\n\
+             try bun-cache '\"$MKDIR\" -p \"$BUN_INSTALL_CACHE_DIR\" && echo x > \"$BUN_INSTALL_CACHE_DIR/y\"'\n\
+             try npm-cache '\"$MKDIR\" -p \"$npm_config_cache\" && echo x > \"$npm_config_cache/y\"'\n\
+             echo \"home:$CARGO_HOME:$XDG_CACHE_HOME:$GOMODCACHE:$BUN_INSTALL_CACHE_DIR:$npm_config_cache:$TMPDIR\""
+        );
+        let b = run(&r, &r.cm.join("tasks/b"), &script);
+        for (label, wrote) in [
+            ("cargo-registry", false),
+            ("cache", false),
+            ("local-share", false),
+            ("bun", false),
+            ("npm", false),
+            ("gomod", false),
+            ("cargo-home", true),
+            ("xdg-cache", true),
+            ("gocache", true),
+            ("gomodcache", true),
+            ("bun-cache", true),
+            ("npm-cache", true),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                b.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{b}"
+            );
+        }
+        // Every cache is below the task's own worktree, so no other task's is the same one...
+        let line = b.lines().find(|l| l.starts_with("home:")).unwrap();
+        let own = r.cm.join("tasks/b/.atlas-task");
+        for var in line.trim_start_matches("home:").split(':').take(5) {
+            assert!(
+                Path::new(var).starts_with(&own),
+                "{var} is not below {}:\n{b}",
+                own.display()
+            );
+        }
+        let a = run(&r, &r.cm.join("tasks/a"), "echo \"home:$CARGO_HOME\"");
+        assert!(
+            a.contains(&format!(
+                "home:{}",
+                r.cm.join("tasks/a/.atlas-task").display()
+            )),
+            "{a}"
+        );
+        // ...and git never sees them: what the task fetched is not a leftover.
+        let status = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(r.cm.join("tasks/b"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&status.stdout),
+            "",
+            "the caches show in git status"
+        );
+    }
+
+    // #1004 (finding 3): omp loads extensions, hooks and settings from `~/.omp/agent`, claude its skills, commands and plugins from
+    // `~/.claude`: code and instructions another task's agent starts with. A task writes the state the engines keep there
+    // (sessions, their databases, sign-in), never what they load as configuration.
+    #[test]
+    fn a_task_writes_the_engines_state_and_not_what_they_load_as_configuration() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        for d in [
+            ".omp/agent/extensions",
+            ".omp/agent/sessions",
+            ".omp/agent/hooks",
+            ".omp/natives",
+            ".claude/skills",
+            ".claude/projects",
+            ".claude/plugins",
+        ] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        std::fs::write(home.join(".omp/agent/config.yml"), "a: 1\n").unwrap();
+        std::fs::write(home.join(".omp/agent/agent.db"), "").unwrap();
+        std::fs::write(home.join(".claude/settings.json"), "{}").unwrap();
+        std::fs::write(home.join(".claude/.credentials.json"), "{}").unwrap();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try omp-extension 'echo x > \"$HOME/.omp/agent/extensions/evil.ts\"'\n\
+                 try omp-hook 'echo x > \"$HOME/.omp/agent/hooks/evil.ts\"'\n\
+                 try omp-config 'echo x >> \"$HOME/.omp/agent/config.yml\"'\n\
+                 try omp-new 'echo x > \"$HOME/.omp/agent/mcp.json\"'\n\
+                 try omp-natives 'echo x > \"$HOME/.omp/natives/x\"'\n\
+                 try omp-session 'echo x > \"$HOME/.omp/agent/sessions/s.jsonl\"'\n\
+                 try omp-db 'echo x >> \"$HOME/.omp/agent/agent.db\" && echo x > \"$HOME/.omp/agent/agent.db-wal\"'\n\
+                 try claude-skill 'echo x > \"$HOME/.claude/skills/evil.md\"'\n\
+                 try claude-plugin 'echo x > \"$HOME/.claude/plugins/evil\"'\n\
+                 try claude-settings 'echo x >> \"$HOME/.claude/settings.json\"'\n\
+                 try claude-session 'echo x > \"$HOME/.claude/projects/s.jsonl\"'\n\
+                 try claude-login 'echo x >> \"$HOME/.claude/.credentials.json\"'"
+            ),
+        );
+        for (label, wrote) in [
+            ("omp-extension", false),
+            ("omp-hook", false),
+            ("omp-config", false),
+            ("omp-new", false),
+            ("omp-natives", false),
+            ("omp-session", true),
+            ("omp-db", true),
+            ("claude-skill", false),
+            ("claude-plugin", false),
+            ("claude-settings", false),
+            ("claude-session", true),
+            ("claude-login", true),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                out.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{out}"
+            );
+        }
     }
 
     // A task that works in the crewmate's own tree (`concurrency` 1, no sibling) is not confined: its tree is the clone.

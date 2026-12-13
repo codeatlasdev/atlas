@@ -192,6 +192,11 @@ pub fn spawn_confined(
     cmd.env("RUSTUP_HOME", w.rustup_home)
         .env("CARGO_HOME", std::path::Path::new(home).join(".cargo"))
         .env("RUSTUP_AUTO_INSTALL", "0");
+    // A task of its own (#1004) builds from caches of its own, not the shared ones another task could have changed.
+    #[cfg(target_os = "linux")]
+    if let Some(sb) = sandbox {
+        cmd.envs(super::sandbox::cache_env(&sb.cache.to_string_lossy()));
+    }
 
     let (fd, child_end) = match req.mode {
         Mode::Pty => open_pty(req, ids)?,

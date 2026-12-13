@@ -11,7 +11,9 @@
 </script>
 
 <BudgetRows {crewmate} />
-{#if settings.usageError}
+{#if settings.usageLoading}
+	<div class="usage-stat">{m.common_state_loading()}</div>
+{:else if settings.usageError}
 	<p class="usage-stat" role="alert">
 		{m.crew_settings_usage_could_not_read({ error: settings.usageError })}
 	</p>

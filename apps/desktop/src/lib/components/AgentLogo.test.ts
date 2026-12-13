@@ -19,7 +19,7 @@ await mockModule(
 	{ real: false },
 );
 const { flushSync, mount, unmount, createRawSnippet } = await import("svelte");
-const { realKitModule, useRealKit } = await import("../../../test/uiKit.ts");
+const { realKitComponent, useRealKit } = await import("../../../test/uiKit.ts");
 // `SchemeAsset` is one of the shared stubs (test/uiKit.ts), so the entry another suite replaced still links; this suite
 // then swaps in the real one before `AgentLogo` loads, because it asserts what the kit renders.
 await useRealKit("SchemeAsset");
@@ -74,7 +74,7 @@ test("AgentLogo no longer reads the app theme store: the kit's scheme decides (S
 });
 
 test("the kit item draws the icon slot in its fixed aria-hidden box and keeps a brand mark's colors", async () => {
-	const Item = (await realKitModule("components/DropdownMenu/DropdownMenuItem.svelte")).default;
+	const Item = await realKitComponent("DropdownMenu/DropdownMenuItem");
 	const target = document.createElement("div");
 	document.body.append(target);
 	const icon = createRawSnippet(() => ({ render: () => `<svg id="mark"></svg>` }));

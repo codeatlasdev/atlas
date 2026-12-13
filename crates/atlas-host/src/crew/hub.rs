@@ -107,6 +107,10 @@ pub(crate) struct CrewHub {
     /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
     /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
     pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
+    /// One transcription at a time on this daemon: the engine uses every core, and two at once would each take twice as
+    /// long (`voice`). Per daemon, not per process: a test runs many daemons in one process, and one that is
+    /// transcribing must not make another's preview "busy".
+    pub(crate) voice_engine: tokio::sync::Semaphore,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
@@ -188,6 +192,7 @@ impl CrewHub {
             gateways: super::gateway::Gateways::default(),
             containers: super::containers::Containers::default(),
             unsealed: Default::default(),
+            voice_engine: tokio::sync::Semaphore::new(1),
             notifier: Default::default(),
             devenv: Default::default(),
             hook_binding: Default::default(),

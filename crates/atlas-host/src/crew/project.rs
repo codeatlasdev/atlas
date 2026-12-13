@@ -2375,6 +2375,44 @@ mod tests {
         assert_ne!(git_out(&tree, &["rev-parse", "HEAD"]).trim(), evil);
     }
 
+    // #1004 (round 4, H3): hostd's `fetch` and `ls-remote` run as the crewmate outside every sandbox, and the `ssh` they start reads
+    // `~/.ssh/config` of the crewmate (a `ProxyCommand` or `Match exec` an unconfined task planted there would run at each task start).
+    // The command is pinned by hostd (`GIT_SSH_COMMAND=ssh -F /dev/null`), which also beats a `core.sshCommand` in the clone's config:
+    // here one that leaves a mark when it runs (ssh's own lookup is by the passwd home, which a test cannot plant in).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_ssh_command_of_hostds_git_is_hostds_and_not_the_clones_or_the_crewmates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let mark = tmp.path().join("ran");
+        let work = iso.work();
+        std::fs::create_dir_all(&work).unwrap();
+        sh(&work, &["init", "-q"]);
+        sh(
+            &work,
+            &[
+                "config",
+                "core.sshCommand",
+                &format!("touch {} #", mark.display()),
+            ],
+        );
+        let _ = super::git_out(
+            &git,
+            Some(&work),
+            &["ls-remote", "ssh://planted.invalid/repo.git"],
+            true,
+        )
+        .await;
+        assert!(
+            !mark.exists(),
+            "hostd's git ran the ssh command the clone's configuration named"
+        );
+    }
+
     #[cfg(unix)]
     async fn git_out_in(git: &Git, dir: &Path, args: &[&str]) {
         let out = git.run(Some(dir), args).await.unwrap();

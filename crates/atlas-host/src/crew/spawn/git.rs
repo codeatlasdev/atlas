@@ -140,6 +140,9 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
         // N5). The global configuration of this git is `crew-runtime/gitconfig`, a file of hostd's (the crewmate cannot write that
         // directory), when there is one.
         .env("GIT_CONFIG_GLOBAL", hostd_gitconfig(&dir))
+        // `ssh` of this git reads no `~/.ssh/config` either (a `ProxyCommand` or `Match exec` an unconfined task planted there would run
+        // outside every sandbox on each fetch); its keys and `known_hosts` are still the default ones (round 4, H3).
+        .env("GIT_SSH_COMMAND", "ssh -F /dev/null")
         // A read must not rewrite the index under an agent that is running git itself.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())

@@ -1325,6 +1325,12 @@ impl Drop for Hold {
     }
 }
 
+/// Test only: how many calls of `crewmate` are in flight now.
+#[cfg(all(test, unix))]
+pub(crate) fn calls_in_flight(crewmate: &str) -> usize {
+    HELD.lock().get(crewmate).map_or(0, |(calls, _)| *calls)
+}
+
 /// The crewmate whose routes a token opens: the owner's own token has none (it is not counted).
 fn counted(caller: &Caller) -> Option<&str> {
     match caller {

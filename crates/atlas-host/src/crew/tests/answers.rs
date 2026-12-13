@@ -8,8 +8,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, log_task, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_live_task, log_task,
+    use_agent_bin, wait_task_state,
 };
 use crate::HostClient;
 
@@ -926,5 +926,88 @@ async fn padded_bodies_in_flight_are_held_to_the_byte_budget() {
         .unwrap();
     third.await.unwrap();
     crate::agents::hook_server::TEST_LIMITS.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// N1 on the route that motivated it: `gate_status` with `wait` holds its call while the task's gate runs. A crewmate that holds
+// 64 of them has its 65th refused, with the reason, before that call's body is read, and another crewmate is still served.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_holding_64_waiting_gate_status_calls_is_refused_the_65th() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    crate::crew::devenv::gate::TEST_WAIT.set(Some(Duration::from_secs(120)));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let store = crate::crew::store::CrewStore::new(&dir);
+    let (a, b) = (
+        create_crewmate(&client, "Waiter").await,
+        create_crewmate(&client, "Other").await,
+    );
+    let (task_a, task_b) = (
+        log_live_task(&dir, &a, "task-g"),
+        log_live_task(&dir, &b, "task-g"),
+    );
+    let run_a =
+        crate::crew::devenv::gate::register_running_for_test(&hub.crew.gates, &a, &task_a, "g-a");
+    let run_b =
+        crate::crew::devenv::gate::register_running_for_test(&hub.crew.gates, &b, &task_b, "g-b");
+    let status = |who: &str, run: &'static str, wait: bool| {
+        let (d, id) = (dir.clone(), who.to_string());
+        let token = store.ensure_hook_token(who).unwrap();
+        tokio::spawn(async move {
+            post_with(
+                &d,
+                Some(&token),
+                &format!("/crew/{id}/gate_status"),
+                json!({"pane_key": format!("crew:{id}:task-g"),
+                       "args": {"run_id": run, "wait": wait}}),
+            )
+            .await
+        })
+    };
+    let held: Vec<_> = (0..64).map(|_| status(&a, "g-a", true)).collect();
+    let start = std::time::Instant::now();
+    while crate::agents::hook_server::calls_in_flight(&a) < 64 {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the 64 calls never waited"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The 65th announces a body and sends none: the refusal comes without it.
+    let env = std::fs::read_to_string(crate::paths::hook_endpoint(&dir)).unwrap();
+    let get = |k: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .to_string()
+    };
+    let mut c = tokio::net::TcpStream::connect(format!("127.0.0.1:{}", get("ATLAS_HOOK_PORT")))
+        .await
+        .unwrap();
+    let head = format!(
+        "POST /crew/{a}/gate_status HTTP/1.1\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: 4096\r\n\r\n",
+        store.ensure_hook_token(&a).unwrap()
+    );
+    c.write_all(head.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    tokio::time::timeout(atlas_core::scaling::HANG, c.read_to_string(&mut reply))
+        .await
+        .expect("no answer before the body")
+        .unwrap();
+    assert!(reply.starts_with("HTTP/1.1 429"), "{reply}");
+    let body: Value = serde_json::from_str(reply.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["reason"], "calls", "{body}");
+    // Another crewmate's `gate_status` is served meanwhile.
+    let other: Value = serde_json::from_str(&status(&b, "g-b", false).await.unwrap()).unwrap();
+    assert_eq!(other["state"], "running", "{other}");
+    // The runs end: the held calls are answered.
+    drop((run_a, run_b));
+    for h in held {
+        let answered: Value = serde_json::from_str(&h.await.unwrap()).unwrap();
+        assert_eq!(answered["state"], "running", "{answered}");
+    }
+    crate::crew::devenv::gate::TEST_WAIT.set(None);
     client.call("shutdown", json!({})).await.ok();
 }

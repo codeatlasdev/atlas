@@ -355,3 +355,89 @@ fn accepting_a_history_needs_act_on_the_phone() {
     .unwrap();
     assert_eq!(required_scope(&c), Ok(Scope::Act));
 }
+
+// #1054 security review: a person confirms a whole list in one action, and the limiter of accepts a minute (a script,
+// not a person) must not refuse most of it. One call takes the list, records each line on its own and names the ones
+// it refused; the call counts once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_of_contradicted_lines_is_accepted_in_one_call_and_a_bad_one_does_not_stop_the_rest()
+{
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Lies").await;
+    client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": id, "key": "A_KEY", "value": "x-secret-value"}),
+        )
+        .await
+        .unwrap();
+    let log = format!("crewmate:{id}");
+    let head = client
+        .call("crew_audit_head", json!({"logs": ["crew", log]}))
+        .await
+        .unwrap();
+    let pin = head["heads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["log"] == log.as_str())
+        .unwrap()
+        .clone();
+    // Lines someone planted in the crew log, past the limit of accepts a minute.
+    let crew = dir.join("crew-audit.jsonl");
+    let text = std::fs::read_to_string(&crew).unwrap();
+    let last = serde_json::from_str::<Value>(text.lines().last().unwrap()).unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let planted: Vec<String> = (1..=15)
+        .map(|i| {
+            json!({"kind": "crewmate_deleted", "id": id, "seq": last + i,
+                   "audit_head": {"seq": 1, "hash": "f".repeat(64)}})
+            .to_string()
+        })
+        .collect();
+    let mut all = text.clone();
+    all.push_str(&format!("{}\n", planted.join("\n")));
+    std::fs::write(&crew, all).unwrap();
+    let mut lines: Vec<Value> = planted
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            json!({"log": log, "seq": pin["seq"], "hash": pin["hash"],
+                   "line_seq": last + 1 + i as u64, "line_hash": ac::hash_line(l)})
+        })
+        .collect();
+    // One that names a line the crew log does not carry.
+    lines[3]["line_hash"] = json!("b".repeat(64));
+    let reply = client
+        .call(
+            "crew_audit_accept",
+            json!({"reason": "contradicted", "lines": lines}),
+        )
+        .await
+        .unwrap();
+    let refused = reply["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 1, "{reply}");
+    assert_eq!(refused[0]["index"], 3);
+    let recorded = std::fs::read_to_string(&crew)
+        .unwrap()
+        .lines()
+        .filter(|l| l.contains("audit_history_accepted"))
+        .count();
+    assert_eq!(recorded, 14);
+    // No list, or more than a person confirms in one go, is not a request.
+    for bad in [json!([]), json!(vec![lines[0].clone(); 101])] {
+        assert!(
+            client
+                .call(
+                    "crew_audit_accept",
+                    json!({"reason": "contradicted", "lines": bad})
+                )
+                .await
+                .is_err()
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

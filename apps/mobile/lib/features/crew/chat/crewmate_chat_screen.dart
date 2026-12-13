@@ -602,6 +602,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         onAnswer: isApprovalTask
                             ? (d) => _approve(pa, d)
                             : null,
+                        loadInput: (pane, req) =>
+                            loadApprovalInput(ref, widget.device, pane, req),
                         voiceAnswer: isApprovalTask && voiceOn
                             ? (words, lang) => answerApprovalByVoice(
                                 ref,
@@ -672,6 +674,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                           approval: pa,
                           crewmateName: crewmateName,
                           onAnswer: (d) => _approve(pa, d),
+                          loadInput: (pane, req) =>
+                              loadApprovalInput(ref, widget.device, pane, req),
                           voiceAnswer: voiceOn
                               ? (words, lang) => answerApprovalByVoice(
                                   ref,

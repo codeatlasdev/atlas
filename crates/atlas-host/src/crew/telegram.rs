@@ -344,8 +344,8 @@ impl TelegramBridge {
         crewmate_name: &str,
         tool_name: &str,
         tool_input: &serde_json::Value,
+        omitted: Option<(u64, &str)>,
         req: &str,
-        pane: &str,
         action_hash: &str,
     ) {
         let token = self.config.lock().token.clone();
@@ -359,7 +359,16 @@ impl TelegramBridge {
             "crew_telegram_approval_prompt",
             name = crewmate_name,
             tool = tool_name,
-            input = serde_json::to_string_pretty(tool_input).unwrap_or_default()
+            // An input too large for the event is not here to read: the message says where to read it and offers only Deny.
+            input = match omitted {
+                Some((bytes, sha)) => t_in!(
+                    lang,
+                    "crew_telegram_input_too_large",
+                    bytes = bytes,
+                    digest = sha.chars().take(12).collect::<String>()
+                ),
+                None => serde_json::to_string_pretty(tool_input).unwrap_or_default(),
+            }
         );
         // The tap carries the hash of the call the message shows (`agent_approve {action_hash}`): an answer for a call
         // that has changed since is refused. 2 + 12 + 3 + 32 bytes, inside Telegram's 64.
@@ -369,17 +378,21 @@ impl TelegramBridge {
             t_in!(lang, "crew_telegram_button_deny"),
         );
         let base = self.api_base.clone();
-        let _ = pane; // pane is embedded in req → approval lookup
+        let omitted = omitted.is_some();
         tokio::spawn(async move {
             let Some(client) = crate::crew::push::HTTP.as_ref() else {
                 return;
             };
-            let keyboard = json!({
-                "inline_keyboard": [[
+            let deny_button =
+                json!({"text": deny, "callback_data": approval_data(&req, false, &hash)});
+            let keyboard = if omitted {
+                json!({"inline_keyboard": [[deny_button]]})
+            } else {
+                json!({"inline_keyboard": [[
                     {"text": allow, "callback_data": approval_data(&req, true, &hash)},
-                    {"text": deny,  "callback_data": approval_data(&req, false, &hash)}
-                ]]
-            });
+                    deny_button
+                ]]})
+            };
             for chat_id in &chats {
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({
@@ -616,6 +629,7 @@ impl TelegramBridge {
             let allow = parts[2] == "1";
             let hash = parts.get(3).copied();
             let mut stale = false;
+            let mut unreadable = false;
 
             let answer_text = if allow {
                 format!(
@@ -636,7 +650,10 @@ impl TelegramBridge {
                     .map(str::to_string)
                 {
                     stale = hub.agents.check_action_hash(req, hash).is_err();
-                    if !stale {
+                    // A call whose input this chat could not read is never allowed from it, whatever a tap says.
+                    if allow && hub.agents.input_omitted(req) {
+                        unreadable = true;
+                    } else if !stale {
                         let _ = hub.agents.answer(
                             &pane,
                             req,
@@ -651,7 +668,12 @@ impl TelegramBridge {
                     }
                 }
             }
-            let answer_text = if stale {
+            let answer_text = if unreadable {
+                format!(
+                    "⚠️ {}",
+                    t_in!(self.lang(), "crew_telegram_input_allow_refused")
+                )
+            } else if stale {
                 format!("⚠️ {}", t_in!(self.lang(), "crew_telegram_approval_stale"))
             } else {
                 answer_text
@@ -1664,6 +1686,41 @@ mod tests {
         }
     }
 
+    // An approval whose input was left out of the event (too large) cannot be read in a chat: the message says where to read it and
+    // offers Deny only, in the chat's language.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_approval_whose_input_is_too_large_to_show_offers_deny_only() {
+        for (lang, words, deny) in [
+            ("en", "too large to show here", "Deny"),
+            ("pt-BR", "grande demais para mostrar aqui", "Negar"),
+        ] {
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_approval(
+                "Ana",
+                "Bash",
+                &json!(null),
+                Some((5_000_000, "ab".repeat(32).as_str())),
+                "req1",
+                "0123456789abcdef0123456789abcdef",
+            );
+            let (_, body) = telegram_call(&api).await;
+            let text = body["text"].as_str().unwrap();
+            assert!(text.contains(words), "{lang}: {text}");
+            assert!(!text.contains("null"), "{lang}: {text}");
+            let keyboard = body["reply_markup"]["inline_keyboard"].as_array().unwrap();
+            let buttons: Vec<&Value> = keyboard
+                .iter()
+                .flat_map(|r| r.as_array().unwrap())
+                .collect();
+            assert_eq!(buttons.len(), 1, "{lang}: {buttons:?}");
+            assert_eq!(buttons[0]["text"], deny, "{lang}");
+            assert_eq!(
+                buttons[0]["callback_data"],
+                "a:req1:0:0123456789abcdef0123456789abcdef"
+            );
+        }
+    }
+
     // The approval request and the labels of its buttons follow the server language; the tool id, its input
     // and the `callback_data` the poll loop parses stay as they are.
     #[tokio::test(flavor = "multi_thread")]
@@ -1687,8 +1744,8 @@ mod tests {
                 "Ana",
                 "Bash",
                 &json!({"cmd": "ls"}),
+                None,
                 "req1",
-                "pane",
                 "0123456789abcdef0123456789abcdef",
             );
             let (_, body) = telegram_call(&api).await;

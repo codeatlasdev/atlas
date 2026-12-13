@@ -123,6 +123,7 @@ const LONG_CALL_DEADLINE: Duration = Duration::from_secs(3600);
 /// the list exists so the test can tell "decided" from "forgotten").
 #[cfg(test)]
 const QUICK: &[&str] = &[
+    "agent_approval_input",
     "agent_approve",
     "agent_approve_voice",
     "agent_bind",

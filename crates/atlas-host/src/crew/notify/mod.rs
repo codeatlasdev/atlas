@@ -101,8 +101,10 @@ pub(crate) enum Body {
     Approval {
         tool: String,
         input: Value,
+        /// `(bytes, sha256)` of an input too large for the event, which is not in `input`: a chat cannot show it, so it
+        /// offers no Allow.
+        omitted: Option<(u64, String)>,
         req: String,
-        pane: String,
         /// The hash of the call the message shows: a tap answers that call and no other.
         action_hash: String,
     },
@@ -122,8 +124,9 @@ pub(crate) enum Body {
 pub(crate) struct Approval<'a> {
     pub tool: &'a str,
     pub input: &'a Value,
+    /// `(bytes, sha256)` of an input the event left out because it was too large (`tool_input_omitted`).
+    pub omitted: Option<(u64, &'a str)>,
     pub req: &'a str,
-    pub pane: &'a str,
     /// The hash of the call, so a tap answers that call and no other.
     pub action_hash: &'a str,
 }
@@ -220,8 +223,8 @@ impl Report {
             body: Body::Approval {
                 tool: call.tool.to_string(),
                 input: call.input.clone(),
+                omitted: call.omitted.map(|(n, sha)| (n, sha.to_string())),
                 req: call.req.to_string(),
-                pane: call.pane.to_string(),
                 action_hash: call.action_hash.to_string(),
             },
         }
@@ -386,10 +389,17 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
         Body::Approval {
             tool,
             input,
+            omitted,
             req,
-            pane,
             action_hash,
-        } => tg.send_approval(&r.crewmate, tool, input, req, pane, action_hash),
+        } => tg.send_approval(
+            &r.crewmate,
+            tool,
+            input,
+            omitted.as_ref().map(|(n, s)| (*n, s.as_str())),
+            req,
+            action_hash,
+        ),
         Body::Card(TaskAction::Refused { reasons }) => tg.send_card(
             &r.crewmate,
             &r.crewmate_id,

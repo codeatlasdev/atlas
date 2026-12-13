@@ -1118,6 +1118,86 @@ fn accepting_records_who_and_refuses_a_head_that_is_not_in_the_log_or_a_key_that
     assert_eq!(kinds.last().map(String::as_str), Some("audit_key_accepted"));
 }
 
+// #1054: accepting a contradicted deletion line records exactly that line and the pin the owner proved (old = new head);
+// it never names another head, another line, or a log that is not a crewmate's.
+#[test]
+fn accepting_a_contradicted_deletion_records_the_line_and_the_pin_and_refuses_anything_else() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    write_n(&a, Some("c1"), 3);
+    let by = json!({"kind": "person", "by": "cli"});
+    let pin = a.head(&a.path(Some("c1"))).unwrap();
+    a.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": "c1", "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+    );
+    let crew = lines(&a.path(None));
+    let planted = crew.last().unwrap().clone();
+    let line = (
+        serde_json::from_str::<Value>(&planted).unwrap()["seq"]
+            .as_u64()
+            .unwrap(),
+        ac::hash_line(&planted),
+    );
+    // Another line, another hash, a pin the log does not hold, a log that is not a crewmate's, no such crewmate.
+    for (log, pin, line) in [
+        (
+            "crewmate:c1",
+            (pin.seq, pin.hash.as_str()),
+            (line.0 + 1, line.1.as_str()),
+        ),
+        (
+            "crewmate:c1",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, "b".repeat(64).as_str()),
+        ),
+        (
+            "crewmate:c1",
+            (pin.seq, "a".repeat(64).as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crew",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crewmate:../x",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+        (
+            "crewmate:c2",
+            (pin.seq, pin.hash.as_str()),
+            (line.0, line.1.as_str()),
+        ),
+    ] {
+        assert!(
+            a.accept_contradicted(by.clone(), log, pin, line).is_err(),
+            "{log} {pin:?} {line:?}"
+        );
+    }
+    assert!(
+        lines(&a.path(None))
+            .iter()
+            .all(|l| !l.contains("audit_history_accepted")),
+        "a refused accept leaves no record"
+    );
+    assert!(
+        a.accept_contradicted(by, "crewmate:c1", (pin.seq, &pin.hash), (line.0, &line.1))
+            .is_ok()
+    );
+    let recorded: Value = serde_json::from_str(lines(&a.path(None)).last().unwrap()).unwrap();
+    assert_eq!(recorded["kind"], "audit_history_accepted");
+    assert_eq!(recorded["reason"], "contradicted");
+    assert_eq!(recorded["pinned_seq"], pin.seq);
+    assert_eq!(recorded["new_head"]["hash"], pin.hash);
+    assert_eq!(recorded["deletion"]["seq"], line.0);
+    assert_eq!(recorded["deletion"]["hash"], line.1);
+}
+
 // A log the server does not have can be "accepted" only when the crew log says that crewmate was deleted.
 #[test]
 fn accepting_a_log_the_server_does_not_have_needs_its_deletion_in_the_crew_log() {
@@ -1141,5 +1221,283 @@ fn accepting_a_log_the_server_does_not_have_needs_its_deletion_in_the_crew_log()
     assert!(
         a.accept(by, "crewmate:ghost", (1, &h), (2, &h2), None)
             .is_ok()
+    );
+}
+
+// #1054 security review: a list is recorded line by line, one the crew log does not carry (or a pin the log does not
+// hold) is refused alone, and the answers follow the order of the list.
+#[test]
+fn accepting_a_list_of_contradicted_lines_records_each_and_refuses_only_the_bad_ones() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    enroll(&f, "c2", "two");
+    write_n(&a, Some("c1"), 3);
+    write_n(&a, Some("c2"), 3);
+    let (p1, p2) = (
+        a.head(&a.path(Some("c1"))).unwrap(),
+        a.head(&a.path(Some("c2"))).unwrap(),
+    );
+    for id in ["c1", "c2"] {
+        a.record(
+            None,
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+        );
+    }
+    let crew = lines(&a.path(None));
+    let line_of = |id: &str| {
+        let l = crew
+            .iter()
+            .find(|l| l.contains("crewmate_deleted") && l.contains(&format!("\"{id}\"")))
+            .unwrap();
+        (
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap(),
+            ac::hash_line(l),
+        )
+    };
+    let (l1, l2) = (line_of("c1"), line_of("c2"));
+    let by = json!({"kind": "person", "by": "cli"});
+    let wrong = "a".repeat(64);
+    let items = [
+        (
+            "crewmate:c1",
+            (p1.seq, p1.hash.as_str()),
+            (l1.0, l1.1.as_str()),
+        ),
+        // c2's line named for c1: not a deletion line of c1.
+        (
+            "crewmate:c1",
+            (p1.seq, p1.hash.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+        // A pin c2's log does not hold.
+        (
+            "crewmate:c2",
+            (p2.seq, wrong.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+        (
+            "crewmate:c2",
+            (p2.seq, p2.hash.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+    ];
+    let done = a.accept_contradicted_many(&by, &items);
+    assert_eq!(
+        done.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [true, false, false, true]
+    );
+    let recorded: Vec<Value> = lines(&a.path(None))
+        .iter()
+        .filter(|l| l.contains("audit_history_accepted"))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|r| r["log"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["crewmate:c1", "crewmate:c2"]
+    );
+}
+
+// #1054 security review round 3 (S1): a client with no pin of a crewmate's log accepts a deletion line by the line alone
+// (the pin `0` with no hash). The server takes that only for a log it does not have, and still checks the exact line.
+#[test]
+fn a_deletion_line_accepted_by_itself_is_recorded_only_for_a_log_that_is_gone() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    enroll(&f, "c2", "two");
+    write_n(&a, Some("c1"), 3);
+    write_n(&a, Some("c2"), 3);
+    for id in ["c1", "c2"] {
+        a.record(
+            None,
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+        );
+    }
+    let crew = lines(&a.path(None));
+    let line_of = |id: &str| {
+        let l = crew
+            .iter()
+            .find(|l| l.contains("crewmate_deleted") && l.contains(&format!("\"{id}\"")))
+            .unwrap();
+        (
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap(),
+            ac::hash_line(l),
+        )
+    };
+    let (l1, l2) = (line_of("c1"), line_of("c2"));
+    let by = json!({"kind": "person", "by": "cli"});
+    let zero = "0".repeat(64);
+    // c1's log is there: the line alone is refused.
+    let live = a.accept_contradicted_many(
+        &by,
+        &[("crewmate:c1", (0, zero.as_str()), (l1.0, l1.1.as_str()))],
+    );
+    assert!(live[0].is_err(), "a live log needs its pin");
+    // c2's log is removed.
+    std::fs::remove_dir_all(f.store.crewmate_dir("c2")).unwrap();
+    let wrong = "a".repeat(64);
+    let gone = a.accept_contradicted_many(
+        &by,
+        &[
+            // Another crewmate's line, a line that is not in the crew log, then the right one.
+            ("crewmate:c2", (0, zero.as_str()), (l1.0, l1.1.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (l2.0, wrong.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (l2.0, l2.1.as_str())),
+        ],
+    );
+    assert_eq!(
+        gone.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+}
+
+// #1054 security review round 4 (F1, F2): a listed line that has since rotated into an archive of the crew log is still
+// accepted (it would otherwise be stuck for good), and a line accepted without a pin says so in the record.
+#[test]
+fn a_listed_line_that_rotated_into_an_archive_is_still_accepted_and_a_pinless_one_says_so() {
+    let f = fx();
+    let a = small(&f);
+    enroll(&f, "c2", "two");
+    a.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": "c2", "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+    );
+    let planted = lines(&a.path(None)).pop().unwrap();
+    let line = (
+        serde_json::from_str::<Value>(&planted).unwrap()["seq"]
+            .as_u64()
+            .unwrap(),
+        ac::hash_line(&planted),
+    );
+    // The crew log grows past what it keeps as text: the line is in an archive now.
+    write_n(&a, None, 400);
+    a.flush_archives();
+    assert!(
+        !a.lines_of(&a.path(None), false).contains(&planted),
+        "the test must archive the line"
+    );
+    assert!(a.lines_of(&a.path(None), true).contains(&planted));
+    std::fs::remove_dir_all(f.store.crewmate_dir("c2")).unwrap();
+    let by = json!({"kind": "person", "by": "cli"});
+    let zero = "0".repeat(64);
+    let wrong = "a".repeat(64);
+    super::accept::ARCHIVES_OPENED.with(|n| n.set(0));
+    let done = a.accept_contradicted_many(
+        &by,
+        &[
+            ("crewmate:c2", (0, zero.as_str()), (line.0, wrong.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (line.0, line.1.as_str())),
+        ],
+    );
+    // Each answer with its reason: the archived line must be accepted (without the archive read it is refused as "not a
+    // deletion line of the crew log"), and a wrong hash is refused for that same reason.
+    let answers: Vec<String> = done
+        .iter()
+        .map(|r| match r {
+            Ok(()) => "accepted".to_string(),
+            Err(Refused::Invalid(what)) => (*what).to_string(),
+            Err(Refused::Key(e)) => e.to_string(),
+        })
+        .collect();
+    assert_eq!(
+        answers,
+        ["not a deletion line of the crew log", "accepted"],
+        "the line sits in an archive"
+    );
+    // Two lines asked for, one archive: unpacked once.
+    assert_eq!(super::accept::ARCHIVES_OPENED.with(|n| n.get()), 1);
+    a.flush_archives();
+    let recorded: Value =
+        serde_json::from_str(a.lines_of(&a.path(None), true).last().unwrap()).unwrap();
+    assert_eq!(recorded["kind"], "audit_history_accepted");
+    assert_eq!(recorded["by_line"], true);
+    assert_eq!(recorded["deletion"]["seq"], line.0);
+}
+
+// #1054 round 4 (R4-1, R4-2): a line inside the text window of the crew log never opens an archive, and `by_line` says
+// that no pin was checked (the log is not the server's), whatever the pin is.
+#[test]
+fn a_line_inside_the_text_window_opens_no_archive_and_by_line_follows_what_the_server_did() {
+    let f = fx();
+    let a = small(&f);
+    enroll(&f, "c1", "one");
+    enroll(&f, "c2", "two");
+    write_n(&a, Some("c1"), 3);
+    // Old lines rotate into archives first; the deletion lines are written last, inside the text window.
+    write_n(&a, None, 400);
+    for id in ["c1", "c2"] {
+        a.record(
+            None,
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+        );
+    }
+    a.flush_archives();
+    let crew = a.lines_of(&a.path(None), false);
+    let line_of = |id: &str| {
+        let l = crew
+            .iter()
+            .find(|l| l.contains("crewmate_deleted") && l.contains(&format!("\"{id}\"")))
+            .unwrap();
+        (
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap(),
+            ac::hash_line(l),
+        )
+    };
+    let (l1, l2) = (line_of("c1"), line_of("c2"));
+    let pin = a.head(&a.path(Some("c1"))).unwrap();
+    std::fs::remove_dir_all(f.store.crewmate_dir("c2")).unwrap();
+    let by = json!({"kind": "person", "by": "cli"});
+    let (other, wrong) = ("c".repeat(64), "a".repeat(64));
+    super::accept::ARCHIVES_OPENED.with(|n| n.set(0));
+    let done = a.accept_contradicted_many(
+        &by,
+        &[
+            // The live c1 with its pin; a wrong hash inside the window; c2 is gone, with a pin that is not zero.
+            (
+                "crewmate:c1",
+                (pin.seq, pin.hash.as_str()),
+                (l1.0, l1.1.as_str()),
+            ),
+            (
+                "crewmate:c1",
+                (pin.seq, pin.hash.as_str()),
+                (l1.0, wrong.as_str()),
+            ),
+            ("crewmate:c2", (5, other.as_str()), (l2.0, l2.1.as_str())),
+        ],
+    );
+    assert_eq!(
+        done.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [true, false, true]
+    );
+    assert_eq!(super::accept::ARCHIVES_OPENED.with(|n| n.get()), 0);
+    // The small log rotates while it is written: every record is read, rotated and archived files included.
+    a.flush_archives();
+    let recorded: Vec<Value> = a
+        .lines_of(&a.path(None), true)
+        .iter()
+        .filter(|l| l.contains("audit_history_accepted"))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|r| r["by_line"].clone())
+            .collect::<Vec<_>>(),
+        [json!(false), json!(true)]
     );
 }

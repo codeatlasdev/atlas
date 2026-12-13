@@ -634,11 +634,13 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
     let started = Instant::now();
     let mut waking = false;
     let mut limit = CONNECT_FIRST;
+    let mut trail = String::new(); // DEBUG-1170
     loop {
         match connect(route.port, limit).await {
             Ok(s) => return Ok(s),
             Err(e) => {
                 let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
+                trail.push_str(&format!(" [{}ms {} {:?} waking={}]", started.elapsed().as_millis(), e, state, waking)); // DEBUG-1170
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx
@@ -648,7 +650,7 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
                 }
                 let starting = waking || state.as_deref() == Some("starting");
                 if started.elapsed() >= if starting { ctx.hold } else { GRACE } {
-                    return Err(e);
+                    return Err(io::Error::other(format!("{e}{trail}"))); // DEBUG-1170
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 limit = CONNECT_LATER;

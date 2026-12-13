@@ -1294,20 +1294,37 @@ where
                     .iter()
                     .any(|c| c.status == "more" && c.rec.log == log)
             };
+            // A log that had a pin is pinned at the head of the reply that proved it (its batch's, not the `verify`
+            // answer's when it sits in a later batch); only a log nothing was proven for is taken from the answer.
+            let mut now_heads: Vec<(String, ac::Head)> = checked
+                .iter()
+                .filter_map(|c| Some((c.rec.log.clone(), c.head.clone()?)))
+                .collect();
             for h in answer["heads"].as_array().into_iter().flatten() {
                 let (Some(log), Some(seq), Some(hash)) =
                     (h["log"].as_str(), h["seq"].as_u64(), h["hash"].as_str())
                 else {
                     continue;
                 };
-                if known.gone.iter().any(|g| g == log) || waiting(log) {
+                if !checked.iter().any(|c| c.rec.log == log) {
+                    now_heads.push((
+                        log.to_string(),
+                        ac::Head {
+                            seq,
+                            hash: hash.to_string(),
+                        },
+                    ));
+                }
+            }
+            for (log, head) in now_heads {
+                if known.gone.contains(&log) || waiting(&log) {
                     continue;
                 }
                 known.pins.retain(|p| p.log != log);
                 known.pins.push(PinRec {
-                    log: log.into(),
-                    seq,
-                    hash: hash.into(),
+                    log,
+                    seq: head.seq,
+                    hash: head.hash,
                     seen: now(),
                 });
             }
@@ -2069,6 +2086,57 @@ mod tests {
         .into_inner()
         .unwrap();
         judge_answer(&ask, known, &first, true, true).await.unwrap()
+    }
+
+    // #1169: a pin decided in a later batch is the head of that batch's own reply, never one the `verify` answer named.
+    #[tokio::test]
+    async fn a_pin_of_a_later_batch_is_the_head_its_own_batch_proved() {
+        let mut h = Hostd::new(70);
+        let mut known = ServerPins {
+            pins: h.pin_everything(),
+            ..Default::default()
+        };
+        assert!(known.pins.len() > BATCH);
+        h.grow();
+        let target = known.pins.last().unwrap().log.clone();
+        let forged = "f".repeat(64);
+        let real = h.tool();
+        // A server that shows a head nobody proved for that log in the `verify` answer and the honest one in the proof.
+        let ask = |req: Value| {
+            let mut out = real(req.clone()).into_inner();
+            if req["op"] == "verify"
+                && let Ok(v) = out.as_mut()
+            {
+                for head in v["heads"].as_array_mut().into_iter().flatten() {
+                    if head["log"] == target.as_str() {
+                        head["hash"] = json!(forged);
+                    }
+                }
+            }
+            std::future::ready(out)
+        };
+        let first = ask(json!({"op": "verify",
+            "pins": known.pins.iter().take(BATCH).map(PinRec::pin).collect::<Vec<_>>()}))
+        .await
+        .unwrap();
+        let proven = real(json!({"op": "proof", "pins": [known.pins.last().unwrap().pin()]}))
+            .into_inner()
+            .unwrap();
+        let honest = head_of(&proven, &target).unwrap();
+        let judged = judge_answer(&ask, &mut known, &first, true, true)
+            .await
+            .unwrap();
+        assert!(judged.alerts.is_empty(), "{:?}", judged.alerts);
+        let pin = known.pins.iter().find(|p| p.log == target).unwrap();
+        assert_eq!(
+            (pin.seq, pin.hash.as_str()),
+            (honest.seq, honest.hash.as_str())
+        );
+        assert!(
+            known.pins.iter().all(|p| p.hash != forged),
+            "{:?}",
+            known.pins
+        );
     }
 
     // R4-1: the CLI's own flow makes the tombstone: a deleted crewmate's pin goes with a notice, and a log of that

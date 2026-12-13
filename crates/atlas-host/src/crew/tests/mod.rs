@@ -111,6 +111,8 @@ mod agui_real_agents;
 #[cfg(unix)]
 mod answers;
 #[cfg(unix)]
+mod approval_input;
+#[cfg(unix)]
 mod approval_records;
 #[cfg(unix)]
 pub(crate) mod approvals;

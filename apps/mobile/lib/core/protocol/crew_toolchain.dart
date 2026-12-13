@@ -23,8 +23,12 @@ class ToolchainPin {
   final List<String> missingParts;
 
   factory ToolchainPin.fromJson(Map<String, dynamic> j) {
-    List<String> names(Object? v) =>
-        v is List ? [for (final x in v) if (x is String) x] : const [];
+    List<String> names(Object? v) => v is List
+        ? [
+            for (final x in v)
+              if (x is String) x,
+          ]
+        : const [];
     final missing = j['missing'] is Map
         ? (j['missing'] as Map).cast<String, dynamic>()
         : const <String, dynamic>{};
@@ -32,7 +36,10 @@ class ToolchainPin {
       channel: j['channel'] as String? ?? '',
       met: j['met'] == true,
       missingChannel: missing['toolchain'] == true,
-      missingParts: [...names(missing['components']), ...names(missing['targets'])],
+      missingParts: [
+        ...names(missing['components']),
+        ...names(missing['targets']),
+      ],
     );
   }
 }

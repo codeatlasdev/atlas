@@ -307,6 +307,21 @@
 					aria-label={m.crew_automation_limits_per_hour_amount()}
 				/>
 			</div>
+			<div class="field-row">
+				<label class="field-label wide" for="limit-queued">{m.crew_automation_limits_queued()}</label>
+				<input
+					id="limit-queued"
+					class="num-input"
+					type="number"
+					min="1"
+					placeholder={form.defaultQueued === null
+						? m.crew_automation_limits_queued_default_none()
+						: m.crew_automation_limits_queued_default_one()}
+					bind:value={form.maxQueued}
+					aria-label={m.crew_automation_limits_queued_amount()}
+				/>
+			</div>
+			<p class="hint">{m.crew_automation_limits_queued_hint()}</p>
 			{#if form.hasMissedPolicy}
 				<div class="field-row">
 					<label class="field-label wide" for="limit-missed">{m.crew_automation_limits_missed()}</label>

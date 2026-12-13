@@ -25,7 +25,8 @@ Map<String, dynamic> fixture(String name) =>
     jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 List<dynamic> fixtureList(String name) =>
-    jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as List<dynamic>;
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
+        as List<dynamic>;
 
 /// A crew server that records what it was asked and answers from [answer] (null: the command is unknown to it).
 class _Host implements Transport {

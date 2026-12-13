@@ -398,6 +398,9 @@ pub async fn start_task_tree(
     // tree-access: stat of the task's own entry under `tasks/`
     if !tree.join(".git").exists() {
         let tree_str = tree.to_string_lossy().into_owned();
+        // An entry left by a crash names this task: `worktree add` would call the new one `<task>1`, and git for the task
+        // (the helper pins it to `worktrees/<task>`, the write sandbox grants it) would not find it.
+        let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
         git_out(
             git,
             Some(main),
@@ -1649,6 +1652,103 @@ mod tests {
                 git_out(&w, &["branch", "--list", &format!("{own}/*")]).trim(),
                 "",
                 "the task branch of {task} is still in the crewmate's clone"
+            );
+        }
+    }
+
+    // #1004 (review of #1161, finding 1): the task owns its tree's `.git` file and its own entry in the clone's
+    // `worktrees/`, so it can point either at a repository of its own whose config says `core.fsmonitor=<script>`. hostd's
+    // git at the task's end (`status`, `add`, `commit` of what it left) must run in the repository hostd made for the task,
+    // never in the one the task's files name: the script would run as the crewmate, outside every task's sandbox.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_task_that_redirects_its_gitdir_makes_hostds_git_run_nothing_when_the_task_ends() {
+        use std::os::unix::fs::PermissionsExt;
+        for how in ["gitfile", "commondir"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let url = remote_repo(tmp.path());
+            let rig = crate::crew::spawn::testing::rig();
+            let setup = rig.setup();
+            let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+            let iso = setup.of(id).unwrap();
+            let git = Git::crewmate(&setup.socket, iso.user.clone());
+            let p = ProjectRef::Git {
+                url,
+                branch: Some("main".into()),
+            };
+            let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+                .await
+                .unwrap();
+            std::fs::create_dir_all(iso.tasks()).unwrap();
+            let tree = iso.tasks().join("t1");
+            let own = task_branch(id, "t1");
+            let start = TaskStart {
+                crewmate_id: id,
+                task_id: "t1",
+                previous: None,
+                branch: Some("main"),
+                pr_branch: None,
+                resume: false,
+                task_branch: Some(&own),
+            };
+            start_task_tree(&w, &tree, &git, None, &start)
+                .await
+                .unwrap();
+            // What the task left, so hostd's end-of-task `status`, `add` and `commit` all run.
+            std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+
+            // The script that must never run, and a repository whose config names it.
+            let marker = tmp.path().join("ran");
+            let hook = tmp.path().join("fsmonitor.sh");
+            std::fs::write(
+                &hook,
+                format!("#!/bin/sh\necho {how} >> {}\nexit 1\n", marker.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let fake = tmp.path().join("fake");
+            if how == "gitfile" {
+                sh(
+                    tmp.path(),
+                    &["clone", "-q", &w.to_string_lossy(), &fake.to_string_lossy()],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
+                std::fs::write(
+                    tree.join(".git"),
+                    format!("gitdir: {}\n", fake.join(".git").display()),
+                )
+                .unwrap();
+            } else {
+                sh(
+                    tmp.path(),
+                    &[
+                        "clone",
+                        "-q",
+                        "--bare",
+                        &w.to_string_lossy(),
+                        &fake.to_string_lossy(),
+                    ],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
+                sh(&fake, &["config", "core.bare", "false"]);
+                std::fs::write(
+                    w.join(".git/worktrees/t1/commondir"),
+                    format!("{}\n", fake.display()),
+                )
+                .unwrap();
+            }
+
+            let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+            assert!(
+                !marker.exists(),
+                "{how}: hostd's git ran the script the task's files named: {}",
+                std::fs::read_to_string(&marker).unwrap_or_default()
             );
         }
     }

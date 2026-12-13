@@ -376,6 +376,20 @@ fn check_argv(argv: &[String], capture: &str) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The task a spawn or a git call with working directory `cwd` works for: `<dir>/tasks/<task>[/...]`, where `task` is one
+/// plain path component. The request's `cwd` was checked to be inside `dir` ([`check_cwd`]).
+pub fn task_of_cwd<'a>(dir: &str, cwd: &'a str) -> Option<&'a str> {
+    let rest = Path::new(cwd).strip_prefix(dir).ok()?;
+    let mut parts = rest.components();
+    match (parts.next()?, parts.next()?) {
+        (std::path::Component::Normal(t), std::path::Component::Normal(task)) if t == "tasks" => {
+            let task = task.to_str()?;
+            crate::crew::pane::is_plain_name(task).then_some(task)
+        }
+        _ => None,
+    }
+}
+
 /// `cwd` is absolute, has no empty, `.` or `..` segment, and is `dir` or below it. Lexical on
 /// purpose: the helper does the `chdir` only after dropping to the crewmate's user, so a symlink
 /// inside the crewmate's own tree cannot lead anywhere that user could not already go.

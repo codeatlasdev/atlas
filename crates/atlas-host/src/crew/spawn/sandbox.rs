@@ -63,20 +63,6 @@ const HOME_FILES: [&str; 3] = [
     ".claude.json",
 ];
 
-/// The task a spawn with working directory `cwd` works for: `<dir>/tasks/<task>[/...]`, where `task` is one plain
-/// path component. The request's `cwd` was checked to be inside `dir` ([`super::validate`]).
-pub fn task_of_cwd<'a>(dir: &str, cwd: &'a str) -> Option<&'a str> {
-    let rest = std::path::Path::new(cwd).strip_prefix(dir).ok()?;
-    let mut parts = rest.components();
-    match (parts.next()?, parts.next()?) {
-        (std::path::Component::Normal(t), std::path::Component::Normal(task)) if t == "tasks" => {
-            let task = task.to_str()?;
-            crate::crew::pane::is_plain_name(task).then_some(task)
-        }
-        _ => None,
-    }
-}
-
 /// A ruleset for one task, ready to be applied in the child between `fork` and `exec`.
 pub struct Sandbox {
     ruleset: std::os::fd::OwnedFd,
@@ -94,7 +80,7 @@ pub fn abi() -> Option<u32> {
 /// Runs as the helper (root): every path is opened one component at a time without following a link, starting at `dir`,
 /// which the crewmate cannot replace.
 pub fn prepare(cm_root: &str, dir: &str, cwd: &str, ids: Ids) -> io::Result<Option<Sandbox>> {
-    let (Some(abi), Some(task)) = (abi(), task_of_cwd(dir, cwd)) else {
+    let (Some(abi), Some(task)) = (abi(), super::validate::task_of_cwd(dir, cwd)) else {
         return Ok(None);
     };
     linux::prepare(abi, cm_root, dir, task, ids).map(Some)

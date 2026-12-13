@@ -433,7 +433,6 @@ fn connection_in_any_namespace(
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
     use std::os::unix::fs::MetadataExt;
-    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
     let want = format!("socket:[{inode}]");
     let real_uid = |pid: u32| {
         std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -819,11 +818,15 @@ mod tests {
         };
         let e = holders_of(me, nobody, budget(held / 2)).unwrap_err();
         assert!(e.to_string().contains("budget"), "{e}");
+        assert!(
+            !is_out_of_time(&e),
+            "a flood of descriptors is no load: {e}"
+        );
         let late = Budget {
             deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
             max_fds: usize::MAX,
         };
-        assert!(holders_of(me, nobody, late).is_err());
+        assert!(is_out_of_time(&holders_of(me, nobody, late).unwrap_err()));
         // Another user: none of the flooder's descriptors are read, so the flood is not felt.
         let t = std::time::Instant::now();
         let (holders, scanned) =
@@ -959,6 +962,7 @@ mod tests {
         let t = std::time::Instant::now();
         let e = socket_of(r, sa(0xC350), sa(0x1F5F), far).unwrap_err();
         assert!(e.to_string().contains("table rows"), "{e}");
+        assert!(!is_out_of_time(&e), "a flood of rows is no load: {e}");
         assert!(
             t.elapsed() < std::time::Duration::from_secs(10),
             "{:?}",
@@ -972,6 +976,7 @@ mod tests {
         };
         let e = socket_of(r, sa(0xC350), sa(0x1F5F), late).unwrap_err();
         assert!(e.to_string().contains("time"), "{e}");
+        assert!(is_out_of_time(&e), "{e}");
         // The common case ends early: a match before the flood is found without reading it (the flood after it is never made).
         let early = format!("  sl\n{wanted}");
         let t = std::time::Instant::now();

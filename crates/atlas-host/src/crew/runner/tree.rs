@@ -28,29 +28,51 @@ pub(crate) fn tasks_at_once(hub: &Hub, crewmate_id: &str) -> usize {
     tasks_at_once_of(&hub.crew.store, crewmate_id)
 }
 
-/// Whether `task` will work in the crewmate's own tree (`<dir>/work`, the clone itself) and not in a worktree of its own: an
-/// isolated crewmate's task on a Git project that is not given one. That is a task that resumes where it was (a restart, a wait
-/// for an answer) and had none, and every task of a crewmate that runs one at a time. It is not confined by the helper's write
-/// sandbox (its tree is the clone: `.git/config`, hooks), so the worker never runs it beside another task of the crewmate (#1004).
-/// The decision of `prompt::prepare_work_dir`, made before the task starts.
-pub(super) fn uses_main_tree(
+/// Whether `task` gets a worktree of its own (confined by the helper's write sandbox) and not the crewmate's own tree (`<dir>/work`, the
+/// clone itself, which no sandbox can confine): a task that has one already (a restart) keeps it; a Git project's task that does not
+/// resume where it was gets one when its crewmate runs several tasks at once, or when another task holds the only tree
+/// (`suspend::tree_taken`). The one decision of `prompt::prepare_work_dir`, made once, where the worker takes the task from its queue
+/// ([`decide`]): it is not made again with a limit the owner changed in between (#1004, N6).
+pub(super) fn gets_own_tree(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &crate::crew::store::Task,
 ) -> bool {
     let iso = hub.crew.store.isolated(&crewmate.id);
-    if iso.is_none() || !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
-        return false;
-    }
     let main = project::task_tree(&hub.crew.dir, &crewmate.id, None, iso.as_ref());
-    if project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref()) != main {
-        return false;
-    }
+    let own_existed =
+        project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref()) != main;
     let resume =
         task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
-    resume
-        || !(tasks_at_once(hub, &crewmate.id) > 1
-            || super::suspend::tree_taken(hub, &crewmate.id, &task.id))
+    own_existed
+        || (matches!(crewmate.project, Some(ProjectRef::Git { .. }))
+            && !resume
+            && (tasks_at_once(hub, &crewmate.id) > 1
+                // A task suspended at a held call keeps the crewmate's own tree: this one works in a tree of its own.
+                || super::suspend::tree_taken(hub, &crewmate.id, &task.id)))
+}
+
+/// What the worker decided for `task` when it took it from the queue: whether it gets a worktree of its own. `None` for a task that
+/// did not come through the worker (it is decided where it starts, [`gets_own_tree`]).
+pub(super) fn decided(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<bool> {
+    hub.crew
+        .runners
+        .0
+        .lock()
+        .get(crewmate_id)
+        .and_then(|r| r.decided.get(task_id).copied())
+}
+
+/// Whether the decision [`gets_own_tree`] says the task works in the crewmate's own tree, for an isolated crewmate with a Git
+/// project (the tree no sandbox confines): it then runs alone (#1004).
+pub(super) fn uses_main_tree(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &crate::crew::store::Task,
+) -> bool {
+    hub.crew.store.isolated(&crewmate.id).is_some()
+        && matches!(crewmate.project, Some(ProjectRef::Git { .. }))
+        && !gets_own_tree(hub, crewmate, task)
 }
 
 /// A test's answer to [`end_task`] (what the helper says when asked to end a task), per runtime.

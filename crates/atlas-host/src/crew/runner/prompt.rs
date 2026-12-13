@@ -197,12 +197,10 @@ async fn prepare_work_dir(
         let mut work =
             project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
         let own_existed = work != main;
-        let own_tree = own_existed
-            || (matches!(proj, ProjectRef::Git { .. })
-                && !resume
-                && (super::tree::tasks_at_once(hub, &crewmate.id) > 1
-                    // A task suspended at a held call keeps the crewmate's own tree: this one works in a tree of its own.
-                    || super::suspend::tree_taken(hub, &crewmate.id, &task.id)));
+        // Decided once, where the worker took the task from its queue: the owner changing `concurrency` since then does not move it
+        // from a worktree of its own (confined) to the crewmate's own tree (#1004, N6).
+        let own_tree = super::tree::decided(hub, &crewmate.id, &task.id)
+            .unwrap_or_else(|| super::tree::gets_own_tree(hub, crewmate, task));
         // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
         let resume = resume || own_existed;
         if own_tree {

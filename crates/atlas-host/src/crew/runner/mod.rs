@@ -131,6 +131,9 @@ struct CrewmateRunner {
     holds: Vec<String>,
     /// The task of `running` that works in the crewmate's own tree (`tree::uses_main_tree`), when there is one: it runs alone.
     main: Option<String>,
+    /// For each task the worker took from the queue that has not ended: whether it gets a worktree of its own, decided when it was
+    /// taken (`tree::gets_own_tree`) and never again (#1004, N6).
+    decided: std::collections::HashMap<String, bool>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -148,12 +151,26 @@ impl CrewmateRunner {
             unattended: vec![],
             holds: vec![],
             main: None,
+            decided: std::collections::HashMap::new(),
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
             #[cfg(test)]
             pretend: vec![],
         }
     }
+}
+
+/// A test's hook for the moment a task has been taken from the queue (decided, counted as running) and its tree is not made yet.
+#[cfg(test)]
+type TestPopped = Arc<dyn Fn(&str) + Send + Sync>;
+#[cfg(test)]
+static TEST_POPPED: crate::crew::test_scope::PerRuntime<TestPopped> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// Run `f` with the id of each task the worker takes from the queue, as it starts (see `TEST_POPPED`).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn set_test_popped(f: impl Fn(&str) + Send + Sync + 'static) {
+    TEST_POPPED.set(Some(Arc::new(f)));
 }
 
 // ─── RunnerMap ───────────────────────────────────────────────────────────────
@@ -562,6 +579,7 @@ impl Drop for Running {
                 if runner.main.as_deref() == Some(self.task_id.as_str()) {
                     runner.main = None;
                 }
+                runner.decided.remove(&self.task_id);
                 runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
@@ -640,6 +658,9 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             .lock()
             .get(&crewmate.id)
             .and_then(|r| r.queue.front().cloned());
+        let head_own = head
+            .as_ref()
+            .is_some_and(|t| tree::gets_own_tree(&hub, &crewmate, t));
         let head_main = head
             .as_ref()
             .is_some_and(|t| tree::uses_main_tree(&hub, &crewmate, t));
@@ -701,6 +722,7 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                runner.decided.insert(t.id.clone(), head_own);
                 if head_main {
                     runner.main = Some(t.id.clone());
                 }
@@ -741,6 +763,10 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     // What its crewmate's cgroup had used when the task began, for `task_resources`.
                     let before = crate::crew::resources::snapshot(&hub, &crewmate.id).await;
                     let began = std::time::Instant::now();
+                    #[cfg(test)]
+                    if let Some(f) = TEST_POPPED.get() {
+                        f(&task_id);
+                    }
                     run_one(&hub, &crewmate, task).await;
                     // Handed over: what the task needs next (its tree, its services, its rules) is the successor's, which
                     // resumes it.

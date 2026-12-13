@@ -455,11 +455,21 @@ fn exact_in_namespace(
         .deadline
         .saturating_duration_since(std::time::Instant::now());
     if left.is_zero() {
-        return Err(io::Error::other("the lookup went over its budget (time)"));
+        return Err(out_of_time());
     }
+    // The kernel's wait was bounded by what the budget had left: when it ran out and the deadline is indeed past, the lookup
+    // is out of time (load, [`is_out_of_time`]), not a failure of the kernel's answer; a timeout before the deadline is not.
+    let out_of_time_if_late = move |e: io::Error| {
+        if e.kind() == io::ErrorKind::TimedOut && std::time::Instant::now() >= budget.deadline {
+            out_of_time()
+        } else {
+            e
+        }
+    };
     let ask = move || {
         atlas_core::sock_diag::established_tcp4(peer, local, left)
             .map(|o| o.map(|o| (o.uid, o.inode)))
+            .map_err(out_of_time_if_late)
     };
     if in_own {
         return ask();
@@ -1085,6 +1095,23 @@ mod tests {
         };
         let (peer, local) = (v4(c.local_addr().unwrap()), v4(c.peer_addr().unwrap()));
         (c, s, peer, local)
+    }
+
+    // A lookup whose own deadline has passed is out of time on the exact path too (load, asked again by hostd), whether it is
+    // found out before the kernel is asked or by the kernel's own wait running out; any other failure of the kernel is not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_exact_lookup_out_of_its_time_is_out_of_time_and_nothing_else_is() {
+        let (_c, _s, peer, local) = loopback_pair();
+        let late = Budget {
+            deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
+            max_fds: usize::MAX,
+            max_rows: usize::MAX,
+        };
+        let e = exact_in_namespace(std::process::id(), true, peer, local, late).unwrap_err();
+        assert!(is_out_of_time(&e), "{e}");
+        let ok = exact_in_namespace(std::process::id(), true, peer, local, Budget::standard());
+        assert!(!ok.as_ref().is_err_and(is_out_of_time), "{ok:?}");
     }
 
     // #1043: the kernel answers for the one connection; the table is not read for it, and a definite "none" is final.

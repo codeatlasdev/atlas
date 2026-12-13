@@ -118,6 +118,7 @@
 	"crew_settings_engine_section_test_connection": "Test connection",
 	"crew_settings_engine_section_testing": "Testing…",
 	"crew_settings_engine_section_the_coding_agent_that_runs": "The coding agent that runs {name}'s tasks.",
+	"crew_settings_memory_could_not_read": "Could not read the memory: {error}",
 	"crew_settings_memory_section_crewmate_memory": "Crewmate memory",
 	"crew_settings_memory_section_notes_name_writes_for_itself": "Notes {name} writes for itself and reads before every task. Edit or remove anything that is wrong.",
 	"crew_settings_memory_section_nothing_yet_it_learns_as": "Nothing yet. It learns as it works.",
@@ -160,6 +161,7 @@
 	"crew_settings_telegram_row_task_results_and_allow_deny": "Task results and Allow / Deny prompts in a Telegram chat, and /task to start work. Create a bot with @BotFather and paste its token.",
 	"crew_settings_telegram_row_telegram": "Telegram",
 	"crew_settings_telegram_row_telegram_bot_token": "Telegram bot token",
+	"crew_settings_usage_could_not_read": "Could not read the usage: {error}",
 	"crew_settings_usage_section_30d": "30d: {tokens}",
 	"crew_settings_usage_section_7d": "7d: {tokens}",
 	"crew_settings_usage_section_today": "Today: {tokens}"

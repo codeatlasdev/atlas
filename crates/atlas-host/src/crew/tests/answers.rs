@@ -441,6 +441,11 @@ async fn two_answers_at_the_same_instant_deliver_one() {
 
 /// POST `body` to the hook server of the hostd in `dir` and return the reply body.
 async fn post(dir: &Path, path: &str, body: Value) -> String {
+    post_with(dir, None, path, body).await
+}
+
+/// [`post`] with a crewmate's own token instead of the global one.
+async fn post_with(dir: &Path, token: Option<&str>, path: &str, body: Value) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let get = |k: &str| {
@@ -455,7 +460,7 @@ async fn post(dir: &Path, path: &str, body: Value) -> String {
         .unwrap();
     let req = format!(
         "POST {path} HTTP/1.1\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\n\r\n{body}",
-        get("ATLAS_HOOK_TOKEN"),
+        token.map_or_else(|| get("ATLAS_HOOK_TOKEN"), str::to_string),
         body.len()
     );
     s.write_all(req.as_bytes()).await.unwrap();
@@ -767,33 +772,42 @@ async fn a_spoken_answer_and_a_tap_on_the_same_card_deliver_one() {
     }
 }
 
-// A call that waits for an answer holds a connection for up to 30 minutes: a crewmate (whoever holds its token) cannot have
-// more than the cap waiting at once, and one that is answered gives its place back.
+// N1: a crewmate's calls in flight are counted whatever the route: past the cap the next is answered `429` with the reason,
+// another crewmate is still served, and a place comes back when a call is answered.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_crewmate_cannot_have_more_asks_waiting_than_the_cap() {
-    crate::agents::hook_server::TEST_MAX_WAITS.set(Some(2));
+async fn a_crewmate_past_its_calls_in_flight_is_refused_and_another_is_served() {
+    crate::agents::hook_server::TEST_LIMITS.set(Some((2, usize::MAX)));
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
-    let id = create_crewmate(&client, "Asker").await;
-    let task = log_task(&dir, &id, "task-ask");
-    let ask = |ask_id: &'static str| {
-        let (d, crewmate) = (dir.clone(), id.clone());
+    let store = crate::crew::store::CrewStore::new(&dir);
+    let (a, b) = (
+        create_crewmate(&client, "Asker").await,
+        create_crewmate(&client, "Other").await,
+    );
+    let (task_a, task_b) = (
+        log_task(&dir, &a, "task-ask"),
+        log_task(&dir, &b, "task-ask"),
+    );
+    let ask = |who: &str, ask_id: &'static str| {
+        let (d, id) = (dir.clone(), who.to_string());
+        let token = store.ensure_hook_token(who).unwrap();
         tokio::spawn(async move {
-            post(
+            post_with(
                 &d,
-                &format!("/crew/{crewmate}/ask"),
+                Some(&token),
+                &format!("/crew/{id}/ask"),
                 json!({"ask_id": ask_id, "question": "Which?", "allow_text": true,
-                       "pane_key": format!("crew:{crewmate}:task-ask"), "options": []}),
+                       "pane_key": format!("crew:{id}:task-ask"), "options": []}),
             )
             .await
         })
     };
-    let shown = |q: &'static str| {
-        let (client, id, task) = (&client, &id, &task);
+    let shown = |who: &str, task: &str, q: &'static str| {
+        let (client, who, task) = (&client, who.to_string(), task.to_string());
         async move {
             let start = std::time::Instant::now();
-            while task_json(client, id, task).await["ask"]["id"] != q {
+            while task_json(client, &who, &task).await["ask"]["id"] != q {
                 assert!(
                     start.elapsed() < atlas_core::scaling::HANG,
                     "never asked {q}"
@@ -802,11 +816,13 @@ async fn a_crewmate_cannot_have_more_asks_waiting_than_the_cap() {
             }
         }
     };
-    let first = ask("q1");
-    shown("q1").await;
-    let second = ask("q2");
-    shown("q2").await;
-    let refused: Value = serde_json::from_str(&ask("q3").await.unwrap()).unwrap();
+    let first = ask(&a, "q1");
+    shown(&a, &task_a, "q1").await;
+    let second = ask(&a, "q2");
+    shown(&a, &task_a, "q2").await;
+    // The third is refused at once, with what is full.
+    let refused: Value = serde_json::from_str(&ask(&a, "q3").await.unwrap()).unwrap();
+    assert_eq!(refused["reason"], "calls", "{refused}");
     assert!(
         refused["error"]
             .as_str()
@@ -814,26 +830,101 @@ async fn a_crewmate_cannot_have_more_asks_waiting_than_the_cap() {
             .contains("too many"),
         "{refused}"
     );
+    // Another crewmate is not counted: its call is served while the first is at its cap.
+    let other = ask(&b, "b1");
+    shown(&b, &task_b, "b1").await;
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": b, "ask_id": "b1", "text": "a"}),
+        )
+        .await
+        .unwrap();
+    other.await.unwrap();
     // One answered gives its place back (the task's card is the latest ask: `q2`).
     client
         .call(
             "crewmate_answer",
-            json!({"id": id, "ask_id": "q2", "text": "a"}),
+            json!({"id": a, "ask_id": "q2", "text": "a"}),
         )
         .await
         .unwrap();
     second.await.unwrap();
-    let fourth = ask("q4");
-    shown("q4").await;
+    let fourth = ask(&a, "q4");
+    shown(&a, &task_a, "q4").await;
     client
         .call(
             "crewmate_answer",
-            json!({"id": id, "ask_id": "q4", "text": "a"}),
+            json!({"id": a, "ask_id": "q4", "text": "a"}),
         )
         .await
         .unwrap();
     fourth.await.unwrap();
     first.abort();
-    crate::agents::hook_server::TEST_MAX_WAITS.set(None);
+    crate::agents::hook_server::TEST_LIMITS.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// N1: a padded body costs what it parses to, not what it weighs on the wire: with a budget for one such body in flight, a
+// second is refused (`bytes`) while the first waits, and admitted once it is answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn padded_bodies_in_flight_are_held_to_the_byte_budget() {
+    // 17 x 1000 bytes of budget: one padded body of 800 bytes fits, two do not.
+    crate::agents::hook_server::TEST_LIMITS.set(Some((100, 17 * 1000)));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let store = crate::crew::store::CrewStore::new(&dir);
+    let id = create_crewmate(&client, "Asker").await;
+    let task = log_task(&dir, &id, "task-ask");
+    let token = store.ensure_hook_token(&id).unwrap();
+    let ask = |ask_id: &'static str| {
+        let (d, id, token) = (dir.clone(), id.clone(), token.clone());
+        tokio::spawn(async move {
+            post_with(
+                &d,
+                Some(&token),
+                &format!("/crew/{id}/ask"),
+                json!({"ask_id": ask_id, "question": "Which?", "allow_text": true,
+                       "pane_key": format!("crew:{id}:task-ask"), "options": [],
+                       "pad": vec![0u8; 250]}),
+            )
+            .await
+        })
+    };
+    let first = ask("p1");
+    let start = std::time::Instant::now();
+    while task_json(&client, &id, &task).await["ask"]["id"] != "p1" {
+        assert!(start.elapsed() < atlas_core::scaling::HANG, "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let refused: Value = serde_json::from_str(&ask("p2").await.unwrap()).unwrap();
+    assert_eq!(refused["reason"], "bytes", "{refused}");
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "p1", "text": "a"}),
+        )
+        .await
+        .unwrap();
+    first.await.unwrap();
+    let third = ask("p3");
+    let start = std::time::Instant::now();
+    while task_json(&client, &id, &task).await["ask"]["id"] != "p3" {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "not admitted after the first was answered"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "p3", "text": "a"}),
+        )
+        .await
+        .unwrap();
+    third.await.unwrap();
+    crate::agents::hook_server::TEST_LIMITS.set(None);
     client.call("shutdown", json!({})).await.ok();
 }

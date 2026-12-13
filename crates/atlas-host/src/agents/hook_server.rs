@@ -517,12 +517,25 @@ async fn serve(
         return respond(&mut w, status, &body).await;
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
+    // Counted from here, before the body is read, until the reply is written (`_held` drops at the end of `serve`).
+    let (_held, over) = match (method == "POST" && len <= MAX_BODY)
+        .then(|| caller.as_ref().and_then(counted))
+        .flatten()
+    {
+        Some(crewmate) => match Hold::of(crewmate, len) {
+            Ok(h) => (Some(h), None),
+            Err(reason) => (None, Some(reason)),
+        },
+        None => (None, None),
+    };
     let (status, body) = if method.as_str() != "POST" {
         ("405 Method Not Allowed", String::new())
     } else if caller.is_none() {
         ("401 Unauthorized", String::new())
     } else if len > MAX_BODY {
         ("413 Payload Too Large", String::new())
+    } else if let Some(reason) = over {
+        too_many_calls(reason)
     } else {
         let Some(body_bytes) = slot.body(&mut r, len).await? else {
             drop(slot);
@@ -836,11 +849,6 @@ async fn crew_decision(
         .as_str()
         .filter(|p| crate::crew::pane::is_crewmate_pane(p))?;
     let hub = crew_hub?.upgrade()?;
-    let Some(_place) =
-        crate::crew::pane::crewmate_id(pane).map_or_else(|| Waiting::of(pane), Waiting::of)
-    else {
-        return Some(too_many_waits());
-    };
     let turn = v["turn"].as_str();
     let reply =
         crate::crew::approval::decide(&hub, agent, pane, turn, &v["payload"], can_approve).await;
@@ -1235,62 +1243,111 @@ async fn handle_locate(
 pub(crate) static TEST_ASK_DELAY: crate::crew::test_scope::PerRuntime<std::time::Duration> =
     crate::crew::test_scope::PerRuntime::new();
 
-/// The calls of one crewmate that may be waiting for an answer at once (`ask`, a permission decision): each holds a connection
-/// and a descriptor for up to 30 minutes after its request was read, and a task cannot ask more than a few things at a time.
-const MAX_WAITS_PER_CREWMATE: usize = 128;
-
-/// Test only: a lower cap, for the runtime of the test that sets it.
-#[cfg(all(test, unix))]
-pub(crate) static TEST_MAX_WAITS: crate::crew::test_scope::PerRuntime<usize> =
-    crate::crew::test_scope::PerRuntime::new();
-
-static WAITING: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, usize>>> =
-    std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
-
-/// A place among the calls of `crewmate` that are waiting; `None` when it already has [`MAX_WAITS_PER_CREWMATE`].
-struct Waiting {
-    crewmate: String,
+/// What one crewmate (its own token, or a task's) may have in flight at once, whatever the route (`ask`, a permission
+/// decision, `gate_status` with `wait`, `capture`, an event...): a call holds a connection and a descriptor from its token
+/// being accepted until it is answered (up to 30 minutes for an `ask`), and the parsed body with it. Measured: a body of
+/// 1 MiB shaped as `{"pad":[0,0,...]}` parses to a `serde_json::Value` of 16.0 MiB, so a call costs about [`BODY_COST`] times
+/// its `Content-Length`. The owner's own token (hostd's tools, the desktop) is not counted.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// Calls in flight.
+    calls: usize,
+    /// The bytes charged to them ([`BODY_COST`] x the body each announced).
+    bytes: usize,
 }
 
-impl Waiting {
-    fn take(crewmate: &str, cap: usize) -> Option<Self> {
-        let mut w = WAITING.lock();
-        let n = w.entry(crewmate.to_string()).or_insert(0);
-        if *n >= cap {
-            return None;
+/// What one crewmate may hold: a crewmate that uses all of it leaves the headroom for every other.
+const LIMITS: Limits = Limits {
+    calls: 64,
+    bytes: 256 * 1024 * 1024,
+};
+/// How many bytes of memory a body of one byte costs while its call is in flight (measured, see [`Limits`]).
+const BODY_COST: usize = 17;
+
+/// Test only: other limits `(calls, bytes)`, for the runtime of the test that sets them.
+#[cfg(all(test, unix))]
+pub(crate) static TEST_LIMITS: crate::crew::test_scope::PerRuntime<(usize, usize)> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// What each crewmate has in flight now: `(calls, bytes)`.
+static HELD: std::sync::LazyLock<
+    parking_lot::Mutex<std::collections::HashMap<String, (usize, usize)>>,
+> = std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+
+/// A crewmate's place among its calls in flight, and the bytes charged to it; both come back when it is dropped (after the
+/// reply is written).
+struct Hold {
+    crewmate: String,
+    bytes: usize,
+}
+
+impl Hold {
+    /// The place for a call of `crewmate` whose body announces `len` bytes, or why there is none (`calls` or `bytes`).
+    fn take(crewmate: &str, len: usize, limits: Limits) -> Result<Self, &'static str> {
+        let cost = len.saturating_mul(BODY_COST);
+        let mut held = HELD.lock();
+        let (calls, bytes) = held.entry(crewmate.to_string()).or_insert((0, 0));
+        if *calls >= limits.calls {
+            return Err("calls");
         }
-        *n += 1;
-        Some(Self {
+        if bytes.saturating_add(cost) > limits.bytes {
+            return Err("bytes");
+        }
+        *calls += 1;
+        *bytes += cost;
+        Ok(Self {
             crewmate: crewmate.to_string(),
+            bytes: cost,
         })
     }
 
-    fn of(crewmate: &str) -> Option<Self> {
+    fn of(crewmate: &str, len: usize) -> Result<Self, &'static str> {
         #[cfg(all(test, unix))]
-        let cap = TEST_MAX_WAITS.get().unwrap_or(MAX_WAITS_PER_CREWMATE);
+        let limits = TEST_LIMITS
+            .get()
+            .map_or(LIMITS, |(calls, bytes)| Limits { calls, bytes });
         #[cfg(not(all(test, unix)))]
-        let cap = MAX_WAITS_PER_CREWMATE;
-        Self::take(crewmate, cap)
+        let limits = LIMITS;
+        Self::take(crewmate, len, limits)
     }
 }
 
-impl Drop for Waiting {
+impl Drop for Hold {
     fn drop(&mut self) {
-        let mut w = WAITING.lock();
-        if let Some(n) = w.get_mut(&self.crewmate) {
-            *n -= 1;
-            if *n == 0 {
-                w.remove(&self.crewmate);
+        let mut held = HELD.lock();
+        if let Some((calls, bytes)) = held.get_mut(&self.crewmate) {
+            *calls -= 1;
+            *bytes -= self.bytes;
+            if *calls == 0 {
+                held.remove(&self.crewmate);
             }
         }
     }
 }
 
-/// The refusal of a call whose crewmate already has [`MAX_WAITS_PER_CREWMATE`] waiting.
-fn too_many_waits() -> (&'static str, String) {
+/// The crewmate whose routes a token opens: the owner's own token has none (it is not counted).
+fn counted(caller: &Caller) -> Option<&str> {
+    match caller {
+        Caller::Global => None,
+        Caller::Crewmate(id) => Some(id),
+        Caller::Task { crewmate, .. } => Some(crewmate),
+    }
+}
+
+/// The `429` of a call past its crewmate's limits: which one, so an agent can say so.
+fn too_many_calls(reason: &str) -> (&'static str, String) {
+    let what = if reason == "calls" {
+        "calls in flight"
+    } else {
+        "bytes of request bodies in flight"
+    };
     (
         "429 Too Many Requests",
-        serde_json::json!({"error": "too many of this crewmate's calls are already waiting for an answer"}).to_string(),
+        serde_json::json!({
+            "error": format!("this crewmate has too many {what}: wait for one to be answered"),
+            "reason": reason,
+        })
+        .to_string(),
     )
 }
 
@@ -1302,9 +1359,6 @@ async fn handle_ask(
 ) -> (&'static str, String) {
     use crate::crew::store::{AskAnswer, AskOption, AskRequest, WaitingOn};
 
-    let Some(_place) = Waiting::of(crewmate_id) else {
-        return too_many_waits();
-    };
     let ask_id = v["ask_id"].as_str().unwrap_or("").to_string();
     let question = v["question"].as_str().unwrap_or("").to_string();
     if ask_id.is_empty() || question.is_empty() {
@@ -1812,18 +1866,41 @@ mod tests {
         assert!(!serving.is_finished());
     }
 
-    // L1: the places for waiting calls are counted by crewmate, and a place comes back when its call ends.
+    // N1: calls in flight are counted by crewmate, past the cap the next is refused with the reason, another crewmate is not
+    // counted, and a place comes back when its call ends.
     #[test]
-    fn a_crewmate_has_a_bounded_number_of_waiting_calls() {
-        let held: Vec<_> = (0..3)
-            .map(|_| Waiting::take("c-limit-test", 3).unwrap())
+    fn a_crewmate_has_a_bounded_number_of_calls_in_flight() {
+        let held: Vec<_> = (0..LIMITS.calls)
+            .map(|_| Hold::take("c-calls-test", 100, LIMITS).unwrap())
             .collect();
-        assert!(Waiting::take("c-limit-test", 3).is_none());
-        assert!(
-            Waiting::take("c-other-test", 3).is_some(),
-            "another crewmate is not counted"
-        );
+        assert_eq!(Hold::take("c-calls-test", 100, LIMITS).err(), Some("calls"));
+        assert!(Hold::take("c-other-test", 100, LIMITS).is_ok());
         drop(held);
-        assert!(Waiting::take("c-limit-test", 3).is_some());
+        assert!(Hold::take("c-calls-test", 100, LIMITS).is_ok());
+    }
+
+    // N1: a body is charged 17 times its length (a padded 1 MiB body parses to 16 MiB): at the largest body a call may send,
+    // 15 fit in 256 MiB and the 16th is refused, small ones still fit beside them, and one that ends makes room again.
+    #[test]
+    fn bodies_in_flight_are_charged_by_what_they_cost_against_the_budget() {
+        let big: Vec<_> = (0..15)
+            .map(|_| Hold::take("c-bytes-test", MAX_BODY, LIMITS).unwrap())
+            .collect();
+        assert_eq!(
+            Hold::take("c-bytes-test", MAX_BODY, LIMITS).err(),
+            Some("bytes"),
+            "16 x 17 MiB is over 256 MiB"
+        );
+        assert!(
+            Hold::take("c-bytes-test", 100, LIMITS).is_ok(),
+            "a small call still fits"
+        );
+        assert!(Hold::take("c-bytes-other", MAX_BODY, LIMITS).is_ok());
+        let mut big = big;
+        big.pop();
+        assert!(
+            Hold::take("c-bytes-test", MAX_BODY, LIMITS).is_ok(),
+            "admitted again after one is answered"
+        );
     }
 }

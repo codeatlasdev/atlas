@@ -821,6 +821,48 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
     assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
+// #1170: a refused loopback connect takes ~2 s per address on Windows (the TCP stack retries the SYN on RST), and
+// the proxy tries IPv4 and IPv6. The ask to start a stopped service must not wait for either: the starter fails
+// at once, so the whole request takes as long as the proxy needed to get to the ask.
+#[tokio::test]
+async fn a_stopped_on_request_service_is_asked_to_start_within_half_a_second() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "stopped", None);
+    let service = Reserved::new();
+    let port = service.port;
+    // The run is gone: every ask fails at once.
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let start: Starter = {
+        let asks = asks.clone();
+        Arc::new(move |_, _| {
+            asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Err("atlas dev is not running".to_string()) })
+        })
+    };
+    let p = proxy_with(
+        root.path(),
+        port,
+        Settings {
+            idle: None,
+            hold: Duration::from_secs(20),
+            start: Some(start),
+            tls: None,
+            lan: false,
+        },
+        true,
+    )
+    .await;
+    let begun = Instant::now();
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    let took = begun.elapsed();
+    assert_eq!(s, 502, "{body}");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        took < Duration::from_millis(500),
+        "the start was asked after {took:?}"
+    );
+}
+
 fn access_lines(root: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(root.join(".logs/proxy-api.log"))
         .unwrap_or_default()

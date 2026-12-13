@@ -134,6 +134,15 @@ describe("answers", () => {
 		expect(hasApprovalRecordsCap(undefined)).toBe(false);
 	});
 
+	test("an Allow carries the digest of the input that was shown, a Deny never does", () => {
+		const sha = "ab".repeat(32);
+		expect(approveArgs("p", "r", makeAnswer(true, "once", "", undefined, sha), true)).toMatchObject({
+			input_sha256: sha,
+		});
+		expect(makeAnswer(false, "once", "", undefined, sha)).not.toHaveProperty("inputSha256");
+		expect(approveArgs("p", "r", makeAnswer(true, "once", ""), true)).not.toHaveProperty("input_sha256");
+	});
+
 	test("Allow for this task keeps the scope and the trimmed note", () => {
 		expect(approveArgs("p", "r", makeAnswer(true, "task", "  only in src  "), true)).toEqual({
 			pane: "p",

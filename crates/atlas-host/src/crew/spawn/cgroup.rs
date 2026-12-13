@@ -272,7 +272,21 @@ mod linux {
                     .map(|t| !t.trim().is_empty())
                     .unwrap_or(false);
                 if !left {
-                    return Ok(());
+                    // Out of `cgroup.procs` is not gone (see [`wait_gone`]).
+                    let mut parts = self.join_dir.components().rev();
+                    let (leaf, parent) = (parts.next(), parts.next());
+                    return match (parent, leaf) {
+                        (Some(p), Some(l)) => wait_gone(
+                            &format!(
+                                "/{}/{}",
+                                p.as_os_str().to_string_lossy(),
+                                l.as_os_str().to_string_lossy()
+                            ),
+                            false,
+                            end,
+                        ),
+                        _ => Ok(()),
+                    };
                 }
                 if std::time::Instant::now() >= end {
                     return Err(io::Error::other("processes are left after the kill"));
@@ -544,7 +558,7 @@ mod linux {
             let Some(name) = leaf_name(user) else {
                 return Ok(());
             };
-            let dir = self.root.join(name).join(task_cgroup(task)?);
+            let dir = self.root.join(&name).join(task_cgroup(task)?);
             if !dir.is_dir() {
                 return Ok(());
             }
@@ -552,7 +566,11 @@ mod linux {
             let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
             loop {
                 match std::fs::remove_dir(&dir) {
-                    Ok(()) => return Ok(()),
+                    // The kernel lets a cgroup go as soon as its processes have left it for good, which a killed process does a
+                    // moment before it is gone: it may still be finishing the system call it was in. Wait for those too.
+                    Ok(()) => {
+                        return wait_gone(&format!("/{name}/{}", task_cgroup(task)?), true, end);
+                    }
                     Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
                     Err(e) if std::time::Instant::now() >= end => {
                         return Err(io::Error::new(
@@ -834,6 +852,58 @@ mod linux {
 
     /// End every process of the cgroup `dir` and of its children. `cgroup.kill` where the kernel has it (5.14); else each pid of
     /// `cgroup.procs` is signalled until the file is empty. A cgroup that is gone is done.
+    /// Wait until no thread of the machine is still running that was in a cgroup whose path ends with `suffix` (`/<parent>/<leaf>`),
+    /// or `deadline` passes (an error). `cgroup.procs` and a removed directory say the processes left the cgroup, which a killed
+    /// process does while it is still exiting (its files, signals and last system call are not done): `/proc/<pid>/task/<tid>/cgroup`
+    /// keeps the path (`... (deleted)` once the directory is gone) until the thread is a zombie or gone, so this is the only place
+    /// that says when nothing of the task can still run. `deleted_only`: match the directory of a task that was removed (a task of the
+    /// same name started later has the same path, without the mark).
+    fn wait_gone(suffix: &str, deleted_only: bool, deadline: std::time::Instant) -> io::Result<()> {
+        let mark = format!("{suffix} (deleted)");
+        let ours = |line: &str| line.ends_with(&mark) || (!deleted_only && line.ends_with(suffix));
+        let live = |pid: &str, tid: &str| {
+            let base = format!("/proc/{pid}/task/{tid}");
+            let Ok(cg) = std::fs::read_to_string(format!("{base}/cgroup")) else {
+                return false;
+            };
+            if !cg.lines().any(ours) {
+                return false;
+            }
+            std::fs::read_to_string(format!("{base}/stat"))
+                .ok()
+                .and_then(|s| s.rsplit_once(") ").map(|(_, r)| r.chars().next()))
+                .flatten()
+                .is_some_and(|state| !matches!(state, 'Z' | 'X'))
+        };
+        loop {
+            let mut any = false;
+            for p in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+                let pid = p.file_name().to_string_lossy().into_owned();
+                if !pid.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                for t in std::fs::read_dir(format!("/proc/{pid}/task"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    if live(&pid, &t.file_name().to_string_lossy()) {
+                        any = true;
+                    }
+                }
+            }
+            if !any {
+                return Ok(());
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(io::Error::other(
+                    "processes are still exiting after the kill",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     fn kill_cgroup(dir: &Path) -> io::Result<()> {
         match std::fs::write(dir.join("cgroup.kill"), "1") {
             Ok(()) => return Ok(()),
@@ -1580,6 +1650,24 @@ mod tests {
                 .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')))
         };
         assert!(alive(deserter), "the deserter is not running");
+        // The shell wrote the pid before the child had called `setsid`: killing the session's group then kills it too. Wait until
+        // it leads a session of its own (field 6 of `stat` is the session id).
+        let leads_a_session = |pid: i32| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| {
+                    s.rsplit_once(") ")
+                        .and_then(|(_, r)| r.split(' ').nth(3).map(str::to_owned))
+                })
+                .is_some_and(|sid| sid == pid.to_string())
+        };
+        while !leads_a_session(deserter) {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "the deserter never left the session"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let task_dir = t1.node().join("t-t1");
         assert!(task_dir.is_dir());
         // The task's own session ending does not reach what called `setsid`: that is the finding.

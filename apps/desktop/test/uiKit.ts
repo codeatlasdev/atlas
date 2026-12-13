@@ -6,7 +6,7 @@
  * `realKitComponent`, which extend this same module instead of replacing it.
  */
 import { afterAll } from "bun:test";
-import { stubKit } from "./mockModule.ts";
+import { realKitExports, stubKit } from "./mockModule.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -82,6 +82,11 @@ export async function installUiKit() {
  * A sub-component that shares its parent's folder is `Dir/Name` (`DropdownMenu/DropdownMenuItem`); its export is `Name`.
  */
 export async function realKitComponent(name) {
+	// From the kit as it was before any stub: a component an earlier file already loaded (BehaviourCard mounts a real
+	// `Button`) is rewritten in place into the stub by the next stub of the entry, and its path would then give the stub
+	// back (#1184: BrowsersRow rendered no buttons after behaviourMcp.test.ts in the same process).
+	const real = (await realKitExports())?.[name.split("/").pop()];
+	if (real) return real;
 	return (await import(realKitPath(name))).default;
 }
 

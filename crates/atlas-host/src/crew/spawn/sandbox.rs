@@ -14,7 +14,7 @@
 //! - the refs of its own branches (`refs/heads/atlas/<crewmate>/task-<task>`), the remote-tracking refs and the tags (a fetch
 //!   updates them), and their reflogs;
 //! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
-//!   `/dev/ptmx` and `/dev/shm`, never `/tmp` or `/var/tmp`;
+//!   `/dev/ptmx` and `/dev/shm`, and the shared `/tmp` and `/var/tmp` (a task's own is `TMPDIR`);
 //! - the crewmate's `run` directory, `memory.md`, codex's home and the server's heavy queue;
 //! - atlas's own state in the crewmate's home ([`HOME_DIRS`]) and the state the engines keep there ([`ENGINE_STATE`]);
 //!   the toolchains' caches are the task's own, below its worktree ([`cache_env`]).
@@ -53,8 +53,9 @@ pub const HOME_DIRS: [&str; 4] = [
     ".atlas/heavy",
 ];
 
-/// Files of the home a task may write: claude's state file.
-const HOME_FILES: [&str; 1] = [".claude.json"];
+/// Files of the home a task may write: none. claude's state file `~/.claude.json` is a link into `~/.claude/state/`
+/// ([`linux::link_claude_state`]).
+const HOME_FILES: [&str; 0] = [];
 
 /// What the engines keep in the crewmate's home that a task may write, and nothing else of their directories: omp loads
 /// extensions, hooks, tools, settings and plugins from `~/.omp`, claude its skills, commands, agents and plugins from `~/.claude`
@@ -109,6 +110,7 @@ pub const ENGINE_STATE: [(&str, &[&str], &[&str]); 3] = [
         ],
         &[
             "history.jsonl",
+            ".last-cleanup",
             ".credentials.json",
             "daemon.log",
             "mcp-needs-auth-cache.json",
@@ -147,9 +149,10 @@ pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
         ("BUN_INSTALL", c("bun")),
         ("BUN_INSTALL_CACHE_DIR", c("bun/install/cache")),
         ("npm_config_cache", c("npm")),
-        ("npm_config_prefix", c("npm-global")),
         ("COREPACK_HOME", c("corepack")),
         ("PLAYWRIGHT_BROWSERS_PATH", c("playwright")),
+        // omp extracts its native library here and loads it: a directory of its own, never one every omp of the crewmate loads.
+        ("PI_NATIVES_DIR", c("omp-natives")),
         ("XDG_CACHE_HOME", c("xdg/cache")),
         ("XDG_DATA_HOME", c("xdg/data")),
         ("XDG_STATE_HOME", c("xdg/state")),
@@ -462,6 +465,77 @@ mod linux {
         }
     }
 
+    /// `~/.claude.json` as a link to `.claude/state/claude.json`. claude writes its state file as a temporary file beside it and a
+    /// rename, which needs the home directory itself (not granted: a new `.bashrc` or a replaced `.profile` would be too); it
+    /// resolves the link and writes beside the target, in a directory a task may write. The file it already had moves there
+    /// first (never over one that is there). Every step is relative to a descriptor opened without following a link.
+    pub fn link_claude_state(base: RawFd, ids: Ids) -> io::Result<()> {
+        let Some(home) = open_below(base, "home", false, If::Skip, ids)? else {
+            return Ok(());
+        };
+        let Some(state) = open_below(base, "home/.claude/state", false, If::Missing, ids)? else {
+            return Ok(());
+        };
+        let name = c(".claude.json")?;
+        let target = c("claude.json")?;
+        // SAFETY: `st` is written by fstatat; both descriptors are open and the names NUL-terminated.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstatat(
+                home.as_raw_fd(),
+                name.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            ) == 0
+            {
+                match st.st_mode & libc::S_IFMT {
+                    libc::S_IFLNK => return Ok(()),
+                    libc::S_IFREG if st.st_nlink == 1 => {
+                        // `RENAME_NOREPLACE`: a state file already in the directory wins.
+                        let rc = libc::syscall(
+                            libc::SYS_renameat2,
+                            home.as_raw_fd(),
+                            name.as_ptr(),
+                            state.as_raw_fd(),
+                            target.as_ptr(),
+                            1u32,
+                        );
+                        if rc != 0
+                            && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
+                        {
+                            return Err(io::Error::last_os_error());
+                        }
+                        if rc != 0 {
+                            return Ok(());
+                        }
+                    }
+                    _ => return Ok(()),
+                }
+            }
+            let to = c(".claude/state/claude.json")?;
+            if libc::symlinkat(to.as_ptr(), home.as_raw_fd(), name.as_ptr()) != 0 {
+                let e = io::Error::last_os_error();
+                return if e.kind() == io::ErrorKind::AlreadyExists {
+                    Ok(())
+                } else {
+                    Err(e)
+                };
+            }
+            if atlas_core::sys::euid() == 0
+                && libc::fchownat(
+                    home.as_raw_fd(),
+                    name.as_ptr(),
+                    ids.uid,
+                    ids.gid,
+                    libc::AT_SYMLINK_NOFOLLOW,
+                ) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+
     /// The object store of task `task` (see [`object_env`]): a bare repository's skeleton below the task's own git directory,
     /// where git takes `git worktree remove` with it, and where hostd can `fetch` what the task made into the clone at the
     /// end (the one way an object enters the clone: git hashes what it receives).
@@ -618,7 +692,15 @@ mod linux {
                     .map(|d| (format!("home/{base}/{d}"), false, If::Missing)),
             );
             for f in files {
-                below.push((format!("home/{base}/{f}"), true, If::Skip));
+                // A database or a plain log is made empty when it is missing (SQLite and the engines treat an empty file as new): the
+                // directory it is in is not writable, so a task could not make it. A JSON file is not (an empty one does not parse).
+                let when = if f.ends_with(".db") || matches!(*f, "history.jsonl" | ".last-cleanup")
+                {
+                    If::Missing
+                } else {
+                    If::Skip
+                };
+                below.push((format!("home/{base}/{f}"), true, when));
             }
         }
         for (rel, file, when) in &below {
@@ -655,10 +737,11 @@ mod linux {
             }
         }
         // The system's places, root's: followed as they are. The device nodes a program needs to write (not `/dev` whole: another
-        // task's pty, `/dev/pts/N`, is the same uid's and takes a write that hostd reads as the agent's terminal output), the
-        // shared memory directory, and the server's heavy queue; never one that holds the crewmate's directory (a server whose
-        // crewmates live under `/dev/shm` would hand out the whole of it). Not `/tmp` and `/var/tmp`, which every task shares: a
-        // task has its own `TMPDIR`.
+        // task's pty, `/dev/pts/N`, is the same uid's and takes a write that hostd reads as the agent's terminal output), `/tmp`
+        // and `/var/tmp`, the shared memory directory, and the server's heavy queue; never one that holds the crewmate's directory
+        // (a server whose crewmates live under `/tmp` would hand out the whole of it). `/tmp` is shared by every task of the
+        // crewmate (the helper's unit refuses the mount calls a per-task one needs): a task has its own `TMPDIR`, and tools
+        // should use it.
         let nodes = [
             "/dev/null",
             "/dev/zero",
@@ -667,7 +750,13 @@ mod linux {
             "/dev/ptmx",
         ]
         .map(|n| (n.to_string(), true));
-        let dirs = ["/dev/shm".to_string(), format!("{cm_root}/heavy")].map(|d| (d, false));
+        let dirs = [
+            "/tmp".to_string(),
+            "/var/tmp".to_string(),
+            "/dev/shm".to_string(),
+            format!("{cm_root}/heavy"),
+        ]
+        .map(|d| (d, false));
         for (abs, file) in nodes
             .into_iter()
             .chain(dirs)
@@ -681,6 +770,11 @@ mod linux {
             }
         }
         ensure_store(dir, task, ids).map_err(|e| step("the task's object store", e))?;
+        // Not fatal: claude then cannot save its state file, which it survives.
+        if let Err(e) = link_claude_state(base, ids) {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn: write sandbox: ~/.claude.json is not linked: {e}");
+        }
         // The task's caches live in its worktree, where `git worktree remove` takes them with the tree at the end of the task
         // (a Rust project's registry is about 1 GB unpacked). The directory ignores itself, so a leftover never commits it.
         let cache = format!("{dir}/tasks/{task}/.atlas-task");
@@ -1126,15 +1220,19 @@ mod tests {
         let r = two_tasks();
         let home = r.cm.join("home");
         std::fs::create_dir_all(home.join(".claude")).unwrap();
-        std::fs::hard_link(r.work().join(".git/config"), home.join(".claude.json")).unwrap();
-        std::fs::write(home.join(".claude/.credentials.json"), "{}").unwrap();
+        std::fs::hard_link(
+            r.work().join(".git/config"),
+            home.join(".claude/.credentials.json"),
+        )
+        .unwrap();
+        std::fs::write(home.join(".claude/history.jsonl"), "{}").unwrap();
         let out = run(
             &r,
             &r.cm.join("tasks/b"),
             &format!(
                 "{TRY}\
-                 try linked-state-file 'echo x >> \"$HOME/.claude.json\"'\n\
-                 try own-state-file 'echo x >> \"$HOME/.claude/.credentials.json\"'"
+                 try linked-state-file 'echo x >> \"$HOME/.claude/.credentials.json\"'\n\
+                 try own-state-file 'echo x >> \"$HOME/.claude/history.jsonl\"'"
             ),
         );
         assert!(out.contains("refused:linked-state-file\n"), "{out}");
@@ -1146,11 +1244,106 @@ mod tests {
         );
     }
 
-    // #1004 (finding 7): `/dev`, `/tmp` and `/var/tmp` were granted whole. Another task's pty (`/dev/pts/N`, the same uid) takes
-    // a write that hostd reads as the agent's terminal output, and `/tmp` is shared by every task: a task writes the nodes it
-    // needs (`null`, `zero`, `full`, `tty`, `ptmx`, `shm`) and its own `TMPDIR`, nothing else there.
+    // The real engines (measured with the pinned claude, omp and codex under strace, #1004): claude writes `~/.claude.json` as a
+    // temporary file beside it and renames it, which needs the home directory itself; the home is not granted, so `.claude.json`
+    // is a link into `~/.claude/state/` (claude resolves the link and writes beside the target, in a directory a task may write),
+    // and the file it already has moves there. omp extracts its native library to `~/.omp/natives` and loads it from there: a
+    // directory every omp of the crewmate would load code from, so each task has its own (`PI_NATIVES_DIR`).
     #[test]
-    fn a_task_writes_the_device_nodes_it_needs_and_not_a_siblings_pty_or_the_shared_tmp() {
+    fn claudes_state_file_is_written_through_a_link_into_a_directory_a_task_may_write() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::write(home.join(".claude.json"), "{\"numStartups\":1}\n").unwrap();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try rewrite 'echo \"{{}}\" > \"$HOME/.claude.json.tmp.1\" && \"$MV\" \"$HOME/.claude.json.tmp.1\" \"$HOME/.claude.json\"'\n\
+                 try via-link 'echo \"{{\\\"b\\\":1}}\" > \"$HOME/.claude/state/claude.json.tmp.1\" && \"$MV\" \"$HOME/.claude/state/claude.json.tmp.1\" \"$HOME/.claude/state/claude.json\"'\n\
+                 try rc 'echo x > \"$HOME/.bashrc\"'\n\
+                 echo \"env:$PI_NATIVES_DIR\""
+            ),
+        );
+        // The home stays closed (that is why the file lives elsewhere); the temporary beside the link target works.
+        assert!(out.contains("refused:rewrite\n"), "{out}");
+        assert!(out.contains("wrote:via-link\n"), "{out}");
+        assert!(out.contains("refused:rc\n"), "{out}");
+        assert!(
+            std::fs::symlink_metadata(home.join(".claude.json"))
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            ".claude.json is not a link into the state directory"
+        );
+        let moved = std::fs::read_to_string(home.join(".claude/state/claude.json")).unwrap();
+        assert!(
+            moved.contains("b"),
+            "the state file was not written through the link: {moved}"
+        );
+        assert!(
+            out.contains(&format!(
+                "env:{}",
+                r.cm.join("tasks/b/.atlas-task/omp-natives").display()
+            )),
+            "{out}"
+        );
+    }
+
+    // The engines' databases and logs a crewmate has not made yet (the first task of a crewmate that never ran the engine) are made
+    // by the helper, empty: the directory they are in is not writable, so a task could not create them (measured: omp's
+    // `agent.db`, claude's `.last-cleanup`).
+    #[test]
+    fn a_first_task_can_create_the_engines_databases_and_logs() {
+        let r = two_tasks();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try omp-db 'echo x >> \"$HOME/.omp/agent/agent.db\" && echo x > \"$HOME/.omp/agent/agent.db-wal\" && echo x > \"$HOME/.omp/agent/agent.db-shm\"'\n\
+                 try claude-cleanup 'echo x > \"$HOME/.claude/.last-cleanup\"'\n\
+                 try claude-history 'echo x >> \"$HOME/.claude/history.jsonl\"'\n\
+                 try not-a-new-name 'echo x > \"$HOME/.omp/agent/extra.db\"'"
+            ),
+        );
+        for (label, wrote) in [
+            ("omp-db", true),
+            ("claude-cleanup", true),
+            ("claude-history", true),
+            ("not-a-new-name", false),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                out.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{out}"
+            );
+        }
+    }
+
+    // The file claude had before the link (the crewmate's sign-in state, trust and onboarding) is kept, not replaced.
+    #[test]
+    fn the_state_file_claude_already_had_moves_to_the_state_directory() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::write(home.join(".claude.json"), "{\"numStartups\":7}\n").unwrap();
+        run(&r, &r.cm.join("tasks/b"), "echo up");
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/state/claude.json")).unwrap(),
+            "{\"numStartups\":7}\n"
+        );
+        assert_eq!(
+            std::fs::read_link(home.join(".claude.json")).unwrap(),
+            std::path::Path::new(".claude/state/claude.json")
+        );
+    }
+
+    // #1004 (finding 7): `/dev`, `/tmp` and `/var/tmp` were granted whole. Another task's pty (`/dev/pts/N`, the same uid) takes
+    // a write that hostd reads as the agent's terminal output: a task writes the nodes it needs (`null`, `zero`, `full`, `tty`,
+    // `ptmx`, `shm`) and its own `TMPDIR`, nothing else of `/dev`. (`/tmp` stays shared: the helper's unit refuses the mount calls
+    // a per-task one needs.)
+    #[test]
+    fn a_task_writes_the_device_nodes_it_needs_and_not_a_siblings_pty() {
         let r = two_tasks();
         let (mut master, mut slave) = (0, 0);
         // SAFETY: openpty fills two fds; the slave's name is read into a buffer of the size passed.
@@ -1179,7 +1372,6 @@ mod tests {
                  try dev-null 'echo x > /dev/null'\n\
                  try dev-zero 'echo x > /dev/zero'\n\
                  try siblings-pty 'echo x > {slave_path}'\n\
-                 try var-tmp 'echo x > /var/tmp/atlas-sandbox-test-$$'\n\
                  try own-tmp 'echo x > \"$TMPDIR/own\"'"
             ),
         );
@@ -1192,7 +1384,6 @@ mod tests {
             ("dev-null", true),
             ("dev-zero", true),
             ("siblings-pty", false),
-            ("var-tmp", false),
             ("own-tmp", true),
         ] {
             let word = if wrote { "wrote" } else { "refused" };
@@ -1200,6 +1391,164 @@ mod tests {
                 out.lines().any(|l| l == format!("{word}:{label}")),
                 "{label} should be {word}:\n{out}"
             );
+        }
+    }
+
+    // The real engines under the sandbox (#1004): not a regression test, a measurement. `ATLAS_REAL_ENGINES` is a directory with
+    // `claude/claude`, `omp` and `codex/vendor/*/bin/codex`; each is started offline in a confined task under `strace`, and again
+    // unconfined, and every write the sandbox refused (`EACCES`/`EPERM` on a path the unconfined run could use) is printed.
+    #[test]
+    #[ignore = "needs the real engines and strace: ATLAS_REAL_ENGINES=<dir> cargo test ... -- --ignored real_engines"]
+    fn real_engines_writes_under_the_sandbox() {
+        let Ok(dir) = std::env::var("ATLAS_REAL_ENGINES") else {
+            return;
+        };
+        let strace = tool("strace").expect("strace is installed");
+        let codex = std::fs::read_dir(format!("{dir}/codex/vendor"))
+            .unwrap()
+            .flatten()
+            .map(|e| format!("{}/bin/codex", e.path().display()))
+            .next()
+            .unwrap();
+        let engines = [
+            (
+                "claude",
+                format!("{dir}/claude/claude -p hi --output-format json"),
+            ),
+            ("omp", format!("{dir}/omp -p hi --no-title")),
+            ("codex", format!("{codex} exec --skip-git-repo-check hi")),
+        ];
+        for (name, cmd) in engines {
+            let mut denied = std::collections::BTreeMap::new();
+            for (mode, cwd_rel) in [("confined", "tasks/b"), ("plain", "work")] {
+                let r = two_tasks();
+                let home = r.cm.join("home");
+                std::fs::create_dir_all(home.join(".claude")).unwrap();
+                std::fs::create_dir_all(home.join(".omp/agent")).unwrap();
+                std::fs::create_dir_all(r.cm.join("crew-runtime/codex-home")).unwrap();
+                let log =
+                    r.cm.join(if mode == "confined" { "tmp/b" } else { "tmp" })
+                        .join("strace.log");
+                let script = format!(
+                    "export ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:9 OPENAI_API_KEY=sk-test OPENAI_BASE_URL=http://127.0.0.1:9/v1 CODEX_HOME=\"{cx}\" CI=1; \
+                     \"{strace}\" -f -qq -e trace=file,rename,renameat,renameat2,link,linkat,symlink,symlinkat,mkdir,mkdirat,unlink,unlinkat,rmdir,truncate,ftruncate,chmod,fchmodat -o \"$TMPDIR/strace.log\" /usr/bin/timeout 60 {cmd} </dev/null >/dev/null 2>&1; echo done",
+                    cx = r.cm.join("crew-runtime/codex-home").display(),
+                );
+                let out = run(&r, &r.cm.join(cwd_rel), &script);
+                assert!(out.contains("done"), "{name} {mode}: {out}");
+                let text = std::fs::read_to_string(&log).unwrap_or_default();
+                let fails: std::collections::BTreeSet<String> = text
+                    .lines()
+                    .filter(|l| l.contains("EACCES") || l.contains("EPERM"))
+                    .map(|l| {
+                        l.split_once(' ')
+                            .map_or(l, |(_, rest)| rest)
+                            .replace(&r.cm.display().to_string(), "<cm>")
+                    })
+                    .collect();
+                let writes: Vec<&str> = text
+                    .lines()
+                    .filter(|l| {
+                        (l.contains("O_WRONLY")
+                            || l.contains("O_RDWR")
+                            || l.contains("rename")
+                            || l.contains("mkdir"))
+                            && l.contains("/cm/")
+                            && !l.contains("ENOENT")
+                    })
+                    .collect();
+                println!(
+                    "--- {name} {mode}: {} traced calls, {} writes below the crewmate's directory, {} refused",
+                    text.lines().count(),
+                    writes.len(),
+                    fails.len()
+                );
+                if mode == "confined" {
+                    for w in writes.iter().take(40) {
+                        println!("    {}", w.replace(&r.cm.display().to_string(), "<cm>"));
+                    }
+                }
+                denied.insert(mode, fails);
+            }
+            let extra: Vec<_> = denied["confined"].difference(&denied["plain"]).collect();
+            println!(
+                "=== {name}: {} refusals only under the sandbox",
+                extra.len()
+            );
+            for l in extra {
+                println!("  {l}");
+            }
+        }
+    }
+
+    // Which common tools still write or execute below `/tmp` in a confined task whose `TMPDIR` is its own (a measurement, run in the
+    // Linux container: the rig lives outside `/tmp` there, `TMPDIR=<elsewhere>`, so that `/tmp` is granted as it is on a server).
+    #[test]
+    #[ignore = "needs bun, node, npm, go, cargo, python3, git, gcc and strace; see the PR"]
+    fn tools_that_write_below_tmp_in_a_confined_task() {
+        let strace = tool("strace").expect("strace is installed");
+        let r = two_tasks();
+        assert!(!r.cm.starts_with("/tmp"), "run with TMPDIR outside /tmp");
+        // The toolchain the container has, where the helper says `RUSTUP_HOME` is.
+        std::os::unix::fs::symlink("/usr/local/rustup", r.rustup_home()).unwrap();
+        let tools = [
+            (
+                "node",
+                "node -e \"require('fs').writeFileSync(require('os').tmpdir()+'/n','x'); console.log(require('os').tmpdir())\"",
+            ),
+            (
+                "npm install",
+                "echo '{\"name\":\"x\",\"version\":\"1.0.0\"}' > package.json && npm install is-odd --no-audit --no-fund",
+            ),
+            ("npx", "npx -y cowsay hi"),
+            (
+                "bun install",
+                "echo '{\"name\":\"x\",\"version\":\"1.0.0\"}' > package.json && bun add is-odd",
+            ),
+            (
+                "bun build",
+                "echo 'console.log(1)' > a.ts && bun build a.ts --outfile out.js",
+            ),
+            (
+                "bun test",
+                "echo \"import {test,expect} from 'bun:test'; test('a',()=>expect(1).toBe(1))\" > a.test.ts && bun test",
+            ),
+            ("bun run", "echo 'console.log(1)' > a.ts && bun run a.ts"),
+            (
+                "go build",
+                "printf 'module x\\ngo 1.24\\n' > go.mod && printf 'package main\\nfunc main(){}\\n' > m.go && go build ./...",
+            ),
+            (
+                "go test",
+                "printf 'module x\\ngo 1.24\\n' > go.mod && printf 'package x\\nimport \"testing\"\\nfunc TestA(t *testing.T){}\\n' > a_test.go && go test ./...",
+            ),
+            ("cargo build", "cargo init -q --name x . && cargo build -q"),
+            (
+                "python tempfile",
+                "python3 -c \"import tempfile;f=tempfile.NamedTemporaryFile();print(f.name)\"",
+            ),
+            (
+                "git commit/diff",
+                "git init -q . && echo x > f && git add f && git -c user.name=t -c user.email=t@t commit -qm m && git diff HEAD~0 >/dev/null; git gc -q",
+            ),
+            ("control: hardcodes /tmp", "echo x > /tmp/atlas-control"),
+            (
+                "gcc",
+                "printf 'int main(){return 0;}' > a.c && gcc a.c -o a",
+            ),
+        ];
+        for (name, cmd) in tools {
+            let work = r.cm.join("tasks/b").join(name.replace([' ', '/'], "-"));
+            std::fs::create_dir_all(&work).unwrap();
+            let script = format!(
+                "export PATH=/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin; cd \"{}\"; \
+                 \"{strace}\" -f -qq -e trace=openat,mkdir,mkdirat,execve -o \"$TMPDIR/st.log\" /bin/sh -c '{}' >/dev/null 2>\"$TMPDIR/err\"; e=$?; echo \"exit=$e\"; [ $e = 0 ] || head -n 8 \"$TMPDIR/err\"; \
+                 echo \"tmpdir=$TMPDIR\"; grep -E '\"/(var/)?tmp/' \"$TMPDIR/st.log\" | grep -v ENOENT | grep -E 'O_CREAT|mkdir|execve' | grep -v \"$TMPDIR\" | sed -E 's/[0-9a-zA-Z]{{6,}}/X/g' | sort -u | head -8",
+                work.display(),
+                cmd.replace('\'', "'\\''"),
+            );
+            let out = run(&r, &work, &script);
+            println!("=== {name}\n{out}");
         }
     }
 }

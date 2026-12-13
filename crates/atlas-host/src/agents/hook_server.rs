@@ -201,12 +201,15 @@ const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BODY_BYTES_OWNER: usize = 32 * 1024 * 1024;
 /// The same for the bodies of `/github/webhook`, which nobody has been authenticated for: a budget of its own, so that what a
 /// local user holds of it never refuses a hook call (and what hook calls hold never refuses a GitHub delivery, which GitHub
-/// does not send again). It is the address's alone, with no share per owner: every real delivery comes from one uid, the
-/// operator's front end (Caddy, cloudflared, Funnel), and so does whoever sends through its public URL. It is charged for the
-/// bytes that have arrived (the buffer is grown as they do, never past the announced length), not for what a sender announces:
-/// announcing costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut (see
-/// [`Slot::body`]). 32 MiB is 16 deliveries of the 2 MiB a delivery may be ([`GITHUB_MAX_BODY`]); GitHub sends a few at a time.
+/// does not send again). It is charged for the bytes that have arrived, never for the length a sender announces: announcing
+/// costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut (see [`Slot::body`]).
+/// 32 MiB for the address, 16 MiB for any one owner of the connections: every real delivery comes from one uid, the operator's
+/// front end (Caddy, cloudflared, Funnel), so another local user can never take more than half of it, and the front end's
+/// own uid keeps at least that half (16 MiB is 8 deliveries of the 2 MiB a delivery may be, [`GITHUB_MAX_BODY`]; GitHub sends
+/// a few at a time). What a sender can still hold through a front end that streams its body is bounded by its bandwidth, at
+/// 256 KiB/s or more for each connection, which is why a front end that buffers request bodies is recommended.
 const MAX_WEBHOOK_BYTES: usize = 32 * 1024 * 1024;
+const MAX_WEBHOOK_BYTES_OWNER: usize = 16 * 1024 * 1024;
 /// The slowest a body may arrive: it is read until `BODY_GRACE + bytes so far / BODY_MIN_RATE` after it was started, a sender
 /// that has sent nothing is cut after the grace, one that sends faster than the rate is never cut by it (only by the pool's
 /// `READ_WAIT` for the whole body), and one that sends a burst and stops is cut when the burst's credit has run out. A 2 MiB
@@ -229,6 +232,7 @@ struct Sizes {
     min_age: std::time::Duration,
     hook_owner: usize,
     hook_addr: usize,
+    webhook_owner: usize,
     webhook_addr: usize,
     body_grace: std::time::Duration,
     body_rate: usize,
@@ -243,6 +247,7 @@ impl Default for Sizes {
             min_age: MIN_AGE,
             hook_owner: MAX_BODY_BYTES_OWNER,
             hook_addr: MAX_BODY_BYTES,
+            webhook_owner: MAX_WEBHOOK_BYTES_OWNER,
             webhook_addr: MAX_WEBHOOK_BYTES,
             body_grace: BODY_GRACE,
             body_rate: BODY_MIN_RATE,
@@ -369,6 +374,7 @@ struct Reading {
     next: std::sync::atomic::AtomicU64,
     shared: Arc<Shared>,
     hook_bytes: Arc<tokio::sync::Semaphore>,
+    webhook_bytes: Arc<tokio::sync::Semaphore>,
     body_grace: std::time::Duration,
     body_rate: usize,
     slots: parking_lot::Mutex<
@@ -394,6 +400,7 @@ impl Reading {
             next: std::sync::atomic::AtomicU64::new(0),
             shared,
             hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_owner)),
+            webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_owner)),
             body_grace: s.body_grace,
             body_rate: s.body_rate.max(1),
             slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
@@ -507,28 +514,28 @@ impl Slot {
             _ => None,
         };
         let charge_arrivals = big && matches!(kind, Body::Webhook);
-        let mut charged: Option<tokio::sync::OwnedSemaphorePermit> = None;
+        let mut charged: Vec<tokio::sync::OwnedSemaphorePermit> = Vec::new();
         let mut buf = Vec::with_capacity(len.min(8192));
         let start = std::time::Instant::now();
         let end = start + self.pool.wait;
         while buf.len() < len {
             if buf.len() == buf.capacity() {
-                // Room for more: charged before it is made, and never more than the announced length.
+                // Room for more (the buffer doubles, never past the announced length): charged before it is made, so what is
+                // charged is at least what is allocated.
                 let grow = (len - buf.len()).min(buf.capacity().max(8192));
                 if charge_arrivals {
-                    let Ok(p) = self
-                        .pool
-                        .shared
-                        .webhook_bytes
-                        .clone()
-                        .try_acquire_many_owned(u32::try_from(grow).unwrap_or(u32::MAX))
-                    else {
+                    let n = u32::try_from(grow).unwrap_or(u32::MAX);
+                    let (Ok(a), Ok(b)) = (
+                        self.pool.webhook_bytes.clone().try_acquire_many_owned(n),
+                        self.pool
+                            .shared
+                            .webhook_bytes
+                            .clone()
+                            .try_acquire_many_owned(n),
+                    ) else {
                         return Ok(None);
                     };
-                    match charged.as_mut() {
-                        Some(c) => c.merge(p),
-                        None => charged = Some(p),
-                    }
+                    charged.extend([a, b]);
                 }
                 buf.reserve_exact(grow);
             }
@@ -1044,7 +1051,26 @@ async fn bind_request(
         return None;
     }
     let claim = super::hook_auth::claim_of(id, body);
-    match lookup.verdict(claim) {
+    // The lookup was made as the call was admitted and the call may have waited for its body since: the task it found must be
+    // live now (a process of a task that ended meanwhile is a leftover).
+    let task = lookup.task().flatten().map(str::to_string);
+    let verdict = match (lookup.verdict(claim), task) {
+        (crate::crew::hook_binding::Verdict::Serve { bound: true }, Some(task))
+            if !hub
+                .crew
+                .store
+                .task(id, &task)
+                .is_some_and(|t| is_live(t.state)) =>
+        {
+            crate::crew::hook_binding::Verdict::Refuse(
+                crate::agents::hook_auth::Refusal::NoLiveTask
+                    .code()
+                    .to_string(),
+            )
+        }
+        (v, _) => v,
+    };
+    match verdict {
         crate::crew::hook_binding::Verdict::Serve { bound } => Some(bound),
         crate::crew::hook_binding::Verdict::Refuse(why) => {
             hub.crew.audit.record(
@@ -2512,8 +2538,8 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 
-    // R2: a delivery's body is charged for the bytes that have arrived and not for the length its sender announced, and what it
-    // holds is the address's alone (no share per owner: every real delivery has the front end's uid); the hook calls' bodies are
+    // R2: a delivery's body is charged for the bytes that have arrived and not for the length its sender announced, against the
+    // owner's share (half of the address's: every real delivery has the front end's uid) and the address's; the hook calls' bodies are
     // charged what they announce, against the owner's share and the address's. Neither budget is touched by the other.
     #[tokio::test(flavor = "multi_thread")]
     async fn webhook_and_hook_bodies_have_budgets_of_their_own() {
@@ -2525,6 +2551,7 @@ mod tests {
             body_grace: Duration::from_secs(600),
             hook_owner: 3 * MIB,
             hook_addr: 4 * MIB,
+            webhook_owner: 2 * MIB,
             webhook_addr: 3 * MIB,
             ..Sizes::default()
         });
@@ -2536,19 +2563,26 @@ mod tests {
         }
         settle().await;
         assert!(held.iter().all(|(t, _)| !t.is_finished()));
-        // Senders that have sent 1 MiB less a little hold 1 MiB each, all of one owner: three fit, the fourth does not.
-        for _ in 0..3 {
+        // Senders that have sent 1 MiB less a little hold 1 MiB each. An owner may hold 2 MiB of the webhook's 3: two fit, the
+        // third does not; another owner has the MiB that is left, and then the address is full.
+        for _ in 0..2 {
             held.push(read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await);
         }
         settle().await;
         assert!(held.iter().all(|(t, _)| !t.is_finished()));
         let (refused, _c) = read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await;
-        settle().await;
         assert!(
-            refused.is_finished(),
-            "the budget of the address was not used up"
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the owner's share of the webhook budget"
         );
-        assert!(matches!(refused.await.unwrap(), Ok(None)));
+        held.push(read_body(&g, &l, 98, Body::Webhook, 2 * MIB, MIB - 1000).await);
+        settle().await;
+        assert!(!held.last().unwrap().0.is_finished());
+        let (refused, _c) = read_body(&g, &l, 97, Body::Webhook, 2 * MIB, MIB - 1000).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the address's webhook budget"
+        );
         // The hook budget is whole meanwhile: 3 MiB for an owner, 4 for the address.
         for _ in 0..3 {
             held.push(read_body(&g, &l, 1, Body::Hook, MIB, 0).await);

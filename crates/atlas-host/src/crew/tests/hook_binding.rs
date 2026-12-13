@@ -166,6 +166,9 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    // Live tasks of the store: the binding serves a task the store says is running.
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
     let (port, ta) = hook_of(&hostd, &a).await;
     let tok = (port.as_str(), ta.as_str());
     let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
@@ -353,6 +356,8 @@ async fn a_task_holding_every_place_with_bare_heads_does_not_refuse_a_sibling() 
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let a = create(&client, "A").await;
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
     let (port, ta) = hook_of(&hostd, &a).await;
     let flood = r#"import os,socket,time
 socks=[]
@@ -694,6 +699,7 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
         let asked = helper_that_is_busy(&setup.socket, busy);
         let client = daemon_with(&hostd, Some(setup)).await;
         let a = create(&client, "A").await;
+        super::fixture::log_live_task(&hostd, &a, "t1");
         let (port, ta) = hook_of(&hostd, &a).await;
         let ev = json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
         assert_eq!(

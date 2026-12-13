@@ -518,7 +518,7 @@ async fn serve(
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
     // Counted from here, before the body is read, until the reply is written (`_held` drops at the end of `serve`).
-    let (_held, over) = match (method == "POST" && len <= MAX_BODY)
+    let (mut _held, over) = match (method == "POST" && len <= MAX_BODY)
         .then(|| caller.as_ref().and_then(counted))
         .flatten()
     {
@@ -543,9 +543,23 @@ async fn serve(
         };
         // Everything the client sends has arrived: from here it may wait as long as its prompt does.
         drop(slot);
+        // What it will hold once parsed is charged before it is parsed: a body that does not fit is dropped as it is.
+        if let Some(h) = _held.as_mut()
+            && let Err(reason) = h.charge(parsed_cost(&body_bytes))
+        {
+            let (status, body) = too_many_calls(reason);
+            return respond(&mut w, status, &body).await;
+        }
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
         // does not parse is `Null` here (and every rule that needs a field then refuses it).
-        let parsed = serde_json::from_slice::<Value>(&body_bytes).unwrap_or(Value::Null);
+        let parsed = serde_json::from_slice::<Value>(&body_bytes).ok();
+        // Parsed once for the whole request, and the bytes let go before anything waits: only a webhook trigger reads its
+        // text again.
+        let raw = crate::crew::triggers::webhook::parse_webhook_path(&path)
+            .is_some()
+            .then_some(body_bytes);
+        let valid = parsed.is_some();
+        let mut parsed = parsed.unwrap_or(Value::Null);
         let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
             if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
                 authorize(c, &path, &parsed)
@@ -577,7 +591,7 @@ async fn serve(
                     &bh,
                     &path,
                     webhook_delivery.as_deref(),
-                    &body_bytes,
+                    raw.as_deref().unwrap_or_default(),
                     &parsed,
                     bound == Some(true),
                 )
@@ -585,24 +599,22 @@ async fn serve(
             } else {
                 ("503 Service Unavailable", String::new())
             }
+        } else if !valid {
+            ("400 Bad Request", String::new())
         } else {
-            match serde_json::from_slice::<Value>(&body_bytes) {
-                Err(_) => ("400 Bad Request", String::new()),
-                Ok(mut v) => {
-                    if let Some(c) = &caller {
-                        scrub(c, &mut v);
+            let v = &mut parsed;
+            if let Some(c) = &caller {
+                scrub(c, v);
+            }
+            match crew_decision(crew_hub.as_ref(), &path, v, mobile.can_approve()).await {
+                Some(reply) => reply,
+                None => {
+                    // A crewmate's tool call goes into its journal before the hook is answered, so the
+                    // call is on disk before the agent runs it (`crew::journal`).
+                    if let Some(h) = crew_hub.as_ref().and_then(|w| w.upgrade()) {
+                        crate::crew::journal::feed::hook(&h, &path, v);
                     }
-                    match crew_decision(crew_hub.as_ref(), &path, &v, mobile.can_approve()).await {
-                        Some(reply) => reply,
-                        None => {
-                            // A crewmate's tool call goes into its journal before the hook is answered, so the
-                            // call is on disk before the agent runs it (`crew::journal`).
-                            if let Some(h) = crew_hub.as_ref().and_then(|w| w.upgrade()) {
-                                crate::crew::journal::feed::hook(&h, &path, &v);
-                            }
-                            route(hub, mobile.can_approve(), &path, &v).await
-                        }
-                    }
+                    route(hub, mobile.can_approve(), &path, v).await
                 }
             }
         }
@@ -1245,14 +1257,14 @@ pub(crate) static TEST_ASK_DELAY: crate::crew::test_scope::PerRuntime<std::time:
 
 /// What one crewmate (its own token, or a task's) may have in flight at once, whatever the route (`ask`, a permission
 /// decision, `gate_status` with `wait`, `capture`, an event...): a call holds a connection and a descriptor from its token
-/// being accepted until it is answered (up to 30 minutes for an `ask`), and the parsed body with it. Measured: a body of
-/// 1 MiB shaped as `{"pad":[0,0,...]}` parses to a `serde_json::Value` of 16.0 MiB, so a call costs about [`BODY_COST`] times
-/// its `Content-Length`. The owner's own token (hostd's tools, the desktop) is not counted.
+/// being accepted until it is answered (up to 30 minutes for an `ask`), and what its body parsed to with it. The owner's own
+/// token (hostd's tools, the desktop) is not counted.
 #[derive(Clone, Copy)]
 struct Limits {
     /// Calls in flight.
     calls: usize,
-    /// The bytes charged to them ([`BODY_COST`] x the body each announced).
+    /// The bytes charged to them: each body's own length when its request is accepted, and what it parses to ([`parsed_cost`])
+    /// once it has been read.
     bytes: usize,
 }
 
@@ -1261,8 +1273,44 @@ const LIMITS: Limits = Limits {
     calls: 64,
     bytes: 256 * 1024 * 1024,
 };
-/// How many bytes of memory a body of one byte costs while its call is in flight (measured, see [`Limits`]).
-const BODY_COST: usize = 17;
+
+/// The copies of a parsed body a call can hold while it waits: the value itself, the clone a permission decision keeps of the
+/// tool call (`approval::decide`), and the one a held prompt keeps in the event it announces (`AgentHub::open`).
+const COPIES: usize = 3;
+/// What an array or an object costs in memory beyond the bytes of its text, whatever its size: the node, a `Vec` or map
+/// allocation of a few slots, and the allocator's own overhead. Measured for the worst shapes in
+/// `crates/atlas-cli/tests/hook_body_cost.rs`, in the feature set of the `atlas` binary (`serde_json/preserve_order`).
+const CONTAINER_COST: usize = 768;
+/// What each element of an array or entry of an object costs: a `Value` (72 bytes with `preserve_order`), an index-map entry
+/// and hash slot, twice over for the slack a growing `Vec` keeps.
+const ELEMENT_COST: usize = 256;
+
+/// The memory a body of this text holds once parsed, copies of it included: [`COPIES`] times its length plus its structure,
+/// counted from the text (`[` and `{` outside strings, and `,`). The shape of a body is its sender's choice: `[[0],[0],...]`
+/// holds about a hundred times its length, a body of text about once, so the cost is read from the bytes, not from their count.
+/// A guard test measures the factor with a counting allocator and fails if this understates it.
+pub fn parsed_cost(body: &[u8]) -> usize {
+    let (mut containers, mut elements) = (0usize, 0usize);
+    let (mut in_string, mut escaped) = (false, false);
+    for &b in body {
+        if in_string {
+            match (escaped, b) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => containers += 1,
+            b',' => elements += 1,
+            _ => {}
+        }
+    }
+    COPIES * (body.len() + containers * CONTAINER_COST + (elements + containers) * ELEMENT_COST)
+}
 
 /// Test only: other limits `(calls, bytes)`, for the runtime of the test that sets them.
 #[cfg(all(test, unix))]
@@ -1279,25 +1327,27 @@ static HELD: std::sync::LazyLock<
 struct Hold {
     crewmate: String,
     bytes: usize,
+    limits: Limits,
 }
 
 impl Hold {
-    /// The place for a call of `crewmate` whose body announces `len` bytes, or why there is none (`calls` or `bytes`).
+    /// The place for a call of `crewmate` whose body announces `len` bytes (charged as they are), or why there is none
+    /// (`calls` or `bytes`).
     fn take(crewmate: &str, len: usize, limits: Limits) -> Result<Self, &'static str> {
-        let cost = len.saturating_mul(BODY_COST);
         let mut held = HELD.lock();
         let (calls, bytes) = held.entry(crewmate.to_string()).or_insert((0, 0));
         if *calls >= limits.calls {
             return Err("calls");
         }
-        if bytes.saturating_add(cost) > limits.bytes {
+        if bytes.saturating_add(len) > limits.bytes {
             return Err("bytes");
         }
         *calls += 1;
-        *bytes += cost;
+        *bytes += len;
         Ok(Self {
             crewmate: crewmate.to_string(),
-            bytes: cost,
+            bytes: len,
+            limits,
         })
     }
 
@@ -1309,6 +1359,19 @@ impl Hold {
         #[cfg(not(all(test, unix)))]
         let limits = LIMITS;
         Self::take(crewmate, len, limits)
+    }
+
+    /// Charge what the body parses to (`extra` bytes), now that it has been read; refused (`bytes`) when the crewmate has no
+    /// room for it, in which case the body is dropped unparsed.
+    fn charge(&mut self, extra: usize) -> Result<(), &'static str> {
+        let mut held = HELD.lock();
+        let (_, bytes) = held.get_mut(&self.crewmate).ok_or("bytes")?;
+        if bytes.saturating_add(extra) > self.limits.bytes {
+            return Err("bytes");
+        }
+        *bytes += extra;
+        self.bytes += extra;
+        Ok(())
     }
 }
 
@@ -1885,28 +1948,72 @@ mod tests {
         assert!(Hold::take("c-calls-test", 100, LIMITS).is_ok());
     }
 
-    // N1: a body is charged 17 times its length (a padded 1 MiB body parses to 16 MiB): at the largest body a call may send,
-    // 15 fit in 256 MiB and the 16th is refused, small ones still fit beside them, and one that ends makes room again.
+    // N1: a body is charged its length when its call is accepted and what it parses to once it is read: text costs about
+    // three times its length (the value and the two copies a decision keeps), a body of tiny arrays a hundred times that.
     #[test]
-    fn bodies_in_flight_are_charged_by_what_they_cost_against_the_budget() {
-        let big: Vec<_> = (0..15)
-            .map(|_| Hold::take("c-bytes-test", MAX_BODY, LIMITS).unwrap())
-            .collect();
-        assert_eq!(
-            Hold::take("c-bytes-test", MAX_BODY, LIMITS).err(),
-            Some("bytes"),
-            "16 x 17 MiB is over 256 MiB"
+    fn bodies_in_flight_are_charged_by_what_they_parse_to_against_the_budget() {
+        let limits = Limits {
+            calls: 100,
+            bytes: 10 * 1024 * 1024,
+        };
+        let text = |n: usize| format!("{{\"a\":\"{}\"}}", "x".repeat(n)).into_bytes();
+        let charge = |who: &str, body: &[u8]| {
+            let mut h = Hold::take(who, body.len(), limits)?;
+            h.charge(parsed_cost(body)).map(|()| h)
+        };
+        let one_mib = text(1024 * 1024);
+        let (first, _second) = (
+            charge("c-bytes-test", &one_mib).unwrap(),
+            charge("c-bytes-test", &one_mib).unwrap(),
         );
+        // 3 x (1 MiB + 1 MiB) of a third would be over 10 MiB: refused, and nothing of it stays charged.
+        assert_eq!(charge("c-bytes-test", &one_mib).err(), Some("bytes"));
         assert!(
-            Hold::take("c-bytes-test", 100, LIMITS).is_ok(),
-            "a small call still fits"
+            charge("c-bytes-other", &one_mib).is_ok(),
+            "another crewmate is not counted"
         );
-        assert!(Hold::take("c-bytes-other", MAX_BODY, LIMITS).is_ok());
-        let mut big = big;
-        big.pop();
+        drop(first);
         assert!(
-            Hold::take("c-bytes-test", MAX_BODY, LIMITS).is_ok(),
+            charge("c-bytes-test", &one_mib).is_ok(),
             "admitted again after one is answered"
         );
+        // The same length of tiny arrays holds about 100 times as much: it does not fit alone.
+        let tiny = repeated_arrays(64 * 1024);
+        assert_eq!(charge("c-bytes-tiny", &tiny).err(), Some("bytes"));
+        assert!(parsed_cost(&tiny) > 50 * tiny.len());
+    }
+
+    // N1: what the limits are for must still pass: a `Write` of a file as large as a hook body may be (1 MiB of text in
+    // `tool_input`) is admitted, and a crewmate can have a score of them in flight at once.
+    #[test]
+    fn a_one_mebibyte_write_passes_and_twenty_of_them_fit() {
+        let content = "line of code { with, braces [and] commas }\\n".repeat(23_500);
+        let body = format!(
+            r#"{{"pane_key":"crew:c:t","payload":{{"tool_name":"Write","tool_input":{{"file_path":"a","content":"{content}"}}}}}}"#
+        )
+        .into_bytes();
+        assert!(
+            body.len() > 1_000_000 && body.len() <= MAX_BODY,
+            "{}",
+            body.len()
+        );
+        let held: Vec<_> = (0..20)
+            .map(|_| {
+                let mut h = Hold::take("c-write-test", body.len(), LIMITS).unwrap();
+                h.charge(parsed_cost(&body)).unwrap();
+                h
+            })
+            .collect();
+        drop(held);
+    }
+
+    /// `[[0],[0],...]` of about `size` bytes.
+    fn repeated_arrays(size: usize) -> Vec<u8> {
+        let mut s = String::from("[");
+        while s.len() + 5 < size {
+            s.push_str("[0],");
+        }
+        s.push_str("[0]]");
+        s.into_bytes()
     }
 }

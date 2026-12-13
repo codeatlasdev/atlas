@@ -84,7 +84,8 @@ async fn an_omitted_input_is_read_whole_by_whoever_may_answer_and_the_answer_sta
         .call(
             "agent_approve",
             json!({"pane": ev["pane_key"], "req": ev["req"], "allow": true,
-                   "action_hash": ev["action_hash"]}),
+                   "action_hash": ev["action_hash"],
+                   "input_sha256": ev["tool_input_omitted"]["sha256"]}),
         )
         .await
         .unwrap();
@@ -179,4 +180,81 @@ async fn the_audit_keeps_the_size_and_digest_of_an_input_and_an_output_left_out_
         crate::crew::audit::output_digest(&json!(output)).unwrap()
     );
     assert!(call.to_string().len() < 2_000, "the record holds no body");
+}
+
+// S2 of the sixth review of #1153: hostd enforces "read before Allow". A client from before the proof (it shows an empty command with
+// Allow enabled) sends no `input_sha256`, and a client that sends the digest of something else did not show this input: both are
+// refused with `crew.approval.input_unseen` and the call keeps waiting. Deny never needs the proof; the digest hostd gave is the
+// proof.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allow_of_an_omitted_input_needs_the_digest_of_the_input_that_was_shown() {
+    let rig = rig("claude", "ask").await;
+    let call = rig.approve("t1", "Bash", big_input());
+    let ev = rig.wait_pending().await;
+    let args = |extra: Value| {
+        let mut a = json!({"pane": ev["pane_key"], "req": ev["req"], "allow": true,
+                           "action_hash": ev["action_hash"]});
+        a.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        a
+    };
+
+    // An old client: no proof.
+    let refused = rig
+        .client
+        .call("agent_approve", args(json!({})))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        code_of(&refused),
+        "crew.approval.input_unseen",
+        "{refused:#}"
+    );
+    // A client that showed something else.
+    let wrong = rig
+        .client
+        .call(
+            "agent_approve",
+            args(json!({"input_sha256": "ab".repeat(32)})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&wrong), "crew.approval.input_unseen", "{wrong:#}");
+    assert!(!call.is_finished(), "a refused Allow answered the call");
+    assert_eq!(rig.pending().await.len(), 1, "the call keeps waiting");
+
+    // Deny never needs it.
+    rig.client
+        .call("agent_approve", args(json!({"allow": false})))
+        .await
+        .unwrap();
+    assert_eq!(call.await.unwrap()["behavior"], "deny");
+
+    // The digest the client showed lets the Allow through.
+    let call = rig.approve("t2", "Bash", big_input());
+    let ev = rig.wait_pending().await;
+    rig.client
+        .call(
+            "agent_approve",
+            json!({"pane": ev["pane_key"], "req": ev["req"], "allow": true,
+                   "input_sha256": ev["tool_input_omitted"]["sha256"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(call.await.unwrap()["behavior"], "allow");
+}
+
+// An input the event holds was shown by the event itself: Allow needs no proof, as it never did.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allow_of_an_input_the_event_holds_needs_no_proof() {
+    let rig = rig("claude", "ask").await;
+    let (call, ev) = rig.held("t1", "Bash", json!({"command": "ls"})).await;
+    rig.answer(&ev, true, None, None).await;
+    assert_eq!(call.await.unwrap()["behavior"], "allow");
+}
+
+#[test]
+fn a_crew_server_reports_that_it_enforces_the_proof() {
+    assert!(crate::protocol::caps(true).contains(&"approval_input_proof"));
 }

@@ -78,6 +78,12 @@ impl Out {
         })
     }
 
+    /// Whether a line of `bytes` fits under the cap on top of what is pending: a reply that carries a whole tool input is
+    /// refused instead of forced past the cap when it does not (a client that stopped reading gets no more than the cap).
+    pub fn has_room(&self, bytes: usize) -> bool {
+        self.pending().saturating_add(bytes) <= self.cap
+    }
+
     /// The pending bytes past which [`send`](Self::send) refuses.
     pub fn cap(&self) -> usize {
         self.cap
@@ -125,6 +131,19 @@ mod tests {
         assert_eq!(rx.try_recv().as_deref(), Some("12345"));
         assert_eq!(out.pending(), 5);
         assert_eq!(out.send("x".into()), Ok(()));
+    }
+
+    #[test]
+    fn has_room_counts_what_is_pending_against_the_cap() {
+        let (out, mut rx) = with_cap(10);
+        assert!(out.has_room(10));
+        assert!(!out.has_room(11));
+        out.send("1234".into()).unwrap();
+        assert!(out.has_room(6));
+        assert!(!out.has_room(7));
+        assert!(!out.has_room(usize::MAX), "no overflow");
+        rx.try_recv().unwrap();
+        assert!(out.has_room(10));
     }
 
     #[test]

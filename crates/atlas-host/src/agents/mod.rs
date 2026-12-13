@@ -19,6 +19,7 @@ mod tests;
 pub mod tree;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -179,21 +180,28 @@ pub(crate) fn put(event: &mut Value, key: &str, value: &Value) -> bool {
     }
 }
 
-/// The longest tool name an event carries, in characters.
+/// The longest tool name an event carries, in characters (an ellipsis included).
 const TOOL_NAME_MAX: usize = 128;
 
-/// A tool name as an event carries it: a string cut at [`TOOL_NAME_MAX`], else `null`. What an agent sent as a name is data of
-/// its own choosing and lives in the ring of events after the call: it is never copied whole, and never as anything but text.
+/// A tool name as an event carries it: a string cut at [`TOOL_NAME_MAX`] characters, the last one an ellipsis (`…`) when it was
+/// cut, else `null`. What an agent sent as a name is data of its own choosing and lives in the ring of events after the call: it
+/// is never copied whole, and never as anything but text.
 fn tool_name(p: &Value) -> Value {
     p["tool_name"].as_str().map_or(Value::Null, |s| {
-        Value::String(s.chars().take(TOOL_NAME_MAX).collect())
+        let mut name: String = s.chars().take(TOOL_NAME_MAX).collect();
+        if s.chars().nth(TOOL_NAME_MAX).is_some() {
+            name.pop();
+            name.push('…');
+        }
+        Value::String(name)
     })
 }
 
 /// A prompt waiting for a remote answer: (pane, its `agent_approval` event, answer channel, the call's whole input when the
 /// event left it out because it was too large). The answer carries who gave it (`desktop`, `phone:<node>`, `telegram:<chat>`):
-/// the crew audit records it. The whole input lives here, charged to the call that waits, and not in the ring of events.
-type Pending = (String, Value, oneshot::Sender<Answer>, Option<Value>);
+/// the crew audit records it. The whole input lives here, charged to the call that waits, and not in the ring of events; it is
+/// shared, so a read takes a handle and never copies it under the lock.
+type Pending = (String, Value, oneshot::Sender<Answer>, Option<Arc<Value>>);
 
 /// A prompt [`AgentHub::open`] announced, to wait on with [`AgentHub::wait`].
 pub struct Prompt {
@@ -573,7 +581,7 @@ impl AgentHub {
         });
         // A call too large for the ring keeps its whole input here, with the prompt, while it waits.
         let whole = put(&mut event, "tool_input", &payload["tool_input"])
-            .then(|| payload["tool_input"].clone());
+            .then(|| Arc::new(payload["tool_input"].clone()));
         if let Some(rail) = rail {
             event["rail"] = json!(rail);
         }
@@ -687,12 +695,48 @@ impl AgentHub {
     /// The whole input of the call `req` of `pane` waits on, for a client that is to answer it: what its event left out because
     /// it was too large (`tool_input_omitted`), else the input the event carries. Read-only. An error once the prompt is not
     /// waiting (answered, expired, cancelled) or is another pane's, like [`answer`](Self::answer).
-    pub fn approval_input(&self, pane: &str, req: &str) -> Result<Value, String> {
+    pub fn approval_input(&self, pane: &str, req: &str) -> Result<Arc<Value>, String> {
         match self.pending.lock().get(req) {
-            Some((owner, ev, _, whole)) if owner == pane => {
-                Ok(whole.clone().unwrap_or_else(|| ev["tool_input"].clone()))
-            }
+            Some((owner, ev, _, whole)) if owner == pane => Ok(whole
+                .clone()
+                .unwrap_or_else(|| Arc::new(ev["tool_input"].clone()))),
             _ => Err("no such pending request".into()),
+        }
+    }
+
+    /// The bytes the whole input of the call `req` waits on takes as compact JSON: what its event says it left out, else the
+    /// length of what it holds. `0` when it is not waiting.
+    pub fn approval_input_bytes(&self, req: &str) -> usize {
+        match self.pending.lock().get(req) {
+            Some((_, ev, _, _)) => omitted(ev, "tool_input_omitted")
+                .map_or_else(|| ev["tool_input"].to_string().len(), |(b, _)| b as usize),
+            None => 0,
+        }
+    }
+
+    /// Whether an answer may go ahead as far as the input of the call `req` waits on is concerned: an allow of a call whose event
+    /// left the input out (`tool_input_omitted`) must carry the `input_sha256` of what was left out, which a client sends once it
+    /// has read the input (`agent_approval_input`) and put it on screen; a client that did not is refused with
+    /// `crew.approval.input_unseen` and the call keeps waiting. A deny never needs it, nor does a call whose event holds its
+    /// input. A request that is not waiting passes: the answer itself says what is wrong with it.
+    pub fn check_input_proof(
+        &self,
+        req: &str,
+        allow: bool,
+        input_sha256: Option<&str>,
+    ) -> Result<(), atlas_core::progress::Coded> {
+        if !allow {
+            return Ok(());
+        }
+        let held = self.pending.lock();
+        match held
+            .get(req)
+            .and_then(|(_, ev, _, _)| omitted(ev, "tool_input_omitted"))
+        {
+            Some((_, sha)) if input_sha256 != Some(sha) => {
+                Err(crate::crew::approval::input_unseen())
+            }
+            _ => Ok(()),
         }
     }
 

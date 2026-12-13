@@ -76,19 +76,23 @@ export function inputOmittedText(omitted: unknown): string | undefined {
 }
 
 /**
- * Format tool_input for approval bubble: Bash -> show command; Edit/Write -> file path;
- * else compact key: value lines.
+ * Format tool_input for the approval bubble: every argument, so nobody allows what they have not seen. Bash leads with its
+ * command and Edit/Write with their file path, as the text they are; every other argument follows as `key: value` lines
+ * (an object as JSON), and a tool without a headline is those lines alone. The prompt scrolls the result.
  */
 export function formatApprovalInput(toolName: string, toolInput: unknown): string {
 	if (!toolInput || typeof toolInput !== "object") return String(toolInput ?? "");
 	const inp = toolInput as Record<string, unknown>;
-	if (toolName === "Bash" && typeof inp.command === "string") return inp.command;
-	if ((toolName === "Write" || toolName === "Edit") && typeof inp.file_path === "string")
-		return inp.file_path;
-	return Object.entries(inp)
-		.slice(0, 6)
-		.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
-		.join("\n");
+	const headKey =
+		toolName === "Bash" && typeof inp.command === "string"
+			? "command"
+			: (toolName === "Write" || toolName === "Edit") && typeof inp.file_path === "string"
+				? "file_path"
+				: undefined;
+	const lines = Object.entries(inp)
+		.filter(([k]) => k !== headKey)
+		.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+	return headKey ? [inp[headKey] as string, ...lines].join("\n") : lines.join("\n");
 }
 
 /** Keys of the per-task "expanded" set: one set holds the folded/full/dismissed flags of every reply. */

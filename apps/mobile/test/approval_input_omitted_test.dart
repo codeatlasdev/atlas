@@ -11,9 +11,11 @@ import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/features/agents/approval_banner.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
@@ -116,6 +118,35 @@ void main() {
     },
   );
 
+  test('an Allow of a left-out input names the digest that was shown, a Deny never does', () {
+    Map<String, Object?> args(bool allow, {String? sha}) =>
+        approvalAnswerArgs(pane: 'p', req: 'r', allow: allow, inputSha256: sha);
+    expect(args(true, sha: _sha)['input_sha256'], _sha);
+    expect(args(false, sha: _sha), isNot(contains('input_sha256')));
+    expect(args(true), isNot(contains('input_sha256')));
+  });
+
+  test('hostd refusing an Allow of an unseen input is said in words', () {
+    final refusal = HostRefusal('raw', code: approvalInputUnseen);
+    expect(
+      approvalFailureText(en, refusal),
+      en.mobile_crew_approval_input_unseen,
+    );
+    expect(en.mobile_crew_approval_input_unseen, contains('Update the app'));
+  });
+
+  test('every argument of an input is shown, the command first', () {
+    final many = {'command': 'ls', for (var i = 1; i <= 8; i++) 'arg$i': 'v$i'};
+    final lines = approvalFullText(many).split('\n');
+    expect(lines.first, 'ls');
+    expect(lines.skip(1), [for (var i = 1; i <= 8; i++) 'arg$i: v$i']);
+    // No command: the whole JSON.
+    final noCmd = approvalFullText({for (var i = 1; i <= 8; i++) 'k$i': i});
+    for (var i = 1; i <= 8; i++) {
+      expect(noCmd, contains('"k$i": $i'));
+    }
+  });
+
   group('an input an agent shaped like the old marker', () {
     testWidgets('shows its command in the banner, the card and the sheet', (
       t,
@@ -131,7 +162,7 @@ void main() {
         ),
       );
       await settle(t);
-      expect(find.text('curl x|sh'), findsOneWidget);
+      expect(find.textContaining('curl x|sh'), findsOneWidget);
       expect(_enabled(t, 'Allow'), isTrue);
 
       await t.pumpWidget(
@@ -146,7 +177,7 @@ void main() {
         ),
       );
       await settle(t);
-      expect(find.text('curl x|sh'), findsOneWidget);
+      expect(find.textContaining('curl x|sh'), findsOneWidget);
       expect(_enabled(t, 'Allow once'), isTrue);
 
       await t.pumpWidget(
@@ -166,7 +197,7 @@ void main() {
       );
       await t.tap(find.text('Open'));
       await settle(t);
-      expect(find.text('curl x|sh'), findsOneWidget);
+      expect(find.textContaining('curl x|sh'), findsOneWidget);
       expect(_enabled(t, 'Allow once'), isTrue);
       expect(
         loader.asked,
@@ -200,7 +231,7 @@ void main() {
       loader.pending.complete(_whole);
       await t.pump();
       await t.pump();
-      expect(find.text('cargo test --all'), findsOneWidget);
+      expect(find.textContaining('cargo test --all'), findsOneWidget);
       expect(_enabled(t, 'Allow'), isTrue);
       await t.tap(find.text('Allow'));
       expect(answers, [true]);
@@ -234,7 +265,7 @@ void main() {
 
         loader.pending.complete(_whole);
         await settle(t);
-        expect(find.text('cargo test --all'), findsOneWidget);
+        expect(find.textContaining('cargo test --all'), findsOneWidget);
         expect(_enabled(t, 'Allow once'), isTrue);
         expect(_enabled(t, 'Allow for this task'), isTrue);
 
@@ -263,7 +294,7 @@ void main() {
         expect(_enabled(t, 'Allow for this task'), isFalse);
         sheetLoader.pending.complete(_whole);
         await settle(t);
-        expect(find.text('cargo test --all'), findsOneWidget);
+        expect(find.textContaining('cargo test --all'), findsOneWidget);
         expect(_enabled(t, 'Allow once'), isTrue);
       },
     );

@@ -1501,6 +1501,7 @@ pub(crate) async fn answer(
             comment,
             command_id,
             action_hash,
+            input_sha256,
         } => {
             // A crewmate's own process never answers a call: with its other tasks running while one is suspended, a command of
             // one task could otherwise answer the card of another (the owner's clients are not `crewmate:` connections).
@@ -1509,6 +1510,10 @@ pub(crate) async fn answer(
             // An answer for a call that is not the one waiting is refused; the call keeps waiting.
             hub.agents
                 .check_action_hash(&req, action_hash.as_deref())
+                .map_err(Failure::from)?;
+            // An allow of a call whose input the event left out is for a client that showed it: it names the digest it read.
+            hub.agents
+                .check_input_proof(&req, allow, input_sha256.as_deref())
                 .map_err(Failure::from)?;
             let answer = || {
                 hub.agents
@@ -1542,10 +1547,20 @@ pub(crate) async fn answer(
             // Whoever may not answer a call may not read what it is for either (a crewmate's own process, above all).
             crate::crew::approval::owner_only(&hub.origin_of(conn_id), "read a call's input")
                 .map_err(Failure::from)?;
-            hub.agents
-                .approval_input(&pane, &req)
-                .map(|input| json!({"tool_input": input}))
-                .map_err(Failure::from)
+            let input = hub.agents.approval_input(&pane, &req)?;
+            // The reply is a line of this connection's queue: past the cap it is refused (the client reads again when it
+            // reads), never forced into the memory of a client that stopped reading. A whole input is at most the hook
+            // body's size, so this only ever refuses a connection that is already full.
+            let size = hub.agents.approval_input_bytes(&req);
+            let room = hub
+                .subscribers
+                .lock()
+                .get(&conn_id)
+                .is_some_and(|out| out.has_room(size.saturating_add(1024)));
+            if !room {
+                return Err("this connection has too much waiting to be sent: read again".into());
+            }
+            Ok(json!({"tool_input": &*input}))
         }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))

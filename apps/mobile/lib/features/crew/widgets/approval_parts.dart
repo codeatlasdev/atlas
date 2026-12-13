@@ -147,10 +147,10 @@ class ApprovalInputPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final omitted = input.omitted;
     if (omitted == null) {
-      final cmd = approvalCommandOf(toolInput);
-      return cmd == null
+      // Every argument, in a box that scrolls: nobody allows what they have not seen.
+      return toolInput == null
           ? const SizedBox.shrink()
-          : ApprovalCommandPreview(cmd);
+          : ApprovalCommandPreview(approvalFullText(toolInput), maxHeight: 240);
     }
     final c = AtlasColors.of(context);
     final l = context.l10n;
@@ -179,10 +179,18 @@ class ApprovalInputPreview extends StatelessWidget {
   }
 }
 
-/// A whole input as text: its command, else its JSON, indented.
-String approvalFullText(Object? input) =>
-    approvalCommandOf(input) ??
-    const JsonEncoder.withIndent('  ').convert(input);
+/// A whole input as text, every argument of it: a command leads with the other arguments after it as `key: value` lines (an
+/// object as JSON), any other input is its JSON, indented.
+String approvalFullText(Object? input) {
+  final cmd = approvalCommandOf(input);
+  if (cmd == null) return const JsonEncoder.withIndent('  ').convert(input);
+  final rest = (input as Map).entries
+      .where((e) => e.key != 'command')
+      .map(
+        (e) => '${e.key}: ${e.value is String ? e.value : jsonEncode(e.value)}',
+      );
+  return [cmd, ...rest].join('\n');
+}
 
 /// "Wants to run" plus the tool name, with the shield.
 class ApprovalToolLine extends StatelessWidget {

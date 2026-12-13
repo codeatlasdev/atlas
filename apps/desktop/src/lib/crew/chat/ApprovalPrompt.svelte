@@ -83,7 +83,12 @@
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
-		onanswer(pa.pane_key, pa.req, makeAnswer(allow, scope, note, pa.action_hash));
+		// Only an Allow of an input that is on screen names its digest: hostd refuses one that does not.
+		onanswer(
+			pa.pane_key,
+			pa.req,
+			makeAnswer(allow, scope, note, pa.action_hash, full ? omitted?.sha256 : undefined),
+		);
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.defaultPrevented || e.isComposing) return;
@@ -142,7 +147,10 @@
 				<div class="approval-rail">{m.crew_chat_approval_input_loading()}</div>
 			{/if}
 		{:else}
-			<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
+			<pre class="approval-input approval-input-large">{formatApprovalInput(
+					pa.tool_name ?? "",
+					pa.tool_input,
+				)}</pre>
 		{/if}
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
@@ -223,7 +231,7 @@
 		white-space: pre-wrap;
 		word-break: break-all;
 	}
-	/* The whole input of a large call: a box of its own that scrolls, so Allow and Deny stay in reach. */
+	/* The whole input of a call: a box of its own that scrolls, so Allow and Deny stay in reach however many arguments it has. */
 	.approval-input-large {
 		max-height: 40vh;
 		overflow: auto;

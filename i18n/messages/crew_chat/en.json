@@ -5,6 +5,7 @@
 	"crew_chat_approval_input_failed": "The whole input could not be loaded, so Allow stays off. You can still deny it.",
 	"crew_chat_approval_input_large": "Large input: {bytes} bytes, sha256 {digest}",
 	"crew_chat_approval_input_loading": "Loading the whole input before you can allow this…",
+	"crew_chat_approval_input_more": "Scroll for more below",
 	"crew_chat_approval_input_retry": "Load it again",
 	"crew_chat_approval_input_too_large": "Input too large to show ({bytes} bytes, sha256 {digest})",
 	"crew_chat_approval_prompt_allow": "Allow",

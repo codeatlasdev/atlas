@@ -100,6 +100,11 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "push",
         "update",
         "push_wants",
+        // `input_sha256` on `agent_approve`, on every hostd (a terminal agent's prompt as much as a crewmate's): an Allow of a
+        // call whose input was left out of its `agent_approval` (`tool_input_omitted`) must carry the digest of the input the
+        // client showed, or it is refused with `crew.approval.input_unseen` (#1186). A client sends it only after it has read
+        // the input.
+        "approval_input_proof",
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -155,6 +160,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
         v.push("approval_records");
+
         // A held call of a headless claude or omp crewmate ends the run and continues the session after the answer
         // (`approvals` of the crew policy, the `approval` card, `suspended` and `suspendable` on `agent_approval`, #712).
         v.push("durable_approvals");
@@ -563,6 +569,13 @@ pub enum HostCmd {
         /// (a client from before the hash).
         #[serde(default)]
         action_hash: Option<String>,
+        /// The `sha256` of the input the client showed, for a call whose `agent_approval` left its input out
+        /// (`tool_input_omitted: {bytes, sha256}`): the client read it with `agent_approval_input` and put it on screen.
+        /// An `allow` of such a call without it, or with another digest, is refused with `crew.approval.input_unseen` and
+        /// the call keeps waiting; a deny never needs it, nor does a call whose event holds its input (cap
+        /// `approval_input_proof`).
+        #[serde(default)]
+        input_sha256: Option<String>,
     },
     /// The whole input of the call a pending permission prompt waits on: `{tool_input}`. The `agent_approval` event leaves an
     /// input too large for its ring out (`tool_input: null`, `tool_input_omitted: {bytes, sha256}`); a client that is to
@@ -1979,6 +1992,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
+    APPROVAL_INPUT_UNSEEN,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -2030,6 +2044,9 @@ pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
 pub const APPROVAL_STALE: &str = "crew.approval.stale";
+/// `crew.approval.input_unseen` (`args: {}`): `agent_approve {allow: true}` of a call whose event left its input out
+/// (`tool_input_omitted`) did not carry the `input_sha256` of that input: the client did not show it.
+pub const APPROVAL_INPUT_UNSEEN: &str = "crew.approval.input_unseen";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
 
 /// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
@@ -2269,6 +2286,7 @@ mod tests {
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
+            crate::crew::approval::input_unseen(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),
             crate::crew::github::app::code_expired(),

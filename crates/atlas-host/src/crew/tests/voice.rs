@@ -456,6 +456,57 @@ async fn the_cap_is_300_seconds_and_reaching_it_still_transcribes_what_was_said(
     client.call("shutdown", json!({})).await.ok();
 }
 
+// One transcription at a time is a daemon's rule, not a process's: the preview of one daemon is not "busy" because
+// another daemon (a test's, here) is in the middle of its final transcription (#1183: it failed a full local run).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transcription_on_one_daemon_does_not_make_another_daemons_preview_busy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a_dir, b_dir) = (tmp.path().join("a"), tmp.path().join("b"));
+    for dir in [&a_dir, &b_dir] {
+        install_whisper(dir, "words", None);
+    }
+    // A's engine does not answer until the gate file exists.
+    let gate = tmp.path().join("gate");
+    let bin = a_dir.join("voice/bin/whisper-cli");
+    let script = std::fs::read_to_string(&bin).unwrap();
+    // It logs its input first (that is how the test sees it start), then waits.
+    let logged = "echo \"$inp\" >> \"$LOG/inputs\"\n";
+    let held = script.replacen(
+        logged,
+        &format!(
+            "{logged}while [ ! -f '{}' ]; do sleep 0.02; done\n",
+            gate.display()
+        ),
+        1,
+    );
+    assert_ne!(held, script, "the fake engine's log line moved");
+    std::fs::write(&bin, held).unwrap();
+
+    let a = daemon(&a_dir).await;
+    let b = daemon(&b_dir).await;
+    let a_id = create_crewmate(&a, "Eyes").await;
+    let b_id = create_crewmate(&b, "Eyes").await;
+    enable(&a).await;
+    enable(&b).await;
+    let a_up = upload(&a, &pcm(5)).await;
+    let b_up = upload_without_last(&b, &pcm(5)).await;
+
+    let a2 = a.clone();
+    let final_on_a =
+        tokio::spawn(async move { transcribe(&a2, &a_id, &a_up, json!({"language": "en"})).await });
+    while ran(&a_dir).is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let preview = transcribe(&b, &b_id, &b_up, json!({"partial": true, "language": "en"})).await;
+    std::fs::write(&gate, "").unwrap();
+    final_on_a.await.unwrap().unwrap();
+    let preview = preview.expect("B's preview while A transcribes");
+    assert_eq!(preview["partial"], true, "{preview}");
+    for c in [a, b] {
+        c.call("shutdown", json!({})).await.ok();
+    }
+}
+
 /// A dictation whose last piece has not been sent: header and `pcm` in pieces of at most [`CHUNK`].
 async fn upload_without_last(client: &HostClient, pcm: &[u8]) -> String {
     let mut all = live_header();

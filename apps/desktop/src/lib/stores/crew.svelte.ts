@@ -195,6 +195,9 @@ class CrewStore {
 	// ─── lifecycle ────────────────────────────────────────────────────────────
 
 	async init() {
+		// The server list is rebuilt below: what a reader learned about a server of the same key (no groups, an older
+		// server) is not true of the one listed now (#1186: crewGroupStatus.test.ts never read its groups after crewSync.test.ts).
+		this.#groupReaders.clear();
 		const remote = await invoke<CrewServer[]>("crew_servers_list").catch(() => [] as CrewServer[]);
 		this.servers = [
 			this.servers[0],

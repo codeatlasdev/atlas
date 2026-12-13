@@ -162,6 +162,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_approval_forbidden();
 		case "crew.approval.stale":
 			return m.hostd_wire_approval_stale();
+		case "crew.approval.input_unseen":
+			return m.hostd_wire_approval_input_unseen();
 		case "crew.crewmate.archived":
 			return m.hostd_wire_crewmate_archived();
 		case "crew.voice.off":

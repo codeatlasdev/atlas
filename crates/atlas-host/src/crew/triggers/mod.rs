@@ -49,6 +49,9 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
     if t.gate.max_per_hour == Some(0) {
         return Err("max_per_hour must be at least 1".into());
     }
+    if t.gate.max_queued == Some(0) {
+        return Err("max_queued must be at least 1".into());
+    }
     if t.gate.missed.is_some()
         && !matches!(
             &t.kind,

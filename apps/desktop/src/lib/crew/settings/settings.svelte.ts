@@ -38,6 +38,10 @@ export class CrewmateSettings {
 	memory = $state("");
 	memorySaved = $state("");
 	memoryLoading = $state(false);
+	/** Why the last read of the memory failed; the notes are not shown (or editable) then, never as an empty list. */
+	memoryError = $state("");
+	/** Why the last read of the usage failed; the totals are not shown as zeros then. */
+	usageError = $state("");
 	readonly memoryField = new AutosaveField();
 
 	auditEntries = $state<AuditEntry[]>([]);
@@ -68,6 +72,8 @@ export class CrewmateSettings {
 			f.reset();
 		this.memory = "";
 		this.memorySaved = "";
+		this.memoryError = "";
+		this.usageError = "";
 		this.usageData = [];
 		this.usageTotals = { ...EMPTY_USAGE_TOTALS };
 		this.auditEntries = [];
@@ -117,8 +123,9 @@ export class CrewmateSettings {
 			const text = await crew.getMemory();
 			this.memory = text;
 			this.memorySaved = text;
-		} catch {
-			/* keep stale */
+			this.memoryError = "";
+		} catch (e) {
+			this.memoryError = errText(e);
 		}
 		this.memoryLoading = false;
 	}
@@ -166,8 +173,9 @@ export class CrewmateSettings {
 			const now = Date.now();
 			this.usageData = usageBuckets(records, now);
 			this.usageTotals = usageTotals(records, now);
-		} catch {
-			/* keep stale */
+			this.usageError = "";
+		} catch (e) {
+			this.usageError = errText(e);
 		}
 	}
 

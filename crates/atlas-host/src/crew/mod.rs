@@ -49,6 +49,7 @@ pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod containers;
+pub(crate) mod created;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
 pub(crate) mod digest;

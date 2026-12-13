@@ -503,7 +503,14 @@ impl Server {
             drop(in_flight.take());
             let (resp, fd) = self.handle(who, frame.len, frame.msg);
             let fds: Vec<_> = fd.iter().map(|f| f.as_raw_fd()).collect();
-            wire::send(&conn, &resp, &fds)?;
+            if let Err(e) = wire::send(&conn, &resp, &fds) {
+                // A spawn whose answer nobody received (the client gave up waiting, or died): it never learns the session,
+                // so this is the only one that can end the process.
+                if let Response::Spawned { session, .. } = resp {
+                    let _ = self.signal(session, atlas_core::sys::SIGKILL);
+                }
+                return Err(e);
+            }
             in_flight = fd;
         }
     }
@@ -1537,6 +1544,28 @@ mod tests {
             cols: 80,
             rows: 24,
             task: None,
+        }
+    }
+
+    // A client that is gone when the helper answers a spawn (its reply timeout passed, or it died) never learns the session:
+    // the helper itself ends the process it started for it, or nothing would.
+    #[test]
+    fn a_spawn_whose_answer_cannot_be_delivered_ends_the_process_it_started() {
+        let r = rig();
+        // Prints nothing: the shared fake's banner would kill it with SIGPIPE on the closed socket, fix or not.
+        r.engine("claude", "/bin/sleep 600");
+        let (server_end, client_end) = std::os::unix::net::UnixStream::pair().unwrap();
+        super::wire::send(&client_end, &Request::Spawn(req(&r, Mode::Pipe, "")), &[]).unwrap();
+        drop(client_end);
+        assert!(r.server.connection(server_end).is_err());
+        let session = *r.server.sessions.lock().keys().next().expect("a session");
+        let start = Instant::now();
+        while !matches!(r.server.wait(session), Response::Exit { exited: true, .. }) {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the process outlived the spawn whose answer nobody received"
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 

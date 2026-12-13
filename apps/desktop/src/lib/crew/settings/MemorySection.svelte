@@ -10,6 +10,12 @@
 
 {#if settings.memoryLoading}
 	<div class="loading">{m.common_state_loading()}</div>
+{:else if settings.memoryError}
+	<section class="card memory-card">
+		<p class="row-hint" role="alert">
+			{m.crew_settings_memory_could_not_read({ error: settings.memoryError })}
+		</p>
+	</section>
 {:else}
 	<section class="card memory-card">
 		<div class="card-head">

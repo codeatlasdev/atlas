@@ -119,6 +119,7 @@
     "crew_settings_engine_section_test_connection": "34e896087ada",
     "crew_settings_engine_section_testing": "62047cdf5017",
     "crew_settings_engine_section_the_coding_agent_that_runs": "f9df3ec12ca8",
+    "crew_settings_memory_could_not_read": "80e272129c3f",
     "crew_settings_memory_section_crewmate_memory": "b86e49af1a98",
     "crew_settings_memory_section_notes_name_writes_for_itself": "5bb5049f5d2f",
     "crew_settings_memory_section_nothing_yet_it_learns_as": "f81d97977656",
@@ -144,6 +145,7 @@
     "crew_settings_telegram_row_task_results_and_allow_deny": "67bbb47c720d",
     "crew_settings_telegram_row_telegram": "db12de10a303",
     "crew_settings_telegram_row_telegram_bot_token": "5bb1a3b43b6c",
+    "crew_settings_usage_could_not_read": "fec8909bf185",
     "crew_settings_usage_section_30d": "85a83c30f767",
     "crew_settings_usage_section_7d": "a271be15d00d",
     "crew_settings_usage_section_today": "9146028177aa"

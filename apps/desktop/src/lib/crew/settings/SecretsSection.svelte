@@ -13,16 +13,22 @@
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	let loaded = $state<CrewmateSecrets | null>(null);
 	let loading = $state(true);
-	let failed = $state(false);
+	/** The server has no `crewmate_secrets` (from before leases), as opposed to a read that failed. */
+	let unsupported = $state(false);
+	let error = $state("");
 
 	async function load() {
 		try {
 			loaded = await crewmateSecrets(hostKey, crewmate.id);
-			failed = false;
+			unsupported = false;
+			error = "";
 		} catch (e) {
-			// A server from before leases has no `crewmate_secrets`: the section says so instead of a toast.
-			failed = true;
-			if (!/unknown command|not a crew command/i.test(errText(e))) toast.error(errText(e));
+			// A server from before leases has no `crewmate_secrets`: the section says so. Any other failure says why,
+			// instead of calling a server that is merely unreachable "older".
+			loaded = null;
+			unsupported = /unknown command|not a crew command/i.test(errText(e));
+			error = unsupported ? "" : errText(e);
+			if (!unsupported) toast.error(error);
 		} finally {
 			loading = false;
 		}
@@ -38,7 +44,9 @@
 <section class="card">
 	{#if loading}
 		<div class="loading">{m.common_state_loading()}</div>
-	{:else if !loaded || failed}
+	{:else if error}
+		<p class="row-hint" role="alert">{m.crew_secrets_could_not_read({ error })}</p>
+	{:else if !loaded || unsupported}
 		<p class="row-hint">{m.crew_secrets_unsupported()}</p>
 	{:else}
 		<SecretsPanel

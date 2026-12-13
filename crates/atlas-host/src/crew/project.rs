@@ -1708,16 +1708,34 @@ mod tests {
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
             let fake = tmp.path().join("fake");
             if how == "gitfile" {
-                sh(tmp.path(), &["clone", "-q", &w.to_string_lossy(), &fake.to_string_lossy()]);
-                sh(&fake, &["config", "core.fsmonitor", &hook.to_string_lossy()]);
+                sh(
+                    tmp.path(),
+                    &["clone", "-q", &w.to_string_lossy(), &fake.to_string_lossy()],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
                 std::fs::write(
                     tree.join(".git"),
                     format!("gitdir: {}\n", fake.join(".git").display()),
                 )
                 .unwrap();
             } else {
-                sh(tmp.path(), &["clone", "-q", "--bare", &w.to_string_lossy(), &fake.to_string_lossy()]);
-                sh(&fake, &["config", "core.fsmonitor", &hook.to_string_lossy()]);
+                sh(
+                    tmp.path(),
+                    &[
+                        "clone",
+                        "-q",
+                        "--bare",
+                        &w.to_string_lossy(),
+                        &fake.to_string_lossy(),
+                    ],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
                 sh(&fake, &["config", "core.bare", "false"]);
                 std::fs::write(
                     w.join(".git/worktrees/t1/commondir"),

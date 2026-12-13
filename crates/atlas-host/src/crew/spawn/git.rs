@@ -140,7 +140,9 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     // branches or the clone's config (`checkout --track`, `commit`, `fetch`) cannot, and relies on the pinned paths alone.
     #[cfg(target_os = "linux")]
     let sandbox = match task {
-        Some(_) if confined(&req.args[0]) => super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids)?,
+        Some(_) if confined(&req.args[0]) => {
+            super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids)?
+        }
         _ => None,
     };
     // The crewmate's memory cap applies to its git too: a hook that eats memory is killed with the leaf, not the helper.

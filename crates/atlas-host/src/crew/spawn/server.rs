@@ -390,6 +390,9 @@ pub struct Server {
     /// process to be gone from one that only asked for it.
     #[cfg(test)]
     signal_delay_ms: AtomicU64,
+    /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
+    #[cfg(test)]
+    spawn_delay_ms: AtomicU64,
 }
 
 impl Server {
@@ -409,6 +412,8 @@ impl Server {
             next: AtomicU64::new(1),
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
+            #[cfg(test)]
+            spawn_delay_ms: AtomicU64::new(0),
         })
     }
 
@@ -416,6 +421,13 @@ impl Server {
     #[cfg(test)]
     pub fn delay_signals(&self, delay: Duration) {
         self.signal_delay_ms
+            .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Test-only: from now on a spawn starts its process `delay` after it was asked for.
+    #[cfg(test)]
+    pub fn delay_spawns(&self, delay: Duration) {
+        self.spawn_delay_ms
             .store(delay.as_millis() as u64, Ordering::SeqCst);
     }
 
@@ -572,6 +584,13 @@ impl Server {
     }
 
     fn spawn(&self, s: &super::protocol::SpawnReq) -> io::Result<(Response, std::os::fd::OwnedFd)> {
+        #[cfg(test)]
+        {
+            let ms = self.spawn_delay_ms.load(Ordering::SeqCst);
+            if ms > 0 {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+        }
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;

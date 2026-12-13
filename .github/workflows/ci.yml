@@ -394,7 +394,10 @@ jobs:
 
       - name: Run the root tests
         # `pipefail`: without it the job took `tee`'s status, and a failing root test left the job green. `--nocapture` puts a test's
-        # "skipped: <why>" (a root test that could not run its unit) in the log, where the next step shows it.
+        # "skipped: <why>" in the log (with `ATLAS_REQUIRE_ROOT_TESTS` below, a skip fails its test).
+        env:
+          # A root test that cannot run here (no systemd as PID 1, no Landlock) fails instead of passing with "skipped: <why>".
+          ATLAS_REQUIRE_ROOT_TESTS: "1"
         run: |
           set -o pipefail
           sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked crew::spawn -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/root-tests.log"
@@ -407,11 +410,6 @@ jobs:
           line=$(grep -h "io cap not exercised" "$RUNNER_TEMP/root-tests.log" 2>/dev/null | head -1 || true)
           if [ -n "$line" ]; then
             echo "::warning title=io cap not exercised::${line}"
-          fi
-          # A root test that runs its body in a systemd unit prints "skipped: <why>" and passes when it cannot (no systemd as PID 1).
-          line=$(grep -h "^skipped: " "$RUNNER_TEMP/root-tests.log" 2>/dev/null | sort -u | head -3 | tr '\n' ';' || true)
-          if [ -n "$line" ]; then
-            echo "::warning title=root tests skipped::${line}"
           fi
 
   frontend:

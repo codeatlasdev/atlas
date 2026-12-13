@@ -1166,7 +1166,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_unit_with_the_helpers_settings_gives_leaves_with_their_limits() {
         if let Err(why) = in_delegated_unit("inside_leaf_limits") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1206,7 +1206,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_delegated_leaf_belongs_to_the_crewmate_with_the_cap_above_it() {
         if let Err(why) = in_delegated_unit("inside_delegated_leaf") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1275,7 +1275,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_leaf_with_its_own_cap_keeps_it_when_the_common_cap_changes() {
         if let Err(why) = in_delegated_unit("inside_user_caps") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1324,7 +1324,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_git_request_runs_in_the_crewmates_leaf_under_its_cap() {
         if let Err(why) = in_delegated_unit("inside_git_leaf") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1430,7 +1430,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_reap_ends_every_process_in_the_crewmates_leaf_whatever_its_uid_and_no_other_leaf() {
         if let Err(why) = in_delegated_unit("inside_reap_leaf") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1529,7 +1529,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn ending_a_task_ends_what_it_left_with_setsid_and_nothing_of_its_siblings() {
         if let Err(why) = in_delegated_unit("inside_end_task") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1619,7 +1619,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn ending_a_task_also_ends_what_its_gate_left_with_setsid() {
         if let Err(why) = in_delegated_unit("inside_end_task_gate") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1719,7 +1719,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn an_agent_over_its_cap_is_oom_killed_alone_and_the_kill_is_visible() {
         if let Err(why) = in_delegated_unit("inside_oom_kill") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1943,7 +1943,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_crewmate_with_many_busy_threads_cannot_starve_one_with_one() {
         if let Err(why) = in_delegated_unit("inside_cpu_fairness") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -1990,7 +1990,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_cpu_cap_holds_the_leaf_at_its_share_and_counts_the_throttling() {
         if let Err(why) = in_delegated_unit("inside_cpu_cap") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -2062,7 +2062,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_unit_that_does_not_delegate_cpu_reports_it_and_keeps_the_memory_cap() {
         if let Err(why) = in_unit_delegating("inside_no_cpu", "memory pids") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -2119,7 +2119,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn an_io_cap_throttles_reads_and_writes_of_the_leaf_on_the_whole_disk() {
         match in_delegated_unit("inside_io_cap") {
-            Err(why) => eprintln!("skipped: {why}"),
+            Err(why) => crate::crew::spawn::testing::skipped(format_args!("{why}")),
             Ok(text) => {
                 if let Some(line) = text.lines().find(|l| l.contains(IO_CAP_SKIP)) {
                     report_io_cap_skip(line);
@@ -2314,7 +2314,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn an_inner_node_at_its_cap_kills_every_task_leaf_and_each_session_names_the_cap() {
         if let Err(why) = in_delegated_unit("inside_inner_node") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -2413,7 +2413,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn hostd_ends_a_heavy_holder_past_its_hold_and_the_slot_frees() {
         if let Err(why) = in_delegated_unit("inside_end_heavy") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 
@@ -2564,7 +2564,7 @@ mod tests {
     #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
     fn a_gate_over_the_agents_cap_fits_the_heavy_budget_and_one_over_the_budget_is_the_gates_oom() {
         if let Err(why) = in_delegated_unit("inside_heavy_budget") {
-            eprintln!("skipped: {why}");
+            crate::crew::spawn::testing::skipped(format_args!("{why}"));
         }
     }
 

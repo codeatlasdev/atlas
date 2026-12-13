@@ -1549,7 +1549,7 @@ mod tests {
     fn a_process_in_the_subuid_range_is_killed_and_one_outside_it_survives() {
         use std::os::unix::process::CommandExt;
         if atlas_core::sys::euid() != 0 {
-            eprintln!("skipped: needs root");
+            crate::crew::spawn::testing::skipped(format_args!("needs root"));
             return;
         }
         let as_uid = |uid: u32| {

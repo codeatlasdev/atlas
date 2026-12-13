@@ -438,3 +438,15 @@ impl Rig {
             .collect()
     }
 }
+
+/// A root test that cannot run here says so (`skipped: <why>`) and passes, as a developer's machine has no root or no systemd. CI's root
+/// job sets `ATLAS_REQUIRE_ROOT_TESTS=1`: there it is a failure, so a runner that loses systemd or Landlock turns the job red instead
+/// of leaving the checks of the sandbox unrun.
+#[cfg(target_os = "linux")]
+pub(crate) fn skipped(why: std::fmt::Arguments<'_>) {
+    assert!(
+        std::env::var_os("ATLAS_REQUIRE_ROOT_TESTS").is_none(),
+        "skipped: {why} (ATLAS_REQUIRE_ROOT_TESTS is set: the root job must run every root test)"
+    );
+    eprintln!("skipped: {why}");
+}

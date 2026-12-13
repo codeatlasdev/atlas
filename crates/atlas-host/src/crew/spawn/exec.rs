@@ -867,7 +867,9 @@ mod tests {
     fn after_the_switch_the_crewmate_holds_no_capability_and_sees_only_its_own_loopback() {
         use std::os::fd::AsRawFd;
         if atlas_core::sys::euid() != 0 {
-            eprintln!("skipped: needs root (CAP_SYS_ADMIN to make a namespace)");
+            crate::crew::spawn::testing::skipped(format_args!(
+                "needs root (CAP_SYS_ADMIN to make a namespace)"
+            ));
             return;
         }
         let Ok(nobody) = lookup("nobody") else {
@@ -876,7 +878,9 @@ mod tests {
         let ns = match super::super::netns::sys::new_namespace() {
             Ok(fd) => fd,
             Err(e) => {
-                eprintln!("skipped: no network namespaces here: {e}");
+                crate::crew::spawn::testing::skipped(format_args!(
+                    "no network namespaces here: {e}"
+                ));
                 return;
             }
         };
@@ -905,7 +909,7 @@ mod tests {
         let mut s = match s {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("skipped: {e}");
+                crate::crew::spawn::testing::skipped(format_args!("{e}"));
                 return;
             }
         };

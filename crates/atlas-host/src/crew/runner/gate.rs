@@ -277,6 +277,7 @@ async fn answer_card(
 /// Run the task again with the card's reasons appended to its prompt, ahead of the tasks queued after
 /// it. The images the owner attached to the answer are on the stored task: they are kept with it.
 fn retry(hub: &Hub, crewmate: &Crewmate, task: &mut Task, card: &Card) {
+    crate::crew::created::note(hub, &crewmate.id, &task.id);
     hub.crew.tape.forget(&task.id);
     // The run that was refused left its pane `done` with its last message. The retry reuses the pane
     // key, and a second `done` with the same message changes nothing a client shows, so no status

@@ -1,4 +1,5 @@
 {
+	"crew_secrets_could_not_read": "Secrets page of a crewmate when the crew server's read failed (not an older server)",
 	"crew_secrets_description": "Placeholder of the new secret's description.",
 	"crew_secrets_env_banner": "Banner above a secrets list when some secrets are delivered as environment variables.",
 	"crew_secrets_env_option": "Checkbox on a new secret: deliver it as an environment variable instead of a lease.",

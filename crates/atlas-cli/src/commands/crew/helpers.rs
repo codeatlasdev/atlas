@@ -180,19 +180,20 @@ pub fn binding(helpers: &[Helper], text: &str) -> Value {
 }
 
 /// Whether the spawn helper confines the tasks that have a worktree of their own to writing it (#1004), in
-/// `atlas crew status --json`: `active` when it advertises `write_sandbox` (the kernel has Landlock ABI 2, Linux 5.19, and
-/// the helper is the version that applies it). Off, the tasks of a crewmate that run beside each other can write what the
+/// `atlas crew status --json`: `available` when it advertises `write_sandbox` (the kernel has Landlock ABI 2, Linux 5.19, and
+/// the helper is the version that applies it): the server **can** confine such tasks, which it does for every task that has a
+/// worktree of its own; a task in the crewmate's own tree is never run beside another one. Not available, the tasks of a crewmate that run beside each other can write what the
 /// others run (the clone's `.git/config` and hooks, the home's rc files) and the hook binding of #951 is weaker.
 pub fn write_sandbox(helpers: &[Helper]) -> Value {
-    let active = helpers
+    let available = helpers
         .iter()
         .any(|h| h.name == "spawn" && h.caps.iter().any(|c| c == "write_sandbox"));
-    json!({ "active": active })
+    json!({ "available": available })
 }
 
 /// The line `status` prints when crewmates have users of their own and the write sandbox is not active.
 pub fn write_sandbox_line(sandbox: &Value, separate_users: Option<bool>) -> Option<String> {
-    (separate_users == Some(true) && sandbox["active"] != true).then(|| t!("cmd_crew_sandbox_off"))
+    (separate_users == Some(true) && sandbox["available"] != true).then(|| t!("cmd_crew_sandbox_off"))
 }
 
 /// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
@@ -265,15 +266,15 @@ mod tests {
     // #1004: the status says whether tasks are confined to their own tree: the helper's `write_sandbox` capability, and a
     // line only where crewmates have users of their own (tasks that share nothing have no sibling to confine).
     #[test]
-    fn the_status_says_whether_the_write_sandbox_is_active() {
+    fn the_status_says_whether_the_write_sandbox_is_available() {
         let mut spawn = helper("spawn", true, Some("1.5.0"));
         assert_eq!(
             write_sandbox(std::slice::from_ref(&spawn)),
-            json!({"active": false})
+            json!({"available": false})
         );
         spawn.caps = vec!["peer_task".into(), "write_sandbox".into()];
         let on = write_sandbox(std::slice::from_ref(&spawn));
-        assert_eq!(on, json!({"active": true}));
+        assert_eq!(on, json!({"available": true}));
         assert_eq!(write_sandbox_line(&on, Some(true)), None);
         let off = write_sandbox(&[]);
         assert!(write_sandbox_line(&off, Some(true)).is_some());

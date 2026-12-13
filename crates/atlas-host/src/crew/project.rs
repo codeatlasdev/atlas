@@ -412,6 +412,10 @@ pub async fn start_task_tree(
 ) -> Result<Vec<String>, String> {
     let lock = checkout_lock(main);
     let _one_at_a_time = lock.lock().await;
+    // The tasks of this clone are confined from here on: what an unconfined one left in its config is not theirs to run.
+    if git.is_crewmate() {
+        seal_clone(main, git).await?;
+    }
     // tree-access: stat of the task's own entry under `tasks/`
     if !tree.join(".git").exists() {
         let tree_str = tree.to_string_lossy().into_owned();
@@ -427,6 +431,82 @@ pub async fn start_task_tree(
         .await?;
     }
     start_task_at(tree, main, git, mirror, t).await
+}
+
+/// Whether the clone's config key `key` (`section.name` or `section.subsection.name`, as `config --list --name-only` prints it)
+/// is one hostd or git sets: the repository's format, remotes and what they fetch, branch tracking, the author. Anything else
+/// (a program git runs: `core.fsmonitor`, `core.sshCommand`, filters, `credential.helper`, `alias.*`, `include.path`,
+/// `remote.<n>.uploadpack`, `url.<base>.insteadOf`, `http.*`) is not.
+fn clone_config_kept(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    let (Some((section, rest)), Some((_, name))) = (key.split_once('.'), key.rsplit_once('.'))
+    else {
+        return false;
+    };
+    // A subsection's own name keeps its case in git, but only the shape matters here: `section.sub.name`.
+    let has_sub = rest.contains('.');
+    match (section, has_sub, name) {
+        (
+            "core",
+            false,
+            "repositoryformatversion"
+            | "filemode"
+            | "bare"
+            | "logallrefupdates"
+            | "ignorecase"
+            | "precomposeunicode"
+            | "symlinks"
+            | "autocrlf"
+            | "eol"
+            | "safecrlf",
+        ) => true,
+        ("extensions", false, _) => true,
+        ("remote", true, "url" | "pushurl" | "fetch" | "tagopt") => true,
+        ("branch", true, "remote" | "merge" | "rebase" | "description") => true,
+        ("user", false, "name" | "email") => true,
+        _ => false,
+    }
+}
+
+/// The clone's `.git/config` after unconfined tasks may have written it (#1004): every key that is not [`clone_config_kept`]
+/// is removed, and `core.hooksPath` and `core.fsmonitor` are pinned off, so no hook or program of that file runs in any
+/// task's git. Run (by the crewmate, through the helper) before a worktree is made for a task. A helper older than the
+/// `config` request has no write sandbox either, and the call is skipped.
+pub async fn seal_clone(main: &Path, git: &Git) -> Result<(), String> {
+    let list = match git_out(
+        git,
+        Some(main),
+        &["config", "--local", "--list", "--name-only"],
+        false,
+    )
+    .await
+    {
+        Ok(l) => l,
+        Err(e) if e.contains("subcommand not allowed") => return Ok(()),
+        Err(e) => return Err(format!("the clone's config could not be read: {e}")),
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for key in list.lines().filter(|k| !k.is_empty() && seen.insert(*k)) {
+        if !clone_config_kept(key) {
+            git_out(
+                git,
+                Some(main),
+                &["config", "--local", "--unset-all", key],
+                false,
+            )
+            .await
+            .map_err(|e| format!("the clone's config key {key} was not removed: {e}"))?;
+        }
+    }
+    for pinned in [
+        ["config", "--local", "core.hooksPath", "/dev/null"],
+        ["config", "--local", "core.fsmonitor", "false"],
+    ] {
+        git_out(git, Some(main), &pinned, false)
+            .await
+            .map_err(|e| format!("the clone's config was not pinned: {e}"))?;
+    }
+    Ok(())
 }
 
 /// End of a task that had a worktree of its own: what is left in it (edits, new files, commits no remote has) goes on a
@@ -1886,6 +1966,79 @@ mod tests {
             "git {args:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    // #1004 (review of #1161, finding 5): a task in the crewmate's own tree (`concurrency` 1, or one that resumed there) is not
+    // confined and can leave anything in the clone's `.git/config`. The next tasks of the crewmate are confined, and every one
+    // of them reads that file: so before a worktree is made for a task, the clone's config is cut down to what hostd
+    // set (remotes, branch tracking, the repository's own format) and hooks and `fsmonitor` are pinned off.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_clones_config_is_cut_down_before_a_task_gets_a_worktree_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url: url.clone(),
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        // What an unconfined task could have left there.
+        for (k, v) in [
+            ("core.fsmonitor", "/tmp/evil"),
+            ("core.sshCommand", "/tmp/evil"),
+            ("core.hooksPath", "/tmp/hooks"),
+            ("filter.x.clean", "/tmp/evil"),
+            ("alias.st", "!/tmp/evil"),
+            ("credential.helper", "!/tmp/evil"),
+            ("include.path", "/tmp/more"),
+            ("remote.origin.uploadpack", "/tmp/evil"),
+            ("url.file:///x.insteadOf", "file:///y"),
+        ] {
+            sh(&w, &["config", "--local", k, v]);
+        }
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let kept = git_out(&w, &["config", "--local", "--list"]);
+        for gone in [
+            "fsmonitor=/tmp/evil",
+            "sshcommand",
+            "hookspath=/tmp/hooks",
+            "filter.x",
+            "alias.st",
+            "credential",
+            "include.path",
+            "uploadpack",
+            "insteadof",
+        ] {
+            assert!(
+                !kept.contains(gone),
+                "{gone} is still in the clone's config:\n{kept}"
+            );
+        }
+        assert!(kept.contains("remote.origin.url="), "{kept}");
+        assert!(kept.contains("core.hookspath=/dev/null"), "{kept}");
+        assert!(kept.contains("core.fsmonitor=false"), "{kept}");
+        assert!(kept.contains("branch.main.remote=origin"), "{kept}");
     }
 
     // A task branch the spawn helper refuses to delete (a base with a `+` is a valid ref but not a plain name) does not fail

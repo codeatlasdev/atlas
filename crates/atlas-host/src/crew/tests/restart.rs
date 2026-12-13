@@ -537,3 +537,75 @@ async fn finished_tasks_are_not_resumed() {
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1004 (review of #1161, finding 5): a task that a restart interrupted and that had no worktree of its own finishes in the
+// crewmate's own tree, which is the clone: the helper's write sandbox cannot confine it (that tree holds `.git/config` and
+// the hooks every other task reads). So it never runs beside another task of the crewmate, which would otherwise run what it
+// plants: its sibling starts when it has ended.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_resumed_in_the_crewmates_own_tree_runs_alone_and_its_sibling_waits() {
+    let _bin_lock = lock_agent_bin().await;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("order");
+    // Each task logs when it starts and ends (one line each, in one file), holds for a moment, and reports done.
+    let script = format!(
+        "CURL=/usr/bin/curl; echo \"start ${{ATLAS_PANE_KEY##*:}}\" >> {log}; /bin/sleep 1; echo \"end ${{ATLAS_PANE_KEY##*:}}\" >> {log}; {done}",
+        log = log.display(),
+        done = Hooks::new().done("ok").script()
+    );
+    r.engine("claude", &script);
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let client = super::fixture::daemon_with(&hostd, Some(setup.clone())).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    // Both tasks exist and the daemon dies while they run, with no worktree left for either.
+    r.engine("claude", "/bin/sleep 600");
+    let (a, b) = (
+        send(&client, &id, "one").await,
+        send(&client, &id, "two").await,
+    );
+    wait_task_state(&client, &id, &a, "running", atlas_core::scaling::HANG).await;
+    wait_task_state(&client, &id, &b, "running", atlas_core::scaling::HANG).await;
+    stop_daemon(client, &hostd).await;
+    for t in [&a, &b] {
+        strand(&hostd, &id, t, |t| {
+            running(t);
+            t.restarts = 1;
+            t.resumed = true;
+        });
+    }
+    r.engine("claude", &script);
+    let client = super::fixture::daemon_with(&hostd, Some(setup)).await;
+    for t in [&a, &b] {
+        wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await;
+    }
+    let lines: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    for pair in lines.chunks(2) {
+        let (start, end) = (pair[0].strip_prefix("start "), pair[1].strip_prefix("end "));
+        assert!(
+            start.is_some() && start == end,
+            "a task started beside another that was in the crewmate's own tree: {lines:?}"
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

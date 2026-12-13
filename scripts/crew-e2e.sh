@@ -1025,8 +1025,8 @@ echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403
 
 # (10e) #1004: the same two tasks, and the one that tries to plant what the other runs is refused by the kernel (the Landlock
 # write sandbox of the spawn helper) while it keeps working: its own tree and commits are written. Needs Landlock on the host
-# kernel; `write_sandbox.active` says it, and a host without it skips the check, never passes it.
-if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.active == true' >/dev/null; then
+# kernel; `write_sandbox.available` says it, and a host without it skips the check, never passes it.
+if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.available == true' >/dev/null; then
   hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
   T1=$(send_task "$CMC" "E2E_HANG 31347")
   wait_task "$CMC" "$T1" running 60

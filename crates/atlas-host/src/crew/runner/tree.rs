@@ -28,6 +28,31 @@ pub(crate) fn tasks_at_once(hub: &Hub, crewmate_id: &str) -> usize {
     tasks_at_once_of(&hub.crew.store, crewmate_id)
 }
 
+/// Whether `task` will work in the crewmate's own tree (`<dir>/work`, the clone itself) and not in a worktree of its own: an
+/// isolated crewmate's task on a Git project that is not given one. That is a task that resumes where it was (a restart, a wait
+/// for an answer) and had none, and every task of a crewmate that runs one at a time. It is not confined by the helper's write
+/// sandbox (its tree is the clone: `.git/config`, hooks), so the worker never runs it beside another task of the crewmate (#1004).
+/// The decision of `prompt::prepare_work_dir`, made before the task starts.
+pub(super) fn uses_main_tree(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &crate::crew::store::Task,
+) -> bool {
+    let iso = hub.crew.store.isolated(&crewmate.id);
+    if iso.is_none() || !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
+        return false;
+    }
+    let main = project::task_tree(&hub.crew.dir, &crewmate.id, None, iso.as_ref());
+    if project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref()) != main {
+        return false;
+    }
+    let resume =
+        task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
+    resume
+        || !(tasks_at_once(hub, &crewmate.id) > 1
+            || super::suspend::tree_taken(hub, &crewmate.id, &task.id))
+}
+
 /// End of a task: remove the worktree it had of its own, keeping what it left. Nothing for a task that had none.
 pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
     let iso = hub.crew.store.isolated(&crewmate.id);

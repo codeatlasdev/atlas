@@ -129,6 +129,8 @@ struct CrewmateRunner {
     /// Tasks suspended at a held call that the crewmate's other tasks wait for: a crewmate with no Git project has one work
     /// tree and a suspended task keeps it (`suspend::hold_queue`).
     holds: Vec<String>,
+    /// The task of `running` that works in the crewmate's own tree (`tree::uses_main_tree`), when there is one: it runs alone.
+    main: Option<String>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -145,6 +147,7 @@ impl CrewmateRunner {
             overlapped: vec![],
             unattended: vec![],
             holds: vec![],
+            main: None,
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
             #[cfg(test)]
@@ -546,6 +549,9 @@ impl Drop for Running {
             let mut map = self.hub.crew.runners.0.lock();
             map.get_mut(&self.crewmate_id).map(|runner| {
                 runner.running.retain(|t| *t != self.task_id);
+                if runner.main.as_deref() == Some(self.task_id.as_str()) {
+                    runner.main = None;
+                }
                 runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
@@ -616,6 +622,17 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
     loop {
         // How many may run now: read before the lock (a store read), applied under it.
         let at_once = tree::tasks_at_once(&hub, &crewmate.id);
+        // Whether the task at the head of the queue works in the crewmate's own tree: read before the lock, checked under it.
+        let head = hub
+            .crew
+            .runners
+            .0
+            .lock()
+            .get(&crewmate.id)
+            .and_then(|r| r.queue.front().cloned());
+        let head_main = head
+            .as_ref()
+            .is_some_and(|t| tree::uses_main_tree(&hub, &crewmate, t));
         let next = {
             let mut map = hub.crew.runners.0.lock();
             let runner = map
@@ -633,10 +650,24 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
-            if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty()
+            // A task in the crewmate's own tree is not confined (its tree is the clone), so it never runs beside another task
+            // and nothing starts beside it: whatever it plants, no task that is confined can run it (#1004).
+            let head_changed = runner.queue.front().map(|t| &t.id) != head.as_ref().map(|t| &t.id);
+            let alone = runner.running.is_empty();
+            let beside_ok = alone || (runner.main.is_none() && !head_main);
+            if head_changed && !runner.queue.is_empty() {
+                continue;
+            }
+            if !runner.queue.is_empty()
+                && runner.running.len() < at_once
+                && runner.holds.is_empty()
+                && beside_ok
             {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                if head_main {
+                    runner.main = Some(t.id.clone());
+                }
                 if runner.running.len() > 1 {
                     let all = runner.running.clone();
                     for id in all {

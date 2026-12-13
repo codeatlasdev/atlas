@@ -42,8 +42,9 @@ pub fn is_gate_run(argv: &[String]) -> bool {
 /// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`,
 /// `pull`), the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed
 /// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only as `branch -D` of the leftover or task branch
-/// of the crewmate the request runs as (`check_branch`; no other form of `branch` is accepted).
-pub const GIT_SUBCOMMANDS: [&str; 18] = [
+/// of the crewmate the request runs as (`check_branch`; no other form of `branch` is accepted), and `config`, only the three forms that
+/// cut the clone's own config down (`check_config`).
+pub const GIT_SUBCOMMANDS: [&str; 19] = [
     "clone",
     "fetch",
     "pull",
@@ -62,6 +63,7 @@ pub const GIT_SUBCOMMANDS: [&str; 18] = [
     "checkout",
     "add",
     "commit",
+    "config",
 ];
 /// Who a `git commit` of hostd's is (author and committer): the crewmate has no identity of its own configured, and
 /// the commit is Atlas's (the leftovers of a task), not the agent's.
@@ -271,6 +273,9 @@ pub fn check_git_in(root: &str, g: &GitReq) -> Result<(), Refused> {
     if sub == "branch" {
         check_branch(&g.user, &g.args)?;
     }
+    if sub == "config" {
+        check_config(&g.args)?;
+    }
     check_cwd(&g.cwd, &dir)?;
     if let Some(t) = &g.token
         && (t.is_empty()
@@ -331,6 +336,27 @@ fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
         Ok(())
     } else {
         refuse("not a leftover or task branch of this crewmate")
+    }
+}
+
+/// The only `git config` hostd needs, all of the clone's own file (`--local`): list the names set, remove one name, and pin the
+/// two settings that keep a clone's hooks and `fsmonitor` from running (`project::seal_clone`, #1004). Every other form (a
+/// value, `--global`, `--system`, a file, an include) is refused: `config` would otherwise write what git runs.
+fn check_config(args: &[String]) -> Result<(), Refused> {
+    let refuse = |why: &str| Err(Refused::BadGit(format!("config: {why}")));
+    let key = |k: &str| {
+        !k.is_empty() && !k.starts_with('-') && k.contains('.') && !k.contains(['\n', '\0'])
+    };
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a[1..] {
+        ["--local", "--list", "--name-only"] => Ok(()),
+        ["--local", "--unset-all", k] if key(k) => Ok(()),
+        ["--local", "core.hooksPath", "/dev/null"] | ["--local", "core.fsmonitor", "false"] => {
+            Ok(())
+        }
+        _ => refuse(
+            "only `--local --list --name-only`, `--local --unset-all <key>` and the pinned core.hooksPath and core.fsmonitor",
+        ),
     }
 }
 
@@ -612,13 +638,53 @@ mod tests {
         );
     }
 
+    // #1004: `config` writes what git runs (`core.fsmonitor`, `core.sshCommand`, an include), so the helper takes it in the three
+    // forms that cut the clone's config down and no other.
+    #[test]
+    fn a_config_request_is_only_what_seals_the_clone() {
+        for ok in [
+            vec!["config", "--local", "--list", "--name-only"],
+            vec!["config", "--local", "--unset-all", "core.sshCommand"],
+            vec!["config", "--local", "--unset-all", "remote.o.uploadpack"],
+            vec!["config", "--local", "core.hooksPath", "/dev/null"],
+            vec!["config", "--local", "core.fsmonitor", "false"],
+        ] {
+            assert_eq!(check(&Request::Git(git(&ok)), 100), Ok(()), "{ok:?}");
+        }
+        for bad in [
+            vec!["config"],
+            vec!["config", "core.fsmonitor", "/tmp/x"],
+            vec!["config", "--local", "core.fsmonitor", "/tmp/x"],
+            vec!["config", "--local", "core.hooksPath", "/tmp/hooks"],
+            vec!["config", "--local", "alias.x", "!sh"],
+            vec!["config", "--global", "--unset-all", "core.x"],
+            vec!["config", "--local", "--unset-all", "--file=/etc/x"],
+            vec!["config", "--local", "--unset-all", "nodot"],
+            vec!["config", "--local", "--list"],
+            vec!["config", "--local", "--get", "core.x"],
+            vec!["config", "-f", "/x", "--list", "--name-only"],
+        ] {
+            assert!(
+                matches!(
+                    check(&Request::Git(git(&bad)), 100),
+                    Err(Refused::BadGit(_))
+                ),
+                "{bad:?}"
+            );
+        }
+    }
+
     // The helper runs git as a crewmate for hostd, so what it accepts is the whole attack surface: a listed
     // subcommand first (never an option such as `-c` or `--exec-path`), data-only arguments, the crewmate's
     // own directory, a plain token, a bounded time.
     #[test]
     fn a_git_request_needs_an_allowed_subcommand_first_the_crewmates_directory_and_sane_limits() {
-        // `branch` is checked by its exact shape (`a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch`).
-        for sub in GIT_SUBCOMMANDS.into_iter().filter(|s| *s != "branch") {
+        // `branch` and `config` are checked by their exact shapes (`a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch`,
+        // `a_config_request_is_only_what_seals_the_clone`).
+        for sub in GIT_SUBCOMMANDS
+            .into_iter()
+            .filter(|s| !matches!(*s, "branch" | "config"))
+        {
             assert_eq!(
                 check(&Request::Git(git(&[sub, "--quiet"])), 100),
                 Ok(()),

@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
 
-final _fixture =
-    jsonDecode(File('../../testdata/crew/crew_toolchain.json').readAsStringSync())
-        as Map<String, dynamic>;
+final _fixture = jsonDecode(
+  File('../../testdata/crew/crew_toolchain.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 CrewToolchain _read(String key) =>
     CrewToolchain.fromJson((_fixture[key] as Map).cast<String, dynamic>());

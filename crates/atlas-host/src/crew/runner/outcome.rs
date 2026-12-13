@@ -227,7 +227,9 @@ pub(crate) fn finish_task(
         return;
     }
     task.finished_at = Some(now_s());
-    // Every ending lands here: the commands of this run are no evidence for any other.
+    // Every ending lands here: the commands of this run are no evidence for any other. What they created on GitHub
+    // is kept first (`crew::created`): the tape is the only place that says so.
+    crate::crew::created::note(hub, &crewmate.id, &task.id);
     hub.crew.tape.forget(&task.id);
     hub.crew.journal.forget(&task.id);
     // Its leases end with it (`crew::secrets`): a read after this is a new one, decided and audited again.

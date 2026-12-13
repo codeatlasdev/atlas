@@ -159,7 +159,7 @@ impl Drop for Tripwire {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_change_is_dry_run_on_a_recorded_task_and_nothing_outside_the_scratch_dir_changes()
 {
-    if crate::own_process::in_own_process() {
+    if atlas_core::own_process::in_own_process() {
         return;
     }
     let rig = rig("claude", "bypass").await;
@@ -447,7 +447,7 @@ async fn every_call_of_a_replay_is_decided_as_the_real_approval_path_decides_it(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_replay_is_refused_before_anything_runs() {
-    if crate::own_process::in_own_process() {
+    if atlas_core::own_process::in_own_process() {
         return;
     }
     let rig = rig("claude", "bypass").await;

@@ -7,13 +7,16 @@
 // whether the tool of a call was there to call and what it returned. The agent's request is the one that offers `Bash` (claude)
 // or `bash` (omp). argv[4], when it is more than 0, is a model that keeps at it: a call whose result is an error (an engine that has
 // not mounted a server's tools yet answers "not found") is made again, argv[4] milliseconds later and up to 40 times, until one
-// returns; then the model ends its turn.
+// returns; then the model ends its turn. argv[5], when given, is what each request reports as used, as JSON `{input, output,
+// cache_read, cache_write}` (Anthropic's `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
+// `cache_creation_input_tokens`): a test that reads the engine's usage back needs four numbers that differ.
 import fs from "node:fs";
 import http from "node:http";
 
 const calls = JSON.parse(process.argv[2]);
 const log = process.argv[3];
 const retry = Number(process.argv[4] || 0);
+const used = process.argv[5] ? JSON.parse(process.argv[5]) : null;
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 
 http
@@ -48,7 +51,7 @@ http
       if (call && again) await new Promise((r) => setTimeout(r, retry));
       res.writeHead(200, { "content-type": "text/event-stream" });
       sse(res, "message_start", {
-        message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } },
+        message: { id: "msg_fake", type: "message", role: "assistant", model: j.model || "fake", content: [], stop_reason: null, usage: used ? { input_tokens: used.input, output_tokens: 1, cache_read_input_tokens: used.cache_read, cache_creation_input_tokens: used.cache_write } : { input_tokens: 1, output_tokens: 1 } },
       });
       if (call) {
         sse(res, "content_block_start", { index: 0, content_block: { type: "tool_use", id: `toolu_${results.length}`, name: call.name, input: {} } });
@@ -58,7 +61,7 @@ http
         sse(res, "content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } });
       }
       sse(res, "content_block_stop", { index: 0 });
-      sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+      sse(res, "message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: used ? used.output : 1 } });
       sse(res, "message_stop", {});
       res.end();
     });

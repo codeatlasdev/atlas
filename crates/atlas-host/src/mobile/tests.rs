@@ -741,6 +741,35 @@ async fn settings_fixtures_are_the_real_payloads() {
     }
 }
 
+/// A phone that may not answer a prompt may not read what the call is for either: `agent_approval_input` is `approve`, like
+/// `agent_approve`. One that may reaches the command (which then says the request is not waiting).
+#[tokio::test]
+async fn agent_approval_input_needs_the_approve_scope_like_the_answer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, mut phone, node) = paired(tmp.path()).await;
+    c.call(
+        "mobile_set_scopes",
+        json!({"node_id": node, "scopes": ["read"]}),
+    )
+    .await
+    .unwrap();
+    let args = json!({"pane": "p1", "req": "nope"});
+    let r = phone
+        .call("agent_approval_input", args.clone())
+        .await
+        .unwrap();
+    assert_eq!(r["error"], "forbidden: approve", "{r}");
+    c.call(
+        "mobile_set_scopes",
+        json!({"node_id": node, "scopes": ["read", "approve"]}),
+    )
+    .await
+    .unwrap();
+    let r = phone.call("agent_approval_input", args).await.unwrap();
+    assert_eq!(r["error"], "no such pending request", "{r}");
+    c.call("shutdown", json!({})).await.ok();
+}
+
 /// A paired phone with only Read scope gets forbidden: act on crewmate_task.
 #[tokio::test]
 async fn crewmate_task_requires_act_scope() {

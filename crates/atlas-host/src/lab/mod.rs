@@ -66,6 +66,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::AgentSend { .. }
         | C::AgentInterrupt { .. }
         | C::AgentApprove { .. }
+        | C::AgentApprovalInput { .. }
         | C::AgentApproveVoice { .. }
         | C::AgentLaunch { .. }
         | C::PtyOpen { .. }

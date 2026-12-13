@@ -139,16 +139,20 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
         crewmates.where((c) => c.id == id).firstOrNull?.name;
     return Scaffold(
       appBar: AppBar(title: Text(l.mobile_crew_knowledge_title)),
-      body: AsyncView(
-        value: list,
-        errorTitle: list.error is KnowledgeUnsupported
-            ? l.mobile_crew_knowledge_older_server
-            : l.mobile_crew_knowledge_read_failed,
-        onRetry: list.error is KnowledgeUnsupported
-            ? null
-            : () => ref.invalidate(knowledgeProvider(widget.device)),
-        data: (data) => _body(context, data, nameOf),
-      ),
+      // A server from before organization memory is not a failure: say so as a state of the screen, like Digests does
+      // (the generic error view turned the sentence into "Couldn't this crew server is older..." and printed the
+      // exception's class name).
+      body: list.error is KnowledgeUnsupported
+          ? EmptyState(
+              title: l.mobile_crew_knowledge_title,
+              message: l.mobile_crew_knowledge_older_server,
+            )
+          : AsyncView(
+              value: list,
+              errorTitle: l.mobile_crew_knowledge_read_failed,
+              onRetry: () => ref.invalidate(knowledgeProvider(widget.device)),
+              data: (data) => _body(context, data, nameOf),
+            ),
     );
   }
 

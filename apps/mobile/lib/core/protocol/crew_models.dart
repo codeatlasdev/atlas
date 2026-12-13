@@ -13,8 +13,14 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 class CrewmatePendingApproval {
   final String req;
   final String? toolName;
+
+  /// Null when the event left the input out because it was too large ([inputOmitted] says so, and `agent_approval_input` reads
+  /// it).
   final dynamic toolInput;
   final String paneKey;
+
+  /// hostd's own word that the input was left out (never the shape of [toolInput]): its size and digest.
+  final ApprovalInputOmitted? inputOmitted;
 
   /// Set when a rail forced the question (protected path, a task that never auto-runs): no mode removes it, and
   /// "Allow for this task" does not apply to it.
@@ -37,6 +43,7 @@ class CrewmatePendingApproval {
     this.toolName,
     this.toolInput,
     required this.paneKey,
+    this.inputOmitted,
     this.rail,
     this.actionHash,
     this.ruleId,
@@ -57,6 +64,7 @@ class CrewmatePendingApproval {
         toolName: j['tool_name'] as String?,
         toolInput: j['tool_input'],
         paneKey: j['pane_key'] as String? ?? '',
+        inputOmitted: ApprovalInputOmitted.tryParse(j['tool_input_omitted']),
         rail: ApprovalRail.tryParse(j['rail']),
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,

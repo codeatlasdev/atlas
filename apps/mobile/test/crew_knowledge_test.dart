@@ -161,6 +161,35 @@ void main() {
   );
 
   testWidgets(
+    'a server from before organization memory says so, not "Couldn\'t this crew server..."',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      await t.pumpWidget(
+        demoWrap(
+          const CrewKnowledgeScreen(device: mac),
+          [mac],
+          overrides: [
+            knowledgeProvider(
+              mac,
+            ).overrideWith((ref) async => throw const KnowledgeUnsupported()),
+          ],
+        ),
+      );
+      await settle(t);
+      expect(
+        find.text(
+          'This crew server is older and has no organization memory. Update it first.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining("Couldn't"), findsNothing);
+      expect(find.textContaining('KnowledgeUnsupported'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+    },
+  );
+
+  testWidgets(
     'the read tab lists what crewmates read, with no approve button',
     (t) async {
       await open(t);

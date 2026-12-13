@@ -59,6 +59,7 @@ pub(crate) use slots::BUSY as SERVER_BUSY;
 #[cfg(all(test, unix))]
 pub(crate) use slots::TEST_MAX_AGENTS;
 mod summary;
+pub(crate) use summary::Health as SummaryHealth;
 pub(crate) mod suspend;
 mod tape;
 mod tree;
@@ -109,7 +110,8 @@ pub(crate) use testing::TEST_AFTER_SESSION_SAVED;
 #[cfg(all(test, unix))]
 pub(crate) use testing::{
     TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN, TEST_PAUSE_AFTER_SPAWN,
-    TEST_PAUSE_BEFORE_SPAWN, set_test_agent_bin, set_test_summarizer_bin,
+    TEST_PAUSE_BEFORE_REGISTER, TEST_PAUSE_BEFORE_SPAWN, set_test_agent_bin,
+    set_test_summarizer_bin,
 };
 
 /// 2-hour hard timeout per task.

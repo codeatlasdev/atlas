@@ -26,6 +26,8 @@ pub mod hygiene;
 pub mod ipc;
 pub mod lang;
 pub mod login_env;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod own_process;
 pub mod paths;
 pub mod pkgowner;
 pub mod pkgstore;
@@ -41,6 +43,7 @@ pub mod release_verify;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod scaling;
 pub mod seed;
+pub mod sock_diag;
 pub mod ssh;
 pub mod ssh_config;
 pub mod sshsig;

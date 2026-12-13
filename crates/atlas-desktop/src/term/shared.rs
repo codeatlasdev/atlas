@@ -100,6 +100,13 @@ impl Shared {
         });
     }
 
+    /// Wake the render thread for a change it reads outside `State` (the `placement`: a view hidden or shown). The
+    /// notify goes out after taking the `State` lock, which the thread holds from its check of that change to its
+    /// wait: a bare `notify_one` between the two is lost and the thread sleeps through the change (#1200).
+    pub(super) fn wake_for_placement(&self) {
+        self.update(|_| {});
+    }
+
     pub(super) fn update(&self, f: impl FnOnce(&mut State)) {
         f(&mut self.state.lock());
         self.wake.notify_one();

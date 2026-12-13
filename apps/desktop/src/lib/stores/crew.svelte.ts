@@ -926,15 +926,19 @@ class CrewStore {
 	 * computer forgets the failed pins; the next sync pins the current heads. A server that cannot record it is not
 	 * accepted (the warning stays).
 	 */
-	async acceptAuditHistory(key: string): Promise<void> {
+	async acceptAuditHistory(key: string, changes?: ChainChange[]): Promise<void> {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
 		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
-		await acceptAuditChain(key, this.servers[idx].auditChanges ?? [], (cmd, args) =>
-			hostCall(cmd, { ...hostArgs(key), ...args }),
-		);
-		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
-		await this.checkAuditChain(key, true);
+		try {
+			await acceptAuditChain(key, changes ?? this.servers[idx].auditChanges ?? [], (cmd, args) =>
+				hostCall(cmd, { ...hostArgs(key), ...args }),
+			);
+			this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
+		} finally {
+			// What was accepted is gone from the list and what the server refused is still there: look again either way.
+			await this.checkAuditChain(key, true);
+		}
 	}
 
 	/** `crew_audit_verify` for the selected crewmate's log (and its key custody), for the Audit section. */

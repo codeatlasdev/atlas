@@ -9,7 +9,8 @@ import 'package:atlas_mobile/core/protocol/crew_text.dart';
 // by Rust (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::stream_sync), never by hand; the desktop reads the
 // same files.
 List<dynamic> list(String name) =>
-    jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as List<dynamic>;
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
+        as List<dynamic>;
 Map<String, dynamic> obj(String name) =>
     jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;

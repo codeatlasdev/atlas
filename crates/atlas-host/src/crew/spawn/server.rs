@@ -425,6 +425,7 @@ impl Drop for Slot<'_> {
 }
 
 /// The cgroups of the gates a confined task ran, by (crewmate user, task): `EndTask` kills them with the task's own.
+#[cfg(target_os = "linux")]
 type HeavyLeaves = HashMap<(String, String), Vec<Arc<cgroup::Leaf>>>;
 
 /// The helper: configuration plus the sessions it started.

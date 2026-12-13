@@ -448,5 +448,6 @@ pub(crate) fn skipped(why: std::fmt::Arguments<'_>) {
         std::env::var_os("ATLAS_REQUIRE_ROOT_TESTS").is_none(),
         "skipped: {why} (ATLAS_REQUIRE_ROOT_TESTS is set: the root job must run every root test)"
     );
+    // i18n-ignore: test output
     eprintln!("skipped: {why}");
 }

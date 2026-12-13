@@ -180,6 +180,7 @@ pub(crate) async fn listen_ipv6_only() -> Option<(tokio::net::TcpListener, tokio
                     !std::env::var("ATLAS_REQUIRE_IPV6").is_ok_and(|v| v == "1"),
                     "ATLAS_REQUIRE_IPV6=1 but this host cannot listen on [::1]: {e}"
                 );
+                // i18n-ignore: a test diagnostic, never shown to a user
                 eprintln!("skipped: this host has no IPv6 loopback ({e})");
                 return None;
             }

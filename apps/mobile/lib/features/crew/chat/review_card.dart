@@ -27,7 +27,9 @@ class TaskReviewCard extends StatelessWidget {
     final l10n = context.l10n;
     final mono = t.bodySmall!.copyWith(fontFamily: 'monospace', color: c.text);
     final profile = review.profileStatus;
-    final gateColor = review.gatePassed || review.gateRunning ? c.text : c.error;
+    final gateColor = review.gatePassed || review.gateRunning
+        ? c.text
+        : c.error;
     return CrewmateCardFrame(
       children: [
         Text(

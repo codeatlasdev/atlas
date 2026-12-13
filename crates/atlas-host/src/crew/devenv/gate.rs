@@ -271,6 +271,33 @@ impl Run {
     }
 }
 
+/// Test only: a run of `task` of `crewmate` that goes on until the returned guard is dropped (what `gate_status` with `wait`
+/// holds a call for).
+#[cfg(all(test, unix))]
+pub(crate) fn register_running_for_test(
+    runs: &Runs,
+    crewmate: &str,
+    task: &str,
+    id: &str,
+) -> Box<dyn std::any::Any + Send> {
+    let (tx, rx) = watch::channel::<Option<Done>>(None);
+    runs.insert(
+        id.to_string(),
+        Run {
+            n: 0,
+            crewmate_id: crewmate.to_string(),
+            task_id: task.to_string(),
+            command: "gate".to_string(),
+            label: "test".to_string(),
+            started_at: crate::crew::now_s(),
+            stopped: Default::default(),
+            cancel: TurnCancel::new(),
+            done: rx,
+        },
+    );
+    Box::new(tx)
+}
+
 /// The runs of the gate of every task, by run id (`CrewHub::gates`).
 #[derive(Default)]
 pub(crate) struct Runs {

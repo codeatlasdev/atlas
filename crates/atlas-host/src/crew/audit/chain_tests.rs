@@ -1399,9 +1399,20 @@ fn a_listed_line_that_rotated_into_an_archive_is_still_accepted_and_a_pinless_on
             ("crewmate:c2", (0, zero.as_str()), (line.0, line.1.as_str())),
         ],
     );
+    // Each answer with its reason: the archived line must be accepted (without the archive read it is refused as "not a
+    // deletion line of the crew log"), and a wrong hash is refused for that same reason.
+    let answers: Vec<String> = done
+        .iter()
+        .map(|r| match r {
+            Ok(()) => "accepted".to_string(),
+            Err(Refused::Invalid(what)) => (*what).to_string(),
+            Err(Refused::Key(e)) => e.to_string(),
+        })
+        .collect();
     assert_eq!(
-        done.iter().map(Result::is_ok).collect::<Vec<_>>(),
-        [false, true]
+        answers,
+        ["not a deletion line of the crew log", "accepted"],
+        "the line sits in an archive"
     );
     let recorded: Value = serde_json::from_str(lines(&a.path(None)).last().unwrap()).unwrap();
     assert_eq!(recorded["kind"], "audit_history_accepted");

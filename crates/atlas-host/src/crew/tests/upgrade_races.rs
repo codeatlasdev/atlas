@@ -56,6 +56,45 @@ async fn send(client: &crate::HostClient, id: &str, prompt: &str) -> String {
         .to_string()
 }
 
+// Incident (CI run 49153822021, #1202; 1 in 20 on a loaded Linux box): the agent runs from the spawn, and its first hook call
+// can be served before the runner registers its session. An `upgrade` that took the sessions in that window handed over none:
+// `handed_off: 0`, the pty's master closed with the old hostd and the agent died. The pause holds the runner between the
+// spawn and the registration; the snapshot the handover takes must wait for it and so contain the running agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handover_taken_while_an_agent_is_spawning_still_moves_that_agent() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let started = tmp.path().join("started");
+    let script = Hooks::new()
+        .shell(&format!("touch {}", started.display()))
+        .shell("exec sleep 600")
+        .script();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = create_crewmate(&client, "Spawning").await;
+    crate::crew::runner::TEST_PAUSE_BEFORE_REGISTER.set(Some(Duration::from_millis(1500)));
+    send(&client, &id, "go").await;
+    wait_for("the agent to run", || started.exists()).await;
+    assert!(
+        hub.sessions.lock().is_empty(),
+        "the pause did not hold the registration"
+    );
+
+    let to_hand = {
+        let hub = hub.clone();
+        tokio::task::spawn_blocking(move || hub.sessions_to_hand())
+            .await
+            .unwrap()
+    };
+    assert_eq!(to_hand.len(), 1, "the agent that was starting was left out");
+    assert!(to_hand[0].exited().is_none());
+    crate::crew::runner::TEST_PAUSE_BEFORE_REGISTER.set(None);
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Finding 1. The turn that ends frees its slot, and a task that waited for one wakes: it must not start a turn on a hostd that
 // handed over (the exit would leave it running while the successor resumes the task).
 #[tokio::test(flavor = "multi_thread")]

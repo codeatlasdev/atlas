@@ -83,6 +83,9 @@ pub(crate) struct Hub {
     /// and [`Hub::register_session`] registers one under: a session registered after that was not killed, so the
     /// registration refuses it (`false`) and its starter ends it.
     closing: AtomicBool,
+    /// Held (shared) by whoever spawns an agent across its spawn and `register_session`, so [`Hub::sessions_to_hand`] never
+    /// sees the one in between. Never held across an await.
+    pub(crate) spawning: parking_lot::RwLock<()>,
     /// Signalled once the successor has taken the ptys: `serve` returns without killing.
     handed_off: Arc<Notify>,
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
@@ -151,6 +154,7 @@ impl Hub {
             hello_timeout: HELLO_TIMEOUT,
             stop: Notify::new(),
             closing: AtomicBool::new(false),
+            spawning: parking_lot::RwLock::new(()),
             handed_off: Arc::new(Notify::new()),
             upgraded: tokio::sync::Mutex::new(false),
             lock,
@@ -261,6 +265,14 @@ impl Hub {
             self.subscribers.lock().len(),
             self.mobile.paired_count(),
         )
+    }
+
+    /// The sessions a live upgrade moves. A crew agent is a running process from its spawn and registered a moment later:
+    /// the spawner holds `spawning` for both, so taking it here waits for the one in flight instead of missing its agent.
+    #[cfg(unix)]
+    pub(crate) fn sessions_to_hand(&self) -> Vec<Arc<Session>> {
+        let _no_spawn_between = self.spawning.write();
+        self.sessions_snapshot()
     }
 
     pub(crate) fn sessions_snapshot(&self) -> Vec<Arc<Session>> {
@@ -869,6 +881,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         hello_timeout: opts.hello_timeout.unwrap_or(HELLO_TIMEOUT),
         stop: Notify::new(),
         closing: AtomicBool::new(false),
+        spawning: parking_lot::RwLock::new(()),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
         lock,

@@ -207,7 +207,7 @@ done
 
     #[tokio::test]
     async fn lsp_commands_and_pushes_over_the_wire() {
-        if crate::own_process::in_own_process() {
+        if atlas_core::own_process::in_own_process() {
             return;
         }
         let tmp = tempfile::tempdir().unwrap();

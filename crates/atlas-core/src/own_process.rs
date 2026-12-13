@@ -11,12 +11,14 @@ use std::process::Command;
 const MARK: &str = "ATLAS_TEST_OWN_PROCESS";
 
 /// `false` in the child that runs the test body; in any other process, runs the calling test in a child and returns `true`.
-pub(crate) fn in_own_process() -> bool {
+pub fn in_own_process() -> bool {
     let name = std::thread::current()
         .name()
         .expect("a test runs on a thread named after it")
         .to_owned();
-    if std::env::var(MARK).as_deref() == Ok(name.as_str()) {
+    // The child, or a runner that gives every test a process of its own (nextest).
+    if std::env::var(MARK).as_deref() == Ok(name.as_str()) || std::env::var_os("NEXTEST").is_some()
+    {
         return false;
     }
     let out = Command::new(std::env::current_exe().unwrap())
@@ -39,12 +41,12 @@ mod tests {
     #[test]
     fn a_test_that_sets_path_does_not_set_it_for_the_process_that_ran_it() {
         let before = std::env::var_os("PATH");
-        if !super::in_own_process() {
-            // SAFETY: this is the child, which runs this one test.
+        let alone = !super::in_own_process();
+        if alone {
+            // SAFETY: this process runs this one test.
             unsafe { std::env::set_var("PATH", "/nowhere") };
         }
-        let in_child = std::env::var_os(super::MARK).is_some();
-        let expected = if in_child {
+        let expected = if alone {
             Some("/nowhere".into())
         } else {
             before

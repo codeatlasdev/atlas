@@ -170,7 +170,7 @@
 			</div>
 		{/if}
 	{:else if accepted.length}
-		{#each accepted as a (a.log + a.at)}
+		{#each accepted as a (a.log + a.seq + a.at)}
 			<p class="row-hint">
 				{m.crew_settings_audit_chain_accepted_before({ log: a.log, seq: a.seq, when: when(a.at) })}
 			</p>

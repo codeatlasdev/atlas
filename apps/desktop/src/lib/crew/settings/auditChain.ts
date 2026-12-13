@@ -899,12 +899,12 @@ export function changeStatusLabel(c: ChainChange): string {
 /** What the accept dialog says of one row: the history it replaces, the deletion line it calls false, or the overflow. */
 export function acceptRowText(c: ChainChange): string {
 	if (c.status === "contradicted") {
-		return c.line
-			? m.crew_settings_audit_chain_accept_deleted_row({
-					id: c.log.slice("crewmate:".length),
-					seq: c.line.seq,
-				})
-			: m.crew_settings_audit_chain_accept_more_row();
+		if (!c.line) return m.crew_settings_audit_chain_accept_more_row();
+		const args = { id: c.log.slice("crewmate:".length), seq: c.line.seq };
+		// No pin of that crewmate's log on this computer: accepted by the line alone.
+		return c.head
+			? m.crew_settings_audit_chain_accept_deleted_row(args)
+			: m.crew_settings_audit_chain_accept_deleted_row_no_pin(args);
 	}
 	if (!c.head) return c.log;
 	return m.crew_settings_audit_chain_accept_row({
@@ -1066,8 +1066,9 @@ export function loadAccepted(host: string): AcceptedHistory[] {
  * The person confirmed `changes`: the server records who accepted them (`crew_audit_accept`; a server that cannot is
  * not accepted and the pins stay), then this computer forgets the failed pins (the next sync pins the current heads)
  * and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this computer holds
- * of that crewmate's log (old and new head alike) and naming the line: one the server refuses stays an alert and does
- * not stop the others; a row with no pin to record it against is left as it is. The pins are never touched by it.
+ * of that crewmate's log (old and new head alike) and naming the line, the whole list in one call: one the server
+ * refuses stays an alert and does not stop the others. A row with no pin of that log (it is gone, or was never pinned)
+ * goes by its line alone and the server records it only for a log it does not have. The pins are never touched by it.
  */
 export async function acceptAuditChain(
 	key: string,
@@ -1155,9 +1156,10 @@ export async function acceptAuditChain(
 	}
 	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));
 	const kept = [
-		...[...history, ...done].map(({ log, seq, hash, status, head }) => ({
+		...[...history, ...done].map(({ log, seq, hash, status, head, line }) => ({
 			log,
-			seq,
+			// A contradicted row is the deletion line that was accepted (its pin may be none): say that line's seq.
+			seq: status === "contradicted" && line ? line.seq : seq,
 			hash,
 			status,
 			head,

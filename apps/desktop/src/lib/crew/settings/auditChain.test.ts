@@ -23,6 +23,7 @@ import {
 	keyState,
 	hasAuditChainCap,
 	headArgs,
+	loadAccepted,
 	loadPins,
 	parseVerify,
 	savePins,
@@ -615,6 +616,29 @@ describe("owner-side pins", () => {
 			Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
 		}
 		expect(JSON.parse(storage.getItem("crew:audit-accepted-lines:s2"))).toEqual([line]);
+	});
+
+	// #1054 security review round 4 (F3): a row accepted by its line alone is marked in the dialog, and the accepted
+	// history says the deletion line's seq (the pin seq of such a row is 0).
+	test("a pin-less row is marked in the dialog and the accepted history names the line", async () => {
+		const withPin = {
+			log: "crewmate:c9",
+			seq: 4,
+			hash: "e".repeat(64),
+			status: "contradicted",
+			head: { seq: 4, hash: "e".repeat(64) },
+			line: { seq: 12, hash: "d".repeat(64) },
+			since: NOW,
+			fresh: true,
+		};
+		const noPin = { ...withPin, seq: 0, hash: "", head: undefined };
+		expect(acceptRowText(noPin)).not.toBe(acceptRowText(withPin));
+		expect(acceptRowText(noPin)).toContain("no pin");
+		expect(acceptRowText(withPin)).not.toContain("no pin");
+		const storage = globalThis.localStorage;
+		storage.setItem("crew:audit-contradicted:f3", JSON.stringify([{ id: "c9", ...noPin.line, since: NOW }]));
+		await acceptAuditChain("f3", [noPin], async () => ({ refused: [] }));
+		expect(loadAccepted("f3")[0]).toMatchObject({ log: "crewmate:c9", seq: 12 });
 	});
 
 	// The overflow row has a label of its own (it is no crewmate's).

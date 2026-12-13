@@ -1157,6 +1157,33 @@ void main() {
     expect(store['key-alerted'], 'SHA256:new');
   });
 
+  // #1054 security review round 4 (F3): the accepted history names the deletion line's seq, not the pin's (none: 0).
+  test(
+    'the accepted history of a pin-less contradiction names the deletion line',
+    () {
+      final noPin = ChainChange(
+        log: 'crewmate:c9',
+        seq: 0,
+        hash: '',
+        status: 'contradicted',
+        lineSeq: 12,
+        lineHash: _sha('a'),
+        since: now,
+        fresh: true,
+      );
+      expect(acceptedEntry(noPin, now).seq, 12);
+      final changed = ChainChange(
+        log: 'crew',
+        seq: 7,
+        hash: 'e' * 64,
+        status: 'changed',
+        since: now,
+        fresh: true,
+      );
+      expect(acceptedEntry(changed, now).seq, 7);
+    },
+  );
+
   // #1054 security review (N4): every row says what it is, with the line's seq; the overflow row is not a crewmate.
   test(
     'the overflow row is a row of its own and the others carry the line seq',

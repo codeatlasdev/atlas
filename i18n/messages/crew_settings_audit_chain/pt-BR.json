@@ -2,6 +2,7 @@
 	"crew_settings_audit_chain_accept": "Aceitar o novo histórico",
 	"crew_settings_audit_chain_accept_confirm": "Sim, aceitar",
 	"crew_settings_audit_chain_accept_deleted_row": "{id}: o log do crew diz que foi apagado (linha {seq}), mas o log dele ainda existe",
+	"crew_settings_audit_chain_accept_deleted_row_no_pin": "{id}: o log do crew diz que foi apagado (linha {seq}). Este computador não tem pin do log dele, então a linha é aceita sozinha; o servidor a registra apenas se esse log não existir mais.",
 	"crew_settings_audit_chain_accept_hint": "Aceitar fixa o que o servidor mostra agora e registra quem aceitou no log de auditoria do servidor.",
 	"crew_settings_audit_chain_accept_more_row": "Há mais linhas de exclusão do que as listadas aqui. Aceitar registra as listadas e limpa as que não podem ser listadas; a próxima verificação lista as demais.",
 	"crew_settings_audit_chain_accept_row": "{log}: linha {seq} fixada ({hash}), o log agora termina na linha {head} ({headHash})",

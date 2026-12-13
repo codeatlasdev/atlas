@@ -107,13 +107,19 @@ impl Audit {
     }
 
     /// [`Self::accept_contradicted`] for a list: the crew log is read once, and each line is recorded or refused on its
-    /// own (the answers are in the order of `items`).
+    /// own (the answers are in the order of `items`). A line that is not in the live and rotated files is looked for in
+    /// the archives, which are unpacked once for the whole call and only when a line asked for is missing (one that
+    /// was listed and has since rotated into an archive must stay acceptable; the caller is the owner and a call takes
+    /// at most 100 lines). A pin of `(0, 64 zeros)` is a line accepted without a pin (its log is gone): recorded with
+    /// `by_line`, and refused while the server has the log.
     pub(crate) fn accept_contradicted_many(
         &self,
         by: &Value,
         items: &[Contradicted<'_>],
     ) -> Vec<Result<(), Refused>> {
-        let crew = self.lines_of(&self.path(None), false);
+        let crew_path = self.path(None);
+        let mut crew = self.lines_of(&crew_path, false);
+        let mut archived = false;
         let logs = self.logs(None, true, true);
         items
             .iter()
@@ -124,6 +130,10 @@ impl Audit {
                     .ok_or(Refused::Invalid("not a crewmate log"))?;
                 if !hex64(pin.1) || !hex64(line.1) {
                     return Err(Refused::Invalid("two SHA-256 hashes"));
+                }
+                if !crew.iter().any(|l| is_deletion_of(l, id, line)) && !archived {
+                    archived = true;
+                    crew = self.lines_of(&crew_path, true);
                 }
                 if !crew.iter().any(|l| is_deletion_of(l, id, line)) {
                     return Err(Refused::Invalid("not a deletion line of the crew log"));
@@ -144,6 +154,7 @@ impl Audit {
                     json!({
                         "by": by,
                         "log": log, "reason": "contradicted",
+                        "by_line": pin.0 == 0 && pin.1.bytes().all(|b| b == b'0'),
                         "pinned_seq": pin.0, "pinned_hash": pin.1,
                         "new_head": {"seq": pin.0, "hash": pin.1},
                         "deletion": {"seq": line.0, "hash": line.1},

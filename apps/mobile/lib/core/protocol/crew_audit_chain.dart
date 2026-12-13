@@ -198,6 +198,16 @@ class AcceptedHistory {
   }
 }
 
+/// What the accepted history keeps of an accepted [change]. A contradicted row is the deletion line that was accepted (its
+/// pin may be none, seq 0): it says that line's seq.
+AcceptedHistory acceptedEntry(ChainChange change, int now) => AcceptedHistory(
+  log: change.log,
+  seq: change.status == 'contradicted'
+      ? change.lineSeq ?? change.seq
+      : change.seq,
+  at: now,
+);
+
 List<AcceptedHistory> decodeAccepted(String? text) {
   if (text == null || text.isEmpty) return const [];
   try {

@@ -295,6 +295,11 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
     if (x.status == 'contradicted') {
       return x.lineSeq == null
           ? l.mobile_crew_audit_chain_accept_more_row
+          : x.headSeq == null
+          ? l.mobile_crew_audit_chain_accept_deleted_row_no_pin(
+              x.log.replaceFirst('crewmate:', ''),
+              x.lineSeq!,
+            )
           : l.mobile_crew_audit_chain_accept_deleted_row(
               x.log.replaceFirst('crewmate:', ''),
               x.lineSeq!,

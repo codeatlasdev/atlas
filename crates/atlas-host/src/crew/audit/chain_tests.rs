@@ -1360,3 +1360,51 @@ fn a_deletion_line_accepted_by_itself_is_recorded_only_for_a_log_that_is_gone() 
         [false, false, true]
     );
 }
+
+// #1054 security review round 4 (F1, F2): a listed line that has since rotated into an archive of the crew log is still
+// accepted (it would otherwise be stuck for good), and a line accepted without a pin says so in the record.
+#[test]
+fn a_listed_line_that_rotated_into_an_archive_is_still_accepted_and_a_pinless_one_says_so() {
+    let f = fx();
+    let a = small(&f);
+    enroll(&f, "c2", "two");
+    a.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": "c2", "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+    );
+    let planted = lines(&a.path(None)).pop().unwrap();
+    let line = (
+        serde_json::from_str::<Value>(&planted).unwrap()["seq"]
+            .as_u64()
+            .unwrap(),
+        ac::hash_line(&planted),
+    );
+    // The crew log grows past what it keeps as text: the line is in an archive now.
+    write_n(&a, None, 400);
+    a.flush_archives();
+    assert!(
+        !a.lines_of(&a.path(None), false).contains(&planted),
+        "the test must archive the line"
+    );
+    assert!(a.lines_of(&a.path(None), true).contains(&planted));
+    std::fs::remove_dir_all(f.store.crewmate_dir("c2")).unwrap();
+    let by = json!({"kind": "person", "by": "cli"});
+    let zero = "0".repeat(64);
+    let wrong = "a".repeat(64);
+    let done = a.accept_contradicted_many(
+        &by,
+        &[
+            ("crewmate:c2", (0, zero.as_str()), (line.0, wrong.as_str())),
+            ("crewmate:c2", (0, zero.as_str()), (line.0, line.1.as_str())),
+        ],
+    );
+    assert_eq!(
+        done.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [false, true]
+    );
+    let recorded: Value = serde_json::from_str(lines(&a.path(None)).last().unwrap()).unwrap();
+    assert_eq!(recorded["kind"], "audit_history_accepted");
+    assert_eq!(recorded["by_line"], true);
+    assert_eq!(recorded["deletion"]["seq"], line.0);
+}

@@ -2,6 +2,7 @@
 	"crew_settings_audit_chain_accept": "Audit section: stop warning about a changed history and pin the current one",
 	"crew_settings_audit_chain_accept_confirm": "Audit chain: confirm accepting",
 	"crew_settings_audit_chain_accept_deleted_row": "Audit section, accept dialog: one row for a crewmate_deleted line of the crew log that the crewmate's live log contradicts; {id} is the crewmate, {seq} the line of the crew log",
+	"crew_settings_audit_chain_accept_deleted_row_no_pin": "Audit section, accept dialog: row for a false crewmate_deleted line with no pin of the crewmate's log on this computer; {id} is the crewmate, {seq} the line of the crew log",
 	"crew_settings_audit_chain_accept_hint": "Audit chain: what accepting does",
 	"crew_settings_audit_chain_accept_more_row": "Audit section, accept dialog: the row for more false deletion lines than the list holds",
 	"crew_settings_audit_chain_accept_row": "Audit chain: one failed pin and the head it would be replaced by",

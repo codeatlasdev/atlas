@@ -354,8 +354,9 @@ final auditAcceptedProvider = FutureProvider.autoDispose
 /// cannot is not accepted and the warning stays), then this phone forgets the failed pins (the next read pins the
 /// current heads) and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this
 /// phone holds of that crewmate's log (old and new head alike), naming the line, the whole list in one call; a line the
-/// server refuses stays an alert and does not stop the others, a row with no pin to record it against is left as it is,
-/// and the pins are never touched by it.
+/// server refuses stays an alert and does not stop the others, a row with no pin of that log (it is gone, or was never
+/// pinned) goes by its line alone (the server records it only for a log it does not have), and the pins are never
+/// touched by it.
 Future<void> acceptAuditHistory(
   WidgetRef ref,
   AuditScope scope,
@@ -435,8 +436,7 @@ Future<void> acceptAuditHistory(
   await prefs?.setString(
     _acceptedKey(scope.device),
     encodeAccepted([
-      for (final c in [...history, ...done])
-        AcceptedHistory(log: c.log, seq: c.seq, at: now),
+      for (final c in [...history, ...done]) acceptedEntry(c, now),
       ...decodeAccepted(await prefs.getString(_acceptedKey(scope.device))),
     ]),
   );

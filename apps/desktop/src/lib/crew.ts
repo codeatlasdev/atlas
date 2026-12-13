@@ -234,7 +234,10 @@ export interface CrewmateEngine {
 export interface PendingApproval {
 	req: string;
 	tool_name: string;
+	/** `null` when the event left the input out because it was too large: `tool_input_omitted` says so, and `agent_approval_input` reads it. */
 	tool_input: unknown;
+	/** hostd's own word that the input was left out (never the shape of `tool_input`): its size and SHA-256. */
+	tool_input_omitted?: { bytes: number; sha256: string };
 	pane_key: string;
 	/** Set when a rail forced the question (no mode would have allowed it). */
 	rail?: ApprovalRail;

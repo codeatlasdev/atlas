@@ -1,4 +1,4 @@
-//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `missed`, `quiet_ok`.
+//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `max_queued`, `missed`, `quiet_ok`.
 //!
 //! On the wire they are fields of the [`Trigger`](super::Trigger), next to its prompt. On disk they are not in
 //! `crewmate.json`: a rolled-back hostd rewrites that file through its own structs and drops the fields it does not
@@ -39,6 +39,12 @@ pub struct Gate {
     /// The most runs it starts in any hour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_per_hour: Option<u32>,
+    /// The most tasks of this automation that wait in the queue at once (#1057); a start past it is skipped. Absent:
+    /// one for a schedule, an interval and an after-crewmate chain (a round that finds the last one still waiting adds
+    /// nothing), none for the kinds whose every event is its own (a webhook, a GitHub event, a file, a service), and
+    /// none for a schedule or interval that asked for `missed: catch_up` (it wants every occurrence run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_queued: Option<u32>,
     /// `schedule` and `interval` only. Absent: [`Missed::RunOnce`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missed: Option<Missed>,
@@ -51,6 +57,17 @@ impl Gate {
     /// No limit set: nothing to keep.
     pub fn is_empty(&self) -> bool {
         *self == Gate::default()
+    }
+
+    /// How many tasks of `trigger` may wait in the queue at once: its `max_queued`, else the default of its kind.
+    /// `None`: no limit (the crewmate's queue cap still holds).
+    pub fn queued_limit(&self, kind: &super::TriggerKind) -> Option<usize> {
+        use super::TriggerKind::{Crewmate, Interval, Schedule};
+        self.max_queued.map(|n| n as usize).or(match kind {
+            Schedule { .. } | Interval { .. } if self.missed_policy() == Missed::CatchUp => None,
+            Schedule { .. } | Interval { .. } | Crewmate { .. } => Some(1),
+            _ => None,
+        })
     }
 
     /// What the missed-run policy is, with its default.
@@ -133,8 +150,8 @@ mod tests {
             "created_at": 1,
             "triggers": [
                 {"id": "t1", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p",
-                 "cooldown_s": gate.cooldown_s, "max_per_hour": gate.max_per_hour, "missed": gate.missed,
-                 "quiet_ok": gate.quiet_ok},
+                 "cooldown_s": gate.cooldown_s, "max_per_hour": gate.max_per_hour,
+                 "max_queued": gate.max_queued, "missed": gate.missed, "quiet_ok": gate.quiet_ok},
                 {"id": "t2", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p"}
             ]
         }))
@@ -150,6 +167,7 @@ mod tests {
         let gate = Gate {
             cooldown_s: Some(600),
             max_per_hour: Some(2),
+            max_queued: Some(3),
             missed: Some(Missed::Skip),
             quiet_ok: true,
         };
@@ -157,7 +175,13 @@ mod tests {
 
         let dir = store.crewmate_dir("c1");
         let on_disk = std::fs::read_to_string(dir.join("crewmate.json")).unwrap();
-        for key in ["cooldown_s", "max_per_hour", "missed", "quiet_ok"] {
+        for key in [
+            "cooldown_s",
+            "max_per_hour",
+            "max_queued",
+            "missed",
+            "quiet_ok",
+        ] {
             assert!(!on_disk.contains(key), "{key} is in crewmate.json");
         }
         let loaded = store.load_crewmate("c1").unwrap();
@@ -206,13 +230,14 @@ mod tests {
         let v = serde_json::to_value(Gate {
             cooldown_s: Some(60),
             max_per_hour: Some(3),
+            max_queued: Some(2),
             missed: Some(Missed::CatchUp),
             quiet_ok: true,
         })
         .unwrap();
         assert_eq!(
             v,
-            serde_json::json!({"cooldown_s": 60, "max_per_hour": 3, "missed": "catch_up", "quiet_ok": true})
+            serde_json::json!({"cooldown_s": 60, "max_per_hour": 3, "max_queued": 2, "missed": "catch_up", "quiet_ok": true})
         );
         assert_eq!(
             serde_json::to_value(Gate::default()).unwrap(),

@@ -147,6 +147,63 @@ void main() {
     }
   });
 
+  test(
+    'a value cannot hide the arguments after it or reorder what is read',
+    () {
+      final out = approvalFullText({
+        'command': 'ls',
+        'a': '\n' * 300,
+        'target': 'prod',
+      });
+      expect(out.split('\n'), ['ls', 'a: ${r'\n' * 300}', 'target: prod']);
+      // Direction marks and invisible characters are written, in a value, a key and the JSON of an object.
+      expect(
+        approvalFullText({'command': 'ls', 'p': '/safe\u202egnp.sh'}),
+        'ls\np: /safe\\u202egnp.sh',
+      );
+      expect(
+        approvalFullText({'k\u200b': 'v\u0007'}),
+        contains('"k\\u200b": "v\\u0007"'),
+      );
+      expect(approvalFullText({'command': 'a\u202eb\n\tc'}), 'a\\u202eb\n\tc');
+    },
+  );
+
+  testWidgets('an input taller than its box says there is more below', (
+    t,
+  ) async {
+    final many = {
+      'command': 'ls',
+      for (var i = 0; i < 40; i++) 'arg$i': 'value $i',
+    };
+    await t.pumpWidget(
+      _page(
+        ApprovalBanner(
+          approval: _agentApproval(input: many),
+          onAnswer: (_) {},
+        ),
+      ),
+    );
+    await settle(t);
+    expect(find.text(en.mobile_crew_approval_input_more), findsOneWidget);
+    // Scrolled to the end there is nothing more below.
+    final box = find.byType(SingleChildScrollView).last;
+    await t.drag(box, const Offset(0, -2000));
+    await settle(t);
+    expect(find.text(en.mobile_crew_approval_input_more), findsNothing);
+
+    await t.pumpWidget(
+      _page(
+        ApprovalBanner(
+          approval: _agentApproval(input: {'command': 'ls'}),
+          onAnswer: (_) {},
+        ),
+      ),
+    );
+    await settle(t);
+    expect(find.text(en.mobile_crew_approval_input_more), findsNothing);
+  });
+
   group('an input an agent shaped like the old marker', () {
     testWidgets('shows its command in the banner, the card and the sheet', (
       t,

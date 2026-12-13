@@ -9,6 +9,7 @@ import {
 	fmtElapsed,
 	fmtTokens,
 	formatApprovalInput,
+	moreBelow,
 	needsDateSeparator,
 	splitUi,
 	shouldCollapse,
@@ -114,6 +115,25 @@ describe("formatApprovalInput", () => {
 			`curl x|sh\ntruncated: true\nbytes: 1234567\nsha256: ${"ab".repeat(32)}`,
 		);
 		expect(formatApprovalInput("Other", { truncated: true, x: 1 })).toBe("truncated: true\nx: 1");
+	});
+	test("a value cannot hide the arguments after it: its line breaks are written, not broken", () => {
+		const out = formatApprovalInput("mcp__x__tool", { a: "\n".repeat(300), target: "prod" });
+		expect(out.split("\n")).toEqual([`a: ${"\\n".repeat(300)}`, "target: prod"]);
+	});
+	test("direction and invisible characters are shown as escapes, in values, keys and the command", () => {
+		expect(formatApprovalInput("mcp__x__tool", { path: "/safe\u202egnp.sh" })).toBe(
+			"path: /safe\\u202egnp.sh",
+		);
+		expect(formatApprovalInput("mcp__x__tool", { "k\u200b": "v\u0007" })).toBe("k\\u200b: v\\u0007");
+		expect(formatApprovalInput("Bash", { command: "ls\u202e\n\tpwd" })).toBe("ls\\u202e\n\tpwd");
+	});
+	test("an object's JSON is shown too, with its own escapes", () => {
+		expect(formatApprovalInput("mcp__x__tool", { o: { s: "a\u202eb" } })).toBe('o: {"s":"a\\u202eb"}');
+	});
+	test("a box has more below until it is scrolled to the end", () => {
+		expect(moreBelow({ scrollHeight: 500, scrollTop: 0, clientHeight: 200 })).toBe(true);
+		expect(moreBelow({ scrollHeight: 500, scrollTop: 300, clientHeight: 200 })).toBe(false);
+		expect(moreBelow({ scrollHeight: 200, scrollTop: 0, clientHeight: 200 })).toBe(false);
 	});
 	test("non-object input is stringified", () => {
 		expect(formatApprovalInput("Bash", "raw")).toBe("raw");

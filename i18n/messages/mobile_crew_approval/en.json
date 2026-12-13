@@ -11,6 +11,7 @@
 	"mobile_crew_approval_input_failed": "The whole input could not be loaded, so Allow stays off. You can still deny it.",
 	"mobile_crew_approval_input_large": "Large input: {bytes} bytes, sha256 {digest}",
 	"mobile_crew_approval_input_loading": "Loading the whole input before you can allow this…",
+	"mobile_crew_approval_input_more": "Scroll for more below",
 	"mobile_crew_approval_input_retry": "Load it again",
 	"mobile_crew_approval_input_too_large": "Input too large to show ({bytes} bytes, sha256 {digest})",
 	"mobile_crew_approval_input_unseen": "This call's input was too large for the event and this app did not show it, so Allow is refused. Update the app, or approve it on a screen that shows the input.",

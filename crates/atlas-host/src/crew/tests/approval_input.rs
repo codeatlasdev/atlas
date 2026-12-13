@@ -255,6 +255,8 @@ async fn an_allow_of_an_input_the_event_holds_needs_no_proof() {
 }
 
 #[test]
-fn a_crew_server_reports_that_it_enforces_the_proof() {
-    assert!(crate::protocol::caps(true).contains(&"approval_input_proof"));
+fn every_hostd_reports_that_it_enforces_the_proof() {
+    for crew_host in [true, false] {
+        assert!(crate::protocol::caps(crew_host).contains(&"approval_input_proof"));
+    }
 }

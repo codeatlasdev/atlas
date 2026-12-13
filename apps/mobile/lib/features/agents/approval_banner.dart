@@ -86,21 +86,17 @@ class ApprovalBanner extends StatelessWidget {
             ],
             // The command can be long: it scrolls inside a box that never takes more than
             // a quarter of the screen, so Deny and Allow stay in reach.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: (MediaQuery.sizeOf(context).height * .25).clamp(
-                  48.0,
-                  120.0,
-                ),
+            ApprovalScrollBox(
+              maxHeight: (MediaQuery.sizeOf(context).height * .25).clamp(
+                48.0,
+                120.0,
               ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  detail,
-                  style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                    color: AtlasColors.of(context).text,
-                    fontFamily: monoFamily,
-                    fontFamilyFallback: monoFallback,
-                  ),
+              child: SelectableText(
+                detail,
+                style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                  color: AtlasColors.of(context).text,
+                  fontFamily: monoFamily,
+                  fontFamilyFallback: monoFallback,
                 ),
               ),
             ),

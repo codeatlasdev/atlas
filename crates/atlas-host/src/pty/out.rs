@@ -78,10 +78,30 @@ impl Out {
         })
     }
 
-    /// Whether a line of `bytes` fits under the cap on top of what is pending: a reply that carries a whole tool input is
-    /// refused instead of forced past the cap when it does not (a client that stopped reading gets no more than the cap).
-    pub fn has_room(&self, bytes: usize) -> bool {
-        self.pending().saturating_add(bytes) <= self.cap
+    /// Queue `line` only if it fits under the cap on top of what is pending, itself included: the whole line or nothing, and no
+    /// other producer can slip in between the check and the charge (a reply that carries a whole tool input is refused instead of
+    /// pushed past the cap of a client that stopped reading).
+    pub fn send_within(&self, line: String) -> Result<(), Refused> {
+        let n = line.len();
+        let mut cur = self.pending.load(Ordering::Relaxed);
+        loop {
+            if cur.saturating_add(n) > self.cap {
+                return Err(Refused::Full);
+            }
+            match self.pending.compare_exchange_weak(
+                cur,
+                cur + n,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(now) => cur = now,
+            }
+        }
+        self.tx.send(line).map_err(|_| {
+            self.pending.fetch_sub(n, Ordering::Relaxed);
+            Refused::Closed
+        })
     }
 
     /// The pending bytes past which [`send`](Self::send) refuses.
@@ -134,16 +154,20 @@ mod tests {
     }
 
     #[test]
-    fn has_room_counts_what_is_pending_against_the_cap() {
+    fn send_within_takes_the_whole_line_under_the_cap_or_nothing() {
         let (out, mut rx) = with_cap(10);
-        assert!(out.has_room(10));
-        assert!(!out.has_room(11));
-        out.send("1234".into()).unwrap();
-        assert!(out.has_room(6));
-        assert!(!out.has_room(7));
-        assert!(!out.has_room(usize::MAX), "no overflow");
-        rx.try_recv().unwrap();
-        assert!(out.has_room(10));
+        assert_eq!(out.send_within("1234".into()), Ok(()));
+        // 4 pending: 6 more fit exactly, 7 do not, and a refused line is not charged.
+        assert_eq!(out.send_within("1234567".into()), Err(Refused::Full));
+        assert_eq!(out.pending(), 4);
+        assert_eq!(out.send_within("123456".into()), Ok(()));
+        assert_eq!(out.pending(), 10);
+        assert_eq!(out.send_within("x".into()), Err(Refused::Full));
+        assert_eq!(rx.try_recv().as_deref(), Some("1234"));
+        assert_eq!(out.send_within("x".into()), Ok(()));
+        drop(rx);
+        assert_eq!(out.send_within("x".into()), Err(Refused::Closed));
+        assert_eq!(out.pending(), 7, "a line nobody can read is not charged");
     }
 
     #[test]

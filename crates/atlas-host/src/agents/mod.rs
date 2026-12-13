@@ -704,16 +704,6 @@ impl AgentHub {
         }
     }
 
-    /// The bytes the whole input of the call `req` waits on takes as compact JSON: what its event says it left out, else the
-    /// length of what it holds. `0` when it is not waiting.
-    pub fn approval_input_bytes(&self, req: &str) -> usize {
-        match self.pending.lock().get(req) {
-            Some((_, ev, _, _)) => omitted(ev, "tool_input_omitted")
-                .map_or_else(|| ev["tool_input"].to_string().len(), |(b, _)| b as usize),
-            None => 0,
-        }
-    }
-
     /// Whether an answer may go ahead as far as the input of the call `req` waits on is concerned: an allow of a call whose event
     /// left the input out (`tool_input_omitted`) must carry the `input_sha256` of what was left out, which a client sends once it
     /// has read the input (`agent_approval_input`) and put it on screen; a client that did not is refused with

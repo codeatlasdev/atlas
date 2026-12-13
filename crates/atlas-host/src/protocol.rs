@@ -100,6 +100,11 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "push",
         "update",
         "push_wants",
+        // `input_sha256` on `agent_approve`, on every hostd (a terminal agent's prompt as much as a crewmate's): an Allow of a
+        // call whose input was left out of its `agent_approval` (`tool_input_omitted`) must carry the digest of the input the
+        // client showed, or it is refused with `crew.approval.input_unseen` (#1186). A client sends it only after it has read
+        // the input.
+        "approval_input_proof",
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -155,10 +160,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
         v.push("approval_records");
-        // `input_sha256` on `agent_approve`: an Allow of a call whose input was left out of its `agent_approval`
-        // (`tool_input_omitted`) must carry the digest of the input the client showed, or it is refused with
-        // `crew.approval.input_unseen` (the sixth review of #1153). A client sends it only after it has read the input.
-        v.push("approval_input_proof");
+
         // A held call of a headless claude or omp crewmate ends the run and continues the session after the answer
         // (`approvals` of the crew policy, the `approval` card, `suspended` and `suspendable` on `agent_approval`, #712).
         v.push("durable_approvals");

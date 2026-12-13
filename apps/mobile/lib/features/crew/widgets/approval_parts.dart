@@ -179,17 +179,113 @@ class ApprovalInputPreview extends StatelessWidget {
   }
 }
 
+// Characters that change what a line looks like without being part of it: C0 and C1 controls, zero-width and bidi marks,
+// embeddings and isolates, line and paragraph separators, the BOM. A line break is one too: a value of 300 of them pushes the
+// next argument out of the box.
+final _unseen = RegExp(
+  '[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]',
+);
+
+/// [text] with every character that is not what it looks like written as an escape (`\n`, `\t`, `\u202e`), so a value cannot
+/// hide the arguments after it nor reorder what is read. [keepLines] leaves line breaks and tabs (a command), escaping the
+/// rest.
+String escapeUnseen(String text, {bool keepLines = false}) =>
+    text.replaceAllMapped(_unseen, (m) {
+      final c = m[0]!;
+      if (c == '\n') return keepLines ? c : r'\n';
+      if (c == '\t') return keepLines ? c : r'\t';
+      if (c == '\r') return r'\r';
+      return '\\u${c.codeUnitAt(0).toRadixString(16).padLeft(4, '0')}';
+    });
+
 /// A whole input as text, every argument of it: a command leads with the other arguments after it as `key: value` lines (an
-/// object as JSON), any other input is its JSON, indented.
+/// object as JSON), any other input is its JSON, indented. No value can run into the next line or look like something else:
+/// its line breaks and invisible or direction-changing characters are written as escapes.
 String approvalFullText(Object? input) {
   final cmd = approvalCommandOf(input);
-  if (cmd == null) return const JsonEncoder.withIndent('  ').convert(input);
+  if (cmd == null) {
+    return escapeUnseen(const JsonEncoder.withIndent('  ').convert(input));
+  }
   final rest = (input as Map).entries
       .where((e) => e.key != 'command')
       .map(
-        (e) => '${e.key}: ${e.value is String ? e.value : jsonEncode(e.value)}',
+        (e) =>
+            '${escapeUnseen('${e.key}')}: ${escapeUnseen(e.value is String ? e.value as String : jsonEncode(e.value))}',
       );
-  return [cmd, ...rest].join('\n');
+  return [escapeUnseen(cmd, keepLines: true), ...rest].join('\n');
+}
+
+/// A box of its own that scrolls past [maxHeight], with a line under it that says so while there is more below what is
+/// visible: the arguments after the first screen are not out of sight for a person who does not know to scroll.
+class ApprovalScrollBox extends StatefulWidget {
+  const ApprovalScrollBox({
+    super.key,
+    required this.maxHeight,
+    required this.child,
+  });
+
+  final double maxHeight;
+  final Widget child;
+
+  @override
+  State<ApprovalScrollBox> createState() => _ApprovalScrollBoxState();
+}
+
+class _ApprovalScrollBoxState extends State<ApprovalScrollBox> {
+  final _controller = ScrollController();
+  bool _more = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_measure);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void didUpdateWidget(ApprovalScrollBox old) {
+    super.didUpdateWidget(old);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  void _measure() {
+    if (!mounted || !_controller.hasClients) return;
+    final p = _controller.position;
+    final more = p.maxScrollExtent - p.pixels > 1;
+    if (more != _more) setState(() => _more = more);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: widget.maxHeight),
+          child: SingleChildScrollView(
+            controller: _controller,
+            child: widget.child,
+          ),
+        ),
+        if (_more)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(
+              context.l10n.mobile_crew_approval_input_more,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// "Wants to run" plus the tool name, with the shield.
@@ -260,10 +356,7 @@ class ApprovalCommandPreview extends StatelessWidget {
       ),
       child: maxHeight == null
           ? text
-          : ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight!),
-              child: SingleChildScrollView(child: text),
-            ),
+          : ApprovalScrollBox(maxHeight: maxHeight!, child: text),
     );
   }
 }

@@ -193,6 +193,57 @@ describe("an approval whose event holds the whole input", () => {
 	});
 });
 
+describe("an input that overflows its box", () => {
+	test("says there is more below, until the end is scrolled to", async () => {
+		const sizes = { scrollHeight: 900, clientHeight: 300 };
+		const proto = HTMLElement.prototype;
+		const saved = ["scrollHeight", "clientHeight"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)]);
+		for (const k of Object.keys(sizes))
+			Object.defineProperty(proto, k, { configurable: true, get: () => sizes[k] });
+		try {
+			const target = show({
+				approval: {
+					...omittedApproval,
+					tool_name: "mcp__db__query",
+					tool_input: { a: "\n".repeat(300), target: "prod" },
+					tool_input_omitted: undefined,
+				},
+				name: "Ana",
+				chat: chatOf(),
+				hostKey: "",
+				answered: undefined,
+				onanswer: () => {},
+			});
+			await settle();
+			// `target` is on the second line, not behind 300 blank ones, and the cue says to scroll.
+			expect(target.querySelector(".approval-input").textContent.split("\n")).toHaveLength(2);
+			expect(target.querySelector(".approval-input").textContent).toContain("target: prod");
+			expect(target.querySelector(".approval-more").textContent).toBe("Scroll for more below");
+			// At the end of the box there is nothing more below.
+			const box = target.querySelector(".approval-input");
+			box.scrollTop = 600;
+			box.dispatchEvent(new Event("scroll"));
+			await settle();
+			expect(target.querySelector(".approval-more")).toBeNull();
+		} finally {
+			for (const [k, d] of saved) d ? Object.defineProperty(proto, k, d) : delete proto[k];
+		}
+	});
+
+	test("says nothing when everything fits", async () => {
+		const target = show({
+			approval: { ...omittedApproval, tool_input: { command: "ls" }, tool_input_omitted: undefined },
+			name: "Ana",
+			chat: chatOf(),
+			hostKey: "",
+			answered: undefined,
+			onanswer: () => {},
+		});
+		await settle();
+		expect(target.querySelector(".approval-more")).toBeNull();
+	});
+});
+
 describe("what says an input was omitted", () => {
 	test("is hostd's field, never the shape of the input", () => {
 		expect(inputOmitted({ bytes: 5, sha256: SHA })).toEqual({ bytes: 5, sha256: SHA });

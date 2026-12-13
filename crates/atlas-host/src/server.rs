@@ -503,6 +503,36 @@ pub(crate) fn lock_pid(dir: &Path) -> Result<std::fs::File> {
     recover_orphaned_lock(dir, &path)
 }
 
+/// How long a starting daemon waits for the one it finds ending (it ends its terminals before it frees the socket
+/// and the lock: a terminal that ignores `TERM` takes a few seconds).
+const PREDECESSOR_WAIT: Duration = Duration::from_secs(15);
+
+/// [`lock_pid`] for a daemon that was started on the heels of a stop (`atlas hostd --stop`, `--restart`, a unit's
+/// restart, a script): a held lock whose owner is an atlas hostd that no longer answers is a daemon on its way out, so
+/// the lock is retried for [`PREDECESSOR_WAIT`] instead of refused. One that answers, and any lock that is not a
+/// hostd's, is refused at once as before.
+async fn lock_pid_after_predecessor(dir: &Path) -> Result<std::fs::File> {
+    let until = tokio::time::Instant::now() + PREDECESSOR_WAIT;
+    loop {
+        match lock_pid(dir) {
+            Err(_)
+                if tokio::time::Instant::now() < until
+                    && crate::client::live_hostd_pid(dir).is_some()
+                    && crate::client::HostClient::connect_dir_within(
+                        dir,
+                        "start",
+                        Duration::from_millis(500),
+                    )
+                    .await
+                    .is_err() =>
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            res => return res,
+        }
+    }
+}
+
 /// Pid file reads before an unclear state is taken for a live owner, and the wait between them.
 const PID_READS: u32 = 5;
 const PID_READ_EVERY: Duration = Duration::from_millis(40);
@@ -700,7 +730,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     };
     let lock = match takeover.as_mut().and_then(|t| t.lock.take()) {
         Some(f) => f,
-        None => lock_pid(dir)?,
+        None => lock_pid_after_predecessor(dir).await?,
     };
     if takeover.is_some() {
         // Rewrite the pid for `atlas hostd --status` and the desktop (same lock, new owner).

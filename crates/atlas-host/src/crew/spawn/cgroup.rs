@@ -214,6 +214,10 @@ pub fn delegated_root_of(own: &str) -> &str {
 /// The child of a delegated leaf (`Pool::delegating`) the crewmate's daemon joins.
 pub const DAEMON_SUBGROUP: &str = "daemon";
 
+/// How long the helper spends on one `EndTask` in all: the kill and the wait of each gate leaf and of the task's cgroup share this one
+/// deadline, so the answer (done or an error) comes before hostd's limit on the reply (`client::END_TASK_REPLY`, longer than this).
+pub const END_TASK_BUDGET: std::time::Duration = std::time::Duration::from_secs(40);
+
 /// Where the cgroup file system is mounted.
 pub const CGROUP_MOUNT: &str = "/sys/fs/cgroup";
 
@@ -264,9 +268,8 @@ mod linux {
             self.procs.as_raw_fd()
         }
 
-        /// Wait until the cgroup a session joined holds no process (after [`Leaf::kill`]); an error when some is left after ten seconds.
-        pub fn wait_empty(&self) -> io::Result<()> {
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        /// Wait until the cgroup a session joined holds no process (after [`Leaf::kill`]); an error when some is left at `end`.
+        pub fn wait_empty(&self, end: std::time::Instant) -> io::Result<()> {
             loop {
                 let left = std::fs::read_to_string(self.join_dir.join("cgroup.procs"))
                     .map(|t| !t.trim().is_empty())
@@ -297,8 +300,8 @@ mod linux {
 
         /// End every process of the cgroup a session joins (`cgroup.kill`: what left its process group with `setsid` too), and
         /// of the cgroups below it. A kernel before 5.14 has no such file: the processes are signalled one by one until none is left.
-        pub fn kill(&self) -> io::Result<()> {
-            kill_cgroup(&self.join_dir)
+        pub fn kill(&self, end: std::time::Instant) -> io::Result<()> {
+            kill_cgroup(&self.join_dir, end)
         }
 
         fn read(&self, file: &str) -> String {
@@ -554,7 +557,7 @@ mod linux {
 
         /// End every process of `user`'s task `task` and remove its cgroup, once none is left: when this returns the task has no
         /// process anywhere, so nothing of it can race what hostd does to its tree next. A task with no cgroup is nothing to do.
-        pub fn end_task(&self, user: &str, task: &str) -> io::Result<()> {
+        pub fn end_task(&self, user: &str, task: &str, end: std::time::Instant) -> io::Result<()> {
             let Some(name) = leaf_name(user) else {
                 return Ok(());
             };
@@ -562,8 +565,7 @@ mod linux {
             if !dir.is_dir() {
                 return Ok(());
             }
-            kill_cgroup(&dir)?;
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            kill_cgroup(&dir, end)?;
             loop {
                 match std::fs::remove_dir(&dir) {
                     // The kernel lets a cgroup go as soon as its processes have left it for good, which a killed process does a
@@ -904,14 +906,13 @@ mod linux {
         }
     }
 
-    fn kill_cgroup(dir: &Path) -> io::Result<()> {
+    fn kill_cgroup(dir: &Path, end: std::time::Instant) -> io::Result<()> {
         match std::fs::write(dir.join("cgroup.kill"), "1") {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound && !dir.is_dir() => return Ok(()),
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             Err(_) => {}
         }
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             let procs = std::fs::read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
             let mut any = false;
@@ -1677,7 +1678,7 @@ mod tests {
             alive(deserter),
             "killing the session's group reached the deserter"
         );
-        pool.end_task(user, "t1").unwrap();
+        pool.end_task(user, "t1", soon()).unwrap();
         assert!(
             !alive(deserter),
             "the deserter outlived the end of its task"
@@ -1692,11 +1693,17 @@ mod tests {
             "the crewmate's own leaf was ended"
         );
         // Ending a task that has none, or twice, is nothing to do; a name that is not a task's is refused.
-        pool.end_task(user, "t1").unwrap();
-        pool.end_task(user, "never-ran").unwrap();
-        assert!(pool.end_task(user, "../x").is_err());
+        pool.end_task(user, "t1", soon()).unwrap();
+        pool.end_task(user, "never-ran", soon()).unwrap();
+        assert!(pool.end_task(user, "../x", soon()).is_err());
         end(&mut b);
         end(&mut c);
+    }
+
+    /// A deadline for an `EndTask` of a test.
+    #[cfg(target_os = "linux")]
+    fn soon() -> std::time::Instant {
+        std::time::Instant::now() + std::time::Duration::from_secs(10)
     }
 
     // #1004 (round 4, M2): a gate runs in a leaf below the heavy node, not in its task's cgroup, and the leaf was forgotten when the gate's

@@ -246,13 +246,13 @@ impl Memory {
     }
 
     /// End everything in the cgroup of a confined task and remove it ([`cgroup::Pool::end_task`]); nothing without a cap.
-    fn end_task_cgroup(&self, user: &str, task: &str) -> io::Result<()> {
+    fn end_task_cgroup(&self, user: &str, task: &str, end: std::time::Instant) -> io::Result<()> {
         match self {
             #[cfg(target_os = "linux")]
-            Self::On(pool) => pool.end_task(user, task),
+            Self::On(pool) => pool.end_task(user, task, end),
             #[cfg(not(target_os = "linux"))]
             _ => {
-                let _ = (user, task);
+                let _ = (user, task, end);
                 Ok(())
             }
             #[cfg(target_os = "linux")]
@@ -450,6 +450,8 @@ pub struct Server {
     /// process to be gone from one that only asked for it.
     #[cfg(test)]
     signal_delay_ms: AtomicU64,
+    #[cfg(test)]
+    end_task_delay_ms: AtomicU64,
     /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
     #[cfg(test)]
     spawn_delay_ms: AtomicU64,
@@ -503,6 +505,8 @@ impl Server {
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
             #[cfg(test)]
+            end_task_delay_ms: AtomicU64::new(0),
+            #[cfg(test)]
             spawn_delay_ms: AtomicU64::new(0),
         })
     }
@@ -511,6 +515,13 @@ impl Server {
     #[cfg(test)]
     pub fn delay_signals(&self, delay: Duration) {
         self.signal_delay_ms
+            .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Test-only: from now on an `EndTask` takes `delay` more before it starts to end the task.
+    #[cfg(test)]
+    pub fn delay_end_task(&self, delay: Duration) {
+        self.end_task_delay_ms
             .store(delay.as_millis() as u64, Ordering::SeqCst);
     }
 
@@ -1076,6 +1087,15 @@ impl Server {
 
     /// `EndTask`: every process of one confined task, and the gates it ran, are gone when this answers.
     fn end_task(&self, user: &str, task: &str) -> Response {
+        // One deadline for all of it (the gates' leaves and the task's), under what hostd waits for the answer.
+        let end = std::time::Instant::now() + super::cgroup::END_TASK_BUDGET;
+        #[cfg(test)]
+        {
+            let ms = self.end_task_delay_ms.load(Ordering::SeqCst);
+            if ms > 0 {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+        }
         let ids = match (self.cfg.resolve)(user) {
             Ok(i) => i,
             Err(e) => {
@@ -1108,7 +1128,7 @@ impl Server {
             let leaves = self.task_heavy.lock().get(&key).cloned();
             if let Some(leaves) = leaves {
                 for l in &leaves {
-                    if let Err(e) = l.kill().and_then(|()| l.wait_empty()) {
+                    if let Err(e) = l.kill(end).and_then(|()| l.wait_empty(end)) {
                         return Response::Error {
                             reason: format!("ending the task's gates: {e}"),
                         };
@@ -1117,7 +1137,7 @@ impl Server {
                 self.task_heavy.lock().remove(&key);
             }
         }
-        match self.cfg.memory.end_task_cgroup(user, task) {
+        match self.cfg.memory.end_task_cgroup(user, task, end) {
             Ok(()) => Response::Done,
             Err(e) => Response::Error {
                 reason: format!("ending the task's cgroup: {e}"),
@@ -2801,6 +2821,20 @@ mod tests {
         req.cwd = tree.to_string_lossy().into_owned();
         let e = without.client.spawn(&req).expect_err("refused");
         assert!(e.to_string().contains("cgroup"), "{e}");
+    }
+
+    // #1004 (review of the EndTask fix, Low): the helper may spend longer than the 10 s every other reply is given on ending a task (the
+    // gates' leaves and the task's cgroup each wait for their processes), and hostd gave up on it then: a slow end that succeeded left the
+    // tree of a task whose processes were gone. hostd's call to `EndTask` waits for what the helper's one deadline allows.
+    #[test]
+    fn hostd_waits_for_a_slow_end_of_a_task_longer_than_an_ordinary_reply() {
+        let r = rig();
+        r.server.delay_end_task(Duration::from_secs(11));
+        let started = std::time::Instant::now();
+        r.client
+            .end_task(USER, "t1")
+            .expect("a slow end of a task is waited for");
+        assert!(started.elapsed() >= Duration::from_secs(11));
     }
 
     // The capability hostd asks for before it sends `PeerTask`: advertised where the lookup can run.

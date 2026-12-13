@@ -960,6 +960,20 @@ class CrewStore {
 	}
 
 	/**
+	 * The whole input of a held call whose event left it out for being large (`agent_approval_input`). Read-only; refused once the
+	 * call is answered. The prompt shows it before it enables Allow.
+	 */
+	async approvalInput(paneKey: string, req: string): Promise<unknown> {
+		if (!this.selected) throw new Error("no crewmate selected");
+		const r = await hostCall<{ tool_input: unknown }>("agent_approval_input", {
+			...hostArgs(this.selected.hostKey),
+			pane: paneKey,
+			req,
+		});
+		return r.tool_input;
+	}
+
+	/**
 	 * An approval answered by voice: only the transcript goes to hostd, whose rules decide (`agent_approve_voice`).
 	 * The reply is its verdict; this store never turns words into an `allow`.
 	 */

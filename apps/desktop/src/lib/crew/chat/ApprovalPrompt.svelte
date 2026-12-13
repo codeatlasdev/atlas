@@ -18,7 +18,8 @@
 		type ApprovalAnswer,
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import { fmtTime, formatApprovalInput } from "./taskView.ts";
+	import { fmtTime, formatApprovalInput, inputOmitted } from "./taskView.ts";
+	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
@@ -40,6 +41,34 @@
 	let { approval: pa, answered, name, onanswer, chat, hostKey = "" }: Props = $props();
 
 	let note = $state("");
+	/**
+	 * A call whose input did not fit in the event (`tool_input_omitted`, hostd's own field) has its whole input read from hostd
+	 * here, and Allow stays off until it is on screen: nobody allows what they have not been shown. Deny never waits.
+	 */
+	const omitted = $derived(inputOmitted(pa.tool_input_omitted));
+	let loaded = $state<{ req: string; input: unknown } | undefined>();
+	let loadError = $state<{ req: string; text: string } | undefined>();
+	let attempt = $state(0);
+	$effect(() => {
+		const req = pa.req;
+		void attempt;
+		if (!omitted || !chat) return;
+		let stale = false;
+		chat
+			.approvalInput(pa.pane_key, req)
+			.then((input) => {
+				if (!stale) loaded = { req, input };
+			})
+			.catch((e) => {
+				if (!stale) loadError = { req, text: errText(e) };
+			});
+		return () => {
+			stale = true;
+		};
+	});
+	const full = $derived(loaded?.req === pa.req ? loaded : undefined);
+	const failed = $derived(loadError?.req === pa.req ? loadError : undefined);
+	const canAllow = $derived(!omitted || full !== undefined);
 	/**
 	 * Only the transcript leaves (`agent_approve_voice`). A verdict that decided closes the prompt; a `comment`
 	 * becomes the note for the person to confirm with a tap; anything else says why and decides nothing.
@@ -66,7 +95,7 @@
 		}
 		if (e.key === "Enter" && primaryKey(e) && !e.altKey && !e.shiftKey) {
 			e.preventDefault();
-			answer(true);
+			if (canAllow) answer(true);
 		} else if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
 			e.preventDefault();
 			answer(false);
@@ -95,7 +124,26 @@
 		<div class="approval-tool">
 			{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
 		</div>
-		<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
+		{#if omitted}
+			<div class="approval-rail">
+				{m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) })}
+			</div>
+			{#if full}
+				<pre class="approval-input approval-input-large">{formatApprovalInput(
+						pa.tool_name ?? "",
+						full.input,
+					)}</pre>
+			{:else if failed}
+				<div class="approval-rail">{m.crew_chat_approval_input_failed()}</div>
+				<Button size="sm" variant="ghost" onclick={() => ((loadError = undefined), attempt++)}>
+					{m.crew_chat_approval_input_retry()}
+				</Button>
+			{:else}
+				<div class="approval-rail">{m.crew_chat_approval_input_loading()}</div>
+			{/if}
+		{:else}
+			<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
+		{/if}
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
 		{/if}
@@ -129,12 +177,13 @@
 			<Button
 				size="sm"
 				onclick={() => answer(true)}
+				disabled={!canAllow}
 				title={m.crew_permission_allow_once_title({ key: kbd("cmd-enter") })}
 			>
 				{m.crew_permission_allow_once()}
 			</Button>
 			{#if canGrantForTask(pa)}
-				<Button size="sm" variant="ghost" onclick={() => answer(true, "task")}>
+				<Button size="sm" variant="ghost" onclick={() => answer(true, "task")} disabled={!canAllow}>
 					{m.crew_permission_allow_task()}
 				</Button>
 			{/if}
@@ -173,6 +222,11 @@
 		margin: 6px 0;
 		white-space: pre-wrap;
 		word-break: break-all;
+	}
+	/* The whole input of a large call: a box of its own that scrolls, so Allow and Deny stay in reach. */
+	.approval-input-large {
+		max-height: 40vh;
+		overflow: auto;
 	}
 	.approval-rail {
 		font-size: 12px;

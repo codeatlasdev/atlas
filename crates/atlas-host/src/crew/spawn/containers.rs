@@ -553,7 +553,7 @@ mod tests {
         // A listener closed here is dead only if no child holds it: a sibling test that forks (a `pre_exec` spawn) in the
         // instant the listener is open keeps it alive until its exec, and `answers` is then true (#1183). In a process of
         // its own nothing else forks.
-        if crate::own_process::in_own_process() {
+        if atlas_core::own_process::in_own_process() {
             return;
         }
         let t = tempfile::tempdir().unwrap();

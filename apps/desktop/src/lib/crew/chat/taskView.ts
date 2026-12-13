@@ -3,6 +3,7 @@
  * summary, date separators and the "who started this task" label. No Svelte, no stores.
  */
 import { dateTime, formatNumber, relative, upperFirst } from "#lib/i18n/fmt.ts";
+import { m } from "#lib/i18n/m.ts";
 
 /** A reply longer than this many lines is folded behind "Show more". */
 export const COLLAPSE_LINES = 12;
@@ -48,6 +49,30 @@ export function shouldCollapse(text: string): boolean {
 /** The part of `text` shown while a long reply is folded. */
 export function collapsedText(text: string): string {
 	return text.split("\n").slice(0, COLLAPSE_LINES).join("\n");
+}
+
+/** What hostd says it left out of an event: the size and SHA-256 of a tool input too large to keep in it. */
+export interface InputOmitted {
+	bytes: number;
+	sha256: string;
+}
+
+/**
+ * `tool_input_omitted` of an event or an audit entry: the field only hostd writes (`agents::put`), `undefined` when it is
+ * not there. The one thing that says an input was left out: never the shape of `tool_input`, which an agent writes, so an
+ * input that looks like an omission is shown as the input it is.
+ */
+export function inputOmitted(omitted: unknown): InputOmitted | undefined {
+	if (!omitted || typeof omitted !== "object") return undefined;
+	const o = omitted as Record<string, unknown>;
+	if (typeof o.bytes !== "number" || typeof o.sha256 !== "string") return undefined;
+	return { bytes: o.bytes, sha256: o.sha256 };
+}
+
+/** The sentence for an input hostd did not keep (an audit line): its size and the start of its digest. */
+export function inputOmittedText(omitted: unknown): string | undefined {
+	const o = inputOmitted(omitted);
+	return o && m.crew_chat_approval_input_too_large({ bytes: o.bytes, digest: o.sha256.slice(0, 12) });
 }
 
 /**

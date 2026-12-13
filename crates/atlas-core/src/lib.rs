@@ -43,6 +43,7 @@ pub mod release_verify;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod scaling;
 pub mod seed;
+pub mod sock_diag;
 pub mod ssh;
 pub mod ssh_config;
 pub mod sshsig;

@@ -792,6 +792,10 @@ const CLAUDE_STREAM: &str = include_str!("testdata/claude.jsonl");
 const CODEX_STREAM: &str = include_str!("testdata/codex-from-schema.jsonl");
 const OPENCODE_STREAM: &str = include_str!("testdata/opencode.jsonl");
 const OMP_STREAM: &str = include_str!("testdata/omp.jsonl");
+/// A real omp 19.5.1 `--mode rpc` turn (a `bash` call, then the answer) against `testdata/fake_anthropic.mjs`, which reported
+/// 11 input, 7 output, 5 cache-read and 3 cache-write tokens for each of the two model calls: the numbers differ, so a
+/// field read from the wrong key shows. Recorded as printed; recorded again by running the real omp the same way.
+pub(crate) const OMP_USAGE_STREAM: &str = include_str!("testdata/omp-usage.jsonl");
 
 /// A fake CLI that prints `stream` the way `kind`'s real CLI does for a finished turn.
 fn replay_cli(dir: &Path, kind: &str, stream: &str) -> std::path::PathBuf {
@@ -964,6 +968,21 @@ async fn omp_records_the_tokens_and_cost_of_every_model_call_of_the_turn() {
     let cost = u.cost_usd.expect("omp reports the cost");
     assert!((cost - (0.0855532 + 0.006721)).abs() < 1e-9, "{cost}");
     assert_eq!(u.model.as_deref(), Some("cc/claude-opus-5-5"));
+}
+
+// #1059: the usage of a real omp turn is on the assistant message of each `message_end` (`input`, `output`, `cacheRead`,
+// `cacheWrite`, `cost.total`), not at the top of the event. All four counts of both model calls reach the record, each on its
+// own field.
+#[tokio::test]
+async fn a_recorded_real_omp_turn_gives_a_usage_record_with_all_four_counts() {
+    let (out, _) = replay("omp", OMP_USAGE_STREAM).await;
+    let u = out.usage.expect("usage from the assistant messages");
+    assert_eq!(
+        (u.input_tokens, u.output_tokens, u.cache_read, u.cache_write),
+        (Some(22), Some(14), Some(10), Some(6))
+    );
+    let cost = u.cost_usd.expect("omp reports the cost");
+    assert!((cost - 2.0 * 0.0002).abs() < 1e-9, "{cost}");
 }
 
 #[tokio::test]

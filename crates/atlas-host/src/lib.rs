@@ -17,6 +17,8 @@ mod idle;
 pub mod lab;
 mod lsp;
 pub mod mobile;
+#[cfg(test)]
+mod own_process;
 pub mod paths;
 mod projects;
 pub mod protocol;

@@ -1,5 +1,12 @@
 {
   "commands": {
+    "agent_approval_input": {
+      "optional": [],
+      "required": [
+        "pane",
+        "req"
+      ]
+    },
     "agent_approve": {
       "optional": [
         "action_hash",
@@ -188,9 +195,11 @@
       "optional": [
         "hash",
         "key_id",
+        "lines",
         "log",
         "new_hash",
         "new_seq",
+        "reason",
         "seq"
       ],
       "required": []

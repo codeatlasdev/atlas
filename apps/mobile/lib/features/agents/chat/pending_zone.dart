@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/agent_approval.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/features/agents/approval_banner.dart';
+import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 
 /// What waits for an answer sits above the composer: the permission prompt and the last
 /// send error. With the keyboard up on a short phone it scrolls inside the room that is
@@ -17,12 +18,16 @@ class PendingZone extends StatelessWidget {
     required this.error,
     required this.maxHeight,
     required this.onAnswer,
+    this.loadInput,
   });
 
   final AgentApproval? approval;
   final String? error;
   final double maxHeight;
   final void Function(AgentApproval approval, bool allow) onAnswer;
+
+  /// Reads the whole input of a call whose event left it out for being large (`agent_approval_input`).
+  final ApprovalInputLoader? loadInput;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +47,7 @@ class PendingZone extends StatelessWidget {
                       ApprovalBanner(
                         approval: approval,
                         onAnswer: (allow) => onAnswer(approval, allow),
+                        loadInput: loadInput,
                       ),
                     if (error != null)
                       Padding(

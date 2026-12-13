@@ -175,6 +175,8 @@ export interface Trigger {
 	cooldown_s?: number | null;
 	/** The most runs it starts in any hour. Absent: no cap. */
 	max_per_hour?: number | null;
+	/** The most runs of this automation waiting in the queue. Absent: 1 for a schedule, interval or after-crewmate automation, none for the event kinds. */
+	max_queued?: number | null;
 	/** What a schedule or interval does about runs that came due while the server was off. Absent: `run_once`. */
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
@@ -232,7 +234,10 @@ export interface CrewmateEngine {
 export interface PendingApproval {
 	req: string;
 	tool_name: string;
+	/** `null` when the event left the input out because it was too large: `tool_input_omitted` says so, and `agent_approval_input` reads it. */
 	tool_input: unknown;
+	/** hostd's own word that the input was left out (never the shape of `tool_input`): its size and SHA-256. */
+	tool_input_omitted?: { bytes: number; sha256: string };
 	pane_key: string;
 	/** Set when a rail forced the question (no mode would have allowed it). */
 	rail?: ApprovalRail;

@@ -42,6 +42,8 @@
 	"crew_telegram_digest_title": "First line of the Telegram digest of a crew: {name} is the digest's name, {from} and {until} the span it covers (YYYY-MM-DD HH:MM on the digest's clock).",
 	"crew_telegram_digest_tokens": "Telegram digest line: input plus output tokens the engines reported for the window; only printed when an engine reported tokens.",
 	"crew_telegram_error_unknown": "What {error} of a failed task reads in the Telegram failure message when the task kept no error text. i18n-distinct: it qualifies an error (masculine, \"desconhecido\"), not a deploy phase.",
+	"crew_telegram_input_allow_refused": "Replaces an approval message when an Allow tap arrives for a call whose input was left out of the event for being large; the call keeps waiting",
+	"crew_telegram_input_too_large": "Shown in an approval message in place of a tool call's input when hostd left it out because it is too large to read in a chat (only Deny is offered); {digest} is the start of its SHA-256",
 	"crew_telegram_link_code_invalid": "Telegram reply to /start with a wrong or expired link code.",
 	"crew_telegram_link_code_missing": "Telegram reply to a bare /start: how to link the chat. /start is the command the user types.",
 	"crew_telegram_linked": "Telegram reply when a /start code linked this chat to the computer running hostd; {hostname} is that computer's name.",

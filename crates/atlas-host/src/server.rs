@@ -511,25 +511,37 @@ const PREDECESSOR_WAIT: Duration = Duration::from_secs(15);
 /// restart, a script): a held lock whose owner is an atlas hostd that no longer answers is a daemon on its way out, so
 /// the lock is retried for [`PREDECESSOR_WAIT`] instead of refused. One that answers, and any lock that is not a
 /// hostd's, is refused at once as before.
+///
+/// A refusal is only the word of the moment `lock_pid` looked: the old daemon may have exited since (finding its
+/// process takes a `ps`, as long as a loaded machine makes it), and the lock is free now. So an owner that is no
+/// hostd any more is looked at once more by `lock_pid` before the refusal stands.
 async fn lock_pid_after_predecessor(dir: &Path) -> Result<std::fs::File> {
     let until = tokio::time::Instant::now() + PREDECESSOR_WAIT;
+    let mut owner_gone = false;
     loop {
-        match lock_pid(dir) {
-            Err(_)
-                if tokio::time::Instant::now() < until
-                    && crate::client::live_hostd_pid(dir).is_some()
-                    && crate::client::HostClient::connect_dir_within(
-                        dir,
-                        "start",
-                        Duration::from_millis(500),
-                    )
-                    .await
-                    .is_err() =>
-            {
-                tokio::time::sleep(Duration::from_millis(50)).await;
+        let refused = match lock_pid(dir) {
+            Ok(f) => return Ok(f),
+            Err(e) => e,
+        };
+        if crate::client::live_hostd_pid(dir).is_none() {
+            if std::mem::replace(&mut owner_gone, true) {
+                return Err(refused);
             }
-            res => return res,
+            continue;
         }
+        owner_gone = false;
+        let answers = tokio::time::Instant::now() >= until
+            || crate::client::HostClient::connect_dir_within(
+                dir,
+                "start",
+                Duration::from_millis(500),
+            )
+            .await
+            .is_ok();
+        if answers {
+            return Err(refused);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -1526,6 +1538,15 @@ pub(crate) async fn answer(
                 None => answer().map(|(v, _)| v).map_err(Failure::from),
             }
         }
+        HostCmd::AgentApprovalInput { pane, req } => {
+            // Whoever may not answer a call may not read what it is for either (a crewmate's own process, above all).
+            crate::crew::approval::owner_only(&hub.origin_of(conn_id), "read a call's input")
+                .map_err(Failure::from)?;
+            hub.agents
+                .approval_input(&pane, &req)
+                .map(|input| json!({"tool_input": input}))
+                .map_err(Failure::from)
+        }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
         }
@@ -2030,6 +2051,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::AgentApprove { .. }
+        | HostCmd::AgentApprovalInput { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

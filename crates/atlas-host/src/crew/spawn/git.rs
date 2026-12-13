@@ -52,7 +52,7 @@ fn pinned_env(dir: &str, task: &str) -> [(&'static str, String); 3] {
 }
 
 /// Whether a git call in a task's tree runs inside that task's write sandbox: the subcommands that only read the tree or
-/// write its index and objects.
+/// write its index and objects (`write-tree` and `commit-tree` make the objects of what a task left, `project::Tree::keep_what_is_left`).
 #[cfg(target_os = "linux")]
 fn confined(sub: &str) -> bool {
     matches!(
@@ -67,6 +67,8 @@ fn confined(sub: &str) -> bool {
             | "symbolic-ref"
             | "merge-base"
             | "add"
+            | "write-tree"
+            | "commit-tree"
     )
 }
 
@@ -139,11 +141,11 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             cmd.envs(super::sandbox::object_env(&dir, task));
         }
     }
-    if req.args[0] == "commit" {
+    if matches!(req.args[0].as_str(), "commit" | "commit-tree") {
         cmd.envs(COMMIT_IDENTITY);
     }
     // What only reads the tree or writes its own index and objects runs inside the task's write sandbox too; what writes
-    // branches or the clone's config (`checkout --track`, `commit`, `fetch`) cannot, and relies on the pinned paths alone.
+    // branches or the clone's config (`checkout --track`, `update-ref`, `fetch`) cannot, and relies on the pinned paths alone.
     #[cfg(target_os = "linux")]
     let sandbox = match task {
         Some(_) if confined(&req.args[0]) => {
@@ -177,7 +179,14 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             // they have none (their stdout is a few lines).
             max_file: (!matches!(
                 req.args[0].as_str(),
-                "clone" | "fetch" | "pull" | "checkout" | "add" | "commit"
+                "clone"
+                    | "fetch"
+                    | "pull"
+                    | "checkout"
+                    | "add"
+                    | "commit"
+                    | "write-tree"
+                    | "commit-tree"
             ))
             .then_some(MAX_OUTPUT),
         },

@@ -44,7 +44,7 @@ pub fn is_gate_run(argv: &[String]) -> bool {
 /// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only as `branch -D` of the leftover or task branch
 /// of the crewmate the request runs as (`check_branch`; no other form of `branch` is accepted), and `config`, only the three forms that
 /// cut the clone's own config down (`check_config`).
-pub const GIT_SUBCOMMANDS: [&str; 19] = [
+pub const GIT_SUBCOMMANDS: [&str; 22] = [
     "clone",
     "fetch",
     "pull",
@@ -64,6 +64,9 @@ pub const GIT_SUBCOMMANDS: [&str; 19] = [
     "add",
     "commit",
     "config",
+    "write-tree",
+    "commit-tree",
+    "update-ref",
 ];
 /// Who a `git commit` of hostd's is (author and committer): the crewmate has no identity of its own configured, and
 /// the commit is Atlas's (the leftovers of a task), not the agent's.
@@ -276,6 +279,9 @@ pub fn check_git_in(root: &str, g: &GitReq) -> Result<(), Refused> {
     if sub == "config" {
         check_config(&g.args)?;
     }
+    if matches!(sub.as_str(), "write-tree" | "commit-tree" | "update-ref") {
+        check_leftover_commit(&g.user, &g.args)?;
+    }
     check_cwd(&g.cwd, &dir)?;
     if let Some(t) = &g.token
         && (t.is_empty()
@@ -336,6 +342,45 @@ fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
         Ok(())
     } else {
         refuse("not a leftover or task branch of this crewmate")
+    }
+}
+
+/// The only forms of `write-tree`, `commit-tree` and `update-ref` hostd needs, to keep what a task left in its tree (#1004, N2):
+/// `write-tree` (the index as a tree), `commit-tree <tree> [-p <parent>] -m <message>` (a commit object of it) and
+/// `update-ref refs/heads/crew/<id>/leftover-<task> <commit>`, the crewmate's own leftover branch and nothing else. The first
+/// two run in the task's write sandbox and write only objects of its own store; the last runs in the clone, where no task can
+/// write. Anything else (`-d`, `--stdin`, another ref, a `-F` or `-S`) is refused: they would write refs or run a signer.
+fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
+    let refuse = |why: &str| Err(Refused::BadGit(format!("{}: {why}", args[0])));
+    let oid = |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a[..] {
+        ["write-tree"] => Ok(()),
+        ["commit-tree", tree, "-m", _] if oid(tree) => Ok(()),
+        ["commit-tree", tree, "-p", parent, "-m", _] if oid(tree) && oid(parent) => Ok(()),
+        ["update-ref", name, commit] if oid(commit) => {
+            let ok = name
+                .strip_prefix("refs/heads/crew/")
+                .and_then(|r| r.split_once("/leftover-"))
+                .is_some_and(|(id, task)| {
+                    user_for(id).as_deref() == Some(user)
+                        && !task.is_empty()
+                        && !task.starts_with(['-', '.'])
+                        && !task.contains("..")
+                        && !task.ends_with(".lock")
+                        && task
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                });
+            if ok {
+                Ok(())
+            } else {
+                refuse("only a leftover branch of this crewmate")
+            }
+        }
+        _ => refuse(
+            "only `write-tree`, `commit-tree <tree> [-p <parent>] -m <message>` and `update-ref <leftover branch> <commit>`",
+        ),
     }
 }
 
@@ -674,17 +719,64 @@ mod tests {
         }
     }
 
+    // #1004 (N2): what a task left is kept with three commands, the first two in the task's sandbox. Nothing else of them is taken:
+    // no `-d`, no `--stdin`, no signer, no other ref than a leftover branch of the crewmate the request runs as.
+    #[test]
+    fn the_commands_that_keep_a_leftover_take_only_their_own_shapes() {
+        let t = "0123456789abcdef0123456789abcdef01234567";
+        let p = "89abcdef0123456789abcdef0123456789abcdef";
+        let mine = format!("refs/heads/crew/{ID}/leftover-t_1-2");
+        let ask = |args: &[&str]| check(&Request::Git(git(args)), 100);
+        for ok in [
+            vec!["write-tree"],
+            vec!["commit-tree", t, "-m", "m"],
+            vec!["commit-tree", t, "-p", p, "-m", "m"],
+            vec!["update-ref", mine.as_str(), t],
+        ] {
+            assert_eq!(ask(&ok), Ok(()), "{ok:?}");
+        }
+        let other = format!(
+            "refs/heads/crew/{}/leftover-x",
+            "0f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"
+        );
+        for bad in [
+            vec!["write-tree", "--missing-ok"],
+            vec!["commit-tree", t, "-S", "-m", "m"],
+            vec!["commit-tree", t, "-F", "/x"],
+            vec!["commit-tree", "HEAD^{tree}", "-m", "m"],
+            vec!["commit-tree", t, "-p", "HEAD", "-m", "m"],
+            vec!["commit-tree", t],
+            vec!["update-ref", "-d", mine.as_str()],
+            vec!["update-ref", "--stdin"],
+            vec!["update-ref", "HEAD", t],
+            vec!["update-ref", "refs/heads/main", t],
+            vec!["update-ref", "refs/heads/crew/x/../../main", t],
+            vec!["update-ref", other.as_str(), t],
+            vec!["update-ref", mine.as_str(), "HEAD"],
+            vec!["update-ref", mine.as_str(), t, t],
+        ] {
+            assert!(
+                matches!(ask(&bad), Err(Refused::BadGit(_))),
+                "{bad:?}: {:?}",
+                ask(&bad)
+            );
+        }
+    }
+
     // The helper runs git as a crewmate for hostd, so what it accepts is the whole attack surface: a listed
     // subcommand first (never an option such as `-c` or `--exec-path`), data-only arguments, the crewmate's
     // own directory, a plain token, a bounded time.
     #[test]
     fn a_git_request_needs_an_allowed_subcommand_first_the_crewmates_directory_and_sane_limits() {
-        // `branch` and `config` are checked by their exact shapes (`a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch`,
-        // `a_config_request_is_only_what_seals_the_clone`).
-        for sub in GIT_SUBCOMMANDS
-            .into_iter()
-            .filter(|s| !matches!(*s, "branch" | "config"))
-        {
+        // `branch`, `config` and the leftover commands are checked by their exact shapes
+        // (`a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch`, `a_config_request_is_only_what_seals_the_clone`,
+        // `the_commands_that_keep_a_leftover_take_only_their_own_shapes`).
+        for sub in GIT_SUBCOMMANDS.into_iter().filter(|s| {
+            !matches!(
+                *s,
+                "branch" | "config" | "write-tree" | "commit-tree" | "update-ref"
+            )
+        }) {
             assert_eq!(
                 check(&Request::Git(git(&[sub, "--quiet"])), 100),
                 Ok(()),

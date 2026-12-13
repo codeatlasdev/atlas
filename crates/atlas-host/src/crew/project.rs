@@ -369,7 +369,7 @@ async fn start_task_at(
     let mut kept = vec![];
     // i18n-ignore: git commit message, machine output
     let msg = "Atlas crew: what the previous task left in the work tree";
-    kept.extend(g.keep_what_is_left(&wanted, msg).await?);
+    kept.extend(g.keep_what_is_left(&wanted, msg, None).await?);
     let local_ref = format!("refs/heads/{local}");
     if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix)).await {
         let name = g.free_branch(&wanted).await?;
@@ -529,15 +529,18 @@ pub async fn remove_task_tree(
     let _one_at_a_time = lock.lock().await;
     let g = Tree { git, work: tree };
     let wanted = format!("crew/{crewmate_id}/leftover-{}", ref_part(task_id));
+    // What the task left is built inside its own sandbox and put on its branch from the clone, which no task can write: nothing
+    // hostd runs here writes in the task's git directory, which the task can fill with links (#1004, N2). What the task committed
+    // is in its own object store, which goes with the worktree: the clone fetches it first, from the store, and git hashes
+    // everything it receives (an object the task rewrote cannot come in under another's name).
     // i18n-ignore: git commit message, machine output
     let kept = g
-        .keep_what_is_left(&wanted, "Atlas crew: what the task left in its work tree")
+        .keep_what_is_left(
+            &wanted,
+            "Atlas crew: what the task left in its work tree",
+            Some(Via { main, task_id }),
+        )
         .await?;
-    // What the task committed is in its own object store, which goes with the worktree: the clone fetches it first, from the
-    // store, and git hashes everything it receives (an object the task rewrote cannot come in under another's name).
-    if kept.is_some() {
-        import_task_objects(main, &g, git, task_id).await?;
-    }
     let tree_str = tree.to_string_lossy().into_owned();
     git_out(
         git,
@@ -571,23 +574,22 @@ pub async fn remove_task_tree(
     Ok(Released { kept, undeleted })
 }
 
-/// Fetch the tip of the tree's `HEAD` (the leftover branch, just made) from the task's object store into the clone `main`.
+/// Fetch the commit `tip` (what the task left, built in its sandbox) from the task's object store into the clone `main`.
 /// `upload-pack` is given without the store's `core.alternateRefsCommand` (the task writes that file, and git would run the
 /// command as the crewmate).
 async fn import_task_objects(
     main: &Path,
-    g: &Tree<'_>,
+    tip: &str,
     git: &Git,
     task_id: &str,
 ) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (main, g, git, task_id);
+        let _ = (main, tip, git, task_id);
         Ok(())
     }
     #[cfg(target_os = "linux")]
     {
-        let tip = g.out(&["rev-parse", "HEAD"], false).await?;
         let store = main
             .join(".git/worktrees")
             .join(task_id) // tree-access: a path below the crewmate's clone, made by the helper
@@ -608,7 +610,7 @@ async fn import_task_objects(
                 "--upload-pack",
                 "git -c core.alternateRefsCommand= upload-pack",
                 &store,
-                &tip,
+                tip,
             ],
             false,
         )
@@ -625,6 +627,12 @@ pub struct Released {
     pub kept: Option<String>,
     /// The task's own branches that could not be deleted, with git's (or the helper's) reason.
     pub undeleted: Vec<(String, String)>,
+}
+
+/// Where what a task's worktree held goes: the crewmate's clone `main`, and the task whose object store has the commit.
+struct Via<'a> {
+    main: &'a Path,
+    task_id: &'a str,
 }
 
 /// One tree and who runs git in it.
@@ -658,10 +666,16 @@ impl Tree<'_> {
     /// `wanted-2`, ...) first, the files in one commit by `message`; the branch's name is returned. Nothing to keep (a
     /// tree whose `status` lists entries that `add -A` resolves to no change, as a freshly cloned one can) makes no
     /// branch and no commit: a commit with nothing staged fails and would fail the task that is starting.
+    ///
+    /// `via` is a task's own worktree (a tree its task wrote the git directory of): the commit is built with `write-tree` and
+    /// `commit-tree`, which run in the task's sandbox, copied into the clone, and the branch is made there by `update-ref`;
+    /// `checkout` and `commit` would write the task's git directory unconfined. Without it (the crewmate's own tree, the one
+    /// that is the clone) the tree switches to the new branch and commits on it.
     async fn keep_what_is_left(
         &self,
         wanted: &str,
         message: &str,
+        via: Option<Via<'_>>,
     ) -> Result<Option<String>, String> {
         let dirty = !self
             .out(&["status", "--porcelain"], false)
@@ -693,22 +707,48 @@ impl Tree<'_> {
         if !staged && !self.has_unpushed("HEAD", None).await {
             return Ok(None);
         }
-        let name = self.free_branch(wanted).await?;
-        self.out(&["checkout", "-q", "-b", &name], false).await?;
-        if staged {
-            self.out(
-                &[
-                    "commit",
-                    "-q",
-                    "--no-verify",
-                    "--no-gpg-sign",
-                    "-m",
-                    message,
-                ],
-                false,
-            )
+        let Some(via) = via else {
+            let name = self.free_branch(wanted).await?;
+            self.out(&["checkout", "-q", "-b", &name], false).await?;
+            if staged {
+                self.out(
+                    &[
+                        "commit",
+                        "-q",
+                        "--no-verify",
+                        "--no-gpg-sign",
+                        "-m",
+                        message,
+                    ],
+                    false,
+                )
+                .await?;
+            }
+            return Ok(Some(name));
+        };
+        let main = Tree {
+            git: self.git,
+            work: via.main,
+        };
+        let name = main.free_branch(wanted).await?;
+        let tip = if staged {
+            let tree = self.out(&["write-tree"], false).await?;
+            let mut args = vec!["commit-tree", tree.as_str()];
+            let parent = self
+                .out(&["rev-parse", "--verify", "--quiet", "HEAD"], false)
+                .await
+                .ok();
+            if let Some(p) = &parent {
+                args.extend(["-p", p.as_str()]);
+            }
+            args.extend(["-m", message]);
+            self.out(&args, false).await?
+        } else {
+            self.out(&["rev-parse", "--verify", "HEAD"], false).await?
+        };
+        import_task_objects(via.main, &tip, self.git, via.task_id).await?;
+        main.out(&["update-ref", &format!("refs/heads/{name}"), &tip], false)
             .await?;
-        }
         Ok(Some(name))
     }
 
@@ -1959,6 +1999,80 @@ mod tests {
             "",
             "the clone is not whole"
         );
+    }
+
+    // #1004 (round 3, N2): the task owns its git directory, so it can make `logs/HEAD` or `COMMIT_EDITMSG` a symlink to a file of
+    // a sibling (a script its claude sources, `~/.bashrc`). hostd's end-of-task `checkout -b` appended a reflog line through the
+    // first and `commit` overwrote the second, as the crewmate with no sandbox. What the task left is now built by `write-tree` and
+    // `commit-tree` inside its sandbox and put on its branch by `update-ref` from the clone, which no task can write: nothing hostd
+    // runs at the end writes in the task's git directory.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_task_that_plants_symlinks_in_its_git_directory_gets_nothing_written_through_them_at_its_end()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        // What the task left, so hostd's end-of-task commit runs.
+        std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+        // The files of a sibling that the task's own git directory is made to point at.
+        let victims: Vec<(PathBuf, &str)> = ["reflog", "msg", "head"]
+            .iter()
+            .map(|n| (tmp.path().join(format!("victim-{n}")), *n))
+            .collect();
+        for (v, _) in &victims {
+            std::fs::write(v, "keep\n").unwrap();
+        }
+        let gitdir = w.join(".git/worktrees/t1");
+        for (rel, victim) in [
+            ("logs/HEAD", &victims[0].0),
+            ("COMMIT_EDITMSG", &victims[1].0),
+            ("logs/refs/heads/crew-leftover", &victims[2].0),
+        ] {
+            let at = gitdir.join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_file(&at);
+            std::os::unix::fs::symlink(victim, &at).unwrap();
+        }
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        let kept = released.kept.expect("what the task left is kept");
+        assert_eq!(
+            git_out(&w, &["show", &format!("{kept}:left.txt")]),
+            "work\n"
+        );
+        for (v, name) in &victims {
+            assert_eq!(
+                std::fs::read_to_string(v).unwrap(),
+                "keep\n",
+                "hostd's end of the task wrote through the task's {name} symlink"
+            );
+        }
     }
 
     #[cfg(unix)]

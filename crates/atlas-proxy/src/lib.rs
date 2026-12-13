@@ -692,7 +692,7 @@ async fn connect(port: u16, limit: std::time::Duration) -> io::Result<TcpStream>
             },
         }
         if e4.is_some() && e6.is_some() {
-            return Err(e4.take().expect("checked"));
+            return Err(io::Error::other(format!("v4={:?} v6={:?}", e4, e6))); // DEBUG-1170
         }
     }
 }

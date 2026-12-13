@@ -194,10 +194,17 @@ pub fn spawn_confined(
         .env("RUSTUP_AUTO_INSTALL", "0");
     // A task of its own (#1004) builds from caches of its own, not the shared ones another task could have changed.
     #[cfg(target_os = "linux")]
-    if let Some(sb) = sandbox {
-        cmd.envs(super::sandbox::cache_env(&sb.cache.to_string_lossy()));
-        cmd.envs(sb.git.iter().map(|(k, v)| (*k, v)));
-        cmd.envs(sb.engines.iter().map(|(k, v)| (*k, v)));
+    match sandbox {
+        Some(sb) => {
+            cmd.envs(super::sandbox::cache_env(&sb.cache.to_string_lossy()));
+            cmd.envs(sb.git.iter().map(|(k, v)| (*k, v)));
+            cmd.envs(sb.engines.iter().map(|(k, v)| (*k, v)));
+        }
+        // The clone's configuration has no fetch refspec for `origin` (a task must not fetch into the refs every task starts from),
+        // so a process outside the sandbox gets the usual one from here.
+        None => {
+            cmd.envs(super::sandbox::remote_env(None));
+        }
     }
 
     let (fd, child_end) = match req.mode {

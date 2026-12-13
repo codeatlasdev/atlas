@@ -166,13 +166,14 @@ pub(crate) async fn fetch(
         } else {
             leave_the_mirror(work_dir, git).await;
         }
-        let _ = git_out(
-            git,
-            Some(work_dir),
-            &fetch_args("fetch", &upload_pack),
-            true,
-        )
-        .await;
+        // The refspec is given here: the clone's configuration has none for `origin`, so that a task's own fetch (which gets one from
+        // the helper, into a namespace of its own) never writes the refs hostd fetches (#1004, N3).
+        let mut args = fetch_args("fetch", &upload_pack);
+        args.extend(["origin", ORIGIN_REFSPEC]);
+        if let Err(e) = git_out(git, Some(work_dir), &args, true).await {
+            // i18n-ignore: log
+            eprintln!("atlas crew: fetch in {} failed: {e}", work_dir.display());
+        }
     } else {
         // Find the shared (main) worktree via `git worktree list --porcelain`.
         let list = git_out(
@@ -227,6 +228,13 @@ async fn leave_the_mirror(work_dir: &Path, git: &Git) {
     )
     .await;
 }
+
+/// The directory below `refs/remotes` that holds the remote-tracking refs of each task that has a worktree of its own:
+/// `refs/remotes/atlas-task/<task>/<branch>`, the only ones its `git fetch` and `git push` may write (`spawn::sandbox::remote_env`).
+pub const TASK_REMOTES: &str = "atlas-task";
+
+/// What hostd fetches from `origin` into the clone: the remote's branches, under the names every task starts from.
+const ORIGIN_REFSPEC: &str = "+refs/heads/*:refs/remotes/origin/*";
 
 /// `<sub> --quiet [--upload-pack=<cmd>]`: the crewmate's reads of hostd's mirror name the command that may serve it.
 fn fetch_args<'a>(sub: &'a str, upload_pack: &'a Option<String>) -> Vec<&'a str> {
@@ -333,11 +341,7 @@ async fn start_task_at(
     let base = match (base, t.branch) {
         (Some(b), _) => b,
         (None, Some(b)) => b.to_string(),
-        (None, None) => g
-            .out(&["rev-parse", "--abbrev-ref", "origin/HEAD"], false)
-            .await?
-            .trim_start_matches("origin/")
-            .to_string(),
+        (None, None) => remote_default_branch(&fetcher, mirror).await?,
     };
     let local = match t.task_branch {
         Some(own) => format!("{own}/{base}"),
@@ -347,18 +351,7 @@ async fn start_task_at(
 
     // A worktree made for this task has nothing to keep: straight to its base.
     if t.task_branch.is_some() {
-        g.out(
-            &[
-                "checkout",
-                "-q",
-                "-B",
-                &local,
-                "--track",
-                &format!("origin/{base}"),
-            ],
-            true,
-        )
-        .await?;
+        checkout_base(&g, git, &local, &base).await?;
         return Ok(vec![]);
     }
 
@@ -371,26 +364,68 @@ async fn start_task_at(
     let msg = "Atlas crew: what the previous task left in the work tree";
     kept.extend(g.keep_what_is_left(&wanted, msg, None).await?);
     let local_ref = format!("refs/heads/{local}");
-    if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix)).await {
+    if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix), None).await {
         let name = g.free_branch(&wanted).await?;
         g.out(&["checkout", "-q", "-b", &name, &local], false)
             .await?;
         kept.push(name);
     }
 
-    g.out(
-        &[
-            "checkout",
-            "-q",
-            "-B",
-            &local,
-            "--track",
-            &format!("origin/{base}"),
-        ],
-        true,
-    )
-    .await?;
+    checkout_base(&g, git, &local, &base).await?;
     Ok(kept)
+}
+
+/// Put the tree on branch `local`, reset to hostd's `origin/<base>` (the ref hostd fetched, which no task can write), tracking it.
+/// For a crewmate that runs as its own user, git cannot set the tracking up itself (it looks for a fetch refspec of the remote in
+/// the clone's configuration, which has none: a task fetches into a namespace of its own, #1004 N3), so the two keys are written.
+async fn checkout_base(g: &Tree<'_>, git: &Git, local: &str, base: &str) -> Result<(), String> {
+    let start = format!("origin/{base}");
+    if !git.is_crewmate() {
+        return g
+            .out(&["checkout", "-q", "-B", local, "--track", &start], true)
+            .await
+            .map(|_| ());
+    }
+    g.out(&["checkout", "-q", "-B", local, "--no-track", &start], true)
+        .await?;
+    let merge = format!("refs/heads/{base}");
+    for (suffix, value) in [("remote", "origin"), ("merge", merge.as_str())] {
+        g.out(
+            &[
+                "config",
+                "--local",
+                &format!("branch.{local}.{suffix}"),
+                value,
+            ],
+            false,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// The branch the remote says is its default: asked of the remote, never read from `refs/remotes/origin/HEAD` (a ref a task could
+/// have pointed at a branch of its own choosing, #1004 N3).
+async fn remote_default_branch(
+    fetcher: &Tree<'_>,
+    mirror: Option<&Mirror>,
+) -> Result<String, String> {
+    let upload_pack = mirror.map(Mirror::upload_pack);
+    let mut args = vec!["ls-remote", "--symref"];
+    if let Some(u) = &upload_pack {
+        args.extend(["--upload-pack", u]);
+    }
+    args.extend(["origin", "HEAD"]);
+    let out = fetcher.out(&args, true).await.map_err(|e| {
+        format!("the remote was not asked for its default branch ({e}); set the project's branch")
+    })?;
+    out.lines()
+        .find_map(|l| l.strip_prefix("ref: refs/heads/")?.split('\t').next())
+        .filter(|b| !b.is_empty() && !b.starts_with('-'))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "the remote's HEAD is not a branch (detached): set the project's branch".to_string()
+        })
 }
 
 /// The local branch of the worktree made for `task_id` of `crewmate_id` (its base follows, see [`TaskStart::task_branch`]).
@@ -434,7 +469,8 @@ pub async fn start_task_tree(
 }
 
 /// Whether the clone's config key `key` (`section.name` or `section.subsection.name`, as `config --list --name-only` prints it)
-/// is one hostd or git sets: the repository's format, remotes and what they fetch, branch tracking, the author. Anything else
+/// is one hostd or git sets: the repository's format, where the remotes are, branch tracking, the author. A remote's fetch refspec
+/// is not kept: hostd names it on each fetch, and a task's own fetch gets one that lands in its own namespace (#1004, N3). Anything else
 /// (a program git runs: `core.fsmonitor`, `core.sshCommand`, filters, `credential.helper`, `alias.*`, `include.path`,
 /// `remote.<n>.uploadpack`, `url.<base>.insteadOf`, `http.*`) is not.
 fn clone_config_kept(key: &str) -> bool {
@@ -461,7 +497,7 @@ fn clone_config_kept(key: &str) -> bool {
                 | "eol"
                 | "safecrlf",
         ) | ("extensions", false, _)
-            | ("remote", true, "url" | "pushurl" | "fetch" | "tagopt")
+            | ("remote", true, "url" | "pushurl" | "tagopt")
             | (
                 "branch",
                 true,
@@ -550,6 +586,20 @@ pub async fn remove_task_tree(
     )
     .await?;
     let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
+    // Its remote-tracking namespace goes with it (nothing else reads it).
+    let ns = format!("refs/remotes/{TASK_REMOTES}/{task_id}/");
+    if let Ok(refs) = git_out(
+        git,
+        Some(main),
+        &["for-each-ref", "--format=%(refname)", &ns],
+        false,
+    )
+    .await
+    {
+        for r in refs.lines().filter(|r| !r.is_empty()) {
+            let _ = git_out(git, Some(main), &["update-ref", "-d", r], false).await;
+        }
+    }
     // The task's own branch only held what the leftover branch (or the remote) has by now.
     let mut undeleted = vec![];
     let pattern = format!("refs/heads/{}/", task_branch(crewmate_id, task_id));
@@ -652,10 +702,18 @@ impl Tree<'_> {
             .is_ok()
     }
 
-    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either).
-    async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>) -> bool {
+    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either). With `task`, the
+    /// remote-tracking branches are `origin`'s (what hostd fetched) and the task's own namespace (what its `git push` updated): a ref
+    /// of another remote's name or of another task's namespace says nothing about this task's commits.
+    async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>, task: Option<&str>) -> bool {
         let kept = kept_prefix.map(|p| format!("--glob=refs/heads/{p}*"));
-        let mut args = vec!["rev-list", "-n", "1", tip, "--not", "--remotes"];
+        let own = task.map(|t| format!("--glob=refs/remotes/{TASK_REMOTES}/{t}/*"));
+        let mut args = vec!["rev-list", "-n", "1", tip, "--not"];
+        match task {
+            Some(_) => args.push("--remotes=origin"),
+            None => args.push("--remotes"),
+        }
+        args.extend(own.as_deref());
         args.extend(kept.as_deref());
         self.out(&args, false)
             .await
@@ -704,7 +762,11 @@ impl Tree<'_> {
                 self.work.display()
             ));
         }
-        if !staged && !self.has_unpushed("HEAD", None).await {
+        if !staged
+            && !self
+                .has_unpushed("HEAD", None, via.as_ref().map(|v| v.task_id))
+                .await
+        {
             return Ok(None);
         }
         let Some(via) = via else {
@@ -2073,6 +2135,109 @@ mod tests {
                 "hostd's end of the task wrote through the task's {name} symlink"
             );
         }
+    }
+
+    // #1004 (round 3, N3): hostd picks the base of a task from the remote, not from refs a task could have written. `origin/HEAD`
+    // is not read: the remote is asked which branch is its default, so a `refs/remotes/origin/HEAD` pointing at a branch that holds
+    // a stranger's commit (here `evil`) does not decide what the next task builds. And a ref under another remote name, or in
+    // another task's namespace, does not make a task's commits count as pushed (they would be lost with the worktree); only
+    // `refs/remotes/origin/*` (hostd's fetch) and the task's own namespace (its own `git push`) do.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_base_comes_from_the_remote_and_only_hostds_refs_say_what_is_pushed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let src = tmp.path().join("src");
+        sh(&src, &["checkout", "-q", "-b", "evil"]);
+        std::fs::write(src.join("evil.txt"), "x\n").unwrap();
+        sh(&src, &["add", "evil.txt"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "evil",
+            ],
+        );
+        sh(&src, &["checkout", "-q", "main"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git { url, branch: None };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        // What a task could have written: `origin/HEAD` on `evil`.
+        sh(
+            &w,
+            &[
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/evil:refs/remotes/origin/evil",
+            ],
+        );
+        sh(
+            &w,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/evil",
+            ],
+        );
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: None,
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert_eq!(
+            git_out(&tree, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            format!("{own}/main"),
+            "the task started on the branch a ref in the clone named, not the remote's default"
+        );
+        assert!(
+            !tree.join("evil.txt").exists(),
+            "the task's tree holds the stranger's commit"
+        );
+
+        // A commit of the task, and refs that claim it is pushed: other remotes' and other tasks' namespaces do not make it so.
+        std::fs::write(tree.join("work.txt"), "w\n").unwrap();
+        git_out_in(&git, &tree, &["add", "-A"]).await;
+        git_out_in(&git, &tree, &["commit", "-q", "-m", "the task's commit"]).await;
+        let tip = git_out(&tree, &["rev-parse", "HEAD"]).trim().to_string();
+        // (On a kernel with Landlock the task's objects are in a store of its own, beside the clone's.)
+        let store = w.join(".git/worktrees/t1/atlas-repo.git/objects");
+        for forged in ["refs/remotes/evil/main", "refs/remotes/atlas-task/t2/main"] {
+            let mut c = std::process::Command::new("git");
+            c.args(["update-ref", forged, &tip]).current_dir(&w);
+            if store.is_dir() {
+                c.env("GIT_OBJECT_DIRECTORY", &store)
+                    .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", w.join(".git/objects"));
+            }
+            assert!(c.status().unwrap().success(), "{forged}");
+        }
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        assert!(
+            released.kept.is_some(),
+            "a ref of another remote or another task's namespace made the task's commit count as pushed: it was lost"
+        );
     }
 
     #[cfg(unix)]

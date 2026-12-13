@@ -39,12 +39,12 @@ pub fn is_gate_run(argv: &[String]) -> bool {
 }
 /// The only git subcommands hostd may run as a crewmate: what the guards, the checkout and the GitHub
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
-/// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`,
-/// `pull`), the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed
+/// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the ones that talk to the network (`clone`, `fetch`,
+/// `pull`, `ls-remote`), the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed
 /// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only as `branch -D` of the leftover or task branch
 /// of the crewmate the request runs as (`check_branch`; no other form of `branch` is accepted), and `config`, only the three forms that
 /// cut the clone's own config down (`check_config`).
-pub const GIT_SUBCOMMANDS: [&str; 22] = [
+pub const GIT_SUBCOMMANDS: [&str; 23] = [
     "clone",
     "fetch",
     "pull",
@@ -67,6 +67,7 @@ pub const GIT_SUBCOMMANDS: [&str; 22] = [
     "write-tree",
     "commit-tree",
     "update-ref",
+    "ls-remote",
 ];
 /// Who a `git commit` of hostd's is (author and committer): the crewmate has no identity of its own configured, and
 /// the commit is Atlas's (the leftovers of a task), not the agent's.
@@ -353,9 +354,10 @@ fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
 
 /// The only forms of `write-tree`, `commit-tree` and `update-ref` hostd needs, to keep what a task left in its tree (#1004, N2):
 /// `write-tree` (the index as a tree), `commit-tree <tree> [-p <parent>] -m <message>` (a commit object of it) and
-/// `update-ref refs/heads/crew/<id>/leftover-<task> <commit>`, the crewmate's own leftover branch and nothing else. The first
-/// two run in the task's write sandbox and write only objects of its own store; the last runs in the clone, where no task can
-/// write. Anything else (`-d`, `--stdin`, another ref, a `-F` or `-S`) is refused: they would write refs or run a signer.
+/// `update-ref refs/heads/crew/<id>/leftover-<task> <commit>`, the crewmate's own leftover branch, and
+/// `update-ref -d refs/remotes/atlas-task/<task>/<branch>`, the end of a task's own remote-tracking namespace, and nothing else.
+/// The first two run in the task's write sandbox and write only objects of its own store; the others run in the clone, where no
+/// task can write. Anything else (`--stdin`, another ref, a `-F` or `-S`) is refused: they would write refs or run a signer.
 fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
     let refuse = |why: &str| Err(Refused::BadGit(format!("{}: {why}", args[0])));
     let oid = |s: &str| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
@@ -364,6 +366,24 @@ fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
         ["write-tree"] => Ok(()),
         ["commit-tree", tree, "-m", _] if oid(tree) => Ok(()),
         ["commit-tree", tree, "-p", parent, "-m", _] if oid(tree) && oid(parent) => Ok(()),
+        ["update-ref", "-d", name]
+            if name
+                .strip_prefix("refs/remotes/atlas-task/")
+                .is_some_and(|r| {
+                    r.split('/').count() >= 2
+                        && r.split('/').all(|s| {
+                            !s.is_empty()
+                                && !s.starts_with(['-', '.'])
+                                && !s.contains("..")
+                                && !s.ends_with(".lock")
+                                && s.bytes().all(|b| {
+                                    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')
+                                })
+                        })
+                }) =>
+        {
+            Ok(())
+        }
         ["update-ref", name, commit] if oid(commit) => {
             let ok = name
                 .strip_prefix("refs/heads/crew/")
@@ -390,9 +410,38 @@ fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
     }
 }
 
-/// The only `git config` hostd needs, all of the clone's own file (`--local`): list the names set, remove one name, and pin the
-/// two settings that keep a clone's hooks and `fsmonitor` from running (`project::seal_clone`, #1004). Every other form (a
-/// value, `--global`, `--system`, a file, an include) is refused: `config` would otherwise write what git runs.
+/// `branch.<name>.remote` = `origin` or `branch.<name>.merge` = `refs/heads/<branch>`: where a branch that hostd made tracks.
+/// Git sets that up itself only from a remote's configured fetch refspec, and the clone has none for `origin` (a task fetches into
+/// a namespace of its own, `sandbox::remote_env`), so hostd writes the two keys (`project::checkout_base`). Names are ref names
+/// (what `git check-ref-format` accepts, as text).
+fn tracking(key: &str, value: &str) -> bool {
+    // A name git accepts for a branch (a base may hold `+`, `@` or `#`), minus what is not text or could be read as an option.
+    let name = |r: &str| {
+        !r.is_empty()
+            && !r.starts_with(['-', '.', '/'])
+            && !r.ends_with(['/', '.'])
+            && !r.contains("..")
+            && !r.contains("//")
+            && !r.contains("@{")
+            && !r.ends_with(".lock")
+            && r.chars()
+                .all(|c| !c.is_control() && !" ~^:?*[\\".contains(c))
+    };
+    let Some((branch, what)) = key.strip_prefix("branch.").and_then(|r| r.rsplit_once('.')) else {
+        return false;
+    };
+    name(branch)
+        && match what {
+            "remote" => value == "origin",
+            "merge" => value.strip_prefix("refs/heads/").is_some_and(name),
+            _ => false,
+        }
+}
+
+/// The only `git config` hostd needs, all of the clone's own file (`--local`): list the names set, remove one name, pin the
+/// two settings that keep a clone's hooks and `fsmonitor` from running (`project::seal_clone`, #1004), and say what a branch it made
+/// tracks ([`tracking`]). Every other form (a value, `--global`, `--system`, a file, an include) is refused: `config` would
+/// otherwise write what git runs.
 fn check_config(args: &[String]) -> Result<(), Refused> {
     let refuse = |why: &str| Err(Refused::BadGit(format!("config: {why}")));
     let key = |k: &str| {
@@ -405,8 +454,9 @@ fn check_config(args: &[String]) -> Result<(), Refused> {
         ["--local", "core.hooksPath", "/dev/null"] | ["--local", "core.fsmonitor", "false"] => {
             Ok(())
         }
+        ["--local", k, v] if tracking(k, v) => Ok(()),
         _ => refuse(
-            "only `--local --list --name-only`, `--local --unset-all <key>` and the pinned core.hooksPath and core.fsmonitor",
+            "only `--local --list --name-only`, `--local --unset-all <key>`, the pinned core.hooksPath and core.fsmonitor, and a branch's tracking",
         ),
     }
 }
@@ -699,6 +749,19 @@ mod tests {
             vec!["config", "--local", "--unset-all", "remote.o.uploadpack"],
             vec!["config", "--local", "core.hooksPath", "/dev/null"],
             vec!["config", "--local", "core.fsmonitor", "false"],
+            vec!["config", "--local", "branch.main.remote", "origin"],
+            vec![
+                "config",
+                "--local",
+                "branch.release/1.5.merge",
+                "refs/heads/release/1.5",
+            ],
+            vec![
+                "config",
+                "--local",
+                "branch.atlas/x/task-t/feat/x.merge",
+                "refs/heads/feat/x",
+            ],
         ] {
             assert_eq!(check(&Request::Git(git(&ok)), 100), Ok(()), "{ok:?}");
         }
@@ -714,6 +777,16 @@ mod tests {
             vec!["config", "--local", "--list"],
             vec!["config", "--local", "--get", "core.x"],
             vec!["config", "-f", "/x", "--list", "--name-only"],
+            vec!["config", "--local", "branch.main.remote", "/tmp/evil"],
+            vec!["config", "--local", "branch.main.remote", "evil"],
+            vec!["config", "--local", "branch.main.merge", "HEAD"],
+            vec!["config", "--local", "branch.main.merge", "refs/heads/../x"],
+            vec!["config", "--local", "branch.main.pushremote", "origin"],
+            vec!["config", "--local", "branch.main.mergeoptions", "x"],
+            vec!["config", "--local", "branch..remote", "origin"],
+            vec!["config", "--local", "branch.-x.remote", "origin"],
+            vec!["config", "--local", "branch.a b.remote", "origin"],
+            vec!["config", "--local", "branch.a\nb.remote", "origin"],
         ] {
             assert!(
                 matches!(
@@ -738,6 +811,7 @@ mod tests {
             vec!["commit-tree", t, "-m", "m"],
             vec!["commit-tree", t, "-p", p, "-m", "m"],
             vec!["update-ref", mine.as_str(), t],
+            vec!["update-ref", "-d", "refs/remotes/atlas-task/t1/feature/x.y"],
         ] {
             assert_eq!(ask(&ok), Ok(()), "{ok:?}");
         }
@@ -753,6 +827,14 @@ mod tests {
             vec!["commit-tree", t, "-p", "HEAD", "-m", "m"],
             vec!["commit-tree", t],
             vec!["update-ref", "-d", mine.as_str()],
+            vec!["update-ref", "-d", "refs/heads/main"],
+            vec!["update-ref", "-d", "refs/remotes/origin/main"],
+            vec![
+                "update-ref",
+                "-d",
+                "refs/remotes/atlas-task/t/../../origin/main",
+            ],
+            vec!["update-ref", "-d", "refs/remotes/atlas-task/t"],
             vec!["update-ref", "--stdin"],
             vec!["update-ref", "HEAD", t],
             vec!["update-ref", "refs/heads/main", t],

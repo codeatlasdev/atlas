@@ -11,8 +11,9 @@
 //! - the task's own worktree (`<dir>/tasks/<task>`, with its caches in `.atlas-task/`) and its git directory
 //!   (`<dir>/work/.git/worktrees/<task>`), which holds the store of the objects it makes: the clone's objects are its read-only
 //!   alternate (`GIT_OBJECT_DIRECTORY`, [`object_env`]);
-//! - the refs of its own branches (`refs/heads/atlas/<crewmate>/task-<task>`), the remote-tracking refs and the tags (a fetch
-//!   updates them), and their reflogs;
+//! - the refs of its own branches (`refs/heads/atlas/<crewmate>/task-<task>`) and of its own remote-tracking namespace
+//!   (`refs/remotes/atlas-task/<task>`: its `git fetch` and `git push` go there, [`remote_env`]), and their reflogs; never the refs
+//!   hostd fetches (`refs/remotes/origin`) or the tags, which every task starts from;
 //! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
 //!   `/dev/ptmx` and `/dev/shm`, and the shared `/tmp` and `/var/tmp` (a task's own is `TMPDIR`);
 //! - the crewmate's `run` directory, `memory.md`, codex's home and the server's heavy queue;
@@ -110,6 +111,35 @@ pub fn object_env(dir: &str, task: &str) -> [(&'static str, String); 2] {
     ]
 }
 
+use crate::crew::project::TASK_REMOTES;
+
+/// What makes `origin` of a spawned process update the right remote-tracking refs, as `GIT_CONFIG_*` variables (they are added to
+/// the repository's configuration, which holds no fetch refspec for `origin`: [`crate::crew::project::seal_clone`]): the refs hostd
+/// fetches, `refs/remotes/origin/*`, for a process outside the sandbox; for a task `task`, its own namespace
+/// (`refs/remotes/atlas-task/<task>/*`) and no tags, because it may write neither the shared remote-tracking refs nor `refs/tags`.
+pub fn remote_env(task: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut v = vec![("GIT_CONFIG_KEY_0", "remote.origin.fetch".to_string())];
+    match task {
+        Some(t) => {
+            v.push((
+                "GIT_CONFIG_VALUE_0",
+                format!("+refs/heads/*:refs/remotes/{TASK_REMOTES}/{t}/*"),
+            ));
+            v.push(("GIT_CONFIG_KEY_1", "remote.origin.tagopt".to_string()));
+            v.push(("GIT_CONFIG_VALUE_1", "--no-tags".to_string()));
+            v.push(("GIT_CONFIG_COUNT", "2".to_string()));
+        }
+        None => {
+            v.push((
+                "GIT_CONFIG_VALUE_0",
+                "+refs/heads/*:refs/remotes/origin/*".to_string(),
+            ));
+            v.push(("GIT_CONFIG_COUNT", "1".to_string()));
+        }
+    }
+    v
+}
+
 /// The caches and tool state of one task, below `root` ([`Sandbox::cache`]), as the variables the tools read: a
 /// task builds from the packages it fetched itself, never from ones another task could have changed. Set by the helper, after
 /// the request's own variables.
@@ -153,8 +183,8 @@ pub struct Sandbox {
     /// The task's own caches ([`cache_env`]): `<worktree>/.atlas-task`, which git ignores and which goes with the worktree when
     /// the task ends.
     pub cache: PathBuf,
-    /// [`object_env`] of the task.
-    pub git: [(&'static str, String); 2],
+    /// [`object_env`] and [`remote_env`] of the task.
+    pub git: Vec<(&'static str, String)>,
     /// [`engine_env`] of the task.
     pub engines: Vec<(&'static str, String)>,
 }
@@ -204,7 +234,8 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::path::PathBuf;
 
-    use super::{HOME_DIRS, Ids, SEEDS, Sandbox, engine_env, object_env};
+    use super::{HOME_DIRS, Ids, SEEDS, Sandbox, engine_env, object_env, remote_env};
+    use crate::crew::project::TASK_REMOTES;
 
     const CREATE_RULESET_VERSION: u32 = 1;
     const RULE_PATH_BENEATH: libc::c_int = 1;
@@ -672,12 +703,18 @@ mod linux {
         let mut below: Vec<(String, bool, If)> = vec![
             (format!("tasks/{task}"), false, If::Fail),
             (format!("work/.git/worktrees/{task}"), false, If::Fail),
-            // What a fetch updates: remote-tracking refs and tags (hostd's next fetch puts them right). Not `refs/heads`, but the
-            // task's own branches below (a task moving another's branch is a task losing work).
-            ("work/.git/refs/remotes".into(), false, If::Missing),
-            ("work/.git/refs/tags".into(), false, If::Missing),
-            ("work/.git/logs/refs/remotes".into(), false, If::Missing),
-            ("work/.git/logs/refs/tags".into(), false, If::Missing),
+            // What its own fetch and push update: a remote-tracking namespace of its own ([`remote_env`]). Not `refs/remotes/origin`, which
+            // hostd fetches and every task starts from, not `refs/tags`, not `refs/heads` but for the task's own branches below.
+            (
+                format!("work/.git/refs/remotes/{TASK_REMOTES}/{task}"),
+                false,
+                If::Missing,
+            ),
+            (
+                format!("work/.git/logs/refs/remotes/{TASK_REMOTES}/{task}"),
+                false,
+                If::Missing,
+            ),
             (format!("tmp/{task}"), false, If::Missing),
             ("run".into(), false, If::Skip),
             ("memory.md".into(), true, If::Skip),
@@ -772,7 +809,10 @@ mod linux {
             ruleset,
             tmp: PathBuf::from(format!("{dir}/tmp/{task}")),
             cache: PathBuf::from(cache),
-            git: object_env(dir, task),
+            git: object_env(dir, task)
+                .into_iter()
+                .chain(remote_env(Some(task)))
+                .collect(),
             engines: engine_env(
                 &format!("{dir}/tasks/{task}/.atlas-task"),
                 &format!("tasks/{task}/.atlas-task"),
@@ -1263,7 +1303,8 @@ mod tests {
     // #1004 (review of #1161, finding 4): the clone's `objects/` and `refs/` were writable by every task. Git does not hash a blob
     // again when it checks it out, so task B rewrites an object the next worktree is made from (`build.rs` of a base commit) and
     // task A runs it; B also moves A's branch. A task writes the objects it makes to a store of its own, the clone's being read-only
-    // beside it, and the refs of its own branches (and the remote-tracking ones a fetch updates), never another task's branch.
+    // beside it, and the refs of its own branches and of its own remote-tracking namespace (`refs/remotes/atlas-task/<task>`), never
+    // another task's branch nor the remote-tracking refs and tags that hostd fetches and every task starts from (round 3, N3).
     #[test]
     fn a_task_cannot_rewrite_the_clones_objects_or_move_a_siblings_branch_and_keeps_its_own() {
         let r = two_tasks();
@@ -1293,6 +1334,10 @@ mod tests {
                  try tag '\"$GIT\" -C \"$T/b\" update-ref refs/tags/v1 HEAD'\n\
                  try own-branch '\"$GIT\" -C \"$T/b\" update-ref refs/heads/atlas/cm/task-b/main HEAD'\n\
                  try remote-tracking '\"$GIT\" -C \"$T/b\" update-ref refs/remotes/origin/main HEAD'\n\
+                 try origin-head '\"$GIT\" -C \"$T/b\" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/evil'\n\
+                 try other-remote '\"$GIT\" -C \"$T/b\" update-ref refs/remotes/evil/main HEAD'\n\
+                 try own-remote-tracking '\"$GIT\" -C \"$T/b\" update-ref refs/remotes/atlas-task/b/main HEAD'\n\
+                 try sibling-remote-tracking '\"$GIT\" -C \"$T/b\" update-ref refs/remotes/atlas-task/a/main HEAD'\n\
                  try commit 'echo x > \"$T/b/n\" && \"$GIT\" -C \"$T/b\" add n && \"$GIT\" -C \"$T/b\" commit -qm n'\n\
                  try overwrite-object '\"$CHMOD\" u+w \"{loose}\" && echo x > \"{loose}\"'\n\
                  try replace-object 'echo x > \"$W/.git/objects/replaced\" && \"$MV\" \"$W/.git/objects/replaced\" \"{loose}\"'\n\
@@ -1306,8 +1351,12 @@ mod tests {
             ("sibling-branch", false),
             ("other-branch", false),
             ("own-branch", true),
-            ("tag", true),
-            ("remote-tracking", true),
+            ("tag", false),
+            ("remote-tracking", false),
+            ("origin-head", false),
+            ("other-remote", false),
+            ("own-remote-tracking", true),
+            ("sibling-remote-tracking", false),
             ("commit", true),
         ] {
             let word = if wrote { "wrote" } else { "refused" };
@@ -1344,6 +1393,101 @@ mod tests {
                 .join(&tip[2..])
                 .exists(),
             "the commit is in the clone"
+        );
+    }
+
+    // #1004 (round 3, N3): `refs/remotes` and `refs/tags` were writable by every task, so B pointed `origin/HEAD` at a branch holding
+    // its own commit and every task that started afterwards checked B's tree out and built it. A task's `git fetch` and `git push` now
+    // update a remote-tracking namespace of its own (`GIT_CONFIG_*` of the helper, below its worktree's `refs/remotes/atlas-task/<task>`),
+    // no tag is fetched, and the refs hostd fetches are read-only.
+    #[test]
+    fn a_tasks_fetch_updates_its_own_remote_tracking_namespace_and_nothing_shared() {
+        let r = two_tasks();
+        let work = r.work();
+        let origin = r.cm.join("origin.git");
+        git(
+            r.cm.as_path(),
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                origin.to_str().unwrap(),
+            ],
+        );
+        git(
+            &work,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git(&work, &["push", "-q", "origin", "main"]);
+        git(&work, &["tag", "v1"]);
+        git(&work, &["push", "-q", "origin", "v1"]);
+        git(&work, &["fetch", "-q", "origin"]);
+        git(&work, &["config", "--unset-all", "remote.origin.fetch"]);
+        let before = Command::new("git")
+            .args(["for-each-ref", "--format=%(refname) %(objectname)"])
+            .current_dir(&work)
+            .output()
+            .unwrap()
+            .stdout;
+        // The origin moves on, and the task fetches.
+        let other = r.cm.join("other");
+        git(
+            r.cm.as_path(),
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(other.join("n.txt"), "n\n").unwrap();
+        git(&other, &["add", "n.txt"]);
+        git(&other, &["commit", "-q", "-m", "n"]);
+        git(&other, &["tag", "v2"]);
+        git(&other, &["push", "-q", "origin", "main", "v2"]);
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try fetch '\"$GIT\" -C \"$T/b\" fetch -q origin'\n\
+                 echo \"mine:$(\"$GIT\" -C \"$T/b\" for-each-ref --format='%(refname)' refs/remotes/atlas-task/)\"\n\
+                 echo \"tags:$(\"$GIT\" -C \"$T/b\" for-each-ref --format='%(refname)' refs/tags/)\""
+            ),
+        );
+        assert!(out.contains("wrote:fetch\n"), "{out}");
+        assert!(
+            out.contains("mine:refs/remotes/atlas-task/b/main"),
+            "the fetch did not land in the task's own namespace:\n{out}"
+        );
+        assert!(
+            !out.contains("refs/remotes/origin/main"),
+            "the fetch wrote the shared remote-tracking ref:\n{out}"
+        );
+        assert!(
+            out.lines().any(|l| l == "tags:refs/tags/v1"),
+            "a tag came in with the fetch (v2), or v1 is gone:\n{out}"
+        );
+        let after = Command::new("git")
+            .args(["for-each-ref", "--format=%(refname) %(objectname)"])
+            .current_dir(&work)
+            .output()
+            .unwrap()
+            .stdout;
+        let own: Vec<_> = String::from_utf8_lossy(&after)
+            .lines()
+            .filter(|l| !l.contains("refs/remotes/atlas-task/"))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            own,
+            String::from_utf8_lossy(&before)
+                .lines()
+                .map(str::to_string)
+                .collect::<Vec<_>>(),
+            "a ref hostd fetched changed"
         );
     }
 

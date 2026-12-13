@@ -164,9 +164,9 @@ pub const TESTS_WITHOUT_CGROUP: &str = "tests run without a cgroup";
 
 impl Memory {
     /// Whether a confined task can be given a cgroup of its own, which `EndTask` needs to end all of it.
+    #[cfg(target_os = "linux")]
     pub(super) fn confines(&self) -> bool {
         match self {
-            #[cfg(target_os = "linux")]
             Self::On(_) => true,
             #[cfg(test)]
             Self::Off(why) => why == TESTS_WITHOUT_CGROUP,
@@ -424,6 +424,9 @@ impl Drop for Slot<'_> {
     }
 }
 
+/// The cgroups of the gates a confined task ran, by (crewmate user, task): `EndTask` kills them with the task's own.
+type HeavyLeaves = HashMap<(String, String), Vec<Arc<cgroup::Leaf>>>;
+
 /// The helper: configuration plus the sessions it started.
 pub struct Server {
     /// `PeerTask` lookups running now.
@@ -440,7 +443,7 @@ pub struct Server {
     /// a process it left with `setsid` outlives the session. Kept (so the leaf is not removed under it) until `EndTask` kills them and
     /// waits until they are empty (#1004, round 4 M2).
     #[cfg(target_os = "linux")]
-    task_heavy: Mutex<HashMap<(String, String), Vec<Arc<cgroup::Leaf>>>>,
+    task_heavy: Mutex<HeavyLeaves>,
     next: AtomicU64,
     /// Test-only: how long (ms) the helper takes before it delivers a signal, so a test can tell a caller that waits for the
     /// process to be gone from one that only asked for it.
@@ -2724,7 +2727,7 @@ mod tests {
         std::fs::create_dir_all(&tree).unwrap();
         let mut req = req(&without, Mode::Pipe, "true");
         req.cwd = tree.to_string_lossy().into_owned();
-        let e = without.client.spawn(&req).err().expect("refused");
+        let e = without.client.spawn(&req).expect_err("refused");
         assert!(e.to_string().contains("cgroup"), "{e}");
     }
 

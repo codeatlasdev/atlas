@@ -79,6 +79,7 @@ pub(super) fn uses_main_tree(
 /// are confined by the spawn helper, which advertises `write_sandbox` only where the kernel has Landlock and the helper has cgroup v2
 /// (`EndTask` needs a cgroup per task). Without it the tasks would run side by side unconfined, so the setting and the start of such a
 /// task are refused, and `atlas crew status` says so.
+#[cfg(target_os = "linux")]
 pub(crate) const NO_CONFINEMENT: &str = "several tasks at once need the write sandbox between tasks, and this server's spawn helper does not offer it: it needs Linux 5.19 or newer with Landlock and cgroup v2, and a helper of this version (run: atlas crew update); `atlas crew status` says which is missing";
 
 /// [`NO_CONFINEMENT`] when `crewmate_id` runs as its own Linux user and its helper answers without `write_sandbox`; `None` otherwise (a

@@ -396,11 +396,11 @@ mod linux {
 
     /// Make `name` below `at` for the crewmate: `0700` directory, or empty `0600` file.
     fn make(at: RawFd, name: &CString, file: bool, ids: Ids) -> io::Result<()> {
-        // SAFETY: `at` is open, `name` is NUL-terminated; `fchownat` with `AT_SYMLINK_NOFOLLOW` never follows a link
-        // another process put there in between.
+        // SAFETY: `at` is open, `name` is NUL-terminated. What was made is opened by `O_NOFOLLOW` and handed over by the
+        // descriptor, so a link another process swaps in for the name between the two calls is never chowned.
         unsafe {
             let made = if file {
-                let fd = libc::openat(
+                libc::openat(
                     at,
                     name.as_ptr(),
                     libc::O_WRONLY
@@ -409,28 +409,30 @@ mod linux {
                         | libc::O_NOFOLLOW
                         | libc::O_CLOEXEC,
                     0o600 as libc::c_uint,
-                );
-                if fd >= 0 {
-                    libc::close(fd);
-                }
-                fd >= 0
-            } else {
-                libc::mkdirat(at, name.as_ptr(), 0o700) == 0
-            };
-            if !made && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
-                return Err(io::Error::last_os_error());
-            }
-            if made
-                && atlas_core::sys::euid() == 0
-                && libc::fchownat(
+                )
+            } else if libc::mkdirat(at, name.as_ptr(), 0o700) == 0 {
+                libc::openat(
                     at,
                     name.as_ptr(),
-                    ids.uid,
-                    ids.gid,
-                    libc::AT_SYMLINK_NOFOLLOW,
-                ) != 0
-            {
-                return Err(io::Error::last_os_error());
+                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            } else {
+                -1
+            };
+            if made < 0 {
+                let e = io::Error::last_os_error();
+                // A name that is there already (a directory is `mkdirat`'s EEXIST, a file `openat`'s) is the normal case.
+                return if e.kind() == io::ErrorKind::AlreadyExists {
+                    Ok(())
+                } else {
+                    Err(e)
+                };
+            }
+            let chown = (atlas_core::sys::euid() == 0 && libc::fchown(made, ids.uid, ids.gid) != 0)
+                .then(io::Error::last_os_error);
+            libc::close(made);
+            if let Some(e) = chown {
+                return Err(e);
             }
         }
         Ok(())

@@ -193,7 +193,8 @@ pub fn write_sandbox(helpers: &[Helper]) -> Value {
 
 /// The line `status` prints when crewmates have users of their own and the write sandbox is not active.
 pub fn write_sandbox_line(sandbox: &Value, separate_users: Option<bool>) -> Option<String> {
-    (separate_users == Some(true) && sandbox["available"] != true).then(|| t!("cmd_crew_sandbox_off"))
+    (separate_users == Some(true) && sandbox["available"] != true)
+        .then(|| t!("cmd_crew_sandbox_off"))
 }
 
 /// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).

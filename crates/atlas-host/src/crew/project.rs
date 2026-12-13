@@ -445,27 +445,30 @@ fn clone_config_kept(key: &str) -> bool {
     };
     // A subsection's own name keeps its case in git, but only the shape matters here: `section.sub.name`.
     let has_sub = rest.contains('.');
-    match (section, has_sub, name) {
+    matches!(
+        (section, has_sub, name),
         (
             "core",
             false,
             "repositoryformatversion"
-            | "filemode"
-            | "bare"
-            | "logallrefupdates"
-            | "ignorecase"
-            | "precomposeunicode"
-            | "symlinks"
-            | "autocrlf"
-            | "eol"
-            | "safecrlf",
-        ) => true,
-        ("extensions", false, _) => true,
-        ("remote", true, "url" | "pushurl" | "fetch" | "tagopt") => true,
-        ("branch", true, "remote" | "merge" | "rebase" | "description") => true,
-        ("user", false, "name" | "email") => true,
-        _ => false,
-    }
+                | "filemode"
+                | "bare"
+                | "logallrefupdates"
+                | "ignorecase"
+                | "precomposeunicode"
+                | "symlinks"
+                | "autocrlf"
+                | "eol"
+                | "safecrlf",
+        ) | ("extensions", false, _)
+            | ("remote", true, "url" | "pushurl" | "fetch" | "tagopt")
+            | (
+                "branch",
+                true,
+                "remote" | "merge" | "rebase" | "description"
+            )
+            | ("user", false, "name" | "email")
+    )
 }
 
 /// The clone's `.git/config` after unconfined tasks may have written it (#1004): every key that is not [`clone_config_kept`]
@@ -587,7 +590,7 @@ async fn import_task_objects(
         let tip = g.out(&["rev-parse", "HEAD"], false).await?;
         let store = main
             .join(".git/worktrees")
-            .join(task_id)
+            .join(task_id) // tree-access: a path below the crewmate's clone, made by the helper
             .join("atlas-repo.git");
         // tree-access: existence of the task's own store (made by the helper); nothing is read
         if !store.is_dir() {

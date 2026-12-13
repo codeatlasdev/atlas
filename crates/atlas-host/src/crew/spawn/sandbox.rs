@@ -8,20 +8,26 @@
 //! for ABI 2; it is inherited by every descendant and cannot be lifted). It handles the **write** rights only (reads and
 //! `exec` stay as the file modes say) and grants them to:
 //!
-//! - the task's own worktree (`<dir>/tasks/<task>`) and its git directory (`<dir>/work/.git/worktrees/<task>`);
-//! - the repository's `objects`, `refs` and `logs` (git's shared, content-addressed or ref state: a commit needs them);
-//! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/tmp`, `/var/tmp` and `/dev`;
+//! - the task's own worktree (`<dir>/tasks/<task>`, with its caches in `.atlas-task/`) and its git directory
+//!   (`<dir>/work/.git/worktrees/<task>`), which holds the store of the objects it makes: the clone's objects are its read-only
+//!   alternate (`GIT_OBJECT_DIRECTORY`, [`object_env`]);
+//! - the refs of its own branches (`refs/heads/atlas/<crewmate>/task-<task>`), the remote-tracking refs and the tags (a fetch
+//!   updates them), and their reflogs;
+//! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
+//!   `/dev/ptmx` and `/dev/shm`, never `/tmp` or `/var/tmp`;
 //! - the crewmate's `run` directory, `memory.md`, codex's home and the server's heavy queue;
-//! - the state and cache directories of the tools ([`HOME_DIRS`]) in the crewmate's home.
+//! - atlas's own state in the crewmate's home ([`HOME_DIRS`]) and the state the engines keep there ([`ENGINE_STATE`]);
+//!   the toolchains' caches are the task's own, below its worktree ([`cache_env`]).
 //!
-//! Everything else is read-only for the task: a sibling's tree and git directory, the clone itself (its `config`,
-//! `hooks/`, `info/`, `HEAD`), and every other file of the home (`.bashrc`, `.profile`, `.gitconfig`, `.ssh`, `.npmrc`,
-//! `.cargo/config.toml`, `.config/git/config`...). A ptrace of a sibling is refused too: Landlock only lets a domain
-//! trace its own descendants.
+//! Everything else is read-only for the task: a sibling's tree, git directory and branch, the objects of the clone, the clone
+//! itself (its `config`, `hooks/`, `info/`, `HEAD`), every other file of the home (`.bashrc`, `.profile`, `.gitconfig`, `.ssh`,
+//! `.npmrc`, `.cargo/config.toml`, `.config/git/config`...) and what omp and claude load as configuration. A ptrace of a
+//! sibling is refused too: Landlock only lets a domain trace its own descendants.
 //!
 //! Which tasks: the helper reads it from the working directory the request names, `<dir>/tasks/<task>/...`, which is
 //! where hostd runs a task that has a worktree of its own (a crewmate with `concurrency` above 1 on a Git project) and
-//! its gate. A task in the crewmate's own tree (`<dir>/work`, `concurrency` 1) has no sibling and is not confined.
+//! its gate. A task in the crewmate's own tree (`<dir>/work`, the clone itself) is not confined; hostd's worker never runs
+//! one beside another task (`runner::tree::uses_main_tree`).
 //!
 //! Without Landlock (a kernel older than 5.19, or one built or booted without it) a task runs unconfined and the helper
 //! does not advertise [`super::protocol::CAP_WRITE_SANDBOX`]: `atlas crew status --json` says `write_sandbox.available` is

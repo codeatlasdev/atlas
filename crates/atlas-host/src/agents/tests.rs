@@ -643,7 +643,7 @@ fn a_large_tool_input_is_left_out_of_the_approval_event_and_kept_with_the_prompt
         "what is listed is the event"
     );
     // Whole, for the pane that owns the prompt and nobody else.
-    assert_eq!(hub.approval_input("crew:b:t", req).unwrap(), big);
+    assert_eq!(*hub.approval_input("crew:b:t", req).unwrap(), big);
     assert!(hub.approval_input("crew:other:t", req).is_err());
     assert!(hub.approval_input("crew:b:t", "nope").is_err());
     hub.approve("crew:b:t", req, true).unwrap();
@@ -661,7 +661,7 @@ fn a_large_tool_input_is_left_out_of_the_approval_event_and_kept_with_the_prompt
     let ev = rx.try_recv().unwrap();
     assert_eq!(ev["tool_input"], json!({"command": "ls"}));
     assert_eq!(
-        hub.approval_input("crew:b:t", ev["req"].as_str().unwrap())
+        *hub.approval_input("crew:b:t", ev["req"].as_str().unwrap())
             .unwrap(),
         json!({"command": "ls"})
     );
@@ -730,7 +730,9 @@ fn a_tool_name_and_is_error_of_the_wrong_type_put_nothing_large_in_an_event() {
         (Some("bash"), Some(true))
     );
     let long = events.iter().find(|e| e["ev"] == "agent_step").unwrap();
-    assert_eq!(long["tool_name"].as_str().unwrap().len(), 128);
+    let cut = long["tool_name"].as_str().unwrap();
+    assert_eq!(cut.chars().count(), 128);
+    assert!(cut.ends_with('…'));
 }
 
 // T1 of the round 5 review of #1153: a string is charged at its length, never scanned as if it were JSON. Compiler output, CSV or
@@ -752,4 +754,62 @@ fn a_string_output_full_of_commas_is_kept_and_only_a_very_long_one_is_left_out()
     assert!(outs[0].get("tool_output_omitted").is_none());
     assert_eq!(outs[1]["tool_output"], Value::Null);
     assert_eq!(outs[1]["tool_output_omitted"]["bytes"], long.len());
+}
+
+// Info of the sixth review of #1153: a tool name that was cut says so, and one that fits is untouched.
+#[test]
+fn a_tool_name_that_was_cut_ends_in_an_ellipsis() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let name = |n: usize| "t".repeat(n);
+    for n in [128, 129] {
+        hub.open(
+            "crew:b:t",
+            "claude",
+            &json!({"tool_name": name(n), "tool_input": {}}),
+            true,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    }
+    let events: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter(|e| e["ev"] == "agent_approval")
+        .collect();
+    assert_eq!(
+        events[0]["tool_name"],
+        name(128),
+        "a name that fits is whole"
+    );
+    let cut = events[1]["tool_name"].as_str().unwrap();
+    assert_eq!(cut.chars().count(), 128);
+    assert!(cut.ends_with('…'), "{cut}");
+    assert!(cut.starts_with(&name(127)));
+}
+
+// Info of the sixth review of #1153: reading the whole input of a waiting call takes a shared handle, never a copy of the input.
+#[test]
+fn a_read_of_the_whole_input_shares_it_instead_of_copying_it() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let big = Value::Array((0..90_000).map(|_| json!([0])).collect());
+    let _p = hub
+        .open(
+            "crew:b:t",
+            "claude",
+            &json!({"tool_name": "Write", "tool_input": big}),
+            true,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let ev = rx.try_recv().unwrap();
+    let req = ev["req"].as_str().unwrap();
+    let (a, b) = (
+        hub.approval_input("crew:b:t", req).unwrap(),
+        hub.approval_input("crew:b:t", req).unwrap(),
+    );
+    assert!(std::sync::Arc::ptr_eq(&a, &b));
 }

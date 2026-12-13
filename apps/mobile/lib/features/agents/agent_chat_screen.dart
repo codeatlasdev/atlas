@@ -332,6 +332,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
         'pane': widget.paneKey,
         'req': a.req,
         'allow': allow,
+        // An Allow of a call whose input the event left out names the digest of the input that was shown first.
+        if (allow && a.inputOmitted != null)
+          'input_sha256': a.inputOmitted!.sha256,
         'command_id': commandId,
       }),
     );

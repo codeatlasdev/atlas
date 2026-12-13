@@ -282,3 +282,48 @@ async fn a_fixed_port_that_stays_taken_is_audited_and_hostd_keeps_its_own() {
     drop(held);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1172. A turn future dropped while its spawn is still waiting at the helper (the task aborted) is unregistered from
+// `turn_cancels`, so `end_turns` saw nothing to wait for and the old hostd could exit, while the helper went on to start the
+// engine and nobody held its session: it ran on as the crewmate's user, spending. The spawn counts until its job returns, and
+// the session the job got is ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_aborted_while_its_spawn_waits_at_the_helper_is_ended_before_the_handover_goes_on() {
+    use crate::crew::engine::launch::{self, Cmd, Exec};
+    let _bin = super::fixture::lock_agent_bin().await;
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let pid = tmp.path().join("pid");
+    // `exec`: the process the helper started is the one that sleeps.
+    r.engine(
+        "claude",
+        &format!("{PATH}\necho $$ > {}\nexec sleep 600", pid.display()),
+    );
+    let hostd = tmp.path().join("hostd");
+    let _client = daemon_with(&hostd, Some(r.setup())).await;
+    let hub = hub_of(&hostd).await;
+    r.server.delay_spawns(Duration::from_millis(1500));
+    // The kill takes a moment too, so the engine gets to write its pid before it: what is seen is that it was ended, not missed.
+    r.server.delay_signals(Duration::from_millis(1000));
+
+    let exec = Exec::isolated(r.client.clone(), crate::crew::spawn::testing::USER.into());
+    let cmd = Cmd::new("claude", &r.work().to_string_lossy());
+    let turn = tokio::spawn(async move {
+        let cancel = crate::crew::engine::TurnCancel::new();
+        launch::output(&exec, cmd, &cancel, "claude").await
+    });
+    // The request is at the helper, which holds it back.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!pid.exists(), "the helper started the engine early");
+    turn.abort();
+    let _ = turn.await;
+
+    crate::crew::runner::handoff::end_turns(&hub).await;
+
+    let started = std::fs::read_to_string(&pid)
+        .expect("end_turns returned while a spawn was still waiting at the helper");
+    assert!(
+        !super::durable_approvals::alive(started.trim()),
+        "the engine of the aborted turn is still running"
+    );
+}

@@ -880,6 +880,49 @@ describe("owner-side pins", () => {
 		expect(isBehind(1, NOW, NOW + 90_000, 1)).toBe(true);
 	});
 
+	// #1169: more pins than one batch. The head of a log whose pin sits in a later batch is the one a single reply
+	// proved; a head only another reply named (here the first one, which carries the head of every log) is never pinned.
+	test("a pin of a later batch is never moved to a head another reply named", async () => {
+		const LOGS = 70;
+		const ids = Array.from({ length: LOGS }, (_, i) => `crewmate:c${String(i).padStart(2, "0")}`);
+		const chains = Object.fromEntries(ids.map((id) => [id, longChain(5, { 1: { id } }).chain]));
+		const headOf = (id) => ({ log: id, seq: 5, hash: sha(chains[id][4]) });
+		const pins = ids.map((id) => ({ log: id, seq: 3, hash: sha(chains[id][2]), seen: NOW }));
+		const target = ids[ids.length - 1];
+		expect(pins.findIndex((p) => p.log === target)).toBeGreaterThanOrEqual(64);
+		const forged = "f".repeat(64);
+		const storage = globalThis.localStorage;
+		savePins(storage, "n1169", pins);
+		const asked = [];
+		const call = async (_cmd, args) => {
+			asked.push(args);
+			// The first reply carries every log's head, and a forged one for the log decided in a later batch.
+			const wanted = args.all ? ids : args.logs;
+			const heads = wanted.map((id) =>
+				args.all && id === target ? { ...headOf(id), hash: forged } : headOf(id),
+			);
+			return {
+				heads,
+				pins: args.pins.map((p) => ({
+					log: p.log,
+					seq: p.seq,
+					status: "ok",
+					proof: { lines: chains[p.log].slice(p.seq - 1), truncated: false },
+				})),
+			};
+		};
+		await syncAuditChain("n1169", call);
+		expect(asked).toHaveLength(2);
+		const stored = loadPins(storage, "n1169");
+		expect(stored.some((p) => p.hash === forged)).toBe(false);
+		// Every pin that moved is at the head the reply that proved it named.
+		for (const p of stored) {
+			expect(p.seq === 3 || (p.seq === 5 && p.hash === headOf(p.log).hash)).toBe(true);
+		}
+		// The logs of the first batch were proven and pinned at their heads.
+		expect(stored.find((p) => p.log === ids[0])).toMatchObject({ seq: 5, hash: headOf(ids[0]).hash });
+	});
+
 	test("pins round-trip through storage and a damaged entry is ignored", () => {
 		const store = new Map();
 		const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };

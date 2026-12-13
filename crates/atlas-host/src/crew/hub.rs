@@ -535,8 +535,8 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                     &super::notify::Approval {
                         tool: ev["tool_name"].as_str().unwrap_or("?"),
                         input: &ev["tool_input"],
+                        omitted: crate::agents::omitted(&ev, "tool_input_omitted"),
                         req,
-                        pane: &pane,
                         action_hash: ev["action_hash"].as_str().unwrap_or_default(),
                     },
                 ),

@@ -37,6 +37,8 @@ class ApprovalActions extends StatelessWidget {
     required this.approval,
     required this.crewmateName,
     required this.onAnswer,
+    this.input = const ApprovalInput(),
+    this.loadInput,
     this.voiceAnswer,
     this.hPad = 14,
     this.vPad = 5,
@@ -46,6 +48,13 @@ class ApprovalActions extends StatelessWidget {
   final CrewmatePendingApproval approval;
   final String crewmateName;
   final ApprovalAnswerer onAnswer;
+
+  /// Where the input of the call stands on this screen: Allow is off until the whole of an input that was left out of the
+  /// event is on screen. Deny never waits.
+  final ApprovalInput input;
+
+  /// Reads the whole input for the answer sheet, which shows it too.
+  final ApprovalInputLoader? loadInput;
 
   /// Sends what the person said to hostd, which decides what it means. Null: no "Answer by voice" (the crew has
   /// voice off, or the card is not answerable from here).
@@ -59,6 +68,7 @@ class ApprovalActions extends StatelessWidget {
       context,
       approval: approval,
       crewmateName: crewmateName,
+      loadInput: loadInput,
       comment: comment,
     );
     if (decision != null) await onAnswer(decision);
@@ -88,18 +98,22 @@ class ApprovalActions extends StatelessWidget {
                 label: l.mobile_crew_approval_allow_task,
                 hPad: hPad,
                 vPad: vPad,
-                onPressed: () => onAnswer(
-                  const ApprovalDecision(
-                    allow: true,
-                    scope: ApprovalScope.task,
-                  ),
-                ),
+                onPressed: !input.canAllow
+                    ? null
+                    : () => onAnswer(
+                        const ApprovalDecision(
+                          allow: true,
+                          scope: ApprovalScope.task,
+                        ),
+                      ),
               ),
             WarnPillButton(
               label: l.mobile_crew_approval_allow_once,
               hPad: hPad,
               vPad: vPad,
-              onPressed: () => onAnswer(const ApprovalDecision(allow: true)),
+              onPressed: !input.canAllow
+                  ? null
+                  : () => onAnswer(const ApprovalDecision(allow: true)),
             ),
           ],
         ),
@@ -126,6 +140,7 @@ Future<ApprovalDecision?> showApprovalAnswerSheet(
   BuildContext context, {
   required CrewmatePendingApproval approval,
   required String crewmateName,
+  ApprovalInputLoader? loadInput,
   String? comment,
 }) => showModalBottomSheet<ApprovalDecision>(
   context: context,
@@ -135,6 +150,7 @@ Future<ApprovalDecision?> showApprovalAnswerSheet(
   builder: (_) => _AnswerSheet(
     approval: approval,
     crewmateName: crewmateName,
+    loadInput: loadInput,
     comment: comment,
   ),
 );
@@ -143,10 +159,12 @@ class _AnswerSheet extends StatefulWidget {
   const _AnswerSheet({
     required this.approval,
     required this.crewmateName,
+    required this.loadInput,
     this.comment,
   });
   final CrewmatePendingApproval approval;
   final String crewmateName;
+  final ApprovalInputLoader? loadInput;
 
   /// What was said by voice, put in the note for the person to read and confirm.
   final String? comment;
@@ -174,7 +192,25 @@ class _AnswerSheetState extends State<_AnswerSheet> {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final approval = widget.approval;
-    final cmd = approvalCommand(approval, l);
+    return ApprovalInputScope(
+      pane: approval.paneKey,
+      req: approval.req,
+      omitted: approval.inputOmitted,
+      load: widget.loadInput,
+      builder: (context, input, failed, retry) =>
+          _sheet(context, c, l, approval, input, failed, retry),
+    );
+  }
+
+  Widget _sheet(
+    BuildContext context,
+    AtlasColors c,
+    AppLocalizations l,
+    CrewmatePendingApproval approval,
+    ApprovalInput input,
+    bool failed,
+    VoidCallback retry,
+  ) {
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         Space.xl,
@@ -198,10 +234,13 @@ class _AnswerSheetState extends State<_AnswerSheet> {
             weight: FontWeight.w600,
             flexible: true,
           ),
-          if (cmd != null) ...[
-            const SizedBox(height: Space.sm),
-            ApprovalCommandPreview(cmd),
-          ],
+          const SizedBox(height: Space.sm),
+          ApprovalInputPreview(
+            input: input,
+            failed: failed,
+            retry: retry,
+            toolInput: approval.toolInput,
+          ),
           if (approval.rail != null) ...[
             const SizedBox(height: Space.sm),
             ApprovalRailNote(approval.rail!),
@@ -229,14 +268,16 @@ class _AnswerSheetState extends State<_AnswerSheet> {
           const SizedBox(height: Space.lg),
           FilledButton(
             key: const Key('approval-sheet-allow-once'),
-            onPressed: () => _answer(true),
+            onPressed: input.canAllow ? () => _answer(true) : null,
             child: Text(l.mobile_crew_approval_allow_once),
           ),
           if (approval.rail == null) ...[
             const SizedBox(height: Space.sm),
             OutlinedButton(
               key: const Key('approval-sheet-allow-task'),
-              onPressed: () => _answer(true, ApprovalScope.task),
+              onPressed: input.canAllow
+                  ? () => _answer(true, ApprovalScope.task)
+                  : null,
               child: Text(l.mobile_crew_approval_allow_task),
             ),
             Padding(

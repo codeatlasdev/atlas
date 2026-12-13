@@ -25,12 +25,10 @@ fn clean_title(raw: &str) -> Option<String> {
 /// Steps kept on one task: the first ones; the audit keeps every call.
 pub(super) const MAX_STEPS: usize = 50;
 
-/// The first string of a tool's input: what a step names. An input too large for an event is a marker (`agents::shown`): its
-/// digest is not a command to show.
+/// The first string of a tool's input: what a step names. An input too large for an event is not in it (`null`): no target.
 fn step_target(tool_input: &serde_json::Value) -> Option<&str> {
     tool_input
         .as_object()
-        .filter(|_| crate::agents::too_large(tool_input).is_none())
         .and_then(|m| m.values().find_map(|v| v.as_str()))
 }
 
@@ -444,24 +442,5 @@ mod tests {
             Some("DANFE: Add DANFE and XML download")
         );
         assert_eq!(clean_title("  "), None);
-    }
-}
-
-#[cfg(test)]
-mod marker_tests {
-    use serde_json::json;
-
-    // Q1 of the review of #1153: a step names the first string of its tool's input; an input that is a marker has no string
-    // of its own, and its digest must not be shown as if it were the command.
-    #[test]
-    fn a_step_of_a_marker_input_names_no_target() {
-        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
-        assert_eq!(super::step_target(&marker), None);
-        assert_eq!(super::step_target(&json!({"command": "ls"})), Some("ls"));
-        // An input that merely has a `truncated` key is an input.
-        assert_eq!(
-            super::step_target(&json!({"truncated": true, "path": "a.rs"})),
-            Some("a.rs")
-        );
     }
 }

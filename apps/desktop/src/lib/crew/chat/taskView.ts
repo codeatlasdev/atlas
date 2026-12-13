@@ -51,15 +51,28 @@ export function collapsedText(text: string): string {
 	return text.split("\n").slice(0, COLLAPSE_LINES).join("\n");
 }
 
+/** What hostd says it left out of an event: the size and SHA-256 of a tool input too large to keep in it. */
+export interface InputOmitted {
+	bytes: number;
+	sha256: string;
+}
+
 /**
- * What replaces a tool input that hostd left out of its event because it was too large to keep: `{truncated: true, bytes,
- * sha256}` (`agents::shown`). The sentence to show, or `undefined` for an input that is itself.
+ * `tool_input_omitted` of an event or an audit entry: the field only hostd writes (`agents::put`), `undefined` when it is
+ * not there. The one thing that says an input was left out: never the shape of `tool_input`, which an agent writes, so an
+ * input that looks like an omission is shown as the input it is.
  */
-export function inputTooLarge(input: unknown): string | undefined {
-	if (!input || typeof input !== "object") return undefined;
-	const o = input as Record<string, unknown>;
-	if (o.truncated !== true || typeof o.bytes !== "number" || typeof o.sha256 !== "string") return undefined;
-	return m.crew_chat_approval_input_too_large({ bytes: o.bytes, digest: o.sha256.slice(0, 12) });
+export function inputOmitted(omitted: unknown): InputOmitted | undefined {
+	if (!omitted || typeof omitted !== "object") return undefined;
+	const o = omitted as Record<string, unknown>;
+	if (typeof o.bytes !== "number" || typeof o.sha256 !== "string") return undefined;
+	return { bytes: o.bytes, sha256: o.sha256 };
+}
+
+/** The sentence for an input hostd did not keep (an audit line): its size and the start of its digest. */
+export function inputOmittedText(omitted: unknown): string | undefined {
+	const o = inputOmitted(omitted);
+	return o && m.crew_chat_approval_input_too_large({ bytes: o.bytes, digest: o.sha256.slice(0, 12) });
 }
 
 /**
@@ -67,8 +80,6 @@ export function inputTooLarge(input: unknown): string | undefined {
  * else compact key: value lines.
  */
 export function formatApprovalInput(toolName: string, toolInput: unknown): string {
-	const tooLarge = inputTooLarge(toolInput);
-	if (tooLarge) return tooLarge;
 	if (!toolInput || typeof toolInput !== "object") return String(toolInput ?? "");
 	const inp = toolInput as Record<string, unknown>;
 	if (toolName === "Bash" && typeof inp.command === "string") return inp.command;

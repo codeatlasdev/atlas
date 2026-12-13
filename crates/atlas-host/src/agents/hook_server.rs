@@ -1276,7 +1276,7 @@ const LIMITS: Limits = Limits {
 
 /// The copies of a parsed body a call can hold while it waits: the value itself, the clone a permission decision keeps of the
 /// tool call (`approval::decide`), and the one a held prompt keeps in the event it announces (`AgentHub::open`).
-const COPIES: usize = 3;
+pub(crate) const COPIES: usize = 3;
 /// What an array or an object costs in memory beyond the bytes of its text, whatever its size: the node, a `Vec` or map
 /// allocation of a few slots, and the allocator's own overhead. Measured for the worst shapes in
 /// `crates/atlas-cli/tests/hook_body_cost.rs`, in the feature set of the `atlas` binary (`serde_json/preserve_order`).

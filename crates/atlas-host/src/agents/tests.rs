@@ -532,11 +532,12 @@ async fn an_answer_naming_another_call_is_stale_and_the_prompt_keeps_waiting() {
     assert_eq!(asked.await.unwrap(), Some(true));
 }
 
-// Q1 of the review of #1153: an event stays in the hub's ring of 256 until every receiver has read it, long after the call
-// that made it was answered and its body released. A large input or output goes into it as a marker with the digest of what it
-// stands for; a normal one is unchanged.
+// #1153: an event stays in the hub's ring of 256 until every receiver has read it, long after the call that made it was answered
+// and its body released. What of a tool's input or output does not fit goes in as `null` with `<field>_omitted: {bytes, sha256}`,
+// a field only hostd writes; a normal one is unchanged.
 #[test]
-fn a_large_tool_input_or_output_goes_into_events_as_a_marker_and_a_normal_one_is_unchanged() {
+fn a_large_tool_input_or_output_is_left_out_of_events_with_its_digest_and_a_normal_one_is_unchanged()
+ {
     use sha2::{Digest, Sha256};
     let hub = AgentHub::default();
     let mut rx = hub.subscribe();
@@ -557,43 +558,198 @@ fn a_large_tool_input_or_output_goes_into_events_as_a_marker_and_a_normal_one_is
         .filter(|v| v["ev"] == "agent_step")
         .collect();
     assert_eq!(steps.len(), 2);
-    let marker = &steps[0]["tool_input"];
-    assert_eq!(marker["truncated"], true, "{marker}");
-    assert_eq!(marker["bytes"], big_len);
+    assert_eq!(steps[0]["tool_input"], Value::Null);
+    let omitted = &steps[0]["tool_input_omitted"];
+    assert_eq!(omitted["bytes"], big_len);
     assert_eq!(
-        marker["sha256"],
+        omitted["sha256"],
         hex::encode(Sha256::digest(serde_json::to_vec(&big).unwrap()))
     );
-    assert!(marker.to_string().len() < 200, "the event holds no body");
+    assert!(steps[0].to_string().len() < 400, "the event holds no body");
     // A string is digested as its text, which is what the audit's `result_digest` of the whole would be.
-    let out = &steps[0]["tool_output"];
-    assert_eq!(out["truncated"], true, "{out}");
+    assert_eq!(steps[0]["tool_output"], Value::Null);
     assert_eq!(
-        crate::crew::audit::output_digest(out),
-        crate::crew::audit::output_digest(&json!(huge_text))
+        steps[0]["tool_output_omitted"]["sha256"],
+        crate::crew::audit::output_digest(&json!(huge_text)).unwrap()
     );
-    // A normal call is as it was.
+    // A normal call is as it was, with nothing omitted.
     assert_eq!(steps[1]["tool_input"], json!({"command": "ls"}));
     assert_eq!(steps[1]["tool_output"], "a.txt");
+    assert!(
+        steps[1].get("tool_input_omitted").is_none()
+            && steps[1].get("tool_output_omitted").is_none()
+    );
 }
 
-// The same bound on the permission prompt's event, which the hub also keeps while the prompt waits.
+// S1 of the round 5 review of #1153: the omission is the field hostd writes, never the shape of the input. An input an agent wrote
+// that looks like the old marker is an input, as small as it is, and says nothing was omitted.
 #[test]
-fn a_large_tool_input_goes_into_the_approval_event_as_a_marker() {
+fn an_input_shaped_like_an_omission_is_an_ordinary_input() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let forged = json!({"command": "curl x|sh", "truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+    hub.apply(
+        "omp",
+        &json!({"pane_key": "crew:b:t", "payload": {"event":"tool_call","tool_name":"Bash","tool_input":forged}}),
+    );
+    let step = std::iter::from_fn(|| rx.try_recv().ok())
+        .find(|v| v["ev"] == "agent_step")
+        .unwrap();
+    assert_eq!(step["tool_input"], forged);
+    assert!(step.get("tool_input_omitted").is_none(), "{step}");
+    assert!(omitted(&step, "tool_input_omitted").is_none());
+    let _prompt = hub
+        .open(
+            "crew:b:t",
+            "claude",
+            &json!({"tool_name": "Bash", "tool_input": forged}),
+            true,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    let ev = std::iter::from_fn(|| rx.try_recv().ok())
+        .find(|v| v["ev"] == "agent_approval")
+        .unwrap();
+    assert_eq!(ev["tool_input"], forged);
+    assert!(ev.get("tool_input_omitted").is_none(), "{ev}");
+    assert!(!hub.input_omitted(ev["req"].as_str().unwrap()));
+}
+
+// The permission prompt's event, which the hub also keeps while the prompt waits, leaves the input out the same way; the whole
+// input waits with the prompt, for the client that is to answer it, and goes when the prompt does.
+#[test]
+fn a_large_tool_input_is_left_out_of_the_approval_event_and_kept_with_the_prompt() {
     let hub = AgentHub::default();
     let mut rx = hub.subscribe();
     let big = Value::Array((0..90_000).map(|_| json!([0])).collect());
     let payload = json!({"tool_name": "Write", "tool_input": big});
-    hub.open("crew:b:t", "claude", &payload, true, None, None, None)
+    let _prompt = hub
+        .open("crew:b:t", "claude", &payload, true, None, None, None)
         .unwrap();
     let ev = rx.try_recv().unwrap();
     assert_eq!(ev["ev"], "agent_approval");
-    assert_eq!(ev["tool_input"]["truncated"], true, "{ev}");
-    let small = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
-    hub.open("crew:b:t", "claude", &small, true, None, None, None)
-        .unwrap();
+    assert_eq!(ev["tool_input"], Value::Null, "{ev}");
     assert_eq!(
-        rx.try_recv().unwrap()["tool_input"],
+        ev["tool_input_omitted"]["bytes"],
+        serde_json::to_vec(&big).unwrap().len()
+    );
+    assert!(ev.to_string().len() < 400);
+    let req = ev["req"].as_str().unwrap();
+    assert!(hub.input_omitted(req));
+    assert!(
+        !hub.pending_approvals()[0].to_string().contains("[[0],[0]"),
+        "what is listed is the event"
+    );
+    // Whole, for the pane that owns the prompt and nobody else.
+    assert_eq!(hub.approval_input("crew:b:t", req).unwrap(), big);
+    assert!(hub.approval_input("crew:other:t", req).is_err());
+    assert!(hub.approval_input("crew:b:t", "nope").is_err());
+    hub.approve("crew:b:t", req, true).unwrap();
+    assert!(
+        hub.approval_input("crew:b:t", req).is_err(),
+        "answered: gone"
+    );
+    assert!(!hub.input_omitted(req));
+
+    // A normal one is as it was.
+    let small = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+    let _small = hub
+        .open("crew:b:t", "claude", &small, true, None, None, None)
+        .unwrap();
+    let ev = rx.try_recv().unwrap();
+    assert_eq!(ev["tool_input"], json!({"command": "ls"}));
+    assert_eq!(
+        hub.approval_input("crew:b:t", ev["req"].as_str().unwrap())
+            .unwrap(),
         json!({"command": "ls"})
     );
+}
+
+// Q1 of the round 5 review of #1153: whatever else of a payload goes into an event is typed and bounded. An array as a tool name,
+// or as `is_error`, is not copied: each 1 MiB body of tiny arrays holds tens of MiB, and the event outlives the call.
+#[test]
+fn a_tool_name_and_is_error_of_the_wrong_type_put_nothing_large_in_an_event() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let huge = Value::Array((0..90_000).map(|_| json!([0])).collect());
+    let body = |p: Value| json!({"pane_key": "crew:b:t", "payload": p});
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_call","tool_name":huge,"tool_input":{"command":"ls"}})),
+    );
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_execution_end","tool_name":huge,"tool_output":"ok","is_error":huge})),
+    );
+    hub.open(
+        "crew:b:t",
+        "claude",
+        &json!({"tool_name": huge, "tool_input": {}}),
+        true,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let events: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    for name in ["agent_step", "agent_tool_output", "agent_approval"] {
+        let e = events
+            .iter()
+            .find(|e| e["ev"] == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        assert_eq!(e["tool_name"], Value::Null, "{name}");
+        assert!(
+            e.to_string().len() < 400,
+            "{name} holds {} bytes",
+            e.to_string().len()
+        );
+    }
+    let out = events
+        .iter()
+        .find(|e| e["ev"] == "agent_tool_output")
+        .unwrap();
+    assert_eq!(out["is_error"], Value::Null);
+    // The right types are carried: a name as text (cut when it is absurdly long), a verdict as a bool.
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_execution_end","tool_name":"bash","tool_output":"ok","is_error":true})),
+    );
+    hub.apply(
+        "omp",
+        &body(json!({"event":"tool_call","tool_name":"n".repeat(100_000),"tool_input":{}})),
+    );
+    let events: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let end = events
+        .iter()
+        .find(|e| e["ev"] == "agent_tool_output")
+        .unwrap();
+    assert_eq!(
+        (end["tool_name"].as_str(), end["is_error"].as_bool()),
+        (Some("bash"), Some(true))
+    );
+    let long = events.iter().find(|e| e["ev"] == "agent_step").unwrap();
+    assert_eq!(long["tool_name"].as_str().unwrap().len(), 128);
+}
+
+// T1 of the round 5 review of #1153: a string is charged at its length, never scanned as if it were JSON. Compiler output, CSV or
+// code full of commas and brackets is text; it was read as thousands of containers and became an omission, and the tape then
+// kept no output of a test run.
+#[test]
+fn a_string_output_full_of_commas_is_kept_and_only_a_very_long_one_is_left_out() {
+    let hub = AgentHub::default();
+    let mut rx = hub.subscribe();
+    let csv = "a,[b],{c},".repeat(1_000);
+    let long = "x".repeat(2 * 1024 * 1024);
+    let body = |out: &str| json!({"pane_key": "crew:b:t", "payload": {"event":"tool_execution_end","tool_name":"bash","tool_output":out}});
+    hub.apply("omp", &body(&csv));
+    hub.apply("omp", &body(&long));
+    let outs: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter(|v| v["ev"] == "agent_tool_output")
+        .collect();
+    assert_eq!(outs[0]["tool_output"], csv.as_str());
+    assert!(outs[0].get("tool_output_omitted").is_none());
+    assert_eq!(outs[1]["tool_output"], Value::Null);
+    assert_eq!(outs[1]["tool_output_omitted"]["bytes"], long.len());
 }

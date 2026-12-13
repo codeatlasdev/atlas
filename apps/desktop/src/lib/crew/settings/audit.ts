@@ -5,7 +5,7 @@
  */
 import type { PermissionMode } from "#lib/crew.ts";
 import { PERMISSION_MODES, modeLabel } from "#lib/crew/permissionMode.ts";
-import { inputTooLarge } from "#lib/crew/chat/taskView.ts";
+import { inputOmittedText } from "#lib/crew/chat/taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type AuditKind =
@@ -46,6 +46,8 @@ export interface AuditEntry {
 	/** `approval_decision` names the tool in `tool` (the other kinds in `tool_name`). */
 	tool?: string;
 	tool_input?: unknown;
+	/** hostd's word that the input was too large to keep: `{bytes, sha256}`. */
+	tool_input_omitted?: unknown;
 	decision?: string;
 	/** `approval_decision`: `mode`, `grant`, `person`, `rail` or `timeout`. */
 	source?: string;
@@ -181,10 +183,11 @@ const LIST_MAX = 120;
 const clip = (s: string) => (s.length > LIST_MAX ? `${s.slice(0, LIST_MAX)}…` : s);
 
 /** A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON. */
-function inputText(input: unknown): string {
-	if (input == null) return "";
-	const tooLarge = inputTooLarge(input);
+function inputText(input: unknown, omitted: unknown): string {
+	// An input hostd left out has none here: only its size and digest (`tool_input_omitted`, written by hostd alone).
+	const tooLarge = inputOmittedText(omitted);
 	if (tooLarge) return tooLarge;
+	if (input == null) return "";
 	if (typeof input === "string") return input;
 	if (typeof input === "object") {
 		const vals = Object.values(input as Record<string, unknown>);
@@ -249,7 +252,7 @@ function actorText(actor: AuditActor | string | undefined): string {
 export function auditSummary(e: AuditEntry): string {
 	switch (e.kind) {
 		case "tool_call": {
-			const input = inputText(e.tool_input);
+			const input = inputText(e.tool_input, e.tool_input_omitted);
 			return clip(input ? `${e.tool_name ?? "?"}: ${input}` : `${e.tool_name ?? "?"}`);
 		}
 		case "tool_result":
@@ -258,7 +261,7 @@ export function auditSummary(e: AuditEntry): string {
 				digest: String(e.result_digest ?? "").slice(0, 12),
 			});
 		case "approval_asked": {
-			const input = inputText(e.tool_input);
+			const input = inputText(e.tool_input, e.tool_input_omitted);
 			const tool = e.tool_name ?? "?";
 			// The same call a restart interrupted: not a new question.
 			if (e.reasked_after_restart) return clip(m.crew_settings_audit_asked_again({ tool, input }));

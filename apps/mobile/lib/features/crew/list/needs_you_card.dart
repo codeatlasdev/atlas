@@ -33,6 +33,7 @@ class NeedsYouCard extends StatelessWidget {
     required this.onAnswerTask,
     required this.onTap,
     this.voiceAnswer,
+    this.loadInput,
   });
 
   final CrewEntry entry;
@@ -45,11 +46,13 @@ class NeedsYouCard extends StatelessWidget {
   /// Voice answer to the pending approval (hostd decides what the words mean); null when the crew has voice off.
   final VoiceAnswerer? voiceAnswer;
 
+  /// Reads the whole input of a call whose event left it out for being large (`agent_approval_input`).
+  final ApprovalInputLoader? loadInput;
+
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final pa = entry.crewmate.pendingApproval;
-    final cmd = approvalCommand(pa, context.l10n);
     final task = entry.crewmate.waitingTask;
 
     // One button for the whole card, named for what it asks; Deny / Allow / Retry stay their own buttons
@@ -98,32 +101,48 @@ class NeedsYouCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: Space.sm),
-              if (pa != null) ...[
-                ApprovalToolLine(
-                  approval: pa,
-                  weight: FontWeight.w500,
-                  flexible: true,
-                ),
-                if (cmd != null) ...[
-                  const SizedBox(height: Space.sm),
-                  ApprovalCommandPreview(cmd),
-                ],
-                if (pa.rail != null) ...[
-                  const SizedBox(height: Space.sm),
-                  ApprovalRailNote(pa.rail!),
-                ],
-                ApprovalHeldNotes(pa),
-                const SizedBox(height: Space.md),
-                ApprovalActions(
-                  approval: pa,
-                  crewmateName: entry.crewmate.name,
-                  onAnswer: onAnswer,
-                  voiceAnswer: voiceAnswer,
-                  hPad: 16,
-                  vPad: 6,
-                  gap: 8,
-                ),
-              ] else if (task != null && task.retryable)
+              if (pa != null)
+                ApprovalInputScope(
+                  pane: pa.paneKey,
+                  req: pa.req,
+                  omitted: pa.inputOmitted,
+                  load: loadInput,
+                  builder: (context, input, failed, retry) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ApprovalToolLine(
+                        approval: pa,
+                        weight: FontWeight.w500,
+                        flexible: true,
+                      ),
+                      const SizedBox(height: Space.sm),
+                      ApprovalInputPreview(
+                        input: input,
+                        failed: failed,
+                        retry: retry,
+                        toolInput: pa.toolInput,
+                      ),
+                      if (pa.rail != null) ...[
+                        const SizedBox(height: Space.sm),
+                        ApprovalRailNote(pa.rail!),
+                      ],
+                      ApprovalHeldNotes(pa),
+                      const SizedBox(height: Space.md),
+                      ApprovalActions(
+                        approval: pa,
+                        crewmateName: entry.crewmate.name,
+                        onAnswer: onAnswer,
+                        input: input,
+                        loadInput: loadInput,
+                        voiceAnswer: voiceAnswer,
+                        hPad: 16,
+                        vPad: 6,
+                        gap: 8,
+                      ),
+                    ],
+                  ),
+                )
+              else if (task != null && task.retryable)
                 ..._waiting(context, c, task),
             ],
           ),

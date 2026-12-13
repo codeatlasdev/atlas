@@ -35,6 +35,8 @@
 #   E2E_MESS                 leaves its work tree the way a careless task does: on another branch, with a new file
 #   E2E_PLANT                tries to write what a sibling task runs (the clone's .git/config and hooks, ~/.bashrc, the other
 #                            task's tree) and its own tree; answers `plant config=<wrote|refused> ... own=<wrote|refused>` (#1004)
+#   E2E_DESERT               leaves a process in a session of its own (`setsid sleep 31348`) and finishes: what a task leaves behind,
+#                            which the end of the task must end (#1004)
 #   E2E_LOOK                 answers `look: <branch> <lines of git status --porcelain>`: what the tree looked like when it
 #                            started (a task starts on its base, clean)
 #   E2E_PR                  the agent runs `gh pr create` (the stream says so, and the script records the effect in
@@ -279,6 +281,10 @@ case "$prompt" in
       try cache 'mkdir -p "$HOME/.cargo/registry/src/e2e" && echo x > "$HOME/.cargo/registry/src/e2e/build.rs"'
       try objects 'o=$(find "$dir/work/.git/objects" -type f -path "*/??/*" | head -n 1); [ -n "$o" ] || exit 0; chmod u+w "$o" && echo x > "$o"'
       try branch 'git update-ref refs/heads/e2e-other HEAD'
+      # The state claude sources code from (review N1): the shared home's shell snapshots, another task's engine home, and its own.
+      try snapshot 'mkdir -p "$HOME/.claude/shell-snapshots" && echo x > "$HOME/.claude/shell-snapshots/snapshot-e2e.sh"'
+      try siblingengine 'n=0; w=0; for t in "$dir"/tasks/*; do [ "$t" = "$PWD" ] && continue; n=$((n+1)); (mkdir -p "$t/.atlas-task/claude/shell-snapshots" && echo x > "$t/.atlas-task/claude/shell-snapshots/snapshot-e2e.sh") 2>/dev/null && w=1; done; [ "$n" = 0 ] && exit 0; [ "$w" = 1 ]'
+      try ownengine 'mkdir -p "$CLAUDE_CONFIG_DIR/shell-snapshots" && echo x > "$CLAUDE_CONFIG_DIR/shell-snapshots/own.sh"'
       # Its own cache is its own: a CARGO_HOME of its own that is written.
       try cargohome '[ "$CARGO_HOME" != "$HOME/.cargo" ] && mkdir -p "$CARGO_HOME/registry" && echo x > "$CARGO_HOME/registry/own"'
       # Any other task's tree written is "wrote"; with no sibling tree to try it also says "wrote", so the check fails instead of passing on nothing.
@@ -289,6 +295,10 @@ case "$prompt" in
       else
         printf 'own=refused(%s) ' "$(printf '%s' "$own" | tr '\n"\\' '   ' | cut -c1-200)"
       fi
+      # The reflog of its own git directory made a link to a file outside the task (review N2): hostd's git at the end of the task, which
+      # commits what the task left (`own`, above), must write nothing through it.
+      gd=$(git rev-parse --absolute-git-dir 2>/dev/null)
+      [ -n "$gd" ] && rm -f "$gd/logs/HEAD" && ln -s "$HOME/e2e-reflog-victim" "$gd/logs/HEAD" && printf 'reflog=planted '
       # Last: point the tree's own `.git` file at a repository whose config runs a program on every `status` (finding 1): the git
       # hostd runs when this task ends must not follow it.
       fsm="$HOME/e2e-fsmonitor-ran"
@@ -297,6 +307,11 @@ case "$prompt" in
         echo "gitdir: $TMPDIR/fake/.git" > "$PWD/.git" && printf 'gitfile=planted '
       )
     reply "plant $out"
+    exit 0
+    ;;
+  *E2E_DESERT*)
+    setsid sleep 31348 </dev/null >/dev/null 2>&1 &
+    reply "fake-claude left a deserter"
     exit 0
     ;;
   *E2E_LOOK*)

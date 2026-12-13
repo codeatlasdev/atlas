@@ -44,13 +44,14 @@ async fn exchange(port: &str, head: String, body: &[u8]) -> String {
     }
 }
 
-/// Connections that announce `announced` bytes of body to `path` and send none, until the server has refused one (`503`: its
-/// budget for them is used up). They are returned still open: they hold the budget until they are dropped.
+/// Connections that announce `announced` bytes of body to `path`, send `sent` of them and stop, until the server has refused
+/// one (`503`: its budget for them is used up). They are returned still open: they hold the budget until they are dropped.
 async fn exhaust(
     port: &str,
     path: &str,
     token: Option<&str>,
     announced: usize,
+    sent: usize,
 ) -> Vec<tokio::net::TcpStream> {
     let mut held = Vec::new();
     let mut refusals = JoinSet::new();
@@ -62,6 +63,8 @@ async fn exhaust(
         let auth = token.map_or(String::new(), |t| format!("X-Atlas-Hook-Token: {t}\r\n"));
         let head = format!("POST {path} HTTP/1.1\r\n{auth}Content-Length: {announced}\r\n\r\n");
         s.write_all(head.as_bytes()).await.unwrap();
+        // A refusal may already have closed the connection: what is written to it then is of no interest.
+        s.write_all(&vec![b'x'; sent]).await.ok();
         held.push(s);
     }
     for mut s in held.drain(..) {
@@ -97,7 +100,8 @@ async fn a_flood_of_webhook_bodies_does_not_refuse_an_authenticated_hook_body() 
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let (port, token) = endpoint(&dir);
-    let held = exhaust(&port, "/github/webhook", None, 2 * 1024 * 1024).await;
+    // 80 deliveries announce 2 MiB and send 1 MiB each: more than the webhook's budget holds, whatever it is charged for.
+    let held = exhaust(&port, "/github/webhook", None, 2 * 1024 * 1024, 1024 * 1024).await;
     let pad = "x".repeat(100 * 1024);
     let body =
         json!({"pane_key": "p1", "payload": {"event": "agent_start", "pad": pad}}).to_string();
@@ -127,7 +131,7 @@ async fn a_flood_of_authenticated_bodies_does_not_refuse_a_github_delivery() {
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let (port, token) = endpoint(&dir);
-    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024).await;
+    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0).await;
     let body = vec![b'x'; 100 * 1024];
     let reply = exchange(
         &port,
@@ -223,5 +227,75 @@ async fn one_task_holding_its_share_does_not_refuse_a_sibling_task() {
     sibling.abort();
     held.iter().for_each(|h| h.abort());
     crate::agents::hook_server::TEST_LIMITS.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// F1 of the review of #1197: the sender of a delivery is the operator's front end (Caddy, cloudflared, Funnel), whoever the
+// sender behind it is: connections that announce the 2 MiB a delivery may be and send nothing must not hold what real
+// deliveries need. The budget is charged for the bytes that arrive, and a body that is not arriving at a minimum rate is cut
+// within seconds, not at the 10 s of the whole read.
+#[tokio::test(flavor = "multi_thread")]
+async fn stalled_webhook_bodies_hold_nothing_and_are_cut_fast_and_a_delivery_gets_through() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, _) = endpoint(&dir);
+    let mut stalled = Vec::new();
+    for _ in 0..80 {
+        let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+            .await
+            .unwrap();
+        let head = "POST /github/webhook HTTP/1.1\r\nContent-Length: 2097152\r\n\r\n";
+        s.write_all(head.as_bytes()).await.unwrap();
+        stalled.push(s);
+    }
+    let started = std::time::Instant::now();
+    // A real delivery over 64 KiB, while they stall: read and handed to the webhook (`404`: the crew has no public URL).
+    let body = vec![b'x'; 100 * 1024];
+    let reply = exchange(
+        &port,
+        format!(
+            "POST /github/webhook HTTP/1.1\r\nX-GitHub-Event: push\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        ),
+        &body,
+    )
+    .await;
+    assert!(
+        reply.starts_with("HTTP/1.1 404"),
+        "a delivery was refused while announced bodies stalled: {reply}"
+    );
+    // Every stalled connection is let go at the minimum-rate deadline (a second of grace, none of the body having come).
+    let mut closed = JoinSet::new();
+    for mut s in stalled {
+        closed.spawn(async move {
+            let mut sink = Vec::new();
+            tokio::time::timeout(Duration::from_secs(4), s.read_to_end(&mut sink))
+                .await
+                .is_ok()
+        });
+    }
+    while let Some(c) = closed.join_next().await {
+        assert!(c.unwrap(), "a stalled body was still held after 4 s");
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// F3 of the review of #1197: what one owner of the connections may hold of the hook calls' body budget is the 32 MiB the
+// docs say, not the whole 64 MiB of the address, through the server `start` builds (every connection of this test is one uid).
+#[tokio::test(flavor = "multi_thread")]
+async fn one_owner_cannot_hold_all_of_the_hook_body_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, token) = endpoint(&dir);
+    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024, 0).await;
+    assert!(
+        held.len() <= 32,
+        "one owner holds {} MiB of the budget",
+        held.len()
+    );
+    drop(held);
     client.call("shutdown", json!({})).await.ok();
 }

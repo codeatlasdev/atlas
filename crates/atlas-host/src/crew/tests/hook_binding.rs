@@ -339,6 +339,68 @@ async fn what_an_ended_task_left_behind_is_refused_with_its_own_pane_key() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// F2 of the review of #1197: a task of an isolated crewmate that opens as many connections as the crewmate may have calls in
+// flight and sends only their heads does not take the places of its siblings: what it holds is counted for the task the kernel
+// says holds the connection (not for the crewmate alone, and not by what the pane key claims), so a sibling's call is served.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_holding_every_place_with_bare_heads_does_not_refuse_a_sibling() {
+    let Some(py) = python3() else {
+        return;
+    };
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let flood = r#"import os,socket,time
+socks=[]
+for i in range(64):
+    s=socket.create_connection(("127.0.0.1",int(os.environ["PORT"])))
+    s.sendall(("POST /hook/claude HTTP/1.1\r\nX-Atlas-Hook-Token: %s\r\nContent-Length: 1000\r\n\r\n"%os.environ["TOKEN"]).encode())
+    socks.append(s)
+time.sleep(8)"#;
+    r.engine("claude", &format!("exec {py} -c '{flood}'"));
+    let env = [("PORT", port.as_str()), ("TOKEN", ta.as_str())];
+    let (sp, _fd) = r.client.spawn(&spawn_req(&r, &a, "t1", &env)).unwrap();
+    // The flood is in when the server holds as many as it will take (64 without a share per task), and has settled.
+    let start = Instant::now();
+    while crate::agents::hook_server::calls_in_flight(&a) < 16 {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the flood never arrived"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t2"), "payload": {"event": "agent_end", "text": "x"}});
+    let tok = (port.as_str(), ta.as_str());
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/claude", &ev).await,
+        204,
+        "a sibling's call was refused while another task held the crewmate's places"
+    );
+    // And a call with no pane (`set_profile`), which names no task at all: the kernel's word binds it too.
+    assert_eq!(
+        post_as_task(
+            &r,
+            &a,
+            "t2",
+            tok,
+            &format!("/crew/{a}/set_profile"),
+            &json!({"name": "Ana"})
+        )
+        .await,
+        204
+    );
+    r.client
+        .signal(sp.session, atlas_core::sys::SIGKILL)
+        .unwrap();
+    client.call("shutdown", json!({})).await.ok();
+}
+
 /// A spawn helper on `socket` that answers `Version` with no capabilities and counts every other request.
 fn helper_without_peer_task(socket: &Path) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     use crate::crew::spawn::protocol::{Request, Response};

@@ -267,6 +267,12 @@ final auditChainProvider = FutureProvider.autoDispose
         for (final d in jsonDecodeList(await prefs?.getString(deletionsKey)))
           '$d',
       ];
+      final contradictedKey = _contradictedKey(scope.device);
+      final moreKey = _contradictedMoreKey(scope.device);
+      final heldLies = [
+        for (final c in jsonDecodeList(await prefs?.getString(contradictedKey)))
+          ?ContradictedRec.fromJsonRec(c),
+      ];
       final judged = await judgePins(
         reply,
         held,
@@ -283,7 +289,39 @@ final auditChainProvider = FutureProvider.autoDispose
           ))
             ?ContradictedLine.fromJson(a),
         ],
+        heldLies,
       );
+      final goneKey = _goneKey(scope.device);
+      final goneBefore = [
+        for (final g in jsonDecodeList(await prefs?.getString(goneKey))) '$g',
+      ];
+      final r = applyHead(judged, held, now, goneBefore);
+      // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
+      // the person accepts it, against the pin this phone holds of that crewmate's log.
+      final heldMore = await prefs?.getString(moreKey) == '1';
+      final lies = contradictedChanges(
+        heldLies,
+        [for (final c in judged['contradicted'] as List) c as ContradictedLine],
+        r.pins,
+        now,
+        foundMore:
+            judged['contradictedMore'] == true ||
+            judged['contradictedCut'] == true,
+        heldMore: heldMore,
+      );
+      // First: what keeps the alert is written before the crew pin moves past the line that raised it. A write that
+      // fails leaves every pin where it was, so the line is proven again by the next read instead of being lost; this
+      // read still shows it.
+      if (prefs != null &&
+          !await keepContradictions(
+            prefs.setString,
+            listKey: contradictedKey,
+            moreKey: moreKey,
+            kept: lies.kept,
+            more: !heldMore && judged['contradictedMore'] == true,
+          )) {
+        return [...r.changes, ...lies.changes];
+      }
       // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which
       // logs stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
       final kept = [for (final d in judged['keep'] as List) '$d'];
@@ -315,30 +353,8 @@ final auditChainProvider = FutureProvider.autoDispose
           for (final b in behind.shown) {'log': b.log, 'gap': b.gap},
         ]),
       );
-      final goneKey = _goneKey(scope.device);
-      final goneBefore = [
-        for (final g in jsonDecodeList(await prefs?.getString(goneKey))) '$g',
-      ];
-      final r = applyHead(judged, held, now, goneBefore);
       await prefs?.setString(key, encodePins(r.pins));
       await prefs?.setString(goneKey, jsonEncode(r.gone));
-      // A deletion the crew log claims for a crewmate whose log is still there: an alert like a changed pin, kept until
-      // the person accepts it, against the pin this phone holds of that crewmate's log.
-      final contradictedKey = _contradictedKey(scope.device);
-      final moreKey = _contradictedMoreKey(scope.device);
-      final lies = contradictedChanges(
-        [
-          for (final c in jsonDecodeList(
-            await prefs?.getString(contradictedKey),
-          ))
-            ?ContradictedRec.fromJsonRec(c),
-        ],
-        [for (final c in judged['contradicted'] as List) c as ContradictedLine],
-        r.pins,
-        now,
-        foundMore: judged['contradictedMore'] == true,
-        heldMore: await prefs?.getString(moreKey) == '1',
-      );
       final newNotices = r.notices;
       if (newNotices.isNotEmpty) {
         final noticesKey = _noticesKey(scope.device);
@@ -360,12 +376,6 @@ final auditChainProvider = FutureProvider.autoDispose
         await prefs?.setString(_keyIdKey(scope.device), keyId!);
       }
       final changes = [...r.changes, ...lies.changes];
-      // Last and on its own: what keeps the alert must not be lost with the other extras.
-      await prefs?.setString(
-        contradictedKey,
-        jsonEncode([for (final c in lies.kept) c.toJson()]),
-      );
-      if (lies.more) await prefs?.setString(moreKey, '1');
       if (state != 'changed') return changes;
       final alertedKey = _keyAlertedKey(scope.device);
       final fresh = await prefs?.getString(alertedKey) != keyId;
@@ -443,9 +453,9 @@ final auditAcceptedProvider = FutureProvider.autoDispose
 /// The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`; a server that
 /// cannot is not accepted and the warning stays), then this phone forgets the failed pins (the next read pins the
 /// current heads) and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this
-/// phone holds of that crewmate's log (old and new head alike), naming the line; one the server refuses stays an alert
-/// and does not stop the others, a row with no pin to record it against is left as it is, and the pins are never
-/// touched by it.
+/// phone holds of that crewmate's log (old and new head alike), naming the line, the whole list in one call; a line the
+/// server refuses stays an alert and does not stop the others, a row with no pin to record it against is left as it is,
+/// and the pins are never touched by it.
 Future<void> acceptAuditHistory(
   WidgetRef ref,
   AuditScope scope,
@@ -474,31 +484,16 @@ Future<void> acceptAuditHistory(
       throw StateError(resp['error'] as String? ?? 'the server refused');
     }
   }
-  final done = <ChainChange>[];
-  Object? refused;
-  for (final c in changes) {
-    if (c.status != 'contradicted' || c.lineSeq == null) continue;
-    if (c.headSeq == null || c.headHash == null) continue;
-    try {
-      final mux = await requireMuxOf(ref, scope.device);
-      final resp = await mux.call('crew_audit_accept', {
-        'log': c.log,
-        'seq': c.seq,
-        'hash': c.hash,
-        'new_seq': c.seq,
-        'new_hash': c.hash,
-        'reason': 'contradicted',
-        'line_seq': c.lineSeq,
-        'line_hash': c.lineHash,
-      });
-      if (resp['ok'] != true) {
-        throw StateError(resp['error'] as String? ?? 'the server refused');
-      }
-      done.add(c);
-    } on Object catch (e) {
-      refused ??= e;
+  // The whole list in one call: the person confirmed it once (see [acceptContradictions]).
+  final accepted = await acceptContradictions(changes, (args) async {
+    final mux = await requireMuxOf(ref, scope.device);
+    final resp = await mux.call('crew_audit_accept', args);
+    if (resp['ok'] != true) {
+      throw StateError(resp['error'] as String? ?? 'the server refused');
     }
-  }
+    return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+  });
+  final done = accepted.done;
   final prefs = _prefs();
   final key = _pinsKey(scope.device);
   final held = decodePins(await prefs?.getString(key));
@@ -579,7 +574,7 @@ Future<void> acceptAuditHistory(
   );
   ref.invalidate(auditChainProvider(scope));
   ref.invalidate(auditAcceptedProvider(scope));
-  if (refused != null) throw refused;
+  if (accepted.error != null) throw StateError(accepted.error!);
 }
 
 /// `crew_audit_verify` for [scope] (a crewmate's log, or every log with no id): read when the person asks.

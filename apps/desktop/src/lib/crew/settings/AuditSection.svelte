@@ -18,6 +18,7 @@
 	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
 	import {
 		type ChainChange,
+		acceptRowText,
 		chainSummary,
 		changeStatusLabel,
 		loadAccepted,
@@ -51,7 +52,6 @@
 	let snapshot = $state<ChainChange[]>([]);
 	let acceptError = $state("");
 	const accepted = $derived(server && changes.length === 0 ? loadAccepted(server.key).slice(0, 3) : []);
-	const short = (h: string) => h.slice(0, 12);
 
 	async function accept() {
 		if (!server) return;
@@ -154,17 +154,7 @@
 				<ul class="accept-rows">
 					{#each snapshot as c (c.log + c.seq + (c.line?.seq ?? ""))}
 						<li>
-							{#if c.head && c.status !== "contradicted"}
-								{m.crew_settings_audit_chain_accept_row({
-									log: c.log,
-									seq: c.seq,
-									hash: short(c.hash),
-									head: c.head.seq,
-									headHash: short(c.head.hash),
-								})}
-							{:else}
-								{c.log}
-							{/if}
+							{acceptRowText(c)}
 							<span class="row-hint">{changeStatusLabel(c.status)}</span>
 						</li>
 					{/each}

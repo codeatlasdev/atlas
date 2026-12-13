@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::super::audit::{LogInfo, Refused};
 use super::super::store::now_s;
-use crate::protocol::{Failure, HostCmd};
+use crate::protocol::{AcceptedLine, Failure, HostCmd, MAX_ACCEPTED_LINES};
 use crate::server::Hub;
 
 pub const FORBIDDEN: &str = "crew.audit.forbidden";
@@ -40,26 +40,24 @@ fn keys_exposed(hub: &Hub) -> bool {
 /// The most logs a request takes the head of (a client asks for every log in one call, L6).
 const MAX_LOGS: usize = 512;
 /// What an accept is for.
-enum Reason<'a> {
+enum Reason {
     /// A history or a key that no longer matched a pin.
     History,
-    /// A `crewmate_deleted` line (`seq`, `hash`) for a crewmate whose log is still there.
-    Contradicted((u64, &'a str)),
+    /// `crewmate_deleted` lines for crewmates whose logs are still there.
+    Contradicted(Vec<AcceptedLine>),
 }
 
-impl<'a> Reason<'a> {
-    fn parse(
-        reason: Option<&str>,
-        seq: Option<u64>,
-        hash: Option<&'a str>,
-    ) -> Result<Self, Failure> {
-        match (reason, seq, hash) {
-            (None, ..) => Ok(Self::History),
-            (Some("contradicted"), Some(s), Some(h)) => Ok(Self::Contradicted((s, h))),
+impl Reason {
+    fn parse(reason: Option<&str>, lines: Vec<AcceptedLine>) -> Result<Self, Failure> {
+        match reason {
+            None if lines.is_empty() => Ok(Self::History),
+            Some("contradicted") if !lines.is_empty() && lines.len() <= MAX_ACCEPTED_LINES => {
+                Ok(Self::Contradicted(lines))
+            }
             _ => Err(crate::protocol::invalid_argument(
                 "reason",
                 "invalid",
-                "contradicted needs line_seq and line_hash",
+                "contradicted takes one to 100 lines",
             )
             .into()),
         }
@@ -94,8 +92,7 @@ pub(crate) async fn handle(
             new_hash,
             key_id,
             reason,
-            line_seq,
-            line_hash,
+            lines,
         } => accept(
             &hub,
             &origin,
@@ -103,7 +100,7 @@ pub(crate) async fn handle(
             (seq, &hash),
             (new_seq, &new_hash),
             key_id.as_deref(),
-            Reason::parse(reason.as_deref(), line_seq, line_hash.as_deref())?,
+            Reason::parse(reason.as_deref(), lines)?,
         ),
         HostCmd::CrewAuditKey {} => key(&hub),
         _ => Err("not an audit chain command".into()),
@@ -182,7 +179,7 @@ fn accept(
     pinned: (u64, &str),
     new: (u64, &str),
     key_id: Option<&str>,
-    reason: Reason<'_>,
+    reason: Reason,
 ) -> Result<Value, Failure> {
     {
         // Per origin: a phone or a stray connection cannot use up what the owner's own computer is allowed.
@@ -199,8 +196,33 @@ fn accept(
     let by = super::super::actor::Actor::from_origin(origin).to_value();
     let done = match reason {
         Reason::History => hub.crew.audit.accept(by, log, pinned, new, key_id),
-        // The pin the owner holds is both the old and the new head: nothing of the log's history is replaced.
-        Reason::Contradicted(line) => hub.crew.audit.accept_contradicted(by, log, pinned, line),
+        // Each line on its own: the pin the owner holds is both the old and the new head, nothing of a log's history is
+        // replaced, and one the server refuses does not stop the others.
+        Reason::Contradicted(lines) => {
+            let items: Vec<_> = lines
+                .iter()
+                .map(|l| {
+                    (
+                        l.log.as_str(),
+                        (l.seq, l.hash.as_str()),
+                        (l.line_seq, l.line_hash.as_str()),
+                    )
+                })
+                .collect();
+            let refused: Vec<Value> = hub
+                .crew
+                .audit
+                .accept_contradicted_many(&by, &items)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, r)| match r {
+                    Ok(()) => None,
+                    Err(Refused::Key(e)) => Some(json!({"index": index, "error": e.to_string()})),
+                    Err(Refused::Invalid(what)) => Some(json!({"index": index, "error": what})),
+                })
+                .collect();
+            return Ok(json!({"refused": refused}));
+        }
     };
     match done {
         Ok(()) => Ok(json!({})),

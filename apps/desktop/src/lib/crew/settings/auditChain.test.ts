@@ -9,7 +9,9 @@ import proofFixture from "../../../../../../testdata/crew/crew_audit_proof.json"
 import {
 	acceptAuditChain,
 	acceptHistory,
+	acceptRowText,
 	applyHead,
+	changeText,
 	contradictedChanges,
 	checkProof,
 	deletedIn,
@@ -23,6 +25,7 @@ import {
 	loadPins,
 	parseVerify,
 	savePins,
+	syncAuditChain,
 } from "./auditChain.ts";
 
 const NOW = 1_800_000_000;
@@ -486,19 +489,16 @@ describe("owner-side pins", () => {
 		expect(JSON.parse(storage.getItem("crew:audit-contradicted:h"))).toHaveLength(1);
 		// Accepting records the pin this computer proved as the old and the new head, names the line, replaces no pin.
 		const calls = [];
-		await acceptAuditChain("h", later.changes, async (cmd, args) => calls.push([cmd, args]));
+		await acceptAuditChain("h", later.changes, async (cmd, args) => {
+			calls.push([cmd, args]);
+			return { refused: [] };
+		});
 		expect(calls).toEqual([
 			[
 				"crew_audit_accept",
 				{
-					log: "crewmate:c9",
-					seq: 4,
-					hash: pin.hash,
-					new_seq: 4,
-					new_hash: pin.hash,
 					reason: "contradicted",
-					line_seq: 9,
-					line_hash: line.hash,
+					lines: [{ log: "crewmate:c9", seq: 4, hash: pin.hash, line_seq: 9, line_hash: line.hash }],
 				},
 			],
 		]);
@@ -530,21 +530,182 @@ describe("owner-side pins", () => {
 		expect(calls).toEqual([]);
 	});
 
-	// #1054 security review: the list is capped, what does not fit keeps alerting and clears with everything accepted.
-	test("more contradictions than the cap keep alerting until all are accepted", async () => {
+	// #1054 security review (N2): the list holds 100 lines and the crew log is proven only up to the line before the first
+	// that does not fit, so accepting the listed ones never clears lines nobody saw: the next sync lists the rest.
+	test("more contradictions than the cap are listed in turns and none is cleared unseen", async () => {
+		const H = "e".repeat(64);
+		const planted = {
+			kind: "crewmate_deleted",
+			id: "c9",
+			audit_head: { seq: 999_999, hash: "f".repeat(64) },
+		};
+		const extra = Object.fromEntries(Array.from({ length: 103 }, (_, i) => [10 + i, planted]));
+		const { chain, page } = longChain(200, extra);
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const ask = (pins, held = [], accepted = []) => {
+			const reply = page(pins.find((p) => p.log === "crew"));
+			reply.heads.push({ log: mate.log, seq: 4, hash: H });
+			reply.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
+			return judgePins(reply, pins, async (n) => page(n), [], accepted, held);
+		};
+		const first = await ask([crewPin, mate]);
+		expect(first.contradicted).toHaveLength(100);
+		expect(first.contradictedCut).toBe(true);
+		expect(first.contradictedMore).toBe(false);
+		// The crew log is proven to the 100th line (seq 109), not to its head.
+		expect(first.pins[0]).toMatchObject({ status: "more", next: { seq: 109, hash: sha(chain[108]) } });
+		const held = first.contradicted;
+		const pins = applyHead(first, [crewPin, mate], NOW + 1).pins;
+		expect(pins.find((p) => p.log === "crew")).toMatchObject({ seq: 109 });
+		// Still waiting on the person: nothing new is listed, the pin does not move.
+		const again = await ask(pins, held);
+		expect(again.contradicted).toEqual([]);
+		expect(again.contradictedCut).toBe(true);
+		// Accepted: the three that did not fit are listed.
+		const next = await ask(pins, [], held);
+		expect(next.contradicted.map((c) => c.seq)).toEqual([110, 111, 112]);
+		expect(next.contradictedCut).toBe(false);
+	});
+
+	// #1054 security review (N1): a deletion line the person accepted as false (or one still listed) is no answer when
+	// the crewmate's log goes away later: the crew pin can be that very line, and nothing else says it was deleted.
+	test("an accepted or listed false deletion line never answers the later disappearance of that log", async () => {
+		const H = "e".repeat(64);
+		const planted = {
+			kind: "crewmate_deleted",
+			id: "c9",
+			audit_head: { seq: 999_999, hash: "f".repeat(64) },
+		};
+		const { chain, page } = longChain(10, { 4: planted });
+		const line = { seq: 4, hash: sha(chain[3]) };
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		// The crew pin is the line itself; the crewmate's log is gone.
+		const crewPin = { log: "crew", seq: 4, hash: line.hash, seen: NOW };
+		const gone = () => {
+			const reply = page(crewPin);
+			reply.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+			return reply;
+		};
+		for (const [accepted, held] of [
+			[[line], []],
+			[[], [line]],
+		]) {
+			const j = await judgePins(gone(), [crewPin, mate], async (n) => page(n), [], accepted, held);
+			expect(j.pins.find((p) => p.log === mate.log).status).toBe("changed");
+		}
+		// Without that, the deletion is an answer (the control).
+		const plain = await judgePins(gone(), [crewPin, mate], async (n) => page(n), [], [], []);
+		expect(plain.pins.find((p) => p.log === mate.log).status).toBe("no_log");
+	});
+
+	// #1054 security review (N5): a person confirms a whole list in one action: one call, not one per line (the server
+	// allows ten accepts a minute), and a line it refuses stays an alert while the others are accepted.
+	test("a whole list is accepted in one call and a refused line stays", async () => {
 		const pin = { log: "crewmate:c9", seq: 4, hash: "e".repeat(64), seen: NOW };
-		const found = Array.from({ length: 101 }, (_, i) => ({ id: "c9", seq: 10 + i, hash: sha(String(i)) }));
+		const found = Array.from({ length: 100 }, (_, i) => ({ id: "c9", seq: 10 + i, hash: sha(String(i)) }));
 		const r = contradictedChanges([], found, false, false, [pin], NOW);
-		expect(r.kept).toHaveLength(100);
-		expect(r.more).toBe(true);
-		expect(r.changes).toHaveLength(101);
+		const storage = globalThis.localStorage;
+		storage.setItem("crew:audit-contradicted:b", JSON.stringify(r.kept));
+		const calls = [];
+		await expect(
+			acceptAuditChain("b", r.changes, async (cmd, args) => {
+				calls.push([cmd, args]);
+				return { refused: [{ index: 7, error: "not a deletion line of the crew log" }] };
+			}),
+		).rejects.toThrow("not a deletion line of the crew log");
+		expect(calls).toHaveLength(1);
+		expect(calls[0][1].lines).toHaveLength(100);
+		const left = JSON.parse(storage.getItem("crew:audit-contradicted:b"));
+		expect(left.map((c) => c.seq)).toEqual([r.kept[7].seq]);
+		expect(JSON.parse(storage.getItem("crew:audit-accepted-lines:b"))).toHaveLength(99);
+	});
+
+	// The overflow row: accepting it records the listed lines and clears the ones that cannot be listed (a flag only).
+	test("the overflow row clears the flag of lines that cannot be listed once the listed ones are accepted", async () => {
+		const pin = { log: "crewmate:c9", seq: 4, hash: "e".repeat(64), seen: NOW };
+		const r = contradictedChanges([], [{ id: "c9", seq: 10, hash: sha("x") }], true, false, [pin], NOW);
 		expect(r.changes.at(-1)).toMatchObject({ log: "crew", status: "contradicted" });
 		const storage = globalThis.localStorage;
 		storage.setItem("crew:audit-contradicted:m", JSON.stringify(r.kept));
 		storage.setItem("crew:audit-contradicted-more:m", "1");
-		await acceptAuditChain("m", r.changes, async () => ({}));
+		await acceptAuditChain("m", r.changes, async () => ({ refused: [] }));
 		expect(storage.getItem("crew:audit-contradicted:m")).toBe("[]");
 		expect(storage.getItem("crew:audit-contradicted-more:m")).toBeNull();
+	});
+
+	// #1054 security review (N4): every row says what it is, with the line's seq; the overflow row says what accepting does.
+	test("the rows of the accept dialog name the crewmate and the line, and the overflow row is not an empty id", () => {
+		const row = (seq) => ({
+			log: "crewmate:c9",
+			seq: 4,
+			hash: "e".repeat(64),
+			status: "contradicted",
+			head: { seq: 4, hash: "e".repeat(64) },
+			line: { seq, hash: "d".repeat(64) },
+			since: NOW,
+			fresh: true,
+		});
+		expect(acceptRowText(row(9))).toContain("c9");
+		expect(acceptRowText(row(9))).toContain("9");
+		expect(acceptRowText(row(9))).not.toBe(acceptRowText(row(12)));
+		const more = acceptRowText({
+			log: "crew",
+			seq: 0,
+			hash: "",
+			status: "contradicted",
+			since: NOW,
+			fresh: true,
+		});
+		expect(more).toContain("cannot be listed");
+		expect(
+			changeText({ log: "crew", seq: 0, hash: "", status: "contradicted", since: NOW, fresh: true }, "en")
+				.body,
+		).not.toContain("crewmate  ");
+	});
+
+	// #1054 security review (N3): the list is written before the crew pin moves; a write that fails leaves the pins where
+	// they were, so the line is proven again, never lost.
+	test("a sync that cannot write the contradiction list does not move the pins", async () => {
+		const H = "e".repeat(64);
+		const planted = {
+			kind: "crewmate_deleted",
+			id: "c9",
+			audit_head: { seq: 999_999, hash: "f".repeat(64) },
+		};
+		const { chain, page } = longChain(20, { 4: planted });
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const storage = globalThis.localStorage;
+		savePins(storage, "n3", [crewPin, mate]);
+		const call = async (_cmd, args) => {
+			const reply = page(args.pins?.find((p) => p.log === "crew") ?? crewPin);
+			reply.heads.push({ log: mate.log, seq: 4, hash: H });
+			reply.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
+			return reply;
+		};
+		// A storage whose write of the contradiction list fails (quota), everything else as it is.
+		const full = {
+			getItem: (k) => storage.getItem(k),
+			removeItem: (k) => storage.removeItem(k),
+			setItem: (k, v) => {
+				if (String(k).startsWith("crew:audit-contradicted:")) throw new Error("quota");
+				storage.setItem(k, v);
+			},
+		};
+		Object.defineProperty(globalThis, "localStorage", { value: full, configurable: true });
+		try {
+			const changes = await syncAuditChain("n3", call);
+			// Shown now, even though it could not be kept.
+			expect(changes.some((c) => c.status === "contradicted")).toBe(true);
+			expect(loadPins(storage, "n3").find((p) => p.log === "crew")).toMatchObject({ seq: 1 });
+		} finally {
+			Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+		}
+		// Written: the pin moves past the line, and the list holds it.
+		await syncAuditChain("n3", call);
+		expect(loadPins(storage, "n3").find((p) => p.log === "crew").seq).toBe(20);
+		expect(JSON.parse(storage.getItem("crew:audit-contradicted:n3"))).toHaveLength(1);
 	});
 
 	// R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.

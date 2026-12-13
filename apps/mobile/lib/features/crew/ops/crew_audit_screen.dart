@@ -277,6 +277,8 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       'shorter' => l.mobile_crew_audit_chain_status_shorter,
       'aged_out' => l.mobile_crew_audit_chain_status_aged_out,
       'too_long' => l.mobile_crew_audit_chain_status_too_long,
+      'contradicted' when x.lineSeq == null =>
+        l.mobile_crew_audit_chain_notice_deleted_more,
       'contradicted' => l.mobile_crew_audit_chain_notice_deleted_alive(
         x.log.replaceFirst('crewmate:', ''),
       ),
@@ -285,6 +287,22 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
   }
 
   String _short(String h) => h.length > 12 ? h.substring(0, 12) : h;
+
+  /// What the accept dialog says of one row: the history it replaces, the deletion line it calls false (with its seq), or
+  /// the overflow.
+  String _acceptRow(ChainChange x) {
+    final l = context.l10n;
+    if (x.status == 'contradicted') {
+      return x.lineSeq == null
+          ? l.mobile_crew_audit_chain_accept_more_row
+          : l.mobile_crew_audit_chain_accept_deleted_row(
+              x.log.replaceFirst('crewmate:', ''),
+              x.lineSeq!,
+            );
+    }
+    if (x.headSeq == null) return '${x.log}\n${_statusLabel(x)}';
+    return '${l.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x)}';
+  }
 
   Future<void> _accept(List<ChainChange> changes) async {
     try {
@@ -390,10 +408,7 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     for (final x in _snapshot)
-                      Text(
-                        '${x.headSeq == null || x.status == 'contradicted' ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x)}',
-                        style: TextStyle(color: c.muted),
-                      ),
+                      Text(_acceptRow(x), style: TextStyle(color: c.muted)),
                     Text(
                       context.l10n.mobile_crew_audit_chain_accept_hint,
                       style: TextStyle(color: c.muted),

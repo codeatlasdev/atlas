@@ -188,8 +188,7 @@
       "optional": [
         "hash",
         "key_id",
-        "line_hash",
-        "line_seq",
+        "lines",
         "log",
         "new_hash",
         "new_seq",

@@ -781,21 +781,233 @@ void main() {
     );
   });
 
-  // #1054 security review: the list is capped, what does not fit keeps alerting as a row of its own.
-  test('more contradictions than the cap keep alerting', () {
-    final pin = AuditPin(log: 'crewmate:c9', seq: 4, hash: 'e' * 64, seen: now);
-    final found = [
-      for (var i = 0; i < 101; i++)
-        ContradictedLine(id: 'c9', seq: 10 + i, hash: _sha('$i')),
-    ];
-    final r = contradictedChanges(const [], found, [pin], now);
-    expect(r.kept.length, maxContradicted);
-    expect(r.more, isTrue);
-    expect(r.changes.length, 101);
-    expect(
-      (r.changes.last.log, r.changes.last.status, r.changes.last.lineSeq),
-      ('crew', 'contradicted', null),
+  // #1054 security review (N2): the list holds 100 lines and the crew log is proven only up to the line before the first
+  // that does not fit, so accepting the listed ones never clears lines nobody saw: the next read lists the rest.
+  test('more contradictions than the cap are listed in turns and none is cleared unseen', () async {
+    const h =
+        'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    final planted = {
+      'kind': 'crewmate_deleted',
+      'id': 'c9',
+      'audit_head': {'seq': 999999, 'hash': 'f' * 64},
+    };
+    final big = _longChain(200, {for (var i = 10; i < 113; i++) i: planted});
+    final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
+    final crewPin = AuditPin(
+      log: 'crew',
+      seq: 1,
+      hash: _sha(big.chain.first),
+      seen: now,
     );
+    Future<Map<String, dynamic>> ask(
+      List<AuditPin> pins, [
+      List<ContradictedLine> held = const [],
+      List<ContradictedLine> accepted = const [],
+    ]) {
+      final reply = big.page(pins.firstWhere((p) => p.log == 'crew'));
+      (reply['heads'] as List).add({'log': mate.log, 'seq': 4, 'hash': h});
+      (reply['pins'] as List).add({
+        'log': mate.log,
+        'seq': 4,
+        'status': 'ok',
+        'proof': null,
+      });
+      return judgePins(
+        reply,
+        pins,
+        (n) async => big.page(n),
+        const [],
+        accepted,
+        held,
+      );
+    }
+
+    final first = await ask([crewPin, mate]);
+    final listed = [
+      for (final c in first['contradicted'] as List) c as ContradictedLine,
+    ];
+    expect(listed.length, maxContradicted);
+    expect(first['contradictedCut'], isTrue);
+    expect(first['contradictedMore'], isFalse);
+    final crew = (first['pins'] as List).firstWhere((p) => p['log'] == 'crew');
+    expect(crew['status'], 'more');
+    expect((crew['next'] as Map)['seq'], 109);
+    final pins = applyHead(first, [crewPin, mate], now + 1).pins;
+    expect(pins.firstWhere((p) => p.log == 'crew').seq, 109);
+    // Still waiting on the person: nothing new is listed, the pin does not move.
+    final again = await ask(pins, listed);
+    expect(again['contradicted'] as List, isEmpty);
+    expect(again['contradictedCut'], isTrue);
+    // Accepted: the three that did not fit are listed.
+    final next = await ask(pins, const [], listed);
+    expect(
+      [
+        for (final c in next['contradicted'] as List)
+          (c as ContradictedLine).seq,
+      ],
+      [110, 111, 112],
+    );
+    expect(next['contradictedCut'], isFalse);
+  });
+
+  // #1054 security review (N1): a deletion line the person accepted as false (or one still listed) is no answer when
+  // the crewmate's log goes away later: the crew pin can be that very line, and nothing else says it was deleted.
+  test('an accepted or listed false deletion line never answers the later disappearance of that log', () async {
+    const h =
+        'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    final big = _longChain(10, {
+      4: {
+        'kind': 'crewmate_deleted',
+        'id': 'c9',
+        'audit_head': {'seq': 999999, 'hash': 'f' * 64},
+      },
+    });
+    final line = ContradictedLine(id: 'c9', seq: 4, hash: _sha(big.chain[3]));
+    final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
+    // The crew pin is the line itself; the crewmate's log is gone.
+    final crewPin = AuditPin(log: 'crew', seq: 4, hash: line.hash, seen: now);
+    Future<String> statusWith(
+      List<ContradictedLine> accepted,
+      List<ContradictedLine> held,
+    ) async {
+      final reply = big.page(crewPin);
+      (reply['pins'] as List).add({
+        'log': mate.log,
+        'seq': 4,
+        'status': 'no_log',
+      });
+      final j = await judgePins(
+        reply,
+        [crewPin, mate],
+        (n) async => big.page(n),
+        const [],
+        accepted,
+        held,
+      );
+      return (j['pins'] as List).firstWhere(
+            (p) => p['log'] == mate.log,
+          )['status']
+          as String;
+    }
+
+    expect(await statusWith([line], const []), 'changed');
+    expect(await statusWith(const [], [line]), 'changed');
+    // Without that, the deletion is an answer (the control).
+    expect(await statusWith(const [], const []), 'no_log');
+  });
+
+  // #1054 security review (N5): a person confirms a whole list in one action: one call, not one per line (the server
+  // allows ten accepts a minute), and a line it refuses stays an alert while the others are accepted.
+  test(
+    'a whole list is accepted in one call and a refused line stays',
+    () async {
+      final pin = AuditPin(
+        log: 'crewmate:c9',
+        seq: 4,
+        hash: 'e' * 64,
+        seen: now,
+      );
+      final r = contradictedChanges(
+        const [],
+        [
+          for (var i = 0; i < 100; i++)
+            ContradictedLine(id: 'c9', seq: 10 + i, hash: _sha('$i')),
+        ],
+        [pin],
+        now,
+      );
+      final calls = <Map<String, dynamic>>[];
+      final out = await acceptContradictions(r.changes, (args) async {
+        calls.add(args);
+        return {
+          'ok': true,
+          'refused': [
+            {'index': 7, 'error': 'not a deletion line of the crew log'},
+          ],
+        };
+      });
+      expect(calls.length, 1);
+      expect(calls.single['reason'], 'contradicted');
+      expect((calls.single['lines'] as List).length, 100);
+      expect(out.done.length, 99);
+      expect(out.done.any((c) => c.lineSeq == 17), isFalse);
+      expect(out.error, contains('not a deletion line'));
+      // A call the server does not answer leaves every line an alert.
+      final down = await acceptContradictions(
+        r.changes,
+        (args) async => throw StateError('offline'),
+      );
+      expect(down.done, isEmpty);
+      expect(down.error, contains('offline'));
+      // Rows with no pin, and the overflow row, are not sent.
+      final none = await acceptContradictions(
+        contradictedChanges(
+          const [],
+          [ContradictedLine(id: 'c8', seq: 3, hash: _sha('x'))],
+          const [],
+          now,
+          foundMore: true,
+        ).changes,
+        (args) async => throw StateError('not called'),
+      );
+      expect(none.done, isEmpty);
+      expect(none.error, isNull);
+    },
+  );
+
+  // #1054 security review (N4): every row says what it is, with the line's seq; the overflow row is not a crewmate.
+  test(
+    'the overflow row is a row of its own and the others carry the line seq',
+    () {
+      final pin = AuditPin(
+        log: 'crewmate:c9',
+        seq: 4,
+        hash: 'e' * 64,
+        seen: now,
+      );
+      final r = contradictedChanges(
+        const [],
+        [
+          ContradictedLine(id: 'c9', seq: 9, hash: _sha('a')),
+          ContradictedLine(id: 'c9', seq: 12, hash: _sha('b')),
+        ],
+        [pin],
+        now,
+        foundMore: true,
+      );
+      expect([for (final c in r.changes) c.lineSeq], [9, 12, null]);
+      expect(r.changes.last.log, 'crew');
+      expect(r.more, isTrue);
+    },
+  );
+
+  // #1054 security review (N3): the list is written before the crew pin moves; a write that fails leaves the pins where
+  // they were, so the line is proven again, never lost.
+  test('a contradiction list that cannot be written is reported and nothing else is kept', () async {
+    final written = <String, String>{};
+    final rec = ContradictedRec(id: 'c9', seq: 9, hash: _sha('a'), since: now);
+    final ok = await keepContradictions(
+      (k, v) async => written[k] = v,
+      listKey: 'list',
+      moreKey: 'more',
+      kept: [rec],
+      more: true,
+    );
+    expect(ok, isTrue);
+    expect(written.keys, ['list', 'more']);
+    final failing = <String>[];
+    final lost = await keepContradictions(
+      (k, v) async {
+        failing.add(k);
+        throw StateError('quota');
+      },
+      listKey: 'list',
+      moreKey: 'more',
+      kept: [rec],
+      more: true,
+    );
+    expect(lost, isFalse);
+    expect(failing, ['list']);
   });
 
   // R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.

@@ -1,7 +1,9 @@
 {
 	"crew_settings_audit_chain_accept": "Audit section: stop warning about a changed history and pin the current one",
 	"crew_settings_audit_chain_accept_confirm": "Audit chain: confirm accepting",
+	"crew_settings_audit_chain_accept_deleted_row": "Audit section, accept dialog: one row for a crewmate_deleted line of the crew log that the crewmate's live log contradicts; {id} is the crewmate, {seq} the line of the crew log",
 	"crew_settings_audit_chain_accept_hint": "Audit chain: what accepting does",
+	"crew_settings_audit_chain_accept_more_row": "Audit section, accept dialog: the row for more false deletion lines than the list holds",
 	"crew_settings_audit_chain_accept_row": "Audit chain: one failed pin and the head it would be replaced by",
 	"crew_settings_audit_chain_accept_title": "Audit chain: confirmation title before re-pinning",
 	"crew_settings_audit_chain_accepted_before": "Audit chain: a history accepted earlier on this computer",
@@ -11,6 +13,7 @@
 	"crew_settings_audit_chain_changed_body": "Notification body when a pinned audit head no longer matches",
 	"crew_settings_audit_chain_changed_chip": "Audit section chip: a pinned line is not what this computer saw",
 	"crew_settings_audit_chain_changed_title": "Notification title when a pinned audit head no longer matches",
+	"crew_settings_audit_chain_contradicted_more": "Audit section: notification body when more false crewmate_deleted lines exist than the list holds",
 	"crew_settings_audit_chain_contradicted_title": "Notification title when the crew log says a crewmate was deleted but its log is still there",
 	"crew_settings_audit_chain_empty": "Audit section: a log with no lines",
 	"crew_settings_audit_chain_exposed": "Audit section: key custody warning",

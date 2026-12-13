@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "6752ebbad2573a032d5dc9290b204e7f0d4c4b7e"
+source_sha: "e134a12a1c765a47932894e80670107d4c3fe5c9"
 translation: machine
 ---
 
@@ -1957,7 +1957,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crew_audit` | `{since?, limit?, kind?}` | o log de todo o crew, no mesmo formato |
 | `crew_audit_verify` | `{id?, archives?}` | cap `crew_audit_chain`. `{logs:[{log, name, report}], isolated, keys_exposed}`; `report` tem `status` (`ok`, `partial`, `broken`, `empty`), `lines`, `first_seq`, `last_seq`, `complete_from_start`, `segments`, `breaks`, `head`. Sem `id`: o log do crew, o dos celulares e o de cada crewmate. Escopo `read` do Mobile; a conexão do próprio agente recebe `crew.audit.forbidden` |
 | `crew_audit_head` | `{logs?, pins?, all?}` | cap `crew_audit_chain`. `{heads:[{log, seq, hash, ts, key_id, sig}], pins:[{log, seq, status, proof}]}`: cada cabeça assinada (`atlas-audit-head`; `all` pega a cabeça de todos os logs numa chamada) e, para cada pin `{log, seq, hash}` que o cliente guardava (no máximo 64, 8 de um log), o `status` do servidor (`ok`, `changed`, `shorter`, `aged_out`, `too_long` ou `no_log`: só para um id de log que ele não conhece) e `proof` (`{lines, truncated}`: as linhas brutas do `seq` guardado, no máximo 400 linhas / 256 KiB, `null` quando o log não andou; `truncated` quer dizer que vem mais: pergunte de novo com a última linha da página como pin). O cliente decide pela `proof`, não pelo `status`. Escopo `read` do Mobile |
-| `crew_audit_accept` | `{log, seq, hash, new_seq, new_hash}` ou `{key_id}` | cap `crew_audit_chain`. O dono aceitou um histórico que não bate mais com o pin (a cabeça precisa ser uma linha daquele log) ou a chave de assinatura (precisa ser a atual): escreve `audit_history_accepted` ou `audit_key_accepted` (quem, o quê) no log do crew; no máximo 10 por minuto. Origem de crewmate é recusada (`crew.audit.forbidden`). Escopo `act` do Mobile |
+| `crew_audit_accept` | `{log, seq, hash, new_seq, new_hash}`, `{key_id}` ou `{reason: "contradicted", lines: [{log, seq, hash, line_seq, line_hash}]}` | cap `crew_audit_chain`. O dono aceitou um histórico que não bate mais com o pin (a cabeça precisa ser uma linha daquele log), a chave de assinatura (precisa ser a atual) ou uma lista de até 100 linhas `crewmate_deleted` do log do crew que os logs vivos dos crewmates contradizem (cada linha é conferida sozinha e vem em `refused: [{index, error}]` quando não foi registrada; o pin é a cabeça antiga e a nova): escreve `audit_history_accepted` ou `audit_key_accepted` (quem, o quê) no log do crew; no máximo 10 chamadas por minuto (uma lista conta uma vez). Origem de crewmate é recusada (`crew.audit.forbidden`). Escopo `act` do Mobile |
 | `crew_audit_key` | `{}` | cap `crew_audit_chain`. `{key_id, public, created_at, retired, keys_exposed}`: só a metade pública. Escopo `read` do Mobile |
 | `crew_telegram_status`, `crew_telegram_set`, `crew_telegram_link` | `{}`, `{token?}`, `{}` | `{configured, chats}`, `{}`, `{code}` (só no desktop; o token nunca é devolvido) |
 | `crew_toolchain_status` | `{}` | `{isolated, rustup_home, proxies, toolchains:[{name, components}], projects:[{file, channel, components, targets, missing:{toolchain, components, targets}, met, fix}]}`; `isolated: false` em um servidor sem usuários por crewmate; escopo Mobile `read` |

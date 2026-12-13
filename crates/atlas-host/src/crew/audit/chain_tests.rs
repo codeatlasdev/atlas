@@ -1223,3 +1223,83 @@ fn accepting_a_log_the_server_does_not_have_needs_its_deletion_in_the_crew_log()
             .is_ok()
     );
 }
+
+// #1054 security review: a list is recorded line by line, one the crew log does not carry (or a pin the log does not
+// hold) is refused alone, and the answers follow the order of the list.
+#[test]
+fn accepting_a_list_of_contradicted_lines_records_each_and_refuses_only_the_bad_ones() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "one");
+    enroll(&f, "c2", "two");
+    write_n(&a, Some("c1"), 3);
+    write_n(&a, Some("c2"), 3);
+    let (p1, p2) = (
+        a.head(&a.path(Some("c1"))).unwrap(),
+        a.head(&a.path(Some("c2"))).unwrap(),
+    );
+    for id in ["c1", "c2"] {
+        a.record(
+            None,
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999, "hash": "f".repeat(64)}}),
+        );
+    }
+    let crew = lines(&a.path(None));
+    let line_of = |id: &str| {
+        let l = crew
+            .iter()
+            .find(|l| l.contains("crewmate_deleted") && l.contains(&format!("\"{id}\"")))
+            .unwrap();
+        (
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap(),
+            ac::hash_line(l),
+        )
+    };
+    let (l1, l2) = (line_of("c1"), line_of("c2"));
+    let by = json!({"kind": "person", "by": "cli"});
+    let wrong = "a".repeat(64);
+    let items = [
+        (
+            "crewmate:c1",
+            (p1.seq, p1.hash.as_str()),
+            (l1.0, l1.1.as_str()),
+        ),
+        // c2's line named for c1: not a deletion line of c1.
+        (
+            "crewmate:c1",
+            (p1.seq, p1.hash.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+        // A pin c2's log does not hold.
+        (
+            "crewmate:c2",
+            (p2.seq, wrong.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+        (
+            "crewmate:c2",
+            (p2.seq, p2.hash.as_str()),
+            (l2.0, l2.1.as_str()),
+        ),
+    ];
+    let done = a.accept_contradicted_many(&by, &items);
+    assert_eq!(
+        done.iter().map(Result::is_ok).collect::<Vec<_>>(),
+        [true, false, false, true]
+    );
+    let recorded: Vec<Value> = lines(&a.path(None))
+        .iter()
+        .filter(|l| l.contains("audit_history_accepted"))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(
+        recorded
+            .iter()
+            .map(|r| r["log"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["crewmate:c1", "crewmate:c2"]
+    );
+}

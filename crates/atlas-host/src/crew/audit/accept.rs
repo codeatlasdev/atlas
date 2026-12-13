@@ -86,6 +86,10 @@ impl Audit {
     }
 }
 
+/// A `crewmate_deleted` line the owner accepts: the `crewmate:<id>` log, the pin they hold of it and the line (`seq`,
+/// hash).
+pub(crate) type Contradicted<'a> = (&'a str, (u64, &'a str), (u64, &'a str));
+
 impl Audit {
     /// Record that `by` accepted a `crewmate_deleted` line of the crew log (`line`: its `seq` and hash) for the crewmate
     /// of `log` (`crewmate:<id>`) whose log is still there. `pin` is the line of that log the owner's machine holds
@@ -98,42 +102,56 @@ impl Audit {
         pin: (u64, &str),
         line: (u64, &str),
     ) -> Result<(), Refused> {
-        let id = log
-            .strip_prefix("crewmate:")
-            .filter(|id| super::super::store::groups::valid_id(id))
-            .ok_or(Refused::Invalid("not a crewmate log"))?;
-        if !hex64(pin.1) || !hex64(line.1) {
-            return Err(Refused::Invalid("two SHA-256 hashes"));
-        }
-        let planted = self
-            .lines_of(&self.path(None), false)
+        self.accept_contradicted_many(&by, &[(log, pin, line)])
+            .remove(0)
+    }
+
+    /// [`Self::accept_contradicted`] for a list: the crew log is read once, and each line is recorded or refused on its
+    /// own (the answers are in the order of `items`).
+    pub(crate) fn accept_contradicted_many(
+        &self,
+        by: &Value,
+        items: &[Contradicted<'_>],
+    ) -> Vec<Result<(), Refused>> {
+        let crew = self.lines_of(&self.path(None), false);
+        let logs = self.logs(None, true, true);
+        items
             .iter()
-            .any(|l| is_deletion_of(l, id, line));
-        if !planted {
-            return Err(Refused::Invalid("not a deletion line of the crew log"));
-        }
-        if let Some(l) = self.logs(None, true, true).iter().find(|l| l.id == log) {
-            let head = Pin {
-                log: log.to_string(),
-                seq: pin.0,
-                hash: pin.1.to_string(),
-            };
-            if self.pin_status(&l.path, &head) != PinStatus::Ok {
-                return Err(Refused::Invalid("not a line of that log"));
-            }
-        }
-        self.record(
-            None,
-            "audit_history_accepted",
-            json!({
-                "by": by,
-                "log": log, "reason": "contradicted",
-                "pinned_seq": pin.0, "pinned_hash": pin.1,
-                "new_head": {"seq": pin.0, "hash": pin.1},
-                "deletion": {"seq": line.0, "hash": line.1},
-            }),
-        );
-        Ok(())
+            .map(|&(log, pin, line)| {
+                let id = log
+                    .strip_prefix("crewmate:")
+                    .filter(|id| super::super::store::groups::valid_id(id))
+                    .ok_or(Refused::Invalid("not a crewmate log"))?;
+                if !hex64(pin.1) || !hex64(line.1) {
+                    return Err(Refused::Invalid("two SHA-256 hashes"));
+                }
+                if !crew.iter().any(|l| is_deletion_of(l, id, line)) {
+                    return Err(Refused::Invalid("not a deletion line of the crew log"));
+                }
+                if let Some(l) = logs.iter().find(|l| l.id == log) {
+                    let head = Pin {
+                        log: log.to_string(),
+                        seq: pin.0,
+                        hash: pin.1.to_string(),
+                    };
+                    if self.pin_status(&l.path, &head) != PinStatus::Ok {
+                        return Err(Refused::Invalid("not a line of that log"));
+                    }
+                }
+                self.record(
+                    None,
+                    "audit_history_accepted",
+                    json!({
+                        "by": by,
+                        "log": log, "reason": "contradicted",
+                        "pinned_seq": pin.0, "pinned_hash": pin.1,
+                        "new_head": {"seq": pin.0, "hash": pin.1},
+                        "deletion": {"seq": line.0, "hash": line.1},
+                    }),
+                );
+                Ok(())
+            })
+            .collect()
     }
 }
 

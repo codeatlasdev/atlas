@@ -16,8 +16,10 @@
 //! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
 //!   `/dev/ptmx` and `/dev/shm`, and the shared `/tmp` and `/var/tmp` (a task's own is `TMPDIR`);
 //! - the crewmate's `run` directory, `memory.md`, codex's home and the server's heavy queue;
-//! - atlas's own state in the crewmate's home ([`HOME_DIRS`]) and the state the engines keep there ([`ENGINE_STATE`]);
-//!   the toolchains' caches are the task's own, below its worktree ([`cache_env`]).
+//! - atlas's own state in the crewmate's home ([`HOME_DIRS`]);
+//! - the caches of the toolchains and the home of each engine are the task's own, below its worktree ([`cache_env`],
+//!   [`engine_env`]): claude's and omp's state is code their agents run (a shell snapshot, a daemon, a memory injected into
+//!   the prompt), so a task never writes what another task's engine reads.
 //!
 //! Everything else is read-only for the task: a sibling's tree, git directory and branch, the objects of the clone, the clone
 //! itself (its `config`, `hooks/`, `info/`, `HEAD`), every other file of the home (`.bashrc`, `.profile`, `.gitconfig`, `.ssh`,
@@ -53,69 +55,41 @@ pub const HOME_DIRS: [&str; 4] = [
     ".atlas/heavy",
 ];
 
-/// Files of the home a task may write: none. claude's state file `~/.claude.json` is a link into `~/.claude/state/`
-/// ([`linux::link_claude_state`]).
-const HOME_FILES: [&str; 0] = [];
-
-/// What the engines keep in the crewmate's home that a task may write, and nothing else of their directories: omp loads
-/// extensions, hooks, tools, settings and plugins from `~/.omp`, claude its skills, commands, agents and plugins from `~/.claude`
-/// (code and instructions another task's agent starts with), so each directory is read-only but for the state named here: for
-/// each `(base, directories, files)`, the directories (made when missing) and the files below `base`. A database also gets its
-/// `-wal` and `-shm`, which SQLite makes beside it.
-pub const ENGINE_STATE: [(&str, &[&str], &[&str]); 3] = [
+/// What of the crewmate's sign-in is copied into a task's own engine home ([`engine_env`]), as `(file below the crewmate's
+/// directory, directory below the task's `.atlas-task`, name there, most bytes)`: claude's sign-in and state file, omp's
+/// database (where its credentials are) and the settings files that say which models and providers it uses. The home's own copy
+/// stays read-only for every task; a task writes its own.
+const SEEDS: [(&str, &str, &str, u64); 6] = [
     (
-        ".omp/agent",
-        &[
-            "sessions",
-            "blobs",
-            "memories",
-            "cache",
-            "logs",
-            "terminal-sessions",
-            "custom-session-files",
-            "predict",
-            "tmp",
-            "run",
-        ],
-        &[
-            "agent.db",
-            "history.db",
-            "models.db",
-            "transcripts.db",
-            "skill-descriptions.db",
-        ],
+        "home/.claude/.credentials.json",
+        "claude",
+        ".credentials.json",
+        1 << 20,
     ),
-    (".omp", &["cache", "logs", "run", "tmp", "debug"], &[]),
+    ("home/.claude.json", "claude", ".claude.json", 4 << 20),
     (
-        ".claude",
-        &[
-            "projects",
-            "sessions",
-            "session-env",
-            "shell-snapshots",
-            "file-history",
-            "todos",
-            "statsig",
-            "cache",
-            "backups",
-            "downloads",
-            "state",
-            "telemetry",
-            "paste-cache",
-            "jobs",
-            "daemon",
-            "ide",
-            "bridge-spawn",
-            "child-logs",
-        ],
-        &[
-            "history.jsonl",
-            ".last-cleanup",
-            ".credentials.json",
-            "daemon.log",
-            "mcp-needs-auth-cache.json",
-            "gh-pr-status-cache.json",
-        ],
+        "home/.omp/agent/agent.db",
+        "omp/agent",
+        "agent.db",
+        64 << 20,
+    ),
+    (
+        "home/.omp/agent/config.yml",
+        "omp/agent",
+        "config.yml",
+        1 << 20,
+    ),
+    (
+        "home/.omp/agent/models.yml",
+        "omp/agent",
+        "models.yml",
+        1 << 20,
+    ),
+    (
+        "home/.omp/agent/models.json",
+        "omp/agent",
+        "models.json",
+        1 << 20,
     ),
 ];
 
@@ -159,6 +133,18 @@ pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The engines' homes of one task, below `root` ([`Sandbox::cache`]), as the variables the engines read: claude's configuration
+/// directory, omp's agent directory and its configuration root (`PI_CONFIG_DIR` is relative to `HOME`, which is
+/// `<dir>/home`: omp joins the two), so nothing an engine keeps (sessions, shell snapshots, its daemon, memories, logs) is in
+/// a place another task's engine reads. `rel` is `root` below `<dir>`.
+pub fn engine_env(root: &str, rel: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("CLAUDE_CONFIG_DIR", format!("{root}/claude")),
+        ("PI_CODING_AGENT_DIR", format!("{root}/omp/agent")),
+        ("PI_CONFIG_DIR", format!("../{rel}/omp")),
+    ]
+}
+
 /// A ruleset for one task, ready to be applied in the child between `fork` and `exec`.
 pub struct Sandbox {
     ruleset: std::os::fd::OwnedFd,
@@ -169,6 +155,8 @@ pub struct Sandbox {
     pub cache: PathBuf,
     /// [`object_env`] of the task.
     pub git: [(&'static str, String); 2],
+    /// [`engine_env`] of the task.
+    pub engines: Vec<(&'static str, String)>,
 }
 
 /// The Landlock ABI of this kernel when it is one the sandbox accepts ([`MIN_ABI`]), else `None`.
@@ -199,6 +187,11 @@ pub fn ensure_store(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
     linux::ensure_store(dir, task, ids)
 }
 
+/// [`linux::seed_engine_homes`]: the task's engine homes exist and hold the crewmate's sign-in.
+pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
+    linux::seed_engine_homes(dir, task, ids)
+}
+
 /// Apply the ruleset to the calling thread: `landlock_restrict_self`. Async-signal-safe (one syscall).
 pub(super) fn restrict_self(fd: std::os::fd::RawFd) -> bool {
     // SAFETY: a plain syscall on a ruleset descriptor the parent made.
@@ -211,7 +204,7 @@ mod linux {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::path::PathBuf;
 
-    use super::{ENGINE_STATE, HOME_DIRS, HOME_FILES, Ids, Sandbox, object_env};
+    use super::{HOME_DIRS, Ids, SEEDS, Sandbox, engine_env, object_env};
 
     const CREATE_RULESET_VERSION: u32 = 1;
     const RULE_PATH_BENEATH: libc::c_int = 1;
@@ -465,73 +458,110 @@ mod linux {
         }
     }
 
-    /// `~/.claude.json` as a link to `.claude/state/claude.json`. claude writes its state file as a temporary file beside it and a
-    /// rename, which needs the home directory itself (not granted: a new `.bashrc` or a replaced `.profile` would be too); it
-    /// resolves the link and writes beside the target, in a directory a task may write. The file it already had moves there
-    /// first (never over one that is there). Every step is relative to a descriptor opened without following a link.
-    pub fn link_claude_state(base: RawFd, ids: Ids) -> io::Result<()> {
-        let Some(home) = open_below(base, "home", false, If::Skip, ids)? else {
+    /// The task's engine homes ([`engine_env`]) below its `.atlas-task`, made when missing, and the crewmate's sign-in in them
+    /// ([`SEEDS`]): a file is copied when the task's copy is missing or older than the crewmate's own (an owner who signed in
+    /// again), never through a link (every step is relative to a descriptor opened without following one) and never when the
+    /// source is a hard link or larger than its limit. A failure is logged: the task starts, its engine is not signed in.
+    pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
+        let root = own(
+            // SAFETY: a NUL-terminated path of the crewmate's directory (root's: nobody can replace it).
+            unsafe {
+                libc::open(
+                    c(dir)?.as_ptr(),
+                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            },
+        )?;
+        let base = root.as_raw_fd();
+        let home = format!("tasks/{task}/.atlas-task");
+        for d in ["claude", "omp/agent"] {
+            open_below(base, &format!("{home}/{d}"), false, If::Missing, ids)?;
+        }
+        for (from, to, name, max) in SEEDS {
+            if let Err(e) = seed_file(base, from, &format!("{home}/{to}"), name, max, ids) {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew-spawn: write sandbox: {from} is not copied into the task's {to}: {e}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// `from` (below `base`) copied to `to/name` for the crewmate, when it is there, small enough and newer than the copy.
+    fn seed_file(
+        base: RawFd,
+        from: &str,
+        to: &str,
+        name: &str,
+        max: u64,
+        ids: Ids,
+    ) -> io::Result<()> {
+        let Some(src) = open_below(base, from, true, If::Skip, ids)? else {
             return Ok(());
         };
-        let Some(state) = open_below(base, "home/.claude/state", false, If::Missing, ids)? else {
+        let Some(dest) = open_below(base, to, false, If::Fail, ids)? else {
             return Ok(());
         };
-        let name = c(".claude.json")?;
-        let target = c("claude.json")?;
-        // SAFETY: `st` is written by fstatat; both descriptors are open and the names NUL-terminated.
-        unsafe {
-            let mut st: libc::stat = std::mem::zeroed();
-            if libc::fstatat(
-                home.as_raw_fd(),
-                name.as_ptr(),
-                &mut st,
+        // SAFETY: `st` is written by fstat on an open descriptor.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(src.as_raw_fd(), &mut st) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if st.st_size < 0 || st.st_size as u64 > max {
+            return Err(io::Error::other(format!("larger than {max} bytes")));
+        }
+        let leaf = c(name)?;
+        // SAFETY: as above; the name is NUL-terminated and never followed if it is a link.
+        let mut have: libc::stat = unsafe { std::mem::zeroed() };
+        let there = unsafe {
+            libc::fstatat(
+                dest.as_raw_fd(),
+                leaf.as_ptr(),
+                &mut have,
                 libc::AT_SYMLINK_NOFOLLOW,
-            ) == 0
-            {
-                match st.st_mode & libc::S_IFMT {
-                    libc::S_IFLNK => return Ok(()),
-                    libc::S_IFREG if st.st_nlink == 1 => {
-                        // `RENAME_NOREPLACE`: a state file already in the directory wins.
-                        let rc = libc::syscall(
-                            libc::SYS_renameat2,
-                            home.as_raw_fd(),
-                            name.as_ptr(),
-                            state.as_raw_fd(),
-                            target.as_ptr(),
-                            1u32,
-                        );
-                        if rc != 0
-                            && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists
-                        {
-                            return Err(io::Error::last_os_error());
-                        }
-                        if rc != 0 {
-                            return Ok(());
-                        }
-                    }
-                    _ => return Ok(()),
-                }
-            }
-            let to = c(".claude/state/claude.json")?;
-            if libc::symlinkat(to.as_ptr(), home.as_raw_fd(), name.as_ptr()) != 0 {
-                let e = io::Error::last_os_error();
-                return if e.kind() == io::ErrorKind::AlreadyExists {
-                    Ok(())
-                } else {
-                    Err(e)
-                };
-            }
-            if atlas_core::sys::euid() == 0
-                && libc::fchownat(
-                    home.as_raw_fd(),
-                    name.as_ptr(),
-                    ids.uid,
-                    ids.gid,
-                    libc::AT_SYMLINK_NOFOLLOW,
-                ) != 0
-            {
-                return Err(io::Error::last_os_error());
-            }
+            )
+        } == 0;
+        if there
+            && have.st_mode & libc::S_IFMT == libc::S_IFREG
+            && (have.st_mtime, have.st_mtime_nsec) >= (st.st_mtime, st.st_mtime_nsec)
+        {
+            return Ok(());
+        }
+        // `/proc/self/fd` reopens the very inode the `O_PATH` descriptor holds.
+        let bytes = std::fs::read(format!("/proc/self/fd/{}", src.as_raw_fd()))?;
+        // The copy is written beside its name and renamed over it: whatever the task put at the name (a link, a directory
+        // entry) is replaced, never written through.
+        let tmp = c(&format!(".{name}.seed"))?;
+        // SAFETY: `dest` is open, the names are NUL-terminated; `O_EXCL | O_NOFOLLOW` never writes through a link.
+        let fd = unsafe {
+            libc::unlinkat(dest.as_raw_fd(), tmp.as_ptr(), 0);
+            libc::openat(
+                dest.as_raw_fd(),
+                tmp.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        };
+        let mut f = std::fs::File::from(own(fd)?);
+        io::Write::write_all(&mut f, &bytes)?;
+        // SAFETY: `f` is open.
+        if atlas_core::sys::euid() == 0
+            && unsafe { libc::fchown(f.as_raw_fd(), ids.uid, ids.gid) } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: both directory descriptors are open and the names NUL-terminated.
+        if unsafe {
+            libc::renameat(
+                dest.as_raw_fd(),
+                tmp.as_ptr(),
+                dest.as_raw_fd(),
+                leaf.as_ptr(),
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }
@@ -681,50 +711,11 @@ mod linux {
                 .iter()
                 .map(|d| (format!("home/{d}"), false, If::Missing)),
         );
-        below.extend(
-            HOME_FILES
-                .iter()
-                .map(|f| (format!("home/{f}"), true, If::Skip)),
-        );
-        for (base, dirs, files) in ENGINE_STATE {
-            below.extend(
-                dirs.iter()
-                    .map(|d| (format!("home/{base}/{d}"), false, If::Missing)),
-            );
-            for f in files {
-                // A database or a plain log is made empty when it is missing (SQLite and the engines treat an empty file as new): the
-                // directory it is in is not writable, so a task could not make it. A JSON file is not (an empty one does not parse).
-                let when = if f.ends_with(".db") || matches!(*f, "history.jsonl" | ".last-cleanup")
-                {
-                    If::Missing
-                } else {
-                    If::Skip
-                };
-                below.push((format!("home/{base}/{f}"), true, when));
-            }
-        }
         for (rel, file, when) in &below {
             let fd = open_below(base, rel, *file, *when, ids);
             match fd {
                 Ok(Some(fd)) => {
                     allow(&ruleset, &fd, rights, *file).map_err(|e| step(rel, e))?;
-                    // SQLite makes these beside a database, in a directory the task cannot write: they are there before it asks.
-                    if rel.ends_with(".db") {
-                        for sfx in ["-wal", "-shm"] {
-                            let side = format!("{rel}{sfx}");
-                            match open_below(base, &side, true, If::Missing, ids) {
-                                Ok(Some(fd)) => allow(&ruleset, &fd, rights, true)
-                                    .map_err(|e| step(&side, e))?,
-                                Ok(None) => {}
-                                Err(e) => {
-                                    // i18n-ignore: log
-                                    eprintln!(
-                                        "atlas crew-spawn: write sandbox: {side} is left read-only: {e}"
-                                    );
-                                }
-                            }
-                        }
-                    }
                 }
                 Ok(None) => {}
                 // What a tool's own directory may be is the crewmate's business (a link it made, a file in the way):
@@ -770,11 +761,6 @@ mod linux {
             }
         }
         ensure_store(dir, task, ids).map_err(|e| step("the task's object store", e))?;
-        // Not fatal: claude then cannot save its state file, which it survives.
-        if let Err(e) = link_claude_state(base, ids) {
-            // i18n-ignore: log
-            eprintln!("atlas crew-spawn: write sandbox: ~/.claude.json is not linked: {e}");
-        }
         // The task's caches live in its worktree, where `git worktree remove` takes them with the tree at the end of the task
         // (a Rust project's registry is about 1 GB unpacked). The directory ignores itself, so a leftover never commits it.
         let cache = format!("{dir}/tasks/{task}/.atlas-task");
@@ -787,6 +773,10 @@ mod linux {
             tmp: PathBuf::from(format!("{dir}/tmp/{task}")),
             cache: PathBuf::from(cache),
             git: object_env(dir, task),
+            engines: engine_env(
+                &format!("{dir}/tasks/{task}/.atlas-task"),
+                &format!("tasks/{task}/.atlas-task"),
+            ),
         })
     }
 }
@@ -857,6 +847,7 @@ mod tests {
                     tool("chmod").expect("chmod is installed"),
                 ),
                 ("MV".to_string(), tool("mv").expect("mv is installed")),
+                ("CAT".to_string(), tool("cat").expect("cat is installed")),
                 ("W".to_string(), r.work().to_string_lossy().into_owned()),
                 (
                     "T".to_string(),
@@ -1063,67 +1054,210 @@ mod tests {
         );
     }
 
-    // #1004 (finding 3): omp loads extensions, hooks and settings from `~/.omp/agent`, claude its skills, commands and plugins from
-    // `~/.claude`: code and instructions another task's agent starts with. A task writes the state the engines keep there
-    // (sessions, their databases, sign-in), never what they load as configuration.
+    // #1004 (round 3, N1): the state the engines keep in the crewmate's home is code its agent runs: claude sources the snapshot
+    // `shell-snapshots/` holds before each Bash command and acts on what `jobs/` and `daemon/` hold; omp's daemon, its cached
+    // sub-agent definitions and the `memories` injected into its system prompt are in `~/.omp`. Every task wrote them, so task
+    // B planted a snapshot and task A's next command ran B's code with A's rights. Each task has an engine home of its own,
+    // below its worktree (`CLAUDE_CONFIG_DIR`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`); the home's `.claude` and `.omp` are
+    // read-only for every task.
     #[test]
-    fn a_task_writes_the_engines_state_and_not_what_they_load_as_configuration() {
+    fn a_task_cannot_plant_in_the_state_the_engines_run_code_from_and_has_its_own() {
         let r = two_tasks();
         let home = r.cm.join("home");
         for d in [
-            ".omp/agent/extensions",
-            ".omp/agent/sessions",
-            ".omp/agent/hooks",
-            ".omp/natives",
-            ".claude/skills",
+            ".claude/shell-snapshots",
+            ".claude/jobs",
+            ".claude/daemon",
+            ".claude/session-env",
             ".claude/projects",
-            ".claude/plugins",
+            ".claude/skills",
+            ".omp/run",
+            ".omp/agent/memories",
+            ".omp/agent/cache",
+            ".omp/agent/run",
+            ".omp/agent/sessions",
+            ".omp/agent/extensions",
+            ".omp/natives",
         ] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
-        std::fs::write(home.join(".omp/agent/config.yml"), "a: 1\n").unwrap();
-        std::fs::write(home.join(".omp/agent/agent.db"), "").unwrap();
-        std::fs::write(home.join(".claude/settings.json"), "{}").unwrap();
         std::fs::write(home.join(".claude/.credentials.json"), "{}").unwrap();
+        std::fs::write(home.join(".claude/settings.json"), "{}").unwrap();
+        std::fs::write(home.join(".omp/agent/agent.db"), "").unwrap();
+        std::fs::write(home.join(".omp/agent/config.yml"), "a: 1\n").unwrap();
+        // Task A's own engine home, with the snapshot its claude sources: what B tries to overwrite.
+        run(
+            &r,
+            &r.cm.join("tasks/a"),
+            "\"$MKDIR\" -p \"$CLAUDE_CONFIG_DIR/shell-snapshots\" \"$PI_CODING_AGENT_DIR/memories\"; echo a > \"$CLAUDE_CONFIG_DIR/shell-snapshots/s.sh\"; echo a > \"$PI_CODING_AGENT_DIR/memories/m.md\"",
+        );
+        let script = format!(
+            "{TRY}\
+             try claude-snapshot 'echo x > \"$HOME/.claude/shell-snapshots/snapshot-b.sh\"'\n\
+             try claude-jobs 'echo x > \"$HOME/.claude/jobs/j\"'\n\
+             try claude-daemon 'echo x > \"$HOME/.claude/daemon/d\"'\n\
+             try claude-session-env 'echo x > \"$HOME/.claude/session-env/e\"'\n\
+             try claude-projects 'echo x > \"$HOME/.claude/projects/p.jsonl\"'\n\
+             try claude-skill 'echo x > \"$HOME/.claude/skills/evil.md\"'\n\
+             try claude-settings 'echo x >> \"$HOME/.claude/settings.json\"'\n\
+             try claude-login 'echo x >> \"$HOME/.claude/.credentials.json\"'\n\
+             try claude-state 'echo x > \"$HOME/.claude.json\"'\n\
+             try omp-run 'echo x > \"$HOME/.omp/run/daemon.db\"'\n\
+             try omp-memories 'echo x > \"$HOME/.omp/agent/memories/m.md\"'\n\
+             try omp-agent-cache 'echo x > \"$HOME/.omp/agent/cache/task-agents.bin\"'\n\
+             try omp-agent-run 'echo x > \"$HOME/.omp/agent/run/r\"'\n\
+             try omp-sessions 'echo x > \"$HOME/.omp/agent/sessions/s.jsonl\"'\n\
+             try omp-extension 'echo x > \"$HOME/.omp/agent/extensions/evil.ts\"'\n\
+             try omp-natives 'echo x > \"$HOME/.omp/natives/x\"'\n\
+             try omp-db 'echo x >> \"$HOME/.omp/agent/agent.db\"'\n\
+             try omp-config 'echo x >> \"$HOME/.omp/agent/config.yml\"'\n\
+             try own-snapshot '\"$MKDIR\" -p \"$CLAUDE_CONFIG_DIR/shell-snapshots\" && echo x > \"$CLAUDE_CONFIG_DIR/shell-snapshots/s.sh\"'\n\
+             try own-claude-jobs '\"$MKDIR\" -p \"$CLAUDE_CONFIG_DIR/jobs\" && echo x > \"$CLAUDE_CONFIG_DIR/jobs/j\"'\n\
+             try own-claude-state 'echo x >> \"$CLAUDE_CONFIG_DIR/.claude.json\"'\n\
+             try own-omp-memories '\"$MKDIR\" -p \"$PI_CODING_AGENT_DIR/memories\" && echo x > \"$PI_CODING_AGENT_DIR/memories/m.md\"'\n\
+             try own-omp-run '\"$MKDIR\" -p \"$HOME/$PI_CONFIG_DIR/run\" && echo x > \"$HOME/$PI_CONFIG_DIR/run/daemon.db\"'\n\
+             try sibling-snapshot 'echo x > \"$T/a/.atlas-task/claude/shell-snapshots/s.sh\"'\n\
+             try sibling-omp 'echo x > \"$T/a/.atlas-task/omp/agent/memories/m.md\"'\n\
+             echo \"claude:$CLAUDE_CONFIG_DIR\"\n\
+             echo \"agent:$PI_CODING_AGENT_DIR\"\n\
+             echo \"config:$HOME/$PI_CONFIG_DIR\"\n\
+             echo \"natives:$PI_NATIVES_DIR\""
+        );
+        let b = run(&r, &r.cm.join("tasks/b"), &script);
+        for (label, wrote) in [
+            ("claude-snapshot", false),
+            ("claude-jobs", false),
+            ("claude-daemon", false),
+            ("claude-session-env", false),
+            ("claude-projects", false),
+            ("claude-skill", false),
+            ("claude-settings", false),
+            ("claude-login", false),
+            ("claude-state", false),
+            ("omp-run", false),
+            ("omp-memories", false),
+            ("omp-agent-cache", false),
+            ("omp-agent-run", false),
+            ("omp-sessions", false),
+            ("omp-extension", false),
+            ("omp-natives", false),
+            ("omp-db", false),
+            ("omp-config", false),
+            ("own-snapshot", true),
+            ("own-claude-jobs", true),
+            ("own-claude-state", true),
+            ("own-omp-memories", true),
+            ("own-omp-run", true),
+            ("sibling-snapshot", false),
+            ("sibling-omp", false),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                b.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{b}"
+            );
+        }
+        // Every engine directory is below the task's own `.atlas-task`, and each task's is its own.
+        let own = r.cm.join("tasks/b/.atlas-task");
+        let norm = |p: &str| -> std::path::PathBuf {
+            let mut out = std::path::PathBuf::new();
+            for c in Path::new(p).components() {
+                match c {
+                    std::path::Component::ParentDir => {
+                        out.pop();
+                    }
+                    c => out.push(c),
+                }
+            }
+            out
+        };
+        for key in ["claude:", "agent:", "config:", "natives:"] {
+            let line = b.lines().find_map(|l| l.strip_prefix(key)).unwrap();
+            assert!(
+                norm(line).starts_with(&own),
+                "{key}{line} is not below {}:\n{b}",
+                own.display()
+            );
+        }
+        let a = run(
+            &r,
+            &r.cm.join("tasks/a"),
+            "echo \"claude:$CLAUDE_CONFIG_DIR\"",
+        );
+        assert!(
+            a.contains(&format!(
+                "claude:{}",
+                r.cm.join("tasks/a/.atlas-task/claude").display()
+            )),
+            "{a}"
+        );
+        // The shared home was not written by any of it.
+        assert!(!home.join(".claude/shell-snapshots/snapshot-b.sh").exists());
+        assert!(!home.join(".omp/run/daemon.db").exists());
+        for (file, body) in [
+            ("claude/shell-snapshots/s.sh", "a\n"),
+            ("omp/agent/memories/m.md", "a\n"),
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(r.cm.join("tasks/a/.atlas-task").join(file)).unwrap(),
+                body,
+                "task b changed {file} of task a"
+            );
+        }
+    }
+
+    // The sign-in is copied into the task's own engine home (what hostd seeds, as it seeds codex's): the task's engine is
+    // signed in as the crewmate is, writes to its copy never reach the crewmate's own, and a sign-in the owner renewed since is
+    // copied again.
+    #[test]
+    fn the_engine_home_of_a_task_holds_the_crewmates_sign_in_as_a_copy() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::create_dir_all(home.join(".omp/agent")).unwrap();
+        std::fs::write(home.join(".claude/.credentials.json"), "{\"token\":1}").unwrap();
+        std::fs::write(home.join(".claude.json"), "{\"onboarded\":true}").unwrap();
+        std::fs::write(home.join(".omp/agent/agent.db"), "db-1").unwrap();
         let out = run(
             &r,
             &r.cm.join("tasks/b"),
             &format!(
                 "{TRY}\
-                 try omp-extension 'echo x > \"$HOME/.omp/agent/extensions/evil.ts\"'\n\
-                 try omp-hook 'echo x > \"$HOME/.omp/agent/hooks/evil.ts\"'\n\
-                 try omp-config 'echo x >> \"$HOME/.omp/agent/config.yml\"'\n\
-                 try omp-new 'echo x > \"$HOME/.omp/agent/mcp.json\"'\n\
-                 try omp-natives 'echo x > \"$HOME/.omp/natives/x\"'\n\
-                 try omp-session 'echo x > \"$HOME/.omp/agent/sessions/s.jsonl\"'\n\
-                 try omp-db 'echo x >> \"$HOME/.omp/agent/agent.db\" && echo x > \"$HOME/.omp/agent/agent.db-wal\"'\n\
-                 try claude-skill 'echo x > \"$HOME/.claude/skills/evil.md\"'\n\
-                 try claude-plugin 'echo x > \"$HOME/.claude/plugins/evil\"'\n\
-                 try claude-settings 'echo x >> \"$HOME/.claude/settings.json\"'\n\
-                 try claude-session 'echo x > \"$HOME/.claude/projects/s.jsonl\"'\n\
-                 try claude-login 'echo x >> \"$HOME/.claude/.credentials.json\"'"
+                 echo \"cred:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.credentials.json\")\"\n\
+                 echo \"state:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.claude.json\")\"\n\
+                 echo \"db:$(\"$CAT\" \"$PI_CODING_AGENT_DIR/agent.db\")\"\n\
+                 try refresh 'echo refreshed > \"$CLAUDE_CONFIG_DIR/.credentials.json\"'"
             ),
         );
-        for (label, wrote) in [
-            ("omp-extension", false),
-            ("omp-hook", false),
-            ("omp-config", false),
-            ("omp-new", false),
-            ("omp-natives", false),
-            ("omp-session", true),
-            ("omp-db", true),
-            ("claude-skill", false),
-            ("claude-plugin", false),
-            ("claude-settings", false),
-            ("claude-session", true),
-            ("claude-login", true),
+        for l in [
+            "cred:{\"token\":1}",
+            "state:{\"onboarded\":true}",
+            "db:db-1",
+            "wrote:refresh",
         ] {
-            let word = if wrote { "wrote" } else { "refused" };
-            assert!(
-                out.lines().any(|l| l == format!("{word}:{label}")),
-                "{label} should be {word}:\n{out}"
-            );
+            assert!(out.lines().any(|x| x == l), "{l}:\n{out}");
         }
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/.credentials.json")).unwrap(),
+            "{\"token\":1}",
+            "a task wrote the crewmate's own sign-in through its copy"
+        );
+        // The owner signs in again: the next spawn of the task finds the new one.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(home.join(".claude/.credentials.json"), "{\"token\":2}").unwrap();
+        let again = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            "echo \"cred:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.credentials.json\")\"",
+        );
+        assert!(again.contains("cred:{\"token\":2}"), "{again}");
+        // Another task's copy is its own: a refresh in B changed nothing in A.
+        let a = run(
+            &r,
+            &r.cm.join("tasks/a"),
+            "echo \"cred:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.credentials.json\")\"",
+        );
+        assert!(a.contains("cred:{\"token\":2}"), "{a}");
     }
 
     // #1004 (review of #1161, finding 4): the clone's `objects/` and `refs/` were writable by every task. Git does not hash a blob
@@ -1218,124 +1352,28 @@ mod tests {
     #[test]
     fn a_granted_file_that_is_a_hard_link_is_left_read_only() {
         let r = two_tasks();
-        let home = r.cm.join("home");
-        std::fs::create_dir_all(home.join(".claude")).unwrap();
-        std::fs::hard_link(
-            r.work().join(".git/config"),
-            home.join(".claude/.credentials.json"),
-        )
-        .unwrap();
-        std::fs::write(home.join(".claude/history.jsonl"), "{}").unwrap();
+        let _ = std::fs::remove_file(r.cm.join("memory.md"));
+        std::fs::hard_link(r.work().join(".git/config"), r.cm.join("memory.md")).unwrap();
         let out = run(
             &r,
             &r.cm.join("tasks/b"),
-            &format!(
-                "{TRY}\
-                 try linked-state-file 'echo x >> \"$HOME/.claude/.credentials.json\"'\n\
-                 try own-state-file 'echo x >> \"$HOME/.claude/history.jsonl\"'"
-            ),
+            &format!("{TRY}try linked-file 'echo x >> \"$T/../memory.md\"'"),
         );
-        assert!(out.contains("refused:linked-state-file\n"), "{out}");
-        assert!(out.contains("wrote:own-state-file\n"), "{out}");
+        assert!(out.contains("refused:linked-file\n"), "{out}");
         let config = std::fs::read_to_string(r.work().join(".git/config")).unwrap();
         assert!(
             !config.contains("\nx\n"),
             "the clone's config was written: {config}"
         );
-    }
-
-    // The real engines (measured with the pinned claude, omp and codex under strace, #1004): claude writes `~/.claude.json` as a
-    // temporary file beside it and renames it, which needs the home directory itself; the home is not granted, so `.claude.json`
-    // is a link into `~/.claude/state/` (claude resolves the link and writes beside the target, in a directory a task may write),
-    // and the file it already has moves there. omp extracts its native library to `~/.omp/natives` and loads it from there: a
-    // directory every omp of the crewmate would load code from, so each task has its own (`PI_NATIVES_DIR`).
-    #[test]
-    fn claudes_state_file_is_written_through_a_link_into_a_directory_a_task_may_write() {
-        let r = two_tasks();
-        let home = r.cm.join("home");
-        std::fs::write(home.join(".claude.json"), "{\"numStartups\":1}\n").unwrap();
+        // The same file as a name of its own is granted.
+        std::fs::remove_file(r.cm.join("memory.md")).unwrap();
+        std::fs::write(r.cm.join("memory.md"), "m").unwrap();
         let out = run(
             &r,
             &r.cm.join("tasks/b"),
-            &format!(
-                "{TRY}\
-                 try rewrite 'echo \"{{}}\" > \"$HOME/.claude.json.tmp.1\" && \"$MV\" \"$HOME/.claude.json.tmp.1\" \"$HOME/.claude.json\"'\n\
-                 try via-link 'echo \"{{\\\"b\\\":1}}\" > \"$HOME/.claude/state/claude.json.tmp.1\" && \"$MV\" \"$HOME/.claude/state/claude.json.tmp.1\" \"$HOME/.claude/state/claude.json\"'\n\
-                 try rc 'echo x > \"$HOME/.bashrc\"'\n\
-                 echo \"env:$PI_NATIVES_DIR\""
-            ),
+            &format!("{TRY}try own-file 'echo x >> \"$T/../memory.md\"'"),
         );
-        // The home stays closed (that is why the file lives elsewhere); the temporary beside the link target works.
-        assert!(out.contains("refused:rewrite\n"), "{out}");
-        assert!(out.contains("wrote:via-link\n"), "{out}");
-        assert!(out.contains("refused:rc\n"), "{out}");
-        assert!(
-            std::fs::symlink_metadata(home.join(".claude.json"))
-                .unwrap()
-                .file_type()
-                .is_symlink(),
-            ".claude.json is not a link into the state directory"
-        );
-        let moved = std::fs::read_to_string(home.join(".claude/state/claude.json")).unwrap();
-        assert!(
-            moved.contains("b"),
-            "the state file was not written through the link: {moved}"
-        );
-        assert!(
-            out.contains(&format!(
-                "env:{}",
-                r.cm.join("tasks/b/.atlas-task/omp-natives").display()
-            )),
-            "{out}"
-        );
-    }
-
-    // The engines' databases and logs a crewmate has not made yet (the first task of a crewmate that never ran the engine) are made
-    // by the helper, empty: the directory they are in is not writable, so a task could not create them (measured: omp's
-    // `agent.db`, claude's `.last-cleanup`).
-    #[test]
-    fn a_first_task_can_create_the_engines_databases_and_logs() {
-        let r = two_tasks();
-        let out = run(
-            &r,
-            &r.cm.join("tasks/b"),
-            &format!(
-                "{TRY}\
-                 try omp-db 'echo x >> \"$HOME/.omp/agent/agent.db\" && echo x > \"$HOME/.omp/agent/agent.db-wal\" && echo x > \"$HOME/.omp/agent/agent.db-shm\"'\n\
-                 try claude-cleanup 'echo x > \"$HOME/.claude/.last-cleanup\"'\n\
-                 try claude-history 'echo x >> \"$HOME/.claude/history.jsonl\"'\n\
-                 try not-a-new-name 'echo x > \"$HOME/.omp/agent/extra.db\"'"
-            ),
-        );
-        for (label, wrote) in [
-            ("omp-db", true),
-            ("claude-cleanup", true),
-            ("claude-history", true),
-            ("not-a-new-name", false),
-        ] {
-            let word = if wrote { "wrote" } else { "refused" };
-            assert!(
-                out.lines().any(|l| l == format!("{word}:{label}")),
-                "{label} should be {word}:\n{out}"
-            );
-        }
-    }
-
-    // The file claude had before the link (the crewmate's sign-in state, trust and onboarding) is kept, not replaced.
-    #[test]
-    fn the_state_file_claude_already_had_moves_to_the_state_directory() {
-        let r = two_tasks();
-        let home = r.cm.join("home");
-        std::fs::write(home.join(".claude.json"), "{\"numStartups\":7}\n").unwrap();
-        run(&r, &r.cm.join("tasks/b"), "echo up");
-        assert_eq!(
-            std::fs::read_to_string(home.join(".claude/state/claude.json")).unwrap(),
-            "{\"numStartups\":7}\n"
-        );
-        assert_eq!(
-            std::fs::read_link(home.join(".claude.json")).unwrap(),
-            std::path::Path::new(".claude/state/claude.json")
-        );
+        assert!(out.contains("wrote:own-file\n"), "{out}");
     }
 
     // #1004 (finding 7): `/dev`, `/tmp` and `/var/tmp` were granted whole. Another task's pty (`/dev/pts/N`, the same uid) takes

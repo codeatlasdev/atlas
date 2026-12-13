@@ -591,6 +591,15 @@ impl Server {
         // build the ruleset refuses the spawn: a task is never started half confined.
         #[cfg(target_os = "linux")]
         let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids)?;
+        // Its engines' homes hold the crewmate's sign-in as a copy (a spawn, not a git call: only an engine reads them).
+        #[cfg(target_os = "linux")]
+        if sandbox.is_some()
+            && let Some(task) = validate::task_of_cwd(&dir, &s.cwd)
+            && let Err(e) = super::sandbox::seed_engine_homes(&dir, task, ids)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn: write sandbox: the task's engine homes: {e}");
+        }
         // Held until the child has joined it.
         let ns = (self.cfg.netns)(&s.user)?;
         let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);

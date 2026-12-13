@@ -224,9 +224,10 @@ fn failing_agent(_flag: &Path) -> String {
     "exit 3".into()
 }
 
+/// An interval that may stack rounds (`max_queued`), so that the crewmate's queue cap is what drops a start.
 fn interval(id: &str) -> Value {
     json!({"id": id, "kind": {"type": "interval", "every_secs": 60}, "enabled": true,
-           "prompt": format!("run {id}")})
+           "prompt": format!("run {id}"), "max_queued": 100})
 }
 
 // ── a parked card reaches a person ───────────────────────────────────────────

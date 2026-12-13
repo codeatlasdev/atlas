@@ -100,6 +100,8 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     let ids = (cfg.resolve)(&req.user)?;
     let dir = dir_in(&cfg.cm_root, &req.user)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+    #[cfg(target_os = "linux")]
+    super::sandbox::refuse_linked_ref(&dir, &req.args, ids)?;
     let identity = identity_for(ids)?;
     let git = GIT_DIRS
         .iter()

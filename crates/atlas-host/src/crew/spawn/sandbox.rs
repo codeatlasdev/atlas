@@ -222,6 +222,19 @@ pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
     linux::seed_engine_homes(dir, task, ids)
 }
 
+/// Before hostd's `update-ref -d refs/remotes/atlas-task/<task>/<ref>` or `branch -D atlas/<id>/task-<task>/<base>` (the end of a task):
+/// the ref, and its reflog, are below directories the task owned and could make links of, and git deletes through a link what its
+/// name leads to (a sibling's branch). The deletion is refused when any component is a link ([`linux::open_below`], never following
+/// one). The task has no process left when it runs (`EndTask`), so nothing changes between this check and the deletion.
+pub fn refuse_linked_ref(dir: &str, args: &[String], ids: Ids) -> io::Result<()> {
+    let ref_name = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["update-ref", "-d", r] if r.starts_with("refs/remotes/atlas-task/") => r.to_string(),
+        ["branch", "-D", b] if b.starts_with("atlas/") => format!("refs/heads/{b}"),
+        _ => return Ok(()),
+    };
+    linux::refuse_linked(dir, &ref_name, ids)
+}
+
 /// Apply the ruleset to the calling thread: `landlock_restrict_self`. Async-signal-safe (one syscall).
 pub(super) fn restrict_self(fd: std::os::fd::RawFd) -> bool {
     // SAFETY: a plain syscall on a ruleset descriptor the parent made.
@@ -698,6 +711,31 @@ mod linux {
             false
         }
         scan(dir.as_raw_fd(), &mut MOST_ENTRIES.clone(), 8)
+    }
+
+    /// `work/.git/<ref_name>` and `work/.git/logs/<ref_name>` have no link in any component, and are regular files when they are there.
+    pub fn refuse_linked(dir: &str, ref_name: &str, ids: Ids) -> io::Result<()> {
+        let root = own(
+            // SAFETY: a NUL-terminated path of the crewmate's directory (root's: nobody can replace it).
+            unsafe {
+                libc::open(
+                    c(dir)?.as_ptr(),
+                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            },
+        )?;
+        for rel in [
+            format!("work/.git/{ref_name}"),
+            format!("work/.git/logs/{ref_name}"),
+        ] {
+            open_below(root.as_raw_fd(), &rel, true, If::Skip, ids).map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("a link or an odd file in the path of {ref_name} ({e})"),
+                )
+            })?;
+        }
+        Ok(())
     }
 
     /// The names under `refs/heads/atlas/` (a crewmate's id each): the branches hostd makes for a task are

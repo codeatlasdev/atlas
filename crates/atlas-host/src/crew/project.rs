@@ -2413,6 +2413,68 @@ mod tests {
         );
     }
 
+    // #1004 (round 4, M1): a task owns the directories of its own ref namespaces and can make a link of one to a sibling's refs; hostd's
+    // end-of-task deletion of "its" refs (listed through the link) then deleted the sibling's. The deletions run inside the task's
+    // sandbox, which refuses what is not its own. (Needs the kernel's Landlock: the helper's sandbox.)
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_link_in_the_tasks_ref_namespace_does_not_make_the_end_of_the_task_delete_a_siblings_refs()
+     {
+        if crate::crew::spawn::sandbox::abi().is_none() {
+            eprintln!("skipped: no Landlock on this kernel");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        // A sibling's branch, and the task's own namespaces with a link to where it lives.
+        sh(&w, &["branch", "sibling-keep", "main"]);
+        let heads = w.join(".git/refs/heads");
+        let ns = w.join(".git/refs/remotes").join(TASK_REMOTES).join("t1");
+        std::fs::create_dir_all(&ns).unwrap();
+        std::os::unix::fs::symlink(&heads, ns.join("y")).unwrap();
+        let own_dir = w.join(".git/refs/heads").join(&own);
+        std::fs::create_dir_all(&own_dir).unwrap();
+        std::os::unix::fs::symlink(&heads, own_dir.join("z")).unwrap();
+        let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        assert_eq!(
+            git_out(
+                &w,
+                &["rev-parse", "--verify", "-q", "refs/heads/sibling-keep"]
+            )
+            .trim()
+            .len(),
+            40,
+            "the end of the task deleted a sibling's branch through the link"
+        );
+    }
+
     #[cfg(unix)]
     async fn git_out_in(git: &Git, dir: &Path, args: &[&str]) {
         let out = git.run(Some(dir), args).await.unwrap();

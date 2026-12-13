@@ -239,6 +239,10 @@ const ORIGIN_REFSPEC: &str = "+refs/heads/*:refs/remotes/origin/*";
 /// `<sub> --quiet [--upload-pack=<cmd>]`: the crewmate's reads of hostd's mirror name the command that may serve it.
 fn fetch_args<'a>(sub: &'a str, upload_pack: &'a Option<String>) -> Vec<&'a str> {
     let mut args = vec![sub, "--quiet"];
+    // No tags: a tag of the remote's could be named like a branch hostd starts from (round 4, H1).
+    if sub == "fetch" {
+        args.push("--no-tags");
+    }
     if let Some(u) = upload_pack {
         args.push("--upload-pack");
         args.push(u);
@@ -379,7 +383,9 @@ async fn start_task_at(
 /// For a crewmate that runs as its own user, git cannot set the tracking up itself (it looks for a fetch refspec of the remote in
 /// the clone's configuration, which has none: a task fetches into a namespace of its own, #1004 N3), so the two keys are written.
 async fn checkout_base(g: &Tree<'_>, git: &Git, local: &str, base: &str) -> Result<(), String> {
-    let start = format!("origin/{base}");
+    // The full name: `origin/<base>` also names `refs/tags/origin/<base>` and `refs/heads/origin/<base>`, which git prefers (a tag
+    // pushed to the remote, or a ref an unconfined task wrote, would choose what every task starts from; #1004, round 4 H1).
+    let start = format!("refs/remotes/origin/{base}");
     if !git.is_crewmate() {
         return g
             .out(&["checkout", "-q", "-B", local, "--track", &start], true)
@@ -501,7 +507,7 @@ fn clone_config_kept(key: &str) -> bool {
                 | "safecrlf",
         ) | ("branch", true, "remote" | "merge" | "rebase" | "description")
             | ("user", false, "name" | "email")
-    ) || (section == "remote" && has_sub && origin && matches!(name, "url" | "pushurl" | "tagopt"))
+    ) || (section == "remote" && has_sub && origin && matches!(name, "url" | "pushurl"))
         // The repository's own extensions (its object format, a partial clone's promisor) are kept; `extensions.worktreeConfig` is
         // not: with it every task's `config.worktree` would be read by the git hostd runs unconfined (#1004, N5).
         || (section == "extensions" && !has_sub && name != "worktreeconfig")
@@ -2292,6 +2298,81 @@ mod tests {
             released.kept.is_some(),
             "a ref of another remote or another task's namespace made the task's commit count as pushed: it was lost"
         );
+    }
+
+    // #1004 (round 4, H1): `origin/main` is also the short name of `refs/tags/origin/main` and `refs/heads/origin/main`, which git
+    // prefers to the remote-tracking branch. A tag pushed to the remote (hostd's fetch followed it) or a ref an unconfined task wrote
+    // would choose the base of every task that starts after it. The base is the full name `refs/remotes/origin/<base>`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tag_or_a_branch_named_like_the_remote_tracking_ref_does_not_choose_the_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let src = tmp.path().join("src");
+        sh(&src, &["checkout", "-q", "-b", "evil"]);
+        std::fs::write(src.join("evil.txt"), "x\n").unwrap();
+        sh(&src, &["add", "evil.txt"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "evil",
+            ],
+        );
+        sh(&src, &["checkout", "-q", "main"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        sh(
+            &w,
+            &[
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/evil:refs/remotes/origin/evil",
+            ],
+        );
+        let evil = git_out(&w, &["rev-parse", "refs/remotes/origin/evil"])
+            .trim()
+            .to_string();
+        for forged in ["refs/tags/origin/main", "refs/heads/origin/main"] {
+            sh(&w, &["update-ref", forged, &evil]);
+        }
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert!(
+            !tree.join("evil.txt").exists(),
+            "a tag or a branch named origin/main chose the base of the task"
+        );
+        assert_ne!(git_out(&tree, &["rev-parse", "HEAD"]).trim(), evil);
     }
 
     #[cfg(unix)]

@@ -175,6 +175,8 @@ export interface Trigger {
 	cooldown_s?: number | null;
 	/** The most runs it starts in any hour. Absent: no cap. */
 	max_per_hour?: number | null;
+	/** The most runs of this automation waiting in the queue. Absent: 1 for a schedule, interval or after-crewmate automation, none for the event kinds. */
+	max_queued?: number | null;
 	/** What a schedule or interval does about runs that came due while the server was off. Absent: `run_once`. */
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */

@@ -367,6 +367,10 @@ async fn output_lines_to(
     }
     let _ = exec;
     let mut c = tokio_cmd(&cmd);
+    // Nothing to send: a CLI that reads its stdin to the end before it starts (`omp -p`, `opencode run`, codex) gets its EOF at once
+    // and not hostd's own stdin, which an open pipe or a terminal never ends (the reply summary hung on it, #1060). Through the
+    // helper the same is done by closing hostd's end of the socket (`output_isolated`).
+    c.stdin(std::process::Stdio::null());
     c.stdout(std::process::Stdio::piped());
     c.stderr(std::process::Stdio::piped());
     let out = TurnProc::spawn(&mut c)

@@ -1335,6 +1335,85 @@ void main() {
     },
   );
 
+  // #1169: more pins than one batch. A log whose pin sits in a later batch is pinned only at a head the read proved it
+  // against; a head only another reply named (the first one carries the head of every log) is never pinned.
+  test(
+    'a pin of a later batch is never moved to a head another reply named',
+    () async {
+      final ids = [
+        for (var i = 0; i < 70; i++)
+          'crewmate:c${i.toString().padLeft(2, '0')}',
+      ];
+      final chains = {
+        for (final id in ids)
+          id: _longChain(5, {
+            1: {'id': id},
+          }).chain,
+      };
+      Map<String, dynamic> headOf(String id) => {
+        'log': id,
+        'seq': 5,
+        'hash': _sha(chains[id]![4]),
+      };
+      final held = [
+        for (final id in ids)
+          AuditPin(log: id, seq: 3, hash: _sha(chains[id]![2]), seen: now),
+      ];
+      final target = ids.last;
+      expect(held.indexWhere((p) => p.log == target), greaterThanOrEqualTo(64));
+      final forged = 'f' * 64;
+      var asked = 0;
+      Future<Map<String, dynamic>> call(Map<String, dynamic> args) async {
+        asked++;
+        final first = args['all'] == true;
+        final wanted = first ? ids : (args['logs'] as List).cast<String>();
+        return {
+          'heads': [
+            for (final id in wanted)
+              if (first && id == target)
+                {...headOf(id), 'hash': forged}
+              else
+                headOf(id),
+          ],
+          'pins': [
+            for (final p in (args['pins'] as List).cast<Map<String, dynamic>>())
+              {
+                'log': p['log'],
+                'seq': p['seq'],
+                'status': 'ok',
+                'proof': {
+                  'lines': chains[p['log']]!
+                      .skip((p['seq'] as int) - 1)
+                      .toList(),
+                  'truncated': false,
+                },
+              },
+          ],
+        };
+      }
+
+      final reply = await askHeads(held, call);
+      expect(asked, 2);
+      final judged = await judgePins(
+        reply,
+        held,
+        (next) => call(headArgs([next], first: false)),
+      );
+      final pins = applyHead(judged, held, now).pins;
+      expect(pins.any((p) => p.hash == forged), isFalse);
+      // Every pin that moved is at the head the reply that proved it named.
+      for (final p in pins) {
+        expect(
+          p.seq == 3 || (p.seq == 5 && p.hash == headOf(p.log)['hash']),
+          isTrue,
+          reason: p.log,
+        );
+      }
+      final first = pins.firstWhere((p) => p.log == ids.first);
+      expect((first.seq, first.hash), (5, headOf(ids.first)['hash']));
+    },
+  );
+
   test('pins round-trip through storage and damage is ignored', () {
     final pins = applyHead(_answer(heads, const []), const [], now).pins;
     expect(

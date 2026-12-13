@@ -146,9 +146,15 @@ describe("the microphone", () => {
 		expect(chat.speech.speaking).toBe(true);
 		raw.length = 0;
 		chat.dictation.toggle({ read: () => ({ value: "", start: 0, end: 0 }), write() {} });
-		for (let i = 0; i < 20; i++) await Promise.resolve();
-		expect(chat.speech.speaking).toBe(false);
-		expect(raw.indexOf("speech_stop")).toBeGreaterThanOrEqual(0);
-		expect(raw.indexOf("speech_stop")).toBeLessThan(raw.indexOf("voice_start"));
+		// It is listening and polls the shell for audio on a timer; left running it outlives this file and, against the
+		// next file's fake `invoke`, reads "audio" forever (#1195: taskImages.test.ts grew to 12 GB).
+		try {
+			for (let i = 0; i < 20; i++) await Promise.resolve();
+			expect(chat.speech.speaking).toBe(false);
+			expect(raw.indexOf("speech_stop")).toBeGreaterThanOrEqual(0);
+			expect(raw.indexOf("speech_stop")).toBeLessThan(raw.indexOf("voice_start"));
+		} finally {
+			chat.dictation.dispose();
+		}
 	});
 });

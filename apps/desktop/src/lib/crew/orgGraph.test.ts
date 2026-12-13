@@ -7,7 +7,7 @@ import fixture from "../../../../../testdata/crew/crew_org.json" with { type: "j
 import tasks from "../../../../../testdata/crew/crewmate_tasks.json" with { type: "json" };
 import { crewmateKey } from "./crewmateKey.ts";
 import { parseGroups } from "./groups.ts";
-import { buildOrg, chainOf, edgePath, geometry, neighbour, outlineOf } from "./orgGraph.ts";
+import { buildOrg, CARD, chainOf, edgePath, geometry, neighbour, outlineOf, SIZE } from "./orgGraph.ts";
 import { normalizeCrewmate } from "./wire.ts";
 
 const H = "ssh:one";
@@ -242,4 +242,11 @@ describe("the picture", () => {
 		expect(neighbour(row, k("crewmate-aria"), "right")).toBe(k("crewmate-bo"));
 		expect(neighbour(row, k("crewmate-bo"), "left")).toBe(k("crewmate-aria"));
 	});
+});
+
+test("a card is tall enough for the four lines it holds (name, role, state, work), padding and gaps included", () => {
+	const content = CARD.lines.reduce((a, b) => a + b, 0) + CARD.gap * (CARD.lines.length - 1) + CARD.pad * 2;
+	// 78 px (the old fixed height) is 7 px short of this: the role and work lines were squeezed to 9 px and cut
+	expect(SIZE.cardH).toBeGreaterThanOrEqual(content);
+	expect(SIZE.cardH).toBeGreaterThan(78);
 });

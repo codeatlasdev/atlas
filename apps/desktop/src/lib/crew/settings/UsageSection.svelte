@@ -11,18 +11,24 @@
 </script>
 
 <BudgetRows {crewmate} />
-<UsageSparkline data={settings.usageData} />
-<div class="usage-totals">
-	<span class="usage-stat">
-		{m.crew_settings_usage_section_today({ tokens: fmtTokens(settings.usageTotals.today) })}
-	</span>
-	<span class="usage-stat">
-		{m.crew_settings_usage_section_7d({ tokens: fmtTokens(settings.usageTotals.week) })}
-	</span>
-	<span class="usage-stat">
-		{m.crew_settings_usage_section_30d({ tokens: fmtTokens(settings.usageTotals.month) })}
-	</span>
-</div>
+{#if settings.usageError}
+	<p class="usage-stat" role="alert">
+		{m.crew_settings_usage_could_not_read({ error: settings.usageError })}
+	</p>
+{:else}
+	<UsageSparkline data={settings.usageData} />
+	<div class="usage-totals">
+		<span class="usage-stat">
+			{m.crew_settings_usage_section_today({ tokens: fmtTokens(settings.usageTotals.today) })}
+		</span>
+		<span class="usage-stat">
+			{m.crew_settings_usage_section_7d({ tokens: fmtTokens(settings.usageTotals.week) })}
+		</span>
+		<span class="usage-stat">
+			{m.crew_settings_usage_section_30d({ tokens: fmtTokens(settings.usageTotals.month) })}
+		</span>
+	</div>
+{/if}
 
 <style>
 	.usage-totals {

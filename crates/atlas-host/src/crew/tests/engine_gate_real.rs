@@ -21,6 +21,8 @@ const MODEL_SERVER: &str = r#"
 import http from "node:http";
 import fs from "node:fs";
 const script = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+// Usage of the i-th model request (a Responses API `usage`); a request past the list, or a title request, gets 1 in, 1 out.
+const usages = JSON.parse(process.env.FAKE_USAGE || "[]");
 let n = 0;
 const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 http.createServer((req, res) => {
@@ -42,7 +44,7 @@ http.createServer((req, res) => {
     } else {
       events.push({ type: "response.output_item.done", output_index: 0, item: { type: "message", role: "assistant", id: `msg_${i}`, content: [{ type: "output_text", text: "done" }] } });
     }
-    events.push({ type: "response.completed", response: { id, usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } });
+    events.push({ type: "response.completed", response: { id, usage: usages[i] ?? { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } });
     const out = sse(events);
     res.writeHead(200, { "content-type": "text/event-stream", "content-length": Buffer.byteLength(out) });
     res.end(out);
@@ -89,6 +91,11 @@ impl Drop for Run {
 
 impl Run {
     fn start(script: serde_json::Value) -> Self {
+        Self::start_with_usage(script, json!([]))
+    }
+
+    /// `usage[i]` is the `usage` of the model's i-th answer.
+    fn start_with_usage(script: serde_json::Value, usage: serde_json::Value) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path();
         std::fs::write(d.join("script.json"), script.to_string()).unwrap();
@@ -97,6 +104,7 @@ impl Run {
         let mut server = Command::new("node")
             .arg(d.join("model.mjs"))
             .arg(d.join("script.json"))
+            .env("FAKE_USAGE", usage.to_string())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -119,6 +127,21 @@ impl Run {
 
     /// One `codex exec` turn in `work` with `CODEX_HOME=codex_home` and the agent's `HOME=home`, under hostd's overrides.
     fn exec(&self, work: &Path, codex_home: &Path, home: &Path, extra: &[String]) -> String {
+        let out = self.exec_output(work, codex_home, home, extra);
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    }
+
+    fn exec_output(
+        &self,
+        work: &Path,
+        codex_home: &Path,
+        home: &Path,
+        extra: &[String],
+    ) -> std::process::Output {
         let mut cmd = Command::new("codex");
         cmd.arg("exec")
             .args(["--json", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "--dangerously-bypass-approvals-and-sandbox"])
@@ -136,12 +159,7 @@ impl Run {
             .env("HOME", home)
             .env("FAKEKEY", "x")
             .env("GATE_LOG", self.path("gate.log"));
-        let out = cmd.output().unwrap();
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        )
+        cmd.output().unwrap()
     }
 
     fn gate_log(&self) -> String {
@@ -229,6 +247,83 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
         "{log}"
     );
     TEST_GATE_COMMAND.set(None);
+}
+
+// #946: what the shipped codex prints for a turn that calls a tool, tokens included. The model answers twice (the call, then
+// "done") with distinctive `usage`; the `turn.completed` of the stream is codex's own sum of them. The same stream is recorded in
+// `engine/testdata/codex-<version>.jsonl` and `engine::tests` replays it through the parser, so this test is what keeps those
+// recordings true to the codex they name: when it fails after a codex bump, re-record with
+// `ATLAS_RECORD_CODEX_TURN=<dir of the recordings> cargo test -p atlas-host --lib crew::tests::engine_gate_real::the_real_codex_prints_the_tokens`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_prints_the_tokens_of_a_turn_that_calls_a_tool() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    let version = String::from_utf8(
+        Command::new("codex")
+            .arg("--version")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let version = version
+        .trim()
+        .strip_prefix("codex-cli ")
+        .expect("codex --version")
+        .to_string();
+    let run = Run::start_with_usage(
+        json!([call("ls -1")]),
+        json!([
+            {"input_tokens": 1200, "input_tokens_details": {"cached_tokens": 1024}, "output_tokens": 31,
+             "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 1231},
+            {"input_tokens": 1300, "input_tokens_details": {"cached_tokens": 1152}, "output_tokens": 11,
+             "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 1311},
+        ]),
+    );
+    set_gate(&run);
+    let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+    git_init(&work);
+    std::fs::write(work.join("a.txt"), "").unwrap();
+    std::fs::write(work.join("b.rs"), "").unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&ch).unwrap();
+    let out = run.exec_output(&work, &ch, &home, &[]);
+    TEST_GATE_COMMAND.set(None);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let events: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let done: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "turn.completed")
+        .collect();
+    assert_eq!(done.len(), 1, "{stdout}");
+    // Cached input is counted inside `input_tokens` (not on top of it), as the model reported it; the two requests add up.
+    assert_eq!(
+        (
+            &done[0]["usage"]["input_tokens"],
+            &done[0]["usage"]["cached_input_tokens"],
+            &done[0]["usage"]["output_tokens"]
+        ),
+        (&json!(2500), &json!(2176), &json!(42)),
+        "{stdout}"
+    );
+    assert!(
+        events.iter().any(|e| e["type"] == "item.completed"
+            && e["item"]["type"] == "command_execution"
+            && e["item"]["aggregated_output"] == "a.txt\nb.rs\n"),
+        "the tool call is in the stream: {stdout}"
+    );
+    if let Ok(dir) = std::env::var("ATLAS_RECORD_CODEX_TURN") {
+        let header = json!({"type": "atlas.recording", "engine": "codex", "version": version,
+            "date": jiff::Timestamp::now().to_string()[..10],
+            "how": "`codex exec --json` against the scripted fake OpenAI model of crew::tests::engine_gate_real"});
+        let text =
+            format!("{header}\n{stdout}").replace(&work.to_string_lossy().to_string(), "/work");
+        std::fs::write(Path::new(&dir).join(format!("codex-{version}.jsonl")), text).unwrap();
+    }
 }
 
 // C3: codex lets a call run when its hook cannot be started. This is why the gate exits 2 on every error of its own and why

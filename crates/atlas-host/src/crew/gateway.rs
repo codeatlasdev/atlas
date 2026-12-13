@@ -140,9 +140,7 @@ impl Gateways {
                     }
                 },
             };
-            while let Ok((stream, _)) = listener.accept().await {
-                crate::agents::hook_server::accept_extra(stream);
-            }
+            crate::agents::hook_server::accept_gateway(listener).await;
         });
         bound.insert(gateway, task);
         Ok(())

@@ -59,8 +59,43 @@ const _listMax = 120;
 String _clip(String s) =>
     s.length > _listMax ? '${s.substring(0, _listMax)}…' : s;
 
-/// A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON.
-String _inputText(Object? input) {
+/// What hostd says it left out of an event: a tool input too large to keep in it (`tool_input_omitted`, `{bytes, sha256}`).
+/// A field only hostd writes: an input an agent shaped like it is an input, and `tool_input` itself is never looked into
+/// for it.
+class ApprovalInputOmitted {
+  const ApprovalInputOmitted(this.bytes, this.sha256);
+  final int bytes;
+  final String sha256;
+
+  /// The start of the digest, what a person can compare with the audit.
+  String get digest => sha256.length > 12 ? sha256.substring(0, 12) : sha256;
+
+  /// Null when [json] is not what hostd writes (absent, or of another shape).
+  static ApprovalInputOmitted? tryParse(Object? json) {
+    if (json is Map && json['bytes'] is int && json['sha256'] is String) {
+      return ApprovalInputOmitted(
+        json['bytes'] as int,
+        json['sha256'] as String,
+      );
+    }
+    return null;
+  }
+}
+
+/// The sentence for an input hostd did not keep (an audit line): its size and the start of its digest. Null when
+/// [omitted] is not hostd's field.
+String? approvalOmittedText(Object? omitted, AppLocalizations l) {
+  final o = ApprovalInputOmitted.tryParse(omitted);
+  return o == null
+      ? null
+      : l.mobile_crew_approval_input_too_large(o.bytes, o.digest);
+}
+
+/// A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON. An input hostd left
+/// out is named by its size and digest.
+String _inputText(Object? input, Object? omitted, AppLocalizations l) {
+  final tooLarge = approvalOmittedText(omitted, l);
+  if (tooLarge != null) return tooLarge;
   if (input == null) return '';
   if (input is String) return input;
   if (input is Map && input.length == 1 && input.values.first is String) {
@@ -174,7 +209,11 @@ class AuditEntry {
     String s(String k) => raw[k] as String? ?? '';
     switch (kind) {
       case 'tool_call':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(
+          raw['tool_input'],
+          raw['tool_input_omitted'],
+          l,
+        );
         final name = raw['tool_name'] as String? ?? '?';
         return _clip(input.isEmpty ? name : '$name: $input');
       case 'tool_result':
@@ -184,7 +223,11 @@ class AuditEntry {
           digest.length > 12 ? digest.substring(0, 12) : digest,
         );
       case 'approval_asked':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(
+          raw['tool_input'],
+          raw['tool_input_omitted'],
+          l,
+        );
         final name = raw['tool_name'] as String? ?? '?';
         if (raw['reasked_after_restart'] == true) {
           return _clip(l.mobile_crew_audit_asked_again(name, input));

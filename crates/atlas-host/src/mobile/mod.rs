@@ -540,7 +540,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GitPush { .. }
         | C::GitPrCreate { .. } => Scope::Act,
         // Answering by voice is answering: the same grant, and hostd still refuses what needs a tap.
-        C::AgentApprove { .. } | C::AgentApproveVoice { .. } => Scope::Approve,
+        C::AgentApprove { .. } | C::AgentApproveVoice { .. } | C::AgentApprovalInput { .. } => {
+            Scope::Approve
+        }
         // pty_read returns the scrollback text: reading a terminal, not listing it.
         C::PtyAttach { .. } | C::PtyDetach { .. } | C::PtyRead { .. } => Scope::TermRead,
         C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,

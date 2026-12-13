@@ -550,6 +550,12 @@ mod tests {
     // the next start waits for one that answers, not for the file.
     #[test]
     fn a_socket_nobody_listens_on_is_not_a_daemon() {
+        // A listener closed here is dead only if no child holds it: a sibling test that forks (a `pre_exec` spawn) in the
+        // instant the listener is open keeps it alive until its exec, and `answers` is then true (#1183). In a process of
+        // its own nothing else forks.
+        if crate::own_process::in_own_process() {
+            return;
+        }
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join("docker.sock");
         let l = UnixListener::bind(&path).unwrap();

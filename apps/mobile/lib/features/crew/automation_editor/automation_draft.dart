@@ -86,6 +86,7 @@ class AutomationDraft {
         : '${(limits.cooldownS! / 60).ceil()}';
     _initialCooldownText = cooldownMinutes.text;
     maxPerHour.text = limits.maxPerHour == null ? '' : '${limits.maxPerHour}';
+    maxQueued.text = limits.maxQueued == null ? '' : '${limits.maxQueued}';
     missed = limits.missed;
     quietOk = limits.quietOk;
   }
@@ -126,6 +127,7 @@ class AutomationDraft {
   // Limits (shared): what is typed is minutes and runs; empty is no limit.
   final cooldownMinutes = TextEditingController();
   final maxPerHour = TextEditingController();
+  final maxQueued = TextEditingController();
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
   int? _initialCooldownS;
@@ -142,6 +144,7 @@ class AutomationDraft {
     prompt.dispose();
     cooldownMinutes.dispose();
     maxPerHour.dispose();
+    maxQueued.dispose();
   }
 
   /// A limit that is typed is a whole number of at least 1 (empty: none).
@@ -153,11 +156,22 @@ class AutomationDraft {
   }
 
   bool get limitsValid =>
-      _wholeOrEmpty(cooldownMinutes.text) && _wholeOrEmpty(maxPerHour.text);
+      _wholeOrEmpty(cooldownMinutes.text) &&
+      _wholeOrEmpty(maxPerHour.text) &&
+      _wholeOrEmpty(maxQueued.text);
 
   /// Only a schedule or an interval has a missed-run policy.
   bool get hasMissedPolicy =>
       kind == AutomationKind.schedule || kind == AutomationKind.interval;
+
+  /// How many runs of this automation hostd lets wait when [maxQueued] is empty: one for a schedule, an interval and
+  /// an after-crewmate chain (a round that finds the last one still waiting adds nothing), none (`null`) for the
+  /// kinds whose every event is its own and for a schedule or interval that runs every missed occurrence.
+  int? get defaultQueued {
+    if (kind == AutomationKind.crewmate) return 1;
+    if (hasMissedPolicy) return missed == MissedPolicy.catchUp ? null : 1;
+    return null;
+  }
 
   /// The limits as typed. A cooldown that is not a whole number of minutes (set elsewhere) and was not touched
   /// goes back as it was, not rounded.
@@ -169,6 +183,7 @@ class AutomationDraft {
     return Limits(
       cooldownS: cooldown,
       maxPerHour: int.tryParse(maxPerHour.text.trim()),
+      maxQueued: int.tryParse(maxQueued.text.trim()),
       missed: hasMissedPolicy ? missed : MissedPolicy.runOnce,
       quietOk: quietOk,
     );

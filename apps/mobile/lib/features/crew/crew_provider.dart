@@ -135,6 +135,23 @@ Future<void> answerApproval(
   if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
 }
 
+/// The whole input of the held call `req` of `pane` (`agent_approval_input`): what its event left out because it was too large
+/// to keep in the ring of events. Read-only; a request that was answered is refused. Throws like [answerApproval].
+Future<Object?> loadApprovalInput(
+  WidgetRef ref,
+  MacDevice device,
+  String pane,
+  String req,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('agent_approval_input', {
+    'pane': pane,
+    'req': req,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  return (resp['data'] as Map)['tool_input'];
+}
+
 /// Sends what was heard for a pending approval (`agent_approve_voice`) and returns hostd's verdict. The phone
 /// never decides what the words mean: a [VoiceVerdictKind.allow] / [VoiceVerdictKind.deny] means hostd already
 /// answered; every other verdict decided nothing. Throws like [answerApproval].

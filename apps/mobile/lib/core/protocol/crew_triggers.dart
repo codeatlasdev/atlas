@@ -245,6 +245,7 @@ class Limits {
   const Limits({
     this.cooldownS,
     this.maxPerHour,
+    this.maxQueued,
     this.missed = MissedPolicy.runOnce,
     this.quietOk = false,
   });
@@ -257,6 +258,10 @@ class Limits {
   /// The most runs it starts in any hour.
   final int? maxPerHour;
 
+  /// The most runs of this automation waiting in the queue; absent is the default of its kind (one for a schedule,
+  /// an interval and an after-crewmate automation, none for the event kinds).
+  final int? maxQueued;
+
   /// Only a schedule or an interval has one; the default is [MissedPolicy.runOnce].
   final MissedPolicy missed;
 
@@ -266,15 +271,17 @@ class Limits {
   factory Limits.fromJson(Map<String, dynamic> j) => Limits(
     cooldownS: (j['cooldown_s'] as num?)?.toInt(),
     maxPerHour: (j['max_per_hour'] as num?)?.toInt(),
+    maxQueued: (j['max_queued'] as num?)?.toInt(),
     missed: MissedPolicy.of(j['missed'] as String?),
     quietOk: j['quiet_ok'] as bool? ?? false,
   );
 
-  /// Always all four: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
+  /// Always all five: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
   /// them drops what it does not know), so a limit that is not set is sent as `null`, which is how one is cleared.
   Map<String, dynamic> toJson() => {
     'cooldown_s': cooldownS,
     'max_per_hour': maxPerHour,
+    'max_queued': maxQueued,
     'missed': missed == MissedPolicy.runOnce ? null : missed.wire,
     'quiet_ok': quietOk,
   };
@@ -283,6 +290,7 @@ class Limits {
   Map<String, dynamic> toSetJson() => {
     if (cooldownS != null) 'cooldown_s': cooldownS,
     if (maxPerHour != null) 'max_per_hour': maxPerHour,
+    if (maxQueued != null) 'max_queued': maxQueued,
     if (missed != MissedPolicy.runOnce) 'missed': missed.wire,
     if (quietOk) 'quiet_ok': true,
   };
@@ -290,11 +298,13 @@ class Limits {
   Limits copyWith({
     int? Function()? cooldownS,
     int? Function()? maxPerHour,
+    int? Function()? maxQueued,
     MissedPolicy? missed,
     bool? quietOk,
   }) => Limits(
     cooldownS: cooldownS != null ? cooldownS() : this.cooldownS,
     maxPerHour: maxPerHour != null ? maxPerHour() : this.maxPerHour,
+    maxQueued: maxQueued != null ? maxQueued() : this.maxQueued,
     missed: missed ?? this.missed,
     quietOk: quietOk ?? this.quietOk,
   );

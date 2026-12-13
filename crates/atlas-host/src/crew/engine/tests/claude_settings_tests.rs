@@ -49,12 +49,37 @@ impl FakeApi {
         log: Option<&Path>,
         retry_ms: u64,
     ) -> Self {
+        Self::start_full(dir, calls, log, retry_ms, None)
+    }
+
+    /// The same, where every request reports `used` (`{input, output, cache_read, cache_write}`) as its usage.
+    pub(crate) fn start_with_usage(
+        dir: &Path,
+        calls: &serde_json::Value,
+        used: &serde_json::Value,
+    ) -> Self {
+        Self::start_full(dir, calls, None, 0, Some(used))
+    }
+
+    fn start_full(
+        dir: &Path,
+        calls: &serde_json::Value,
+        log: Option<&Path>,
+        retry_ms: u64,
+        used: Option<&serde_json::Value>,
+    ) -> Self {
         let script = dir.join("fake_anthropic.mjs");
         std::fs::write(&script, FAKE_API).unwrap();
         let mut child = Command::new("node");
         child.arg(&script).arg(calls.to_string());
-        if let Some(log) = log {
-            child.arg(log).arg(retry_ms.to_string());
+        if log.is_some() || used.is_some() {
+            // A positional list: the log is "" when there is none.
+            child
+                .arg(log.map_or(std::ffi::OsString::new(), |l| l.into()))
+                .arg(retry_ms.to_string());
+        }
+        if let Some(used) = used {
+            child.arg(used.to_string());
         }
         let mut child = child.stdout(Stdio::piped()).spawn().unwrap();
         let mut port = String::new();

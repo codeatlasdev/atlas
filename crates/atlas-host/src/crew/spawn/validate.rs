@@ -355,7 +355,8 @@ fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
 /// The only forms of `write-tree`, `commit-tree` and `update-ref` hostd needs, to keep what a task left in its tree (#1004, N2):
 /// `write-tree` (the index as a tree), `commit-tree <tree> [-p <parent>] -m <message>` (a commit object of it) and
 /// `update-ref refs/heads/crew/<id>/leftover-<task> <commit>`, the crewmate's own leftover branch, and
-/// `update-ref -d refs/remotes/atlas-task/<task>/<branch>`, the end of a task's own remote-tracking namespace, and nothing else.
+/// `update-ref --no-deref -d refs/remotes/atlas-task/<task>/<branch>` (`--no-deref`: a symbolic ref the task wrote deletes itself, never
+/// its target), the end of a task's own remote-tracking namespace, and nothing else.
 /// The first two run in the task's write sandbox and write only objects of its own store; the others run in the clone, where no
 /// task can write. Anything else (`--stdin`, another ref, a `-F` or `-S`) is refused: they would write refs or run a signer.
 fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
@@ -366,7 +367,7 @@ fn check_leftover_commit(user: &str, args: &[String]) -> Result<(), Refused> {
         ["write-tree"] => Ok(()),
         ["commit-tree", tree, "-m", _] if oid(tree) => Ok(()),
         ["commit-tree", tree, "-p", parent, "-m", _] if oid(tree) && oid(parent) => Ok(()),
-        ["update-ref", "-d", name]
+        ["update-ref", "--no-deref", "-d", name]
             if name
                 .strip_prefix("refs/remotes/atlas-task/")
                 .is_some_and(|r| {
@@ -811,7 +812,12 @@ mod tests {
             vec!["commit-tree", t, "-m", "m"],
             vec!["commit-tree", t, "-p", p, "-m", "m"],
             vec!["update-ref", mine.as_str(), t],
-            vec!["update-ref", "-d", "refs/remotes/atlas-task/t1/feature/x.y"],
+            vec![
+                "update-ref",
+                "--no-deref",
+                "-d",
+                "refs/remotes/atlas-task/t1/feature/x.y",
+            ],
         ] {
             assert_eq!(ask(&ok), Ok(()), "{ok:?}");
         }
@@ -826,15 +832,23 @@ mod tests {
             vec!["commit-tree", "HEAD^{tree}", "-m", "m"],
             vec!["commit-tree", t, "-p", "HEAD", "-m", "m"],
             vec!["commit-tree", t],
-            vec!["update-ref", "-d", mine.as_str()],
-            vec!["update-ref", "-d", "refs/heads/main"],
-            vec!["update-ref", "-d", "refs/remotes/origin/main"],
+            // Without `--no-deref` the delete follows a symbolic ref.
+            vec!["update-ref", "-d", "refs/remotes/atlas-task/t1/feature/x.y"],
+            vec!["update-ref", "--no-deref", "-d", mine.as_str()],
+            vec!["update-ref", "--no-deref", "-d", "refs/heads/main"],
+            vec!["update-ref", "--no-deref", "-d", "refs/remotes/origin/main"],
             vec![
                 "update-ref",
+                "--no-deref",
                 "-d",
                 "refs/remotes/atlas-task/t/../../origin/main",
             ],
-            vec!["update-ref", "-d", "refs/remotes/atlas-task/t"],
+            vec![
+                "update-ref",
+                "--no-deref",
+                "-d",
+                "refs/remotes/atlas-task/t",
+            ],
             vec!["update-ref", "--stdin"],
             vec!["update-ref", "HEAD", t],
             vec!["update-ref", "refs/heads/main", t],

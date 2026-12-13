@@ -657,7 +657,13 @@ pub async fn remove_task_tree(
     .await
     {
         for r in refs.lines().filter(|r| !r.is_empty()) {
-            let _ = git_out(git, Some(main), &["update-ref", "-d", r], false).await;
+            let _ = git_out(
+                git,
+                Some(main),
+                &["update-ref", "--no-deref", "-d", r],
+                false,
+            )
+            .await;
         }
     }
     // The task's own branch only held what the leftover branch (or the remote) has by now.
@@ -2473,6 +2479,69 @@ mod tests {
             40,
             "the end of the task deleted a sibling's branch through the link"
         );
+    }
+
+    // #1004 (round 4, M1b): the task owns the files of its namespace too, and a file there can be a symbolic ref (`ref: refs/heads/..`):
+    // `update-ref -d` follows it and deletes the target, a sibling's leftover branch or the clone's HEAD. The end of the task deletes
+    // the ref itself (`--no-deref`) and the helper refuses a file that is not an object id.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_symbolic_ref_in_the_tasks_namespace_does_not_make_its_end_delete_its_target() {
+        if crate::crew::spawn::sandbox::abi().is_none() {
+            eprintln!("skipped: no Landlock on this kernel");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let leftover = format!("refs/heads/crew/{id}/leftover-sibling");
+        sh(&w, &["branch", "sibling-keep", "main"]);
+        sh(&w, &["branch", &leftover[11..], "main"]);
+        let ns = w.join(".git/refs/remotes").join(TASK_REMOTES).join("t1");
+        std::fs::create_dir_all(&ns).unwrap();
+        for (name, target) in [
+            ("a", leftover.as_str()),
+            ("b", "HEAD"),
+            ("c", "refs/heads/sibling-keep"),
+        ] {
+            std::fs::write(ns.join(name), format!("ref: {target}\n")).unwrap();
+        }
+        let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        for r in [leftover.as_str(), "refs/heads/sibling-keep", "HEAD"] {
+            assert_eq!(
+                git_out(&w, &["rev-parse", "--verify", "-q", r])
+                    .trim()
+                    .len(),
+                40,
+                "{r} was deleted through a symbolic ref of the task's namespace"
+            );
+        }
     }
 
     #[cfg(unix)]

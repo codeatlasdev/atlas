@@ -228,7 +228,9 @@ pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
 /// one). The task has no process left when it runs (`EndTask`), so nothing changes between this check and the deletion.
 pub fn refuse_linked_ref(dir: &str, args: &[String], ids: Ids) -> io::Result<()> {
     let ref_name = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["update-ref", "-d", r] if r.starts_with("refs/remotes/atlas-task/") => r.to_string(),
+        ["update-ref", "--no-deref", "-d", r] if r.starts_with("refs/remotes/atlas-task/") => {
+            r.to_string()
+        }
         ["branch", "-D", b] if b.starts_with("atlas/") => format!("refs/heads/{b}"),
         _ => return Ok(()),
     };
@@ -730,12 +732,25 @@ mod linux {
             format!("work/.git/{ref_name}"),
             format!("work/.git/logs/{ref_name}"),
         ] {
-            open_below(root.as_raw_fd(), &rel, true, If::Skip, ids).map_err(|e| {
+            let fd = open_below(root.as_raw_fd(), &rel, true, If::Skip, ids).map_err(|e| {
                 io::Error::new(
                     e.kind(),
                     format!("a link or an odd file in the path of {ref_name} ({e})"),
                 )
             })?;
+            // The ref itself holds an object id. A symbolic ref (`ref: refs/heads/..`, `ref: HEAD`) names another ref, and a
+            // deletion that follows it deletes that one: the task could aim it at a sibling's branch.
+            if rel.starts_with("work/.git/refs/")
+                && let Some(fd) = fd
+            {
+                let text = std::fs::read(format!("/proc/self/fd/{}", fd.as_raw_fd()))?;
+                let id = text.strip_suffix(b"\n").unwrap_or(&text);
+                if !(matches!(id.len(), 40 | 64) && id.iter().all(u8::is_ascii_hexdigit)) {
+                    return Err(io::Error::other(format!(
+                        "{ref_name} is not a plain ref (a symbolic ref or odd content)"
+                    )));
+                }
+            }
         }
         Ok(())
     }

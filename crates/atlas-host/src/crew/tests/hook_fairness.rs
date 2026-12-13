@@ -1,0 +1,221 @@
+//! The hook server's limits are shared fairly (#1174): a caller that fills one budget does not refuse the calls of
+//! another. R2: the unauthenticated `/github/webhook` path has a body budget of its own, apart from the one authenticated
+//! hook bodies draw on. R3: a crewmate's calls in flight are also counted by task, so one task cannot take every place and
+//! starve its siblings. (R1, the pool of connections by the uid that opened them, is in `agents::hook_server`.)
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::task::JoinSet;
+
+use super::fixture::{create_crewmate, daemon, hub_of, log_live_task};
+
+/// `(port, token)` of the hook server of the hostd in `dir`.
+fn endpoint(dir: &Path) -> (String, String) {
+    let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
+    let get = |k: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .to_string()
+    };
+    (get("ATLAS_HOOK_PORT"), get("ATLAS_HOOK_TOKEN"))
+}
+
+/// Send `head` (and `body`) on a new connection; the reply as text.
+async fn exchange(port: &str, head: String, body: &[u8]) -> String {
+    let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+        .await
+        .unwrap();
+    s.write_all(head.as_bytes()).await.unwrap();
+    // A server that refuses before it reads the body closes with the body unread, which the client sees as a reset: what
+    // it was answered is lost, and the reset is said instead.
+    let mut reply = String::new();
+    let answered = async {
+        s.write_all(body).await?;
+        s.read_to_string(&mut reply).await
+    };
+    match tokio::time::timeout(atlas_core::scaling::HANG, answered).await {
+        Ok(Ok(_)) => reply,
+        Ok(Err(e)) => format!("no answer ({e}): the call was refused before its body was read"),
+        Err(_) => panic!("no answer"),
+    }
+}
+
+/// Connections that announce `announced` bytes of body to `path` and send none, until the server has refused one (`503`: its
+/// budget for them is used up). They are returned still open: they hold the budget until they are dropped.
+async fn exhaust(port: &str, path: &str, token: Option<&str>, announced: usize) -> Vec<tokio::net::TcpStream> {
+    let mut held = Vec::new();
+    let mut refusals = JoinSet::new();
+    // More than any budget of these tests can hold, so that at least one is refused whatever its size.
+    for _ in 0..80 {
+        let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+            .await
+            .unwrap();
+        let auth = token.map_or(String::new(), |t| format!("X-Atlas-Hook-Token: {t}\r\n"));
+        let head = format!("POST {path} HTTP/1.1\r\n{auth}Content-Length: {announced}\r\n\r\n");
+        s.write_all(head.as_bytes()).await.unwrap();
+        held.push(s);
+    }
+    for mut s in held.drain(..) {
+        refusals.spawn(async move {
+            let mut buf = [0u8; 32];
+            // A connection that holds permits gets no answer; one that was refused gets its `503` at once.
+            match tokio::time::timeout(Duration::from_millis(1500), s.read(&mut buf)).await {
+                Ok(Ok(n)) if n > 0 => (None, String::from_utf8_lossy(&buf[..n]).to_string()),
+                _ => (Some(s), String::new()),
+            }
+        });
+    }
+    let mut refused = 0;
+    while let Some(r) = refusals.join_next().await {
+        match r.unwrap() {
+            (Some(s), _) => held.push(s),
+            (None, reply) => {
+                assert!(reply.contains("503"), "{reply}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0, "the budget was never used up");
+    held
+}
+
+// R2: connections that hold the whole of the webhook's body budget (nobody has been authenticated on them) do not make the
+// authenticated hook call that follows wait for a place: its body, over what takes nothing from the budget, is read and the
+// call is served.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flood_of_webhook_bodies_does_not_refuse_an_authenticated_hook_body() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, token) = endpoint(&dir);
+    let held = exhaust(&port, "/github/webhook", None, 2 * 1024 * 1024).await;
+    let pad = "x".repeat(100 * 1024);
+    let body = json!({"pane_key": "p1", "payload": {"event": "agent_start", "pad": pad}}).to_string();
+    let reply = exchange(
+        &port,
+        format!(
+            "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        ),
+        body.as_bytes(),
+    )
+    .await;
+    assert!(
+        reply.starts_with("HTTP/1.1 204"),
+        "an authenticated body was refused while the webhook's budget was in use: {reply}"
+    );
+    drop(held);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// R2, the other way: bodies that hold the budget of authenticated hook calls do not make a GitHub delivery over 64 KiB
+// answer `503` (GitHub does not send it again): it is read and handed to the webhook, which answers `404` here (the crew has
+// no public URL).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flood_of_authenticated_bodies_does_not_refuse_a_github_delivery() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, token) = endpoint(&dir);
+    let held = exhaust(&port, "/hook/omp", Some(&token), 1024 * 1024).await;
+    let body = vec![b'x'; 100 * 1024];
+    let reply = exchange(
+        &port,
+        format!(
+            "POST /github/webhook HTTP/1.1\r\nX-GitHub-Event: push\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        ),
+        &body,
+    )
+    .await;
+    assert!(
+        reply.starts_with("HTTP/1.1 404"),
+        "a delivery was refused while the hook bodies' budget was in use: {reply}"
+    );
+    drop(held);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// An `ask` call of task `task`, made with the task's own token: held until it is answered.
+fn ask_as(
+    dir: &Path,
+    crewmate: &str,
+    task: &str,
+    token: &str,
+    ask_id: &str,
+) -> tokio::task::JoinHandle<String> {
+    let (port, _) = endpoint(dir);
+    let body = json!({"ask_id": ask_id, "question": "Which?", "allow_text": true,
+                      "pane_key": format!("crew:{crewmate}:{task}"), "options": []})
+    .to_string();
+    let head = format!(
+        "POST /crew/{crewmate}/ask HTTP/1.1\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    tokio::spawn(async move {
+        exchange(&port, head, body.as_bytes())
+            .await
+            .split("\r\n\r\n")
+            .nth(1)
+            .unwrap_or_default()
+            .to_string()
+    })
+}
+
+// R3: a task that asks more than its share is refused past it (`task_calls`), and its sibling's call is served: the places of
+// the crewmate are not all the first task's to take.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_task_holding_its_share_does_not_refuse_a_sibling_task() {
+    crate::agents::hook_server::TEST_LIMITS.set(Some((4, usize::MAX)));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let a = create_crewmate(&client, "Asker").await;
+    let (x, y) = (
+        log_live_task(&dir, &a, "task-x"),
+        log_live_task(&dir, &a, "task-y"),
+    );
+    let (tok_x, tok_y) = (
+        hub.crew.task_hooks.issue(&a, &x).unwrap(),
+        hub.crew.task_hooks.issue(&a, &y).unwrap(),
+    );
+    // Task x asks as often as it can: what it holds stays held, what is refused is answered at once.
+    let mut held = Vec::new();
+    let mut refused = Vec::new();
+    for i in 0..4 {
+        let call = ask_as(&dir, &a, &x, &tok_x, &format!("x{i}"));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if call.is_finished() {
+            refused.push(serde_json::from_str::<Value>(&call.await.unwrap()).unwrap());
+        } else {
+            held.push(call);
+        }
+    }
+    let sibling = ask_as(&dir, &a, &y, &tok_y, "y0");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    if sibling.is_finished() {
+        panic!(
+            "task y was refused ({}) while task x held {} of the crewmate's places",
+            sibling.await.unwrap(),
+            held.len()
+        );
+    }
+    assert!(
+        refused.iter().all(|r| r["reason"] == "task_calls"),
+        "{refused:?}"
+    );
+    assert!(
+        held.len() < 4,
+        "task x held every place of its crewmate: {}",
+        held.len()
+    );
+    sibling.abort();
+    held.iter().for_each(|h| h.abort());
+    crate::agents::hook_server::TEST_LIMITS.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}

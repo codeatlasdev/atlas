@@ -1878,6 +1878,62 @@ mod tests {
         flood.abort_all();
     }
 
+    // R1 (#1174), end to end: connections another user opens and leaves idle fill the pool of that user, not the one a call
+    // of this user is read in. Run as root (`cargo test -- --ignored`, in a Linux container): the flooder is a process of its
+    // own uid, which is what the kernel tells the server about the connection (`NETLINK_SOCK_DIAG`).
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the flood comes from another uid"]
+    async fn a_flood_from_one_uid_does_not_refuse_a_call_from_another() {
+        use std::os::unix::process::CommandExt;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Guard::new(
+            4,
+            Duration::from_secs(600),
+            Duration::from_secs(30),
+            MAX_BODY_BYTES,
+        );
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
+        let mut flood = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    "for i in $(seq 40); do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; done; sleep 60",
+                    addr.port()
+                ),
+            ])
+            .uid(4001)
+            .spawn()
+            .unwrap();
+        // The flood has filled its pool when the server holds 4 connections and has closed the others (all younger than
+        // `min_age`: it is the newcomers that are closed).
+        let start = std::time::Instant::now();
+        while reading
+            .pools
+            .lock()
+            .values()
+            .map(|p| p.slots.lock().len())
+            .sum::<usize>()
+            < 4
+        {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the flood never arrived"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // A call from this process (uid 0) while the flood holds its connections.
+        let answer = hook_call(addr).await;
+        flood.kill().ok();
+        assert!(
+            answer.contains("204"),
+            "a call of another uid was refused by the flood: {answer:?}"
+        );
+    }
+
     // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
     // answered 503; an ordinary call is still served.
     #[tokio::test(flavor = "multi_thread")]

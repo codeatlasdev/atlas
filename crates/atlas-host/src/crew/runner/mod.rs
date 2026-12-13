@@ -59,6 +59,7 @@ pub(crate) use slots::BUSY as SERVER_BUSY;
 #[cfg(all(test, unix))]
 pub(crate) use slots::TEST_MAX_AGENTS;
 mod summary;
+pub(crate) use summary::Health as SummaryHealth;
 pub(crate) mod suspend;
 mod tape;
 pub(crate) mod tree;

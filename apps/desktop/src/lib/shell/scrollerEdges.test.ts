@@ -55,6 +55,9 @@ beforeEach(() => {
 });
 afterEach(() => {
 	document.body.innerHTML = "";
+	// The window store and the shared clock listen to blur: a test that blurs must say it came back, or the next file that
+	// draws only while the window is focused finds it blurred for good (#1190: panelRows.test.ts, no timeline bands).
+	window.dispatchEvent(new Event("focus"));
 	jest.useRealTimers();
 });
 

@@ -1,8 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { mockModule } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The thread shows a task's tool rows (N2, #696) and its review (W4) only when it should: the review of a task that is
@@ -14,17 +15,20 @@ const finished = fixture("crewmate_task_review.json");
 const terminal = fixture("crew_run_terminal.json");
 
 // Reduced motion: the thread's pop-in transitions are instant, so unmounting a row never aborts a running animation.
-const realMatchMedia = window.matchMedia;
-window.matchMedia = (query) => ({
-	matches: query.includes("reduced-motion"),
-	media: query,
-	addEventListener() {},
-	removeEventListener() {},
-	addListener() {},
-	removeListener() {},
-	onchange: null,
-	dispatchEvent: () => false,
-});
+// Through the module, not `matchMedia`: `crew/motion.ts` reads the media query once when it is first imported, and a file
+// that ran before this one (CrewSidebar.test.ts) had already imported it (#1190).
+const motion = await import("#lib/crew/motion.ts");
+const instant = (transition) => (node, params) => ({ ...transition(node, params), delay: 0, duration: 0 });
+await mockModule("#lib/crew/motion.ts", () => ({
+	...motion,
+	reducedMotion: true,
+	msgIn: instant(motion.msgIn),
+	msgOut: instant(motion.msgOut),
+	embedIn: instant(motion.embedIn),
+	collapseOut: instant(motion.collapseOut),
+	rowIn: instant(motion.rowIn),
+	optionIn: instant(motion.optionIn),
+}));
 
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -41,10 +45,6 @@ const { normalizeTask } = await import("#lib/crew/wire.ts");
 const { settledReview } = await import("./taskReview.ts");
 
 let done: (() => void) | undefined;
-afterAll(() => {
-	window.matchMedia = realMatchMedia;
-});
-
 function close() {
 	done?.();
 	done = undefined;

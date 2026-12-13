@@ -199,8 +199,11 @@ class CrewStore {
 		// server) is not true of the one listed now (#1186: crewGroupStatus.test.ts never read its groups after crewSync.test.ts).
 		this.#groupReaders.clear();
 		const remote = await invoke<CrewServer[]>("crew_servers_list").catch(() => [] as CrewServer[]);
+		// Every entry is made again, this computer's too: what a store held before `init` (crewmates of an earlier list,
+		// run capabilities) is not what the servers answer now (#1190: runViews.test.ts left a crewmate of the same id
+		// on this computer's entry, so crewSync.test.ts's pushes were taken for it and never asked their server).
 		this.servers = [
-			this.servers[0],
+			{ key: "", name: "This computer", crewmates: [] as Crewmate[], ok: true },
 			...remote.map((h) => ({
 				key: `ssh:${h.host}`,
 				name: h.name,

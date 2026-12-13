@@ -1,8 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { mockModule } from "../../../../test/mockModule.ts";
+import { mockModule, realKitExports } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // Incident (2026-10-26, GIF of the analisa-ai space showing the `ac` project's terminal): a space switch unmounted a layer
@@ -17,7 +17,11 @@ const call = async (cmd: string) => {
 };
 const toasts: string[] = [];
 const handlers: Record<string, (e: { payload: unknown }) => void> = {};
+// The kit as it is with only its `toast` replaced: a stub of just `toast` leaves the next file, whose imports are linked
+// before this one's stub is put back, without the components it imports (#1190: "Export named 'Button' not found").
+const realKit = await realKitExports();
 await mockModule("@codeatlasdev/ui", () => ({
+	...realKit,
 	toast: {
 		error: (t: string) => toasts.push(`error: ${t}`),
 		info: (t: string) => toasts.push(`info: ${t}`),
@@ -110,6 +114,13 @@ test("after dispose no sync opens or shows the view again", async () => {
 // Phase 3 (Linux) "never a blank terminal": a `term_open` that fails (here the message Rust's Vulkan surface creation gives
 // on a compositor with no dmabuf, as the pixman sway showed) must leave every terminal on xterm.js with one toast saying
 // why, not an empty slot. The same for the render thread giving up on its surface (`term://unusable`).
+// A surface stays registered with the page's reconciler until it is disposed, and syncs again on every layout event of
+// whatever file runs next: with `prefs.value` another file reset, its `rect` throws and the fall-back toast lands in
+// that file's corner (#1190: CornerCards.test.ts).
+const opened: NativeView[] = [];
+afterEach(async () => {
+	for (const v of opened.splice(0)) await v.dispose();
+});
 async function openThatFails(tab: string, error: string) {
 	const area = slot();
 	const failing = async (cmd: string) => {
@@ -125,6 +136,7 @@ async function openThatFails(tab: string, error: string) {
 		() => {},
 		false, // Linux: the suite runs as macOS (test/setup.ts)
 	);
+	opened.push(v);
 	await v.sync();
 	for (let i = 0; i < 200 && !gpu.failed; i++) await Promise.resolve();
 	return v;

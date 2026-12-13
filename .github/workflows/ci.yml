@@ -108,6 +108,9 @@ jobs:
       ATLAS_REQUIRE_LOCALE: "1"
       # The IPv6-loopback tests of atlas-tui: these runners have `::1`, so a missing one is a broken runner, not a skip.
       ATLAS_REQUIRE_IPV6: "1"
+      # The Landlock tests of the crew sandbox (project.rs, spawn/server.rs) fail on a runner without Landlock instead of passing
+      # with "skipped: no Landlock on this kernel".
+      ATLAS_REQUIRE_KERNEL_TESTS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -398,10 +401,10 @@ jobs:
 
       - name: Run the root tests
         # `pipefail`: without it the job took `tee`'s status, and a failing root test left the job green. `--nocapture` puts a test's
-        # "skipped: <why>" in the log (with `ATLAS_REQUIRE_ROOT_TESTS` below, a skip fails its test).
+        # "skipped: <why>" in the log (with `ATLAS_REQUIRE_KERNEL_TESTS` below, a skip fails its test).
         env:
           # A root test that cannot run here (no systemd as PID 1, no Landlock) fails instead of passing with "skipped: <why>".
-          ATLAS_REQUIRE_ROOT_TESTS: "1"
+          ATLAS_REQUIRE_KERNEL_TESTS: "1"
         run: |
           set -o pipefail
           sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib --locked crew::spawn -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/root-tests.log"

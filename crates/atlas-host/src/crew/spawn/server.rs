@@ -390,6 +390,9 @@ pub struct Server {
     /// process to be gone from one that only asked for it.
     #[cfg(test)]
     signal_delay_ms: AtomicU64,
+    /// Test-only: how many of the next lookups run past their time budget (a loaded machine's slow read of `/proc`).
+    #[cfg(test)]
+    overrun_lookups: AtomicUsize,
 }
 
 impl Server {
@@ -409,6 +412,8 @@ impl Server {
             next: AtomicU64::new(1),
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
+            #[cfg(test)]
+            overrun_lookups: AtomicUsize::new(0),
         })
     }
 
@@ -417,6 +422,12 @@ impl Server {
     pub fn delay_signals(&self, delay: Duration) {
         self.signal_delay_ms
             .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Test-only: the next `n` lookups find their time budget already spent.
+    #[cfg(test)]
+    pub fn overrun_lookups(&self, n: usize) {
+        self.overrun_lookups.store(n, Ordering::SeqCst);
     }
 
     pub fn config(&self) -> &Config {
@@ -736,19 +747,25 @@ impl Server {
         };
         // A copy: the lookup reads `/proc` for a while, and a spawn must not wait for it.
         let table = self.bound.lock().clone();
-        match peer_task::lookup(
-            &table,
-            user,
-            ids.uid,
-            peer,
-            local,
-            peer_task::Budget::standard(),
-        ) {
+        #[allow(unused_mut)]
+        let mut budget = peer_task::Budget::standard();
+        #[cfg(test)]
+        if self
+            .overrun_lookups
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            budget.deadline = Instant::now() - Duration::from_millis(1);
+        }
+        match peer_task::lookup(&table, user, ids.uid, peer, local, budget) {
             Ok(f) => Response::PeerTask {
                 user: f.user,
                 holders: f.holders,
                 tasks: f.tasks,
             },
+            // Out of time is the machine's load, not a flood: the caller asks again (hostd, a few times) rather than
+            // refuse the hook call of a task that did nothing wrong.
+            Err(e) if peer_task::is_out_of_time(&e) => Response::Busy,
             Err(e) => Response::Error {
                 reason: e.to_string(),
             },

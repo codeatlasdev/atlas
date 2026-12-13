@@ -133,7 +133,7 @@ pub fn socket_of(
             return Err(over("table rows"));
         }
         if rows.is_multiple_of(64) && std::time::Instant::now() > budget.deadline {
-            return Err(over("time"));
+            return Err(out_of_time());
         }
         if rows == 1 {
             continue; // the header
@@ -197,6 +197,29 @@ impl Budget {
             max_fds: MAX_FDS_SCANNED,
         }
     }
+}
+
+/// A lookup that ran past its [`Budget`] deadline. Not a verdict on the call: how long a read of `/proc` takes is the load of
+/// the machine (a few milliseconds idle, a few hundred while a build or a test suite runs), so the helper answers it as busy
+/// ([`is_out_of_time`]) and hostd asks again. The other budgets (rows, descriptors) are floods and stay errors.
+#[derive(Debug)]
+struct OutOfTime;
+
+impl std::fmt::Display for OutOfTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the lookup went over its budget (time)")
+    }
+}
+
+impl std::error::Error for OutOfTime {}
+
+fn out_of_time() -> io::Error {
+    io::Error::other(OutOfTime)
+}
+
+/// Whether `e` is a lookup that ran out of time ([`OutOfTime`]).
+pub fn is_out_of_time(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<OutOfTime>())
 }
 
 /// The time one lookup may take. Normal ones take a few milliseconds (Q58 of the design note asks for 20).
@@ -420,7 +443,7 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
     let (mut out, mut scanned) = (vec![], 0usize);
     for e in std::fs::read_dir("/proc")?.flatten() {
         if std::time::Instant::now() > budget.deadline {
-            return Err(over("time"));
+            return Err(out_of_time());
         }
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
             continue;
@@ -491,7 +514,7 @@ fn holds_socket(pid: u32, want: &[u8], scanned: &mut usize, budget: Budget) -> i
                 return Err(over("descriptors"));
             }
             if scanned.is_multiple_of(256) && std::time::Instant::now() > budget.deadline {
-                return Err(over("time"));
+                return Err(out_of_time());
             }
             // SAFETY: `dir` is open, `name` is NUL-terminated and `buf` has the room it is told.
             let n = unsafe {

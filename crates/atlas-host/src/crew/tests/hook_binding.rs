@@ -224,6 +224,45 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// How long a read of `/proc` takes is the load of the machine: a lookup that runs out of its time is the helper being slow, not
+// a verdict on the call. A task whose `agent_end` was refused for it ended as "agent exited (code 0)" with its work done (CI,
+// `a_task_the_owner_did_not_start_runs_with_ssh_denied…`). The call is asked again; a helper that stays slow is still a refusal.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_that_runs_out_of_time_is_asked_again_and_a_helper_that_stays_slow_is_a_refusal() {
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+
+    r.server.overrun_lookups(2);
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev).await,
+        204,
+        "two slow lookups, then one that answers"
+    );
+    r.server.overrun_lookups(usize::MAX);
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev).await,
+        403,
+        "a helper that never answers in time is refused after a few tries"
+    );
+    assert!(
+        reasons(&audit(&client, Some(&a), "hook_refused").await)
+            .iter()
+            .any(|c| c == "helper_busy")
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // R16's `gate_ready` route is bound like every other: the report that a turn's hooks run is only taken from the live task
 // whose pane it names, so a sibling or another crewmate's process holding the token cannot mark (or probe) another task's turn.
 #[cfg(target_os = "linux")]

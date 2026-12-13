@@ -830,7 +830,15 @@ async fn a_stopped_on_request_service_is_asked_to_start_within_half_a_second() {
     write_state(root.path(), "stopped", None);
     let service = Reserved::new();
     let port = service.port;
-    let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, true);
+    // The run is gone: every ask fails at once.
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let start: Starter = {
+        let asks = asks.clone();
+        Arc::new(move |_, _| {
+            asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Err("atlas dev is not running".to_string()) })
+        })
+    };
     let p = proxy_with(
         root.path(),
         port,

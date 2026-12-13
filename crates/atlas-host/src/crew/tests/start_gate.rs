@@ -131,7 +131,8 @@ impl Rig {
     }
 
     /// Hold the fake agent, then start a task and wait until it runs: from here the crewmate's own queue fills.
-    async fn busy(&self, id: &str) {
+    /// The id of that task.
+    async fn busy(&self, id: &str) -> String {
         std::fs::write(&self.hang, "").unwrap();
         let task = self
             .client
@@ -152,6 +153,7 @@ impl Rig {
             atlas_core::scaling::HANG,
         )
         .await;
+        task
     }
 }
 
@@ -191,8 +193,17 @@ fn now() -> u64 {
 async fn max_per_hour_fires_twice_then_audits_rate() {
     let r = Rig::new().await;
     let id = r.crewmate("Rate").await;
-    r.set_triggers(&id, json!([interval("iv", 60, json!({"max_per_hour": 2}))]))
-        .await;
+    // Rounds are not left waiting here: the fake agent ends each at once, but a tick that comes first would find the
+    // last one still queued, and this test is about the hourly cap.
+    r.set_triggers(
+        &id,
+        json!([interval(
+            "iv",
+            60,
+            json!({"max_per_hour": 2, "max_queued": 100})
+        )]),
+    )
+    .await;
     let t0 = now();
 
     for k in 1..=3 {
@@ -219,8 +230,15 @@ async fn max_per_hour_fires_twice_then_audits_rate() {
 async fn a_cooldown_holds_the_next_fire_back_until_it_is_over() {
     let r = Rig::new().await;
     let id = r.crewmate("Cool").await;
-    r.set_triggers(&id, json!([interval("iv", 60, json!({"cooldown_s": 600}))]))
-        .await;
+    r.set_triggers(
+        &id,
+        json!([interval(
+            "iv",
+            60,
+            json!({"cooldown_s": 600, "max_queued": 100})
+        )]),
+    )
+    .await;
     let t0 = now();
 
     tick_schedule(&r.hub, t0 + 60);
@@ -451,6 +469,127 @@ async fn missed_catch_up_runs_every_missed_occurrence() {
     r.client.call("shutdown", json!({})).await.ok();
 }
 
+// ── one round waits at a time (#1057) ────────────────────────────────────────
+
+// The Approver's `interval: 600` had 27-29 identical rounds queued at once (a crewmate busy for hours, a round
+// every ten minutes, each one answering "nothing changed"). An automation whose last task still waits adds nothing:
+// the skip is audited, the occurrence is handled, and the next one runs once the waiting round has started.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interval_that_finds_its_last_round_still_waiting_adds_nothing() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Approver").await;
+    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+        .await;
+    let busy_task = r.busy(&id).await;
+    let t0 = now();
+
+    tick_schedule(&r.hub, t0 + 60);
+    tick_schedule(&r.hub, t0 + 120);
+    let fired = r.fired(&id, "iv").await;
+    assert_eq!(fired.len(), 1, "one round waits, not two: {fired:?}");
+    assert_eq!(fired[0]["state"], "queued");
+    assert_eq!(r.skips(&id, "iv").await, ["already_queued"]);
+    let line = &r.audit(&id, "trigger_skipped").await[0];
+    assert_eq!(
+        (line["trigger_id"].as_str(), line["queued"].as_u64()),
+        (Some("iv"), Some(1)),
+        "{line}"
+    );
+    assert!(r.audit(&id, "task_dropped").await.is_empty(), "not a cap");
+
+    // The skipped occurrence is handled: a tick before the next one is due says nothing more.
+    tick_schedule(&r.hub, t0 + 150);
+    assert_eq!(r.skips(&id, "iv").await, ["already_queued"]);
+
+    // Once the round that waited has started, the next occurrence is a new round.
+    std::fs::remove_file(&r.hang).unwrap();
+    r.client
+        .call("crewmate_cancel", json!({"id": id, "task": busy_task}))
+        .await
+        .unwrap();
+    wait_task_state(
+        &r.client,
+        &id,
+        fired[0]["id"].as_str().unwrap(),
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    tick_schedule(&r.hub, t0 + 240);
+    assert_eq!(r.fired(&id, "iv").await.len(), 2);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// `max_queued` is the automation's own number: two may wait. The count is of this automation's tasks, not the
+// crewmate's, so another automation of the same crewmate still queues its own round.
+#[tokio::test(flavor = "multi_thread")]
+async fn max_queued_lets_that_many_rounds_wait_and_counts_per_automation() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Two").await;
+    r.set_triggers(
+        &id,
+        json!([
+            interval("two", 60, json!({"max_queued": 2})),
+            interval("one", 60, json!({})),
+        ]),
+    )
+    .await;
+    r.busy(&id).await;
+    let t0 = now();
+    for k in 1..=3 {
+        tick_schedule(&r.hub, t0 + 60 * k);
+    }
+    assert_eq!(r.fired(&id, "two").await.len(), 2);
+    assert_eq!(r.skips(&id, "two").await, ["already_queued"]);
+    assert_eq!(r.fired(&id, "one").await.len(), 1);
+    assert_eq!(
+        r.skips(&id, "one").await,
+        ["already_queued", "already_queued"]
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A chain trigger's rounds are the same pile: two finishes of the crewmate it follows while the first round waits
+// start one. A webhook's events are each their own, and a schedule that asked to `catch_up` wants every occurrence.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chain_waits_once_and_the_kinds_with_events_of_their_own_are_not_limited() {
+    let r = Rig::new().await;
+    let source = r.crewmate("Source").await;
+    let id = r.crewmate("Listener").await;
+    r.set_triggers(
+        &id,
+        json!([
+            {"id": "chain", "kind": {"type": "crewmate", "from_crewmate": source, "on": "done"},
+             "enabled": true, "prompt": "{{event}}"},
+            webhook("hook", TOKEN_A, json!({})),
+            daily("c", json!({"missed": "catch_up"})),
+        ]),
+    )
+    .await;
+    r.last_fired(&id, "c", NINE_AM);
+    r.busy(&id).await;
+
+    for n in 0..2 {
+        crate::crew::triggers::on_task_finished(
+            &r.hub,
+            &source,
+            &format!("t-{n}"),
+            TaskState::Done,
+        );
+    }
+    assert_eq!(r.fired(&id, "chain").await.len(), 1);
+    assert_eq!(r.skips(&id, "chain").await, ["already_queued"]);
+
+    for k in 0..2 {
+        post(&r.dir, &id, TOKEN_A, &format!("{{\"n\":{k}}}"), "").await;
+    }
+    assert_eq!(r.fired(&id, "hook").await.len(), 2);
+
+    tick_schedule(&r.hub, NINE_AM + 3 * DAY + 12 * HOUR);
+    assert_eq!(r.fired(&id, "c").await.len(), 3);
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
 // ── the queue cap ────────────────────────────────────────────────────────────
 
 // With a crewmate busy and two tasks queued under a cap of 2, the next automatic start is dropped, audited twice
@@ -463,7 +602,8 @@ async fn a_full_queue_drops_the_start_audits_it_and_leaves_the_owner_a_card() {
         .call("crewmate_limits_set", json!({"id": id, "max_queued": 2}))
         .await
         .expect("crewmate_limits_set");
-    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+    // The automation may stack rounds (`max_queued`) so that it is the crewmate's cap that stops it, not its own.
+    r.set_triggers(&id, json!([interval("iv", 60, json!({"max_queued": 100}))]))
         .await;
     r.busy(&id).await;
     let t0 = now();
@@ -520,7 +660,7 @@ async fn a_full_queue_drops_the_start_audits_it_and_leaves_the_owner_a_card() {
 async fn the_queue_cap_is_twenty_unless_the_crewmate_says_otherwise() {
     let r = Rig::new().await;
     let id = r.crewmate("Default").await;
-    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+    r.set_triggers(&id, json!([interval("iv", 60, json!({"max_queued": 100}))]))
         .await;
     r.busy(&id).await;
     let t0 = now();
@@ -788,7 +928,13 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
         .iter()
         .find(|t| t["id"] == "plain")
         .unwrap();
-    for key in ["cooldown_s", "max_per_hour", "missed", "quiet_ok"] {
+    for key in [
+        "cooldown_s",
+        "max_per_hour",
+        "max_queued",
+        "missed",
+        "quiet_ok",
+    ] {
         assert!(
             plain.get(key).is_none(),
             "{key} on an automation with no limits"
@@ -834,6 +980,10 @@ async fn a_limit_that_means_nothing_is_refused_not_ignored() {
             interval("a", 60, json!({"max_per_hour": 0})),
         ),
         (
+            "max_queued must be at least 1",
+            interval("a2", 60, json!({"max_queued": 0})),
+        ),
+        (
             "missed applies to schedule and interval automations only",
             webhook("b", TOKEN_A, json!({"missed": "skip"})),
         ),
@@ -867,7 +1017,7 @@ async fn a_dropped_card_is_left_for_the_owner_across_a_restart() {
         .call("crewmate_limits_set", json!({"id": id, "max_queued": 1}))
         .await
         .unwrap();
-    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+    r.set_triggers(&id, json!([interval("iv", 60, json!({"max_queued": 100}))]))
         .await;
     r.busy(&id).await;
     let t0 = now();
@@ -985,7 +1135,7 @@ async fn an_old_clients_cancel_clears_the_dropped_card() {
         .call("crewmate_limits_set", json!({"id": id, "max_queued": 1}))
         .await
         .unwrap();
-    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+    r.set_triggers(&id, json!([interval("iv", 60, json!({"max_queued": 100}))]))
         .await;
     r.busy(&id).await;
     let t0 = now();
@@ -1077,7 +1227,7 @@ async fn an_edit_that_does_not_mention_the_limits_keeps_them_and_null_clears_the
         json!([interval(
             "iv",
             300,
-            json!({"cooldown_s": 600, "max_per_hour": 4, "quiet_ok": true, "missed": "skip"})
+            json!({"cooldown_s": 600, "max_per_hour": 4, "max_queued": 3, "quiet_ok": true, "missed": "skip"})
         )]),
     )
     .await;
@@ -1089,9 +1239,21 @@ async fn an_edit_that_does_not_mention_the_limits_keeps_them_and_null_clears_the
         ("edited", Some(600), Some(4))
     );
     assert!(t.gate.quiet_ok && t.gate.missed.is_some());
+    assert_eq!(t.gate.max_queued, Some(3));
+
+    // An editor from before `max_queued` sends the other four every time and none of it: the limit it never heard
+    // of stays, and what it sends is what the other four become.
+    let four = json!([{"id": "iv", "kind": {"type": "interval", "every_secs": 600}, "enabled": true, "prompt": "edited",
+        "cooldown_s": 900, "max_per_hour": null, "missed": null, "quiet_ok": false}]);
+    r.set_triggers(&id, four).await;
+    let t = &CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0];
+    assert_eq!(
+        (t.gate.cooldown_s, t.gate.max_per_hour, t.gate.max_queued),
+        (Some(900), None, Some(3))
+    );
 
     let cleared = json!([{"id": "iv", "kind": {"type": "interval", "every_secs": 600}, "enabled": true, "prompt": "edited",
-        "cooldown_s": null, "max_per_hour": null, "missed": null, "quiet_ok": false}]);
+        "cooldown_s": null, "max_per_hour": null, "max_queued": null, "missed": null, "quiet_ok": false}]);
     r.set_triggers(&id, cleared).await;
     assert!(
         CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0]
@@ -1106,5 +1268,198 @@ async fn an_edit_that_does_not_mention_the_limits_keeps_them_and_null_clears_the
             .gate
             .is_empty()
     );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// ── a crewmate's own issues and pull requests (#1058) ────────────────────────
+
+fn github_trigger(events: &[&str]) -> Value {
+    json!({"id": "gh", "kind": {"type": "github", "repo": "o/r", "events": events, "handle": "nami",
+                                "assignee": "dev", "authors": ["anyone"]},
+           "enabled": true, "prompt": "{{event}}"})
+}
+
+const OWN_EVENTS: [&str; 4] = [
+    "issue_opened",
+    "pr_opened",
+    "issue_assigned",
+    "pr_review_requested",
+];
+
+/// A task of `id` ran `command` and it printed `output` (`failed`: the engine said the call failed); what hostd keeps
+/// of it for the crewmate is what the next GitHub event is decided against.
+fn ran(r: &Rig, id: &str, task: &str, command: &str, output: &str, failed: bool) {
+    r.hub
+        .crew
+        .tape
+        .record_finished(task, "bash", &json!({"command": command}), output, failed);
+    crate::crew::created::note(&r.hub, id, task);
+}
+
+/// The gate's verdict for a GitHub event of `kind` about `o/r#number` that `by_crew` or a person set off.
+fn github_event(
+    r: &Rig,
+    id: &str,
+    kind: crate::crew::store::GithubOriginKind,
+    number: u64,
+    by_crew: bool,
+) -> crate::crew::triggers::gate::Verdict {
+    use crate::crew::store::GithubOrigin;
+    let origin = GithubOrigin {
+        repo: "o/r".into(),
+        kind,
+        number: Some(number),
+        comment_id: None,
+        branch: None,
+        base: None,
+        reply_comment_id: None,
+        requester: None,
+    };
+    crate::crew::triggers::gate::gate(
+        &r.hub,
+        id,
+        "gh",
+        now(),
+        crate::crew::triggers::gate::Event::github(&format!("o/r#{number}"), "o/r", Some(origin))
+            .by_crew(by_crew),
+    )
+}
+
+// Incident #923 item 9: 193 of the Manager's 268 `issue_opened` turns were issues it opened itself. What its tasks
+// create is what is told apart (every crewmate acts as the same GitHub login), per creator: a person's issue, or the
+// same issue for another crewmate that listens for it, still starts a task.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_crewmate_created_does_not_start_it_but_starts_everybody_else() {
+    use crate::crew::store::GithubOriginKind::{IssueOpened, PrOpened};
+    use crate::crew::triggers::gate::{Reason, Verdict};
+    let r = Rig::new().await;
+    let manager = r.crewmate("Manager").await;
+    let triager = r.crewmate("Triager").await;
+    for id in [&manager, &triager] {
+        r.set_triggers(id, json!([github_trigger(&OWN_EVENTS)]))
+            .await;
+    }
+    ran(
+        &r,
+        &manager,
+        "t1",
+        "gh issue create --title x --body y",
+        "https://github.com/o/r/issues/7\n",
+        false,
+    );
+    ran(
+        &r,
+        &manager,
+        "t1",
+        "git push && gh pr create --fill",
+        "Creating pull request for feat/x into main in o/r\n\nhttps://github.com/o/r/pull/8\n",
+        false,
+    );
+
+    assert_eq!(
+        github_event(&r, &manager, IssueOpened, 7, true),
+        Verdict::Skipped(Reason::OwnCreation)
+    );
+    assert_eq!(
+        github_event(&r, &manager, PrOpened, 8, true),
+        Verdict::Skipped(Reason::OwnCreation)
+    );
+    assert_eq!(
+        r.skips(&manager, "gh").await,
+        ["own_creation", "own_creation"]
+    );
+
+    // Somebody else's issue is not its own.
+    assert!(matches!(
+        github_event(&r, &manager, IssueOpened, 9, true),
+        Verdict::Fired(_)
+    ));
+    // The Triager did not create #7: it still listens for it.
+    assert!(matches!(
+        github_event(&r, &triager, IssueOpened, 7, true),
+        Verdict::Fired(_)
+    ));
+    assert!(r.skips(&triager, "gh").await.is_empty());
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// An assignment or a review request is somebody's act: when a person makes it on an issue or PR the crewmate created,
+// the crewmate starts; when the crew's own account (or a bot) made it (`gh issue create --assignee`), it does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_assigning_or_requesting_a_review_is_never_suppressed() {
+    use crate::crew::store::GithubOriginKind::{IssueAssigned, PrReviewRequested};
+    use crate::crew::triggers::gate::{Reason, Verdict};
+    let r = Rig::new().await;
+    let id = r.crewmate("Dev").await;
+    r.set_triggers(&id, json!([github_trigger(&OWN_EVENTS)]))
+        .await;
+    ran(
+        &r,
+        &id,
+        "t1",
+        "gh issue create",
+        "https://github.com/o/r/issues/7",
+        false,
+    );
+    ran(
+        &r,
+        &id,
+        "t1",
+        "gh pr create",
+        "https://github.com/o/r/pull/8",
+        false,
+    );
+
+    for (kind, number) in [(IssueAssigned, 7), (PrReviewRequested, 8)] {
+        assert_eq!(
+            github_event(&r, &id, kind, number, true),
+            Verdict::Skipped(Reason::OwnCreation),
+            "{kind:?} by the crew's own account"
+        );
+        assert!(
+            matches!(
+                github_event(&r, &id, kind, number, false),
+                Verdict::Fired(_)
+            ),
+            "{kind:?} by a person"
+        );
+    }
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A command that made nothing records nothing: one the engine said failed, and `gh pr create` finding the pull request
+// that existed (somebody else's, made earlier) printing its URL.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_creation_that_failed_or_found_an_existing_pr_is_not_the_crewmates_own() {
+    use crate::crew::store::GithubOriginKind::{IssueOpened, PrOpened};
+    use crate::crew::triggers::gate::Verdict;
+    let r = Rig::new().await;
+    let id = r.crewmate("Dev").await;
+    r.set_triggers(&id, json!([github_trigger(&OWN_EVENTS)]))
+        .await;
+    ran(
+        &r,
+        &id,
+        "t1",
+        "gh issue create",
+        "https://github.com/o/r/issues/5",
+        true,
+    );
+    ran(
+        &r,
+        &id,
+        "t1",
+        "gh pr create",
+        "a pull request for branch \"x\" into branch \"main\" already exists:\nhttps://github.com/o/r/pull/6",
+        false,
+    );
+    assert!(matches!(
+        github_event(&r, &id, IssueOpened, 5, true),
+        Verdict::Fired(_)
+    ));
+    assert!(matches!(
+        github_event(&r, &id, PrOpened, 6, true),
+        Verdict::Fired(_)
+    ));
     r.client.call("shutdown", json!({})).await.ok();
 }

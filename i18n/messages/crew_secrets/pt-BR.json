@@ -1,4 +1,5 @@
 {
+	"crew_secrets_could_not_read": "Não foi possível ler os segredos: {error}",
 	"crew_secrets_description": "Para que serve (opcional)",
 	"crew_secrets_env_banner": "{count} destes estão no ambiente dos agentes, onde qualquer comando pode lê-los. Mova-os para lease, a menos que um engine precise deles na partida.",
 	"crew_secrets_env_option": "Colocar no ambiente do agente",

@@ -29,7 +29,8 @@ pub(crate) mod webhook;
 // Only the Unix e2e tests use it (`crew/tests/github_e2e.rs` is `cfg(unix)`).
 #[cfg(all(test, unix))]
 pub(crate) use file_watch::{
-    TEST_FILE_BLIND, TEST_FILE_DEBOUNCE, TEST_FILE_REPLAY_CAP, TEST_FILE_RESCAN, test_watching,
+    TEST_FILE_BLIND, TEST_FILE_COALESCE, TEST_FILE_DEBOUNCE, TEST_FILE_REPLAY_CAP,
+    TEST_FILE_RESCAN, test_watching,
 };
 #[cfg(all(test, unix))]
 pub(crate) use github::TEST_GITHUB_POLL;
@@ -47,6 +48,9 @@ use crate::server::Hub;
 pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
     if t.gate.max_per_hour == Some(0) {
         return Err("max_per_hour must be at least 1".into());
+    }
+    if t.gate.max_queued == Some(0) {
+        return Err("max_queued must be at least 1".into());
     }
     if t.gate.missed.is_some()
         && !matches!(

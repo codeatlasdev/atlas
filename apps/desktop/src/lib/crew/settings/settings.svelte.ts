@@ -42,6 +42,8 @@ export class CrewmateSettings {
 	memoryError = $state("");
 	/** Why the last read of the usage failed; the totals are not shown as zeros then. */
 	usageError = $state("");
+	/** True until the first read of the usage settles: zeros shown before it would read as the real totals. */
+	usageLoading = $state(true);
 	readonly memoryField = new AutosaveField();
 
 	auditEntries = $state<AuditEntry[]>([]);
@@ -74,6 +76,7 @@ export class CrewmateSettings {
 		this.memorySaved = "";
 		this.memoryError = "";
 		this.usageError = "";
+		this.usageLoading = true;
 		this.usageData = [];
 		this.usageTotals = { ...EMPTY_USAGE_TOTALS };
 		this.auditEntries = [];
@@ -177,6 +180,7 @@ export class CrewmateSettings {
 		} catch (e) {
 			this.usageError = errText(e);
 		}
+		this.usageLoading = false;
 	}
 
 	// ─── automations ────────────────────────────────────────────────────────

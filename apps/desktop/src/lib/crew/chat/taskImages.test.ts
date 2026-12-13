@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
 
@@ -24,7 +24,9 @@ const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: TaskImages } = await import("./TaskImages.svelte");
 const { clearAttachmentCache } = await import("../attachmentCache.ts");
 
-// happy-dom has no object URLs.
+// happy-dom has no object URLs. Put back when the file ends: the next file in the process loads things through them (#1186).
+const { createObjectURL, revokeObjectURL } = URL;
+afterAll(() => Object.assign(URL, { createObjectURL, revokeObjectURL }));
 const created: string[] = [];
 const revoked: string[] = [];
 URL.createObjectURL = (b: Blob) => {

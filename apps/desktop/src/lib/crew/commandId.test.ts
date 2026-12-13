@@ -20,6 +20,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
+// The failed sends below raise error toasts: into the kit's real queue they would still be there for the next file that
+// reads it (#1190: CornerCards.test.ts), so they go to the shared no-op toast.
+await (await import("../../../test/uiKit.ts")).installUiKit();
+
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { ChatState } = await import("./chat/chat.svelte.ts");
 

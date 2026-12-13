@@ -9,7 +9,12 @@ const { allowContextMenu } = await import("./contextMenu.ts");
 const nativeFeel = () => kit({ blockZoom: true, allowContextMenu });
 
 let stop: () => void;
-afterEach(() => stop?.());
+// The tests append buttons, inputs and a `<textarea>` to the body: left there, the next file's `querySelector("textarea")`
+// finds this one (#1190: clipboardKeys.test.ts copied from it).
+afterEach(() => {
+	stop?.();
+	document.body.innerHTML = "";
+});
 
 const key = (init) =>
 	window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));

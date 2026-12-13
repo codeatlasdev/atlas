@@ -502,7 +502,7 @@ pub async fn term_bounds(
     })?;
     if !visible {
         // The render thread times how long the view stays hidden (`release`): it must see the hide.
-        shared.wake.notify_one();
+        shared.wake_for_placement();
     }
     if visible {
         let scale = native::scale(&app).unwrap_or(2.0);

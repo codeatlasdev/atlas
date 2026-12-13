@@ -317,6 +317,22 @@ fn default_history_limit() -> usize {
     200
 }
 
+/// The most `crewmate_deleted` lines one `crew_audit_accept` takes (`reason: "contradicted"`).
+pub const MAX_ACCEPTED_LINES: usize = 100;
+
+/// A `crewmate_deleted` line of the crew log (`line_seq`, `line_hash`) the owner accepts for the crewmate of `log`
+/// (`crewmate:<id>`), with the pin (`seq`, `hash`) their machine holds of that log: the pin is both the old and the
+/// new head, so nothing of the log's history is replaced, and the server checks the line and, when it has the log,
+/// the pin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcceptedLine {
+    pub log: String,
+    pub seq: u64,
+    pub hash: String,
+    pub line_seq: u64,
+    pub line_hash: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "cmd", content = "args", rename_all = "snake_case")]
 pub enum HostCmd {
@@ -1368,6 +1384,14 @@ pub enum HostCmd {
         /// The signing key the owner accepted instead of a history (`audit_key_accepted`): the other fields are not used.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key_id: Option<String>,
+        /// `contradicted`: the owner accepts that the crew log carries `crewmate_deleted` lines (`lines`) for crewmates
+        /// whose logs are still there; the other fields are not used. One call takes the whole list a person confirmed
+        /// (at most [`MAX_ACCEPTED_LINES`]) and counts once against the accepts a minute: it answers `{refused:
+        /// [{index, error}]}` for the lines it did not record.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<AcceptedLine>,
     },
     /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
     CrewAuditKey {},

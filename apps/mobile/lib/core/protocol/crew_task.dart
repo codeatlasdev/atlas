@@ -216,7 +216,11 @@ class TaskReview {
 
   bool get hasGate => gateCommand != null;
   bool get gatePassed =>
-      hasGate && gateRan && !gateRunning && gateError == null && gateExitCode == 0;
+      hasGate &&
+      gateRan &&
+      !gateRunning &&
+      gateError == null &&
+      gateExitCode == 0;
 
   /// Files the list leaves out.
   int get hiddenFiles => (filesTotal - files.length).clamp(0, filesTotal);

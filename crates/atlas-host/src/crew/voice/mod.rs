@@ -263,9 +263,6 @@ impl Transcript {
     }
 }
 
-/// One transcription at a time: the engine uses every core, and two at once would each take twice as long.
-static ENGINE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-
 /// Audio shorter than this is silence, not speech: no engine is run for it (a tap on the mic).
 const MIN_PCM: usize = audio::BYTES_PER_SECOND / 10;
 
@@ -312,11 +309,13 @@ pub(crate) async fn run(
         return Ok(done(String::new(), None));
     }
     let _turn = if partial {
-        ENGINE
+        hub.crew
+            .voice_engine
             .try_acquire()
             .map_err(|_| Failure::from("the voice engine is busy"))?
     } else {
-        ENGINE
+        hub.crew
+            .voice_engine
             .acquire()
             .await
             .map_err(|_| Failure::from("the voice engine is stopped"))?

@@ -91,15 +91,11 @@ struct Tripwire {
     shims: std::path::PathBuf,
     listener: std::net::TcpListener,
     old: Vec<(&'static str, Option<std::ffi::OsString>)>,
-    _lock: std::sync::MutexGuard<'static, ()>,
     _tmp: tempfile::TempDir,
 }
 
-static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 impl Tripwire {
     fn set() -> Self {
-        let lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = tempfile::tempdir().unwrap();
         let shims = tmp.path().join("used");
         for tool in ["git", "gh", "curl", "ssh", "nft"] {
@@ -125,14 +121,13 @@ impl Tripwire {
             ("ALL_PROXY", proxy),
         ] {
             old.push((k, std::env::var_os(k)));
-            // SAFETY: serialised by `ENV`, and nextest gives every test its own process.
+            // SAFETY: only a test that began with `in_own_process` builds one: this process runs nothing else.
             unsafe { std::env::set_var(k, v) };
         }
         Self {
             shims,
             listener,
             old,
-            _lock: lock,
             _tmp: tmp,
         }
     }
@@ -164,6 +159,9 @@ impl Drop for Tripwire {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_policy_change_is_dry_run_on_a_recorded_task_and_nothing_outside_the_scratch_dir_changes()
 {
+    if crate::own_process::in_own_process() {
+        return;
+    }
     let rig = rig("claude", "bypass").await;
     let wire = Tripwire::set();
     let before = tree_state(&rig.dir);
@@ -449,6 +447,9 @@ async fn every_call_of_a_replay_is_decided_as_the_real_approval_path_decides_it(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_replay_is_refused_before_anything_runs() {
+    if crate::own_process::in_own_process() {
+        return;
+    }
     let rig = rig("claude", "bypass").await;
     let wire = Tripwire::set();
     let e = dry_run::run(

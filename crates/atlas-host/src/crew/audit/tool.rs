@@ -70,6 +70,13 @@ enum Request {
         new_hash: String,
         #[serde(default)]
         key_id: Option<String>,
+        /// `contradicted` with `line_seq`/`line_hash`: see `HostCmd::CrewAuditAccept`.
+        #[serde(default)]
+        reason: Option<String>,
+        #[serde(default)]
+        line_seq: Option<u64>,
+        #[serde(default)]
+        line_hash: Option<String>,
     },
 }
 
@@ -148,15 +155,28 @@ pub fn run(dir: &Path, request: &str) -> Result<String> {
             new_seq,
             new_hash,
             key_id,
+            reason,
+            line_seq,
+            line_hash,
         } => {
             let by = crate::crew::actor::Actor::from_origin("cli").to_value();
-            match audit.accept(
-                by,
-                &log,
-                (seq, &hash),
-                (new_seq, &new_hash),
-                key_id.as_deref(),
-            ) {
+            let done = match (reason.as_deref(), line_seq, line_hash.as_deref()) {
+                (None, ..) => audit.accept(
+                    by,
+                    &log,
+                    (seq, &hash),
+                    (new_seq, &new_hash),
+                    key_id.as_deref(),
+                ),
+                (Some("contradicted"), Some(s), Some(h)) => {
+                    audit.accept_contradicted(by, &log, (seq, &hash), (s, h))
+                }
+                _ => {
+                    // i18n-ignore: tool protocol error
+                    return Err(anyhow::anyhow!("contradicted needs line_seq and line_hash"));
+                }
+            };
+            match done {
                 Ok(()) => Ok(json!({}).to_string()),
                 Err(super::Refused::Key(e)) => Err(e.into()),
                 Err(super::Refused::Invalid(what)) => Err(anyhow::anyhow!(what)),

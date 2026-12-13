@@ -590,6 +590,9 @@ async fn what_a_phone_does_through_the_relay_is_audited_as_the_phone_s() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_relay_dials_a_crew_server_on_its_registered_port() {
+    if crate::own_process::in_own_process() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt as _;
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
@@ -616,9 +619,9 @@ async fn the_relay_dials_a_crew_server_on_its_registered_port() {
         .to_string(),
     )
     .unwrap();
-    // The fake is found through PATH, as the real ssh is; this test is the only one that sets it.
+    // The fake is found through PATH, as the real ssh is; this test runs in its own process.
     let old = std::env::var("PATH").unwrap_or_default();
-    // SAFETY: no other test in this binary reads PATH while this one runs its two connects.
+    // SAFETY: this process runs this test only.
     unsafe { std::env::set_var("PATH", format!("{}:{old}", bin.display())) };
     for host in ["atlas-crew@alt", "atlas-crew@plain"] {
         let _ = super::ssh_link(registry.clone(), tmp.path().join("links"), host.to_string()).await;
@@ -680,6 +683,7 @@ const CALL_WAIT: Duration = Duration::from_millis(500);
 #[cfg(unix)]
 struct Machine {
     rt: Option<tokio::runtime::Runtime>,
+    sock: PathBuf,
 }
 
 #[cfg(unix)]
@@ -692,7 +696,10 @@ impl Machine {
             .unwrap();
         let d = dir.to_path_buf();
         rt.spawn(async move { crate::server::serve_with(&d, opts).await });
-        Machine { rt: Some(rt) }
+        Machine {
+            rt: Some(rt),
+            sock: crate::paths::socket(dir),
+        }
     }
 }
 
@@ -700,7 +707,14 @@ impl Machine {
 impl Drop for Machine {
     fn drop(&mut self) {
         if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+            // Gone when this returns. `shutdown_background` leaves the old daemon listening for a while, and a restart
+            // on the same directory then finds "socket in use" and never starts (#1183). Waiting needs a thread that
+            // may block, which the tests that drop a machine (multi-thread runtimes) have.
+            tokio::task::block_in_place(|| rt.shutdown_timeout(Duration::from_secs(30)));
+            // A listener closed here is still open in a child that another test forked in the instant the socket was
+            // made (the fd is close-on-exec only once the exec has happened, and on macOS only after a second call):
+            // the file is what a restart looks at, and a machine that lost power has no socket to dial.
+            let _ = std::fs::remove_file(&self.sock);
         }
     }
 }
@@ -847,6 +861,24 @@ where
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("timed out: {what}");
+}
+
+// A machine that lost power answers nobody the moment it is dropped: a daemon started on its directory next is not
+// refused for a socket "in use" by the old one (#1183: the restart tests failed in a full run for that).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_machine_has_stopped_listening_when_the_drop_returns() {
+    let f = flaky().await;
+    for _ in 0..200 {
+        let m = f.crew().await;
+        drop(m);
+        assert!(
+            atlas_core::ipc::connect(&crate::paths::socket(&f.crew_dir))
+                .await
+                .is_err(),
+            "the dropped daemon still answers"
+        );
+    }
 }
 
 #[cfg(unix)]

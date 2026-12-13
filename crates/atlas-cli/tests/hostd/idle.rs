@@ -143,3 +143,36 @@ async fn hostd_exits_when_its_dir_disappears() {
     })
     .await;
 }
+
+// `atlas hostd --stop` answers before the daemon has finished: it ends its terminals first (one that ignores TERM
+// takes seconds), and only then gives up its socket and its pid-file lock. A script, a user or a unit that starts the
+// next daemon on the heels of the stop must get one: it used to end with "another atlas hostd is running" (or "socket
+// in use") and leave nobody serving.
+#[tokio::test]
+async fn a_daemon_started_right_after_a_stop_waits_for_the_old_one_and_serves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_old, c) = start(dir).await;
+    c.call(
+        "pty_create",
+        json!({"cwd": dir, "argv": ["sh", "-c", "trap '' TERM HUP; sleep 30"]}),
+    )
+    .await
+    .unwrap();
+    // The shell has to have installed its trap before the stop, or TERM ends it at once.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    c.call("shutdown", json!({})).await.unwrap();
+    let mut next = spawn_with(dir, &[]);
+    let mut up = None;
+    for _ in 0..400 {
+        if let Some(status) = next.0.try_wait().unwrap() {
+            panic!("the new daemon ended on start: {status}");
+        }
+        if let Ok(client) = HostClient::connect_dir(dir, "test").await {
+            up = Some(client);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(up.is_some(), "the new daemon never served");
+}

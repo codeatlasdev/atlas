@@ -2239,6 +2239,69 @@ mod tests {
         );
     }
 
+    // F1' of the review of #1197, end to end: a local user that sends part of a 2 MiB body on many connections, stops, and does it
+    // again holds the webhook's budget for as long as it keeps doing it: it may hold half of it, so a delivery from the front
+    // end's uid (here: root) is still read. Run as root in a Linux container, like the test of R1.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the flood comes from another uid"]
+    async fn a_local_user_holding_webhook_bodies_does_not_refuse_a_delivery_from_another_uid() {
+        use std::os::unix::process::CommandExt;
+        const MIB: usize = 1 << 20;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let (l, addr) = listening().await;
+        let g = Guard::production();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                let (s, peer) = l.accept().await.unwrap();
+                let (g, tx) = (g.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let local = s.local_addr().unwrap();
+                    let uid = peer_uid(peer, local);
+                    let Some(slot) = g.enter(local.ip(), uid) else {
+                        return;
+                    };
+                    let (r, _w) = s.into_split();
+                    let mut r = BufReader::new(r);
+                    // The flooder announces 2 MiB; the delivery is 1 MiB.
+                    let len = if uid == Some(0) { MIB } else { 2 * MIB };
+                    let got = slot.body(&mut r, len, Body::Webhook).await;
+                    if uid == Some(0) {
+                        tx.send(got.map(|b| b.map(|b| b.len()))).ok();
+                    }
+                });
+            }
+        });
+        // Forty connections of uid 4001, each sends a MiB less a little and stops: more than the whole budget when it is charged by
+        // what has arrived.
+        let mut flood = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    "for i in $(seq 40); do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; head -c 1047576 /dev/zero >&$fd; done; sleep 60",
+                    addr.port()
+                ),
+            ])
+            .uid(4001)
+            .spawn()
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(&vec![7u8; MIB]).await.unwrap();
+        let got = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("the delivery was never read")
+            .unwrap();
+        flood.kill().ok();
+        flood.wait().ok();
+        assert_eq!(
+            got.unwrap(),
+            Some(MIB),
+            "a delivery was refused while another uid held the webhook's budget"
+        );
+    }
+
     // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
     // answered 503; an ordinary call is still served.
     #[tokio::test(flavor = "multi_thread")]

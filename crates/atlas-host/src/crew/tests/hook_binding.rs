@@ -401,6 +401,40 @@ time.sleep(8)"#;
     client.call("shutdown", json!({})).await.ok();
 }
 
+// F4 of the review of #1197: the lookup is made as the call is admitted, and the call may wait for its body for seconds: what
+// decides is that the task is live when the verdict is made. A process the helper still counts as task `t1`'s, of a task the
+// store says has ended, is refused (`no_live_task`) and cannot act as it; a live sibling is served.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_of_a_task_the_store_says_has_ended_is_refused() {
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    super::fixture::log_task(&hostd, &a, "ended");
+    super::fixture::log_live_task(&hostd, &a, "live");
+    let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
+    assert_eq!(
+        post_as_task(&r, &a, "ended", tok, "/hook/claude", &ev("ended")).await,
+        403
+    );
+    assert_eq!(
+        post_as_task(&r, &a, "live", tok, "/hook/claude", &ev("live")).await,
+        204
+    );
+    assert_eq!(
+        reasons(&audit(&client, Some(&a), "hook_refused").await),
+        ["no_live_task"]
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
 /// A spawn helper on `socket` that answers `Version` with no capabilities and counts every other request.
 fn helper_without_peer_task(socket: &Path) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     use crate::crew::spawn::protocol::{Request, Response};

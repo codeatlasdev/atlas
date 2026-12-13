@@ -39,11 +39,28 @@ pub(crate) fn enabled(hub: &Hub, id: &str) -> bool {
     hub.crew.store.crewmate_limits(id).containers == Some(true)
 }
 
+/// Why a crewmate with several tasks at once has no containers (#1004). A task of such a crewmate is confined by the helper's
+/// write sandbox, which every process it starts inherits; the crewmate's rootless Docker daemon is not one of them, and a task
+/// reaches it through its socket (Landlock does not mediate `connect`), so `docker run -v <work>:/w` would write the clone's
+/// `.git/config` as the crewmate and take the sandbox away. The two settings exclude each other.
+pub(crate) const EXCLUDED_BY_SANDBOX: &str = "containers and several tasks at once exclude each other: a task of a crewmate with several tasks at \
+     once runs in a write sandbox, and the crewmate's Docker daemon is outside it (a task could write anything through a container)";
+
+/// Whether the tasks of crewmate `id` are confined to their own worktree (it runs several at once), which rules containers out.
+pub(crate) fn tasks_are_sandboxed(store: &crate::crew::store::CrewStore, id: &str) -> bool {
+    store.isolated(id).is_some() && super::runner::tree::tasks_at_once_of(store, id) > 1
+}
+
 /// Before a task starts: when containers are on for the crewmate, its daemon is up. `Err` is why the task cannot start (the
 /// owner asked for containers and they are not there: running without them would fail later in a way nobody can read).
 pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
     if !enabled(hub, id) {
         return Ok(());
+    }
+    if tasks_are_sandboxed(&hub.crew.store, id) {
+        // A daemon from before the crewmate ran several tasks at once ends instead of serving them.
+        stop(hub, id, "its tasks run in a write sandbox").await;
+        return Err(EXCLUDED_BY_SANDBOX.into());
     }
     if let Some(why) = unavailable(hub) {
         return Err(why);

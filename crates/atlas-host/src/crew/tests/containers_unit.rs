@@ -189,3 +189,83 @@ async fn containers_left_on_by_an_earlier_build_are_turned_off_once_only_where_t
         client.call("shutdown", json!({})).await.ok();
     }
 }
+
+// #1004 (review of #1161, finding 2): the crewmate's rootless dockerd runs outside every task's write sandbox, and a task
+// reaches it through `run/docker.sock` (Landlock does not mediate `connect`): `docker run -v <work>:/w` writes the clone's
+// `.git/config` as the crewmate. So a crewmate whose tasks are sandboxed (`concurrency` above 1) gets no containers: the two
+// settings exclude each other, whichever is set second is refused, and a daemon left from before ends instead of serving.
+#[tokio::test(flavor = "multi_thread")]
+async fn containers_and_several_tasks_at_once_exclude_each_other_and_a_running_daemon_ends() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let seen = containers_helper(&setup.containers_socket);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let hub = hub_of(&hostd).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let user = user_of(&id);
+
+    // Containers on first: several tasks at once is refused, with the reason.
+    client
+        .call("crewmate_limits_set", json!({"id": id, "containers": true}))
+        .await
+        .unwrap();
+    let e = client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap_err();
+    let e = format!("{e:#}");
+    assert!(e.contains("containers") && e.contains("sandbox"), "{e}");
+    assert_eq!(hub.crew.store.crewmate_limits(&id).concurrency, None);
+
+    // Several tasks first: containers is refused.
+    crate::crew::containers::ensure(&hub, &id).await.unwrap();
+    assert_eq!(calls(&seen, "up"), [format!("up {user}")]);
+    client
+        .call(
+            "crewmate_limits_set",
+            json!({"id": id, "containers": false}),
+        )
+        .await
+        .unwrap();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    let e = client
+        .call("crewmate_limits_set", json!({"id": id, "containers": true}))
+        .await
+        .unwrap_err();
+    let e = format!("{e:#}");
+    assert!(e.contains("containers") && e.contains("sandbox"), "{e}");
+
+    // Both set by hand in limits.json (a server updated from before): no daemon starts, the task is told why, and the daemon
+    // of an earlier run ends.
+    hub.crew
+        .store
+        .update_crewmate_limits(&id, |l| l.containers = Some(true))
+        .unwrap();
+    let before = calls(&seen, "down").len();
+    let e = crate::crew::containers::ensure(&hub, &id)
+        .await
+        .unwrap_err();
+    assert!(e.contains("sandbox"), "{e}");
+    assert_eq!(
+        calls(&seen, "up").len(),
+        1,
+        "a daemon was started: {:?}",
+        seen.lock()
+    );
+    assert_eq!(calls(&seen, "down").len(), before + 1, "{:?}", seen.lock());
+    client.call("shutdown", json!({})).await.ok();
+}

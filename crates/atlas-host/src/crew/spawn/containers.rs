@@ -49,13 +49,15 @@ pub const DAEMON_PATH: &str = "/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin";
 /// The daemon's script: `exec`, so the shell is the daemon; its log is the crewmate's own file (opened by the crewmate, never
 /// by root through a path the crewmate controls).
 ///
-/// The image store is keyed by the first id of the crewmate's subuid range (`docker-<start>`): a store written under another
+/// The store is `~/.docker-data-<start>`, never below `~/.local/share` (#1004): a task's write sandbox grants that directory,
+/// and a store a task wrote would be served by a daemon that runs outside every sandbox (a layer with a setuid binary or a
+/// planted config). The image store is keyed by the first id of the crewmate's subuid range: a store written under another
 /// range (the build that offered containers before this unit used ranges from 600000) is owned by ids the crewmate no longer
 /// maps, and the daemon cannot start on it. A fresh store is the answer, and root never deletes inside a tree the crewmate
 /// controls to make one.
 fn daemon_script(range_start: u32) -> String {
     format!(
-        "exec dockerd-rootless.sh --exec-opt native.cgroupdriver=cgroupfs --data-root \"$HOME/.local/share/docker-{range_start}\" >\"$HOME/dockerd.log\" 2>&1"
+        "exec dockerd-rootless.sh --exec-opt native.cgroupdriver=cgroupfs --data-root \"$HOME/.docker-data-{range_start}\" >\"$HOME/dockerd.log\" 2>&1"
     )
 }
 
@@ -463,6 +465,24 @@ mod tests {
     use super::super::protocol::Request;
     use super::super::server::Memory;
     use super::*;
+
+    // #1004: the daemon runs outside every task's write sandbox, so what it serves must not be somewhere a task may write.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_daemons_store_is_not_in_a_directory_a_tasks_sandbox_grants() {
+        let script = daemon_script(100000);
+        let root = script
+            .split("--data-root \"$HOME/")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap();
+        for granted in super::super::sandbox::HOME_DIRS {
+            assert!(
+                !std::path::Path::new(root).starts_with(granted),
+                "the data root {root} is below {granted}, which a task may write"
+            );
+        }
+    }
 
     fn rig(memory: Memory) -> Arc<Containers> {
         rig_with(memory, |_| {

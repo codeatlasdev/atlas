@@ -61,7 +61,7 @@ pub(crate) use slots::TEST_MAX_AGENTS;
 mod summary;
 pub(crate) mod suspend;
 mod tape;
-mod tree;
+pub(crate) mod tree;
 mod uncertain;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]

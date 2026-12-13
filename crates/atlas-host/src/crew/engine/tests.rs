@@ -609,6 +609,46 @@ async fn dropping_an_isolated_turn_kills_its_tree() {
     wait_gone(h.pid, "abort").await;
 }
 
+// A turn dropped while the helper's answer to its spawn is still on its way (the runtime was busy: a loaded machine) must
+// not leave the engine it started running: the process exists for the helper as soon as it answers, whoever polls next.
+// The only runtime thread is blocked until the engine's tool is up, so the turn never sees the answer before it is dropped.
+#[tokio::test]
+async fn dropping_an_isolated_turn_before_it_saw_the_spawn_answer_kills_its_tree() {
+    let rig = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let pidfile = tmp.path().join("tool.pid");
+    rig.engine(
+        "claude",
+        &format!(
+            "(/bin/sleep 600 & echo $! > \"{}\"; wait) &\nwait",
+            pidfile.display()
+        ),
+    );
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    let cmd = super::launch::Cmd::new("claude", &rig.work().to_string_lossy());
+    let cancel = TurnCancel::new();
+    let mut turn = Box::pin(super::launch::output_lines(
+        &exec, cmd, &cancel, "claude", None,
+    ));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(turn.as_mut().poll(&mut cx).is_pending());
+    let start = std::time::Instant::now();
+    let pid = loop {
+        if let Ok(s) = std::fs::read_to_string(&pidfile)
+            && let Ok(pid) = s.trim().parse::<u32>()
+        {
+            break pid;
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the isolated engine never started its tool"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    drop(turn);
+    wait_gone(pid, "drop before the spawn answer").await;
+}
+
 // An isolated codex crewmate cannot write into `crew-runtime` (hostd's, read-only for the agent), so the reply file
 // `--output-last-message` names must be where the crewmate can write: its work tree. The reply still reaches hostd,
 // which reads it beneath the tree, and the file is gone afterwards.

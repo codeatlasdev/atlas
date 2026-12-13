@@ -1,5 +1,6 @@
 <!-- Behaviour: one row per setting (permission mode, short replies), words on the left, the select on the right. -->
 <script lang="ts">
+	import { Switch } from "@codeatlasdev/ui";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
@@ -84,12 +85,10 @@
 			</span>
 			<span class="row-hint">{m.crew_settings_containers_hint()}</span>
 		</div>
-		<input
-			type="checkbox"
-			role="switch"
+		<Switch
 			checked={crewmate.limits?.containers === true}
 			aria-label={m.crew_settings_containers_label()}
-			onchange={(e) => void settings.saveContainers(crewmate, e.currentTarget.checked)}
+			onchange={(on) => void settings.saveContainers(crewmate, on)}
 		/>
 	</div>
 </section>

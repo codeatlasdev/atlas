@@ -62,9 +62,11 @@ impl Audit {
             // A log the server does not have is a crewmate that was deleted: the crew log must say so.
             None => {
                 // Only the live and rotated files are read: a deletion old enough to be in an archive is not
-                // something a client asks to accept by name (it holds a pin for a log, and a pin whose log is gone
-                // is decided by the proof, not by this record), and unpacking archives on every miss would let a
-                // stranger's guess cost up to 100 MiB.
+                // something a client asks to accept by name here (it holds a pin for a log, and a pin whose log is
+                // gone is decided by the proof, not by this record), and unpacking archives on every miss would let
+                // a stranger's guess cost up to 100 MiB. (A `crewmate_deleted` line the owner was shown and accepts,
+                // `accept_contradicted_many`, may have aged into an archive since: that path opens the one archive
+                // that holds the line.)
                 let id = log.strip_prefix("crewmate:").filter(|id| id.len() <= 100);
                 let deleted =
                     id.is_some_and(|id| deletes(&self.lines_of(&self.path(None), false), id));
@@ -106,20 +108,25 @@ impl Audit {
             .remove(0)
     }
 
-    /// [`Self::accept_contradicted`] for a list: the crew log is read once, and each line is recorded or refused on its
-    /// own (the answers are in the order of `items`). A line that is not in the live and rotated files is looked for in
-    /// the archives, which are unpacked once for the whole call and only when a line asked for is missing (one that
-    /// was listed and has since rotated into an archive must stay acceptable; the caller is the owner and a call takes
-    /// at most 100 lines). A pin of `(0, 64 zeros)` is a line accepted without a pin (its log is gone): recorded with
-    /// `by_line`, and refused while the server has the log.
+    /// [`Self::accept_contradicted`] for a list: the `crewmate_deleted` lines of the crew log are read once, and each
+    /// line is recorded or refused on its own (the answers are in the order of `items`). A line older than the first
+    /// one kept as text (it was listed, and has since rotated into an archive) is looked for in the one archive that
+    /// holds its `seq`, unpacked once however many lines of it are asked (the caller is the owner, a call takes at most
+    /// 100 lines, and a line inside the text window never opens an archive). A log the server does not have is
+    /// recorded with `by_line` (no pin was checked); one it has must hold the pin.
     pub(crate) fn accept_contradicted_many(
         &self,
         by: &Value,
         items: &[Contradicted<'_>],
     ) -> Vec<Result<(), Refused>> {
         let crew_path = self.path(None);
-        let mut crew = self.lines_of(&crew_path, false);
-        let mut archived = false;
+        let text = self.lines_of(&crew_path, false);
+        let window = text
+            .iter()
+            .find_map(|l| serde_json::from_str::<Value>(l).ok()?["seq"].as_u64())
+            .unwrap_or(0);
+        let mut deletions = deletion_lines(&text);
+        let mut opened: Vec<u64> = vec![];
         let logs = self.logs(None, true, true);
         items
             .iter()
@@ -131,14 +138,22 @@ impl Audit {
                 if !hex64(pin.1) || !hex64(line.1) {
                     return Err(Refused::Invalid("two SHA-256 hashes"));
                 }
-                if !crew.iter().any(|l| is_deletion_of(l, id, line)) && !archived {
-                    archived = true;
-                    crew = self.lines_of(&crew_path, true);
+                let is_line = |d: &Deleted| d.id == id && d.seq == line.0 && d.hash == line.1;
+                if !deletions.iter().any(is_line)
+                    && line.0 < window
+                    && let Some((first, lines)) = self.archive_holding(&crew_path, line.0)
+                    && !opened.contains(&first)
+                {
+                    opened.push(first);
+                    #[cfg(test)]
+                    ARCHIVES_OPENED.with(|n| n.set(n.get() + 1));
+                    deletions.extend(deletion_lines(&lines));
                 }
-                if !crew.iter().any(|l| is_deletion_of(l, id, line)) {
+                if !deletions.iter().any(is_line) {
                     return Err(Refused::Invalid("not a deletion line of the crew log"));
                 }
-                if let Some(l) = logs.iter().find(|l| l.id == log) {
+                let live = logs.iter().find(|l| l.id == log);
+                if let Some(l) = live {
                     let head = Pin {
                         log: log.to_string(),
                         seq: pin.0,
@@ -154,7 +169,7 @@ impl Audit {
                     json!({
                         "by": by,
                         "log": log, "reason": "contradicted",
-                        "by_line": pin.0 == 0 && pin.1.bytes().all(|b| b == b'0'),
+                        "by_line": live.is_none(),
                         "pinned_seq": pin.0, "pinned_hash": pin.1,
                         "new_head": {"seq": pin.0, "hash": pin.1},
                         "deletion": {"seq": line.0, "hash": line.1},
@@ -166,14 +181,32 @@ impl Audit {
     }
 }
 
-/// Whether `l` is the line `line` (`seq`, hash) of the crew log saying `id` was deleted.
-fn is_deletion_of(l: &str, id: &str, line: (u64, &str)) -> bool {
-    serde_json::from_str::<Value>(l).ok().is_some_and(|v| {
-        v["kind"] == "crewmate_deleted"
-            && v["id"] == id
-            && v["seq"].as_u64() == Some(line.0)
-            && atlas_core::audit_chain::hash_line(l) == line.1
-    })
+/// A `crewmate_deleted` line of the crew log: whom it names, its `seq` and the hash of the line.
+struct Deleted {
+    id: String,
+    seq: u64,
+    hash: String,
+}
+
+/// The `crewmate_deleted` lines among `lines` (each parsed once, and only those are hashed).
+fn deletion_lines(lines: &[String]) -> Vec<Deleted> {
+    lines
+        .iter()
+        .filter_map(|l| {
+            let v = serde_json::from_str::<Value>(l).ok()?;
+            (v["kind"] == "crewmate_deleted").then(|| Deleted {
+                id: v["id"].as_str().unwrap_or_default().to_string(),
+                seq: v["seq"].as_u64().unwrap_or(u64::MAX),
+                hash: atlas_core::audit_chain::hash_line(l),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many archives `accept_contradicted_many` unpacked on this thread (a test reads it).
+    pub(crate) static ARCHIVES_OPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether the crew log carries a `crewmate_deleted` line for `id`.

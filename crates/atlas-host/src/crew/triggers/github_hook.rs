@@ -16,11 +16,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::github::actor_of;
 use super::github_events::{Cfg, Fired, decide};
 use crate::crew::github::app::webhook::valid_delivery_id;
 use crate::crew::github::{Call, GithubApi, PullRequest};
-use crate::crew::store::GithubOrigin;
 use crate::server::Hub;
 
 /// How often the hook is reconciled with GitHub's delivery list.
@@ -148,7 +146,8 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
                     // one has, and a re-run says it again. The commit is the event's key, claimed by the gate; the
                     // trigger's webhook is then what covers its repo, so the poll must not baseline it.
                     let mut event =
-                        super::gate::Event::github(&fired.event, &watched, fired.origin);
+                        super::gate::Event::github(&fired.event, &watched, fired.origin)
+                            .by_crew(fired.by_crew);
                     if let Some(key) = &fired.claim {
                         let dir = hub.crew.store.crewmate_dir(&crewmate.id);
                         if let Err(e) = super::github::mark_hooked(&dir, &trigger.id) {
@@ -211,12 +210,8 @@ pub(crate) async fn decide_delivery(
         inner,
     };
     let mut fired = decide(&api, repo, &ev, cfg).await?;
-    if let Some(Fired {
-        origin: Some(GithubOrigin { requester, .. }),
-        ..
-    }) = &mut fired
-    {
-        *requester = actor_of(&ev);
+    if let Some(fired) = &mut fired {
+        fired.stamp_actor(&ev, &cfg.own_login);
     }
     Ok(fired)
 }

@@ -417,6 +417,7 @@ impl Turn<'_> {
             hub.crew
                 .tape
                 .record_finished(&task_id, tool, args, output, is_error);
+            crate::crew::created::note(hub, &crewmate.id, &task_id);
             hub.crew.audit.record(
                 Some(&crewmate.id),
                 "tool_call",

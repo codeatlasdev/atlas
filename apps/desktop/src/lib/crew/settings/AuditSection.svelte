@@ -307,7 +307,7 @@
 	}
 	.entry {
 		display: grid;
-		grid-template-columns: 9.5em 8.5em minmax(0, 1fr) auto;
+		grid-template-columns: 11.5em 12.5em minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 10px;
 		padding: 6px 0;

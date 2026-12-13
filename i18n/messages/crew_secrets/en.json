@@ -1,4 +1,5 @@
 {
+	"crew_secrets_could_not_read": "Could not read the secrets: {error}",
 	"crew_secrets_description": "What it is for (optional)",
 	"crew_secrets_env_banner": "{count} of these are in the agents' environment, where any command can read them. Move them to leases unless an engine needs them at start.",
 	"crew_secrets_env_option": "Put it in the agent's environment",

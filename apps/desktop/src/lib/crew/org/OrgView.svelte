@@ -11,6 +11,7 @@
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import {
 		buildOrg,
+		CARD,
 		edgePath,
 		geometry,
 		neighbour,
@@ -151,7 +152,15 @@
 		<p class="empty">{m.crew_org_empty()}</p>
 	{:else if orgMode.value === "graph"}
 		<div class="scroll">
-			<div class="canvas" style:width="{geo.width}px" style:height="{geo.height}px">
+			<div
+				class="canvas"
+				style:width="{geo.width}px"
+				style:height="{geo.height}px"
+				style:--l-name="{CARD.lines[0]}px"
+				style:--l-role="{CARD.lines[1]}px"
+				style:--l-state="{CARD.lines[2]}px"
+				style:--l-work="{CARD.lines[3]}px"
+			>
 				<svg class="edges" width={geo.width} height={geo.height} aria-hidden="true">
 					{#each view.edges as e, i (i)}
 						{@const a = geo.cards.get(e.from)}
@@ -487,6 +496,34 @@
 	}
 	.card.needs {
 		border-color: var(--ca-semantic-warning);
+	}
+	/* Every line has the height the card's box was sized from (CARD in orgGraph.ts) and never shrinks. */
+	.card > :global(span) {
+		flex: none;
+	}
+	.card .name {
+		font-size: 13px;
+		font-weight: 600;
+		line-height: var(--l-name);
+	}
+	.card .role,
+	.card .work {
+		font-size: 11.5px;
+		color: var(--ca-text-secondary);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.card .role {
+		line-height: var(--l-role);
+	}
+	.card .work {
+		line-height: var(--l-work);
+	}
+	.card .state {
+		font-size: 11px;
+		line-height: var(--l-state);
+		color: var(--ca-text-secondary);
 	}
 	.name {
 		font-size: 13px;

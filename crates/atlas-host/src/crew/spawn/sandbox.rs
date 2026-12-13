@@ -24,7 +24,7 @@
 //! its gate. A task in the crewmate's own tree (`<dir>/work`, `concurrency` 1) has no sibling and is not confined.
 //!
 //! Without Landlock (a kernel older than 5.19, or one built or booted without it) a task runs unconfined and the helper
-//! does not advertise [`super::protocol::CAP_WRITE_SANDBOX`]: `atlas crew status --json` says `write_sandbox.active` is
+//! does not advertise [`super::protocol::CAP_WRITE_SANDBOX`]: `atlas crew status --json` says `write_sandbox.available` is
 //! false. When it is available and building the ruleset fails, the spawn fails: a task is never started half confined.
 
 use std::io;
@@ -334,6 +334,14 @@ mod linux {
                 {
                     return Err(io::Error::other(format!("{rel}: not a regular file")));
                 }
+                // A rule sits on the inode, not the name: a name the crewmate hard-linked to `.git/config` would make every task's
+                // write to it a write to the clone's config. One name only.
+                if st.st_nlink != 1 {
+                    return Err(io::Error::other(format!(
+                        "{rel}: has {} names (a hard link)",
+                        st.st_nlink
+                    )));
+                }
             }
             dir = Some(fd);
         }
@@ -640,26 +648,30 @@ mod linux {
                 Err(e) => return Err(step(rel, e)),
             }
         }
-        // The system's scratch places, root's: followed as they are. Never one that holds the crewmate's directory (a
-        // server whose crewmates live under `/tmp` would hand out the whole of it).
-        for abs in [
-            "/tmp".to_string(),
-            "/var/tmp".to_string(),
-            "/dev".to_string(),
-            format!("{cm_root}/heavy"),
+        // The system's places, root's: followed as they are. The device nodes a program needs to write (not `/dev` whole: another
+        // task's pty, `/dev/pts/N`, is the same uid's and takes a write that hostd reads as the agent's terminal output), the
+        // shared memory directory, and the server's heavy queue; never one that holds the crewmate's directory (a server whose
+        // crewmates live under `/dev/shm` would hand out the whole of it). Not `/tmp` and `/var/tmp`, which every task shares: a
+        // task has its own `TMPDIR`.
+        let nodes = [
+            "/dev/null",
+            "/dev/zero",
+            "/dev/full",
+            "/dev/tty",
+            "/dev/ptmx",
         ]
-        .into_iter()
-        .filter(|abs| !std::path::Path::new(dir).starts_with(abs))
+        .map(|n| (n.to_string(), true));
+        let dirs = ["/dev/shm".to_string(), format!("{cm_root}/heavy")].map(|d| (d, false));
+        for (abs, file) in nodes
+            .into_iter()
+            .chain(dirs)
+            .filter(|(abs, _)| !std::path::Path::new(dir).starts_with(abs))
         {
+            let flags = libc::O_PATH | libc::O_CLOEXEC | if file { 0 } else { libc::O_DIRECTORY };
             // SAFETY: a NUL-terminated path.
-            let fd = unsafe {
-                libc::open(
-                    c(&abs)?.as_ptr(),
-                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
-                )
-            };
+            let fd = unsafe { libc::open(c(&abs)?.as_ptr(), flags) };
             if fd >= 0 {
-                allow(&ruleset, &own(fd)?, rights, false).map_err(|e| step(&abs, e))?;
+                allow(&ruleset, &own(fd)?, rights, file).map_err(|e| step(&abs, e))?;
             }
         }
         ensure_store(dir, task, ids).map_err(|e| step("the task's object store", e))?;
@@ -1101,15 +1113,87 @@ mod tests {
         );
     }
 
-    // A task that works in the crewmate's own tree (`concurrency` 1, no sibling) is not confined: its tree is the clone.
+    // #1004 (finding 6): a rule sits on the inode. A granted file that is another name of the clone's `.git/config` (the crewmate
+    // can link files it owns) would let every task write that config through it; it is not granted.
     #[test]
-    fn a_task_in_the_crewmates_own_tree_is_not_sandboxed() {
+    fn a_granted_file_that_is_a_hard_link_is_left_read_only() {
         let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::hard_link(r.work().join(".git/config"), home.join(".claude.json")).unwrap();
+        std::fs::write(home.join(".claude/.credentials.json"), "{}").unwrap();
         let out = run(
             &r,
-            &r.work(),
-            &format!("{TRY}try config 'echo x >> \"$W/.git/config\"'"),
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try linked-state-file 'echo x >> \"$HOME/.claude.json\"'\n\
+                 try own-state-file 'echo x >> \"$HOME/.claude/.credentials.json\"'"
+            ),
         );
-        assert!(out.contains("wrote:config\n"), "{out}");
+        assert!(out.contains("refused:linked-state-file\n"), "{out}");
+        assert!(out.contains("wrote:own-state-file\n"), "{out}");
+        let config = std::fs::read_to_string(r.work().join(".git/config")).unwrap();
+        assert!(
+            !config.contains("\nx\n"),
+            "the clone's config was written: {config}"
+        );
+    }
+
+    // #1004 (finding 7): `/dev`, `/tmp` and `/var/tmp` were granted whole. Another task's pty (`/dev/pts/N`, the same uid) takes
+    // a write that hostd reads as the agent's terminal output, and `/tmp` is shared by every task: a task writes the nodes it
+    // needs (`null`, `zero`, `full`, `tty`, `ptmx`, `shm`) and its own `TMPDIR`, nothing else there.
+    #[test]
+    fn a_task_writes_the_device_nodes_it_needs_and_not_a_siblings_pty_or_the_shared_tmp() {
+        let r = two_tasks();
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: openpty fills two fds; the slave's name is read into a buffer of the size passed.
+        let slave_path = unsafe {
+            assert_eq!(
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    std::ptr::null()
+                ),
+                0
+            );
+            let mut buf = [0 as libc::c_char; 128];
+            assert_eq!(libc::ttyname_r(slave, buf.as_mut_ptr(), buf.len()), 0);
+            std::ffi::CStr::from_ptr(buf.as_ptr())
+                .to_string_lossy()
+                .into_owned()
+        };
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try dev-null 'echo x > /dev/null'\n\
+                 try dev-zero 'echo x > /dev/zero'\n\
+                 try siblings-pty 'echo x > {slave_path}'\n\
+                 try var-tmp 'echo x > /var/tmp/atlas-sandbox-test-$$'\n\
+                 try own-tmp 'echo x > \"$TMPDIR/own\"'"
+            ),
+        );
+        // SAFETY: the two fds were opened above.
+        unsafe {
+            libc::close(master);
+            libc::close(slave);
+        }
+        for (label, wrote) in [
+            ("dev-null", true),
+            ("dev-zero", true),
+            ("siblings-pty", false),
+            ("var-tmp", false),
+            ("own-tmp", true),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                out.lines().any(|l| l == format!("{word}:{label}")),
+                "{label} should be {word}:\n{out}"
+            );
+        }
     }
 }

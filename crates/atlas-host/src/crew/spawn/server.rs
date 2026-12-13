@@ -417,6 +417,11 @@ pub struct Server {
     /// The cap of a crewmate's own (`SetUserMemoryCap`), by user, with the setting it came from.
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
+    /// The cgroups of the gates a confined task ran, by `(user, task)`: a gate runs in a leaf below the heavy node, not in the task's, and
+    /// a process it left with `setsid` outlives the session. Kept (so the leaf is not removed under it) until `EndTask` kills them and
+    /// waits until they are empty (#1004, round 4 M2).
+    #[cfg(target_os = "linux")]
+    task_heavy: Mutex<HashMap<(String, String), Vec<Arc<cgroup::Leaf>>>>,
     next: AtomicU64,
     /// Test-only: how long (ms) the helper takes before it delivers a signal, so a test can tell a caller that waits for the
     /// process to be gone from one that only asked for it.
@@ -454,6 +459,8 @@ impl Server {
             warnings: warning.into_iter().collect(),
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "linux")]
+            task_heavy: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
@@ -710,6 +717,14 @@ impl Server {
         #[cfg(not(target_os = "linux"))]
         let _ = ns_fd;
         let pid = started.child.id();
+        #[cfg(target_os = "linux")]
+        if heavy && let (Some(task), Some(l)) = (&confined_task, &leaf) {
+            self.task_heavy
+                .lock()
+                .entry((s.user.clone(), task.clone()))
+                .or_default()
+                .push(l.clone());
+        }
         self.bind_task(pid, s);
         let session = self.next.fetch_add(1, Ordering::Relaxed);
         let mut sessions = self.sessions.lock();
@@ -978,6 +993,16 @@ impl Server {
         }
     }
 
+    /// Test: `leaf` is a gate of `task`, as a confined task's gate is when it is spawned.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn remember_gate(&self, user: &str, task: &str, leaf: Arc<cgroup::Leaf>) {
+        self.task_heavy
+            .lock()
+            .entry((user.to_string(), task.to_string()))
+            .or_default()
+            .push(leaf);
+    }
+
     /// `EndTask`: every process of one confined task, and the gates it ran, are gone when this answers.
     fn end_task(&self, user: &str, task: &str) -> Response {
         let ids = match (self.cfg.resolve)(user) {
@@ -1002,13 +1027,22 @@ impl Server {
             {
                 continue;
             }
-            #[cfg(target_os = "linux")]
-            if e.heavy
-                && let Some(w) = &e.watch
-            {
-                let _ = w.leaf.kill();
-            }
             atlas_core::sys::kill_tree(e.pid);
+        }
+        // The gates the task ran: every process of their cgroups, and none left before this answers.
+        #[cfg(target_os = "linux")]
+        if let Some(leaves) = self
+            .task_heavy
+            .lock()
+            .remove(&(user.to_string(), task.to_string()))
+        {
+            for l in &leaves {
+                if let Err(e) = l.kill().and_then(|()| l.wait_empty()) {
+                    return Response::Error {
+                        reason: format!("ending the task's gates: {e}"),
+                    };
+                }
+            }
         }
         match self.cfg.memory.end_task_cgroup(user, task) {
             Ok(()) => Response::Done,

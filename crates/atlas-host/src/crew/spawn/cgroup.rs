@@ -264,6 +264,23 @@ mod linux {
             self.procs.as_raw_fd()
         }
 
+        /// Wait until the cgroup a session joined holds no process (after [`Leaf::kill`]); an error when some is left after ten seconds.
+        pub fn wait_empty(&self) -> io::Result<()> {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let left = std::fs::read_to_string(self.join_dir.join("cgroup.procs"))
+                    .map(|t| !t.trim().is_empty())
+                    .unwrap_or(false);
+                if !left {
+                    return Ok(());
+                }
+                if std::time::Instant::now() >= end {
+                    return Err(io::Error::other("processes are left after the kill"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
         /// End every process of the cgroup a session joins (`cgroup.kill`: what left its process group with `setsid` too), and
         /// of the cgroups below it. A kernel before 5.14 has no such file: the processes are signalled one by one until none is left.
         pub fn kill(&self) -> io::Result<()> {
@@ -1592,6 +1609,97 @@ mod tests {
         assert!(pool.end_task(user, "../x").is_err());
         end(&mut b);
         end(&mut c);
+    }
+
+    // #1004 (round 4, M2): a gate runs in a leaf below the heavy node, not in its task's cgroup, and the leaf was forgotten when the gate's
+    // session ended: a process the gate left with `setsid` survived `EndTask` and could write while hostd removed the task's tree.
+    // `EndTask` now ends the cgroups of the task's gates too, and answers when they are empty.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn ending_a_task_also_ends_what_its_gate_left_with_setsid() {
+        if let Err(why) = in_delegated_unit("inside_end_task_gate") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by ending_a_task_also_ends_what_its_gate_left_with_setsid"]
+    fn inside_end_task_gate() {
+        use super::super::exec::Ids;
+        use super::super::protocol::{Request, Response};
+        use super::super::server::{Config, Memory, Server};
+        use std::time::{Duration, Instant};
+        fn a_uid_nothing_runs_as(_: &str) -> std::io::Result<Ids> {
+            Ok(Ids {
+                uid: UNUSED_UID,
+                gid: UNUSED_UID,
+            })
+        }
+        if !inside("inside_end_task_gate") {
+            return;
+        }
+        let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
+        let rig = Rig::new(&["aaaaaaaaaaaa"]);
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        let pidfile = format!("{}/../gate-deserter.pid", rig.root);
+        let gate = pool.heavy_leaf(user).unwrap();
+        // The gate: its session ends at once, and what it left in a session of its own stays in the gate's cgroup.
+        let mut s = rig.start_in(
+            gate.procs_fd(),
+            user,
+            &format!("setsid sleep 600 </dev/null >/dev/null 2>&1 & echo $! > {pidfile}"),
+        );
+        s.child.wait().ok();
+        let started = Instant::now();
+        let deserter: i32 = loop {
+            if let Some(pid) = std::fs::read_to_string(&pidfile)
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+            {
+                break pid;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "no deserter");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let alive = |pid: i32| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')))
+        };
+        assert!(alive(deserter), "the gate's deserter is not running");
+        let cfg = Config {
+            crew_uid: 0,
+            cm_root: "/nonexistent".into(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
+            engines: vec![],
+            resolve: a_uid_nothing_runs_as,
+            memory: std::sync::Arc::new(Memory::On(Box::new(pool))),
+            egress: || Ok(()),
+            netns: |_| Ok(None),
+            sessions_file: None,
+        };
+        let server = Server::new(cfg);
+        server.remember_gate(user, "t1", gate);
+        let who = atlas_core::sys::PeerCred {
+            uid: 0,
+            gid: 0,
+            pid: 1,
+        };
+        let (resp, _) = server.handle(
+            who,
+            0,
+            Request::EndTask {
+                user: user.to_string(),
+                task: "t1".to_string(),
+            },
+        );
+        assert!(matches!(resp, Response::Done), "{resp:?}");
+        assert!(
+            !alive(deserter),
+            "the process the gate left outlived EndTask"
+        );
     }
 
     /// A shell that allocates `mb` MiB and holds it: a variable made of that many bytes stays resident

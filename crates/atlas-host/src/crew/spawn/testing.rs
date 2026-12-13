@@ -260,7 +260,7 @@ pub fn tool(name: &str) -> Option<String> {
 }
 
 pub fn rig() -> Rig {
-    rig_with(server::Memory::Off("tests run without a cgroup".into()))
+    rig_with(server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()))
 }
 
 /// [`rig`] whose helper reports `memory` (see [`server::Memory::Verdict`]).
@@ -271,7 +271,7 @@ pub fn rig_with(memory: server::Memory) -> Rig {
 /// [`rig`] whose helper asks `egress` whether the firewall is in place ([`server::Config::egress`]).
 pub fn rig_with_egress(egress: fn() -> io::Result<()>) -> Rig {
     rig_full(
-        server::Memory::Off("tests run without a cgroup".into()),
+        server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()),
         egress,
     )
 }

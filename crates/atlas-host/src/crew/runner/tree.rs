@@ -75,6 +75,37 @@ pub(super) fn uses_main_tree(
         && !gets_own_tree(hub, crewmate, task)
 }
 
+/// Why this server cannot run several tasks of an isolated crewmate at once (#1004, round 4 M3): the tasks that have a worktree of their own
+/// are confined by the spawn helper, which advertises `write_sandbox` only where the kernel has Landlock and the helper has cgroup v2
+/// (`EndTask` needs a cgroup per task). Without it the tasks would run side by side unconfined, so the setting and the start of such a
+/// task are refused, and `atlas crew status` says so.
+pub(crate) const NO_CONFINEMENT: &str = "several tasks at once need the write sandbox between tasks, and this server's spawn helper does not offer it: it needs Linux 5.19 or newer with Landlock and cgroup v2, and a helper of this version (run: atlas crew update); `atlas crew status` says which is missing";
+
+/// [`NO_CONFINEMENT`] when `crewmate_id` runs as its own Linux user and its helper answers without `write_sandbox`; `None` otherwise (a
+/// crewmate that is not isolated has no helper, and one whose helper does not answer is refused elsewhere).
+pub(crate) async fn confinement_missing(hub: &Hub, crewmate_id: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if let Some((setup, _)) = hub
+        .crew
+        .store
+        .isolation()
+        .zip(hub.crew.store.isolated(crewmate_id))
+    {
+        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let about = tokio::task::spawn_blocking(move || client.about())
+            .await
+            .ok()?
+            .ok()?;
+        return (!about
+            .caps
+            .iter()
+            .any(|c| c == crate::crew::spawn::protocol::CAP_WRITE_SANDBOX))
+        .then(|| NO_CONFINEMENT.to_string());
+    }
+    let _ = (hub, crewmate_id);
+    None
+}
+
 /// A test's answer to [`end_task`] (what the helper says when asked to end a task), per runtime.
 #[cfg(test)]
 type TestEndTask = std::sync::Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;

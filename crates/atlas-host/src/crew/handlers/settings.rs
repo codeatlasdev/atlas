@@ -469,6 +469,13 @@ pub(crate) async fn set_limits(
         )
         .into());
     }
+    // Several tasks at once are confined by the helper's write sandbox: a server that cannot offer it does not run them side by side (#1004).
+    if tasks.is_some_and(|t| t.is_some())
+        && store.isolated(id).is_some()
+        && let Some(why) = super::super::runner::tree::confinement_missing(hub, id).await
+    {
+        return Err(invalid_argument("concurrency", "invalid", why).into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(

@@ -157,7 +157,26 @@ impl std::fmt::Debug for Memory {
     }
 }
 
+/// The reason of the [`Memory::Off`] the test rigs use: a helper without a cgroup whose tests still confine tasks (they stand for a server
+/// with cgroup v2; a test of the fail-closed rule uses another reason).
+#[cfg(test)]
+pub const TESTS_WITHOUT_CGROUP: &str = "tests run without a cgroup";
+
 impl Memory {
+    /// Whether a confined task can be given a cgroup of its own, which `EndTask` needs to end all of it.
+    pub(super) fn confines(&self) -> bool {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(_) => true,
+            #[cfg(test)]
+            Self::Off(why) => why == TESTS_WITHOUT_CGROUP,
+            #[cfg(test)]
+            Self::Verdict(_) => true,
+            #[cfg(not(test))]
+            Self::Off(_) => false,
+        }
+    }
+
     /// The helper's own cgroup, with the default cap for this machine (`agent_memory_max` unset,
     /// 4 agents until hostd says otherwise). One log line when there is none.
     pub fn detect() -> Self {
@@ -429,18 +448,21 @@ pub struct Server {
     signal_delay_ms: AtomicU64,
 }
 
-/// What `Request::Version` lists: the hook binding, and the write sandbox where the kernel has the Landlock it needs.
-fn capabilities() -> Vec<String> {
+/// What `Request::Version` lists: the hook binding, and the write sandbox where the kernel has the Landlock it needs **and** the
+/// helper can give each confined task a cgroup of its own (cgroup v2, [`Memory::confines`]): without that `EndTask` could not end a
+/// task's processes, and a confined task is never started half confined (#1004, round 4 M3).
+fn capabilities(memory: &Memory) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
         let mut caps = vec![super::protocol::CAP_PEER_TASK.to_string()];
-        if super::sandbox::abi().is_some() {
+        if super::sandbox::abi().is_some() && memory.confines() {
             caps.push(super::protocol::CAP_WRITE_SANDBOX.to_string());
         }
         caps
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = memory;
         vec![]
     }
 }
@@ -614,7 +636,7 @@ impl Server {
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
-                    caps: capabilities(),
+                    caps: capabilities(&self.cfg.memory),
                     warnings: self.warnings.clone(),
                 },
                 None,
@@ -627,6 +649,16 @@ impl Server {
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        // A confined task needs the cgroup `EndTask` ends: a helper without one confines nothing (it does not advertise the sandbox).
+        #[cfg(target_os = "linux")]
+        if super::sandbox::abi().is_some()
+            && validate::task_of_cwd(&dir, &s.cwd).is_some()
+            && !self.cfg.memory.confines()
+        {
+            return Err(io::Error::other(
+                "a task with a worktree of its own cannot be confined here: the helper has no cgroup v2 to give it a cgroup of its own",
+            ));
+        }
         // A task with a worktree of its own writes only what the sandbox names (#1004). A kernel with Landlock that cannot
         // build the ruleset refuses the spawn: a task is never started half confined.
         #[cfg(target_os = "linux")]
@@ -2655,6 +2687,45 @@ mod tests {
             Request::Version,
         );
         assert!(matches!(resp, Response::Version { warnings, .. } if warnings.is_empty()));
+    }
+
+    // #1004 (round 4, M3): the write sandbox is advertised, and a confined task spawned, only where the helper can give each task a cgroup
+    // (`EndTask` ends all of it). Without cgroup v2 the helper does not say `write_sandbox` and refuses to start a task that has a
+    // worktree of its own, instead of confining it and silently losing the end-of-task kill.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_helper_without_cgroups_does_not_advertise_the_sandbox_and_starts_no_confined_task() {
+        if super::super::sandbox::abi().is_none() {
+            eprintln!("skipped: no Landlock on this kernel");
+            return;
+        }
+        let with = rig();
+        assert!(
+            with.client
+                .about()
+                .unwrap()
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_WRITE_SANDBOX)
+        );
+        let without = super::super::testing::rig_with(Memory::Off(
+            "the memory controller is not delegated".into(),
+        ));
+        let about = without.client.about().unwrap();
+        assert!(
+            !about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_WRITE_SANDBOX),
+            "{about:?}"
+        );
+        // The same request of a task in its own worktree is refused; the crewmate's own tree still starts.
+        let tree = without.cm.join("tasks/t1");
+        std::fs::create_dir_all(&tree).unwrap();
+        let mut req = req(&without, Mode::Pipe, "true");
+        req.cwd = tree.to_string_lossy().into_owned();
+        let e = without.client.spawn(&req).err().expect("refused");
+        assert!(e.to_string().contains("cgroup"), "{e}");
     }
 
     // The capability hostd asks for before it sends `PeerTask`: advertised where the lookup can run.

@@ -837,6 +837,15 @@ async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return false;
     }
+    // A crewmate that runs several tasks at once on a server whose helper cannot confine them (the limit was set before, or by hand, or
+    // the helper lost the capability): its tasks do not start side by side unconfined (#1004).
+    if tree::tasks_at_once(hub, &crewmate.id) > 1
+        && let Some(why) = tree::confinement_missing(hub, &crewmate.id).await
+    {
+        outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return false;
+    }
     if !unattended::admit(hub, crewmate, task).await {
         return false;
     }

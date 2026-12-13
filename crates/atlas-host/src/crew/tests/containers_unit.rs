@@ -365,3 +365,66 @@ async fn without_the_containers_unit_several_tasks_at_once_start_with_nothing_to
     crate::crew::containers::ensure(&hub, &id).await.unwrap();
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1004 (round 4, M3): a server whose helper cannot confine tasks (no cgroup v2 to end them, no Landlock) does not run several tasks of a
+// crewmate at once: the setting is refused with the reason, and a task of a crewmate that has the setting anyway (a hand-edited
+// limits.json, a helper that lost the capability) fails with it instead of running beside another, unconfined.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn several_tasks_at_once_are_refused_where_the_helper_cannot_confine_them() {
+    let r = crate::crew::spawn::testing::rig_with(crate::crew::spawn::server::Memory::Off(
+        "the memory controller is not delegated".into(),
+    ));
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let hub = hub_of(&hostd).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let e = client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap_err();
+    let e = format!("{e:#}");
+    assert!(
+        e.contains("write sandbox") && e.contains("cgroup v2"),
+        "{e}"
+    );
+    assert_eq!(hub.crew.store.crewmate_limits(&id).concurrency, None);
+    // One task at a time is not affected.
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 1}))
+        .await
+        .unwrap();
+    // Set by hand: the task fails with the reason.
+    hub.crew
+        .store
+        .update_crewmate_limits(&id, |l| l.concurrency = Some(2))
+        .unwrap();
+    let t = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = t["task"]["id"].as_str().unwrap().to_string();
+    let failed =
+        super::fixture::wait_task_state(&client, &id, &task, "failed", atlas_core::scaling::HANG)
+            .await;
+    assert!(
+        failed["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("write sandbox")),
+        "{failed}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}

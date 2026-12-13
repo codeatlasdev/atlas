@@ -91,6 +91,11 @@ export interface ApprovalAnswer {
 	comment?: string;
 	/** The `action_hash` of the prompt this answer was given for: hostd refuses it when the call changed. */
 	actionHash?: string;
+	/**
+	 * The `sha256` hostd gave for an input it left out of the event (`tool_input_omitted`), sent once the whole input is on screen:
+	 * hostd refuses an Allow of such a call without it (`crew.approval.input_unseen`).
+	 */
+	inputSha256?: string;
 }
 
 /** An answer with its note trimmed and cut to what hostd takes; a deny never carries a scope other than `once`. */
@@ -99,6 +104,7 @@ export function makeAnswer(
 	scope: ApprovalScope,
 	note: string,
 	actionHash?: string,
+	inputSha256?: string,
 ): ApprovalAnswer {
 	const comment = note.trim().slice(0, COMMENT_MAX);
 	return {
@@ -106,6 +112,7 @@ export function makeAnswer(
 		scope: allow ? scope : "once",
 		...(comment ? { comment } : {}),
 		...(actionHash ? { actionHash } : {}),
+		...(allow && inputSha256 ? { inputSha256 } : {}),
 	};
 }
 
@@ -129,5 +136,6 @@ export function approveArgs(pane: string, req: string, a: ApprovalAnswer, bound:
 		scope: a.scope,
 		...(a.comment ? { comment: a.comment } : {}),
 		...(bound && a.actionHash ? { action_hash: a.actionHash } : {}),
+		...(a.inputSha256 ? { input_sha256: a.inputSha256 } : {}),
 	};
 }

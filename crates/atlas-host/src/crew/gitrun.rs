@@ -129,7 +129,7 @@ impl Git {
                 // tree-access: this is the one place that decides who runs git: the crewmate through the helper, hostd itself only for a tree of its own
                 let mut cmd = tokio::process::Command::new(git_program());
                 cmd.args(args);
-                if args.first() == Some(&"commit") {
+                if matches!(args.first(), Some(&"commit" | &"commit-tree")) {
                     cmd.envs(super::spawn::validate::COMMIT_IDENTITY);
                 }
                 if let Some(d) = cwd {

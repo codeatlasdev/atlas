@@ -113,6 +113,14 @@ pub enum Request {
     Reap {
         user: String,
     },
+    /// End every process of one task of a crewmate (#1004, review N4): what its agent started, what that left behind with `setsid`
+    /// or a double fork (every process of the task's cgroup, `cgroup::Pool::task_leaf`), and the gates it ran; and answer once
+    /// none is left. hostd asks before any git of its own touches the task's tree, so nothing of the task can race it. The tasks
+    /// of the crewmate beside it, and its other sessions, are not touched (`Reap` ends all of them).
+    EndTask {
+        user: String,
+        task: String,
+    },
     /// Set the memory cap of every agent (bytes; the `agent_memory_max` setting, or the computed
     /// default). The helper rewrites `memory.max` of the leaves that exist and uses it for new ones.
     SetMemoryCap {

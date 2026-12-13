@@ -53,12 +53,119 @@ pub(super) fn uses_main_tree(
             || super::suspend::tree_taken(hub, &crewmate.id, &task.id))
 }
 
+/// A test's answer to [`end_task`] (what the helper says when asked to end a task), per runtime.
+#[cfg(test)]
+type TestEndTask = std::sync::Arc<dyn Fn(&str) -> std::io::Result<()> + Send + Sync>;
+#[cfg(test)]
+static TEST_END_TASK: crate::crew::test_scope::PerRuntime<TestEndTask> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// The helper ends the task (`Some(true)`), cannot (`Some(false)`), or is the real one (`None`); `seen` is told which task.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn set_test_end_task(works: Option<bool>, seen: impl Fn(&str) + Send + Sync + 'static) {
+    TEST_END_TASK.set(works.map(|ok| -> TestEndTask {
+        std::sync::Arc::new(move |task| {
+            seen(task);
+            if ok {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("the helper cannot end the task"))
+            }
+        })
+    }));
+}
+
+/// Ask the helper to end every process of the confined task `task_id` of an isolated crewmate, and wait until none is left: what its
+/// agent started and what that left behind with `setsid` (#1004, N4). hostd's git at the end of the task, and the removal of its
+/// tree, run only after this, so nothing of the task can race them. A crewmate that is not isolated, or a helper that confines no
+/// task (no Landlock), has nothing to end.
+async fn end_task(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(f) = TEST_END_TASK.get() {
+        return f(task_id).map_err(|e| e.to_string());
+    }
+    #[cfg(unix)]
+    if let Some((setup, iso)) = hub
+        .crew
+        .store
+        .isolation()
+        .zip(hub.crew.store.isolated(crewmate_id))
+    {
+        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let (user, task) = (iso.user.clone(), task_id.to_string());
+        return tokio::task::spawn_blocking(move || {
+            let about = client.about()?;
+            if !about
+                .caps
+                .iter()
+                .any(|c| c == crate::crew::spawn::protocol::CAP_WRITE_SANDBOX)
+            {
+                return Ok(());
+            }
+            client.end_task(&user, &task)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string());
+    }
+    let _ = (hub, crewmate_id, task_id);
+    Ok(())
+}
+
+/// The marker that an unconfined task ran in the crewmate's own tree since the crewmate's processes were last ended (a file of
+/// hostd's own, so a restart of hostd keeps it).
+fn unconfined_marker(hub: &Hub, crewmate_id: &str) -> std::path::PathBuf {
+    hub.crew
+        .store
+        .crewmate_dir(crewmate_id)
+        .join("unconfined-ran")
+}
+
+/// A task is about to run in the crewmate's own tree, which no sandbox confines: what it leaves running could write in the trees
+/// of the confined tasks that come after it, so the crewmate's processes are ended before the first of them ([`reap_unconfined`]).
+pub(super) fn mark_unconfined(hub: &Hub, crewmate_id: &str) {
+    // tree-access: hostd's own marker in the store directory of the crewmate, never in a crewmate's tree
+    let _ = std::fs::write(unconfined_marker(hub, crewmate_id), b"");
+}
+
+/// Whether the crewmate's processes must be ended before a confined task starts: an unconfined one ran since the last time.
+pub(super) fn unconfined_ran(hub: &Hub, crewmate_id: &str) -> bool {
+    // tree-access: stat of hostd's own marker
+    unconfined_marker(hub, crewmate_id).exists()
+}
+
+/// End every process of the crewmate (its leaf, whatever called `setsid`) before a confined task starts, once an unconfined one ran
+/// (#1004, N4). Nothing of the crewmate is running then: the unconfined task ran alone and has ended. The marker goes only when the
+/// helper did it.
+pub(super) async fn reap_unconfined(hub: &Hub, crewmate_id: &str) -> Result<(), String> {
+    crate::crew::knowledge::taint::reap(hub, crewmate_id).map_err(|e| e.to_string())?;
+    // tree-access: hostd's own marker
+    let _ = std::fs::remove_file(unconfined_marker(hub, crewmate_id));
+    Ok(())
+}
+
 /// End of a task: remove the worktree it had of its own, keeping what it left. Nothing for a task that had none.
 pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
     let iso = hub.crew.store.isolated(&crewmate.id);
     let main = project::task_tree(&hub.crew.dir, &crewmate.id, None, iso.as_ref());
     let tree = project::task_tree(&hub.crew.dir, &crewmate.id, Some(task_id), iso.as_ref());
     if tree == main {
+        return;
+    }
+    // Nothing of the task may run while hostd's git works in its tree: a process it left behind could swap a directory for a link
+    // while the tree is removed, or move the refs hostd reads. A task that cannot be ended keeps its tree.
+    if let Err(e) = end_task(hub, &crewmate.id, task_id).await {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: crewmate {}: task {task_id} could not be ended ({e}); its work tree stays at {}",
+            crewmate.id,
+            tree.display()
+        );
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "task_end_failed",
+            serde_json::json!({"task_id": task_id, "error": e}),
+        );
         return;
     }
     let git = hub.crew.store.git_in(&tree);

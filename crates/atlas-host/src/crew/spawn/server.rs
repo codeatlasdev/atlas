@@ -211,6 +211,36 @@ impl Memory {
         }
     }
 
+    /// The cgroup of a confined task, below the crewmate's leaf ([`cgroup::Pool::task_leaf`]); `None` without a cap.
+    #[cfg(target_os = "linux")]
+    pub(super) fn task_leaf(
+        &self,
+        user: &str,
+        task: &str,
+    ) -> io::Result<Option<Arc<cgroup::Leaf>>> {
+        match self {
+            Self::On(pool) => pool.task_leaf(user, task).map(Some),
+            Self::Off(_) => Ok(None),
+            #[cfg(test)]
+            Self::Verdict(_) => Ok(None),
+        }
+    }
+
+    /// End everything in the cgroup of a confined task and remove it ([`cgroup::Pool::end_task`]); nothing without a cap.
+    fn end_task_cgroup(&self, user: &str, task: &str) -> io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(pool) => pool.end_task(user, task),
+            #[cfg(not(target_os = "linux"))]
+            _ => {
+                let _ = (user, task);
+                Ok(())
+            }
+            #[cfg(target_os = "linux")]
+            _ => Ok(()),
+        }
+    }
+
     /// End everything in `user`'s leaf (containers' processes run as subuids of the crewmate, not as its uid).
     pub(super) fn kill_leaf(&self, user: &str) -> io::Result<()> {
         match self {
@@ -330,6 +360,8 @@ struct Entry {
     shared: bool,
     /// A gate, in a leaf of its own below the heavy node: it never shares a leaf with another session.
     heavy: bool,
+    /// The task whose sandbox the session runs in (its working directory is in that task's worktree): what `EndTask` ends.
+    task: Option<String>,
     /// What the memory cap needs to tell, at the exit, whether the kernel killed this session.
     #[cfg(target_os = "linux")]
     watch: Option<OomWatch>,
@@ -553,6 +585,7 @@ impl Server {
             Request::Wait { session } => (self.wait(session), None),
             Request::Cwd { session } => (self.cwd(session), None),
             Request::Reap { user } => (self.reap_user(&user), None),
+            Request::EndTask { user, task } => (self.end_task(&user, &task), None),
             Request::SetMemoryCap { bytes } => (self.set_memory_cap(bytes), None),
             Request::SetUserMemoryCap {
                 user,
@@ -591,6 +624,11 @@ impl Server {
         // build the ruleset refuses the spawn: a task is never started half confined.
         #[cfg(target_os = "linux")]
         let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids)?;
+        #[cfg(target_os = "linux")]
+        let confined_task = sandbox
+            .as_ref()
+            .and_then(|_| validate::task_of_cwd(&dir, &s.cwd))
+            .map(str::to_string);
         // Its engines' homes hold the crewmate's sign-in as a copy (a spawn, not a git call: only an engine reads them).
         #[cfg(target_os = "linux")]
         if sandbox.is_some()
@@ -628,7 +666,14 @@ impl Server {
                         "atlas crew-spawn: no heavy cgroup for a gate ({e}); it runs in the crewmate's own leaf"
                     );
                 }
-                (self.cfg.memory.leaf(&s.user)?, false)
+                // A confined task has a cgroup of its own below the crewmate's leaf, so `EndTask` ends all of it (#1004, N4).
+                (
+                    match &confined_task {
+                        Some(task) => self.cfg.memory.task_leaf(&s.user, task)?,
+                        None => self.cfg.memory.leaf(&s.user)?,
+                    },
+                    false,
+                )
             }
         };
         #[cfg(target_os = "linux")]
@@ -685,6 +730,10 @@ impl Server {
                 state: State::Running(started.child),
                 shared,
                 heavy,
+                #[cfg(target_os = "linux")]
+                task: confined_task,
+                #[cfg(not(target_os = "linux"))]
+                task: None,
                 #[cfg(target_os = "linux")]
                 watch,
                 #[cfg(test)]
@@ -925,6 +974,46 @@ impl Server {
             Ok(path) => Response::Cwd { path },
             Err(e) => Response::Error {
                 reason: e.to_string(),
+            },
+        }
+    }
+
+    /// `EndTask`: every process of one confined task, and the gates it ran, are gone when this answers.
+    fn end_task(&self, user: &str, task: &str) -> Response {
+        let ids = match (self.cfg.resolve)(user) {
+            Ok(i) => i,
+            Err(e) => {
+                return Response::Error {
+                    reason: e.to_string(),
+                };
+            }
+        };
+        if ids.uid == 0 {
+            return Response::Error {
+                reason: "refusing to end a task of uid 0".into(),
+            };
+        }
+        // The sessions of the task (its agent's turns, its gates): a gate is in a cgroup of its own below the heavy node, which
+        // the task's does not hold, and with no cgroups at all only the process group can be reached.
+        for e in self.sessions.lock().values() {
+            if e.user != user
+                || e.task.as_deref() != Some(task)
+                || !matches!(e.state, State::Running(_))
+            {
+                continue;
+            }
+            #[cfg(target_os = "linux")]
+            if e.heavy
+                && let Some(w) = &e.watch
+            {
+                let _ = w.leaf.kill();
+            }
+            atlas_core::sys::kill_tree(e.pid);
+        }
+        match self.cfg.memory.end_task_cgroup(user, task) {
+            Ok(()) => Response::Done,
+            Err(e) => Response::Error {
+                reason: format!("ending the task's cgroup: {e}"),
             },
         }
     }

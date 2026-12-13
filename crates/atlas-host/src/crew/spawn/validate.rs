@@ -188,6 +188,12 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         | Request::EndHeavy { user, .. }
         | Request::ContainersUp { user }
         | Request::ContainersDown { user } => slug_of(user).map(|_| ()),
+        Request::EndTask { user, task } => {
+            slug_of(user)?;
+            crate::crew::pane::is_plain_name(task)
+                .then_some(())
+                .ok_or(Refused::BadArg("task"))
+        }
         Request::Git(g) => check_git_in(root, g),
         Request::PeerTask { user, peer, local } => {
             slug_of(user)?;
@@ -1176,6 +1182,27 @@ mod tests {
                 check(&Request::Signal { session: 1, sig }, 1),
                 Err(Refused::BadSignal(sig))
             );
+        }
+    }
+
+    // #1004 (N4): `EndTask` kills a cgroup as root, named by the crewmate's user and a plain task name.
+    #[test]
+    fn end_task_accepts_only_a_crewmate_user_and_a_plain_task_name() {
+        let end = |user: &str, task: &str| {
+            check(
+                &Request::EndTask {
+                    user: user.into(),
+                    task: task.into(),
+                },
+                1,
+            )
+        };
+        assert_eq!(end(USER, "task-1_a"), Ok(()));
+        for bad in ["root", "atlas-cm-", ""] {
+            assert!(matches!(end(bad, "t"), Err(Refused::BadUser(_))), "{bad:?}");
+        }
+        for bad in ["", "../x", "a/b", ".", "..", "a\0b"] {
+            assert_eq!(end(USER, bad), Err(Refused::BadArg("task")), "{bad:?}");
         }
     }
 

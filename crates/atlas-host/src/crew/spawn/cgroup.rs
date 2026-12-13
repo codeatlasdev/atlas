@@ -264,6 +264,12 @@ mod linux {
             self.procs.as_raw_fd()
         }
 
+        /// End every process of the cgroup a session joins (`cgroup.kill`: what left its process group with `setsid` too), and
+        /// of the cgroups below it. A kernel before 5.14 has no such file: the processes are signalled one by one until none is left.
+        pub fn kill(&self) -> io::Result<()> {
+            kill_cgroup(&self.join_dir)
+        }
+
         fn read(&self, file: &str) -> String {
             std::fs::read_to_string(self.node.join(file)).unwrap_or_default()
         }
@@ -294,7 +300,7 @@ mod linux {
             // under load, found on VM 110), and a cgroup with processes cannot be removed: retry off this thread, for the
             // time a kill can take. What is still there after that is removed by the next start of the pool
             // (`Pool::ensure_heavy`).
-            let dir = self.node.clone();
+            let dir = self.join_dir.clone();
             let _ = std::thread::Builder::new()
                 .name("crew-spawn-leaf".into())
                 .spawn(move || {
@@ -490,6 +496,55 @@ mod linux {
             match std::fs::write(self.root.join(name).join("cgroup.kill"), "1") {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
+            }
+        }
+
+        /// The cgroup of one task of `user` that the write sandbox confines (#1004): `t-<task>` below the crewmate's own leaf,
+        /// which stays the node of every limit and counter (the child has no controller of its own, so what runs in it is charged
+        /// to the leaf: one cap for the crewmate, one OOM counter). What the task starts joins it, and [`Pool::end_task`] ends all
+        /// of it, whatever left its process group, before hostd's git touches the task's tree. `task` is one plain path component.
+        pub fn task_leaf(&self, user: &str, task: &str) -> io::Result<std::sync::Arc<Leaf>> {
+            let parent = self.leaf(user)?;
+            let dir = parent.node().join(task_cgroup(task)?);
+            match std::fs::create_dir(&dir) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+            let procs = OpenOptions::new()
+                .write(true)
+                .open(dir.join("cgroup.procs"))?;
+            Ok(std::sync::Arc::new(Leaf {
+                node: parent.node().to_path_buf(),
+                join_dir: dir,
+                procs,
+                ephemeral: false,
+            }))
+        }
+
+        /// End every process of `user`'s task `task` and remove its cgroup, once none is left: when this returns the task has no
+        /// process anywhere, so nothing of it can race what hostd does to its tree next. A task with no cgroup is nothing to do.
+        pub fn end_task(&self, user: &str, task: &str) -> io::Result<()> {
+            let Some(name) = leaf_name(user) else {
+                return Ok(());
+            };
+            let dir = self.root.join(name).join(task_cgroup(task)?);
+            if !dir.is_dir() {
+                return Ok(());
+            }
+            kill_cgroup(&dir)?;
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                match std::fs::remove_dir(&dir) {
+                    Ok(()) => return Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+                    Err(e) if std::time::Instant::now() >= end => {
+                        return Err(io::Error::new(
+                            e.kind(),
+                            format!("the task's cgroup still has processes: {e}"),
+                        ));
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
             }
         }
 
@@ -745,6 +800,46 @@ mod linux {
                 heavy.1 = true;
             }
             Ok(node)
+        }
+    }
+
+    /// The name of a task's cgroup below its crewmate's leaf.
+    fn task_cgroup(task: &str) -> io::Result<String> {
+        if crate::crew::pane::is_plain_name(task) {
+            Ok(format!("t-{task}"))
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a plain task name",
+            ))
+        }
+    }
+
+    /// End every process of the cgroup `dir` and of its children. `cgroup.kill` where the kernel has it (5.14); else each pid of
+    /// `cgroup.procs` is signalled until the file is empty. A cgroup that is gone is done.
+    fn kill_cgroup(dir: &Path) -> io::Result<()> {
+        match std::fs::write(dir.join("cgroup.kill"), "1") {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !dir.is_dir() => return Ok(()),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            Err(_) => {}
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let procs = std::fs::read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
+            let mut any = false;
+            for pid in procs.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+                any = true;
+                // SAFETY: a plain kill(2); a pid that left already is `ESRCH`.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            if !any {
+                return Ok(());
+            }
+            if std::time::Instant::now() >= end {
+                return Err(io::Error::other("processes are left after SIGKILL"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
 
@@ -1407,6 +1502,96 @@ mod tests {
             alive,
             "the reap of one crewmate ended a process of another's leaf"
         );
+    }
+
+    // #1004 (round 3, N4): a process a task leaves behind with `setsid` outlives the end of its session, and hostd then ran the end-of-task
+    // git (and removed the tree) while it still could write there. Each confined task has a cgroup below its crewmate's leaf, and
+    // `end_task` ends everything in it, the deserter too, and nothing of the task's sibling or of the crewmate's own leaf.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn ending_a_task_ends_what_it_left_with_setsid_and_nothing_of_its_siblings() {
+        if let Err(why) = in_delegated_unit("inside_end_task") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by ending_a_task_ends_what_it_left_with_setsid_and_nothing_of_its_siblings"]
+    fn inside_end_task() {
+        use std::time::{Duration, Instant};
+        if !inside("inside_end_task") {
+            return;
+        }
+        let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
+        let rig = Rig::new(&["aaaaaaaaaaaa"]);
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        let pidfile = format!("{}/../deserter.pid", rig.root);
+        let own = pool.leaf(user).unwrap();
+        let (t1, t2) = (
+            pool.task_leaf(user, "t1").unwrap(),
+            pool.task_leaf(user, "t2").unwrap(),
+        );
+        assert_eq!(
+            t1.node(),
+            own.node(),
+            "the limits and the counters stay on the crewmate's leaf"
+        );
+        let mut a = rig.start_in(
+            t1.procs_fd(),
+            user,
+            &format!(
+                "setsid sleep 600 </dev/null >/dev/null 2>&1 & echo $! > {pidfile}; exec sleep 600"
+            ),
+        );
+        let mut b = rig.start_in(t2.procs_fd(), user, "exec sleep 600");
+        let mut c = rig.start_in(own.procs_fd(), user, "exec sleep 600");
+        let started = Instant::now();
+        let deserter: i32 = loop {
+            if let Some(pid) = std::fs::read_to_string(&pidfile)
+                .ok()
+                .and_then(|t| t.trim().parse().ok())
+            {
+                break pid;
+            }
+            assert!(started.elapsed() < Duration::from_secs(10), "no deserter");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let alive = |pid: i32| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|s| s.rsplit(") ").next().is_some_and(|r| !r.starts_with('Z')))
+        };
+        assert!(alive(deserter), "the deserter is not running");
+        let task_dir = t1.node().join("t-t1");
+        assert!(task_dir.is_dir());
+        // The task's own session ending does not reach what called `setsid`: that is the finding.
+        atlas_core::sys::kill_group(a.child.id(), atlas_core::sys::SIGKILL).ok();
+        a.child.wait().ok();
+        assert!(
+            alive(deserter),
+            "killing the session's group reached the deserter"
+        );
+        pool.end_task(user, "t1").unwrap();
+        assert!(
+            !alive(deserter),
+            "the deserter outlived the end of its task"
+        );
+        assert!(!task_dir.exists(), "the task's cgroup is not removed");
+        assert!(
+            b.child.try_wait().unwrap().is_none(),
+            "a sibling task was ended"
+        );
+        assert!(
+            c.child.try_wait().unwrap().is_none(),
+            "the crewmate's own leaf was ended"
+        );
+        // Ending a task that has none, or twice, is nothing to do; a name that is not a task's is refused.
+        pool.end_task(user, "t1").unwrap();
+        pool.end_task(user, "never-ran").unwrap();
+        assert!(pool.end_task(user, "../x").is_err());
+        end(&mut b);
+        end(&mut c);
     }
 
     /// A shell that allocates `mb` MiB and holds it: a variable made of that many bytes stays resident

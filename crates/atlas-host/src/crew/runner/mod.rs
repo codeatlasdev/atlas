@@ -643,6 +643,32 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
         let head_main = head
             .as_ref()
             .is_some_and(|t| tree::uses_main_tree(&hub, &crewmate, t));
+        // A task in the crewmate's own tree is not confined: what it leaves running could write in the tree of a confined one that
+        // follows. Before the first of those starts (nothing of the crewmate runs then: that task ran alone and has ended), the
+        // crewmate's processes are ended, whatever left their process group (#1004, N4). A failure holds the queue and is tried again.
+        if head.is_some() && !head_main && tree::unconfined_ran(&hub, &crewmate.id) {
+            let idle = hub
+                .crew
+                .runners
+                .0
+                .lock()
+                .get(&crewmate.id)
+                .is_none_or(|r| r.running.is_empty());
+            if idle {
+                if let Err(e) = tree::reap_unconfined(&hub, &crewmate.id).await {
+                    // i18n-ignore: log
+                    eprintln!(
+                        "atlas crew: crewmate {}: its processes were not ended before a confined task ({e}); trying again",
+                        crewmate.id
+                    );
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                }
+                continue;
+            }
+        }
+        if head_main {
+            tree::mark_unconfined(&hub, &crewmate.id);
+        }
         let next = {
             let mut map = hub.crew.runners.0.lock();
             let runner = map

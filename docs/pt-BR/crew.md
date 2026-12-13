@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "0dec99b0741d4d085832d965ff4f3c451ad48e4a"
+source_sha: "ea81143a70cf026e6fbee3544c6b4f3f91ec31eb"
 translation: machine
 ---
 
@@ -198,7 +198,7 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 - **look**: veja [Aparência do crewmate](#aparência-do-crewmate).
 - **automations**: veja [Automações](#automações). As rotinas agendadas antigas (cron de 5 campos) viraram automações de agendamento (veja [Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).
 
-Configurações do crew (`crew_settings_get` / `crew_settings_set`): `short_replies` (ativado por padrão) resume respostas longas, opcionalmente com `short_replies_model`; `max_agents` (padrão 4, no mínimo 1) é quantos agentes o servidor roda ao mesmo tempo; `agent_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que um agente pode usar ([abaixo](#um-usuário-linux-por-crewmate)); `default_approval` e `allow_bypass` ([Modos de permissão](#modos-de-permissão)). `crew_settings_get` também retorna `memory_cap`: `{available: true, bytes}` ou `{available: false, reason}`. Ficam salvas em `<hostd dir>/crew.json`.
+Configurações do crew (`crew_settings_get` / `crew_settings_set`): `short_replies` (ativado por padrão) resume respostas longas, opcionalmente com `short_replies_model`; `max_agents` (padrão 4, no mínimo 1) é quantos agentes o servidor roda ao mesmo tempo; `agent_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que um agente pode usar ([abaixo](#um-usuário-linux-por-crewmate)); `default_approval` e `allow_bypass` ([Modos de permissão](#modos-de-permissão)). `crew_settings_get` também retorna `memory_cap`: `{available: true, bytes}` ou `{available: false, reason}`, e `summarizer`: para cada engine que resumiu uma resposta desde que o hostd iniciou, `{model, ok, at}` e, se falhou, `error` (o que a engine imprimiu: um modelo que ela não tem, um login perdido, um timeout), assim um resumidor que nunca funciona aparece ali e não só como respostas completas. O modelo padrão do resumo do omp é o papel `smol` do próprio omp; o resumo roda sem thinking, sem ferramentas e sem sessão salva, e o stdin dele é fechado. Ficam salvas em `<hostd dir>/crew.json`.
 
 `heavy_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que todos os gates juntos podem usar, fora dos limites próprios dos agentes ([abaixo](#um-usuário-linux-por-crewmate)); `crew_settings_get` também retorna `heavy_memory` com o que vale agora.
 

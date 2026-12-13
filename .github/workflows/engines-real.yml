@@ -25,6 +25,9 @@ on:
       - "crates/atlas-host/src/agents/hook_*.rs"
       - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
       - "crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs"
+      - "crates/atlas-host/src/crew/tests/engine_usage_real.rs"
+      - "crates/atlas-host/src/crew/runner/summary.rs"
+      - "crates/atlas-host/src/crew/engine/testdata/fake_anthropic.mjs"
       - "crates/atlas-host/src/crew/engine/testdata/env_dump_mcp.mjs"
       - "crates/atlas-host/src/crew/mcp_exec.rs"
       - "crates/atlas-host/src/crew/mcp_gate.rs"
@@ -160,5 +163,15 @@ jobs:
           cargo test -p atlas-host --lib --locked crew::tests::engine_mcp_secret_real -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/secret.log"
           if grep -n "SKIP" "$RUNNER_TEMP/secret.log"; then
             echo "a test skipped: an engine or the binary is missing" >&2
+            exit 1
+          fi
+
+      # The usage of an omp turn (#1059) and the reply summary of omp with a stdin that never ends (#1060), on the pinned omp.
+      - name: Run the omp usage and summary tests against the real omp
+        run: |
+          set -euo pipefail
+          cargo test -p atlas-host --lib --locked -- crew::tests::engine_usage_real crew::runner::summary::tests::the_real_omp --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/omp.log"
+          if grep -n "SKIP" "$RUNNER_TEMP/omp.log"; then
+            echo "a test skipped: omp or node is missing" >&2
             exit 1
           fi

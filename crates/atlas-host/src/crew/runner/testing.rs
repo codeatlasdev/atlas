@@ -27,6 +27,13 @@ pub(crate) fn set_test_agent_bin(bin: Option<&str>) {
 pub(crate) static TEST_PAUSE_AFTER_SPAWN: parking_lot::Mutex<Option<Duration>> =
     parking_lot::Mutex::new(None);
 
+/// A pause right after the agent is spawned and before its session is registered (blocking: the spawner holds the
+/// `Hub::spawning` gate then): the window in which an `upgrade` finds the agent running and its session unknown.
+/// Belongs to the hostd of the test that set it (`test_scope`).
+#[cfg(unix)]
+pub(crate) static TEST_PAUSE_BEFORE_REGISTER: crate::crew::test_scope::PerRuntime<Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// Runs right after a turn's session was saved to the crewmate's `session.json`, before the runner looks at how the turn
 /// ended: the window in which another task of the crewmate can save its own session over the file. It may block.
 #[cfg(test)]

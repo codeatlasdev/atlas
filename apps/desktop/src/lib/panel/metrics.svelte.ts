@@ -150,7 +150,8 @@ class Metrics {
 
 			this.#tail(p.id, m, slot);
 		}
-		if (now - this.#lastPublish >= PUBLISH_MS) {
+		// `now < #lastPublish`: the clock stepped back (NTP, a manual change); waiting for it to pass the old stamp would freeze every chart.
+		if (now < this.#lastPublish || now - this.#lastPublish >= PUBLISH_MS) {
 			this.#lastPublish = now;
 			this.rev++;
 		}

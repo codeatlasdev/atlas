@@ -4,8 +4,9 @@
 //! helper that cannot say run everywhere.
 
 use std::path::Path;
+use std::time::Duration;
 #[cfg(target_os = "linux")]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -220,6 +221,136 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
             refused.iter().any(|c| c == code),
             "{code} not in {refused:?}"
         );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// How long a read of `/proc` takes is the load of the machine: a lookup that runs out of its time by a little is the helper being
+// slow, not a verdict on the call. A task whose `agent_end` was refused for it ended as "agent exited (code 0)" with its work done
+// (CI, `a_task_the_owner_did_not_start_runs_with_ssh_denied…`). The call is asked again, and what the retry says is the
+// same binding as any other: a sibling's pane is still refused. A helper that stays slow, or one that ran far past its budget (a
+// flood), is still a refusal, each with a reason of its own.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_that_runs_out_of_time_by_a_little_is_asked_again_and_the_binding_still_holds() {
+    use crate::crew::spawn::server::Fault;
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
+    let late = Duration::from_millis(1);
+
+    r.server.fault_lookups(2, Fault::LateBy(late));
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev("t1")).await,
+        204,
+        "two slow lookups, then one that answers"
+    );
+    // After the retries the answer is still the kernel's: a sibling that names t1's pane is refused, as without them.
+    r.server.fault_lookups(2, Fault::LateBy(late));
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/claude", &ev("t1")).await,
+        403,
+        "a retried call is bound like any other"
+    );
+    // Far past the budget is a flood, not load: refused at once, not asked again (a second lookup would have answered).
+    r.server.fault_lookups(
+        1,
+        Fault::LateBy(crate::crew::spawn::peer_task::LOOKUP_TIME * 4),
+    );
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev("t1")).await,
+        403
+    );
+    // The descriptor budget is an error too, not a slow answer.
+    r.server.fault_lookups(1, Fault::NoDescriptors);
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev("t1")).await,
+        403
+    );
+    // A helper that stays slow is refused after a few tries.
+    r.server.fault_lookups(usize::MAX, Fault::LateBy(late));
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev("t1")).await,
+        403,
+        "a helper that never answers in time is refused after a few tries"
+    );
+    let seen = reasons(&audit(&client, Some(&a), "hook_refused").await);
+    assert!(
+        seen.iter().any(|c| c == "helper_slow"),
+        "a slow machine has its own reason: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|c| c.starts_with("helper_error") && c.contains("(time)")),
+        "a lookup far past its budget stays an error: {seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|c| c.starts_with("helper_error") && c.contains("descriptors")),
+        "the descriptor budget stays an error: {seen:?}"
+    );
+    assert!(
+        !seen.iter().any(|c| c == "helper_busy"),
+        "a slow lookup is not a full helper: {seen:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The retry has a total time as well as a count: a helper whose every answer takes long and says `Slow` is asked until `RETRY_FOR`
+// has passed, not `BUSY_TRIES` times (8 answers of 700 ms would hold the call and its places for 5.6 s).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_answers_slow_late_every_time_is_asked_for_a_bounded_time() {
+    use crate::crew::hook_binding::{BUSY_TRIES, RETRY_FOR};
+    use crate::crew::spawn::protocol::Response;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("slow-helper.sock");
+    let answer = Duration::from_millis(700);
+    let asked = helper_that_answers(&setup.socket, usize::MAX, Response::Slow, answer);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+    let start = std::time::Instant::now();
+    let status = tokio::time::timeout(
+        Duration::from_secs(20),
+        post(&port, &ta, "/hook/claude", &ev),
+    )
+    .await
+    .expect("a slow helper must end the call");
+    let took = start.elapsed();
+    assert_eq!(status, 403);
+    let asks = asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        (2..BUSY_TRIES).contains(&asks),
+        "stopped by the time, not the count: {asks} asks"
+    );
+    assert!(
+        took < RETRY_FOR + answer * 2 + Duration::from_secs(3),
+        "{took:?}"
+    );
+    let start = std::time::Instant::now();
+    loop {
+        let seen = reasons(&audit(&client, Some(&a), "hook_refused").await);
+        if seen.iter().any(|c| c == "helper_slow") {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "helper_slow not audited: {seen:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     client.call("shutdown", json!({})).await.ok();
 }
@@ -543,6 +674,17 @@ fn helper_that_is_busy(
     socket: &Path,
     busy: usize,
 ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    use crate::crew::spawn::protocol::Response;
+    helper_that_answers(socket, busy, Response::Busy, std::time::Duration::ZERO)
+}
+
+/// [`helper_that_is_busy`] with the answer it gives instead (`Slow`, say) and the time each takes to come.
+fn helper_that_answers(
+    socket: &Path,
+    busy: usize,
+    answer: crate::crew::spawn::protocol::Response,
+    delay: std::time::Duration,
+) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     use crate::crew::spawn::protocol::{CAP_PEER_TASK, Request, Response, TaskRef};
     use crate::crew::spawn::wire;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -551,7 +693,7 @@ fn helper_that_is_busy(
     let n = asked.clone();
     std::thread::spawn(move || {
         for conn in listener.incoming().flatten() {
-            let n = n.clone();
+            let (n, answer) = (n.clone(), answer.clone());
             std::thread::spawn(move || {
                 while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
                     let reply = match f.msg {
@@ -561,7 +703,8 @@ fn helper_that_is_busy(
                             warnings: vec![],
                         },
                         Request::PeerTask { .. } if n.fetch_add(1, Ordering::SeqCst) < busy => {
-                            Response::Busy
+                            std::thread::sleep(delay);
+                            answer.clone()
                         }
                         Request::PeerTask { user, .. } => Response::PeerTask {
                             user: Some(user.clone()),
@@ -627,6 +770,45 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
         }
         client.call("shutdown", json!({})).await.ok();
     }
+}
+
+// A helper that is busy for ever (a flood, a machine that never catches up) never lets a call through and never keeps it waiting:
+// the call is asked `BUSY_TRIES` times, `BUSY_PAUSE` apart, and then refused with `helper_busy` (403, the route never runs). Without
+// the bound the call would wait for ever, so it is run under a timeout of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_is_always_busy_ends_the_call_refused_after_the_retry_bound() {
+    use crate::crew::hook_binding::{BUSY_PAUSE, BUSY_TRIES};
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("busy-helper.sock");
+    let asked = helper_that_is_busy(&setup.socket, usize::MAX);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+    let start = std::time::Instant::now();
+    let status = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        post(&port, &ta, "/hook/claude", &ev),
+    )
+    .await
+    .expect("a helper that is busy for ever must end the call, not hold it");
+    let took = start.elapsed();
+    assert_eq!(status, 403, "busy is a refusal, never a pass");
+    assert_eq!(
+        asked.load(std::sync::atomic::Ordering::SeqCst),
+        BUSY_TRIES,
+        "asked exactly the bound"
+    );
+    // The pauses between the asks, plus room for a loaded machine: far under what an unbounded retry would take.
+    assert!(
+        took < BUSY_PAUSE * BUSY_TRIES as u32 + std::time::Duration::from_secs(3),
+        "{took:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
 }
 
 // L1 of the review: an ended task cannot mark itself a UI task through its pane key (the claim of the docs, on every platform).

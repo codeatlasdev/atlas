@@ -899,6 +899,26 @@ Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
   ],
 };
 
+/// The heads and the pin answers of every batch of [held] asked through [call] (a `crew_audit_head`): one reply for
+/// [judgePins] and [applyHead]. The first reply to name a log's head wins; every pin of every batch is judged against
+/// that one head, so a head is pinned only when the same read proved the pin against it.
+Future<Map<String, dynamic>> askHeads(
+  List<AuditPin> held,
+  Future<Map<String, dynamic>> Function(Map<String, dynamic> args) call,
+) async {
+  final heads = <Map<dynamic, dynamic>>[];
+  final answered = <dynamic>[];
+  for (var i = 0; i == 0 || i < held.length; i += pinBatch) {
+    final batch = held.skip(i).take(pinBatch).toList();
+    final r = await call(headArgs(batch, first: i == 0));
+    for (final h in (r['heads'] as List? ?? const []).whereType<Map>()) {
+      if (!heads.any((x) => x['log'] == h['log'])) heads.add(h);
+    }
+    answered.addAll(r['pins'] as List? ?? const []);
+  }
+  return {'heads': heads, 'pins': answered};
+}
+
 /// Fold a `crew_audit_head` reply, judged by [judgePins], into the pins: a failed pin stays (and is reported), the others move to the new head,
 /// and a log the server no longer has loses its pin.
 ({

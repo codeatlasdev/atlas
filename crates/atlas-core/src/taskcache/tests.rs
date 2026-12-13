@@ -115,6 +115,9 @@ fn adding_renaming_or_removing_an_input_changes_the_key() {
 
 #[test]
 fn argv_env_values_and_declared_globs_are_part_of_the_key() {
+    if crate::own_process::in_own_process() {
+        return;
+    }
     let t = tempfile::tempdir().unwrap();
     let a = tree(t.path(), "x");
     let base = spec(&a);

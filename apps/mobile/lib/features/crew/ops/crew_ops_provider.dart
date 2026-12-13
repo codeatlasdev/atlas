@@ -244,22 +244,10 @@ final auditChainProvider = FutureProvider.autoDispose
       final key = _pinsKey(scope.device);
       final held = decodePins(await prefs?.getString(key));
       // Every log is pinned on every read; the pins go in batches of what hostd answers.
-      final heads = <Map<dynamic, dynamic>>[];
-      final answered = <dynamic>[];
-      for (var i = 0; i == 0 || i < held.length; i += pinBatch) {
-        final batch = held.skip(i).take(pinBatch).toList();
-        final r = await callCrew(
-          ref,
-          scope.device,
-          'crew_audit_head',
-          headArgs(batch, first: i == 0),
-        );
-        for (final h in (r['heads'] as List? ?? const []).whereType<Map>()) {
-          if (!heads.any((x) => x['log'] == h['log'])) heads.add(h);
-        }
-        answered.addAll(r['pins'] as List? ?? const []);
-      }
-      final reply = {'heads': heads, 'pins': answered};
+      final reply = await askHeads(
+        held,
+        (args) => callCrew(ref, scope.device, 'crew_audit_head', args),
+      );
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final deletions = [
         for (final d in jsonDecodeList(

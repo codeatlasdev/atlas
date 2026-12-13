@@ -13,6 +13,8 @@ use super::outcome::{audit_task, broadcast_task, finish_task, persist, wait_for_
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::recovered_wait;
 use super::summary::maybe_summarize;
+#[cfg(all(test, unix))]
+use super::testing::TEST_PAUSE_BEFORE_REGISTER;
 #[cfg(test)]
 use super::testing::{TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN};
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
@@ -399,7 +401,10 @@ async fn run_pty_inner(
         &task.id,
         task.run.budget.as_ref().and_then(|b| b.wall_minutes),
     );
-    // Spawn the pty.
+    // Spawn the pty and register its session as one step towards a live upgrade: the agent runs from the spawn on, and
+    // its first hook call can be served before the registration; a handover that took the sessions in between left it out
+    // (`handed_off: 0`, the pty closed with the old hostd, #1202). Never held across an await.
+    let spawning = hub.spawning.read();
     let scroll = paths::scrollback_dir(&hub.dir);
     #[cfg(unix)]
     let spawned = Session::spawn_as(req, &scroll, ctx.as_user());
@@ -411,9 +416,15 @@ async fn run_pty_inner(
     };
 
     let pty_id = session.id.clone();
+    #[cfg(all(test, unix))]
+    if let Some(pause) = TEST_PAUSE_BEFORE_REGISTER.get() {
+        std::thread::sleep(pause);
+    }
     // Registered unless the daemon began stopping while the agent was starting: nothing would kill it then (`kill_all`
     // already took the sessions it knows), so it is ended here and the task is left `running` for the next daemon.
-    if !hub.register_session(pty_id.clone(), session.clone()) || hub.crew.handoff.is_over() {
+    let registered = hub.register_session(pty_id.clone(), session.clone());
+    drop(spawning);
+    if !registered || hub.crew.handoff.is_over() {
         session.kill().await;
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }

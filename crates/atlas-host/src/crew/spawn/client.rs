@@ -274,6 +274,7 @@ impl Client {
                 tasks,
             }),
             Response::Busy => Err(io::Error::other(HelperBusy)),
+            Response::Slow => Err(io::Error::other(HelperSlow)),
             other => Err(unexpected(other)),
         }
     }
@@ -463,6 +464,23 @@ impl std::fmt::Display for HelperBusy {
 }
 
 impl std::error::Error for HelperBusy {}
+
+/// The helper's typed answer that a lookup ran out of its time budget by a little (load). Matched by [`is_slow`].
+#[derive(Debug)]
+pub struct HelperSlow;
+
+impl std::fmt::Display for HelperSlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spawn helper's lookup ran out of time")
+    }
+}
+
+impl std::error::Error for HelperSlow {}
+
+/// Whether `e` is the helper's `Slow` answer, and nothing else.
+pub fn is_slow(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<HelperSlow>())
+}
 
 /// Whether `e` is the helper's `Busy` answer, and nothing else.
 pub fn is_busy(e: &io::Error) -> bool {

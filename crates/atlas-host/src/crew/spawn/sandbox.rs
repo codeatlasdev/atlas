@@ -234,7 +234,13 @@ pub fn refuse_linked_ref(dir: &str, args: &[String], ids: Ids) -> io::Result<()>
         ["branch", "-D", b] if b.starts_with("atlas/") => format!("refs/heads/{b}"),
         _ => return Ok(()),
     };
-    linux::refuse_linked(dir, &ref_name, ids)
+    let checked = linux::refuse_linked(dir, &ref_name, ids);
+    if checked.is_err() && ref_name.starts_with("refs/remotes/atlas-task/") {
+        // What the task left there (a link, a symbolic ref) is removed itself, never followed: it would be counted by what reads the
+        // namespace (a commit it names is no push) and is of no use to anyone. The deletion that was asked for is still refused.
+        let _ = linux::unlink_entry(dir, &ref_name, ids);
+    }
+    checked
 }
 
 /// Apply the ruleset to the calling thread: `landlock_restrict_self`. Async-signal-safe (one syscall).
@@ -751,6 +757,63 @@ mod linux {
                     )));
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Remove what the task left in its remote-tracking namespace on the way to `ref_name` (`refs/remotes/atlas-task/<task>/..`):
+    /// from the namespace's root down, the first component that is not a directory (a link, a file, a symbolic ref) is unlinked, itself
+    /// (`unlinkat`, never followed), and so is the last one when it is not a directory. Each directory is opened without following a
+    /// link. Best effort, and only below `refs/remotes/atlas-task`, which hostd made.
+    pub fn unlink_entry(dir: &str, ref_name: &str, ids: Ids) -> io::Result<()> {
+        let root = own(
+            // SAFETY: a NUL-terminated path of the crewmate's directory (root's: nobody can replace it).
+            unsafe {
+                libc::open(
+                    c(dir)?.as_ptr(),
+                    libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            },
+        )?;
+        let Some(below) = ref_name.strip_prefix("refs/remotes/atlas-task/") else {
+            return Ok(());
+        };
+        let Some(mut at) = open_below(
+            root.as_raw_fd(),
+            "work/.git/refs/remotes/atlas-task",
+            false,
+            If::Skip,
+            ids,
+        )?
+        else {
+            return Ok(());
+        };
+        let parts: Vec<&str> = below.split('/').collect();
+        for (i, part) in parts.iter().enumerate() {
+            let name = c(part)?;
+            // SAFETY: `at` is an open directory, `name` is NUL-terminated; `O_NOFOLLOW` never follows a link.
+            let next = unsafe {
+                libc::openat(
+                    at.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                )
+            };
+            if next >= 0 && i + 1 < parts.len() {
+                at = own(next)?;
+                continue;
+            }
+            if next >= 0 {
+                // A directory at the end: nothing of the kind this removes.
+                drop(own(next)?);
+                return Ok(());
+            }
+            let absent = io::Error::last_os_error().kind() == io::ErrorKind::NotFound;
+            // SAFETY: as above; no `AT_REMOVEDIR`.
+            if !absent && unsafe { libc::unlinkat(at.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            return Ok(());
         }
         Ok(())
     }

@@ -768,17 +768,15 @@ impl Tree<'_> {
             .is_ok()
     }
 
-    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either). With `task`, the
-    /// remote-tracking branches are `origin`'s (what hostd fetched) and the task's own namespace (what its `git push` updated): a ref
+    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either). The
+    /// remote-tracking branches are `origin`'s (what hostd fetched) and, with `task`, the task's own namespace (what its `git push` updated): a ref
     /// of another remote's name or of another task's namespace says nothing about this task's commits.
     async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>, task: Option<&str>) -> bool {
         let kept = kept_prefix.map(|p| format!("--glob=refs/heads/{p}*"));
         let own = task.map(|t| format!("--glob=refs/remotes/{TASK_REMOTES}/{t}/*"));
-        let mut args = vec!["rev-list", "-n", "1", tip, "--not"];
-        match task {
-            Some(_) => args.push("--remotes=origin"),
-            None => args.push("--remotes"),
-        }
+        // Only `origin` (what hostd fetched) says a commit is pushed: a ref of a task's namespace, which a task writes, never does
+        // (a symbolic ref of it to a branch of the clone would make that branch's commits look pushed).
+        let mut args = vec!["rev-list", "-n", "1", tip, "--not", "--remotes=origin"];
         args.extend(own.as_deref());
         args.extend(kept.as_deref());
         self.out(&args, false)
@@ -2469,6 +2467,10 @@ mod tests {
         std::fs::create_dir_all(&own_dir).unwrap();
         std::os::unix::fs::symlink(&heads, own_dir.join("z")).unwrap();
         let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        assert!(
+            std::fs::symlink_metadata(ns.join("y")).is_err(),
+            "the link of the namespace was left"
+        );
         assert_eq!(
             git_out(
                 &w,
@@ -2533,6 +2535,12 @@ mod tests {
             std::fs::write(ns.join(name), format!("ref: {target}\n")).unwrap();
         }
         let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        for n in ["a", "b", "c"] {
+            assert!(
+                std::fs::symlink_metadata(ns.join(n)).is_err(),
+                "the symbolic ref {n} of the namespace was left"
+            );
+        }
         for r in [leftover.as_str(), "refs/heads/sibling-keep", "HEAD"] {
             assert_eq!(
                 git_out(&w, &["rev-parse", "--verify", "-q", r])
@@ -2542,6 +2550,38 @@ mod tests {
                 "{r} was deleted through a symbolic ref of the task's namespace"
             );
         }
+    }
+
+    // #1004 (round 4, R5-1): a confined task can leave a file in its remote-tracking namespace (a symbolic ref to a branch of the
+    // clone) that the end of the task refuses to delete. A task in the crewmate's own tree asks "has this a commit no remote has?" with
+    // no task: `--remotes` counted that file, so commits of a branch it names looked pushed and were not kept. Only `origin`, what hostd
+    // fetched, says a commit is pushed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_symbolic_ref_a_task_left_in_its_namespace_does_not_make_unpushed_commits_look_pushed()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let work = tmp.path().join("work");
+        sh(tmp.path(), &["clone", "-q", &url, "work"]);
+        sh(&work, &["config", "user.email", "t@example.com"]);
+        sh(&work, &["config", "user.name", "T"]);
+        sh(&work, &["checkout", "-q", "-b", "mine"]);
+        std::fs::write(work.join("new.txt"), "unpushed").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-q", "-m", "unpushed"]);
+        let ns = work.join(".git/refs/remotes").join(TASK_REMOTES).join("b");
+        std::fs::create_dir_all(&ns).unwrap();
+        std::fs::write(ns.join("x"), "ref: refs/heads/mine\n").unwrap();
+        let git = Git::local();
+        let tree = Tree {
+            git: &git,
+            work: &work,
+        };
+        assert!(
+            tree.has_unpushed("mine", None, None).await,
+            "a commit only a symbolic ref of a task's namespace names looked pushed"
+        );
     }
 
     #[cfg(unix)]

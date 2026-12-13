@@ -217,19 +217,24 @@ pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
 /// [`stop`] that says when the helper could not stop the daemon.
 async fn stop_checked(hub: &Hub, id: &str, why: &str) -> Result<(), String> {
     let was_up = hub.crew.containers.up.lock().remove(id).is_some();
-    let mut result = Ok(());
     #[cfg(unix)]
-    if let (Some(setup), Some(iso)) = (hub.crew.store.isolation(), hub.crew.store.isolated(id)) {
+    let result = if let (Some(setup), Some(iso)) =
+        (hub.crew.store.isolation(), hub.crew.store.isolated(id))
+    {
         let client = crate::crew::spawn::client::Client::at(&setup.containers_socket);
         let user = iso.user;
-        result = match tokio::task::spawn_blocking(move || client.containers_down(&user)).await {
+        match tokio::task::spawn_blocking(move || client.containers_down(&user)).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(e)) => Err(format!(
                 "the container daemon of this crewmate could not be stopped: {e}"
             )),
             Err(e) => Err(e.to_string()),
-        };
-    }
+        }
+    } else {
+        Ok(())
+    };
+    #[cfg(not(unix))]
+    let result = Ok(());
     if was_up {
         hub.crew
             .audit

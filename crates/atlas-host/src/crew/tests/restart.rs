@@ -728,7 +728,7 @@ async fn the_crewmates_processes_are_ended_before_the_first_confined_task_that_f
         .unwrap();
     // Where a confined task may write: the crewmate's own state in its home (the rig's directory is under /tmp, which the helper
     // does not grant).
-    let log = setup.of(&id).unwrap().home().join(".atlas/cache/order");
+    let log = setup.of(&id).unwrap().home().join(".atlas/ports/order");
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
     let script = format!(
         "CURL=/usr/bin/curl; echo \"start ${{ATLAS_PANE_KEY##*:}}\" >> {log}; /bin/sleep 1; echo \"end ${{ATLAS_PANE_KEY##*:}}\" >> {log}; {done}",
@@ -804,7 +804,7 @@ async fn lowering_concurrency_while_a_task_starts_does_not_move_it_to_the_crewma
         .await
         .unwrap();
     // Each task says where it works (a place a confined task may write) and stays a while, so the two overlap.
-    let log = setup.of(&id).unwrap().home().join(".atlas/cache/where");
+    let log = setup.of(&id).unwrap().home().join(".atlas/ports/where");
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
     r.engine(
         "claude",

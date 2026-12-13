@@ -17,7 +17,7 @@
 //! - a private temporary directory (`<dir>/tmp/<task>`, `TMPDIR`), `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`,
 //!   `/dev/ptmx` and `/dev/shm`, and the shared `/tmp` and `/var/tmp` (a task's own is `TMPDIR`);
 //! - the crewmate's `memory.md`, codex's home and the server's heavy queue;
-//! - atlas's own state in the crewmate's home ([`HOME_DIRS`]);
+//! - atlas's own state in the crewmate's home ([`HOME_DIRS`]; its task cache is the task's own, `ATLAS_CACHE_DIR`);
 //! - the caches of the toolchains and the home of each engine are the task's own, below its worktree ([`cache_env`],
 //!   [`engine_env`]): claude's and omp's state is code their agents run (a shell snapshot, a daemon, a memory injected into
 //!   the prompt), so a task never writes what another task's engine reads.
@@ -45,16 +45,13 @@ use super::exec::Ids;
 /// moved or linked between directories (git's `objects/tmp_obj_*` to `objects/ab/...` is one).
 pub const MIN_ABI: u32 = 2;
 
-/// Directories of the crewmate's home a task may write, `/`-separated below it: atlas's own state (ports, proxy, heavy queue).
+/// Directories of the crewmate's home a task may write, `/`-separated below it: atlas's own state (ports, proxy, heavy queue). Not the
+/// task cache (`~/.atlas/cache`): `atlas run --cache` restores files from it into the tree it runs in, so a task has one of its own
+/// ([`cache_env`], `ATLAS_CACHE_DIR`).
 /// Made when missing. Not here, so read-only: every other file or directory of the home, the toolchains' caches included
 /// (`.cargo/registry`, `.cache`, `.npm`, `.bun/install`, `go/pkg`, `.local/share`): code another task builds from, so a task
 /// has caches of its own ([`cache_env`]).
-pub const HOME_DIRS: [&str; 4] = [
-    ".atlas/cache",
-    ".atlas/ports",
-    ".atlas/proxy",
-    ".atlas/heavy",
-];
+pub const HOME_DIRS: [&str; 3] = [".atlas/ports", ".atlas/proxy", ".atlas/heavy"];
 
 /// What of the crewmate's sign-in is copied into a task's own engine home ([`engine_env`]), as `(file below the crewmate's
 /// directory, directory below the task's `.atlas-task`, name there, most bytes)`: claude's sign-in and state file, omp's
@@ -157,6 +154,9 @@ pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
         ("PLAYWRIGHT_BROWSERS_PATH", c("playwright")),
         // omp extracts its native library here and loads it: a directory of its own, never one every omp of the crewmate loads.
         ("PI_NATIVES_DIR", c("omp-natives")),
+        // `atlas run --cache` restores what a hit names into the tree it runs in: a store another task could write would be a way to
+        // plant files in this one (round 4, H2).
+        ("ATLAS_CACHE_DIR", c("atlas-cache")),
         ("XDG_CACHE_HOME", c("xdg/cache")),
         ("XDG_DATA_HOME", c("xdg/data")),
         ("XDG_STATE_HOME", c("xdg/state")),
@@ -1552,23 +1552,23 @@ mod tests {
     }
 
     // #1004 (round 3, N5): a rule sits on the inode, and a directory granted to every task that holds a name of a protected file (a
-    // hard link an unconfined task made, `~/.atlas/cache/x` to the clone's `.git/config`) lets every task write that file through it.
+    // hard link an unconfined task made, `~/.atlas/proxy/x` to the clone's `.git/config`) lets every task write that file through it.
     // Such a directory is left read-only, and the others are still granted.
     #[test]
     fn a_granted_directory_that_holds_a_hard_link_to_something_else_is_left_read_only() {
         let r = two_tasks();
         let home = r.cm.join("home");
-        std::fs::create_dir_all(home.join(".atlas/cache")).unwrap();
+        std::fs::create_dir_all(home.join(".atlas/proxy")).unwrap();
         std::fs::create_dir_all(home.join(".atlas/ports/sub")).unwrap();
         std::fs::write(home.join(".atlas/ports/sub/own"), "p").unwrap();
-        std::fs::hard_link(r.work().join(".git/config"), home.join(".atlas/cache/x")).unwrap();
+        std::fs::hard_link(r.work().join(".git/config"), home.join(".atlas/proxy/x")).unwrap();
         let out = run(
             &r,
             &r.cm.join("tasks/b"),
             &format!(
                 "{TRY}\
-                 try linked-dir 'echo x >> \"$HOME/.atlas/cache/x\"'\n\
-                 try linked-dir-new-file 'echo x > \"$HOME/.atlas/cache/y\"'\n\
+                 try linked-dir 'echo x >> \"$HOME/.atlas/proxy/x\"'\n\
+                 try linked-dir-new-file 'echo x > \"$HOME/.atlas/proxy/y\"'\n\
                  try clean-dir 'echo x >> \"$HOME/.atlas/ports/sub/own\"'"
             ),
         );
@@ -1600,6 +1600,47 @@ mod tests {
         );
         assert!(out.contains("refused:run-new\n"), "{out}");
         assert!(out.contains("refused:run-socket\n"), "{out}");
+    }
+
+    // #1004 (round 4, H2): `atlas run --cache` restores what a cache hit names into the tree it runs in, and the store (`~/.atlas/cache`)
+    // was written by every task: B planted an entry for the key A's next `atlas run --cache` would compute, and A's tree got B's bytes. A task's
+    // store is its own (`ATLAS_CACHE_DIR`, below `.atlas-task/`); the home's is read-only.
+    #[test]
+    fn a_task_cannot_write_the_task_cache_another_task_restores_from_and_has_its_own() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        std::fs::create_dir_all(home.join(".atlas/cache/entries")).unwrap();
+        let out = run(
+            &r,
+            &r.cm.join("tasks/b"),
+            &format!(
+                "{TRY}\
+                 try shared-entry 'echo x > \"$HOME/.atlas/cache/entries/planted.json\"'\n\
+                 try shared-new-dir '\"$MKDIR\" \"$HOME/.atlas/cache/blobs\"'\n\
+                 try own-cache '\"$MKDIR\" -p \"$ATLAS_CACHE_DIR/entries\" && echo x > \"$ATLAS_CACHE_DIR/entries/own.json\"'\n\
+                 try sibling-cache 'echo x > \"$T/a/.atlas-task/atlas-cache/planted\"'\n\
+                 echo \"cache:$ATLAS_CACHE_DIR\""
+            ),
+        );
+        for (label, wrote) in [
+            ("shared-entry", false),
+            ("shared-new-dir", false),
+            ("own-cache", true),
+            ("sibling-cache", false),
+        ] {
+            let word = if wrote { "wrote" } else { "refused" };
+            assert!(
+                out.lines().any(|l| l == format!("{word}:{label}")),
+                "{label}:\n{out}"
+            );
+        }
+        assert!(
+            out.contains(&format!(
+                "cache:{}",
+                r.cm.join("tasks/b/.atlas-task/atlas-cache").display()
+            )),
+            "{out}"
+        );
     }
 
     // #1004 (finding 6): a rule sits on the inode. A granted file that is another name of the clone's `.git/config` (the crewmate

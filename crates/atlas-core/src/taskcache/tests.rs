@@ -251,6 +251,63 @@ fn restoring_a_directory_output_replaces_stale_files() {
     assert!(!a.join("out/stale.txt").exists());
 }
 
+// #1004 (round 4, H2): the store is a directory other tasks of a crewmate could once write, so an entry (or a blob) is not trusted: a
+// restore refuses a path that leaves the project (absolute, `..`) and a blob whose bytes are not the sha256 that names it, and writes
+// nothing when it does.
+#[test]
+fn a_restore_refuses_an_entry_that_leaves_the_project_and_a_blob_that_is_not_what_names_it() {
+    let t = tempfile::tempdir().unwrap();
+    let c = cache(t.path());
+    let a = tree(&t.path().join("a"), "x");
+    write(&a.join("out/new.txt"), "new");
+    let s = spec(&a);
+    let key = s.key().unwrap();
+    c.record(&key, &s, &run(0, 1)).unwrap();
+    let good = c.lookup(&key).unwrap();
+    let outside = t.path().join("escaped");
+    // Paths: an absolute one and one with `..`, as an output and as a root.
+    for (path, root) in [
+        (outside.to_string_lossy().into_owned(), "out".to_string()),
+        ("../escaped".to_string(), "out".to_string()),
+        ("out/new.txt".to_string(), "../a-sibling".to_string()),
+        (
+            "out/new.txt".to_string(),
+            outside.to_string_lossy().into_owned(),
+        ),
+    ] {
+        let mut e = good.clone();
+        e.outputs[0].path = path.clone();
+        e.output_roots = vec![root.clone()];
+        write(&a.join("out/keep.txt"), "kept");
+        assert!(
+            c.restore(&e, &s).is_err(),
+            "restored {path:?} with root {root:?}"
+        );
+        assert!(!outside.exists(), "wrote {path:?} outside the project");
+        assert!(
+            a.join("out/keep.txt").is_file(),
+            "emptied a root before refusing {root:?}"
+        );
+    }
+    // A blob that another process replaced: its bytes are not the sha256 that is its name.
+    let blob = c
+        .root()
+        .join("blobs")
+        .join(&good.outputs[0].blob[..2])
+        .join(&good.outputs[0].blob);
+    fs::write(&blob, "planted").unwrap();
+    write(&a.join("out/keep.txt"), "kept");
+    assert!(c.restore(&good, &s).is_err());
+    assert!(
+        a.join("out/keep.txt").is_file(),
+        "the output directory was emptied"
+    );
+    assert_ne!(
+        fs::read_to_string(a.join("out/new.txt")).unwrap_or_default(),
+        "planted"
+    );
+}
+
 // Only exit 0 is stored by default; a failure is reported as not stored, and a later hit cannot
 // replay it. (Failures are stored only when asked for.)
 #[test]

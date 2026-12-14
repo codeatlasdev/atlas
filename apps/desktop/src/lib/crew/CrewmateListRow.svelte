@@ -9,6 +9,7 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
+	import { plainText } from "#lib/plainText.ts";
 	import { rowIn } from "#lib/crew/motion.ts";
 	import { crossfade } from "svelte/transition";
 	import { cubicOut } from "svelte/easing";
@@ -135,7 +136,7 @@
 							</span>
 						{/if}
 						<span class="preview" class:bold={unread}>
-							{crewmate.last?.text ??
+							{(crewmate.last?.text && plainText(crewmate.last.text)) ??
 								(crewmate.role
 									? (tag && crewmate.role.startsWith(tag + ":")
 											? crewmate.role.slice(tag.length + 1).trimStart()

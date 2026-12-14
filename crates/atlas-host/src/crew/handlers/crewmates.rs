@@ -155,9 +155,15 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         let last: Option<Value> = {
             let tasks = hub.crew.store.read_tasks(&b.id, 1);
             tasks.first().map(|t| {
-                let text: String = t
-                    .result
-                    .as_deref()
+                // An unanswered live ask shows its question, not the raw `result` text. The raw text is the ask's JSON
+                // (`{"ask":{...}}`), which a client that has not read the ask field would otherwise show verbatim.
+                let ask_question = t
+                    .ask
+                    .as_ref()
+                    .filter(|a| a.answered.is_none())
+                    .map(|a| a.question.as_str());
+                let text: String = ask_question
+                    .or(t.result.as_deref())
                     .or(t.error.as_deref())
                     .unwrap_or(&t.prompt)
                     .chars()

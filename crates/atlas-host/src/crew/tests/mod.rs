@@ -63,6 +63,7 @@
 //! | `github_e2e`  | a real hostd polling the fake: mention -> task -> reply -> PR link       |
 //! | `github_hook_events` | GitHub webhook deliveries to tasks: the same task the poll makes, authors, the actions the poll never sees |
 //! | `github_webhook` | `POST /github/webhook` through a real hostd: signature, replays, audit, polling handover, the public URL setting |
+//! | `hook_fairness` | the hook server's limits shared fairly (#1174): the webhook's body budget apart from the hook calls', a crewmate's calls in flight counted by task |
 //! | `github_app`  | the GitHub App commands, the desktop fixture, the agent's git env and credential helper |
 //! | `attachments` | images on tasks: stored, staged, refused, fetched, from Telegram, scopes |
 //! | `structure`   | a grep guard: code that touches an isolated crewmate's tree says how it is safe |
@@ -206,6 +207,8 @@ mod groups;
 mod guards;
 #[cfg(unix)]
 mod hook_binding;
+#[cfg(unix)]
+mod hook_fairness;
 #[cfg(unix)]
 mod hygiene;
 #[cfg(unix)]

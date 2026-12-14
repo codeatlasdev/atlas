@@ -167,6 +167,9 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    // Live tasks of the store: the binding serves a task the store says is running.
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
     let (port, ta) = hook_of(&hostd, &a).await;
     let tok = (port.as_str(), ta.as_str());
     let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
@@ -242,6 +245,9 @@ async fn a_lookup_that_runs_out_of_time_by_a_little_is_asked_again_and_the_bindi
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let a = create(&client, "A").await;
+    // Live tasks of the store: the binding serves a task the store says is running.
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
     let (port, ta) = hook_of(&hostd, &a).await;
     let tok = (port.as_str(), ta.as_str());
     let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
@@ -463,6 +469,104 @@ async fn what_an_ended_task_left_behind_is_refused_with_its_own_pane_key() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     assert_eq!(status, "403");
+    assert_eq!(
+        reasons(&audit(&client, Some(&a), "hook_refused").await),
+        ["no_live_task"]
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// F2 of the review of #1197: a task of an isolated crewmate that opens as many connections as the crewmate may have calls in
+// flight and sends only their heads does not take the places of its siblings: what it holds is counted for the task the kernel
+// says holds the connection (not for the crewmate alone, and not by what the pane key claims), so a sibling's call is served.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_holding_every_place_with_bare_heads_does_not_refuse_a_sibling() {
+    let Some(py) = python3() else {
+        return;
+    };
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let flood = r#"import os,socket,time
+socks=[]
+for i in range(64):
+    s=socket.create_connection(("127.0.0.1",int(os.environ["PORT"])))
+    s.sendall(("POST /hook/claude HTTP/1.1\r\nX-Atlas-Hook-Token: %s\r\nContent-Length: 1000\r\n\r\n"%os.environ["TOKEN"]).encode())
+    socks.append(s)
+time.sleep(8)"#;
+    r.engine("claude", &format!("exec {py} -c '{flood}'"));
+    let env = [("PORT", port.as_str()), ("TOKEN", ta.as_str())];
+    let (sp, _fd) = r.client.spawn(&spawn_req(&r, &a, "t1", &env)).unwrap();
+    // The flood is in when the server holds as many as it will take (64 without a share per task), and has settled.
+    let start = Instant::now();
+    while crate::agents::hook_server::calls_in_flight(&a) < 16 {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the flood never arrived"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t2"), "payload": {"event": "agent_end", "text": "x"}});
+    let tok = (port.as_str(), ta.as_str());
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/claude", &ev).await,
+        204,
+        "a sibling's call was refused while another task held the crewmate's places"
+    );
+    // And a call with no pane (`set_profile`), which names no task at all: the kernel's word binds it too.
+    assert_eq!(
+        post_as_task(
+            &r,
+            &a,
+            "t2",
+            tok,
+            &format!("/crew/{a}/set_profile"),
+            &json!({"name": "Ana"})
+        )
+        .await,
+        204
+    );
+    r.client
+        .signal(sp.session, atlas_core::sys::SIGKILL)
+        .unwrap();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// F4 of the review of #1197: the lookup is made as the call is admitted, and the call may wait for its body for seconds: what
+// decides is that the task is live when the verdict is made. A process the helper still counts as task `t1`'s, of a task the
+// store says has ended, is refused (`no_live_task`) and cannot act as it; a live sibling is served.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_of_a_task_the_store_says_has_ended_is_refused() {
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    super::fixture::log_task(&hostd, &a, "ended");
+    super::fixture::log_live_task(&hostd, &a, "live");
+    let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
+    assert_eq!(
+        post_as_task(&r, &a, "ended", tok, "/hook/claude", &ev("ended")).await,
+        403
+    );
+    assert_eq!(
+        post_as_task(&r, &a, "live", tok, "/hook/claude", &ev("live")).await,
+        204
+    );
     assert_eq!(
         reasons(&audit(&client, Some(&a), "hook_refused").await),
         ["no_live_task"]
@@ -741,6 +845,7 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
         let asked = helper_that_is_busy(&setup.socket, busy);
         let client = daemon_with(&hostd, Some(setup)).await;
         let a = create(&client, "A").await;
+        super::fixture::log_live_task(&hostd, &a, "t1");
         let (port, ta) = hook_of(&hostd, &a).await;
         let ev = json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
         assert_eq!(

@@ -129,23 +129,72 @@ fn retry_reason(e: &std::io::Error) -> Option<&'static str> {
 #[cfg(unix)]
 const RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// What the kernel and the helper said about the connection of a call, asked once as the call is admitted (before its body is
+/// read: what the call holds is counted for the task it came from from then on) and decided on, with the pane key the body
+/// claims, by [`Lookup::verdict`].
+pub(crate) struct Lookup(Found);
+
+#[cfg_attr(not(unix), allow(dead_code))]
+enum Found {
+    /// Nothing to bind to: a crewmate that is not isolated, a helper that cannot say.
+    NotBindable,
+    /// Refused whatever the claim is (the lookup could not be made, or the helper failed).
+    Refused(String),
+    /// The helper's answer: `holders` processes hold the socket, `tasks` are the live tasks they descend from.
+    Seen {
+        user: String,
+        holders: usize,
+        tasks: Vec<crate::crew::spawn::protocol::TaskRef>,
+    },
+}
+
+impl Lookup {
+    /// Where what the call holds is counted: `Some(Some(task))` the live task of the crewmate that holds the connection,
+    /// `Some(None)` a call the kernel could not attribute to one (a process an ended task left behind, a socket two tasks
+    /// hold, a refusal), `None` no binding exists here (counted for the crewmate alone, as its processes are one user's).
+    pub(crate) fn task(&self) -> Option<Option<&str>> {
+        match &self.0 {
+            Found::NotBindable => None,
+            Found::Refused(_) => Some(None),
+            Found::Seen { user, tasks, .. } => match tasks.as_slice() {
+                [one] if one.user == *user => Some(Some(one.task.as_str())),
+                _ => Some(None),
+            },
+        }
+    }
+
+    /// May a request that claims `claim` be served?
+    pub(crate) fn verdict(self, claim: Claim<'_>) -> Verdict {
+        match self.0 {
+            Found::NotBindable => Verdict::Serve { bound: false },
+            Found::Refused(why) => Verdict::Refuse(why),
+            Found::Seen {
+                user,
+                holders,
+                tasks,
+            } => match crate::agents::hook_auth::bind(&user, claim, holders, &tasks) {
+                Ok(()) => Verdict::Serve { bound: true },
+                Err(r) => Verdict::Refuse(r.code().to_string()),
+            },
+        }
+    }
+}
+
 impl Binder {
-    /// Whether a request of crewmate `crewmate_id`'s own token, made over the connection `peer` -> `local`, may be
-    /// served as the task `claim` names.
+    /// Ask who made a request of crewmate `crewmate_id`'s own token over the connection `peer` -> `local`.
     #[cfg(unix)]
-    pub(crate) async fn check(
+    pub(crate) async fn lookup(
         &self,
         hub: &Hub,
         crewmate_id: &str,
-        claim: Claim<'_>,
         peer: SocketAddr,
         local: SocketAddr,
-    ) -> Verdict {
+    ) -> Lookup {
         use crate::crew::spawn::client::Client;
         let store = &hub.crew.store;
         let Some((setup, iso)) = store.isolation().zip(store.isolated(crewmate_id)) else {
             // No helper: crewmates share the crew user, and there is nothing to bind to.
-            return Verdict::Serve { bound: false };
+            return Lookup(Found::NotBindable);
         };
         let client = Client::at(&setup.socket);
         // At most `MAX_IN_FLIGHT` lookups of one crewmate at once: a crewmate's processes can post as fast as they like,
@@ -153,11 +202,11 @@ impl Binder {
         // task that makes three tool calls at once is normal and a lookup takes milliseconds), but only a few may wait and
         // none for long: the rest are refused, so a flood from one crewmate costs that crewmate's calls only (#951, F3).
         let Some(_slot) = self.acquire(crewmate_id).await else {
-            return Verdict::Refuse("busy".into());
+            return Lookup(Found::Refused("busy".into()));
         };
         // After the place, so a helper that hangs holds at most this crewmate's few places for its 10 s, not every request.
         if !self.capable(hub, &client).await {
-            return Verdict::Serve { bound: false };
+            return Lookup(Found::NotBindable);
         }
         let mut tries = 0;
         let started = std::time::Instant::now();
@@ -171,7 +220,9 @@ impl Binder {
                 Ok(Err(e)) if retry_reason(&e).is_some() => {
                     tries += 1;
                     if tries >= BUSY_TRIES || started.elapsed() >= RETRY_FOR {
-                        return Verdict::Refuse(retry_reason(&e).unwrap_or("helper_busy").into());
+                        return Lookup(Found::Refused(
+                            retry_reason(&e).unwrap_or("helper_busy").into(),
+                        ));
                     }
                     tokio::time::sleep(BUSY_PAUSE).await;
                 }
@@ -185,27 +236,27 @@ impl Binder {
                     ) {
                         *self.mode.lock() = Mode::Unknown;
                     }
-                    return Verdict::Refuse(format!("helper_error: {e}"));
+                    return Lookup(Found::Refused(format!("helper_error: {e}")));
                 }
-                Err(e) => return Verdict::Refuse(format!("helper_error: {e}")),
+                Err(e) => return Lookup(Found::Refused(format!("helper_error: {e}"))),
             }
         };
-        match crate::agents::hook_auth::bind(&iso.user, claim, found.holders, &found.tasks) {
-            Ok(()) => Verdict::Serve { bound: true },
-            Err(r) => Verdict::Refuse(r.code().to_string()),
-        }
+        Lookup(Found::Seen {
+            user: iso.user,
+            holders: found.holders,
+            tasks: found.tasks,
+        })
     }
 
     #[cfg(not(unix))]
-    pub(crate) async fn check(
+    pub(crate) async fn lookup(
         &self,
         _hub: &Hub,
         _crewmate_id: &str,
-        _claim: Claim<'_>,
         _peer: SocketAddr,
         _local: SocketAddr,
-    ) -> Verdict {
-        Verdict::Serve { bound: false }
+    ) -> Lookup {
+        Lookup(Found::NotBindable)
     }
 
     /// [`Binder::slot`], waiting up to [`MAX_WAIT`] for one when the crewmate has [`MAX_IN_FLIGHT`] running, unless

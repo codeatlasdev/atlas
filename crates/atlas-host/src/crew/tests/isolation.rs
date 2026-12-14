@@ -195,6 +195,8 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &b, "t1");
     let store = crate::crew::store::CrewStore::new(&hostd);
     let (ta, tb) = (
         store.ensure_hook_token(&a).unwrap(),
@@ -714,6 +716,7 @@ async fn every_agent_route_reaches_its_handler_with_the_crewmates_own_token() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    super::fixture::log_live_task(&hostd, &a, "no-such-task");
     let store = crate::crew::store::CrewStore::new(&hostd);
     let ta = store.ensure_hook_token(&a).unwrap();
     let endpoint = std::fs::read_to_string(hostd.join("desktop/hook-endpoint.env")).unwrap();

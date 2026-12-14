@@ -177,6 +177,8 @@ struct Pending {
     /// What fired lately and when: a file's change time can lie within `SLACK` before the sync its own fire made, and
     /// a replay must not fire it a second time.
     fired: parking_lot::Mutex<std::collections::HashMap<String, SystemTime>>,
+    /// How long a fire is remembered: a backend's late report of a fired write comes within a few windows.
+    remember: Duration,
     /// When the latest change came in: a window does not end while changes are still arriving (a backend reports one
     /// write in two batches a moment apart, and a handed-over change starts a window earlier than its writer expects).
     last: parking_lot::Mutex<Option<std::time::Instant>>,
@@ -191,6 +193,7 @@ impl Default for Pending {
             events: Default::default(),
             synced: parking_lot::Mutex::new(SystemTime::now()),
             fired: Default::default(),
+            remember: (debounce() * 4).max(SLACK * 4),
             last: Default::default(),
             rescan: Default::default(),
             wake: Default::default(),
@@ -224,8 +227,7 @@ impl Pending {
         *self.synced.lock() = now;
         let mut taken = std::mem::take(&mut *self.events.lock());
         let mut fired = self.fired.lock();
-        let keep = (debounce() * 4).max(SLACK * 4);
-        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < keep));
+        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < self.remember));
         taken.retain(|p| {
             !fired.get(p).is_some_and(|at| {
                 // tree-access: a path under the one the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
@@ -747,11 +749,16 @@ mod tests {
 
     // #859: a restart's replay fires a file from its change time, and the backend then reports that same write as a
     // live event well after the 200 ms the fire was remembered for (a loaded machine: 0.3 s and more). One write, one task.
+    // The memory is the product's (5 s windows): the integration tests' shorter cadence is a process-wide setting, and
+    // under it (50 ms windows, a 200 ms memory) this test failed whenever it ran next to one of them (#1080).
     #[test]
     fn a_replayed_write_the_backend_reports_late_is_not_fired_twice() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("race.txt");
-        let pending = Pending::default();
+        let pending = Pending {
+            remember: Duration::from_secs(5) * 4,
+            ..Pending::default()
+        };
         std::fs::write(&file, "x").unwrap();
         let p = file.display().to_string();
         pending.replay(dir.path());

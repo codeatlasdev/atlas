@@ -183,6 +183,8 @@ test("Recruit makes the one crewmate_create with every field and opens its chat"
 		name: "Chopper",
 		role: "Fix failing CI",
 		agent: "omp",
+		// Headless: its reply and its steps stream into the chat (`crew_text`, run events), and its usage is counted.
+		engine: { kind: "omp" },
 		approval: "ask",
 		project: { kind: "git", url: "https://github.com/me/atlas.git" },
 		look: { tool: "wrench", outfit: "apron" },

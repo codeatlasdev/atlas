@@ -468,6 +468,9 @@ export class RecruitFlow {
 				name: d.name,
 				role: d.role,
 				agent: d.agent,
+				// Headless (hostd runs the engine's turns itself): the reply and every step stream into the chat as they
+				// happen, approvals outlast a closed app and usage is counted (docs/crew.md, "Durable approvals").
+				engine: { kind: d.agent },
 				look: d.look,
 				...(this.canAsk ? { approval: d.mode } : {}),
 				...(d.project ? { project: d.project } : {}),

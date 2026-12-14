@@ -5,19 +5,15 @@
 	 * button (a real button, visible on hover and on focus) and a right-click or Shift+F10 on the row.
 	 */
 	import type { Crewmate } from "#lib/stores/crew.svelte.ts";
-	import { normalizeLook } from "#lib/crew/look.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
 	import { plainText } from "#lib/plainText.ts";
 	import { rowIn } from "#lib/crew/motion.ts";
-	import { crossfade } from "svelte/transition";
-	import { cubicOut } from "svelte/easing";
 	import { Check, CircleX, TriangleAlert } from "@lucide/svelte";
 	import { ContextMenu } from "@codeatlasdev/ui";
 	import ModeBadge from "#lib/crew/chat/ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
-	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
@@ -59,20 +55,10 @@
 	const tag = $derived(roleTag(crewmate.role));
 	const icon = $derived(previewIcon(crewmate.last, crewmate.state));
 	const isWorking = $derived(crewmate.state === "working");
-	const crewmateColor = $derived(normalizeLook(crewmate.look, crewmate.id).color);
-	const key = $derived(crewmateKey(hostKey, crewmate.id));
 	/** Kinds the row says in words; working and needs you are the face and the dot. */
 	const tagged = $derived(
 		["paused", "archived", "failed", "stale", "offline", "queued", "unknown"].includes(presence.kind),
 	);
-
-	const [send, receive] = crossfade({
-		duration: 200,
-		easing: cubicOut,
-		fallback(node) {
-			return { duration: 150, css: (t) => `opacity: ${t}` };
-		},
-	});
 
 	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
 	function fmtTime(ts?: number): string {
@@ -92,17 +78,8 @@
 		<button class="row" class:active class:unread {onclick} aria-current={active ? "page" : undefined}>
 			<!-- Avatar with presence dot -->
 			<div class="avatar-wrap">
-				{#if isWorking}
-					<div class="avatar-dots" style:background={crewmateColor} in:receive={{ key }} out:send={{ key }}>
-						<span class="dot"></span>
-						<span class="dot"></span>
-						<span class="dot"></span>
-					</div>
-				{:else}
-					<div in:receive={{ key }} out:send={{ key }}>
-						<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={32} />
-					</div>
-				{/if}
+				<!-- The crewmate works in plain sight: its face scans while working, hops when it needs you, dozes offline. -->
+				<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={32} />
 				<span class="presence"><PresenceChip variant="dot" {presence} step={live.step} /></span>
 			</div>
 
@@ -204,49 +181,6 @@
 		bottom: -2px;
 		right: -2px;
 		display: flex;
-	}
-
-	/* Dots shown while working (crossfade with face) */
-	.avatar-dots {
-		width: 32px;
-		height: 32px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 4px;
-		border-radius: 50%;
-		background: color-mix(in oklab, var(--ca-outline-subtle) 40%, transparent);
-	}
-	.dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--ca-text-secondary);
-		animation: dot-bounce 1.2s ease-in-out infinite;
-	}
-	.dot:nth-child(2) {
-		animation-delay: 0.15s;
-	}
-	.dot:nth-child(3) {
-		animation-delay: 0.3s;
-	}
-	@keyframes dot-bounce {
-		0%,
-		80%,
-		100% {
-			transform: scale(0.8);
-			opacity: 0.5;
-		}
-		40% {
-			transform: scale(1.1);
-			opacity: 1;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.dot {
-			animation: none;
-			opacity: 0.8;
-		}
 	}
 
 	.row-body {

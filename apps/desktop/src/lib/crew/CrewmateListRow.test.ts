@@ -119,6 +119,8 @@ describe("the presence chip and the dimming", () => {
 			crewmate: { ...crewmate, state: "working", running_task: { id: "t1" } },
 		});
 		expect(working.target.querySelector(".preview").textContent.trim()).toBe("working…");
+		// The crewmate itself works in the row: its face stays (eyes scanning), never swapped for a typing blob.
+		expect(working.target.querySelector(".avatar-wrap svg[viewBox]")).not.toBeNull();
 		done();
 		const failed = setup({ crewmate: { ...crewmate, last: { text: "x", state: "failed", ts: 1 } } });
 		expect(chip(failed.target)).toBe("Failed");

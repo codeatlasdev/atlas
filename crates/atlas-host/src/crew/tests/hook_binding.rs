@@ -245,6 +245,9 @@ async fn a_lookup_that_runs_out_of_time_by_a_little_is_asked_again_and_the_bindi
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let a = create(&client, "A").await;
+    // Live tasks of the store: the binding serves a task the store says is running.
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &a, "t2");
     let (port, ta) = hook_of(&hostd, &a).await;
     let tok = (port.as_str(), ta.as_str());
     let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});

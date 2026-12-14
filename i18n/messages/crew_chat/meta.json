@@ -101,7 +101,6 @@
 	"crew_chat_task_review_profile_note": "Review card: why a change to the crew profile file matters",
 	"crew_chat_task_review_pull_request": "Label of the link to the pull request the finished task opened",
 	"crew_chat_task_review_title": "Heading of the card that lists what a finished task changed and proved i18n-distinct: a heading (a noun), not the verb of the tray's button",
-	"crew_chat_thread_empty": "Empty state of the task thread.",
 	"crew_chat_thread_jump_to_present": "Pill over the thread when the user scrolled up: jumps to the latest message.",
 	"crew_chat_thread_new": "Divider label before the tasks that arrived since the user last looked. Capital letters on purpose.",
 	"crew_chat_thread_task_history": "Accessible name of the scrolling task thread."

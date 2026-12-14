@@ -24,6 +24,8 @@
 		serverName: string;
 		/** Standing of the crewmate (already gated on the server's capability). */
 		status?: CrewmateStatus;
+		/** A message the person just sent has not become a task yet. */
+		sending?: boolean;
 		onsettings: () => void;
 		onterminal: () => void;
 		onstop: () => void;

@@ -451,9 +451,19 @@ class CrewStore {
 
 	// ─── tasks ────────────────────────────────────────────────────────────────
 
-	async sendTask(prompt: string, images: PendingImage[] = [], ui = false, dictated = false): Promise<void> {
-		if (!this.selected) return;
-		const { hostKey, crewmateId } = this.selected;
+	/**
+	 * Send a task to `to` (the open crewmate by default). Resolves with the task hostd made, already in the open
+	 * chat's list, so a bubble waiting for it can give way to it at once; the lists are read again behind it.
+	 */
+	async sendTask(
+		prompt: string,
+		images: PendingImage[] = [],
+		ui = false,
+		dictated = false,
+		to: { hostKey: string; crewmateId: string } | null = this.selected,
+	): Promise<CrewmateTask | undefined> {
+		if (!to) return;
+		const { hostKey, crewmateId } = to;
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		const route = { ...hostArgs(hostKey), id: crewmateId };
 		const attachments = await toSent(
@@ -463,21 +473,29 @@ class CrewStore {
 			route,
 		);
 		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
-		await withCommandId(`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${prompt}`, (command_id) =>
-			hostCall("crewmate_task", {
-				...route,
-				prompt,
-				source: "desktop",
-				tz,
-				attachments,
-				...(ui ? { ui } : {}),
-				// Part of the prompt was spoken: hostd tells the agent to expect homophones.
-				...(dictated ? { dictated } : {}),
-				command_id,
-			}),
+		const reply = await withCommandId(
+			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${prompt}`,
+			(command_id) =>
+				hostCall<{ task?: CrewmateTask } | null>("crewmate_task", {
+					...route,
+					prompt,
+					source: "desktop",
+					tz,
+					attachments,
+					...(ui ? { ui } : {}),
+					// Part of the prompt was spoken: hostd tells the agent to expect homophones.
+					...(dictated ? { dictated } : {}),
+					command_id,
+				}),
 		);
-		await this.refreshHost(hostKey);
-		await this.loadTasks();
+		const task = reply?.task ? normalizeTask(reply.task) : undefined;
+		const open = () => this.selected?.hostKey === hostKey && this.selected.crewmateId === crewmateId;
+		if (task && open()) this.tasks = mergeTasks(this.tasks, [task]);
+		const refresh = this.refreshHost(hostKey).then(() => (open() ? this.loadTasks() : undefined));
+		// A reply without the task (an older hostd) is read back from the list before the caller sees it sent.
+		if (task) void refresh;
+		else await refresh;
+		return task;
 	}
 
 	async cancelTask(taskId: string): Promise<void> {
@@ -499,12 +517,20 @@ class CrewStore {
 		return r.tasks.map(normalizeTask);
 	}
 
+	/** The latest `loadTasks`: an answer to an older one is for a list nobody is waiting for. */
+	#taskReads = 0;
+
 	async loadTasks(): Promise<void> {
 		if (!this.selected) return;
+		const { hostKey, crewmateId } = this.selected;
+		const read = ++this.#taskReads;
 		this.tasksLoading = true;
 		try {
-			const { hostKey, crewmateId } = this.selected;
-			this.tasks = await this.fetchTasks(hostKey, crewmateId, 100);
+			const list = await this.fetchTasks(hostKey, crewmateId, 100);
+			// The person moved on (another crewmate, or a newer read of this one): this list is not theirs any more.
+			const now = this.selected;
+			if (read !== this.#taskReads || now?.hostKey !== hostKey || now.crewmateId !== crewmateId) return;
+			this.tasks = list;
 			// The newest few show their tool rows: read them back when the desktop did not see them run.
 			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
 			// A reply being written when the chat opens: read what hostd holds of it, the pushes carry the rest.
@@ -513,7 +539,7 @@ class CrewStore {
 		} catch {
 			// keep stale tasks on error
 		} finally {
-			this.tasksLoading = false;
+			if (read === this.#taskReads) this.tasksLoading = false;
 		}
 	}
 
@@ -1004,9 +1030,13 @@ class CrewStore {
 
 	async select(hostKey: string, crewmateId: string): Promise<void> {
 		const entry = this.servers.find((h) => h.key === hostKey);
+		const moved = this.selected?.hostKey !== hostKey || this.selected.crewmateId !== crewmateId;
 		this.selected = entry ? { hostKey, crewmateId, hostName: entry.name } : null;
+		// The previous crewmate's tasks must not show under the new name while its own are read.
+		if (moved) this.tasks = [];
 		if (this.selected) await this.loadTasks();
-		if (this.selected) this.markRead(hostKey, crewmateId);
+		const now = this.selected;
+		if (now?.hostKey === hostKey && now.crewmateId === crewmateId) this.markRead(hostKey, crewmateId);
 	}
 
 	/** ⌘n in the Crew workspace: the n-th crewmate of the sidebar (1-based); `last` for ⌘9. */

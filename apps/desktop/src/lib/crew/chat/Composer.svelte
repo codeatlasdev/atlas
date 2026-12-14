@@ -11,7 +11,7 @@
 	import type { Dictation, Target } from "#lib/crew/voice/dictation.svelte.ts";
 	import { DICTATION_STROKE, clock, endsDictationHold, isDictationKey } from "#lib/crew/voice/key.ts";
 	import { dictationKey } from "#lib/crew/voice/mode.svelte.ts";
-	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
+	import { IS_MAC, kbd, label as keyLabel } from "#lib/keys.ts";
 	import ImageThumb from "./ImageThumb.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -35,6 +35,8 @@
 		footer?: Snippet;
 		/** The microphone: hold to talk, the text lands in the box. Without it there is no mic button. */
 		dictation?: Dictation;
+		/** The crewmate is running a task: show the steer-vs-queue hint when the user starts typing. */
+		working?: boolean;
 		/** Nothing can be typed or sent (an archived crewmate takes no tasks); `placeholder` says why. */
 		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
@@ -57,6 +59,7 @@
 		footer,
 		dictation,
 		dictationUnsupported = false,
+		working = false,
 		disabled = false,
 		onstop,
 		onsend,
@@ -141,6 +144,11 @@
 	}
 
 	const shortcut = keyLabel(DICTATION_STROKE, IS_MAC);
+	/** Steer hint keys: Enter steers, Cmd/Ctrl+Enter queues. */
+	const steerHintSendKey = kbd("enter", IS_MAC);
+	const steerHintQueueKey = kbd("cmd-enter", IS_MAC);
+	/** Show the steer hint when working and the user has typed something (or is focused with something in the box). */
+	const showSteerHint = $derived(working && focused && !!value.trim());
 
 	/** Fit the box to its text on every change of `value`, typed or set by code. Growing only on `input`
 	 *  left the box two lines tall after a send cleared it, and after a pick or "edit" filled it. */
@@ -310,10 +318,12 @@
 			<ArrowUp size={15} />
 		</button>
 	</div>
-	{#if footer || queued > 0}
+	{#if footer || queued > 0 || showSteerHint}
 		<div class="foot">
 			{@render footer?.()}
-			{#if queued > 0}
+			{#if showSteerHint}
+				<div class="steer-hint">{m.crew_chat_composer_hint_steer({ send_key: steerHintSendKey, queue_key: steerHintQueueKey })}</div>
+			{:else if queued > 0}
 				<div class="queue-hint">{m.crew_chat_composer_queued_tasks({ count: queued })}</div>
 			{/if}
 		</div>
@@ -463,6 +473,17 @@
 		font-size: 11px;
 		color: var(--ca-text-secondary);
 		text-align: right;
+	}
+	.steer-hint {
+		margin-left: auto;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+		text-align: right;
+		animation: hint-fadein 120ms ease both;
+	}
+	@keyframes hint-fadein {
+		from { opacity: 0; }
+		to { opacity: 1; }
 	}
 	.sr-only {
 		position: absolute;

@@ -16,6 +16,7 @@
 	"crew_chat_composer_attach": "Accessible name of the + button of the message box: opens the image picker.",
 	"crew_chat_composer_attach_images": "Accessible name of the hidden file input of the message box.",
 	"crew_chat_composer_attached_images": "Accessible name of the list of images attached to a task, pending or sent.",
+	"crew_chat_composer_hint_steer": "Hint shown below the composer when the crewmate is working and the user starts typing; explains steer vs queue semantics. send_key = Enter label, queue_key = Cmd/Ctrl+Enter label",
 	"crew_chat_composer_queued_tasks": "Hint under the message box: how many tasks wait behind the running one. Shown only when above zero.",
 	"crew_chat_composer_remove_image": "Accessible name of the small button that removes one pending image; {name} is the file name.",
 	"crew_chat_composer_send": "Accessible name of the send button of the message box.",

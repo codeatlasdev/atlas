@@ -16,6 +16,7 @@
 	"crew_chat_composer_attach": "Attach",
 	"crew_chat_composer_attach_images": "Attach images",
 	"crew_chat_composer_attached_images": "Attached images",
+	"crew_chat_composer_hint_steer": "{send_key} steers · {queue_key} queues",
 	"crew_chat_composer_queued_tasks": [
 		{
 			"declarations": [

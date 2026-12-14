@@ -206,20 +206,21 @@
 				>
 					{#snippet pending()}<div class="thread-pending" aria-hidden="true"></div>{/snippet}
 				</Lazy>
-				<Composer
-					bind:value={chat.prompt}
-					{placeholder}
-					disabled={status === "archived" || !hostOnline}
-					label={m.crew_workspace_crewmate_view_task_prompt_label()}
-					hook="task"
-					onstop={crewmate.running_task ? () => void offerStop() : undefined}
-					onfiles={(files) => void chat.attach(files)}
-					dictation={chat.dictation}
-					dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
-					images={chat.images}
-					onremoveimage={(i) => chat.removeImage(i)}
-					queued={queuedCount}
-					onsend={() => void chat.send()}
+			<Composer
+				bind:value={chat.prompt}
+				{placeholder}
+				disabled={status === "archived" || !hostOnline}
+				label={m.crew_workspace_crewmate_view_task_prompt_label()}
+				hook="task"
+				working={crewmate.state === "working" || crewmate.state === "needs_you"}
+				onstop={crewmate.running_task ? () => void offerStop() : undefined}
+				onfiles={(files) => void chat.attach(files)}
+				dictation={chat.dictation}
+				dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
+				images={chat.images}
+				onremoveimage={(i) => chat.removeImage(i)}
+				queued={queuedCount}
+				onsend={() => void chat.send()}
 				>
 					{#snippet footer()}
 						<span class="foot-controls"><ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} /></span>

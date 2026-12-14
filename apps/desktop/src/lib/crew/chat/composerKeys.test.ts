@@ -119,6 +119,37 @@ describe("Escape", () => {
 	});
 });
 
+describe("steer hint", () => {
+	test("appears when working=true and the box is focused with text", () => {
+		const { target, box } = setup({ working: true, value: "steer me" });
+		// Focus the textarea to trigger the hint
+		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+		flushSync();
+		expect(target.querySelector(".steer-hint")).not.toBeNull();
+	});
+
+	test("absent when working=false (idle crewmate)", () => {
+		const { target, box } = setup({ working: false, value: "type something" });
+		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+		flushSync();
+		expect(target.querySelector(".steer-hint")).toBeNull();
+	});
+
+	test("absent when the box is empty even if working", () => {
+		const { target, box } = setup({ working: true, value: "" });
+		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
+		flushSync();
+		expect(target.querySelector(".steer-hint")).toBeNull();
+	});
+
+	test("absent when not focused even if working with text", () => {
+		const { target } = setup({ working: true, value: "ready to send" });
+		// No focus event fired — box defaults to unfocused
+		flushSync();
+		expect(target.querySelector(".steer-hint")).toBeNull();
+	});
+});
+
 describe("disabled", () => {
 	test("a box that cannot take a message is disabled and says why through its placeholder", () => {
 		const { box, target } = setup({ disabled: true, placeholder: "The crew server is offline" });

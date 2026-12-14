@@ -6,6 +6,7 @@
  * story does.
  */
 import { m } from "#lib/i18n/m.ts";
+import { currentRow, pendingApprovals, type RunState } from "./runEvents.ts";
 
 /** Last path segment; omp's hashline edits name the target "[path#TAG]", so the brackets and tag go first. */
 const base = (p: string) => {
@@ -66,28 +67,68 @@ export function stepPhrase(step: string | undefined): string {
 	return m.crew_workspace_step_using_tool({ tool: name });
 }
 
-/** Shown while the agent is between tool calls (thinking, reading its own output, planning the next move). */
-export const idleWords = (): string[] => [
-	m.crew_chat_setup_conversation_thinking(),
-	m.crew_workspace_step_planning(),
-	m.crew_workspace_step_looking_around(),
-	m.crew_chat_header_working(),
-	m.crew_workspace_step_figuring_it_out(),
-	m.crew_workspace_step_almost_there(),
-];
-
-/** How long a real step stays on the line before idle words take over, and how long each idle word stays. */
+/** How long a recorded step stays on the line of a server that sends no run events; after that the line is the one honest word. */
 const STEP_HOLD_MS = 4000;
-const IDLE_WORD_MS = 2600;
 
-/**
- * The working line: the latest step while it is fresh, then idle words that change every few seconds. Picked from the
- * clock alone, so every re-render in the same slot shows the same word.
- */
+/** The working line of a task from its legacy steps (a server without run events): the latest step while fresh, else "Thinking". */
 export function workingLabel(step: string | undefined, stepAt: number | undefined, now: number): string {
 	if (step && stepAt !== undefined && now - stepAt < STEP_HOLD_MS) return stepPhrase(step);
-	const words = idleWords();
-	return words[Math.floor(now / IDLE_WORD_MS) % words.length];
+	return m.crew_chat_setup_conversation_thinking();
+}
+
+/** What the working line says, and what it is about. */
+export interface WorkingLine {
+	label: string;
+	/** When what the label names began (ms), so the line can tick its own elapsed time; absent when it names no span. */
+	since?: number;
+	/** The task is held on a person or on other work: nothing is moving, so the line does not animate. */
+	waiting: boolean;
+}
+
+/**
+ * The working line from what is really going on, by priority: a call held for the person's OK, a question the crewmate
+ * asked, delegated work it waits for, the tool it is in the middle of, the latest recorded step, one honest word.
+ * Never a word the clock picked.
+ */
+export function workingLine(o: {
+	run?: RunState;
+	/** The tool of a call held for the person (hostd's pending approval), when it is known before the run events say it. */
+	heldTool?: string;
+	/** The agent's question is open (`task.ask` not yet answered). */
+	asking: boolean;
+	step?: string;
+	stepAt?: number;
+	now: number;
+}): WorkingLine {
+	const held = pendingApprovals(o.run)[0];
+	if (o.heldTool !== undefined || held || (o.run?.phase === "waiting" && o.run.waitingOn === "call")) {
+		const tool = toolName(o.heldTool ?? held?.tool ?? "");
+		return {
+			label: tool ? m.crew_live_waiting_ok({ tool }) : m.crew_live_waiting_ok_call(),
+			waiting: true,
+			since: held?.heldAt,
+		};
+	}
+	if (o.asking || (o.run?.phase === "waiting" && o.run.waitingOn === "question")) {
+		return { label: m.crew_live_has_question(), waiting: true };
+	}
+	if (o.run?.phase === "waiting" && o.run.waitingOn === "child") {
+		return { label: m.crew_live_waiting_child(), waiting: true };
+	}
+	const row = currentRow(o.run);
+	if (row) {
+		return {
+			label: stepPhrase(`${row.tool} ${row.summary ?? ""}`),
+			since: row.startedAt || undefined,
+			waiting: false,
+		};
+	}
+	return { label: workingLabel(o.step, o.stepAt, o.now), waiting: false };
+}
+
+/** A tool's own name for a person: the last segment of an MCP id (`mcp__atlas__capture` is `capture`). */
+export function toolName(tool: string): string {
+	return tool.split("__").pop()!.replace(/[_-]+/g, " ");
 }
 
 export interface StepGroup<S> {

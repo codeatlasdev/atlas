@@ -142,6 +142,9 @@ interface ServerEntry {
 	error?: string;
 }
 
+/** How long the streamed text of a settled task waits for the task itself before it is let go (the task is read a round trip after the event). */
+const TEXT_GRACE_MS = 10_000;
+
 /** Build the `host` routing arg for `hostCall`; omit entirely for local. */
 function hostArgs(key: string): Record<string, unknown> {
 	return key ? { host: key } : {};
@@ -505,6 +508,7 @@ class CrewStore {
 		try {
 			const { hostKey, crewmateId } = this.selected;
 			this.tasks = await this.fetchTasks(hostKey, crewmateId, 100);
+			this.pruneTexts();
 			// The newest few show their tool rows: read them back when the desktop did not see them run.
 			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
 			// A reply being written when the chat opens: read what hostd holds of it, the pushes carry the rest.
@@ -531,13 +535,28 @@ class CrewStore {
 		const prior = this.runs[line.task_id];
 		const out = applyRun(prior, line);
 		if (out.state !== prior) this.runs[line.task_id] = out.state;
-		// The reply as it was written gives way to the task's own once it settles.
+		// The reply as it was written gives way to the task's own once it settles. Not at this event: the task itself
+		// arrives a round trip later and, until it does, the text is all the thread has to show (it would blink out and
+		// back). It goes where the settled task is merged (`pruneTexts`); a task no open chat holds has no merge, and a
+		// task that never arrives is let go after a while.
 		if (["done", "failed", "cancelled"].includes(out.state.phase ?? "") && this.texts[line.task_id]) {
-			delete this.texts[line.task_id];
+			const taskId = line.task_id;
+			// hostd pushes the settled task first, so it may be here already; one still `running` is the one to wait for.
+			if (this.tasks.some((t) => t.id === taskId && t.state === "running")) {
+				setTimeout(() => delete this.texts[taskId], TEXT_GRACE_MS);
+			} else delete this.texts[taskId];
 		}
 		if (!out.gap) return;
 		if (this.#resyncing.has(line.task_id)) this.#regap.add(line.task_id);
 		else await this.resyncRun(line.crewmate_id, line.task_id);
+	}
+
+	/** Let go of the streamed text of every task of the open chat that is no longer running: its own reply is on screen. */
+	private pruneTexts(): void {
+		for (const id of Object.keys(this.texts)) {
+			const t = this.tasks.find((x) => x.id === id);
+			if (t && t.state !== "running") delete this.texts[id];
+		}
 	}
 
 	/**
@@ -768,6 +787,7 @@ class CrewStore {
 		for (const [crewmateId, tasks] of byCrewmate) {
 			if (selected?.hostKey === key && selected.crewmateId === crewmateId) {
 				this.tasks = mergeTasks(this.tasks, tasks);
+				this.pruneTexts();
 			}
 			const bk = crewmateKey(key, crewmateId);
 			if (this.boardTasks.has(bk)) {

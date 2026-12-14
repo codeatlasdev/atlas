@@ -39,6 +39,11 @@ export interface TextMessage {
 	chars: number;
 	ended: boolean;
 	truncated: boolean;
+	/**
+	 * The newest `crew_run` number when the message began: it stands after the events up to that number. Absent for a
+	 * message only read back with `crew_text_since`, which does not say (it is then placed after what is known).
+	 */
+	afterSeq?: number;
 }
 
 /** What the desktop holds of one running task's reply. */
@@ -95,6 +100,7 @@ export function applyChunk(state: TaskText | undefined, chunk: TextChunk): { sta
 			chars: chars(chunk.text),
 			ended: chunk.end,
 			truncated: chunk.truncated,
+			...(chunk.after_seq > 0 ? { afterSeq: chunk.after_seq } : {}),
 		};
 		return { state: { messages: [...s.messages, m] }, gap: false };
 	}
@@ -159,10 +165,9 @@ export function applySince(state: TaskText | undefined, reply: TextSince): TaskT
 	return s;
 }
 
-/** What the thread shows while the reply is being written: the newest message so far, `undefined` before any. */
-export function liveText(state: TaskText | undefined): string | undefined {
-	const last = state?.messages.at(-1);
-	return last && last.text !== "" ? last.text : undefined;
+/** The messages of the reply heard so far that have any text, oldest first. */
+export function heardMessages(state: TaskText | undefined): TextMessage[] {
+	return state?.messages.filter((m) => m.text !== "") ?? [];
 }
 
 /** Where to read from when a chunk left a hole: the message and how many characters of it are held. */

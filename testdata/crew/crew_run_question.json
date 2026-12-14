@@ -1,0 +1,36 @@
+[
+  {
+    "crewmate_id": "crewmate-fixture",
+    "ev": "crew_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "seq": 1,
+    "task_id": "task-asking",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-fixture",
+    "ev": "crew_run",
+    "event": {
+      "on": "question",
+      "phase": "waiting",
+      "type": "phase"
+    },
+    "seq": 2,
+    "task_id": "task-asking",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-fixture",
+    "ev": "crew_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "seq": 3,
+    "task_id": "task-asking",
+    "ts": 1700000000
+  }
+]

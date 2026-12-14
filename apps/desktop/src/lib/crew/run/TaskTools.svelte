@@ -1,26 +1,57 @@
 <!--
-	What a crewmate did for a task, before its reply: the tool rows with their status when the crew server sends run
-	events (`crew_run`), else the sections of steps an older server gives (`TaskWork`).
+	What a crewmate did and said for a task, in the order it happened: its tool rows, the answers to the calls held for a
+	person, and every message it wrote (the open one growing under a caret), from the run events and the streamed reply
+	(`crew_run`, `crew_text`). A server without run events gives the sections of steps instead (`TaskWork`).
 -->
 <script lang="ts">
 	import type { CrewmateStep } from "#lib/crew.ts";
-	import { toolRows } from "#lib/crew/runEvents.ts";
 	import TaskWork from "#lib/crew/TaskWork.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import ApprovalRow from "./ApprovalRow.svelte";
+	import StreamMarkdown from "./StreamMarkdown.svelte";
 	import ToolRows from "./ToolRows.svelte";
+	import { buildTimeline } from "./timeline.ts";
 
 	let {
 		taskId,
 		steps,
 		title,
 		running,
-	}: { taskId: string; steps: CrewmateStep[]; title?: string; running: boolean } = $props();
+		now,
+	}: { taskId: string; steps: CrewmateStep[]; title?: string; running: boolean; now?: number } = $props();
 
-	const rows = $derived(toolRows(crew.runs[taskId]));
+	const items = $derived(buildTimeline(crew.runs[taskId], crew.texts[taskId], !running));
+	/** Messages are the reply as it is written: once the task settled, the task's own reply is the one shown. */
+	const keyOf = (item: (typeof items)[number], i: number) =>
+		item.kind === "text"
+			? "m:" + item.id
+			: item.kind === "tools"
+				? `t:${item.rows[0].callId}:${item.rows[0].seq ?? i}`
+				: `a:${item.entry.req}:${item.entry.seq}`;
+	const shown = $derived(running ? items : items.filter((i) => i.kind !== "text"));
 </script>
 
-{#if rows.length > 0}
-	<ToolRows {rows} />
+{#if shown.length > 0}
+	{#each shown as item, i (keyOf(item, i))}
+		{#if item.kind === "text"}
+			<div class="msg-text"><StreamMarkdown text={item.text} open={item.open} /></div>
+		{:else if item.kind === "tools"}
+			<ToolRows rows={item.rows} {now} />
+		{:else}
+			<ApprovalRow
+				tool={item.entry.tool}
+				decision={item.entry.decision ?? ""}
+				source={item.entry.source ?? ""}
+				at={item.entry.resolvedAt ?? 0}
+			/>
+		{/if}
+	{/each}
 {:else}
 	<TaskWork {steps} {title} {running} />
 {/if}
+
+<style>
+	.msg-text {
+		margin: 6px 0;
+	}
+</style>

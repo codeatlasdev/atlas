@@ -40,14 +40,18 @@ export function groupTasks(tasks: CrewmateTask[]): Array<{ task: CrewmateTask; g
 	});
 }
 
+/** What was unread when a chat was opened: newer than `seen` (the last one read before) and up to `upTo` (the newest then). */
+export interface UnreadMark {
+	seen: number;
+	upTo: number;
+}
+
 /**
- * Find the first unread task index.
- * Tasks must be ordered oldest-first.
- * Both `t.ts` and `lastSeenTs` are in milliseconds (converted at the store boundary).
- * Returns -1 if lastSeenTs === 0 or all tasks are seen.
+ * Where the "New" divider goes in a chat (tasks oldest first, `ts` in ms like the mark): above the first task that was
+ * unread when the chat was opened. A task that arrives while it is open, one you send included, is read as it comes and
+ * never moves the divider. -1 when nothing was unread, or the crewmate was never opened before (`seen` 0).
  */
-export function firstUnreadIndex(tasks: CrewmateTask[], lastSeenTs: number): number {
-	if (lastSeenTs === 0) return -1;
-	const idx = tasks.findIndex((t) => t.ts > lastSeenTs);
-	return idx;
+export function unreadDividerIndex(tasks: CrewmateTask[], mark: UnreadMark | null): number {
+	if (!mark || mark.seen === 0) return -1;
+	return tasks.findIndex((t) => t.ts > mark.seen && t.ts <= mark.upTo);
 }

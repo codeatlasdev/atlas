@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, test, expect } from "bun:test";
-import { roleTag, previewIcon, groupTasks, firstUnreadIndex } from "./crewLogic.ts";
+import { roleTag, previewIcon, groupTasks, unreadDividerIndex } from "./crewLogic.ts";
 
 describe("roleTag", () => {
 	test("extracts token before colon", () => {
@@ -109,7 +109,7 @@ describe("groupTasks", () => {
 	});
 });
 
-describe("firstUnreadIndex", () => {
+describe("the New divider of a chat", () => {
 	const base = { id: "", source: "desktop" as const, prompt: "", state: "done" as const };
 	const tasks = [
 		{ ...base, id: "1", ts: 100_000 },
@@ -117,31 +117,21 @@ describe("firstUnreadIndex", () => {
 		{ ...base, id: "3", ts: 300_000 },
 	];
 
-	test("lastSeenTs=0 → -1 (never seen)", () => {
-		expect(firstUnreadIndex(tasks, 0)).toBe(-1);
+	test("sits above the first task that was unread when the chat opened", () => {
+		expect(unreadDividerIndex(tasks, { seen: 50_000, upTo: 300_000 })).toBe(0);
+		expect(unreadDividerIndex(tasks, { seen: 150_000, upTo: 300_000 })).toBe(1);
 	});
 
-	test("all tasks seen → -1", () => {
-		expect(firstUnreadIndex(tasks, 300_000)).toBe(-1);
+	test("a task sent while the chat is open is not new: the divider stays off when nothing was unread", () => {
+		// Opened with everything read (seen = upTo = 200 000), then task 3 was sent from this chat.
+		expect(unreadDividerIndex(tasks, { seen: 200_000, upTo: 200_000 })).toBe(-1);
+		// Opened with task 2 unread: task 3, sent afterwards, does not move the divider.
+		expect(unreadDividerIndex(tasks, { seen: 100_000, upTo: 200_000 })).toBe(1);
 	});
 
-	test("all tasks seen (ts > max) → -1", () => {
-		expect(firstUnreadIndex(tasks, 9_999_000)).toBe(-1);
-	});
-
-	test("first task unread → 0", () => {
-		expect(firstUnreadIndex(tasks, 50_000)).toBe(0);
-	});
-
-	test("middle task unread → correct index", () => {
-		expect(firstUnreadIndex(tasks, 150_000)).toBe(1);
-	});
-
-	test("last task unread → 2", () => {
-		expect(firstUnreadIndex(tasks, 250_000)).toBe(2);
-	});
-
-	test("empty tasks → -1", () => {
-		expect(firstUnreadIndex([], 100_000)).toBe(-1);
+	test("none for a crewmate never opened before, for no mark, and for no tasks", () => {
+		expect(unreadDividerIndex(tasks, { seen: 0, upTo: 300_000 })).toBe(-1);
+		expect(unreadDividerIndex(tasks, null)).toBe(-1);
+		expect(unreadDividerIndex([], { seen: 1, upTo: 300_000 })).toBe(-1);
 	});
 });

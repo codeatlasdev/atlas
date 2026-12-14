@@ -30,6 +30,7 @@ import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.t
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
+import type { UnreadMark } from "#lib/crew/crewLogic.ts";
 import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
@@ -1059,11 +1060,19 @@ class CrewStore {
 		const entry = this.servers.find((h) => h.key === hostKey);
 		const moved = this.selected?.hostKey !== hostKey || this.selected.crewmateId !== crewmateId;
 		this.selected = entry ? { hostKey, crewmateId, hostName: entry.name } : null;
+		// What was read before this visit: the "New" divider marks what came after it, as the chat was when opened.
+		const seen = this.#lastSeen.get(crewmateKey(hostKey, crewmateId)) ?? 0;
 		// The previous crewmate's tasks must not show under the new name while its own are read.
-		if (moved) this.tasks = [];
+		if (moved) {
+			this.tasks = [];
+			this.unreadMark = null;
+		}
 		if (this.selected) await this.loadTasks();
 		const now = this.selected;
-		if (now?.hostKey === hostKey && now.crewmateId === crewmateId) this.markRead(hostKey, crewmateId);
+		if (now?.hostKey === hostKey && now.crewmateId === crewmateId) {
+			if (moved) this.unreadMark = { seen, upTo: Math.max(0, ...this.tasks.map((t) => t.ts)) };
+			this.markRead(hostKey, crewmateId);
+		}
 	}
 
 	/** ⌘n in the Crew workspace: the n-th crewmate of the sidebar (1-based); `last` for ⌘9. */
@@ -1106,11 +1115,8 @@ class CrewStore {
 		saveSeen(localStorage, hostKey, crewmateId, ts);
 	}
 
-	/** Last-seen ts (ms) for the selected crewmate — passed to CrewmateView for the unread divider. */
-	get selectedLastSeen(): number {
-		if (!this.selected) return 0;
-		return this.#lastSeen.get(crewmateKey(this.selected.hostKey, this.selected.crewmateId)) ?? 0;
-	}
+	/** What was unread when the open chat was opened, for its "New" divider (`unreadDividerIndex`); fixed for the visit. */
+	unreadMark = $state<UnreadMark | null>(null);
 	/** Fetch agent integrations from a specific host (used by the New Crewmate dialog). */
 	async getServerIntegrations(hostKey: string): Promise<AgentIntegration[]> {
 		const r = await hostCall<{ agents: AgentIntegration[] }>("agent_integrations", hostArgs(hostKey));

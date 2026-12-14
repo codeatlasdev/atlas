@@ -13,7 +13,7 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { normalizeLook } from "#lib/crew/look.ts";
-	import { firstUnreadIndex } from "#lib/crew/crewLogic.ts";
+	import { unreadDividerIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
@@ -56,7 +56,12 @@
 		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
 	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first
-	const unreadIdx = $derived(firstUnreadIndex(orderedTasks, crew.selectedLastSeen));
+	const unreadIdx = $derived(unreadDividerIndex(orderedTasks, crew.unreadMark));
+	// The open chat is being read: what arrives in it is never left unread (no dot on its row, no divider next time).
+	$effect(() => {
+		const c = crewmate;
+		if (c?.last?.ts) untrack(() => crew.markRead(hostKey, c.id));
+	});
 
 	const agentLabel = $derived(
 		crewmate

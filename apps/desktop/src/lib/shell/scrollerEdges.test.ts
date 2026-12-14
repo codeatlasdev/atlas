@@ -189,3 +189,17 @@ test("once stopped, no edit, scroll, wheel, blur or pending re-measure reaches t
 	// What the page told the engine before is forgotten: a new init tells it the scrollers again, unchanged or not.
 	expect(calls.slice(before).filter((c) => c.cmd === "swipe_zones").length).toBe(1);
 });
+
+test("a stop while the init still waits for the shell wins: the init ends without turning tracking on", async () => {
+	stopNativeSwipe();
+	document.body.append(scroller("cm-scroller", { scrollLeft: 300 }));
+	const before = calls.length;
+	const init = initNativeSwipe(); // waiting for `swipe_native`
+	stopNativeSwipe();
+	await init;
+	expect(nativeActive()).toBe(false);
+	window.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 1 }));
+	window.dispatchEvent(new Event("blur"));
+	await run(500);
+	expect(calls.slice(before)).toEqual([]);
+});

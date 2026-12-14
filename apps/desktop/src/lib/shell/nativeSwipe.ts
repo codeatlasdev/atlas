@@ -58,21 +58,24 @@ export const nativeActive = () => native;
 export function initNativeSwipe(): Promise<void> {
 	ready ??= (async () => {
 		if (!("__TAURI_INTERNALS__" in window)) return;
-		try {
-			native = await invoke<boolean>("swipe_native");
-		} catch {
-			native = false;
-		}
-		if (!native) return;
+		// A stop during one of the awaits below wins: this run turns nothing on and drops what it subscribed.
 		const run = new AbortController();
 		started = run;
-		const frames = await listen<SwipeFrame>("swipe://frame", (e) => {
-			for (const x of entries) if (matches(x, e.payload)) x.spec.onFrame(e.payload);
+		const on = await invoke<boolean>("swipe_native").catch(() => false);
+		if (!on || run.signal.aborted) return;
+		native = true;
+		const subscribe = async <T>(event: string, handle: (p: T) => void) => {
+			const off = await listen<T>(event, (e) => handle(e.payload));
+			if (run.signal.aborted) off();
+			else run.signal.addEventListener("abort", off);
+		};
+		await subscribe<SwipeFrame>("swipe://frame", (p) => {
+			for (const x of entries) if (matches(x, p)) x.spec.onFrame(p);
 		});
-		const commits = await listen<SwipeCommit>("swipe://commit", (e) => {
-			for (const x of entries) if (matches(x, e.payload)) x.spec.onCommit(e.payload);
+		await subscribe<SwipeCommit>("swipe://commit", (p) => {
+			for (const x of entries) if (matches(x, p)) x.spec.onCommit(p);
 		});
-		run.signal.addEventListener("abort", () => (frames(), commits()));
+		if (run.signal.aborted) return;
 		watchScrollers(run.signal);
 		push();
 	})();

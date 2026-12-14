@@ -35,10 +35,6 @@
 		"distinct": "the footer button, not an engine badge"
 	},
 	"crew_onboarding_primary_not_checked": "The {status} of the engine hint when the engine was never checked.",
-	"crew_onboarding_primary_open_chat": {
-		"description": "Primary footer button of the last step: opens the first crewmate's chat.",
-		"maxLength": 22
-	},
 	"crew_onboarding_primary_pick_engine_back": "Hint above the disabled Open chat button when no engine was picked.",
 	"crew_onboarding_primary_pick_engine_reason": "Hint above the disabled Continue button of the engine step.",
 	"crew_onboarding_ready_hero_crewmate_name": "Name of the example crewmate in the last step's art; shown in bold before the line that says it is online.",

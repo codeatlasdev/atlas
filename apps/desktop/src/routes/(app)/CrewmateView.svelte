@@ -12,18 +12,16 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
-	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { normalizeLook } from "#lib/crew/look.ts";
 	import { firstUnreadIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
-	import { normalizeStep } from "#lib/crew/crewSetup.ts";
 	import CrewmateSettingsDialog from "#lib/crew/settings/CrewmateSettingsDialog.svelte";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Composer from "#lib/crew/chat/Composer.svelte";
 	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
-	import SetupConversation from "#lib/crew/chat/SetupConversation.svelte";
+	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { parseAsk } from "#lib/crew/chat/parseAsk.ts";
@@ -63,12 +61,6 @@
 	const runningStart = $derived(
 		crewmate?.running_task ? tasks.find((t) => t.id === crewmate.running_task!.id)?.started_at : undefined,
 	);
-
-	/** IDE projects for the setup conversation's project question. */
-	const ideProjects = $derived(
-		ws.doc.worktrees.map((w) => ({ id: w.id, name: w.name, path: w.path, branch: w.branch ?? "" })),
-	);
-	const setupStep = $derived(normalizeStep(crewmate?.setup_step));
 
 	// Reset approvedReqs when the selected crewmate changes; a dictation in flight belongs to the one it started
 	// in (its audio goes to that crewmate's server), so it ends here and the microphone is released.
@@ -171,8 +163,8 @@
 
 		<!-- --crew: this crewmate's own colour, so your bubbles and the composer match the crewmate you're talking to. -->
 		<div class="chat-col" style:--crew={normalizeLook(crewmate.look, crewmate.id).color}>
-			{#if setupStep}
-				<SetupConversation {crewmate} step={setupStep} {ideProjects} />
+			{#if crewmate.setup_step}
+				{#key crewmate.id}<FinishSetup {crewmate} {hostKey} />{/key}
 			{:else}
 				<!-- The thread renders replies as markdown, which pulls in the parsers and every language pack: its
 				     chunk loads when a chat opens, not at startup. The empty box keeps the composer where it goes. -->

@@ -1,12 +1,12 @@
 /**
- * Crew workspace actions: recruit a new crewmate (on the first reachable crew server, reusing its engine) and delete
- * one. `recruit.creating` is the in-flight flag the buttons disable on.
+ * Crew workspace actions: start recruiting a crewmate (the recruit panel; nothing is created until its offer is
+ * accepted) and the row menu's actions.
  */
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
-import { randomLook } from "#lib/crew/look.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
-import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
+import { pickCrewServer, type RecruitSeed } from "#lib/crew/recruit/recruit.svelte.ts";
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { parseProjectsInput, type GroupAction } from "#lib/crew/groups.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -14,41 +14,23 @@ import { m } from "#lib/i18n/m.ts";
 import { confirmDialog, promptDialog } from "#lib/stores/ask.svelte.ts";
 
 class Recruit {
-	creating = $state(false);
+	/** The recruit panel is open: the buttons that open it wait. */
+	get creating(): boolean {
+		return crewNav.panel?.kind === "recruit";
+	}
 
-	async start() {
-		if (this.creating) return;
-		this.creating = true;
-		const pending = crew.pendingProjectLink;
-		try {
-			// The crew lives on a crew server (hosts[0] is this Mac, whose hostd has no crewmate runner), and hostd requires an
-			// engine: reuse the crew server's crewmates' one. No crew server or no engine yet → the onboarding sets both up.
-			const server =
-				crew.servers.find((h) => isCrewServerKey(h.key) && h.ok) ??
-				crew.servers.find((h) => isCrewServerKey(h.key));
-			const agent = server?.crewmates.find((b) => b.agent)?.agent ?? "";
-			if (!server || !agent) {
-				replayCrewOnboarding();
-				return;
-			}
-			const hostKey = server.key;
-			const id = await crew.createCrewmate(hostKey, {
-				name: pending ? `${pending.name} Crewmate` : "New crewmate",
-				role: "",
-				agent,
-				look: randomLook(),
-				setup_step: "name",
-			});
-			if (pending) {
-				await crew.updateCrewmate(hostKey, id, { project: pending });
-				crew.pendingProjectLink = null;
-			}
-			await crew.select(hostKey, id);
-		} catch (e) {
-			toast.error(errText(e));
-		} finally {
-			this.creating = false;
+	/**
+	 * Open the recruit conversation on the crew server of the click (else the first reachable one). The crew lives on
+	 * a crew server (hosts[0] is this Mac, whose hostd has no crewmate runner): with none, the onboarding sets one up,
+	 * and the panel sends there too when the server has no engine ready.
+	 */
+	start(seed: RecruitSeed = {}) {
+		const hostKey = seed.hostKey ?? pickCrewServer()?.key;
+		if (hostKey === undefined) {
+			replayCrewOnboarding();
+			return;
 		}
+		crewNav.openRecruit({ ...seed, hostKey });
 	}
 }
 

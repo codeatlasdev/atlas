@@ -11,6 +11,7 @@ import { api, errText } from "#lib/api.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
@@ -183,20 +184,18 @@ export class Onboarding {
 					reason: m.crew_onboarding_primary_pick_engine_reason(),
 				});
 			case "ready":
-				return go(m.crew_onboarding_primary_open_chat(), () => void this.openChat(), {
-					busy: this.creatingCrewmate,
-					disabled: this.creatingCrewmate || !this.engineReady,
-					reason:
-						this.engineReady || this.creatingCrewmate
-							? ""
-							: this.selectedEngine
-								? m.crew_onboarding_primary_engine_not_ready({
-										engine: this.selectedEngine,
-										status: this.engineStatus[this.selectedEngine]
-											? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
-											: m.crew_onboarding_primary_not_checked(),
-									})
-								: m.crew_onboarding_primary_pick_engine_back(),
+				return go(m.crew_recruit_onboarding_primary(), () => this.openChat(), {
+					disabled: !this.engineReady,
+					reason: this.engineReady
+						? ""
+						: this.selectedEngine
+							? m.crew_onboarding_primary_engine_not_ready({
+									engine: this.selectedEngine,
+									status: this.engineStatus[this.selectedEngine]
+										? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
+										: m.crew_onboarding_primary_not_checked(),
+								})
+							: m.crew_onboarding_primary_pick_engine_back(),
 				});
 			default:
 				return go(m.common_action_continue(), this.advance);
@@ -230,7 +229,6 @@ export class Onboarding {
 	readonly installingAny = $derived(Object.values(this.engineStatus).some((s) => s.phase === "installing"));
 
 	// ─── ready step ───────────────────────────────────────────────────────────
-	creatingCrewmate = $state(false);
 	readonly previewLook = randomLook();
 
 	private promoting = false;
@@ -661,34 +659,10 @@ export class Onboarding {
 
 	// ─── ready step ───────────────────────────────────────────────────────────
 
-	async openChat() {
-		if (this.creatingCrewmate) return;
+	/** Open the recruit conversation on the server just set up, with the engine just made ready; it creates nothing until accepted. */
+	openChat() {
 		// The crew server launched here, else the first remote crew server; hosts[0] is this Mac, never the crew's home.
-		const hostKey = this.launchedKey;
-		this.creatingCrewmate = true;
-		try {
-			if (this.selectedEngine) {
-				// Replaying the onboarding must not pile up crewmates: reuse the crew server's crewmate on this engine.
-				// A reused crewmate that never finished setup will have setup_step set; it will resume setup in CrewmateView.
-				const existing = crew.servers
-					.find((h) => h.key === hostKey)
-					?.crewmates.find((c) => c.agent === this.selectedEngine);
-				const id =
-					existing?.id ??
-					(await crew.createCrewmate(hostKey, {
-						name: "New crewmate",
-						role: "",
-						agent: this.selectedEngine,
-						look: this.previewLook,
-						setup_step: "name",
-					}));
-				await crew.select(hostKey, id);
-			}
-			this.finish();
-		} catch (e) {
-			toast.error(errText(e));
-		} finally {
-			this.creatingCrewmate = false;
-		}
+		if (this.selectedEngine) crewNav.openRecruit({ hostKey: this.launchedKey, agent: this.selectedEngine });
+		this.finish();
 	}
 }

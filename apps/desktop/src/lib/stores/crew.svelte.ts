@@ -162,8 +162,6 @@ class CrewStore {
 	sidebarOrder = $state<{ hostKey: string; crewmateId: string }[]>([]);
 	/** A task the chat should scroll to and flash once it shows (set by a Board card); cleared by the chat. */
 	focusTask = $state<string | null>(null);
-	/** When set, the next crewmate creation should link this project automatically. */
-	pendingProjectLink = $state<CrewmateProject | null>(null);
 	/** Tasks for the selected crewmate, newest first. */
 	tasks = $state<CrewmateTask[]>([]);
 	tasksLoading = $state(false);
@@ -284,6 +282,9 @@ class CrewStore {
 			/** Absent: the crew's default mode (`default_approval`) decides. */
 			approval?: string;
 			look?: CrewmateLook;
+			/** Linked at creation: one call makes the crewmate whole (hostd checks a folder before it makes anything). */
+			project?: CrewmateProject;
+			/** Only a client that creates a crewmate before it is set up sends this; recruiting no longer does. */
 			setup_step?: string;
 			/** `{kind: "agui"}` makes a crewmate on a remote AG-UI agent, with `agui` saying where it is. */
 			engine?: { kind: string };

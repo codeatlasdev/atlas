@@ -10,8 +10,7 @@
 	import { ws, type Worktree } from "#lib/stores/workspace.svelte.ts";
 	import { sidebar } from "./state.svelte.ts";
 	import type { ProjectView } from "#lib/api.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
-	import type { CrewmateProject } from "#lib/crew.ts";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { p, w, onAgent }: { p: ProjectView; w: Worktree | undefined; onAgent?: (worktreeId: string) => void } =
@@ -40,12 +39,7 @@
 
 	function createCrewmateForProject() {
 		ws.appMode = "crew";
-		const project: CrewmateProject = {
-			name: p.name,
-			kind: "path",
-			branch: w?.branch || undefined,
-		};
-		crew.pendingProjectLink = project;
+		recruit.start({ project: { name: p.name, path: w?.path ?? p.root, branch: w?.branch || undefined } });
 	}
 </script>
 

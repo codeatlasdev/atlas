@@ -200,7 +200,7 @@ Crew-level settings (`crew_settings_get` / `crew_settings_set`): `short_replies`
 
 `heavy_memory_max` (bytes, at least 64 MiB, `0` back to the default) is the memory every gate may use together, outside the agents' own caps ([below](#one-linux-user-per-crewmate)); `crew_settings_get` also returns `heavy_memory` with what applies now.
 
-A new crewmate starts with a short setup conversation (project, role, engine sign-in) in its chat.
+Recruiting a crewmate is a short conversation with its face (job, project, name, engine, mode) that ends in an offer card; nothing is created on the crew server until you press Recruit, and Cancel creates nothing. The job is stored in English, or in your own words, whatever language the app is in.
 
 ### Groups
 

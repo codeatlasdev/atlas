@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "0d6ff4bae0785ca41e94183fc29f4c917c1a759f"
+source_sha: "8ed85db3e07ef3e9484c6403bd922123f026302c"
 translation: machine
 ---
 
@@ -202,7 +202,7 @@ Configurações do crew (`crew_settings_get` / `crew_settings_set`): `short_repl
 
 `heavy_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que todos os gates juntos podem usar, fora dos limites próprios dos agentes ([abaixo](#um-usuário-linux-por-crewmate)); `crew_settings_get` também retorna `heavy_memory` com o que vale agora.
 
-Um novo crewmate começa com uma conversa curta de configuração (projeto, role, login do engine) no chat dele.
+Recrutar um crewmate é uma conversa curta com o rosto dele (trabalho, projeto, nome, engine, modo) que termina em um cartão de proposta; nada é criado no crew server até você apertar Recrutar, e Cancelar não cria nada. O trabalho é guardado em inglês, ou com as suas palavras, seja qual for o idioma do app.
 
 ### Grupos
 

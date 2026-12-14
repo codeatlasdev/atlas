@@ -29,7 +29,7 @@
 		/** Images waiting to be sent, shown above the box. */
 		images?: PendingImage[];
 		onremoveimage?: (index: number) => void;
-		/** Tasks waiting behind the running one; a hint under the pill when above zero. */
+		/** Tasks waiting behind the running one; a hint under the box when above zero. */
 		queued?: number;
 		/** Controls under the box, on the left (the chat's permission-mode picker). */
 		footer?: Snippet;
@@ -219,10 +219,10 @@
 	{/if}
 	<!-- Start, stop, auto-stop and the insertion, said once each for a screen reader. -->
 	<div class="sr-only" role="status" aria-live="polite">{dictation?.announce ?? ""}</div>
-	<div class="pill" class:focused role="group">
+	<div class="box" class:focused role="group">
 		{#if onfiles}
 			<button
-				class="pill-add"
+				class="box-add"
 				aria-label={m.crew_chat_composer_attach()}
 				disabled={disabled || images.length >= MAX_ATTACHMENTS}
 				onclick={() => picker?.click()}
@@ -246,7 +246,7 @@
 			/>
 		{/if}
 		<textarea
-			class="pill-input"
+			class="box-input"
 			bind:value
 			bind:this={box}
 			rows={1}
@@ -279,7 +279,7 @@
 			onblur={() => (focused = false)}></textarea>
 		{#if dictation}
 			<button
-				class="pill-mic"
+				class="box-mic"
 				class:live={dictation.listening}
 				aria-label={dictationUnsupported
 					? m.crew_voice_unsupported()
@@ -301,7 +301,7 @@
 			</button>
 		{/if}
 		<button
-			class="pill-send"
+			class="box-send"
 			class:active={!!value.trim()}
 			aria-label={m.crew_chat_composer_send()}
 			disabled={disabled || !value.trim() || busy}
@@ -323,7 +323,7 @@
 <style>
 	.composer {
 		flex: none;
-		/* Same side inset as the thread, so the pill lines up with the bubbles above it. */
+		/* Same side inset as the thread, so the box lines up with the bubbles above it. */
 		padding: 8px clamp(24px, 5%, 64px) 20px;
 	}
 	.pending {
@@ -356,10 +356,10 @@
 	.pending-x:hover {
 		color: var(--ca-text-primary);
 	}
-	.pill-add:disabled {
+	.box-add:disabled {
 		opacity: 0.4;
 	}
-	.pill {
+	.box {
 		display: flex;
 		align-items: flex-end;
 		/* Raised, like Grok's composer: a sunken (darker than the page) pill read as a hole with faded edges. */
@@ -374,10 +374,10 @@
 		transition: border-color 120ms;
 		--composer-max-h: 192;
 	}
-	.pill.focused {
+	.box.focused {
 		border-color: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
 	}
-	.pill-add {
+	.box-add {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -393,11 +393,11 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-add:hover {
+	.box-add:hover {
 		background: color-mix(in oklab, var(--ca-outline-subtle) 80%, transparent);
 		color: var(--ca-text-primary);
 	}
-	.pill-input {
+	.box-input {
 		flex: 1;
 		min-width: 0;
 		background: none;
@@ -415,15 +415,15 @@
 		font-family: inherit;
 		field-sizing: content;
 	}
-	/* Without the "+" before it (the setup composer), the text starts at the pill's own edge: inset it so it clears the
+	/* Without the "+" before it (the setup composer), the text starts at the box's own edge: inset it so it clears the
 	   round end like the "+" does in the chat composer. */
-	.pill-input:first-child {
+	.box-input:first-child {
 		padding-left: 14px;
 	}
-	.pill-input::placeholder {
+	.box-input::placeholder {
 		color: var(--ca-text-secondary);
 	}
-	.pill-send {
+	.box-send {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -442,11 +442,11 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-send.active {
+	.box-send.active {
 		background: var(--crew, var(--ca-brand-main));
 		color: var(--ca-surface-base);
 	}
-	.pill-send:disabled:not(.active) {
+	.box-send:disabled:not(.active) {
 		opacity: 0.5;
 	}
 	.foot {
@@ -471,7 +471,7 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
-	.pill-mic {
+	.box-mic {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -489,15 +489,15 @@
 		user-select: none;
 		touch-action: none;
 	}
-	.pill-mic:hover:not(:disabled) {
+	.box-mic:hover:not(:disabled) {
 		color: var(--ca-text-primary);
 		background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
 	}
-	.pill-mic:disabled {
+	.box-mic:disabled {
 		opacity: 0.4;
 	}
 	/* Red and a stop square: the state is never colour alone. */
-	.pill-mic.live {
+	.box-mic.live {
 		color: var(--ca-semantic-error-contrast, #fff);
 		background: var(--ca-semantic-error);
 	}

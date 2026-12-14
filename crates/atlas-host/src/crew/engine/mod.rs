@@ -454,6 +454,9 @@ pub(crate) enum ToolEvent<'a> {
         output: &'a str,
         failed: bool,
     },
+    /// The agent began a phase of its work it names (an AG-UI `STEP_STARTED`): the task's step group from now on, the
+    /// same field an agent's own title sets.
+    Step(&'a str),
 }
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;

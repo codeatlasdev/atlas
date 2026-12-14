@@ -20,6 +20,9 @@ use crate::crew::store::{Crewmate, EngineConfig, Task, TaskState};
 use crate::crew::{engine, now_s, pane, triggers};
 use crate::server::Hub;
 
+/// The longest a step name a remote agent sends is kept as the task's title, in characters.
+const MAX_TITLE: usize = 80;
+
 pub(super) async fn run_one_conversational(
     hub: &Hub,
     crewmate: &Crewmate,
@@ -340,6 +343,22 @@ impl Turn<'_> {
             cancel.fire();
         };
         let tools = |ev: engine::ToolEvent<'_>| {
+            // A phase the agent names is the group the steps after it fall under, and what the card says it is doing.
+            if let engine::ToolEvent::Step(name) = ev {
+                let scrubbed = hub.crew.audit.scrubbed_full(&crewmate.id, name);
+                let Some(title) = super::outcome::clean_title(&scrubbed)
+                    .map(|t| t.chars().take(MAX_TITLE).collect::<String>())
+                else {
+                    return;
+                };
+                let mut t = live.lock();
+                if t.title.as_deref() != Some(title.as_str()) {
+                    t.title = Some(title);
+                    let _ = super::outcome::persist(hub, &crewmate.id, &t);
+                    super::outcome::broadcast_task(hub, &crewmate.id, &t);
+                }
+                return;
+            }
             // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
             let ran = match &ev {
                 engine::ToolEvent::Started { tool, .. } => Some(*tool),
@@ -353,6 +372,7 @@ impl Turn<'_> {
                 let (name, input) = match &ev {
                     engine::ToolEvent::Started { tool, input, .. }
                     | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
+                    engine::ToolEvent::Step(_) => return,
                 };
                 match hub.crew.approvals.gate_seen(
                     self.pane_key,
@@ -401,6 +421,7 @@ impl Turn<'_> {
                     output,
                     failed,
                 } => (id, tool, input, output, failed),
+                engine::ToolEvent::Step(_) => return,
             };
             // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
             if let Some(dry) = hub.crew.dry_run() {
@@ -516,7 +537,9 @@ impl Turn<'_> {
         // A message the engine did not close (the turn failed or was cancelled in the middle of it) ends with the turn.
         hub.crew.streams.end(hub, &crewmate.id, &task_id);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
-        task.steps = live.into_inner().steps;
+        let live = live.into_inner();
+        task.steps = live.steps;
+        task.title = live.title;
         // The tripwire fired: the gate was not there for a call the engine ran. That is the task's end, whatever the turn
         // made of the process being killed.
         if let Some(msg) = tripped.into_inner() {

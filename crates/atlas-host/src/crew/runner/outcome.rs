@@ -15,7 +15,7 @@ use crate::server::Hub;
 /// The agent's own title for what it is doing, fit for the live card. omp first titles a session with the start of
 /// our instructions ("You are carlos. …") and decorates real titles with an emoji ("🏪 STORE: …"); neither belongs on
 /// the card.
-fn clean_title(raw: &str) -> Option<String> {
+pub(super) fn clean_title(raw: &str) -> Option<String> {
     let t = raw
         .trim_start_matches(|c: char| !c.is_alphanumeric())
         .trim();

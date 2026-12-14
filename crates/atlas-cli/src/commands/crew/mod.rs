@@ -685,6 +685,7 @@ impl AtlasCommand for StatusArgs {
         let report = r.exec(&helpers::script()).await?.stdout;
         let helpers = helpers::parse(&report);
         let binding = helpers::binding(&helpers, &report);
+        let write_sandbox = helpers::write_sandbox(&helpers);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
         // Whether every crewmate has a Linux user of its own (the spawn helper answers): without one they share the crew
         // user, and a process of one can read another's environment (`/proc/<pid>/environ`).
@@ -720,6 +721,8 @@ impl AtlasCommand for StatusArgs {
                 "isolation": {"separate_users": separate_users},
                 // Whether a hook call is bound to its task (#951), and the Yama setting that limits it.
                 "hook_binding": binding,
+                // Whether a task with a worktree of its own can write only that worktree (#1004).
+                "write_sandbox": write_sandbox,
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
                 "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
@@ -749,6 +752,9 @@ impl AtlasCommand for StatusArgs {
             println!("{}", t!("cmd_crew_shared_user", command = fix.as_str()));
         }
         if let Some(line) = helpers::binding_line(&binding) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::write_sandbox_line(&write_sandbox, separate_users) {
             println!("{line}");
         }
         if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {

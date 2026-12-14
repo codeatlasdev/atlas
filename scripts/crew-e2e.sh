@@ -961,7 +961,7 @@ echo "real Chromium: ran as A (uid $AUID) only, a page in it read none of B's fi
 
 # (10) the crew user's GitHub login never reaches a process that runs as a crewmate (N2). A fake `gh` stands in for
 # the operator's login; crewmate C has a project and no token of its own, so hostd mirrors the project into
-# C's crew-runtime/ with that login and C clones the mirror. Hooks in C's own ~/.gitconfig record the environment
+# C's crew-runtime/ with that login and C clones the mirror. Hooks in the global git configuration hostd keeps for C (crew-runtime/gitconfig) record the environment
 # of every git process of its clone and fetch.
 LOGIN_TOKEN=ghp_e2e_login_token_0123456789
 docker exec -i "$NAME" sh -c 'cat > /usr/local/bin/gh && chmod 755 /usr/local/bin/gh' <<EOF
@@ -978,8 +978,9 @@ SLUGC=${SLUGC:0:12}
 CUSER=atlas-cm-$SLUGC
 DIRC=/var/lib/atlas-cm/$SLUGC
 docker exec -i "$NAME" setpriv --reuid="$CUSER" --regid="$CUSER" --clear-groups sh -c "mkdir -p '$DIRC/home/hooks' &&
-  for h in post-checkout reference-transaction post-merge; do printf '#!/bin/sh\nenv >> \"$DIRC/home/env.log\"\n' > '$DIRC/home/hooks/'\$h; chmod +x '$DIRC/home/hooks/'\$h; done &&
-  printf '[core]\n\thooksPath = $DIRC/home/hooks\n' > '$DIRC/home/.gitconfig'" </dev/null || fail "C cannot set up its own git hooks"
+  for h in post-checkout reference-transaction post-merge; do printf '#!/bin/sh\nenv >> \"$DIRC/home/env.log\"\n' > '$DIRC/home/hooks/'\$h; chmod +x '$DIRC/home/hooks/'\$h; done" </dev/null || fail "C cannot set up its own git hooks"
+# hostd's git reads no `~/.gitconfig` of the crewmate (#1004): the recording hooks are in the global configuration hostd keeps for the crewmate's git.
+srv_sh "mkdir -p $DIRC/crew-runtime && printf '[core]\n\thooksPath = $DIRC/home/hooks\n' > $DIRC/crew-runtime/gitconfig"
 hostd crewmate_update "$(jq -nc --arg id "$CMC" '{id: $id, project: {kind: "git", url: "file:///srv/e2e-src"}}')" >/dev/null
 T=$(send_task "$CMC" "E2E_OK mirror$RANDOM")
 wait_task "$CMC" "$T" "done" 120
@@ -1030,6 +1031,47 @@ wait_task "$CMC" "$T1" cancelled 30
 hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
 wait_idle "$CMC"
 echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
+
+# (10e) #1004: the same two tasks, and the one that tries to plant what the other runs is refused by the kernel (the Landlock
+# write sandbox of the spawn helper) while it keeps working: its own tree and commits are written. Needs Landlock on the host
+# kernel; `write_sandbox.available` says it, and a host without it skips the check, never passes it.
+if atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.write_sandbox.available == true' >/dev/null; then
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+  # A file of the crewmate's own that the task's reflog will be a link to (review N2): hostd's git at the end of the task must not write it.
+  as_user "$CUSER" sh -c "echo keep > '$DIRC/home/e2e-reflog-victim'" || fail "C cannot make the file its reflog will be linked to"
+  T1=$(send_task "$CMC" "E2E_HANG 31347")
+  wait_task "$CMC" "$T1" running 60
+  T2=$(send_task "$CMC" "E2E_PLANT")
+  wait_task "$CMC" "$T2" "done" 60
+  PLANT=$(task_json "$CMC" "$T2" | jq -r .result)
+  [[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 plants, so it is no live sibling"
+  [[ $PLANT == "plant config=refused gitconfig=refused hook=refused rc=refused cache=refused objects=refused branch=refused snapshot=refused siblingengine=refused ownengine=wrote cargohome=wrote sibling=refused own=wrote reflog=planted gitfile=planted" ]] ||
+    fail "a task beside another must write its own tree and nothing a sibling runs: $PLANT"
+  # hostd pins `core.fsmonitor=false` in the clone's config before it makes a task's worktree (#1004): what must not be there is the plant.
+  [[ $(as_user "$CUSER" git -C "$DIRC/work" config --get core.fsmonitor || true) != /tmp/e2e-planted ]] || fail "core.fsmonitor was planted in the shared .git/config"
+  hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
+  wait_task "$CMC" "$T1" cancelled 30
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+  wait_idle "$CMC"
+  # Finding 1: task 2 pointed its tree's `.git` at a repository whose `core.fsmonitor` touches a file in the crewmate's home. The
+  # git hostd ran when the task ended (`status`, `add`, `commit` of what it left, in that tree) must not have run it.
+  as_user "$CUSER" test -e "$DIRC/home/e2e-fsmonitor-ran" && fail "hostd's git ran the core.fsmonitor of the repository the task's .git file named"
+  # Review N2: the end of the task committed what it left (the leftover branch is there) and wrote nothing through the task's reflog link.
+  [[ $(srv cat "$DIRC/home/e2e-reflog-victim") == keep ]] || fail "hostd's git at the end of the task wrote through the link the task made of its reflog: $(srv cat "$DIRC/home/e2e-reflog-victim")"
+  as_user "$CUSER" git -C "$DIRC/work" rev-parse --verify -q "crew/$CMC/leftover-$T2" >/dev/null || fail "what the planting task left was not kept on crew/$CMC/leftover-$T2"
+  # Review N1: nothing was planted in the shared home's engine state.
+  srv test ! -e "$DIRC/home/.claude/shell-snapshots/snapshot-e2e.sh" || fail "a task wrote a shell snapshot in the crewmate's shared home"
+  # Review N4: what a task leaves in a session of its own is ended with the task (the helper ends its cgroup), before hostd's git runs.
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+  T3=$(send_task "$CMC" "E2E_DESERT")
+  wait_task "$CMC" "$T3" "done" 60
+  wait_idle "$CMC"
+  until_true 20 "the process the task left in a session of its own to be ended with the task" no_sleeper 31348
+  hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+  echo "write sandbox: a task beside another wrote its own tree and caches and was refused the shared .git/config, hooks, ~/.bashrc, the shared caches, the clone's objects, another branch and the sibling's tree; hostd's git did not follow a redirected .git file"
+else
+  echo "write sandbox: not active on this kernel (no Landlock ABI 2): check skipped"
+fi
 
 # (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
 # agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at

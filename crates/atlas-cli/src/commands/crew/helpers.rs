@@ -179,6 +179,45 @@ pub fn binding(helpers: &[Helper], text: &str) -> Value {
     json!({ "active": active, "ptrace_scope": ptrace_scope })
 }
 
+/// Whether the spawn helper confines the tasks that have a worktree of their own to writing it (#1004), in
+/// `atlas crew status --json`: `available` when it advertises `write_sandbox` (the kernel has Landlock ABI 2, Linux 5.19, and
+/// the helper is the version that applies it): the server **can** confine such tasks, which it does for every task that has a
+/// worktree of its own; a task in the crewmate's own tree is never run beside another one. Not available, the tasks of a crewmate that run beside each other can write what the
+/// others run (the clone's `.git/config` and hooks, the home's rc files) and the hook binding of #951 is weaker.
+pub fn write_sandbox(helpers: &[Helper]) -> Value {
+    let spawn = helpers.iter().find(|h| h.name == "spawn");
+    let has = |cap: &str| spawn.is_some_and(|h| h.caps.iter().any(|c| c == cap));
+    let available = has("write_sandbox");
+    // What the helper says keeps it off (a helper older than this one says nothing).
+    let missing: Vec<&str> = [("no_landlock", "Landlock"), ("no_cgroup_v2", "cgroup v2")]
+        .into_iter()
+        .filter(|(cap, _)| has(cap))
+        .map(|(_, name)| name)
+        .collect();
+    if available || missing.is_empty() {
+        json!({ "available": available })
+    } else {
+        json!({ "available": false, "missing": missing })
+    }
+}
+
+/// The line `status` prints when crewmates have users of their own and the write sandbox is not active: it names what is missing when
+/// the helper says (Landlock, cgroup v2).
+pub fn write_sandbox_line(sandbox: &Value, separate_users: Option<bool>) -> Option<String> {
+    if separate_users != Some(true) || sandbox["available"] == true {
+        return None;
+    }
+    let missing: Vec<&str> = sandbox["missing"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    Some(if missing.is_empty() {
+        t!("cmd_crew_sandbox_off")
+    } else {
+        t!("cmd_crew_sandbox_missing", missing = missing.join(", "))
+    })
+}
+
 /// The line `status` prints when the binding rests on nothing: `ptrace_scope` 0 (any task can attach to a sibling).
 pub fn binding_line(binding: &Value) -> Option<String> {
     (binding["ptrace_scope"].as_u64() == Some(0)).then(|| t!("cmd_crew_hook_binding_ptrace"))
@@ -246,6 +285,41 @@ mod tests {
 
     // The status of a server whose crewmates share one Linux user says so: the spawn helper is listed and not reachable. A
     // server that answered nothing, or one whose helper accepts, makes no such claim.
+    // #1004: the status says whether tasks are confined to their own tree: the helper's `write_sandbox` capability, and a
+    // line only where crewmates have users of their own (tasks that share nothing have no sibling to confine).
+    #[test]
+    fn the_status_says_whether_the_write_sandbox_is_available() {
+        let mut spawn = helper("spawn", true, Some("1.5.0"));
+        assert_eq!(
+            write_sandbox(std::slice::from_ref(&spawn)),
+            json!({"available": false})
+        );
+        spawn.caps = vec!["peer_task".into(), "write_sandbox".into()];
+        let on = write_sandbox(std::slice::from_ref(&spawn));
+        assert_eq!(on, json!({"available": true}));
+        assert_eq!(write_sandbox_line(&on, Some(true)), None);
+        let off = write_sandbox(&[]);
+        assert!(write_sandbox_line(&off, Some(true)).is_some());
+        // A helper that says what is missing: the line names it.
+        spawn.caps = vec!["peer_task".into(), "no_cgroup_v2".into()];
+        let named = write_sandbox(std::slice::from_ref(&spawn));
+        assert_eq!(named, json!({"available": false, "missing": ["cgroup v2"]}));
+        let line = write_sandbox_line(&named, Some(true)).unwrap();
+        assert!(
+            line.contains("cgroup v2") && !line.contains("Landlock,"),
+            "{line}"
+        );
+        spawn.caps = vec!["no_landlock".into(), "no_cgroup_v2".into()];
+        let both = write_sandbox(std::slice::from_ref(&spawn));
+        assert!(
+            write_sandbox_line(&both, Some(true))
+                .unwrap()
+                .contains("Landlock, cgroup v2")
+        );
+        assert_eq!(write_sandbox_line(&off, Some(false)), None);
+        assert_eq!(write_sandbox_line(&off, None), None);
+    }
+
     #[test]
     fn the_status_tells_a_server_where_crewmates_share_one_user() {
         let down = parse(

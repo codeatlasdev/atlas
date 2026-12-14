@@ -152,7 +152,7 @@ pub(crate) fn task_ended(hub: &Hub, crewmate_id: &str, ending: &str) {
 }
 
 /// End every process of the crewmate's Linux user.
-fn reap(hub: &Hub, crewmate_id: &str) -> io::Result<()> {
+pub(crate) fn reap(hub: &Hub, crewmate_id: &str) -> io::Result<()> {
     #[cfg(test)]
     if let Some(reap) = TEST_REAP.get() {
         return reap();

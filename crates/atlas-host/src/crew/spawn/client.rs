@@ -407,6 +407,20 @@ impl Client {
         }
     }
 
+    /// End every process of one task of the crewmate `user` (`Request::EndTask`) and wait until none is left.
+    pub fn end_task(&self, user: &str, task: &str) -> io::Result<()> {
+        match self
+            .call(&Request::EndTask {
+                user: user.to_string(),
+                task: task.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// End every process of a crewmate's user.
     pub fn reap(&self, user: &str) -> io::Result<()> {
         match self

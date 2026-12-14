@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use super::exec::{Becoming, identity_for, spawn_becoming};
 use super::protocol::{GitReq, Response};
 use super::server::Config;
-use super::validate::{COMMIT_IDENTITY, dir_in};
+use super::validate::{COMMIT_IDENTITY, dir_in, task_of_cwd};
 
 /// Where `git` is looked up, in order. Pinned, never taken from the request or the crewmate's `PATH`.
 pub const GIT_DIRS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
@@ -31,6 +31,57 @@ const GIT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 pub const MAX_OUTPUT: u64 = 64 * 1024 * 1024;
 /// How much of stderr the reply keeps (the end of it, where git says why it failed).
 const MAX_STDERR: u64 = 16 * 1024;
+
+/// Options of every git call in a task's tree: no `core.fsmonitor` program and no hooks, whatever any config says.
+const PINNED_CONFIG: [&str; 4] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+];
+
+/// Where git's state of the task `task` is, as hostd made it (`git worktree add` of the crewmate's clone `<dir>/work`):
+/// the variables make git use exactly these and never follow the task's `.git` file or its `commondir`, which the task can
+/// rewrite.
+fn pinned_env(dir: &str, task: &str) -> [(&'static str, String); 3] {
+    [
+        ("GIT_DIR", format!("{dir}/work/.git/worktrees/{task}")),
+        ("GIT_COMMON_DIR", format!("{dir}/work/.git")),
+        ("GIT_WORK_TREE", format!("{dir}/tasks/{task}")),
+    ]
+}
+
+/// Whether a git call in a task's tree runs inside that task's write sandbox: the subcommands that only read the tree or
+/// write its index and objects (`write-tree` and `commit-tree` make the objects of what a task left, `project::Tree::keep_what_is_left`).
+#[cfg(target_os = "linux")]
+fn confined(sub: &str) -> bool {
+    matches!(
+        sub,
+        "status"
+            | "diff"
+            | "ls-files"
+            | "log"
+            | "rev-parse"
+            | "rev-list"
+            | "for-each-ref"
+            | "symbolic-ref"
+            | "merge-base"
+            | "add"
+            | "write-tree"
+            | "commit-tree"
+    )
+}
+
+/// The global configuration of the git hostd runs for the crewmate whose directory is `dir`: `crew-runtime/gitconfig` if hostd made
+/// one, else nothing (`/dev/null`).
+fn hostd_gitconfig(dir: &str) -> String {
+    let own = format!("{dir}/crew-runtime/gitconfig");
+    if std::path::Path::new(&own).is_file() {
+        own
+    } else {
+        "/dev/null".to_string()
+    }
+}
 
 /// Run one request. The reply carries stdout as an fd.
 pub fn run(cfg: &Config, req: &GitReq) -> (Response, Option<OwnedFd>) {
@@ -49,6 +100,8 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     let ids = (cfg.resolve)(&req.user)?;
     let dir = dir_in(&cfg.cm_root, &req.user)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+    #[cfg(target_os = "linux")]
+    super::sandbox::refuse_linked_ref(&dir, &req.args, ids)?;
     let identity = identity_for(ids)?;
     let git = GIT_DIRS
         .iter()
@@ -69,6 +122,12 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             "credential.https://github.com.helper=!f() { echo username=x-access-token; echo \"password=$ATLAS_GIT_TOKEN\"; }; f",
         ]);
     }
+    // A task's tree is the task's own: its `.git` file and its entry of the clone's `worktrees/` can name any repository.
+    // So git there is told where everything is (never read from those files) and runs none of the programs a config names.
+    let task = task_of_cwd(&dir, &req.cwd);
+    if task.is_some() {
+        cmd.args(PINNED_CONFIG);
+    }
     cmd.args(&req.args)
         .env_clear()
         .env("PATH", GIT_PATH)
@@ -78,6 +137,14 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
         // Never ask: a prompt would wait on a terminal nobody has.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // Nor the crewmate's own: `~/.gitconfig` is something an unconfined task of it could have written (a clean/smudge filter, an
+        // `includeIf` of a file it can still write), and hostd's `clone`, `checkout` and `fetch` run outside every task's sandbox (#1004,
+        // N5). The global configuration of this git is `crew-runtime/gitconfig`, a file of hostd's (the crewmate cannot write that
+        // directory), when there is one.
+        .env("GIT_CONFIG_GLOBAL", hostd_gitconfig(&dir))
+        // `ssh` of this git reads no `~/.ssh/config` either (a `ProxyCommand` or `Match exec` an unconfined task planted there would run
+        // outside every sandbox on each fetch); its keys and `known_hosts` are still the default ones (round 4, H3).
+        .env("GIT_SSH_COMMAND", "ssh -F /dev/null")
         // A read must not rewrite the index under an agent that is running git itself.
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
@@ -86,9 +153,27 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     if let Some(t) = &req.token {
         cmd.env("ATLAS_GIT_TOKEN", t);
     }
-    if req.args[0] == "commit" {
+    if let Some(task) = task {
+        cmd.envs(pinned_env(&dir, task));
+        // Objects the task made are in its own store (see `sandbox::object_env`): hostd's git reads them and writes there too.
+        #[cfg(target_os = "linux")]
+        if super::sandbox::abi().is_some() {
+            super::sandbox::ensure_store(&dir, task, ids)?;
+            cmd.envs(super::sandbox::object_env(&dir, task));
+        }
+    }
+    if matches!(req.args[0].as_str(), "commit" | "commit-tree") {
         cmd.envs(COMMIT_IDENTITY);
     }
+    // What only reads the tree or writes its own index and objects runs inside the task's write sandbox too; what writes
+    // branches or the clone's config (`checkout --track`, `update-ref`, `fetch`) cannot, and relies on the pinned paths alone.
+    #[cfg(target_os = "linux")]
+    let sandbox = match task {
+        Some(_) if confined(&req.args[0]) => {
+            super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids)?
+        }
+        _ => None,
+    };
     // The crewmate's memory cap applies to its git too: a hook that eats memory is killed with the leaf, not the helper.
     #[cfg(target_os = "linux")]
     let leaf = cfg.memory.leaf(&req.user)?;
@@ -108,12 +193,21 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             leaf: procs,
             tty: false,
             cwd: &req.cwd,
+            #[cfg(target_os = "linux")]
+            sandbox: sandbox.as_ref().map(super::sandbox::Sandbox::fd),
             // The limit is for what git prints (a runaway diff). A clone, fetch, pull or checkout writes pack and
             // working files into the tree (a file of the project may be larger), `add` and `commit` write objects, so
             // they have none (their stdout is a few lines).
             max_file: (!matches!(
                 req.args[0].as_str(),
-                "clone" | "fetch" | "pull" | "checkout" | "add" | "commit"
+                "clone"
+                    | "fetch"
+                    | "pull"
+                    | "checkout"
+                    | "add"
+                    | "commit"
+                    | "write-tree"
+                    | "commit-tree"
             ))
             .then_some(MAX_OUTPUT),
         },
@@ -357,6 +451,112 @@ mod tests {
             0o660,
             "a file the hook made"
         );
+    }
+
+    // #1004 (round 4, H3), for real. `ssh` reads `~/.ssh/config` of the user's passwd home (the crewmate's `home/`, which an unconfined
+    // task of it can write): a `ProxyCommand` or a `Match exec` planted there runs on any `git fetch` / `ls-remote` over ssh, before
+    // anything connects. Run as the crewmate through the helper's `git` request, hostd's git must not read it. The control: the same
+    // `git ls-remote` as that user without hostd's `GIT_SSH_COMMAND` runs both planted commands, so the plant is the kind ssh obeys.
+    // Needs root on Linux (CI's root job runs `crew::spawn --ignored`) and `ssh`.
+    #[test]
+    #[ignore = "needs root on Linux: creates a system user and changes uid (see docs/contributing.md)"]
+    fn a_planted_ssh_config_of_the_crewmate_does_not_run_on_hostds_fetch() {
+        use std::process::Command as C;
+        assert_eq!(atlas_core::sys::euid(), 0, "this test must run as root");
+        assert!(
+            std::path::Path::new("/usr/bin/ssh").exists(),
+            "this test needs /usr/bin/ssh (openssh-client)"
+        );
+        let user = "atlas-cm-fffffffffffd";
+        let sh = |cmd: &str| C::new("sh").args(["-c", cmd]).status().unwrap().success();
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("cm");
+        let dir = root.join("fffffffffffd");
+        let home = dir.join("home");
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        assert!(sh(&format!(
+            "useradd --system --no-create-home --home-dir {h} --shell /usr/sbin/nologin {user}",
+            h = home.display()
+        )));
+        struct Cleanup(&'static str);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = C::new("userdel").arg(self.0).status();
+            }
+        }
+        let _guard = Cleanup("atlas-cm-fffffffffffd");
+        let proxy = dir.join("proxy-ran");
+        let matched = dir.join("match-ran");
+        std::fs::write(
+            home.join(".ssh/config"),
+            format!(
+                "Match exec \"touch {m}; false\"\n  User nobody\nHost *\n  ProxyCommand sh -c 'touch {p}; exit 1'\n",
+                m = matched.display(),
+                p = proxy.display()
+            ),
+        )
+        .unwrap();
+        assert!(sh(&format!(
+            "chmod 755 {t} {r} {d} && chmod 700 {h}/.ssh && chmod 600 {h}/.ssh/config && chown -R {user}:{user} {d}",
+            t = t.path().display(),
+            r = root.display(),
+            d = dir.display(),
+            h = home.display(),
+        )));
+        assert!(sh(&format!(
+            "cd {w} && su -s /bin/sh {user} -c 'git init -q'",
+            w = work.display()
+        )));
+        let url = "ssh://git@planted.invalid/repo.git";
+        // Control: without hostd's `GIT_SSH_COMMAND` the plant runs.
+        let ran = sh(&format!(
+            "cd {w} && su -s /bin/sh {user} -c 'GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote {url}' >/dev/null 2>&1; true",
+            w = work.display()
+        ));
+        assert!(ran);
+        assert!(
+            proxy.exists() && matched.exists(),
+            "the control did not run the planted ssh config: proxy={} match={}",
+            proxy.exists(),
+            matched.exists()
+        );
+        std::fs::remove_file(&proxy).unwrap();
+        std::fs::remove_file(&matched).unwrap();
+
+        let (_listener, _socket) = systemd_listener(t.path());
+        let cfg = Config {
+            crew_uid: 0,
+            cm_root: root.to_string_lossy().into_owned(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
+            engines: vec![],
+            resolve: super::super::exec::lookup,
+            memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),
+            egress: || Ok(()),
+            netns: |_| Ok(None),
+            sessions_file: None,
+        };
+        for args in [vec!["ls-remote", url], vec!["fetch", "--no-tags", url]] {
+            let (resp, _fd) = run(
+                &cfg,
+                &GitReq {
+                    user: user.into(),
+                    args: args.iter().map(|a| a.to_string()).collect(),
+                    cwd: work.to_string_lossy().into_owned(),
+                    token: None,
+                    timeout_secs: 30,
+                },
+            );
+            assert!(matches!(resp, Response::Git { .. }), "{resp:?}");
+            assert!(
+                !proxy.exists() && !matched.exists(),
+                "hostd's `git {args:?}` ran the crewmate's planted ssh config: proxy={} match={}",
+                proxy.exists(),
+                matched.exists()
+            );
+        }
     }
 
     // Needs root on Linux: the real identity switch. The planted `core.fsmonitor` of a crewmate's repo must

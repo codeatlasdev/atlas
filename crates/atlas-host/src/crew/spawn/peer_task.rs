@@ -925,7 +925,7 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         use std::os::unix::process::CommandExt;
         if atlas_core::sys::euid() != 0 {
-            eprintln!("skipped: needs root");
+            crate::crew::spawn::testing::skipped(format_args!("needs root"));
             return;
         }
         let Some(py) = super::super::testing::tool("python3") else {

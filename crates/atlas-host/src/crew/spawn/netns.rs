@@ -2506,7 +2506,7 @@ mod tests {
         if atlas_core::sys::euid() != 0
             || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
         {
-            eprintln!("skipped: needs root and iproute2");
+            crate::crew::spawn::testing::skipped(format_args!("needs root and iproute2"));
             return;
         }
         let user = "atlas-cm-0000000000e2".to_string();
@@ -2549,7 +2549,7 @@ mod tests {
         if atlas_core::sys::euid() != 0
             || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
         {
-            eprintln!("skipped: needs root and iproute2");
+            crate::crew::spawn::testing::skipped(format_args!("needs root and iproute2"));
             return;
         }
         let user = "atlas-cm-0000000000e1".to_string();

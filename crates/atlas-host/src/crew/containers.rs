@@ -39,9 +39,32 @@ pub(crate) fn enabled(hub: &Hub, id: &str) -> bool {
     hub.crew.store.crewmate_limits(id).containers == Some(true)
 }
 
+/// Why a crewmate with several tasks at once has no containers (#1004). A task of such a crewmate is confined by the helper's
+/// write sandbox, which every process it starts inherits; the crewmate's rootless Docker daemon is not one of them, and a task
+/// reaches it through its socket (Landlock does not mediate `connect`), so `docker run -v <work>:/w` would write the clone's
+/// `.git/config` as the crewmate and take the sandbox away. The two settings exclude each other.
+pub(crate) const EXCLUDED_BY_SANDBOX: &str = "containers and several tasks at once exclude each other: a task of a crewmate with several tasks at \
+     once runs in a write sandbox, and the crewmate's Docker daemon is outside it (a task could write anything through a container)";
+
+/// Whether the tasks of crewmate `id` are confined to their own worktree (it runs several at once), which rules containers out.
+pub(crate) fn tasks_are_sandboxed(store: &crate::crew::store::CrewStore, id: &str) -> bool {
+    store.isolated(id).is_some() && super::runner::tree::tasks_at_once_of(store, id) > 1
+}
+
 /// Before a task starts: when containers are on for the crewmate, its daemon is up. `Err` is why the task cannot start (the
 /// owner asked for containers and they are not there: running without them would fail later in a way nobody can read).
 pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
+    if tasks_are_sandboxed(&hub.crew.store, id) {
+        // Whatever the setting says: a daemon from before the crewmate ran several tasks at once, one that a failed stop left, or one
+        // hostd forgot across a restart, would serve tasks it cannot confine (a container is outside every sandbox). `down` is
+        // idempotent. A daemon that will not stop holds the task (#1004, N7).
+        stop_checked(hub, id, "its tasks run in a write sandbox").await?;
+        return if enabled(hub, id) {
+            Err(EXCLUDED_BY_SANDBOX.into())
+        } else {
+            Ok(())
+        };
+    }
     if !enabled(hub, id) {
         return Ok(());
     }
@@ -185,20 +208,54 @@ pub(crate) fn clear_unavailable(
     }
 }
 
-/// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle).
+/// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle). An error of the helper is not
+/// reported: nothing waits on it here.
 pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
+    let _ = stop_checked(hub, id, why).await;
+}
+
+/// [`stop`] that says when the helper could not stop the daemon.
+async fn stop_checked(hub: &Hub, id: &str, why: &str) -> Result<(), String> {
     let was_up = hub.crew.containers.up.lock().remove(id).is_some();
     #[cfg(unix)]
-    if let (Some(setup), Some(iso)) = (hub.crew.store.isolation(), hub.crew.store.isolated(id)) {
+    let result = if let (Some(setup), Some(iso)) =
+        (hub.crew.store.isolation(), hub.crew.store.isolated(id))
+    {
+        // A server without the containers unit has no daemon to stop.
+        if !crate::crew::spawn::layout::active_at(&setup.containers_socket) {
+            return finish_stop(hub, id, why, was_up, Ok(()));
+        }
         let client = crate::crew::spawn::client::Client::at(&setup.containers_socket);
         let user = iso.user;
-        let _ = tokio::task::spawn_blocking(move || client.containers_down(&user)).await;
-    }
+        match tokio::task::spawn_blocking(move || client.containers_down(&user)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(format!(
+                "the container daemon of this crewmate could not be stopped: {e}"
+            )),
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        Ok(())
+    };
+    #[cfg(not(unix))]
+    let result = Ok(());
+    finish_stop(hub, id, why, was_up, result)
+}
+
+/// The end of [`stop_checked`]: the audit line when a daemon was up, and the answer.
+fn finish_stop(
+    hub: &Hub,
+    id: &str,
+    why: &str,
+    was_up: bool,
+    result: Result<(), String>,
+) -> Result<(), String> {
     if was_up {
         hub.crew
             .audit
             .record(Some(id), "containers_stopped", json!({"why": why}));
     }
+    result
 }
 
 /// The idle check (every 30 s, from the egress loop): a crewmate with a task running is busy now; one that has been idle for

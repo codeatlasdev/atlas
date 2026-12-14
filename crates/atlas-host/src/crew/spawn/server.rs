@@ -22,7 +22,7 @@ use super::cgroup;
 use super::exec::{self, ENGINE_DIRS, Ids, Where};
 use super::peer::{self, Peer};
 use super::peer_task;
-use super::protocol::{CAP_PEER_TASK, Request, Response};
+use super::protocol::{Request, Response};
 use super::validate::{self, CM_ROOT, Refused};
 use super::wire;
 use super::{git, readfile};
@@ -157,7 +157,26 @@ impl std::fmt::Debug for Memory {
     }
 }
 
+/// The reason of the [`Memory::Off`] the test rigs use: a helper without a cgroup whose tests still confine tasks (they stand for a server
+/// with cgroup v2; a test of the fail-closed rule uses another reason).
+#[cfg(test)]
+pub const TESTS_WITHOUT_CGROUP: &str = "tests run without a cgroup";
+
 impl Memory {
+    /// Whether a confined task can be given a cgroup of its own, which `EndTask` needs to end all of it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn confines(&self) -> bool {
+        match self {
+            Self::On(_) => true,
+            #[cfg(test)]
+            Self::Off(why) => why == TESTS_WITHOUT_CGROUP,
+            #[cfg(test)]
+            Self::Verdict(_) => true,
+            #[cfg(not(test))]
+            Self::Off(_) => false,
+        }
+    }
+
     /// The helper's own cgroup, with the default cap for this machine (`agent_memory_max` unset,
     /// 4 agents until hostd says otherwise). One log line when there is none.
     pub fn detect() -> Self {
@@ -208,6 +227,36 @@ impl Memory {
             Self::Off(_) => Ok(None),
             #[cfg(test)]
             Self::Verdict(_) => Ok(None),
+        }
+    }
+
+    /// The cgroup of a confined task, below the crewmate's leaf ([`cgroup::Pool::task_leaf`]); `None` without a cap.
+    #[cfg(target_os = "linux")]
+    pub(super) fn task_leaf(
+        &self,
+        user: &str,
+        task: &str,
+    ) -> io::Result<Option<Arc<cgroup::Leaf>>> {
+        match self {
+            Self::On(pool) => pool.task_leaf(user, task).map(Some),
+            Self::Off(_) => Ok(None),
+            #[cfg(test)]
+            Self::Verdict(_) => Ok(None),
+        }
+    }
+
+    /// End everything in the cgroup of a confined task and remove it ([`cgroup::Pool::end_task`]); nothing without a cap.
+    fn end_task_cgroup(&self, user: &str, task: &str) -> io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(pool) => pool.end_task(user, task),
+            #[cfg(not(target_os = "linux"))]
+            _ => {
+                let _ = (user, task);
+                Ok(())
+            }
+            #[cfg(target_os = "linux")]
+            _ => Ok(()),
         }
     }
 
@@ -330,6 +379,8 @@ struct Entry {
     shared: bool,
     /// A gate, in a leaf of its own below the heavy node: it never shares a leaf with another session.
     heavy: bool,
+    /// The task whose sandbox the session runs in (its working directory is in that task's worktree): what `EndTask` ends.
+    task: Option<String>,
     /// What the memory cap needs to tell, at the exit, whether the kernel killed this session.
     #[cfg(target_os = "linux")]
     watch: Option<OomWatch>,
@@ -383,6 +434,10 @@ impl Drop for Slot<'_> {
     }
 }
 
+/// The cgroups of the gates a confined task ran, by (crewmate user, task): `EndTask` kills them with the task's own.
+#[cfg(target_os = "linux")]
+type HeavyLeaves = HashMap<(String, String), Vec<Arc<cgroup::Leaf>>>;
+
 /// The helper: configuration plus the sessions it started.
 pub struct Server {
     /// `PeerTask` lookups running now.
@@ -395,6 +450,11 @@ pub struct Server {
     /// The cap of a crewmate's own (`SetUserMemoryCap`), by user, with the setting it came from.
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
+    /// The cgroups of the gates a confined task ran, by `(user, task)`: a gate runs in a leaf below the heavy node, not in the task's, and
+    /// a process it left with `setsid` outlives the session. Kept (so the leaf is not removed under it) until `EndTask` kills them and
+    /// waits until they are empty (#1004, round 4 M2).
+    #[cfg(target_os = "linux")]
+    task_heavy: Mutex<HeavyLeaves>,
     next: AtomicU64,
     /// Test-only: how long (ms) the helper takes before it delivers a signal, so a test can tell a caller that waits for the
     /// process to be gone from one that only asked for it.
@@ -406,6 +466,34 @@ pub struct Server {
     /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
     #[cfg(test)]
     spawn_delay_ms: AtomicU64,
+}
+
+/// What `Request::Version` lists: the hook binding, and the write sandbox where the kernel has the Landlock it needs **and** the
+/// helper can give each confined task a cgroup of its own (cgroup v2, [`Memory::confines`]): without that `EndTask` could not end a
+/// task's processes, and a confined task is never started half confined (#1004, round 4 M3).
+fn capabilities(memory: &Memory) -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        use super::protocol::{CAP_NO_CGROUP, CAP_NO_LANDLOCK, CAP_PEER_TASK, CAP_WRITE_SANDBOX};
+        let mut caps = vec![CAP_PEER_TASK.to_string()];
+        let landlock = super::sandbox::abi().is_some();
+        if landlock && memory.confines() {
+            caps.push(CAP_WRITE_SANDBOX.to_string());
+        }
+        // What keeps the sandbox off, for `atlas crew status` to name.
+        if !landlock {
+            caps.push(CAP_NO_LANDLOCK.to_string());
+        }
+        if !memory.confines() {
+            caps.push(CAP_NO_CGROUP.to_string());
+        }
+        caps
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = memory;
+        vec![]
+    }
 }
 
 impl Server {
@@ -422,6 +510,8 @@ impl Server {
             warnings: warning.into_iter().collect(),
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "linux")]
+            task_heavy: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
@@ -577,6 +667,7 @@ impl Server {
             Request::Wait { session } => (self.wait(session), None),
             Request::Cwd { session } => (self.cwd(session), None),
             Request::Reap { user } => (self.reap_user(&user), None),
+            Request::EndTask { user, task } => (self.end_task(&user, &task), None),
             Request::SetMemoryCap { bytes } => (self.set_memory_cap(bytes), None),
             Request::SetUserMemoryCap {
                 user,
@@ -598,11 +689,7 @@ impl Server {
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
-                    caps: if cfg!(target_os = "linux") {
-                        vec![CAP_PEER_TASK.to_string()]
-                    } else {
-                        vec![]
-                    },
+                    caps: capabilities(&self.cfg.memory),
                     warnings: self.warnings.clone(),
                 },
                 None,
@@ -622,6 +709,34 @@ impl Server {
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        // A confined task needs the cgroup `EndTask` ends: a helper without one confines nothing (it does not advertise the sandbox).
+        #[cfg(target_os = "linux")]
+        if super::sandbox::abi().is_some()
+            && validate::task_of_cwd(&dir, &s.cwd).is_some()
+            && !self.cfg.memory.confines()
+        {
+            return Err(io::Error::other(
+                "a task with a worktree of its own cannot be confined here: the helper has no cgroup v2 to give it a cgroup of its own",
+            ));
+        }
+        // A task with a worktree of its own writes only what the sandbox names (#1004). A kernel with Landlock that cannot
+        // build the ruleset refuses the spawn: a task is never started half confined.
+        #[cfg(target_os = "linux")]
+        let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids)?;
+        #[cfg(target_os = "linux")]
+        let confined_task = sandbox
+            .as_ref()
+            .and_then(|_| validate::task_of_cwd(&dir, &s.cwd))
+            .map(str::to_string);
+        // Its engines' homes hold the crewmate's sign-in as a copy (a spawn, not a git call: only an engine reads them).
+        #[cfg(target_os = "linux")]
+        if sandbox.is_some()
+            && let Some(task) = validate::task_of_cwd(&dir, &s.cwd)
+            && let Err(e) = super::sandbox::seed_engine_homes(&dir, task, ids)
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn: write sandbox: the task's engine homes: {e}");
+        }
         // Held until the child has joined it.
         let ns = (self.cfg.netns)(&s.user)?;
         let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
@@ -650,7 +765,14 @@ impl Server {
                         "atlas crew-spawn: no heavy cgroup for a gate ({e}); it runs in the crewmate's own leaf"
                     );
                 }
-                (self.cfg.memory.leaf(&s.user)?, false)
+                // A confined task has a cgroup of its own below the crewmate's leaf, so `EndTask` ends all of it (#1004, N4).
+                (
+                    match &confined_task {
+                        Some(task) => self.cfg.memory.task_leaf(&s.user, task)?,
+                        None => self.cfg.memory.leaf(&s.user)?,
+                    },
+                    false,
+                )
             }
         };
         #[cfg(target_os = "linux")]
@@ -671,13 +793,14 @@ impl Server {
                     own.map_or(cgroup::CapSource::Server, |o| o.1)
                 },
             });
-            let started = exec::spawn_capped(
+            let started = exec::spawn_confined(
                 &w,
                 s,
                 ids,
                 &format!("{dir}/home"),
                 leaf.as_ref().map(|l| l.procs_fd()),
                 ns_fd,
+                sandbox.as_ref(),
             )?;
             (started, watch)
         };
@@ -686,6 +809,14 @@ impl Server {
         #[cfg(not(target_os = "linux"))]
         let _ = ns_fd;
         let pid = started.child.id();
+        #[cfg(target_os = "linux")]
+        if heavy && let (Some(task), Some(l)) = (&confined_task, &leaf) {
+            self.task_heavy
+                .lock()
+                .entry((s.user.clone(), task.clone()))
+                .or_default()
+                .push(l.clone());
+        }
         self.bind_task(pid, s);
         let session = self.next.fetch_add(1, Ordering::Relaxed);
         let mut sessions = self.sessions.lock();
@@ -706,6 +837,10 @@ impl Server {
                 state: State::Running(started.child),
                 shared,
                 heavy,
+                #[cfg(target_os = "linux")]
+                task: confined_task,
+                #[cfg(not(target_os = "linux"))]
+                task: None,
                 #[cfg(target_os = "linux")]
                 watch,
                 #[cfg(test)]
@@ -962,6 +1097,67 @@ impl Server {
             Ok(path) => Response::Cwd { path },
             Err(e) => Response::Error {
                 reason: e.to_string(),
+            },
+        }
+    }
+
+    /// Test: `leaf` is a gate of `task`, as a confined task's gate is when it is spawned.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn remember_gate(&self, user: &str, task: &str, leaf: Arc<cgroup::Leaf>) {
+        self.task_heavy
+            .lock()
+            .entry((user.to_string(), task.to_string()))
+            .or_default()
+            .push(leaf);
+    }
+
+    /// `EndTask`: every process of one confined task, and the gates it ran, are gone when this answers.
+    fn end_task(&self, user: &str, task: &str) -> Response {
+        let ids = match (self.cfg.resolve)(user) {
+            Ok(i) => i,
+            Err(e) => {
+                return Response::Error {
+                    reason: e.to_string(),
+                };
+            }
+        };
+        if ids.uid == 0 {
+            return Response::Error {
+                reason: "refusing to end a task of uid 0".into(),
+            };
+        }
+        // The sessions of the task (its agent's turns, its gates): a gate is in a cgroup of its own below the heavy node, which
+        // the task's does not hold, and with no cgroups at all only the process group can be reached.
+        for e in self.sessions.lock().values() {
+            if e.user != user
+                || e.task.as_deref() != Some(task)
+                || !matches!(e.state, State::Running(_))
+            {
+                continue;
+            }
+            atlas_core::sys::kill_tree(e.pid);
+        }
+        // The gates the task ran: every process of their cgroups, and none left before this answers.
+        #[cfg(target_os = "linux")]
+        {
+            let key = (user.to_string(), task.to_string());
+            // Taken out of the table only once every one is empty: a retry after a failure finds the leaves again.
+            let leaves = self.task_heavy.lock().get(&key).cloned();
+            if let Some(leaves) = leaves {
+                for l in &leaves {
+                    if let Err(e) = l.kill().and_then(|()| l.wait_empty()) {
+                        return Response::Error {
+                            reason: format!("ending the task's gates: {e}"),
+                        };
+                    }
+                }
+                self.task_heavy.lock().remove(&key);
+            }
+        }
+        match self.cfg.memory.end_task_cgroup(user, task) {
+            Ok(()) => Response::Done,
+            Err(e) => Response::Error {
+                reason: format!("ending the task's cgroup: {e}"),
             },
         }
     }
@@ -1409,7 +1605,7 @@ mod tests {
     fn a_process_in_the_subuid_range_is_killed_and_one_outside_it_survives() {
         use std::os::unix::process::CommandExt;
         if atlas_core::sys::euid() != 0 {
-            eprintln!("skipped: needs root");
+            crate::crew::spawn::testing::skipped(format_args!("needs root"));
             return;
         }
         let as_uid = |uid: u32| {
@@ -2626,13 +2822,67 @@ mod tests {
         assert!(matches!(resp, Response::Version { warnings, .. } if warnings.is_empty()));
     }
 
+    // #1004 (round 4, M3): the write sandbox is advertised, and a confined task spawned, only where the helper can give each task a cgroup
+    // (`EndTask` ends all of it). Without cgroup v2 the helper does not say `write_sandbox` and refuses to start a task that has a
+    // worktree of its own, instead of confining it and silently losing the end-of-task kill.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_helper_without_cgroups_does_not_advertise_the_sandbox_and_starts_no_confined_task() {
+        if super::super::sandbox::abi().is_none() {
+            eprintln!("skipped: no Landlock on this kernel");
+            return;
+        }
+        let with = rig();
+        assert!(
+            with.client
+                .about()
+                .unwrap()
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_WRITE_SANDBOX)
+        );
+        let without = super::super::testing::rig_with(Memory::Off(
+            "the memory controller is not delegated".into(),
+        ));
+        let about = without.client.about().unwrap();
+        assert!(
+            !about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_WRITE_SANDBOX),
+            "{about:?}"
+        );
+        // The status names what is missing: here the cgroup (Landlock is there, the test returned above otherwise).
+        assert!(
+            about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_NO_CGROUP)
+                && !about
+                    .caps
+                    .iter()
+                    .any(|c| c == super::super::protocol::CAP_NO_LANDLOCK),
+            "{about:?}"
+        );
+        // The same request of a task in its own worktree is refused; the crewmate's own tree still starts.
+        let tree = without.cm.join("tasks/t1");
+        std::fs::create_dir_all(&tree).unwrap();
+        let mut req = req(&without, Mode::Pipe, "true");
+        req.cwd = tree.to_string_lossy().into_owned();
+        let e = without.client.spawn(&req).expect_err("refused");
+        assert!(e.to_string().contains("cgroup"), "{e}");
+    }
+
     // The capability hostd asks for before it sends `PeerTask`: advertised where the lookup can run.
     #[test]
     fn the_helper_advertises_peer_task_only_where_it_can_answer_it() {
         let r = rig();
         let about = r.client.about().unwrap();
         assert_eq!(
-            about.caps.iter().any(|c| c == super::CAP_PEER_TASK),
+            about
+                .caps
+                .iter()
+                .any(|c| c == super::super::protocol::CAP_PEER_TASK),
             cfg!(target_os = "linux"),
             "{about:?}"
         );

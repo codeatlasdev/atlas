@@ -84,7 +84,6 @@
 	"crew_workspace_demo_page_build_a_crewmate": "Montar um crewmate",
 	"crew_workspace_demo_page_state": "Estado",
 	"crew_workspace_empty_choose_a_crewmate_or_recruit": "Escolha um crewmate ou recrute o primeiro.",
-	"crew_workspace_empty_no_crew_selected": "Nenhum crew selecionado.",
 	"crew_workspace_empty_recruit_a_crewmate": "Recrutar um crewmate",
 	"crew_workspace_github_accounts_disconnect": "Desconectar",
 	"crew_workspace_github_accounts_no_crew_servers_added_yet": "Nenhum crew server adicionado ainda. Adicione um crew server na aba Atlas Crew para conectar o GitHub.",
@@ -149,6 +148,7 @@
 			}
 		}
 	],
+	"crew_workspace_row_offline_last_seen": "Desconectado · visto {time} atrás",
 	"crew_workspace_sidebar_cant_reach": "Não foi possível conectar a {server}",
 	"crew_workspace_sidebar_cant_reach_error": "Não foi possível conectar a {server}: {error}",
 	"crew_workspace_sidebar_footer_add_a_crew_server": "Adicionar um crew server",

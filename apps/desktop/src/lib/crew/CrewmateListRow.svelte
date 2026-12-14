@@ -19,7 +19,7 @@
 	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
 	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
 	import { useNow } from "#lib/clock.svelte.ts";
-	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -55,6 +55,13 @@
 	const tag = $derived(roleTag(crewmate.role));
 	const icon = $derived(previewIcon(crewmate.last, crewmate.state));
 	const isWorking = $derived(crewmate.state === "working");
+	const isOffline = $derived(presence.kind === "offline");
+	/** Last-seen relative time for offline crewmates, e.g. "2h ago". */
+	const lastSeenText = $derived(
+		isOffline && crewmate.last?.ts
+			? m.crew_workspace_row_offline_last_seen({ time: relativeTime(crewmate.last.ts) })
+			: null,
+	);
 	/** Kinds the row says in words; working and needs you are the face and the dot. */
 	const tagged = $derived(
 		["paused", "archived", "failed", "stale", "offline", "queued", "unknown"].includes(presence.kind),
@@ -74,7 +81,7 @@
 
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
-	<div class="row-wrap" class:active class:unread class:archived={presence.kind === "archived"} in:rowIn>
+	<div class="row-wrap" class:active class:unread class:archived={presence.kind === "archived"} class:offline={isOffline} in:rowIn>
 		<button class="row" class:active class:unread {onclick} aria-current={active ? "page" : undefined}>
 			<!-- Avatar with presence dot -->
 			<div class="avatar-wrap">
@@ -100,6 +107,8 @@
 				<div class="row-bottom">
 					{#if isWorking}
 						<span class="preview crew-shimmer">{live.step ?? m.crew_workspace_status_working()}</span>
+					{:else if lastSeenText}
+						<span class="preview">{lastSeenText}</span>
 					{:else}
 						{#if icon}
 							<span class="preview-icon" aria-hidden="true">
@@ -226,6 +235,10 @@
 	/* An archived crewmate stays listed, dimmed. */
 	.row-wrap.archived .row {
 		opacity: 0.55;
+	}
+	/* An offline crewmate is shown at 60% opacity. */
+	.row-wrap.offline .row {
+		opacity: 0.6;
 	}
 	.status-tag {
 		font-size: 10px;

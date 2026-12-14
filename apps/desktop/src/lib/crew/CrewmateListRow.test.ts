@@ -345,3 +345,50 @@ describe("the time of the last task in the row (#924)", () => {
 		});
 	}
 });
+// T3: an offline crewmate's row is faded and shows the last-seen time.
+describe("offline row: opacity and last-seen", () => {
+	const previewOf = (t: Element) => t.querySelector(".preview")?.textContent?.trim() ?? "";
+
+	test("an offline crewmate's row-wrap carries the .offline class (60% opacity)", () => {
+		// serverOk: false → presenceOf returns { kind: "offline" }
+		crew.servers = [
+			{
+				key: "h1",
+				name: "box",
+				ok: false,
+				statusCap: true,
+				crewmates: [{ ...crewmate, id: "c0", name: "Zed" }, crewmate],
+			},
+		];
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate } }));
+		done = () => (unmount(app), target.remove());
+		expect(target.querySelector(".row-wrap.offline")).not.toBeNull();
+	});
+
+	test("an offline crewmate with a last task shows the last-seen text in its preview", () => {
+		const twoHoursAgoMs = Date.now() - 2 * 60 * 60 * 1000;
+		const mate = { ...crewmate, last: { text: "done", state: "done", ts: twoHoursAgoMs } };
+		crew.servers = [
+			{
+				key: "h1",
+				name: "box",
+				ok: false,
+				statusCap: true,
+				crewmates: [{ ...crewmate, id: "c0", name: "Zed" }, mate],
+			},
+		];
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate: mate } }));
+		done = () => (unmount(app), target.remove());
+		const preview = previewOf(target);
+		expect(preview).toMatch(/Offline/i);
+	});
+
+	test("an online crewmate has no .offline class", () => {
+		const { target } = setup();
+		expect(target.querySelector(".row-wrap.offline")).toBeNull();
+	});
+});

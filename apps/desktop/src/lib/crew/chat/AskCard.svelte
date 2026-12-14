@@ -1,8 +1,10 @@
 <script lang="ts">
 	/**
-	 * AskCard — the card a crewmate answers a task with when it needs a choice: the question with a dismiss
-	 * button, lettered options and, always, "Other…" for a typed answer (whatever `allow_text` says). Picking or
-	 * typing calls `onanswer`.
+	 * AskCard — the card a crewmate asks a choice with: the question, lettered options and "Other…" for a typed answer.
+	 * Two uses. The reply of a settled task that is an ask (a dismiss button, "Other…" always, whatever `allow_text` says;
+	 * picking or typing calls `onanswer` with the option's title or the text). A question the crewmate is blocked on
+	 * (`task.ask`): no dismiss, "Other…" only when the caller says so (`freeText`, from `allow_text`), and an option calls `onpick` with its key, which
+	 * is what hostd's `crewmate_answer` takes; `disabled` while the answer is on its way.
 	 */
 	import type { AskPayload } from "./parseAsk.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -11,19 +13,26 @@
 	interface Props {
 		ask: AskPayload;
 		onanswer: (text: string) => void;
-		ondismiss: () => void;
+		/** The answer is an option's key (a question the crewmate is blocked on), not its title. */
+		onpick?: (key: string) => void;
+		ondismiss?: () => void;
+		disabled?: boolean;
+		/** Whether "Other…" is offered. */
+		freeText?: boolean;
 	}
 
-	let { ask, onanswer, ondismiss }: Props = $props();
+	let { ask, onanswer, onpick, ondismiss, disabled = false, freeText = true }: Props = $props();
 </script>
 
 <div class="ask-card">
 	<div class="ask-question">
 		<span>{ask.question}</span>
-		<button class="ask-dismiss" aria-label={m.crew_chat_ask_card_dismiss()} onclick={ondismiss}>×</button>
+		{#if ondismiss}
+			<button class="ask-dismiss" aria-label={m.crew_chat_ask_card_dismiss()} onclick={ondismiss}>×</button>
+		{/if}
 	</div>
 	{#each ask.options as opt, oi (opt.key)}
-		<button class="ask-option" onclick={() => onanswer(opt.title)}>
+		<button class="ask-option" {disabled} onclick={() => (onpick ? onpick(opt.key) : onanswer(opt.title))}>
 			<span class="ask-key">{String.fromCharCode(65 + oi)}</span>
 			<div class="ask-opt-body">
 				<span class="ask-opt-title">{opt.title}</span>
@@ -31,7 +40,9 @@
 			</div>
 		</button>
 	{/each}
-	<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} onsubmit={onanswer} />
+	{#if freeText}
+		<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} {disabled} onsubmit={onanswer} />
+	{/if}
 </div>
 
 <style>

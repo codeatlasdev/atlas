@@ -12,7 +12,7 @@
 	import AskCard from "./AskCard.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import { parseAsk } from "./parseAsk.ts";
-	import { collapsedText, expandKey, fmtElapsed, fmtTokens, shouldCollapse } from "./taskView.ts";
+	import { collapsedText, expandKey, shouldCollapse } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { task: t, chat }: { task: CrewmateTask; chat: ChatState } = $props();
@@ -75,104 +75,11 @@
 		{/if}
 	{/if}
 {/if}
-{#if t.usage}
-	<div class="usage-footer">
-		{#if t.usage.input_tokens || t.usage.output_tokens}
-			<span>
-				{m.crew_chat_task_reply_usage_tokens({
-					input: fmtTokens(t.usage.input_tokens ?? 0),
-					output: fmtTokens(t.usage.output_tokens ?? 0),
-				})}
-			</span>
-		{/if}
-		{#if t.usage.cost_usd}<span>${t.usage.cost_usd.toFixed(4)}</span>{/if}
-		{#if t.usage.duration_ms}<span>{fmtElapsed(t.usage.duration_ms)}</span>{/if}
-		{#if t.usage.model}<span class="usage-model">{t.usage.model}</span>{/if}
-	</div>
-{/if}
 
 <style>
 	/* Consecutive messages of one reply sit close together, like a burst of chat messages. */
 	.reply-part + .reply-part {
 		margin-top: 6px;
-	}
-	/* The crewmate's reply sits in the same bubble as every other message (loose text on the page read as a document,
-	   not a conversation). One size throughout: the markdown renderer's paragraphs came out smaller than lists. */
-	.md-result {
-		font-size: 15px;
-		line-height: 1.55;
-		color: var(--ca-text-primary);
-		word-break: break-word;
-		max-width: 72%;
-		width: fit-content;
-		padding: 12px 16px;
-		border-radius: 18px;
-		border-bottom-left-radius: 4px;
-		background: var(--ca-surface-sunken);
-	}
-	.md-result :global(:first-child) {
-		margin-top: 0;
-	}
-	.md-result :global(:last-child) {
-		margin-bottom: 0;
-	}
-	.md-result :global(p),
-	.md-result :global(li) {
-		font-size: inherit;
-	}
-	.md-result :global(h1),
-	.md-result :global(h2),
-	.md-result :global(h3) {
-		font-size: 14px;
-		font-weight: 600;
-		margin: 0.8em 0 0.4em;
-	}
-	.md-result :global(p) {
-		margin: 0.4em 0;
-	}
-	.md-result :global(ul),
-	.md-result :global(ol) {
-		padding-left: 1.4em;
-		margin: 0.4em 0;
-	}
-	.md-result :global(li) {
-		margin: 0.2em 0;
-	}
-	.md-result :global(pre.code) {
-		position: relative;
-		background: color-mix(in oklab, var(--ca-surface-sunken) 80%, transparent);
-		border-radius: 6px;
-		padding: 10px 12px;
-		overflow-x: auto;
-		font-size: 12px;
-		margin: 0.6em 0;
-	}
-	.md-result :global(code) {
-		font-family: var(--font-mono, ui-monospace, monospace);
-		font-size: 12px;
-		background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
-		border-radius: 3px;
-		padding: 1px 4px;
-	}
-	.md-result :global(pre.code code) {
-		background: none;
-		padding: 0;
-	}
-	.md-result :global(table) {
-		border-collapse: collapse;
-		width: 100%;
-		font-size: 12px;
-		margin: 0.6em 0;
-	}
-	.md-result :global(th),
-	.md-result :global(td) {
-		border: 0.5px solid var(--ca-outline-subtle);
-		padding: 4px 8px;
-		text-align: left;
-	}
-	.md-result :global(th) {
-		background: color-mix(in oklab, var(--ca-surface-sunken) 60%, transparent);
-		font-weight: 600;
 	}
 	.show-more {
 		font-size: 11.5px;
@@ -182,20 +89,5 @@
 		padding: 2px 0;
 		cursor: default;
 		margin-top: 2px;
-	}
-	.usage-footer {
-		display: none;
-		align-items: center;
-		gap: 8px;
-		font-size: 10.5px;
-		color: var(--ca-text-secondary);
-		padding: 2px 0;
-		flex-wrap: wrap;
-	}
-	:global(.msg-in:hover) .usage-footer {
-		display: flex;
-	}
-	.usage-model {
-		font-style: italic;
 	}
 </style>

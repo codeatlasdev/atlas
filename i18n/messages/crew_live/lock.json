@@ -1,0 +1,33 @@
+{
+  "pt-BR": {
+    "crew_live_approval_a_call": "6298c009beac",
+    "crew_live_approval_allowed": "d0d06fccece5",
+    "crew_live_approval_denied": "c4659bca6bcb",
+    "crew_live_approval_timed_out": "6032760863a2",
+    "crew_live_ask_from": "5746bdff0be0",
+    "crew_live_by_grant": "0a92e2fe1014",
+    "crew_live_by_mode": "3c16e3f505bf",
+    "crew_live_by_person": "d6c341ac4eb7",
+    "crew_live_by_policy": "141f64644a47",
+    "crew_live_edit_request": "71525dc91fa3",
+    "crew_live_failed_approval_expired": "7ca89e680731",
+    "crew_live_failed_done_before": "b964c7b265ca",
+    "crew_live_failed_none": "df8c4926024c",
+    "crew_live_failed_session_gone": "df18e5a1ab95",
+    "crew_live_follow_up": "02e5d6f91028",
+    "crew_live_follow_up_prefix": "90e8eb3c4525",
+    "crew_live_has_question": "d0540996fff8",
+    "crew_live_id_copied": "40374893d1fe",
+    "crew_live_menu_copy_id": "62a3e16583e6",
+    "crew_live_menu_label": "1ca445752c74",
+    "crew_live_read_files": "d359f4fc11d7",
+    "crew_live_searches": "8e7fd41432ae",
+    "crew_live_used_tools": "3dbad20ba7d9",
+    "crew_live_used_tools_more": "ef43b2be43e4",
+    "crew_live_waiting_child": "a2c6a210a895",
+    "crew_live_waiting_ok": "8ebc7203e283",
+    "crew_live_waiting_ok_call": "b807fe3a267f",
+    "crew_live_worked": "e3548a3ce746",
+    "crew_live_worked_steps": "7778f2cc6fc4"
+  }
+}

@@ -5,7 +5,15 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyRun, applySince, hasRunEvents, parseRunLine, RUN_EVENTS_CAP, toolRows } from "./runEvents.ts";
+import {
+	applyRun,
+	applySince,
+	hasRunEvents,
+	parseRunLine,
+	pendingApprovals,
+	RUN_EVENTS_CAP,
+	toolRows,
+} from "./runEvents.ts";
 import { ageMs, parseAttention, parseAttentionPush } from "./attention.ts";
 
 const fixture = (name) =>
@@ -83,13 +91,53 @@ describe("a terminal agent's events", () => {
 });
 
 describe("held calls", () => {
-	test("are listed while they wait and gone once resolved", () => {
+	test("wait as an entry without a decision, and keep who decided what once answered", () => {
 		const firstHeld = approval.findIndex((l) => l.event.type === "approval_held");
 		const held = run(approval.slice(0, firstHeld + 1)).state;
-		expect(Object.keys(held.held)).toEqual(["req-1"]);
-		expect(held.held["req-1"].tool).toBe("Bash");
+		expect(pendingApprovals(held).map((a) => [a.req, a.tool])).toEqual([["req-1", "Bash"]]);
 		const all = run(approval).state;
-		expect(all.held).toEqual({});
+		expect(pendingApprovals(all)).toEqual([]);
+		// Allowed then denied, each by the person, in the order they were held.
+		expect(all.approvals.map((a) => [a.req, a.tool, a.decision, a.source])).toEqual([
+			["req-1", "Bash", "allow", "person"],
+			["req-2", "Bash", "deny", "person"],
+		]);
+		expect(all.approvals[0].seq).toBeLessThan(all.approvals[1].seq);
+	});
+
+	test("an answer whose hold was not seen is still an entry (a client that opened in between)", () => {
+		const answerOnly = approval.filter((l) => l.event.type === "approval_resolved")[0];
+		const seeded = applyRun(
+			{ seq: answerOnly.seq - 1, gen: 0, rows: [], approvals: [] },
+			parseRunLine(answerOnly),
+		).state;
+		expect(seeded.approvals.map((a) => [a.req, a.tool, a.decision])).toEqual([["req-1", "", "allow"]]);
+	});
+});
+
+describe("what a waiting task waits on", () => {
+	const question = fixture("crew_run_question.json");
+
+	test("is kept from hostd's `on`, and dropped when the task runs again", () => {
+		const waiting = run(question.slice(0, 2)).state;
+		expect(waiting.phase).toBe("waiting");
+		expect(waiting.waitingOn).toBe("question");
+		expect(waiting.askSeq).toBe(2);
+		const again = run(question).state;
+		expect(again.phase).toBe("running");
+		expect(again.waitingOn).toBeUndefined();
+	});
+
+	test("a phase of a newer hostd with an `on` this build does not know leaves it unset", () => {
+		const line = { ...question[1], event: { ...question[1].event, on: "something-new" } };
+		expect(run([question[0], line]).state.waitingOn).toBeUndefined();
+	});
+});
+
+describe("a tool row's place", () => {
+	test("is the number of the event that opened it", () => {
+		const { state } = run(terminal);
+		expect(toolRows(state).map((r) => r.seq)).toEqual([2, 4]);
 	});
 });
 
@@ -228,7 +276,7 @@ describe("the attention list", () => {
 });
 
 describe("the numbering that started over (#984)", () => {
-	const held = (extra = {}) => ({ seq: 300, gen: 0, rows: [], held: {}, phase: "running", ...extra });
+	const held = (extra = {}) => ({ seq: 300, gen: 0, rows: [], approvals: [], phase: "running", ...extra });
 
 	test("the fixture is hostd's: a run with a gen and numbers below the 300 a client holds", () => {
 		expect(restarted.map((e) => e.seq)).toEqual([101, 102, 103]);

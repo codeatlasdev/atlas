@@ -28,6 +28,7 @@ const row = (state: string) => ({
 	queued: 0,
 	last: { text: "old", state, ts: 1 },
 });
+let tasksState = "running";
 const task = (state: string) => ({ id: "task-1", ts: 1_700_000_000, source: "desktop", prompt: "go", state });
 
 tauriMock("@tauri-apps/api/core", () => ({
@@ -45,7 +46,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "crewmate_list":
 				return { crewmates: [row("running")], paused: false };
 			case "crewmate_tasks":
-				return { tasks: [task("running")] };
+				return { tasks: [task(tasksState)] };
 			case "crew_text_since":
 				return textSince();
 			default:
@@ -149,6 +150,31 @@ describe("the reply as it is written", () => {
 			event: { type: "phase", phase: "done" },
 		});
 		expect(crew.texts["task-1"]).toBeUndefined();
+	});
+
+	test("stays on screen until the settled task is merged, then goes with it (AGUI F4: no flicker at the end)", async () => {
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		crew.tasks = [{ ...task("running"), ts: 1_700_000_000_000 }];
+		for (const c of chunks.slice(0, 2)) await crew["onHostEvent"](c);
+		const settled = {
+			ev: "crew_run",
+			crewmate_id: "crewmate-1",
+			task_id: "task-1",
+			seq: 7,
+			ts: 1,
+			event: { type: "phase", phase: "done" },
+		};
+		await crew["onHostEvent"](settled);
+		// The run says done, the task is still read as running: the text is all the thread has to show.
+		expect(crew.texts["task-1"].messages[0].text).toBe("Looking at the failing tests, ");
+		// The settled task arrives: the reply replaces the text in the one write.
+		tasksState = "done";
+		await crew.loadTasks();
+		expect(crew.tasks[0].state).toBe("done");
+		expect(crew.texts["task-1"]).toBeUndefined();
+		tasksState = "running";
+		crew.selected = null;
+		crew.tasks = [];
 	});
 
 	test("a chunk that skips reads what hostd holds from where the desktop is", async () => {

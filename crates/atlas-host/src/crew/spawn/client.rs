@@ -17,6 +17,11 @@ use super::wire;
 /// this time is as good as down.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long hostd waits for the answer to `EndTask`: the helper spends up to [`super::cgroup::END_TASK_BUDGET`] on it (each gate's
+/// leaf and the task's cgroup share that), so a slow end that succeeds is not given up on, which would leave the tree of a task whose
+/// processes are gone.
+const END_TASK_REPLY: Duration = Duration::from_secs(60);
+
 /// How a git run ended, with what it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitOut {
@@ -410,10 +415,13 @@ impl Client {
     /// End every process of one task of the crewmate `user` (`Request::EndTask`) and wait until none is left.
     pub fn end_task(&self, user: &str, task: &str) -> io::Result<()> {
         match self
-            .call(&Request::EndTask {
-                user: user.to_string(),
-                task: task.to_string(),
-            })?
+            .call_within(
+                &Request::EndTask {
+                    user: user.to_string(),
+                    task: task.to_string(),
+                },
+                END_TASK_REPLY,
+            )?
             .0
         {
             Response::Done => Ok(()),

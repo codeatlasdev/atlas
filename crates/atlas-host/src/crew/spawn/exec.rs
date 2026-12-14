@@ -861,9 +861,11 @@ mod tests {
 
     /// A child that joins a namespace of its own (a root-only probe: `unshare` needs `CAP_SYS_ADMIN`, which is what the helper
     /// has and a crewmate never does): afterwards, as the crewmate, its effective, permitted, inheritable, ambient and
-    /// bounding sets are all empty, and its network is only a loopback of its own. Runs as root on a real Linux: the e2e job and a root shell.
+    /// bounding sets are all empty, and its network is only a loopback of its own. Runs as root on a real Linux: CI's root job and a
+    /// root shell.
     #[cfg(target_os = "linux")]
     #[test]
+    #[ignore = "needs root on Linux: makes a network namespace (see docs/contributing.md)"]
     fn after_the_switch_the_crewmate_holds_no_capability_and_sees_only_its_own_loopback() {
         use std::os::fd::AsRawFd;
         if atlas_core::sys::euid() != 0 {

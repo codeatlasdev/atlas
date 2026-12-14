@@ -26,7 +26,7 @@
 	import SetupConversation from "#lib/crew/chat/SetupConversation.svelte";
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
-	import { parseAsk } from "#lib/crew/chat/parseAsk.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	const chat = new ChatState();
@@ -45,10 +45,20 @@
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
 	const queuedCount = $derived(tasks.filter((t) => t.state === "queued").length);
-	/** True when the most recent task has an unanswered ask card. */
-	const hasPendingAsk = $derived(
-		tasks.length > 0 && parseAsk(tasks[0].result) !== null && !(tasks[0].id in chat.answeredReqs),
-	);
+	/** True when the most recent task has an ask card nobody answered or dismissed. */
+	const hasPendingAsk = $derived(chat.hasPendingAsk(tasks));
+	/** What the box says it is for, or why nothing can be typed. */
+	const placeholder = $derived.by(() => {
+		if (!crewmate) return "";
+		if (status === "archived") return m.crew_status_archived_placeholder({ name: crewmate.name });
+		if (!hostOnline)
+			return serverName
+				? m.crew_chat_header_server_offline({ server: serverName })
+				: m.crew_chat_header_server_offline_unnamed();
+		if (status === "paused") return m.crew_status_paused_placeholder({ name: crewmate.name });
+		if (hasPendingAsk) return m.crew_workspace_crewmate_view_answer_placeholder();
+		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
+	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first
 	const unreadIdx = $derived(firstUnreadIndex(orderedTasks, crew.selectedLastSeen));
 
@@ -150,6 +160,16 @@
 		if (!crewmate?.running_task) return;
 		await crew.cancelTask(crewmate.running_task.id).catch((e) => toast.error(errText(e)));
 	}
+
+	/** Escape in an empty message box: a running task is stopped only after the person says so. */
+	async function offerStop() {
+		if (!crewmate?.running_task) return;
+		const ok = await confirmDialog(m.crew_conv_stop_title({ name: crewmate.name }), {
+			confirmLabel: m.crew_chat_header_stop(),
+			destructive: true,
+		});
+		if (ok) await cancelRunningTask();
+	}
 </script>
 
 <div class="crewmate-view">
@@ -164,6 +184,7 @@
 			{hostOnline}
 			serverName={displayServerName}
 			{status}
+			sending={chat.sending}
 			onsettings={() => (settingsOpen = true)}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
@@ -193,16 +214,11 @@
 				</Lazy>
 				<Composer
 					bind:value={chat.prompt}
-					placeholder={status === "archived"
-						? m.crew_status_archived_placeholder({ name: crewmate.name })
-						: status === "paused"
-							? m.crew_status_paused_placeholder({ name: crewmate.name })
-							: hasPendingAsk
-								? m.crew_workspace_crewmate_view_answer_placeholder()
-								: m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name })}
-					disabled={status === "archived"}
+					{placeholder}
+					disabled={status === "archived" || !hostOnline}
 					label={m.crew_workspace_crewmate_view_task_prompt_label()}
-					busy={chat.sending}
+					hook="task"
+					onstop={crewmate.running_task ? () => void offerStop() : undefined}
 					onfiles={(files) => void chat.attach(files)}
 					dictation={chat.dictation}
 					dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}

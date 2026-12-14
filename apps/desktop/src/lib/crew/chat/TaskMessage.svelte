@@ -213,7 +213,7 @@
 	<div class="msg-toolbar">
 		<CopyButton value={t.state === "done" ? (t.result ?? "") : t.prompt} label="" size="sm" />
 		{#if t.state === "failed" || t.state === "cancelled"}
-			<button class="tb-btn" title={m.common_action_retry()} onclick={() => void chat.sendText(t.prompt)}>
+			<button class="tb-btn" title={m.common_action_retry()} onclick={() => void chat.retryTask(t)}>
 				<RotateCcw size={14} />
 			</button>
 		{/if}

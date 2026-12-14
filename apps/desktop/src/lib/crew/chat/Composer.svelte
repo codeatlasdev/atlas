@@ -39,6 +39,8 @@
 		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
 		dictationUnsupported?: boolean;
+		/** Escape in an empty box offers to stop the running task (the chat's confirm). Without it Escape does nothing here. */
+		onstop?: () => void;
 		onsend: () => void;
 	}
 
@@ -56,6 +58,7 @@
 		dictation,
 		dictationUnsupported = false,
 		disabled = false,
+		onstop,
 		onsend,
 	}: Props = $props();
 
@@ -128,6 +131,13 @@
 		if (heldBy !== by) return;
 		heldBy = null;
 		dictation?.letGo();
+	}
+
+	/** The one send rule: never an empty draft, never while disabled or busy; the box keeps the focus after. */
+	function submit() {
+		if (!value.trim() || disabled || busy) return;
+		onsend();
+		box?.focus();
 	}
 
 	const shortcut = keyLabel(DICTATION_STROKE, IS_MAC);
@@ -245,10 +255,15 @@
 			aria-label={label}
 			data-composer={hook}
 			onkeydown={(e) => {
+				// A key that belongs to an input method (the Enter that picks a candidate) is not ours.
+				if (e.isComposing || e.keyCode === 229) return;
 				if (dictationKeys(e)) return;
 				if (e.key === "Enter" && !e.shiftKey) {
 					e.preventDefault();
-					onsend();
+					submit();
+				} else if (e.key === "Escape" && onstop && !value.trim()) {
+					e.preventDefault();
+					onstop();
 				}
 			}}
 			onpaste={(e) => {
@@ -290,7 +305,7 @@
 			class:active={!!value.trim()}
 			aria-label={m.crew_chat_composer_send()}
 			disabled={disabled || !value.trim() || busy}
-			onclick={onsend}
+			onclick={submit}
 		>
 			<ArrowUp size={15} />
 		</button>

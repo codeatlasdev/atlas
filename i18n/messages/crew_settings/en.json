@@ -99,7 +99,6 @@
 	"crew_settings_crewmate_dialog_automations": "Automations",
 	"crew_settings_crewmate_dialog_delete_confirm": "Delete \"{name}\"? This cannot be undone.",
 	"crew_settings_crewmate_dialog_engine": "Engine",
-	"crew_settings_crewmate_dialog_general": "General",
 	"crew_settings_crewmate_dialog_memory": "Memory",
 	"crew_settings_crewmate_dialog_name_settings": "{name} settings",
 	"crew_settings_crewmate_dialog_secrets": "Secrets",
@@ -130,9 +129,6 @@
 	"crew_settings_project_card_not_linked_pick_one_of": "Not linked. Pick one of your projects:",
 	"crew_settings_project_card_project": "Project",
 	"crew_settings_project_card_unlink": "Unlink",
-	"crew_settings_role_card_its_job_in_a_sentence": "Its job in a sentence or two. {name} reads it before every task.",
-	"crew_settings_role_card_what_it_does": "What it does",
-	"crew_settings_role_card_what_this_crewmate_does": "What this crewmate does",
 	"crew_settings_save_status_saved": "Saved",
 	"crew_settings_telegram_row_bot_token_hint": "Bot token from @BotFather",
 	"crew_settings_telegram_row_connected": [

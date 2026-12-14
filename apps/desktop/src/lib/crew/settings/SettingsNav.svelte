@@ -1,9 +1,8 @@
 <!--
-  Left column of the crewmate settings dialog: the face (opens the look editor), name, engine · server, the section
-  list (↑↓ move focus) and the delete button.
+  Left column of the crewmate settings dialog: the face, name, engine · server, the section list (↑↓ move focus) and
+  the delete button. The face and name are edited on the profile, not here.
 -->
 <script lang="ts" generics="Id extends string">
-	import { Pencil } from "@lucide/svelte";
 	import type { Crewmate } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
@@ -18,7 +17,6 @@
 		agentLabel,
 		serverName,
 		itemEls = $bindable([]),
-		oneditlook,
 		ondelete,
 	}: {
 		crewmate: Crewmate;
@@ -29,7 +27,6 @@
 		agentLabel: string;
 		serverName: string;
 		itemEls?: Array<HTMLButtonElement | null>;
-		oneditlook: () => void;
 		ondelete: () => void;
 	} = $props();
 
@@ -53,16 +50,9 @@
      (the same bug CrewmateEditor had). Closing turns the animations off so the exit can finish. -->
 <nav class="settings-nav" class:closing aria-label={m.crew_settings_nav_settings_sections()}>
 	<div class="nav-top">
-		<!-- The face is the "Customize look" button (a pencil shows on hover); no separate row for it. -->
-		<button
-			class="nav-avatar"
-			aria-label={m.crew_settings_nav_customize_look()}
-			title={m.crew_settings_nav_customize_look()}
-			onclick={oneditlook}
-		>
-			<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={64} track />
-			<span class="nav-avatar-edit" aria-hidden="true"><Pencil size={11} /></span>
-		</button>
+		<span class="nav-avatar">
+			<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={64} />
+		</span>
 		<span class="nav-crewmate-name">{crewmate.name}</span>
 		{#if agentLabel}
 			<span class="nav-crewmate-sub" title={serverName}>
@@ -116,52 +106,7 @@
 	}
 
 	.nav-avatar {
-		position: relative;
-		padding: 0;
-		border: 0;
-		background: none;
-		cursor: pointer;
-		border-radius: 50%;
 		margin-bottom: 4px;
-	}
-	/* Always shown: hidden until hover, nothing said the face could be customized. */
-	.nav-avatar-edit {
-		position: absolute;
-		right: -2px;
-		bottom: -2px;
-		display: inline-grid;
-		place-items: center;
-		width: 24px;
-		height: 24px;
-		border-radius: 50%;
-		background: var(--ca-surface-raised, var(--ca-surface-base));
-		border: 1px solid var(--ca-outline-subtle);
-		color: var(--ca-text-primary);
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
-		transition:
-			background 120ms,
-			color 120ms;
-	}
-	.nav-avatar::after {
-		content: "";
-		position: absolute;
-		inset: -4px;
-		border-radius: 50%;
-		border: 2px solid transparent;
-		transition: border-color 120ms;
-		pointer-events: none;
-	}
-	.nav-avatar:hover::after {
-		border-color: color-mix(in oklab, var(--ca-brand-main) 55%, transparent);
-	}
-	.nav-avatar:hover .nav-avatar-edit,
-	.nav-avatar:focus-visible .nav-avatar-edit {
-		background: var(--ca-brand-main);
-		color: var(--ca-text-on-brand);
-	}
-	.nav-avatar:focus-visible {
-		outline: 2px solid var(--ca-focus-ring);
-		outline-offset: 2px;
 	}
 
 	.nav-crewmate-name {

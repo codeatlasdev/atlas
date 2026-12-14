@@ -2,7 +2,7 @@
 	/**
 	 * CrewmateView: the chat with the selected crewmate. Header, then either the setup conversation (a new
 	 * crewmate) or the task thread and composer. The parts live in lib/crew/chat; this wires them to the stores.
-	 * Approval is inline in the thread; Telegram and Pair phone live in the settings dialog.
+	 * Approval is inline in the thread; Telegram, phones and every other setting live on the crewmate's profile.
 	 */
 	import { onMount, untrack } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
@@ -17,7 +17,7 @@
 	import { firstUnreadIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { normalizeStep } from "#lib/crew/crewSetup.ts";
-	import CrewmateSettingsDialog from "#lib/crew/settings/CrewmateSettingsDialog.svelte";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Composer from "#lib/crew/chat/Composer.svelte";
@@ -31,7 +31,6 @@
 
 	const chat = new ChatState();
 
-	let settingsOpen = $state(false);
 	let now = $state(Date.now());
 	/** Actual hostname of the local hostd, fetched on first selection of a local crewmate. */
 	let localHostname = $state("");
@@ -164,7 +163,7 @@
 			{hostOnline}
 			serverName={displayServerName}
 			{status}
-			onsettings={() => (settingsOpen = true)}
+			onsettings={() => crewNav.openProfile(hostKey, crewmate.id)}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
 		/>
@@ -217,8 +216,6 @@
 				</Composer>
 			{/if}
 		</div>
-
-		<CrewmateSettingsDialog bind:open={settingsOpen} />
 	{/if}
 </div>
 

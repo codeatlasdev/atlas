@@ -5,25 +5,38 @@
  */
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
-import type { Crewmate, PermissionMode, Trigger } from "#lib/crew.ts";
+import type { Crewmate, CrewmateEngine, PermissionMode, Trigger } from "#lib/crew.ts";
 import { modeOf } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
-import { isDirty, updateSavedRef } from "#lib/crew/settings/autosave.ts";
+import { isDirty, syncField, updateSavedRef } from "#lib/crew/settings/autosave.ts";
+import { engineWithModel, modelEditable } from "#lib/crew/profile/engine.ts";
+import { checkName } from "#lib/crew/profile/name.ts";
 import { upsertTrigger, withTriggerEnabled, withoutTrigger } from "#lib/crew/settings/triggers.ts";
 import type { AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { VerifyReply } from "#lib/crew/settings/auditChain.ts";
-import { EMPTY_USAGE_TOTALS, usageBuckets, usageTotals } from "#lib/crew/settings/usage.ts";
+import { EMPTY_USAGE_TOTALS, usageBuckets, usageTotals, weekCost } from "#lib/crew/settings/usage.ts";
 
 export type ShortReplies = "crew" | "on" | "off";
 
-/** What `crew.updateCrewmate` takes, plus `short_replies` (null = use the crew setting; the wire accepts it, the store type does not list it yet). */
-type CrewmatePatch = Parameters<typeof crew.updateCrewmate>[2] & { short_replies?: boolean | null };
+/** What `crew.updateCrewmate` takes, plus `short_replies` (null = use the crew setting) and `engine` (the wire accepts both, the store type does not list them yet). */
+type CrewmatePatch = Parameters<typeof crew.updateCrewmate>[2] & {
+	short_replies?: boolean | null;
+	engine?: CrewmateEngine;
+};
 
 const shortRepliesOf = (v: boolean | undefined): ShortReplies =>
 	v === true ? "on" : v === false ? "off" : "crew";
 
 export class CrewmateSettings {
+	name = $state("");
+	nameSaved = $state("");
+	readonly nameField = new AutosaveField();
+
+	model = $state("");
+	modelSaved = $state("");
+	readonly modelField = new AutosaveField();
+
 	role = $state("");
 	roleSaved = $state("");
 	readonly roleField = new AutosaveField();
@@ -57,14 +70,20 @@ export class CrewmateSettings {
 
 	usageData = $state<number[]>([]);
 	usageTotals = $state({ ...EMPTY_USAGE_TOTALS });
+	/** What the last 7 days cost (USD). */
+	usageWeekCost = $state(0);
 
-	/** Fill every field from the crewmate and load memory + usage; called each time the dialog opens. */
+	/** Fill every field from the crewmate and load memory + usage; called each time the profile opens a crewmate. */
 	open(crewmate: Crewmate) {
+		this.name = this.nameSaved = crewmate.name;
+		this.model = this.modelSaved = crewmate.engine?.model ?? "";
 		this.role = crewmate.role ?? "";
 		this.roleSaved = crewmate.role ?? "";
 		this.mode = modeOf(crewmate);
 		this.shortReplies = shortRepliesOf(crewmate.short_replies);
 		for (const f of [
+			this.nameField,
+			this.modelField,
 			this.roleField,
 			this.modeField,
 			this.shortRepliesField,
@@ -79,12 +98,29 @@ export class CrewmateSettings {
 		this.usageLoading = true;
 		this.usageData = [];
 		this.usageTotals = { ...EMPTY_USAGE_TOTALS };
+		this.usageWeekCost = 0;
 		this.auditEntries = [];
 		this.auditError = "";
 		this.chain = null;
 		this.chainError = "";
 		void this.loadMemory();
 		void this.loadUsage();
+	}
+
+	/**
+	 * The record changed under the open profile (the agent's `set_profile`, a phone, Telegram): every text field that
+	 * has not been typed into takes the new value, one that has keeps it. Called on each store refresh.
+	 */
+	sync(crewmate: Crewmate) {
+		for (const [key, remote] of [
+			["name", crewmate.name],
+			["role", crewmate.role ?? ""],
+			["model", crewmate.engine?.model ?? ""],
+		] as const) {
+			const next = syncField(this[key], this[`${key}Saved`], remote);
+			this[key] = next.value;
+			this[`${key}Saved`] = next.saved;
+		}
 	}
 
 	/** Update one crewmate field through the crew store. No-op without a selection. */
@@ -94,10 +130,56 @@ export class CrewmateSettings {
 	}
 
 	async saveRole(crewmate: Crewmate) {
-		if (!isDirty(this.role, this.roleSaved)) return;
+		if (!isDirty(this.role, this.roleSaved) || this.roleField.status === "saving") return;
 		const attempted = this.role;
 		const ok = await this.roleField.run(() => this.update(crewmate, { role: attempted }));
 		this.roleSaved = updateSavedRef(this.roleSaved, attempted, ok);
+	}
+
+	revertRole() {
+		this.role = this.roleSaved;
+		this.roleField.reset();
+	}
+
+	/** Rename (1-40 characters, trimmed); a name hostd would refuse is never sent, the field shows why. */
+	async saveName(crewmate: Crewmate) {
+		if (!isDirty(this.name, this.nameSaved) || this.nameField.status === "saving") return;
+		const typed = this.name;
+		const check = checkName(typed);
+		if (!check.ok) return;
+		if (check.name === this.nameSaved) {
+			this.name = check.name;
+			return;
+		}
+		const ok = await this.nameField.run(() => this.update(crewmate, { name: check.name }));
+		if (!ok) return;
+		this.nameSaved = check.name;
+		// Whitespace around the name is not kept; unless the person went on typing meanwhile.
+		if (this.name === typed) this.name = check.name;
+	}
+
+	revertName() {
+		this.name = this.nameSaved;
+		this.nameField.reset();
+	}
+
+	/** Choose the model of an engine that takes one (blank = the engine's own default). */
+	async saveModel(crewmate: Crewmate) {
+		if (!modelEditable(crewmate) || this.modelField.status === "saving") return;
+		const attempted = this.model.trim();
+		if (attempted === this.modelSaved) {
+			this.model = attempted;
+			return;
+		}
+		const ok = await this.modelField.run(() =>
+			this.update(crewmate, { engine: engineWithModel(crewmate, attempted) }),
+		);
+		if (ok) this.modelSaved = attempted;
+	}
+
+	revertModel() {
+		this.model = this.modelSaved;
+		this.modelField.reset();
 	}
 
 	/** Switch the mode (`crewmate_set_approval`); on a refusal the select goes back to the mode hostd still has. */
@@ -120,15 +202,18 @@ export class CrewmateSettings {
 		return this.shortRepliesField.run(() => this.update(crewmate, { short_replies: val }));
 	}
 
-	async loadMemory() {
-		this.memoryLoading = true;
+	/** Read the memory. `quiet` (a refresh behind the open profile): no loading state, no error shown, and text being edited is left alone. */
+	async loadMemory(quiet = false) {
+		if (!quiet) this.memoryLoading = true;
 		try {
 			const text = await crew.getMemory();
-			this.memory = text;
-			this.memorySaved = text;
+			if (!quiet || !isDirty(this.memory, this.memorySaved)) {
+				this.memory = text;
+				this.memorySaved = text;
+			}
 			this.memoryError = "";
 		} catch (e) {
-			this.memoryError = errText(e);
+			if (!quiet) this.memoryError = errText(e);
 		}
 		this.memoryLoading = false;
 	}
@@ -176,6 +261,7 @@ export class CrewmateSettings {
 			const now = Date.now();
 			this.usageData = usageBuckets(records, now);
 			this.usageTotals = usageTotals(records, now);
+			this.usageWeekCost = weekCost(records, now);
 			this.usageError = "";
 		} catch (e) {
 			this.usageError = errText(e);

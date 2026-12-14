@@ -99,7 +99,6 @@
 	"crew_settings_crewmate_dialog_automations": "Automações",
 	"crew_settings_crewmate_dialog_delete_confirm": "Excluir \"{name}\"? Esta ação não pode ser desfeita.",
 	"crew_settings_crewmate_dialog_engine": "Engine",
-	"crew_settings_crewmate_dialog_general": "Geral",
 	"crew_settings_crewmate_dialog_memory": "Memória",
 	"crew_settings_crewmate_dialog_name_settings": "Configurações de {name}",
 	"crew_settings_crewmate_dialog_secrets": "Segredos",
@@ -130,9 +129,6 @@
 	"crew_settings_project_card_not_linked_pick_one_of": "Sem vínculo. Escolha um dos seus projetos:",
 	"crew_settings_project_card_project": "Projeto",
 	"crew_settings_project_card_unlink": "Desvincular",
-	"crew_settings_role_card_its_job_in_a_sentence": "A função em uma ou duas frases. {name} lê antes de cada tarefa.",
-	"crew_settings_role_card_what_it_does": "O que faz",
-	"crew_settings_role_card_what_this_crewmate_does": "O que este crewmate faz",
 	"crew_settings_save_status_saved": "Salvo",
 	"crew_settings_telegram_row_bot_token_hint": "Token do bot do @BotFather",
 	"crew_settings_telegram_row_connected": [

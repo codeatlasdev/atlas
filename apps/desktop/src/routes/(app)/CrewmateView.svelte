@@ -15,7 +15,6 @@
 	import { normalizeLook } from "#lib/crew/look.ts";
 	import { firstUnreadIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
-	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Composer from "#lib/crew/chat/Composer.svelte";

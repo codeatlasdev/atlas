@@ -87,7 +87,7 @@
 	{/if}
 	<div class="actions">
 		{#if failed}
-			<Button size="sm" onclick={() => void chat.sendText(t.prompt)}>{m.common_action_retry()}</Button>
+			<Button size="sm" onclick={() => void chat.retryTask(t)}>{m.common_action_retry()}</Button>
 			<Button size="sm" variant="ghost" onclick={editRequest}>{m.crew_live_edit_request()}</Button>
 			{#if t.pane}
 				<Button size="sm" variant="ghost" onclick={() => openPane(hostKey, t.pane!)}>
@@ -96,7 +96,7 @@
 			{/if}
 		{:else}
 			<Button size="sm" variant="ghost" onclick={followUp}>{m.crew_live_follow_up()}</Button>
-			<Button size="sm" variant="ghost" onclick={() => void chat.sendText(t.prompt)}>
+			<Button size="sm" variant="ghost" onclick={() => void chat.retryTask(t)}>
 				{m.common_action_retry()}
 			</Button>
 			<CopyButton value={t.reply_full ?? t.result ?? ""} label={m.common_action_copy()} size="sm" />

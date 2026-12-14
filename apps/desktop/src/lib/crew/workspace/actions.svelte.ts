@@ -11,7 +11,6 @@ import { parseProjectsInput, type GroupAction } from "#lib/crew/groups.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 import { modeOf } from "#lib/crew/permissionMode.ts";
-import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";

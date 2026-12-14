@@ -363,8 +363,9 @@ describe("the result card (competitor #8)", () => {
 	});
 
 	test("Follow up puts a lead-in in the message box, keeps what was typed, and Retry sends the request again", async () => {
-		const sentText = [];
-		chat.sendText = async (x) => void sentText.push(x);
+		// Retry sends the task again with its images (`retryTask`, the chat's own tests cover what it sends).
+		const retried = [];
+		chat.retryTask = async (x) => void retried.push(x.prompt);
 		const composer = document.createElement("textarea");
 		composer.setAttribute("data-composer", "task");
 		const t = show(finished());
@@ -377,7 +378,7 @@ describe("the result card (competitor #8)", () => {
 		button(t, "Follow up").click();
 		expect(chat.prompt).toBe("my own words");
 		button(t, "Retry").click();
-		expect(sentText).toEqual(["pick a deploy target"]);
+		expect(retried).toEqual(["pick a deploy target"]);
 	});
 
 	test("no pull request link when the result names none", () => {
@@ -411,13 +412,13 @@ describe("the failure card (competitor #11, AGUI F9)", () => {
 	});
 
 	test("Retry is a button of the card, not of the hover toolbar; Edit request puts the request back in the box", async () => {
-		const sentText = [];
-		chat.sendText = async (x) => void sentText.push(x);
+		const retried = [];
+		chat.retryTask = async (x) => void retried.push(x.prompt);
 		const t = show(failed({ pane: "crew:crewmate-fixture:task-asking" }));
 		expect(t.querySelector(".msg-toolbar").contains(button(t, "Retry"))).toBe(false);
 		expect(t.querySelector(".outcome").contains(button(t, "Retry"))).toBe(true);
 		button(t, "Retry").click();
-		expect(sentText).toEqual(["pick a deploy target"]);
+		expect(retried).toEqual(["pick a deploy target"]);
 		button(t, "Edit request").click();
 		expect(chat.prompt).toBe("pick a deploy target");
 		expect(button(t.querySelector(".outcome"), "Open terminal")).toBeDefined();

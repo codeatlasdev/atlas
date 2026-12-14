@@ -27,7 +27,8 @@ export const REJECTED = "__atlasLabRejected";
 
 /** The result of an [`invokeBody`]: its value, or the instance's rejection thrown again as the value it was. */
 export function settle(result: unknown): unknown {
-	if (result && typeof result === "object" && REJECTED in result) throw (result as Record<string, unknown>)[REJECTED];
+	if (result && typeof result === "object" && REJECTED in result)
+		throw (result as Record<string, unknown>)[REJECTED];
 	return result;
 }
 

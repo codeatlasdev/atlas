@@ -6,7 +6,7 @@ import fixture from "../../../../../../testdata/crew/crewmate_task_attachments.j
 import { until } from "../../../../test/until.ts";
 import { mockModule } from "../../../../test/mockModule.ts";
 
-// The Retry of a failed task in the thread, against the real `TaskMessage`, `ChatState` and store: it sends the task
+// The Retry of a failed task in the thread (the failure card's button), against the real `TaskMessage`, `ChatState` and store: it sends the task
 // again with the images the person sent (the Rust-written fixture's two), never the agent's captures, and it never
 // touches what is being typed. Only the Tauri boundary is scripted; it records every host call.
 // Reduced motion: the thread's pop-in transitions are instant, so unmounting a row never aborts a running animation.
@@ -36,7 +36,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../../test/uiKit.ts")).installUiKit();
+const uiKit = await import("../../../../test/uiKit.ts");
+await uiKit.installUiKit();
+// The failure card's Retry is a kit Button: the real one, so the test clicks what a person clicks.
+await uiKit.useRealKit("Button");
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 const { flushSync, mount, unmount } = await import("svelte");
@@ -81,7 +84,8 @@ function show() {
 		}),
 	);
 	done = () => (unmount(app), target.remove());
-	const retry = target.querySelector(`button[title="Retry"]`);
+	const retry = [...target.querySelectorAll(".outcome button")].find((b) => b.textContent.trim() === "Retry");
+	if (!retry) throw new Error("no Retry on the failed task's card");
 	return { chat, click: () => retry.dispatchEvent(new MouseEvent("click", { bubbles: true })) };
 }
 

@@ -287,6 +287,10 @@ pub enum Response {
     /// Answer to `PeerTask` when the helper already runs as many lookups as it allows: try again in a moment. Typed, so
     /// nothing reads an error text to tell it from a refusal.
     Busy,
+    /// Answer to `PeerTask` when the lookup ran out of its time budget by a little: the machine is loaded, the call is not
+    /// to blame. Typed, so that hostd tells it from a full helper ([`Response::Busy`]) in its audit and asks again for a short
+    /// while. A lookup that ran far past its budget (a flood) is an [`Response::Error`].
+    Slow,
     /// The request was refused or failed; `reason` is for humans and logs.
     Error {
         reason: String,

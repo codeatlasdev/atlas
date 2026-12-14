@@ -140,6 +140,55 @@ pub async fn check_process_alive(pid: u32) -> bool {
     }
 }
 
+/// A listener on `[::1]` only, and an unlistened IPv4 socket holding the same port number on `127.0.0.1` so that nothing
+/// else can listen there: the tests of a service on the IPv6 loopback alone. `None` when this host has no IPv6 loopback
+/// (`ATLAS_REQUIRE_IPV6=1`, set on the CI runners that have one, makes that a panic: a silent skip there would let the
+/// test pass without running).
+///
+/// Why not `[::1]:0`: the ports of the two families are separate, so the kernel may hand out a number that a stranger's
+/// `127.0.0.1` listener already holds, or hand it to one a moment later. `port_owner` then names the stranger as the
+/// holder of the service's port (the watcher never promotes it, the `Elapsed` of #1202 after 60 s) and a probe of
+/// `127.0.0.1` answers. The port comes from 20000-29999, a range no OS gives to a `:0` bind (Linux starts at 32768,
+/// macOS and Windows at 49152); the IPv4 socket is bound without `SO_REUSEADDR`, which keeps every other bind of that
+/// number on `127.0.0.1` out.
+#[cfg(test)]
+pub(crate) async fn listen_ipv6_only() -> Option<(tokio::net::TcpListener, tokio::net::TcpSocket)> {
+    const FIRST: u64 = 20_000;
+    const COUNT: u64 = 10_000;
+    let start = u64::from(std::process::id())
+        .wrapping_mul(2_654_435_761)
+        .wrapping_add(u64::from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos(),
+        ));
+    for i in 0..COUNT {
+        let port = (FIRST + start.wrapping_add(i) % COUNT) as u16;
+        let reservation = tokio::net::TcpSocket::new_v4().unwrap();
+        if reservation
+            .bind(SocketAddr::from(([127, 0, 0, 1], port)))
+            .is_err()
+        {
+            continue; // a listener of another test or program holds it
+        }
+        match tokio::net::TcpListener::bind(SocketAddr::new(LOOPBACKS[1], port)).await {
+            Ok(listener) => return Some((listener, reservation)),
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => continue,
+            Err(e) => {
+                assert!(
+                    !std::env::var("ATLAS_REQUIRE_IPV6").is_ok_and(|v| v == "1"),
+                    "ATLAS_REQUIRE_IPV6=1 but this host cannot listen on [::1]: {e}"
+                );
+                // i18n-ignore: a test diagnostic, never shown to a user
+                eprintln!("skipped: this host has no IPv6 loopback ({e})");
+                return None;
+            }
+        }
+    }
+    panic!("no free port in {FIRST}..{}", FIRST + COUNT);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,8 +294,7 @@ mod tests {
     // and a probe of `127.0.0.1` alone kept the service `starting` while it answered every request.
     #[tokio::test]
     async fn a_service_listening_on_ipv6_loopback_only_is_up() {
-        let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
-            eprintln!("skipped: this host has no IPv6 loopback");
+        let Some((listener, _v4_reservation)) = listen_ipv6_only().await else {
             return;
         };
         let port = listener.local_addr().unwrap().port();

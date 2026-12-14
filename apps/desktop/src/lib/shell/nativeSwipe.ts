@@ -48,6 +48,8 @@ let native = false;
 let ready: Promise<void> | null = null;
 const entries = new Set<Entry>();
 let last = "";
+/** Ends everything `initNativeSwipe` started: the window listeners and the engine's event subscriptions. */
+let started: AbortController | null = null;
 
 /** Is the native recognizer driving swipes? Resolved once at startup by `initNativeSwipe`. */
 export const nativeActive = () => native;
@@ -56,22 +58,44 @@ export const nativeActive = () => native;
 export function initNativeSwipe(): Promise<void> {
 	ready ??= (async () => {
 		if (!("__TAURI_INTERNALS__" in window)) return;
-		try {
-			native = await invoke<boolean>("swipe_native");
-		} catch {
-			native = false;
-		}
-		if (!native) return;
-		await listen<SwipeFrame>("swipe://frame", (e) => {
-			for (const x of entries) if (matches(x, e.payload)) x.spec.onFrame(e.payload);
+		// A stop during one of the awaits below wins: this run turns nothing on and drops what it subscribed.
+		const run = new AbortController();
+		started = run;
+		const on = await invoke<boolean>("swipe_native").catch(() => false);
+		if (!on || run.signal.aborted) return;
+		native = true;
+		const subscribe = async <T>(event: string, handle: (p: T) => void) => {
+			const off = await listen<T>(event, (e) => handle(e.payload));
+			if (run.signal.aborted) off();
+			else run.signal.addEventListener("abort", off);
+		};
+		await subscribe<SwipeFrame>("swipe://frame", (p) => {
+			for (const x of entries) if (matches(x, p)) x.spec.onFrame(p);
 		});
-		await listen<SwipeCommit>("swipe://commit", (e) => {
-			for (const x of entries) if (matches(x, e.payload)) x.spec.onCommit(e.payload);
+		await subscribe<SwipeCommit>("swipe://commit", (p) => {
+			for (const x of entries) if (matches(x, p)) x.spec.onCommit(p);
 		});
-		watchScrollers();
+		if (run.signal.aborted) return;
+		watchScrollers(run.signal);
 		push();
 	})();
 	return ready;
+}
+
+/**
+ * Turn native tracking off and forget what was told to the engine (a test's fresh page): no listener or pending
+ * re-measure is left to call the shell, and the next `initNativeSwipe` decides again. Registered zones stay their
+ * owners' to destroy.
+ */
+export function stopNativeSwipe() {
+	started?.abort();
+	started = null;
+	schedulePush.cancel();
+	scrollSettled.cancel();
+	native = false;
+	ready = null;
+	last = "";
+	toldKey = "";
 }
 
 const matches = (x: Entry, p: { zone: SwipeZone; id?: string }) =>
@@ -207,9 +231,9 @@ const scrollSettled = trailing(() => {
  * vertical scrolling costs nothing), sideways wheels and edits schedule a re-measure. A gesture never outlives its
  * window: when focus is lost or the page is hidden the engine settles whatever fingers it still counts as down.
  */
-function watchScrollers() {
+function watchScrollers(signal: AbortSignal) {
 	const seen = new WeakMap<Element, number>();
-	const passive = { capture: true, passive: true } as const;
+	const passive = { capture: true, passive: true, signal } as const;
 	addEventListener(
 		"scroll",
 		(e) => {
@@ -223,8 +247,8 @@ function watchScrollers() {
 	addEventListener("wheel", (e) => Math.abs(e.deltaX) > Math.abs(e.deltaY) && scrollSettled(), passive);
 	addEventListener("input", scrollSettled, passive);
 	const abandon = () => void invoke("swipe_abandon").catch(() => {});
-	addEventListener("blur", abandon);
-	document.addEventListener("visibilitychange", () => document.hidden && abandon());
+	addEventListener("blur", abandon, { signal });
+	document.addEventListener("visibilitychange", () => document.hidden && abandon(), { signal });
 }
 
 /**

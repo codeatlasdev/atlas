@@ -33,9 +33,14 @@ const GITHUB_MAX_BODY: usize = 2 * 1024 * 1024;
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// The most bytes of a request line and headers read; more is refused (the line of a client that never ends it is not buffered).
 const MAX_HEAD: u64 = 16 * 1024;
-/// The most connections of one address that have not finished sending their request at once. A client past it displaces the
-/// oldest of them (see [`Reading`]), so idle connections made to exhaust hostd's descriptors only displace each other.
+/// The most connections of one owner (see [`Guard`]) on one address that have not finished sending their request at once. A
+/// client past it displaces the oldest of them (see [`Reading`]), so idle connections made to exhaust hostd's descriptors only
+/// displace each other.
 const MAX_READING: usize = 1024;
+/// The most of them on one address, all owners together: 4 owners' worth, about 70 MiB and 4096 of the 65 536 descriptors
+/// (`LimitNOFILE`) measured with idle connections (about 17 KiB each). Past it the owner with the most connections gives up
+/// its oldest, so what many users hold together is bounded as the pool of one always was.
+const MAX_READING_TOTAL: usize = 4096;
 /// The pause after the first failed `accept`; it doubles with each one in a row, up to [`ACCEPT_PAUSE_MAX`].
 const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
 const ACCEPT_PAUSE_MAX: std::time::Duration = std::time::Duration::from_secs(1);
@@ -189,97 +194,288 @@ pub(crate) async fn accept_forever(incoming: impl Incoming, handle: Accept) {
 /// How long an entry of the pool is safe from displacement: a client that connected a moment ago is not made room for a
 /// newcomer, the newcomer is closed instead (a flood cannot push out the call that is being sent right now).
 const MIN_AGE: std::time::Duration = std::time::Duration::from_millis(250);
-/// The bytes of bodies announced and still being read that one pool admits; a body over [`SMALL_BODY`] takes its announced
-/// length from it, and a request over what is left is answered `503`.
+/// The bytes of authenticated hook bodies announced and still being read that one address admits (a body over [`SMALL_BODY`]
+/// takes its announced length from it, and a request over what is left is answered `503`), and the part of them one owner of
+/// the connections (see [`Guard`]) may hold: two owners can use all of it, one cannot.
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
-/// A body up to this size takes nothing from [`MAX_BODY_BYTES`] (every hook call is far below it), so a flood of large
-/// announcements never refuses an ordinary call. Its memory is bounded by the pool's size instead.
+const MAX_BODY_BYTES_OWNER: usize = 32 * 1024 * 1024;
+/// A body up to [`SMALL_BODY`] (every hook call is far below it) takes nothing from those budgets, so a flood of large
+/// announcements never refuses an ordinary call; it is charged, for what has arrived from the first byte, against a budget of
+/// its own, which is #1153's 64 MiB for the address however many connections it has (4096 of 64 KiB would hold 256 MiB), and
+/// half of it for one owner.
+const MAX_SMALL_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SMALL_BYTES_OWNER: usize = 32 * 1024 * 1024;
+/// The same for the bodies of `/github/webhook`, which nobody has been authenticated for: a budget of its own, so that what a
+/// local user holds of it never refuses a hook call (and what hook calls hold never refuses a GitHub delivery, which GitHub
+/// does not send again). It is charged, whatever the size, for the bytes that have arrived, never for the length a sender
+/// announces: announcing costs nothing, holding it costs the upload, and a body that does not arrive at [`BODY_MIN_RATE`] is cut
+/// (see [`Slot::body`]). 32 MiB for the address and 16 MiB for any one owner of the connections: no single local user can take
+/// more than half of it (two that cooperate can still fill it, and a sender through a front end that streams its body holds the
+/// front end's share for as long as its bandwidth lasts, at 256 KiB/s or more for each connection: a front end that buffers
+/// request bodies is recommended). Every real delivery comes from one uid, the operator's front end; a reserve for it is a
+/// proposal of its own. 16 MiB is 8 of the 2 MiB a delivery may be ([`GITHUB_MAX_BODY`]); GitHub sends a few at a time. Where the
+/// owner is not known (not Linux, no `tcp_diag`) every connection is one owner's, and the whole of what it may hold is 16 MiB.
+const MAX_WEBHOOK_BYTES: usize = 32 * 1024 * 1024;
+const MAX_WEBHOOK_BYTES_OWNER: usize = 16 * 1024 * 1024;
+/// The slowest a body may arrive: it is read until `BODY_GRACE + bytes so far / BODY_MIN_RATE` after it was started, a sender
+/// that has sent nothing is cut after the grace, one that sends faster than the rate is never cut by it (only by the pool's
+/// `READ_WAIT` for the whole body), and one that sends a burst and stops is cut when the burst's credit has run out. A 2 MiB
+/// delivery (the most) needs 9 s at the rate itself, under GitHub's own 10 s for a delivery; a hook call's body, sent in the
+/// one write its client makes, is far above it.
+const BODY_MIN_RATE: usize = 256 * 1024;
+const BODY_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+/// The least a body's buffer is made, and so the least a sender is charged for the first byte of it.
+const MIN_BODY_BUFFER: usize = 1024;
+/// What a body of up to this size is (see [`MAX_SMALL_BYTES`]).
 const SMALL_BODY: usize = 64 * 1024;
 
-/// The pools of connections that are still sending, one for each address they came in on (loopback, and the gateway
-/// address of each crewmate that has a namespace): a flood on one cannot touch another.
-struct Guard {
+/// What the pools of connections are made of; [`Sizes::default`] is what hostd runs with.
+#[derive(Clone, Copy)]
+struct Sizes {
+    /// The connections of one owner on one address that are still sending (`MAX_READING`).
     cap: usize,
+    /// The connections of all the owners of one address (`MAX_READING_TOTAL`).
+    total: usize,
     wait: std::time::Duration,
     min_age: std::time::Duration,
-    body_bytes: usize,
-    pools: parking_lot::Mutex<std::collections::HashMap<std::net::IpAddr, Arc<Reading>>>,
+    hook_owner: usize,
+    hook_addr: usize,
+    small_owner: usize,
+    small_addr: usize,
+    webhook_owner: usize,
+    webhook_addr: usize,
+    body_grace: std::time::Duration,
+    body_rate: usize,
 }
 
+impl Default for Sizes {
+    fn default() -> Self {
+        Self {
+            cap: MAX_READING,
+            total: MAX_READING_TOTAL,
+            wait: READ_WAIT,
+            min_age: MIN_AGE,
+            hook_owner: MAX_BODY_BYTES_OWNER,
+            hook_addr: MAX_BODY_BYTES,
+            small_owner: MAX_SMALL_BYTES_OWNER,
+            small_addr: MAX_SMALL_BYTES,
+            webhook_owner: MAX_WEBHOOK_BYTES_OWNER,
+            webhook_addr: MAX_WEBHOOK_BYTES,
+            body_grace: BODY_GRACE,
+            body_rate: BODY_MIN_RATE,
+        }
+    }
+}
+
+/// The pools of connections that are still sending: one for each address they came in on (loopback, and the gateway address of
+/// each crewmate that has a namespace), and on loopback one for each owner of the connection, the uid of the process that opened
+/// it as the kernel says (`peer_uid`). A flood on one address cannot touch another, and a flood from one user cannot touch the
+/// pool a call of another is read in: it competes with itself, and with the others only for what is left of the address's total.
+struct Guard {
+    sizes: Sizes,
+    addrs: parking_lot::Mutex<std::collections::HashMap<std::net::IpAddr, Addr>>,
+}
+
+/// What one address holds: the owners' pools, and what they share.
+struct Addr {
+    shared: Arc<Shared>,
+    pools: std::collections::HashMap<Option<u32>, Arc<Reading>>,
+}
+
+impl Addr {
+    fn new(s: &Sizes) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                count: std::sync::atomic::AtomicUsize::new(0),
+                hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_addr)),
+                small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_addr)),
+                webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_addr)),
+            }),
+            pools: std::collections::HashMap::new(),
+        }
+    }
+}
+
+/// What the pools of one address draw on together.
+struct Shared {
+    /// Connections in all the pools.
+    count: std::sync::atomic::AtomicUsize,
+    hook_bytes: Arc<tokio::sync::Semaphore>,
+    small_bytes: Arc<tokio::sync::Semaphore>,
+    webhook_bytes: Arc<tokio::sync::Semaphore>,
+}
+
+/// Owners an address may have pools for before the pools that are empty are let go (one per user that is sending; a pool
+/// costs a few hundred bytes).
+const PRUNE_OWNERS: usize = 64;
+
 impl Guard {
+    #[cfg(test)]
     fn new(
         cap: usize,
         wait: std::time::Duration,
         min_age: std::time::Duration,
         body_bytes: usize,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        Self::sized(Sizes {
             cap,
             wait,
             min_age,
-            body_bytes,
-            pools: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            hook_owner: body_bytes,
+            hook_addr: body_bytes,
+            // The pool's own wait is the whole of what a body may take: no minimum rate (the tests that want one say so).
+            body_grace: wait,
+            ..Sizes::default()
         })
     }
 
-    /// A place for a connection that came in on `local`; `None` when that pool is full of connections that are too young
-    /// to be displaced.
-    fn enter(&self, local: std::net::IpAddr) -> Option<Slot> {
-        let pool = self
+    /// The pools hostd runs with.
+    fn production() -> Arc<Self> {
+        Self::sized(Sizes::default())
+    }
+
+    fn sized(sizes: Sizes) -> Arc<Self> {
+        Arc::new(Self {
+            sizes,
+            addrs: parking_lot::Mutex::new(std::collections::HashMap::new()),
+        })
+    }
+
+    /// A place for a connection that came in on `local`, opened by `owner` (`None`: not known, as for every connection on a
+    /// system that cannot tell, and for one that is gone already); `None` when its pool is full of connections that are too
+    /// young to be displaced.
+    fn enter(&self, local: std::net::IpAddr, owner: Option<u32>) -> Option<Slot> {
+        let s = &self.sizes;
+        let mut addrs = self.addrs.lock();
+        let addr = addrs.entry(local).or_insert_with(|| Addr::new(s));
+        if addr.pools.len() >= PRUNE_OWNERS {
+            addr.pools.retain(|_, p| p.len() > 0);
+        }
+        let pool = addr
             .pools
-            .lock()
-            .entry(local)
-            .or_insert_with(|| Reading::new(self))
+            .entry(owner)
+            .or_insert_with(|| Reading::new(s, addr.shared.clone()))
             .clone();
+        // The address is full: the owner with the most connections gives up its oldest (this one, when it is the one), so a
+        // flood of one user is what is displaced and a newcomer of another is admitted.
+        if addr.shared.count.load(std::sync::atomic::Ordering::Relaxed) >= s.total
+            && pool.len() < pool.cap
+            && !addr
+                .pools
+                .values()
+                .max_by_key(|p| p.len())
+                .is_some_and(|p| p.displace_oldest())
+        {
+            return None;
+        }
+        // The pools are locked until the slot is in: a pool that is let go meanwhile would take its slot with it.
         pool.enter()
+    }
+
+    /// Connections held now, in every pool.
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.addrs
+            .lock()
+            .values()
+            .map(|a| a.shared.count.load(std::sync::atomic::Ordering::Relaxed))
+            .sum()
     }
 }
 
-/// The connections of one address that are still sending their request line, headers or body, oldest first. A descriptor is
-/// held for each, and a crewmate's processes can open as many as the limit allows and send nothing: past the cap the oldest
-/// (if it is [`MIN_AGE`] old) is let go, and every one is let go after [`READ_WAIT`]. A real client is in here for the
-/// milliseconds it takes to send one request; one that is answered (a prompt that waits for a phone, say) has left it.
+/// The connections of one owner on one address that are still sending their request line, headers or body, oldest first. A
+/// descriptor is held for each, and a user's processes can open as many as the limit allows and send nothing: past the cap
+/// the oldest (if it is [`MIN_AGE`] old) is let go, and every one is let go after [`READ_WAIT`]. A real client is in here for
+/// the milliseconds it takes to send one request; one that is answered (a prompt that waits for a phone, say) has left it.
 struct Reading {
     cap: usize,
     wait: std::time::Duration,
     min_age: std::time::Duration,
     next: std::sync::atomic::AtomicU64,
-    body_bytes: Arc<tokio::sync::Semaphore>,
+    shared: Arc<Shared>,
+    hook_bytes: Arc<tokio::sync::Semaphore>,
+    small_bytes: Arc<tokio::sync::Semaphore>,
+    webhook_bytes: Arc<tokio::sync::Semaphore>,
+    body_grace: std::time::Duration,
+    body_rate: usize,
     slots: parking_lot::Mutex<
         std::collections::BTreeMap<u64, (std::time::Instant, Arc<tokio::sync::Notify>)>,
     >,
 }
 
+/// Which budget a body is read against.
+#[derive(Clone, Copy)]
+enum Body {
+    /// A hook call's, after its token was accepted.
+    Hook,
+    /// A GitHub delivery's: nobody has been authenticated.
+    Webhook,
+}
+
 impl Reading {
-    fn new(g: &Guard) -> Arc<Self> {
+    fn new(s: &Sizes, shared: Arc<Shared>) -> Arc<Self> {
         Arc::new(Self {
-            cap: g.cap.max(1),
-            wait: g.wait,
-            min_age: g.min_age,
+            cap: s.cap.max(1),
+            wait: s.wait,
+            min_age: s.min_age,
             next: std::sync::atomic::AtomicU64::new(0),
-            body_bytes: Arc::new(tokio::sync::Semaphore::new(g.body_bytes)),
+            shared,
+            hook_bytes: Arc::new(tokio::sync::Semaphore::new(s.hook_owner)),
+            small_bytes: Arc::new(tokio::sync::Semaphore::new(s.small_owner)),
+            webhook_bytes: Arc::new(tokio::sync::Semaphore::new(s.webhook_owner)),
+            body_grace: s.body_grace,
+            body_rate: s.body_rate.max(1),
             slots: parking_lot::Mutex::new(std::collections::BTreeMap::new()),
         })
+    }
+
+    fn len(&self) -> usize {
+        self.slots.lock().len()
+    }
+
+    /// Let go of the oldest connection, unless it is younger than [`MIN_AGE`] (then so are all the others).
+    fn displace_oldest(&self) -> bool {
+        let mut slots = self.slots.lock();
+        if slots
+            .first_key_value()
+            .is_none_or(|(_, (born, _))| born.elapsed() < self.min_age)
+        {
+            return false;
+        }
+        if let Some((_, (_, old))) = slots.pop_first() {
+            old.notify_one();
+            self.shared
+                .count
+                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        true
     }
 
     fn enter(self: Arc<Self>) -> Option<Slot> {
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let displaced = Arc::new(tokio::sync::Notify::new());
-        let mut slots = self.slots.lock();
-        while slots.len() >= self.cap {
-            // Entries are in the order they came in: when the oldest is too young, so are all the others.
-            if slots
-                .first_key_value()
-                .is_some_and(|(_, (born, _))| born.elapsed() < self.min_age)
-            {
-                return None;
+        {
+            let mut slots = self.slots.lock();
+            while slots.len() >= self.cap {
+                // Entries are in the order they came in: when the oldest is too young, so are all the others.
+                if slots
+                    .first_key_value()
+                    .is_some_and(|(_, (born, _))| born.elapsed() < self.min_age)
+                {
+                    return None;
+                }
+                if let Some((_, (_, old))) = slots.pop_first() {
+                    old.notify_one();
+                    self.shared
+                        .count
+                        .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                }
             }
-            if let Some((_, (_, old))) = slots.pop_first() {
-                old.notify_one();
-            }
+            slots.insert(id, (std::time::Instant::now(), displaced.clone()));
+            self.shared
+                .count
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        slots.insert(id, (std::time::Instant::now(), displaced.clone()));
-        drop(slots);
         Some(Slot {
             pool: self,
             id,
@@ -310,32 +506,85 @@ impl Slot {
         }
     }
 
-    /// The `len` bytes of a body, or `None` when the pool has no room for one that large (see [`MAX_BODY_BYTES`]). The
-    /// buffer grows with what the client sends: announcing a length costs nothing but the permit.
+    /// The `len` bytes of a body, or `None` when the budget of `kind` has no room for them (see [`MAX_BODY_BYTES`],
+    /// [`MAX_SMALL_BYTES`] and [`MAX_WEBHOOK_BYTES`]). A hook call's body over [`SMALL_BODY`] takes its announced length from the
+    /// owner's share and the address's before it is read; every other body is charged for what has arrived, from the first byte,
+    /// the buffer growing with it (to the next power of two). Either way the sender must keep up with [`BODY_MIN_RATE`] (after [`BODY_GRACE`]) and finish
+    /// within the pool's `READ_WAIT`: `TimedOut` otherwise, or when the connection is displaced.
     async fn body(
         &self,
         r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
         len: usize,
+        kind: Body,
     ) -> std::io::Result<Option<Vec<u8>>> {
-        let _permit = if len > SMALL_BODY {
-            let Ok(p) = self
-                .pool
-                .body_bytes
-                .clone()
-                .try_acquire_many_owned(u32::try_from(len).unwrap_or(u32::MAX))
-            else {
-                return Ok(None);
-            };
-            Some(p)
-        } else {
-            None
+        let big = len > SMALL_BODY;
+        let _announced = match kind {
+            Body::Hook if big => {
+                let n = u32::try_from(len).unwrap_or(u32::MAX);
+                let (Ok(a), Ok(b)) = (
+                    self.pool.hook_bytes.clone().try_acquire_many_owned(n),
+                    self.pool
+                        .shared
+                        .hook_bytes
+                        .clone()
+                        .try_acquire_many_owned(n),
+                ) else {
+                    return Ok(None);
+                };
+                Some((a, b))
+            }
+            _ => None,
         };
-        let mut buf = Vec::with_capacity(len.min(8192));
-        let got = self
-            .within((&mut *r).take(len as u64).read_to_end(&mut buf))
-            .await?;
-        if got != len {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        let mut charged: Vec<tokio::sync::OwnedSemaphorePermit> = Vec::new();
+        let mut buf: Vec<u8> = Vec::new();
+        let start = std::time::Instant::now();
+        let end = start + self.pool.wait;
+        while buf.len() < len {
+            let credit =
+                std::time::Duration::from_secs_f64(buf.len() as f64 / self.pool.body_rate as f64);
+            let due = (start + self.pool.body_grace + credit).min(end);
+            // What has arrived, looked at before it is taken: nothing is allocated or charged for what has not.
+            let got = tokio::select! {
+                biased;
+                g = tokio::time::timeout_at(due.into(), r.fill_buf()) => {
+                    g.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))?
+                }
+                () = self.displaced.notified() => return Err(std::io::ErrorKind::TimedOut.into()),
+            };
+            let n = got.len().min(len - buf.len());
+            if n == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            if buf.capacity() < buf.len() + n {
+                // The buffer is a power of two (a KiB at the least, never past the announced length) and the growth is charged
+                // before it is made, so what is charged is at least what is allocated and at most twice what has arrived, and a
+                // connection that sends a byte costs a KiB, not more.
+                let want = (buf.len() + n)
+                    .next_power_of_two()
+                    .max(MIN_BODY_BUFFER)
+                    .min(len);
+                let grow = want - buf.capacity();
+                let n = u32::try_from(grow).unwrap_or(u32::MAX);
+                let shared = &self.pool.shared;
+                let budgets = match kind {
+                    Body::Hook if big => None,
+                    Body::Hook => Some((Some(&self.pool.small_bytes), &shared.small_bytes)),
+                    Body::Webhook => Some((Some(&self.pool.webhook_bytes), &shared.webhook_bytes)),
+                };
+                if let Some((owner, addr)) = budgets {
+                    let a = owner.map(|o| o.clone().try_acquire_many_owned(n));
+                    let b = addr.clone().try_acquire_many_owned(n);
+                    let (Ok(b), true) = (b, a.as_ref().is_none_or(Result::is_ok)) else {
+                        return Ok(None);
+                    };
+                    charged.extend(a.and_then(Result::ok));
+                    charged.push(b);
+                }
+                // `reserve_exact` counts from the length: the capacity is `want`, which is what was charged.
+                buf.reserve_exact(want - buf.len());
+            }
+            buf.extend_from_slice(&got[..n]);
+            r.consume(n);
         }
         Ok(Some(buf))
     }
@@ -343,9 +592,32 @@ impl Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.pool.slots.lock().remove(&self.id);
+        if self.pool.slots.lock().remove(&self.id).is_some() {
+            self.pool
+                .shared
+                .count
+                .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
+
+/// The uid of the process that opened a connection on loopback, as the kernel says: `NETLINK_SOCK_DIAG` for the connection's
+/// own 4-tuple, in hostd's own network namespace (the client's end is a socket of this namespace, whoever made it), so what it
+/// costs does not depend on how many sockets exist. `None` where the kernel cannot say (not Linux, no `tcp_diag`) or the
+/// connection is gone already: its pool is then the one of the connections of unknown owner.
+fn peer_uid(peer: std::net::SocketAddr, local: std::net::SocketAddr) -> Option<u32> {
+    let (std::net::SocketAddr::V4(client), std::net::SocketAddr::V4(server)) = (peer, local) else {
+        return None;
+    };
+    atlas_core::sock_diag::established_tcp4(client, server, OWNER_WAIT)
+        .ok()
+        .flatten()
+        .map(|o| o.uid)
+}
+
+/// How long the kernel may take to say who owns a connection: it answers from its hash of sockets at once, the bound is for a
+/// task that must not wait.
+const OWNER_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Write the endpoint files of this hostd again: the global one and one for each live task (what its agents read). A successor
 /// that took over rewrote them with its own port, and failed before it confirmed.
@@ -398,7 +670,7 @@ pub(crate) async fn start(
     hub.token.lock().clone_from(&token);
     write_endpoint(dir, port, &token)?;
     let (agents, token2, crew_hub2) = (hub.clone(), token.clone(), crew_hub.clone());
-    let reading = Guard::new(MAX_READING, READ_WAIT, MIN_AGE, MAX_BODY_BYTES);
+    let reading = Guard::production();
     let handle: Accept = Arc::new(move |stream| {
         let Ok(peer) = stream.peer_addr() else {
             return;
@@ -489,7 +761,14 @@ async fn serve(
     let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
-    let Some(slot) = reading.enter(local.ip()) else {
+    // On loopback the pool is the one of the user that opened the connection; on a crewmate's gateway address it is that
+    // crewmate's (the address says which).
+    let owner = if via.is_none() {
+        peer_uid(peer, local)
+    } else {
+        None
+    };
+    let Some(slot) = reading.enter(local.ip(), owner) else {
         return Ok(());
     };
     let Head {
@@ -518,16 +797,38 @@ async fn serve(
     }
     let caller = caller_of(&tok, token, crew_hub.as_ref());
     // Counted from here, before the body is read, until the reply is written (`_held` drops at the end of `serve`).
-    let (mut _held, over) = match (method == "POST" && len <= MAX_BODY)
+    let (mut _held, mut over) = match (method == "POST" && len <= MAX_BODY)
         .then(|| caller.as_ref().and_then(counted))
         .flatten()
     {
-        Some(crewmate) => match Hold::of(crewmate, len) {
+        Some(crewmate) => match Hold::of(crewmate, len).and_then(|mut h| {
+            // A task's own token says which task makes the call: it is that task's call from the start.
+            if let Some(Caller::Task { task, .. }) = &caller {
+                h.bind_task(task)?;
+            }
+            Ok(h)
+        }) {
             Ok(h) => (Some(h), None),
             Err(reason) => (None, Some(reason)),
         },
         None => (None, None),
     };
+    // A crewmate's own token (an isolated crewmate) says nothing of the task: the kernel does. Asked before the body is read, so
+    // that what the call holds from here on is counted for the task that made it, and not for the crewmate alone (one task
+    // sending bare heads would otherwise take every place of its siblings): a call the kernel cannot attribute to a task is
+    // counted in a share of its own, the size of a task's.
+    let mut looked = None;
+    if over.is_none()
+        && let (Some(Caller::Crewmate(id)), Some(held)) = (&caller, _held.as_mut())
+        && let Some(hub) = crew_hub.as_ref().and_then(|w| w.upgrade())
+    {
+        let found = hub.crew.hook_binding.lookup(&hub, id, peer, local).await;
+        over = match found.task() {
+            Some(task) => held.bind_task(task.unwrap_or(UNATTRIBUTED)).err(),
+            None => None,
+        };
+        looked = Some(found);
+    }
     let (status, body) = if method.as_str() != "POST" {
         ("405 Method Not Allowed", String::new())
     } else if caller.is_none() {
@@ -537,7 +838,7 @@ async fn serve(
     } else if let Some(reason) = over {
         too_many_calls(reason)
     } else {
-        let Some(body_bytes) = slot.body(&mut r, len).await? else {
+        let Some(body_bytes) = slot.body(&mut r, len, Body::Hook).await? else {
             drop(slot);
             return respond(&mut w, "503 Service Unavailable", "").await;
         };
@@ -570,15 +871,7 @@ async fn serve(
         let bound = if verdict == Verdict::Forbidden {
             None
         } else {
-            bind_request(
-                caller.as_ref(),
-                crew_hub.as_ref(),
-                &path,
-                &parsed,
-                peer,
-                local,
-            )
-            .await
+            bind_request(caller.as_ref(), looked, crew_hub.as_ref(), &path, &parsed).await
         };
         if bound.is_none() {
             ("403 Forbidden", String::new())
@@ -722,7 +1015,7 @@ async fn github_webhook(
     if len > GITHUB_MAX_BODY {
         return Ok(("413 Payload Too Large", String::new()));
     }
-    let raw = match slot.body(r, len).await {
+    let raw = match slot.body(r, len, Body::Webhook).await {
         Ok(Some(raw)) => raw,
         Ok(None) => return Ok(("503 Service Unavailable", String::new())),
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
@@ -762,13 +1055,12 @@ fn gateway_of(
 /// own agents, the desktop's, a terminal's `atlas hook`).
 async fn bind_request(
     caller: Option<&Caller>,
+    looked: Option<crate::crew::hook_binding::Lookup>,
     crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
     path: &str,
     body: &Value,
-    peer: std::net::SocketAddr,
-    local: std::net::SocketAddr,
 ) -> Option<bool> {
-    let Some(Caller::Crewmate(id)) = caller else {
+    let (Some(Caller::Crewmate(id)), Some(lookup)) = (caller, looked) else {
         return Some(false);
     };
     let Some(hub) = crew_hub.and_then(|w| w.upgrade()) else {
@@ -790,12 +1082,26 @@ async fn bind_request(
         return None;
     }
     let claim = super::hook_auth::claim_of(id, body);
-    match hub
-        .crew
-        .hook_binding
-        .check(&hub, id, claim, peer, local)
-        .await
-    {
+    // The lookup was made as the call was admitted and the call may have waited for its body since: the task it found must be
+    // live now (a process of a task that ended meanwhile is a leftover).
+    let task = lookup.task().flatten().map(str::to_string);
+    let verdict = match (lookup.verdict(claim), task) {
+        (crate::crew::hook_binding::Verdict::Serve { bound: true }, Some(task))
+            if !hub
+                .crew
+                .store
+                .task(id, &task)
+                .is_some_and(|t| is_live(t.state)) =>
+        {
+            crate::crew::hook_binding::Verdict::Refuse(
+                crate::agents::hook_auth::Refusal::NoLiveTask
+                    .code()
+                    .to_string(),
+            )
+        }
+        (v, _) => v,
+    };
+    match verdict {
         crate::crew::hook_binding::Verdict::Serve { bound } => Some(bound),
         crate::crew::hook_binding::Verdict::Refuse(why) => {
             hub.crew.audit.record(
@@ -1274,6 +1580,23 @@ const LIMITS: Limits = Limits {
     bytes: 256 * 1024 * 1024,
 };
 
+/// The key of the calls of a crewmate that the kernel cannot attribute to one of its live tasks (a process an ended task left
+/// behind, a socket two tasks hold, a lookup that failed): they share what one task may hold, so they cannot take the
+/// places of the tasks that can be told apart. No task has an empty id.
+const UNATTRIBUTED: &str = "";
+
+impl Limits {
+    /// What one task of the crewmate may hold of it, when the call is known to be that task's: a quarter, so a task that
+    /// uses all of its share leaves three quarters to its siblings (a task's own calls are few: an agent's tools run one
+    /// after the other, with a handful in parallel, and sixteen 1 MiB bodies take about 50 MiB of the 64).
+    fn task(self) -> Self {
+        Self {
+            calls: (self.calls / 4).max(1),
+            bytes: self.bytes / 4,
+        }
+    }
+}
+
 /// The copies of a parsed body a call can hold while it waits: the value itself, the clone a permission decision keeps of the
 /// tool call (`approval::decide`), and the one a held prompt keeps in the event it announces (`AgentHub::open`).
 pub(crate) const COPIES: usize = 3;
@@ -1317,15 +1640,21 @@ pub fn parsed_cost(body: &[u8]) -> usize {
 pub(crate) static TEST_LIMITS: crate::crew::test_scope::PerRuntime<(usize, usize)> =
     crate::crew::test_scope::PerRuntime::new();
 
-/// What each crewmate has in flight now: `(calls, bytes)`.
-static HELD: std::sync::LazyLock<
-    parking_lot::Mutex<std::collections::HashMap<String, (usize, usize)>>,
-> = std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashMap::new()));
+/// What each crewmate has in flight now, and each task of it whose calls are known: `(calls, bytes)`.
+#[derive(Default)]
+struct Held {
+    crewmates: std::collections::HashMap<String, (usize, usize)>,
+    tasks: std::collections::HashMap<(String, String), (usize, usize)>,
+}
+
+static HELD: std::sync::LazyLock<parking_lot::Mutex<Held>> =
+    std::sync::LazyLock::new(|| parking_lot::Mutex::new(Held::default()));
 
 /// A crewmate's place among its calls in flight, and the bytes charged to it; both come back when it is dropped (after the
-/// reply is written).
+/// reply is written). Once the call is known to be a task's ([`Hold::bind_task`]) they are that task's too.
 struct Hold {
     crewmate: String,
+    task: Option<String>,
     bytes: usize,
     limits: Limits,
 }
@@ -1335,7 +1664,7 @@ impl Hold {
     /// (`calls` or `bytes`).
     fn take(crewmate: &str, len: usize, limits: Limits) -> Result<Self, &'static str> {
         let mut held = HELD.lock();
-        let (calls, bytes) = held.entry(crewmate.to_string()).or_insert((0, 0));
+        let (calls, bytes) = held.crewmates.entry(crewmate.to_string()).or_insert((0, 0));
         if *calls >= limits.calls {
             return Err("calls");
         }
@@ -1346,6 +1675,7 @@ impl Hold {
         *bytes += len;
         Ok(Self {
             crewmate: crewmate.to_string(),
+            task: None,
             bytes: len,
             limits,
         })
@@ -1361,15 +1691,48 @@ impl Hold {
         Self::take(crewmate, len, limits)
     }
 
-    /// Charge what the body parses to (`extra` bytes), now that it has been read; refused (`bytes`) when the crewmate has no
-    /// room for it, in which case the body is dropped unparsed.
+    /// Count this call, and what it holds, for `task` of its crewmate too (its share of the limits, [`Limits::task`]); refused
+    /// (`task_calls` or `task_bytes`) when the task has no room, and the call then holds nothing for the task.
+    fn bind_task(&mut self, task: &str) -> Result<(), &'static str> {
+        if self.task.is_some() {
+            return Ok(());
+        }
+        let share = self.limits.task();
+        let key = (self.crewmate.clone(), task.to_string());
+        let mut held = HELD.lock();
+        let (calls, bytes) = held.tasks.get(&key).copied().unwrap_or((0, 0));
+        if calls >= share.calls {
+            return Err("task_calls");
+        }
+        if bytes.saturating_add(self.bytes) > share.bytes {
+            return Err("task_bytes");
+        }
+        held.tasks.insert(key, (calls + 1, bytes + self.bytes));
+        self.task = Some(task.to_string());
+        Ok(())
+    }
+
+    /// Charge what the body parses to (`extra` bytes), now that it has been read; refused (`bytes`, or `task_bytes`) when the
+    /// crewmate (or the task) has no room for it, in which case the body is dropped unparsed.
     fn charge(&mut self, extra: usize) -> Result<(), &'static str> {
         let mut held = HELD.lock();
-        let (_, bytes) = held.get_mut(&self.crewmate).ok_or("bytes")?;
+        let (_, bytes) = held.crewmates.get(&self.crewmate).ok_or("bytes")?;
         if bytes.saturating_add(extra) > self.limits.bytes {
             return Err("bytes");
         }
-        *bytes += extra;
+        let key = self.task.clone().map(|t| (self.crewmate.clone(), t));
+        if let Some(key) = &key {
+            let (_, bytes) = held.tasks.get(key).ok_or("task_bytes")?;
+            if bytes.saturating_add(extra) > self.limits.task().bytes {
+                return Err("task_bytes");
+            }
+        }
+        if let Some((_, bytes)) = held.crewmates.get_mut(&self.crewmate) {
+            *bytes += extra;
+        }
+        if let Some((_, bytes)) = key.and_then(|k| held.tasks.get_mut(&k)) {
+            *bytes += extra;
+        }
         self.bytes += extra;
         Ok(())
     }
@@ -1378,11 +1741,21 @@ impl Hold {
 impl Drop for Hold {
     fn drop(&mut self) {
         let mut held = HELD.lock();
-        if let Some((calls, bytes)) = held.get_mut(&self.crewmate) {
+        if let Some((calls, bytes)) = held.crewmates.get_mut(&self.crewmate) {
             *calls -= 1;
             *bytes -= self.bytes;
             if *calls == 0 {
-                held.remove(&self.crewmate);
+                held.crewmates.remove(&self.crewmate);
+            }
+        }
+        if let Some(task) = self.task.take() {
+            let key = (self.crewmate.clone(), task);
+            if let Some((calls, bytes)) = held.tasks.get_mut(&key) {
+                *calls -= 1;
+                *bytes -= self.bytes;
+                if *calls == 0 {
+                    held.tasks.remove(&key);
+                }
             }
         }
     }
@@ -1391,7 +1764,10 @@ impl Drop for Hold {
 /// Test only: how many calls of `crewmate` are in flight now.
 #[cfg(all(test, unix))]
 pub(crate) fn calls_in_flight(crewmate: &str) -> usize {
-    HELD.lock().get(crewmate).map_or(0, |(calls, _)| *calls)
+    HELD.lock()
+        .crewmates
+        .get(crewmate)
+        .map_or(0, |(calls, _)| *calls)
 }
 
 /// The crewmate whose routes a token opens: the owner's own token has none (it is not counted).
@@ -1403,17 +1779,19 @@ fn counted(caller: &Caller) -> Option<&str> {
     }
 }
 
-/// The `429` of a call past its crewmate's limits: which one, so an agent can say so.
+/// The `429` of a call past its crewmate's limits (`calls`, `bytes`) or its task's (`task_calls`, `task_bytes`): which one, so
+/// an agent can say so.
 fn too_many_calls(reason: &str) -> (&'static str, String) {
-    let what = if reason == "calls" {
-        "calls in flight"
-    } else {
-        "bytes of request bodies in flight"
+    let (who, what) = match reason {
+        "calls" => ("crewmate", "calls in flight"),
+        "task_calls" => ("task", "calls in flight"),
+        "task_bytes" => ("task", "bytes of request bodies in flight"),
+        _ => ("crewmate", "bytes of request bodies in flight"),
     };
     (
         "429 Too Many Requests",
         serde_json::json!({
-            "error": format!("this crewmate has too many {what}: wait for one to be answered"),
+            "error": format!("this {who} has too many {what}: wait for one to be answered"),
             "reason": reason,
         })
         .to_string(),
@@ -1714,13 +2092,7 @@ mod tests {
                 .unwrap();
             assert!(closed);
         }
-        assert!(
-            reading
-                .pools
-                .lock()
-                .values()
-                .all(|p| p.slots.lock().len() <= 4)
-        );
+        assert!(reading.held() <= 4);
         // The four that are left go on holding their descriptors, and a call is served all the same.
         assert!(hook_call(addr).await.contains("204"));
     }
@@ -1769,9 +2141,9 @@ mod tests {
     #[tokio::test]
     async fn a_flood_on_one_address_does_not_touch_the_pool_of_another() {
         let g = Guard::new(3, Duration::from_secs(600), Duration::ZERO, MAX_BODY_BYTES);
-        let legit: Vec<_> = (0..3).map(|_| g.enter(ip(1)).unwrap()).collect();
+        let legit: Vec<_> = (0..3).map(|_| g.enter(ip(1), None).unwrap()).collect();
         // Many connections on the other address displace each other, never these.
-        let flood: Vec<_> = (0..50).map(|_| g.enter(ip(2)).unwrap()).collect();
+        let flood: Vec<_> = (0..50).map(|_| g.enter(ip(2), None).unwrap()).collect();
         for s in &legit {
             let r = tokio::time::timeout(Duration::from_millis(50), s.displaced.notified()).await;
             assert!(
@@ -1779,7 +2151,7 @@ mod tests {
                 "a connection of the first address was displaced"
             );
         }
-        assert_eq!(legit[0].pool.slots.lock().len(), 3);
+        assert_eq!(legit[0].pool.len(), 3);
         drop(flood);
     }
 
@@ -1793,15 +2165,18 @@ mod tests {
             Duration::from_millis(150),
             MAX_BODY_BYTES,
         );
-        let (a, b) = (g.enter(ip(1)).unwrap(), g.enter(ip(1)).unwrap());
-        assert!(g.enter(ip(1)).is_none(), "a young pool takes no newcomer");
+        let (a, b) = (g.enter(ip(1), None).unwrap(), g.enter(ip(1), None).unwrap());
+        assert!(
+            g.enter(ip(1), None).is_none(),
+            "a young pool takes no newcomer"
+        );
         assert!(
             tokio::time::timeout(Duration::from_millis(20), a.displaced.notified())
                 .await
                 .is_err()
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
-        let c = g.enter(ip(1)).expect("an aged entry gives its place");
+        let c = g.enter(ip(1), None).expect("an aged entry gives its place");
         a.within(std::future::pending::<std::io::Result<()>>())
             .await
             .expect_err("the oldest was displaced");
@@ -1812,8 +2187,8 @@ mod tests {
     #[tokio::test]
     async fn a_finished_read_is_not_lost_to_a_displacement() {
         let g = Guard::new(1, Duration::from_secs(600), Duration::ZERO, MAX_BODY_BYTES);
-        let a = g.enter(ip(1)).unwrap();
-        let _b = g.enter(ip(1)).unwrap(); // displaces `a`
+        let a = g.enter(ip(1), None).unwrap();
+        let _b = g.enter(ip(1), None).unwrap(); // displaces `a`
         for _ in 0..50 {
             assert_eq!(a.within(async { Ok(7) }).await.unwrap(), 7);
             a.displaced.notify_one();
@@ -1843,14 +2218,7 @@ mod tests {
         // The flood starts only once the server holds the call in its pool (its place is the oldest): were it to start first,
         // the call would be a newcomer and the flood's entries the ones displaced, whatever the rule.
         let start = std::time::Instant::now();
-        while reading
-            .pools
-            .lock()
-            .values()
-            .map(|p| p.slots.lock().len())
-            .sum::<usize>()
-            < 1
-        {
+        while reading.held() < 1 {
             assert!(
                 start.elapsed() < atlas_core::scaling::HANG,
                 "the server never took the call"
@@ -1876,6 +2244,119 @@ mod tests {
             .unwrap();
         assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
         flood.abort_all();
+    }
+
+    // R1 (#1174), end to end: connections another user opens and leaves idle fill the pool of that user, not the one a call
+    // of this user is read in. Run as root (`cargo test -- --ignored`, in a Linux container): the flooder is a process of its
+    // own uid, which is what the kernel tells the server about the connection (`NETLINK_SOCK_DIAG`).
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the flood comes from another uid"]
+    async fn a_flood_from_one_uid_does_not_refuse_a_call_from_another() {
+        use std::os::unix::process::CommandExt;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let dir = tempfile::tempdir().unwrap();
+        let (l, addr) = listening().await;
+        let reading = Guard::new(
+            4,
+            Duration::from_secs(600),
+            Duration::from_secs(30),
+            MAX_BODY_BYTES,
+        );
+        tokio::spawn(accept_forever(l, handler(dir.path(), reading.clone())));
+        let mut flood = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    "for i in $(seq 40); do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; done; sleep 60",
+                    addr.port()
+                ),
+            ])
+            .uid(4001)
+            .spawn()
+            .unwrap();
+        // The flood has filled its pool when the server holds 4 connections and has closed the others (all younger than
+        // `min_age`: it is the newcomers that are closed).
+        let start = std::time::Instant::now();
+        while reading.held() < 4 {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the flood never arrived"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // A call from this process (uid 0) while the flood holds its connections.
+        let answer = hook_call(addr).await;
+        flood.kill().ok();
+        flood.wait().ok();
+        assert!(
+            answer.contains("204"),
+            "a call of another uid was refused by the flood: {answer:?}"
+        );
+    }
+
+    // F1' of the review of #1197, end to end: a local user that sends part of a 2 MiB body on many connections, stops, and does it
+    // again holds the webhook's budget for as long as it keeps doing it: it may hold half of it, so a delivery from the front
+    // end's uid (here: root) is still read. Run as root in a Linux container, like the test of R1.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs root and Linux: the flood comes from another uid"]
+    async fn a_local_user_holding_webhook_bodies_does_not_refuse_a_delivery_from_another_uid() {
+        use std::os::unix::process::CommandExt;
+        const MIB: usize = 1 << 20;
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
+        let (l, addr) = listening().await;
+        let g = Guard::production();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                let (s, peer) = l.accept().await.unwrap();
+                let (g, tx) = (g.clone(), tx.clone());
+                tokio::spawn(async move {
+                    let local = s.local_addr().unwrap();
+                    let uid = peer_uid(peer, local);
+                    let Some(slot) = g.enter(local.ip(), uid) else {
+                        return;
+                    };
+                    let (r, _w) = s.into_split();
+                    let mut r = BufReader::new(r);
+                    // The flooder announces 2 MiB; the delivery is 1 MiB.
+                    let len = if uid == Some(0) { MIB } else { 2 * MIB };
+                    let got = slot.body(&mut r, len, Body::Webhook).await;
+                    if uid == Some(0) {
+                        tx.send(got.map(|b| b.map(|b| b.len()))).ok();
+                    }
+                });
+            }
+        });
+        // Forty connections of uid 4001, each sends a MiB less a little and stops: more than the whole budget when it is charged by
+        // what has arrived.
+        let mut flood = std::process::Command::new("bash")
+            .args([
+                "-c",
+                &format!(
+                    "for i in $(seq 40); do exec {{fd}}<>/dev/tcp/127.0.0.1/{}; head -c 1047576 /dev/zero >&$fd; done; sleep 60",
+                    addr.port()
+                ),
+            ])
+            .uid(4001)
+            .spawn()
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(&vec![7u8; MIB]).await.unwrap();
+        let got = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("the delivery was never read")
+            .unwrap();
+        flood.kill().ok();
+        flood.wait().ok();
+        assert_eq!(
+            got.unwrap(),
+            Some(MIB),
+            "a delivery was refused while another uid held the webhook's budget"
+        );
     }
 
     // M3: connections that announce large bodies and send none take permits, not memory, and past the pool's allowance are
@@ -2005,6 +2486,327 @@ mod tests {
             })
             .collect();
         drop(held);
+    }
+
+    // R1: the pool of one owner on an address is not the pool of another: a flood from one uid fills and churns its own,
+    // and the connections of the other are neither refused nor displaced.
+    #[tokio::test]
+    async fn a_flood_of_one_owner_does_not_touch_the_pool_of_another() {
+        let g = Guard::new(
+            3,
+            Duration::from_secs(600),
+            Duration::from_secs(30),
+            MAX_BODY_BYTES,
+        );
+        let legit: Vec<_> = (0..3)
+            .map(|_| g.enter(ip(1), Some(1000)).unwrap())
+            .collect();
+        // The flood is young: its own newcomers are the ones refused.
+        let flood: Vec<_> = (0..50).filter_map(|_| g.enter(ip(1), Some(4001))).collect();
+        assert_eq!(flood.len(), 3, "the flooder has the same cap as any owner");
+        assert!(g.enter(ip(1), Some(4001)).is_none());
+        // A newcomer of the other owner is admitted as soon as one of its own is let go, whatever the flood does.
+        drop(legit.into_iter().next());
+        assert!(g.enter(ip(1), Some(1000)).is_some());
+        drop(flood);
+    }
+
+    // R1: what all the owners of an address hold together is bounded too: past the total the owner with the most connections
+    // gives up its oldest, and an owner with room is admitted.
+    #[tokio::test]
+    async fn owners_together_are_bounded_and_the_biggest_gives_way() {
+        let g = Guard::sized(Sizes {
+            cap: 4,
+            total: 6,
+            wait: Duration::from_secs(600),
+            min_age: Duration::ZERO,
+            ..Sizes::default()
+        });
+        let big: Vec<_> = (0..4).map(|_| g.enter(ip(1), Some(1)).unwrap()).collect();
+        let small: Vec<_> = (0..2).map(|_| g.enter(ip(1), Some(2)).unwrap()).collect();
+        assert_eq!(g.held(), 6);
+        let newcomer = g
+            .enter(ip(1), Some(3))
+            .expect("an owner with no connection is admitted");
+        assert_eq!(g.held(), 6, "the biggest owner gave one up");
+        big[0]
+            .within(std::future::pending::<std::io::Result<()>>())
+            .await
+            .expect_err("the biggest owner's oldest was displaced");
+        drop((small, newcomer, big));
+        assert_eq!(g.held(), 0);
+    }
+
+    /// `body` of `len` bytes read for `owner` on a connection of which `send` bytes arrive: the task that reads it, the client,
+    /// and whether it was refused for room (it finishes with `Ok(None)` at once).
+    async fn read_body(
+        g: &Arc<Guard>,
+        l: &TcpListener,
+        owner: u32,
+        kind: Body,
+        len: usize,
+        send: usize,
+    ) -> (
+        tokio::task::JoinHandle<std::io::Result<Option<usize>>>,
+        TcpStream,
+    ) {
+        let mut client = TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+        let (server, _) = l.accept().await.unwrap();
+        let slot = g.enter(ip(1), Some(owner)).unwrap();
+        let task = tokio::spawn(async move {
+            let (r, _w) = server.into_split();
+            let mut r = BufReader::new(r);
+            let got = slot.body(&mut r, len, kind).await;
+            got.map(|b| b.map(|b| b.len()))
+        });
+        // A refusal closes the connection before all of it is sent: that is no concern of the sender here.
+        client.write_all(&vec![7u8; send]).await.ok();
+        (task, client)
+    }
+
+    /// Every body in `held` is still being read: none has finished, with a refusal or an error.
+    async fn still_reading(
+        held: &mut [(
+            tokio::task::JoinHandle<std::io::Result<Option<usize>>>,
+            TcpStream,
+        )],
+    ) {
+        for (i, (t, _)) in held.iter_mut().enumerate() {
+            if t.is_finished() {
+                panic!("body {i} ended: {:?}", t.await);
+            }
+        }
+    }
+
+    /// Long enough for a refusal, which is at once, to have happened.
+    async fn settle() {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    // R2: a delivery's body is charged for the bytes that have arrived and not for the length its sender announced, against the
+    // owner's share and the address's; the hook calls' bodies are charged what they announce, against the owner's share and the
+    // address's. Neither budget is touched by the other.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn webhook_and_hook_bodies_have_budgets_of_their_own() {
+        const MIB: usize = 1 << 20;
+        let g = Guard::sized(Sizes {
+            cap: 100,
+            min_age: Duration::ZERO,
+            wait: Duration::from_secs(600),
+            body_grace: Duration::from_secs(600),
+            hook_owner: 3 * MIB,
+            hook_addr: 4 * MIB,
+            webhook_owner: 2 * MIB,
+            webhook_addr: 3 * MIB,
+            ..Sizes::default()
+        });
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut held = Vec::new();
+        // Twenty senders announce 2 MiB and send nothing: they hold nothing of the webhook's budget.
+        for i in 0..20 {
+            held.push(read_body(&g, &l, i, Body::Webhook, 2 * MIB, 0).await);
+        }
+        settle().await;
+        still_reading(&mut held).await;
+        // Senders that have sent 1 MiB less a little hold 1 MiB each. An owner may hold 2 MiB of the 3: two fit, the third does
+        // not; another owner has the MiB that is left, and then the address is full.
+        for _ in 0..2 {
+            held.push(read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await);
+        }
+        settle().await;
+        still_reading(&mut held).await;
+        let (refused, _c) = read_body(&g, &l, 99, Body::Webhook, 2 * MIB, MIB - 1000).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the owner's share of the webhook budget"
+        );
+        held.push(read_body(&g, &l, 98, Body::Webhook, 2 * MIB, MIB - 1000).await);
+        settle().await;
+        still_reading(&mut held).await;
+        let (refused, _c) = read_body(&g, &l, 97, Body::Webhook, 2 * MIB, MIB - 1000).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the address's webhook budget"
+        );
+        // The hook budget is whole meanwhile: 3 MiB for an owner, 4 for the address.
+        for _ in 0..3 {
+            held.push(read_body(&g, &l, 1, Body::Hook, MIB, 0).await);
+        }
+        // Their permits are taken before the next one asks for its own (they are taken as each task runs).
+        settle().await;
+        let (refused, _c) = read_body(&g, &l, 1, Body::Hook, MIB, 0).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the owner's hook share"
+        );
+        held.push(read_body(&g, &l, 2, Body::Hook, MIB, 0).await);
+        settle().await;
+        let (refused, _c) = read_body(&g, &l, 3, Body::Hook, MIB, 0).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the address's hook budget"
+        );
+    }
+
+    // M1 of the re-review of #1197: a body up to 64 KiB is charged too, for what has arrived from its first byte, against a
+    // budget for the address and a share of it for one owner: many connections cannot hold 64 KiB each without limit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn small_bodies_are_charged_for_what_has_arrived() {
+        const KIB: usize = 1 << 10;
+        let g = Guard::sized(Sizes {
+            cap: 100,
+            min_age: Duration::ZERO,
+            wait: Duration::from_secs(600),
+            body_grace: Duration::from_secs(600),
+            small_owner: 100 * KIB,
+            small_addr: 150 * KIB,
+            ..Sizes::default()
+        });
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut held = Vec::new();
+        // 40 KiB announced, 39 KiB sent: 40 KiB charged (the buffer is 40 KiB). An owner holds two of them in 100 KiB.
+        for _ in 0..2 {
+            held.push(read_body(&g, &l, 1, Body::Hook, 40 * KIB, 39 * KIB).await);
+        }
+        settle().await;
+        assert!(held.iter().all(|(t, _)| !t.is_finished()));
+        let (refused, _c) = read_body(&g, &l, 1, Body::Hook, 40 * KIB, 39 * KIB).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the owner's share"
+        );
+        // Another owner has the rest of the address's 150 KiB: one, not two.
+        held.push(read_body(&g, &l, 2, Body::Hook, 40 * KIB, 39 * KIB).await);
+        settle().await;
+        assert!(!held.last().unwrap().0.is_finished());
+        let (refused, _c) = read_body(&g, &l, 2, Body::Hook, 40 * KIB, 39 * KIB).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "the address's budget"
+        );
+        // A body announced and not sent holds nothing, and a call that arrives whole is served meanwhile.
+        let (idle, _c) = read_body(&g, &l, 3, Body::Hook, 40 * KIB, 0).await;
+        settle().await;
+        assert!(!idle.is_finished());
+        let (whole, _c) = read_body(&g, &l, 4, Body::Hook, KIB, KIB).await;
+        assert_eq!(whole.await.unwrap().unwrap(), Some(KIB));
+    }
+
+    // F3 of the review of #1197: the pools hostd runs with (`Guard::production`, what `start` builds) give one owner 32 MiB of
+    // the hook calls' 64 MiB, not all of it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_production_pools_give_one_owner_half_of_the_hook_budget() {
+        let g = Guard::production();
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut held = Vec::new();
+        for _ in 0..32 {
+            held.push(read_body(&g, &l, 1000, Body::Hook, 1 << 20, 0).await);
+        }
+        settle().await;
+        let (refused, _c) = read_body(&g, &l, 1000, Body::Hook, 1 << 20, 0).await;
+        assert!(
+            matches!(refused.await.unwrap(), Ok(None)),
+            "an owner took more than half"
+        );
+        // Another owner still has the other half.
+        held.push(read_body(&g, &l, 1001, Body::Hook, 1 << 20, 0).await);
+        settle().await;
+        assert!(!held.last().unwrap().0.is_finished());
+    }
+
+    // F1 of the review of #1197: a body is read at a minimum rate: nothing arriving is cut after the grace, a trickle at
+    // once past it, a burst when its credit has run out; a sender that keeps up, or that sends it all at once, is never cut.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_that_does_not_arrive_at_the_minimum_rate_is_cut() {
+        const MIB: usize = 1 << 20;
+        let g = Guard::sized(Sizes {
+            cap: 100,
+            min_age: Duration::ZERO,
+            wait: Duration::from_secs(600),
+            body_grace: Duration::from_millis(300),
+            body_rate: MIB,
+            ..Sizes::default()
+        });
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let timed_out = |t: tokio::task::JoinHandle<std::io::Result<Option<usize>>>| async move {
+            let started = std::time::Instant::now();
+            let r = tokio::time::timeout(Duration::from_secs(10), t)
+                .await
+                .unwrap()
+                .unwrap();
+            (
+                r.is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut),
+                started.elapsed(),
+            )
+        };
+        // Nothing arrives: cut after the grace (the 100 ms the helper waits are part of it).
+        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 2 * MIB, 0).await;
+        let (cut, took) = timed_out(t).await;
+        assert!(cut && took < Duration::from_secs(1), "{cut} {took:?}");
+        // 1000 bytes, then nothing: the credit of 1000 bytes is a millisecond.
+        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, 2 * MIB, 1000).await;
+        let (cut, took) = timed_out(t).await;
+        assert!(cut && took < Duration::from_secs(1), "{cut} {took:?}");
+        // 512 KiB at once, then nothing: cut when its credit (half a second) has run out, not before.
+        let (t, _c) = read_body(&g, &l, 1, Body::Hook, 2 * MIB, MIB / 2).await;
+        let started = std::time::Instant::now();
+        let (cut, _) = timed_out(t).await;
+        assert!(
+            cut && started.elapsed() > Duration::from_millis(250),
+            "{:?}",
+            started.elapsed()
+        );
+        // All of it at once is read, and so is a body of the size a hook call is.
+        let (t, _c) = read_body(&g, &l, 1, Body::Webhook, MIB, MIB).await;
+        assert_eq!(t.await.unwrap().unwrap(), Some(MIB));
+    }
+
+    // R3: what a task holds is counted for the task as well: past its share it is refused (`task_calls`, `task_bytes`) while
+    // a sibling of the same crewmate, and the crewmate's other calls, are still admitted; the share comes back with the call.
+    #[test]
+    fn one_task_cannot_take_every_place_of_its_crewmate() {
+        let limits = Limits {
+            calls: 8,
+            bytes: 8000,
+        };
+        let take = |task: &str, len: usize| {
+            let mut h = Hold::take("c-task-test", len, limits)?;
+            h.bind_task(task).map(|()| h)
+        };
+        let mine: Vec<_> = (0..2).map(|_| take("t1", 100).unwrap()).collect();
+        assert_eq!(
+            take("t1", 100).err(),
+            Some("task_calls"),
+            "a quarter of 8 is 2"
+        );
+        // The refused call took nothing from the crewmate: 2 held, and the siblings fit in the 6 left.
+        assert_eq!(Hold::take("c-task-test", 0, limits).map(drop), Ok(()));
+        let others: Vec<_> = (0..2)
+            .map(|i| take(&format!("t{}", i + 2), 100).unwrap())
+            .collect();
+        assert_eq!(take("t1", 100).err(), Some("task_calls"));
+        assert_eq!(
+            take("t4", 3000).err(),
+            Some("task_bytes"),
+            "a quarter of 8000 is 2000"
+        );
+        drop(mine);
+        assert!(
+            take("t1", 100).is_ok(),
+            "the share comes back with the call"
+        );
+        drop(others);
+        // Calls the kernel cannot attribute to a task share what one task may hold: they cannot take the places of the others.
+        let unattributed: Vec<_> = (0..2).map(|_| take(UNATTRIBUTED, 100).unwrap()).collect();
+        assert_eq!(take(UNATTRIBUTED, 100).err(), Some("task_calls"));
+        assert!(take("t5", 100).is_ok());
+        drop(unattributed);
+        // A call whose task is not known is counted for the crewmate only.
+        let anonymous: Vec<_> = (0..8)
+            .map(|_| Hold::take("c-task-test", 10, limits).unwrap())
+            .collect();
+        assert_eq!(Hold::take("c-task-test", 10, limits).err(), Some("calls"));
+        drop(anonymous);
     }
 
     /// `[[0],[0],...]` of about `size` bytes.

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 
@@ -25,7 +25,7 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 // Dynamic: the Tauri mocks above must be installed before these modules first import `@tauri-apps/api` (static
 // imports are hoisted above `mock.module`).
-const { initNativeSwipe, registerZone } = await import("./nativeSwipe.ts");
+const { initNativeSwipe, registerZone, stopNativeSwipe } = await import("./nativeSwipe.ts");
 const { default: EdgePeek } = await import("./EdgePeek.svelte");
 
 const box = (el: HTMLElement, x: number, w: number) => {
@@ -67,6 +67,7 @@ afterEach(() => {
 	document.body.innerHTML = "";
 	jest.useRealTimers();
 });
+afterAll(stopNativeSwipe);
 
 /** The app's shape: the sidebar (`space` zone) lives inside the peek panel, the tab group sits behind it. */
 async function app(edge: "left" | "right" = "left") {

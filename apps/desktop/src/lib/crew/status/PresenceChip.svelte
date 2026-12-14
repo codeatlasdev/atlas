@@ -73,7 +73,7 @@
 		font-size: 9px;
 		font-weight: 700;
 		line-height: 1;
-		color: #fff;
+		color: var(--ca-text-on-brand);
 	}
 	.presence-dot.inline {
 		width: 6px;

@@ -277,7 +277,7 @@
 		border-radius: 50%;
 		border: 0;
 		background: var(--crew);
-		color: white;
+		color: var(--ca-text-on-brand);
 		display: flex;
 		align-items: center;
 		justify-content: center;

@@ -149,6 +149,11 @@ function hostArgs(key: string): Record<string, unknown> {
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 
+/** How long after its `attempt`-th failure in a row a crew server is read again: quick at first, then every half minute. */
+export function retryDelayMs(attempt: number): number {
+	return Math.min(2000 * 2 ** attempt, 30_000);
+}
+
 class CrewStore {
 	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
 	knowledgeRevision = $state(0);
@@ -198,6 +203,7 @@ class CrewStore {
 		// The server list is rebuilt below: what a reader learned about a server of the same key (no groups, an older
 		// server) is not true of the one listed now (#1186: crewGroupStatus.test.ts never read its groups after crewSync.test.ts).
 		this.#groupReaders.clear();
+		this.#failures.clear();
 		const remote = await invoke<CrewServer[]>("crew_servers_list").catch(() => [] as CrewServer[]);
 		// Every entry is made again, this computer's too: what a store held before `init` (crewmates of an earlier list,
 		// run capabilities) is not what the servers answer now (#1190: runViews.test.ts left a crewmate of the same id
@@ -1067,22 +1073,22 @@ class CrewStore {
 	// ─── internal ─────────────────────────────────────────────────────────────
 
 	async refreshHost(key: string): Promise<void> {
-		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx < 0) return;
+		if (!this.servers.some((h) => h.key === key)) return;
+		// Reads of one server can overlap (a retry, a push, the first read still waiting on its tunnel): only the newest
+		// one may write, or an older failure landing late brings the "can't reach" row back over a server that answered.
+		const seq = (this.#readSeq.get(key) ?? 0) + 1;
+		this.#readSeq.set(key, seq);
+		let list: { crewmates: Crewmate[]; paused?: boolean };
 		try {
-			const { crewmates, paused } = parseCrewList(
+			list = parseCrewList(
 				await hostCall<{ crewmates: Crewmate[]; paused?: boolean }>("crewmate_list", hostArgs(key)),
 			);
-			// Back after a failure (a restart, maybe an upgrade): what the server can do is asked again.
-			if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
-			this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
-			if (!this.servers[idx].policy) void this.loadPolicy(key);
-			if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
-			void this.loadGroups(key);
-			if (this.servers[idx].auditChainCap) void this.checkAuditChain(key);
 		} catch (e) {
+			if (this.#readSeq.get(key) !== seq) return;
+			const idx = this.servers.findIndex((h) => h.key === key);
+			if (idx < 0) return;
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
-			// from the sidebar; say why instead, and the next refresh brings it back.
+			// from the sidebar; say why instead, and it is read again by itself until it answers.
 			// The capabilities are read again once it is back: it may have been upgraded meanwhile.
 			this.servers[idx] = {
 				...this.servers[idx],
@@ -1097,8 +1103,29 @@ class CrewStore {
 				syncCap: undefined,
 				auditChainCap: undefined,
 			};
+			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
+			const attempt = this.#failures.get(key) ?? 0;
+			this.#failures.set(key, attempt + 1);
+			this.scheduleRefresh(key, retryDelayMs(attempt));
+			return;
 		}
+		if (this.#readSeq.get(key) !== seq) return;
+		this.#failures.delete(key);
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx < 0) return;
+		const { crewmates, paused } = list;
+		// Back after a failure (a restart, maybe an upgrade): what the server can do is asked again.
+		if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
+		this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
+		if (!this.servers[idx].policy) void this.loadPolicy(key);
+		if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
+		void this.loadGroups(key);
+		if (this.servers[idx].auditChainCap) void this.checkAuditChain(key);
 	}
+
+	/** The newest read of each server (`refreshHost`), and how many failed in a row, for the retry delay. */
+	#readSeq = new Map<string, number>();
+	#failures = new Map<string, number>();
 
 	/** Whether the server has crewmate statuses (`info.caps`); an unreadable `info` leaves it unknown, read again next refresh. */
 	private async loadStatusCap(key: string): Promise<void> {

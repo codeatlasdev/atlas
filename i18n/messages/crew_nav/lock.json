@@ -1,0 +1,21 @@
+{
+  "pt-BR": {
+    "crew_nav_confirm_delete_working": "12cc1c89a365",
+    "crew_nav_confirm_group_pause": "5540abd9f311",
+    "crew_nav_confirm_pause_working": "836e12c3fa91",
+    "crew_nav_delete_failed": "6a5afdbad146",
+    "crew_nav_header_open_profile": "7a501447dafe",
+    "crew_nav_header_starting": "73a1a9af6bee",
+    "crew_nav_header_still_starting": "b6328fbc33ad",
+    "crew_nav_menu_customize_look": "dca88c4752ab",
+    "crew_nav_menu_make_first_mate": "ab68d441e17a",
+    "crew_nav_menu_message": "be1af94c8c00",
+    "crew_nav_menu_mode": "b47ccf6a8666",
+    "crew_nav_menu_profile": "e06b21a2b396",
+    "crew_nav_menu_remove_first_mate": "d0cc5fa2703d",
+    "crew_nav_presence_failed": "a4364c1ff069",
+    "crew_nav_presence_needs_you_count": "a52adc6b9179",
+    "crew_nav_presence_queued": "d3102b1679ff",
+    "crew_nav_presence_stale": "19ba15263a51"
+  }
+}

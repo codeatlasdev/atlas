@@ -5,6 +5,7 @@
 	 * Also hosts the overlays: integrations catalog, onboarding and the ⌘K palette.
 	 */
 	import "#lib/crew/crew.css";
+	import { untrack } from "svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
@@ -20,6 +21,18 @@
 	import CrewSidebar from "#lib/crew/workspace/CrewSidebar.svelte";
 	import WorkspaceEmpty from "#lib/crew/workspace/WorkspaceEmpty.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+
+	// A panel (profile, recruit) covers the view it was opened over; choosing another crewmate by any path (⌘1…⌘9, a
+	// strip, a card) or another view takes it away, so the thing just chosen is what shows. Only a change counts: the
+	// first run of the effect must not close a panel that was opened before it.
+	let shown = { selected: crew.selected, view: crewView.value };
+	$effect(() => {
+		const now = { selected: crew.selected, view: crewView.value };
+		if (now.selected === shown.selected && now.view === shown.view) return;
+		shown = now;
+		untrack(() => crewNav.closePanel());
+	});
 
 	let catalogOpen = $state(false);
 	let catalogDetail = $state<string | null>(null);
@@ -77,7 +90,23 @@
 	<div class="col-right">
 		<PauseBanner />
 		<Lazy load={() => import("#lib/crew/run/WorkingStrip.svelte")} props={{}} />
-		{#if crewView.value === "board"}
+		{#if crewNav.panel?.kind === "profile"}
+			<!-- A crewmate's profile, over whatever view is up; closing returns to it. -->
+			<Lazy
+				load={() => import("#lib/crew/profile/CrewmateProfile.svelte")}
+				props={{
+					hostKey: crewNav.panel.hostKey,
+					crewmateId: crewNav.panel.crewmateId,
+					focus: crewNav.panel.focus,
+					onclose: () => crewNav.closePanel(),
+				}}
+			/>
+		{:else if crewNav.panel?.kind === "recruit"}
+			<Lazy
+				load={() => import("#lib/crew/recruit/RecruitPanel.svelte")}
+				props={{ seed: crewNav.panel, onclose: () => crewNav.closePanel() }}
+			/>
+		{:else if crewView.value === "board"}
 			<CrewBoard />
 		{:else if crewView.value === "attention"}
 			<Lazy load={() => import("#lib/crew/run/AttentionView.svelte")} props={{}} />
@@ -122,7 +151,7 @@
 			state: crewmate.state,
 		}))}
 		onclose={() => (palettes.crew = false)}
-		onSelectCrewmate={(hk, id) => void crew.select(hk, id)}
+		onSelectCrewmate={(hk, id) => void crewNav.openChat(hk, id)}
 		onNewCrewmate={() => void recruit.start()}
 		onIntegrations={openCatalog}
 		onServerSettings={() => updates.show("crew")}

@@ -38,7 +38,6 @@
 	"crew_chat_composer_remove_image": "Remover {name}",
 	"crew_chat_composer_send": "Enviar",
 	"crew_chat_composer_ui_usage": "Adicione uma mensagem depois de /ui, por exemplo: /ui ajuste o estilo do cabeçalho",
-	"crew_chat_header_crewmate_settings_name": "Configurações do crewmate: {name}",
 	"crew_chat_header_needs_you": "Precisa de você",
 	"crew_chat_header_server_offline": "{server} está offline",
 	"crew_chat_header_server_offline_unnamed": "O crew server está offline",

@@ -1,0 +1,19 @@
+{
+	"crew_nav_confirm_delete_working": "Question before deleting a crewmate that is working",
+	"crew_nav_confirm_group_pause": "Question before pausing a crew group while some of its crewmates are working",
+	"crew_nav_confirm_pause_working": "Question before pausing a crewmate that is working (pausing cancels the running task)",
+	"crew_nav_delete_failed": "Toast when the crew server refuses to delete a crewmate",
+	"crew_nav_header_open_profile": "Accessible name of the crewmate pill in the chat header; it opens the profile page",
+	"crew_nav_header_starting": "Chat header status from the moment a message is sent until the task exists",
+	"crew_nav_header_still_starting": "Chat header status when the task still has not started after 10 seconds",
+	"crew_nav_menu_customize_look": "Item of a crewmate's menu: open its profile on the look editor",
+	"crew_nav_menu_make_first_mate": "Item of a crewmate's menu: pin it as the first mate (the face at the top of the sidebar)",
+	"crew_nav_menu_message": "Item of a crewmate's menu: open its chat to write to it",
+	"crew_nav_menu_mode": "Submenu of a crewmate's menu: its permission mode (Ask, Accept edits, Bypass)",
+	"crew_nav_menu_profile": "Item of a crewmate's menu: open its profile page",
+	"crew_nav_menu_remove_first_mate": "Item of a crewmate's menu: stop it being the first mate",
+	"crew_nav_presence_failed": "Status chip of a crewmate whose last task failed",
+	"crew_nav_presence_needs_you_count": "Accessible name of the red dot of a crewmate that has several things waiting for the person",
+	"crew_nav_presence_queued": "Status chip of a crewmate with tasks waiting; count is how many",
+	"crew_nav_presence_stale": "Status chip of a crewmate marked working that has shown no activity for a long while"
+}

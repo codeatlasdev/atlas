@@ -1,12 +1,19 @@
 <script lang="ts">
 	/**
 	 * HeroFavorite — the first mate: the big face at the top of the sidebar. It fidgets now and then (one gesture
-	 * every 5-11 s), paused while the window is hidden.
+	 * every 5-11 s), paused while the window is hidden. It has the crewmate's one menu, like a row (the "…" on hover
+	 * and focus, a right-click), and says what it is doing in the shared presence vocabulary.
 	 */
+	import { ContextMenu } from "@codeatlasdev/ui";
 	import { normalizeLook } from "#lib/crew/look.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { Entry } from "#lib/crew/sidebar.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
+	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
+	import { useNow } from "#lib/clock.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { hero, active, onselect }: { hero: Entry; active: boolean; onselect: () => void } = $props();
@@ -32,50 +39,60 @@
 	});
 
 	const look = $derived(normalizeLook(hero.crewmate.look, hero.crewmate.id));
+	useNow(30_000);
+	const live = $derived(crewPresence(hero.hostKey, hero.crewmate));
 </script>
 
-<div class="hero-wrap">
-	<button
-		class="hero-btn"
-		class:active
-		onclick={onselect}
-		aria-label={m.crew_workspace_hero_favorite_label({ name: hero.crewmate.name })}
-		aria-pressed={active}
-	>
-		<div class="hero-face-wrap">
-			{#if hero.crewmate.state === "working"}
-				<div class="hero-dots" style:background={look.color}>
-					<span class="dot"></span><span class="dot"></span><span class="dot"></span>
-				</div>
-			{:else}
-				<!-- Every few seconds the first mate does one small gesture, so it reads as alive at a glance. -->
-				<div class="hero-fidget" data-gesture={gesture}>
-					<CrewmateFace
-						seed={hero.crewmate.id}
-						look={hero.crewmate.look}
-						state={hero.crewmate.state === "needs_you" ? "needs_you" : "idle"}
-						size={80}
-					/>
-				</div>
-			{/if}
-			<span class="hero-star" aria-hidden="true">★</span>
-			<!-- presence badge -->
-			<span
-				class="hero-presence"
-				class:green={hero.crewmate.state === "working"}
-				class:amber={hero.crewmate.state === "needs_you"}
-				aria-hidden="true"
-			></span>
-			{#if crew.hasUnread(hero.hostKey, hero.crewmate.id)}
-				<span class="hero-unread" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}></span>
-			{/if}
+<ContextMenu focusable={false}>
+	{#snippet menu()}<CrewmateMenuItems hostKey={hero.hostKey} crewmate={hero.crewmate} />{/snippet}
+	<div class="hero-wrap">
+		<button
+			class="hero-btn"
+			class:active
+			onclick={onselect}
+			aria-label={m.crew_workspace_hero_favorite_label({ name: hero.crewmate.name })}
+			aria-pressed={active}
+		>
+			<div class="hero-face-wrap">
+				{#if hero.crewmate.state === "working"}
+					<div class="hero-dots" style:background={look.color}>
+						<span class="dot"></span><span class="dot"></span><span class="dot"></span>
+					</div>
+				{:else}
+					<!-- Every few seconds the first mate does one small gesture, so it reads as alive at a glance. -->
+					<div class="hero-fidget" data-gesture={gesture}>
+						<CrewmateFace
+							seed={hero.crewmate.id}
+							look={hero.crewmate.look}
+							state={live.presence.kind === "offline"
+								? "offline"
+								: hero.crewmate.state === "needs_you"
+									? "needs_you"
+									: "idle"}
+							size={80}
+						/>
+					</div>
+				{/if}
+				<span class="hero-star" aria-hidden="true">★</span>
+				<span class="hero-presence">
+					<PresenceChip variant="dot" presence={live.presence} step={live.step} />
+				</span>
+				{#if crew.hasUnread(hero.hostKey, hero.crewmate.id)}
+					<span class="hero-unread" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}></span>
+				{/if}
+			</div>
+			<span class="hero-name">{hero.crewmate.name}</span>
+			<PresenceChip presence={live.presence} step={live.step} />
+		</button>
+		<div class="hero-more">
+			<CrewmateMore hostKey={hero.hostKey} crewmate={hero.crewmate} shortcut={active} />
 		</div>
-		<span class="hero-name">{hero.crewmate.name}</span>
-	</button>
-</div>
+	</div>
+</ContextMenu>
 
 <style>
 	.hero-wrap {
+		position: relative;
 		flex: none;
 		display: flex;
 		justify-content: center;
@@ -182,20 +199,27 @@
 	}
 	.hero-presence {
 		position: absolute;
-		bottom: 4px;
-		right: 18px;
-		width: 12px;
-		height: 12px;
-		border-radius: 50%;
-		background: var(--ca-text-disabled, #888);
-		border: 2px solid var(--ca-surface-sunken);
-		pointer-events: none;
+		bottom: 2px;
+		right: 14px;
+		display: flex;
+		transform: scale(1.2);
 	}
-	.hero-presence.green {
-		background: var(--ca-semantic-success, #2f9e44);
+	/* The "…" is in the tab order always; it shows on hover, on keyboard focus and while its menu is open. */
+	.hero-more {
+		position: absolute;
+		top: 12px;
+		right: 12px;
+		opacity: 0;
 	}
-	.hero-presence.amber {
-		background: var(--ca-semantic-warning, #e67700);
+	.hero-wrap:hover .hero-more,
+	.hero-wrap:focus-within .hero-more,
+	.hero-more:has(:global([aria-expanded="true"])) {
+		opacity: 1;
+	}
+	@media (hover: none) {
+		.hero-more {
+			opacity: 1;
+		}
 	}
 	.hero-unread {
 		position: absolute;

@@ -164,7 +164,6 @@
 			{hostOnline}
 			serverName={displayServerName}
 			{status}
-			onsettings={() => (settingsOpen = true)}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
 		/>

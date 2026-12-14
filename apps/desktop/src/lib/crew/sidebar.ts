@@ -4,6 +4,7 @@
  */
 import type { Crewmate } from "#lib/crew.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+import { projectName as nameOfProject } from "#lib/crew/projectRef.ts";
 import { upperFirst } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -91,7 +92,7 @@ export function groupSections(all: Entry[], servers: { key: string; name: string
 			});
 		}
 		const section = map.get(entry.hostKey)!;
-		const projectName = entry.crewmate.project?.name ?? null;
+		const projectName = nameOfProject(entry.crewmate.project);
 		let pg = section.projects.find((p) => p.projectName === projectName);
 		if (!pg) {
 			pg = { projectName, crewmates: [] };

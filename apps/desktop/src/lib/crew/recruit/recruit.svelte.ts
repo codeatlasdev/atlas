@@ -32,7 +32,7 @@ import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
 import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
-import { projectForServer, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
+import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { hostCall } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -167,15 +167,17 @@ export class RecruitFlow {
 			this.draft.look = randomLook();
 			return;
 		}
+		// hostd lists a project without a name: the offer card shows the repo or folder it points at.
 		const p = existing.project;
+		const name = projectName(p) ?? "";
 		this.draft = {
 			roleKey: null,
 			role: existing.role ?? "",
 			project:
 				p?.kind === "git" && p.url
-					? { kind: "git", name: p.name, url: p.url, branch: p.branch }
+					? { kind: "git", name, url: p.url, branch: p.branch }
 					: p?.path
-						? { kind: "path", name: p.name, path: p.path, branch: p.branch }
+						? { kind: "path", name, path: p.path, branch: p.branch }
 						: null,
 			name: existing.name,
 			agent: existing.agent,

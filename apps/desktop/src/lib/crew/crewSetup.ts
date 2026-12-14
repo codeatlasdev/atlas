@@ -15,7 +15,7 @@ import { builtinAgent } from "#lib/agentRegistry.ts";
 import type { CrewmateLook } from "#lib/crew/look.ts";
 import { ROLE_KITS } from "#lib/crew/lookLabels.ts";
 import { modeHint, modeLabel } from "#lib/crew/permissionMode.ts";
-import type { CrewmateProjectRef } from "#lib/crew/projectRef.ts";
+import { baseName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type RecruitStep = "role" | "project" | "name" | "engine" | "mode" | "offer";
@@ -40,6 +40,13 @@ export function roleText(key: Exclude<RoleKey, "other">): string {
 		case "changelog":
 			return m.crew_workspace_setup_role_changelog_title({}, en);
 	}
+}
+
+/** Which button a stored role came from (its English text, as `roleText` wrote it); `other` for the person's own words. */
+export function roleKeyOf(role: string): RoleKey {
+	const text = role.trim();
+	for (const key of ["review", "ci", "changelog"] as const) if (text === roleText(key)) return key;
+	return "other";
 }
 
 /** The kit of ROLE_KITS a role dresses the crewmate in; "something else" keeps the look it has. */
@@ -86,12 +93,6 @@ export function validName(raw: string): string | null {
 }
 
 // ─── projects ─────────────────────────────────────────────────────────────────
-
-/** The last path segment of a folder or repository, without `.git`: what the project is called. */
-function baseName(s: string): string {
-	const last = s.replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
-	return last.replace(/\.git$/, "") || s;
-}
 
 export type ProjectRead =
 	{ ok: true; project: CrewmateProjectRef } | { ok: false; reason: "empty" | "relative" };

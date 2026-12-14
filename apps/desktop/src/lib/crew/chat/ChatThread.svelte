@@ -11,6 +11,8 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
+	import { projectName } from "#lib/crew/projectRef.ts";
+	import { startersFor } from "./starters.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import TaskMessage from "./TaskMessage.svelte";
 	import { fmtDate, needsDateSeparator } from "./taskView.ts";
@@ -37,15 +39,7 @@
 	const pending = $derived(chat.pending);
 
 	/** Three ways to begin, from what the crewmate is for and what it works on; a chip fills the box and never sends. */
-	const starters = $derived(
-		crewmate.project?.name
-			? [
-					m.crew_conv_starter_review_pr({ project: crewmate.project.name }),
-					m.crew_conv_starter_failing_ci({ project: crewmate.project.name }),
-					m.crew_conv_starter_explain({ project: crewmate.project.name }),
-				]
-			: [m.crew_conv_starter_can_do(), m.crew_conv_starter_need(), m.crew_conv_starter_about()],
-	);
+	const starters = $derived(startersFor(crewmate.role, projectName(crewmate.project)));
 
 	function start(text: string) {
 		chat.prompt = text;
@@ -76,11 +70,10 @@
 				<div class="empty-thread">
 					<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={72} track />
 					<p class="hello">{m.crew_conv_hello({ name: crewmate.name })}</p>
-					<p class="intro">
-						{crewmate.role.trim()
-							? m.crew_conv_intro_role({ role: crewmate.role.trim() })
-							: m.crew_conv_intro()}
-					</p>
+					{#if crewmate.role.trim()}
+						<p class="role">{m.crew_conv_my_job({ role: crewmate.role.trim() })}</p>
+					{/if}
+					<p class="intro">{m.crew_conv_intro()}</p>
 					<ul class="starters" aria-label={m.crew_conv_starters_label()}>
 						{#each starters as text (text)}
 							<li><button class="starter" onclick={() => start(text)}>{text}</button></li>
@@ -168,6 +161,7 @@
 		font-weight: 600;
 		color: var(--ca-text-primary);
 	}
+	.role,
 	.intro {
 		margin: 0;
 		font-size: 14px;

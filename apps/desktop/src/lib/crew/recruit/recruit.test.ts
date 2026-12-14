@@ -282,3 +282,26 @@ test("a crewmate an older client left at a setup step is finished with an update
 	});
 	expect(update.args, "the project it already has is left alone").not.toHaveProperty("project");
 });
+
+// Live check: Nami, left at the project step by the old flow with /srv/demo-app linked, opened an offer whose project
+// read empty: the card copied `project.name`, which hostd does not send.
+test("finishing a crewmate whose project hostd lists without a name shows the folder it points at", () => {
+	const half = {
+		id: "old2",
+		name: "Nami",
+		role: "Fix failing CI",
+		agent: "claude",
+		approval: "ask",
+		mode: "ask",
+		setup_step: "project",
+		project: { kind: "path", path: "/srv/demo-app" },
+		look: { color: "#3d5bff", eyes: "round", hat: "straw", tool: "none", outfit: "none", face: "none" },
+	};
+	const flow = RecruitFlow.finishing(half, HOST, quick);
+	expect(flow.draft.project).toEqual({
+		kind: "path",
+		name: "demo-app",
+		path: "/srv/demo-app",
+		branch: undefined,
+	});
+});

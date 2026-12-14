@@ -39,12 +39,13 @@ afterAll(() => (globalThis.ResizeObserver = real));
 const mate = (extra = {}) => ({
 	id: "c1",
 	name: "Ada",
-	role: "reviewer",
+	// The role a reviewer button stores (English) and a project as hostd lists it: `{kind, url}`, no name.
+	role: "Review every PR",
 	agent: "omp",
 	approval: "ask",
 	state: "idle",
 	queued: 0,
-	project: { name: "atlas", kind: "git" },
+	project: { kind: "git", url: "https://github.com/codeatlasdev/atlas.git" },
 	...extra,
 });
 
@@ -99,24 +100,38 @@ const task = (id: string, state: string, extra = {}) => ({
 const text = (el: Element) => el.textContent.replace(/\s+/g, " ");
 
 describe("an empty thread", () => {
-	test("the crewmate says hello in its own voice, with its role, and offers three ways to start from its project", () => {
+	// Live check of the recruit flow: "I work as Fix failing CI", and starters that never named the project because they
+	// read `project.name`, which hostd does not send.
+	test("the crewmate says hello in its own voice, names its job, and offers three ways to start for that job on its project", () => {
 		const { target } = setup();
 		expect(text(target)).toContain("Hi, I'm Ada.");
-		expect(text(target)).toContain("I work as reviewer");
+		expect(text(target)).toContain("My job: Review every PR");
 		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
 		expect(chips).toEqual([
 			"Review the newest pull request in atlas",
-			"Look at the last failing CI run in atlas",
+			"List the open pull requests in atlas that need a review",
 			"Explain how atlas is laid out",
 		]);
 		expect(text(target)).not.toContain("No tasks yet");
+	});
+
+	test("a CI crewmate on a server folder is offered CI work on that folder", () => {
+		const { target } = setup({
+			crewmate: mate({ role: "Fix failing CI", project: { kind: "path", path: "/srv/demo-app" } }),
+		});
+		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
+		expect(chips).toEqual([
+			"Look at the last failing CI run in demo-app",
+			"Find flaky tests in demo-app",
+			"Explain how demo-app is laid out",
+		]);
 	});
 
 	test("without a project the starters ask the crewmate about itself; without a role the greeting does not name one", () => {
 		const { target } = setup({ crewmate: mate({ project: undefined, role: "" }) });
 		expect([...target.querySelectorAll(".starter")]).toHaveLength(3);
 		expect(text(target)).not.toContain("atlas");
-		expect(text(target)).not.toContain("I work as");
+		expect(text(target)).not.toContain("My job");
 		expect(text(target)).toContain("What should we start with?");
 	});
 

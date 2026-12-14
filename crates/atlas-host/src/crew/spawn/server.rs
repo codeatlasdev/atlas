@@ -350,6 +350,16 @@ struct OomWatch {
 /// The file of the agents of tasks, in the crewmates' parent directory (a dot name: no crewmate is called that).
 pub const SESSIONS_FILE: &str = ".sessions";
 
+/// Test-only: how a lookup goes wrong on purpose.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// Its time budget ended this long ago.
+    LateBy(Duration),
+    /// It may read no descriptor.
+    NoDescriptors,
+}
+
 /// How many `PeerTask` lookups the helper runs at once.
 const MAX_LOOKUPS: usize = 8;
 
@@ -390,6 +400,9 @@ pub struct Server {
     /// process to be gone from one that only asked for it.
     #[cfg(test)]
     signal_delay_ms: AtomicU64,
+    /// Test-only: the next lookups that go wrong on purpose (see [`Fault`]), and how many are left.
+    #[cfg(test)]
+    fault: Mutex<(usize, Fault)>,
     /// Test-only: how long (ms) the helper takes before it starts a spawn, so a test can hold a spawn at the helper.
     #[cfg(test)]
     spawn_delay_ms: AtomicU64,
@@ -413,6 +426,8 @@ impl Server {
             #[cfg(test)]
             signal_delay_ms: AtomicU64::new(0),
             #[cfg(test)]
+            fault: Mutex::new((0, Fault::LateBy(Duration::ZERO))),
+            #[cfg(test)]
             spawn_delay_ms: AtomicU64::new(0),
         })
     }
@@ -422,6 +437,12 @@ impl Server {
     pub fn delay_signals(&self, delay: Duration) {
         self.signal_delay_ms
             .store(delay.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Test-only: the next `n` lookups go wrong as `fault` says.
+    #[cfg(test)]
+    pub fn fault_lookups(&self, n: usize, fault: Fault) {
+        *self.fault.lock() = (n, fault);
     }
 
     /// Test-only: from now on a spawn starts its process `delay` after it was asked for.
@@ -762,19 +783,35 @@ impl Server {
         };
         // A copy: the lookup reads `/proc` for a while, and a spawn must not wait for it.
         let table = self.bound.lock().clone();
-        match peer_task::lookup(
-            &table,
-            user,
-            ids.uid,
-            peer,
-            local,
-            peer_task::Budget::standard(),
-        ) {
+        #[allow(unused_mut)]
+        let mut budget = peer_task::Budget::standard();
+        #[cfg(test)]
+        {
+            let mut fault = self.fault.lock();
+            if fault.0 > 0 {
+                fault.0 -= 1;
+                match fault.1 {
+                    Fault::LateBy(late) => budget.deadline = Instant::now() - late,
+                    Fault::NoDescriptors => budget.max_fds = 0,
+                }
+            }
+        }
+        match peer_task::lookup(&table, user, ids.uid, peer, local, budget) {
             Ok(f) => Response::PeerTask {
                 user: f.user,
                 holders: f.holders,
                 tasks: f.tasks,
             },
+            // Out of time by a little is the machine's load, not a flood: the caller asks again (hostd, for a short while)
+            // rather than refuse the hook call of a task that did nothing wrong. Far past the budget (the deadline is only
+            // looked at between reads, but a flood is not "a little") stays an error, as the counts do.
+            Err(e)
+                if peer_task::is_out_of_time(&e)
+                    && Instant::now().saturating_duration_since(budget.deadline)
+                        < peer_task::LOOKUP_TIME =>
+            {
+                Response::Slow
+            }
             Err(e) => Response::Error {
                 reason: e.to_string(),
             },
@@ -2335,6 +2372,39 @@ mod tests {
             (nobody.holders, nobody.tasks.len(), nobody.user),
             (0, 0, None)
         );
+    }
+
+    // What the helper says when a lookup goes wrong (`Fault`), over the real protocol: out of time by a little is `Slow` (hostd asks
+    // again), far past the budget and a flood of descriptors are errors (hostd refuses at once), and neither is `Busy`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lookup_out_of_time_by_a_little_says_slow_and_the_flood_budgets_say_error() {
+        let Some(py) = super::super::testing::tool("python3") else {
+            return;
+        };
+        let r = rig();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (_t1, _f1) = connecting(&r, "t1", &py, port, "");
+        let (_c1, peer, local) = accepted(&l);
+        let ask = |fault| {
+            r.server.fault_lookups(1, fault);
+            r.client.peer_task(USER, peer, local).unwrap_err()
+        };
+        let slow = ask(Fault::LateBy(Duration::from_millis(1)));
+        assert!(super::super::client::is_slow(&slow), "{slow}");
+        assert!(!super::super::client::is_busy(&slow));
+        let far = ask(Fault::LateBy(peer_task::LOOKUP_TIME * 4));
+        assert!(!super::super::client::is_slow(&far), "{far}");
+        assert!(!super::super::client::is_busy(&far));
+        assert!(far.to_string().contains("(time)"), "{far}");
+        let fds = ask(Fault::NoDescriptors);
+        assert!(!super::super::client::is_slow(&fds), "{fds}");
+        assert!(!super::super::client::is_busy(&fds));
+        assert!(fds.to_string().contains("descriptors"), "{fds}");
+        // And with no fault the same lookup answers.
+        let f = r.client.peer_task(USER, peer, local).unwrap();
+        assert_eq!(f.tasks, vec![task_ref("t1")]);
     }
 
     // The leftover case: a job the task started in a session of its own survives the end of the task and keeps its

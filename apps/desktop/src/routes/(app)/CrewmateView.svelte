@@ -176,7 +176,6 @@
 			serverName={displayServerName}
 			{status}
 			sending={chat.sending}
-			onsettings={() => crewNav.openProfile(hostKey, crewmate.id)}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
 		/>

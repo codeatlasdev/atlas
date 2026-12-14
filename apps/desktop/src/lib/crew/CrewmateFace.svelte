@@ -14,6 +14,7 @@
 	import CrewmateOutfit from "#lib/crew/CrewmateOutfit.svelte";
 	import CrewmateTool from "#lib/crew/CrewmateTool.svelte";
 	import {
+		ackImpulse,
 		type EquipPart,
 		equipEnter,
 		equipImpulse,
@@ -31,6 +32,7 @@
 		look,
 		track = false,
 		react,
+		ack,
 	}: {
 		seed: string;
 		state: CrewmateState;
@@ -44,6 +46,11 @@
 		 * The value present at mount is ignored, so remounts never replay it.
 		 */
 		react?: { n: number; part: EquipPart };
+		/**
+		 * "Got it" signal: bump the number when a message is sent to this crewmate and it nods toward the person and
+		 * looks down at the composer. The value present at mount is ignored. Without motion (reduced-motion) nothing moves.
+		 */
+		ack?: number;
 	} = $props();
 
 	const id = `crewmate${++uid}`;
@@ -136,6 +143,7 @@
 		let last = performance.now();
 		let lastState = crewmateState;
 		let lastReact = react?.n;
+		let lastAck = ack;
 		const equippedAt: Partial<Record<"hat" | "outfit" | "tool" | "face", number>> = {};
 		const t0 = Math.random() * 10;
 		let ch = toChannels(pose(crewmateState, l.tool, t0));
@@ -153,6 +161,15 @@
 				vel[2] -= 2.4;
 				vel[1] += 1.2;
 				lastState = crewmateState;
+			}
+			if (ack !== lastAck) {
+				lastAck = ack;
+				const kick = ackImpulse();
+				for (let i = 0; i < vel.length; i++) vel[i] += kick[i];
+				// Eyes to the person (below, where the composer is), back to the usual glances a moment later.
+				gx = 0;
+				gy = 0.9;
+				later(900, () => (gy = 0));
 			}
 			if (react && react.n !== lastReact) {
 				lastReact = react.n;

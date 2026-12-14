@@ -5,23 +5,16 @@
 	 */
 	import { flip } from "svelte/animate";
 	import { Pause, Pencil, Play, Settings2, Users } from "@lucide/svelte";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
-	import {
-		favoriteOf,
-		loadFavorites,
-		saveFavorites,
-		visibleSections,
-		withFavorite,
-	} from "#lib/crew/sidebar.ts";
+	import { visibleSections } from "#lib/crew/sidebar.ts";
 	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import {
-		handleContextAction,
-		handleGroupAction,
-		handleGroupProjects,
-	} from "#lib/crew/workspace/actions.svelte.ts";
+	import { handleGroupAction, handleGroupProjects } from "#lib/crew/workspace/actions.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
@@ -36,9 +29,7 @@
 		onhelp,
 	}: { hidden?: boolean; onintegrations: () => void; onsettings: () => void; onhelp: () => void } = $props();
 
-	let favMap = $state(loadFavorites());
-
-	const favoriteEntry = $derived(favoriteOf(favMap, crew.allCrewmates));
+	const favoriteEntry = $derived(firstMate.hero);
 	const nonFavCrewmates = $derived(
 		favoriteEntry
 			? crew.allCrewmates.filter(
@@ -87,19 +78,27 @@
 		configOpen = true;
 	}
 
-	function setFavorite(hostKey: string, crewmateId: string) {
-		favMap = withFavorite(favMap, hostKey, crewmateId);
-		saveFavorites(favMap);
-	}
-
-	function select(hostKey: string, crewmateId: string) {
-		void crew.select(hostKey, crewmateId);
+	/** Every way into a crewmate (a row, the first mate) shows its chat, whatever view was up. */
+	function open(hostKey: string, crewmateId: string) {
+		void crewNav.openChat(hostKey, crewmateId);
 	}
 
 	function isActive(hostKey: string, crewmateId: string): boolean {
 		return crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
 	}
 </script>
+
+<!-- One row for the grouped and the ungrouped lists: they drifted apart when each had its own copy (a paused crewmate in a
+     group lost its status and its menu actions). -->
+{#snippet crewmateRow(hostKey: string, crewmate: Crewmate)}
+	<CrewmateListRow
+		{hostKey}
+		{crewmate}
+		active={isActive(hostKey, crewmate.id)}
+		unread={crew.hasUnread(hostKey, crewmate.id)}
+		onclick={() => open(hostKey, crewmate.id)}
+	/>
+{/snippet}
 
 <!-- Hidden (not removed: scroll and list state survive) while the Board is up: it covers every crewmate,
      so picking one there meant nothing. -->
@@ -110,7 +109,7 @@
 		<HeroFavorite
 			hero={favoriteEntry}
 			active={isActive(favoriteEntry.hostKey, favoriteEntry.crewmate.id)}
-			onselect={() => select(favoriteEntry.hostKey, favoriteEntry.crewmate.id)}
+			onselect={() => open(favoriteEntry.hostKey, favoriteEntry.crewmate.id)}
 		/>
 	{/if}
 
@@ -172,7 +171,7 @@
 						aria-label={act === "pause"
 							? m.crew_workspace_sidebar_group_pause({ name: g.name })
 							: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-						onclick={() => void handleGroupAction(g.hostKey, g.id, act)}
+						onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}
 					>
 						{#if act === "pause"}<Pause size={12} />{:else}<Play size={12} />{/if}
 					</button>
@@ -181,18 +180,8 @@
 			{#if g.empty}
 				<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
 			{/if}
-			{#each g.crewmates as { hostKey, crewmate } (crewmate.id)}
-				<div animate:flip={{ duration: 200 }}>
-					<CrewmateListRow
-						{crewmate}
-						active={isActive(hostKey, crewmate.id)}
-						unread={crew.hasUnread(hostKey, crewmate.id)}
-						isFavorite={favoriteEntry?.hostKey === hostKey && favoriteEntry?.crewmate.id === crewmate.id}
-						onclick={() => select(hostKey, crewmate.id)}
-						onFavorite={() => setFavorite(hostKey, crewmate.id)}
-						onContextAction={(action) => handleContextAction(hostKey, crewmate.id, action)}
-					/>
-				</div>
+			{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+				<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
 			{/each}
 		{/each}
 		{#each listed as section (section.hostKey)}
@@ -203,20 +192,8 @@
 				{#if pg.projectName}
 					<div class="project-hd"><span>{pg.projectName}</span></div>
 				{/if}
-				{#each pg.crewmates as { hostKey, crewmate } (crewmate.id)}
-					<div animate:flip={{ duration: 200 }}>
-						<CrewmateListRow
-							{crewmate}
-							active={isActive(hostKey, crewmate.id)}
-							unread={crew.hasUnread(hostKey, crewmate.id)}
-							isFavorite={favoriteEntry?.hostKey === hostKey && favoriteEntry?.crewmate.id === crewmate.id}
-							onclick={() => select(hostKey, crewmate.id)}
-							onFavorite={() => setFavorite(hostKey, crewmate.id)}
-							status={crew.statusOf(hostKey, crewmate)}
-							statusActions={crew.statusActionsOf(hostKey, crewmate)}
-							onContextAction={(action) => handleContextAction(hostKey, crewmate.id, action)}
-						/>
-					</div>
+				{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+					<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
 				{/each}
 			{/each}
 		{/each}

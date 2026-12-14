@@ -10,6 +10,7 @@ import {
 	saveFavorites,
 	visibleSections,
 	withFavorite,
+	withoutFavorite,
 } from "./sidebar.ts";
 
 const e = (hostKey: string, id: string, project?: string) => ({
@@ -83,6 +84,15 @@ describe("favoriteOf", () => {
 
 	test("an empty crew has no hero", () => {
 		expect(favoriteOf(new Map([["ssh:a", "c1"]]), [])).toBeNull();
+	});
+
+	test("removing the first mate leaves no hero instead of promoting the first crewmate, until one is chosen again", () => {
+		const removed = withoutFavorite();
+		expect(favoriteOf(removed, all)).toBeNull();
+		expect(favoriteOf(withFavorite(removed, "ssh:b", "c3"), all)).toBe(all[2]);
+		expect(favoriteOf(withFavorite(removed, "ssh:a", "c2"), all)).toBe(all[1]);
+		// The marker goes when a pick replaces it, so deleting that crewmate later falls back to the first one again.
+		expect(favoriteOf(withFavorite(removed, "ssh:a", "gone"), all)).toBe(all[0]);
 	});
 
 	test("the same crewmate id on another server is not the favorite", () => {

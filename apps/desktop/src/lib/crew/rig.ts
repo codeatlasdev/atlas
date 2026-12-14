@@ -215,6 +215,23 @@ export function equipImpulse(part: EquipPart): number[] {
 }
 
 /**
+ * The "got it" nod when a message is sent to the crewmate: a short dip of the body toward the person (down, a lean to
+ * the side the composer is on), the hat trailing, the near hand giving a small wave. Kicks like `equipImpulse`, so it
+ * overlays whatever the state is doing; it settles in about half a second.
+ */
+export function ackImpulse(): number[] {
+	const kick = new Array<number>(STIFFNESS.length).fill(0);
+	kick[0] = 520; // body y: dips down (toward the composer), then rebounds past rest
+	kick[1] = 0.5; // sx: widens as it dips
+	kick[2] = -0.7; // sy: and squashes
+	kick[3] = 120; // lean: turns toward the person
+	kick[4] = -380; // hat trails the dip
+	kick[8] = 160; // right hand: out
+	kick[9] = -420; // right hand: a small wave up
+	return kick;
+}
+
+/**
  * Entry animation of a freshly put-on piece, `k` = seconds since it was equipped.
  * Pure, in SVG units/fractions, so CrewmateFace only samples it each frame.
  *  - hat: drops in from above with a bounce

@@ -1,5 +1,5 @@
 /**
- * Owns: the runes state of one crewmate chat: composer text and send, inline approvals, folded/dismissed replies,
+ * Owns: the runes state of one crewmate chat: composer text and send, inline approvals, folded replies,
  * the action-card inputs, scroll-follow / jump-to-present and the Board "focus this task" flash.
  * Components read the fields; nothing here touches the DOM except the thread element it is handed.
  */
@@ -15,7 +15,6 @@ import { m } from "#lib/i18n/m.ts";
 import { addImages, MAX_ATTACHMENTS, toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
 import { newSettled, nextSettled, replyLine } from "./settled.ts";
-import { parseAsk } from "./parseAsk.ts";
 import type { CrewmateTask } from "#lib/crew.ts";
 import type { ApprovalAnswer } from "#lib/crew/permissionMode.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
@@ -88,7 +87,7 @@ export class ChatState {
 	// approvals answered in this view (req id -> answer); reset when the selected crewmate changes
 	answeredReqs = $state<Record<string, AnsweredApproval>>({});
 
-	// folded / full / dismissed flags of replies, see expandKey
+	// folded / full flags of replies, see expandKey
 	expandedResults = $state<Set<string>>(new Set());
 
 	// scroll
@@ -308,12 +307,6 @@ export class ChatState {
 		return this.enqueue(t.prompt, images, !!t.ui, false);
 	}
 
-	/** Whether the newest task (`tasks` is newest first) holds a question nobody answered or dismissed yet. */
-	hasPendingAsk(tasks: CrewmateTask[]): boolean {
-		const t = tasks[0];
-		return !!t && parseAsk(t.result) !== null && !this.isDismissed(t.id) && !this.sending;
-	}
-
 	/** The thread shows what was just sent, even when the person had scrolled up to read. */
 	private pinToEnd(): void {
 		this.atBottom = true;
@@ -340,11 +333,6 @@ export class ChatState {
 
 	removeImage(index: number): void {
 		this.images = this.images.filter((_, i) => i !== index);
-	}
-
-	/** Send `text` as its own message (an ask option, a typed answer): the draft, and the images waiting with it, are not touched. */
-	sendText(text: string): Promise<void> {
-		return this.enqueue(text, [], false, false);
 	}
 
 	// ─── approvals ─────────────────────────────────────────────────────────
@@ -386,14 +374,10 @@ export class ChatState {
 		this.answeredReqs = { ...this.answeredReqs, [req]: { allow, scope: "once", at: Date.now() } };
 	}
 
-	// ─── replies: fold, full text, dismissed ask ────────────────────────────
+	// ─── replies: fold, full text ────────────────────────────
 
 	setExpanded(key: string, on: boolean): void {
 		this.expandedResults = withKey(this.expandedResults, key, on);
-	}
-
-	isDismissed(taskId: string): boolean {
-		return this.expandedResults.has(expandKey.dismissed(taskId));
 	}
 
 	// ─── action cards ──────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, test, expect } from "bun:test";
-import { roleTag, previewIcon, groupTasks, unreadDividerIndex } from "./crewLogic.ts";
+import { roleTag, previewIcon, groupTasks, unreadDividerIndex, hasRunningLiveAsk } from "./crewLogic.ts";
 
 describe("roleTag", () => {
 	test("extracts token before colon", () => {
@@ -133,5 +133,46 @@ describe("the New divider of a chat", () => {
 		expect(unreadDividerIndex(tasks, { seen: 0, upTo: 300_000 })).toBe(-1);
 		expect(unreadDividerIndex(tasks, null)).toBe(-1);
 		expect(unreadDividerIndex([], { seen: 1, upTo: 300_000 })).toBe(-1);
+	});
+});
+
+describe("hasRunningLiveAsk", () => {
+	const base = { id: "", source: "desktop" as const, prompt: "", state: "running" as const };
+	const liveAsk = { id: "ask-1", question: "Which env?", options: [{ key: "a", title: "A" }] };
+
+	test("true when the newest task is running with an unanswered ask that allows free text", () => {
+		expect(hasRunningLiveAsk([{ ...base, id: "t", ask: { ...liveAsk, allow_text: true } }])).toBe(true);
+	});
+
+	test("true when allow_text is absent (default is free-text allowed)", () => {
+		expect(hasRunningLiveAsk([{ ...base, id: "t", ask: liveAsk }])).toBe(true);
+	});
+
+	test("false when allow_text is false — typing in the composer is not the answer path", () => {
+		expect(hasRunningLiveAsk([{ ...base, id: "t", ask: { ...liveAsk, allow_text: false } }])).toBe(false);
+	});
+
+	test("false when the ask is already answered", () => {
+		const answered = { ...liveAsk, answered: { kind: "key" as const, value: "a" } };
+		expect(hasRunningLiveAsk([{ ...base, id: "t", ask: answered }])).toBe(false);
+	});
+
+	test("false when the task has no ask", () => {
+		expect(hasRunningLiveAsk([{ ...base, id: "t" }])).toBe(false);
+	});
+
+	test("false when the task is not running (done, waiting_action, etc.)", () => {
+		expect(hasRunningLiveAsk([{ ...base, id: "t", state: "done", ask: liveAsk }])).toBe(false);
+		expect(hasRunningLiveAsk([{ ...base, id: "t", state: "waiting_action", ask: liveAsk }])).toBe(false);
+	});
+
+	test("false with no tasks", () => {
+		expect(hasRunningLiveAsk([])).toBe(false);
+	});
+
+	test("only the newest task (index 0) matters — a live ask buried below a done task does not trigger it", () => {
+		const done = { ...base, id: "newer", state: "done" as const };
+		const asking = { ...base, id: "older", ask: liveAsk };
+		expect(hasRunningLiveAsk([done, asking])).toBe(false);
 	});
 });

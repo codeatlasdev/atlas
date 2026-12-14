@@ -55,3 +55,13 @@ export function unreadDividerIndex(tasks: CrewmateTask[], mark: UnreadMark | nul
 	if (!mark || mark.seen === 0) return -1;
 	return tasks.findIndex((t) => t.ts > mark.seen && t.ts <= mark.upTo);
 }
+
+/**
+ * True when the newest task (tasks is newest first) is a running ask that accepts free text — the composer
+ * should hint the owner to type their answer. Only the LIVE mechanism (`task.ask`) qualifies; a plain typed
+ * message IS the answer, so the placeholder is useful only when `allow_text !== false`.
+ */
+export function hasRunningLiveAsk(tasks: CrewmateTask[]): boolean {
+	const t = tasks[0];
+	return !!t && t.state === "running" && !!t.ask && !t.ask.answered && t.ask.allow_text !== false;
+}

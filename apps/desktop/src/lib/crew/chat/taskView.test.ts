@@ -145,7 +145,6 @@ describe("formatApprovalInput", () => {
 describe("expanded set helpers", () => {
 	test("expandKey builds distinct flags per task", () => {
 		expect(expandKey.full("t1")).toBe("t1:full");
-		expect(expandKey.dismissed("t1")).toBe("t1:dismissed");
 	});
 	test("withKey returns a new set and never mutates the old one", () => {
 		const a = new Set(["x"]);

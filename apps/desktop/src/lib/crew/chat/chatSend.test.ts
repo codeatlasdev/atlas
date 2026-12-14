@@ -195,32 +195,6 @@ describe("a message that did not go", () => {
 	});
 });
 
-describe("answers never touch the draft", () => {
-	test("answering an ask card sends the answer and leaves what is being typed, and its images, alone", async () => {
-		script = (cmd, args) => (cmd === "crewmate_task" ? { task: wire("t9", args.prompt) } : { tasks: [] });
-		const chat = new ChatState();
-		chat.prompt = "a long thought I am still writing";
-		chat.images = [{ name: "a.png", mime: "image/png", bytes: new Uint8Array([1]) }];
-		await chat.sendText("Yes, go ahead");
-		expect(sent().map((c) => c.args.prompt)).toEqual(["Yes, go ahead"]);
-		expect(sent()[0].args.attachments).toEqual([]);
-		expect(chat.prompt).toBe("a long thought I am still writing");
-		expect(chat.images).toHaveLength(1);
-	});
-
-	test("an answer that fails does not land in the box over the draft either", async () => {
-		script = (cmd) => {
-			if (cmd === "crewmate_task") throw new Error("offline");
-			return { tasks: [] };
-		};
-		const chat = new ChatState();
-		chat.prompt = "my draft";
-		await chat.sendText("Yes");
-		expect(chat.prompt).toBe("my draft");
-		expect(chat.pending).toMatchObject([{ prompt: "Yes", state: "failed" }]);
-	});
-});
-
 describe("retrying a task that failed", () => {
 	const failed = () => ({
 		...fixture.task,
@@ -306,36 +280,5 @@ describe("the task list of the crewmate that is open", () => {
 		expect(crew.tasks).toEqual([]);
 		gate.resolve({ tasks: [] });
 		await p;
-	});
-});
-
-describe("hasPendingAsk", () => {
-	const ask = (id: string) => ({
-		id,
-		state: "done",
-		result: JSON.stringify({ ask: { id: "q", question: "Which one?", options: [{ key: "a", title: "A" }] } }),
-	});
-
-	test("the newest task's open question is pending until it is dismissed", () => {
-		const chat = new ChatState();
-		expect(chat.hasPendingAsk([ask("t1")])).toBe(true);
-		chat.setExpanded(expandKey.dismissed("t1"), true);
-		expect(chat.hasPendingAsk([ask("t1")])).toBe(false);
-	});
-
-	test("an answer in flight is not a question still waiting", async () => {
-		const gate = deferred();
-		script = (cmd) => (cmd === "crewmate_task" ? gate.promise : { tasks: [] });
-		const chat = new ChatState();
-		const p = chat.sendText("A");
-		expect(chat.hasPendingAsk([ask("t1")])).toBe(false);
-		gate.resolve({ task: wire("t2", "A") });
-		await p;
-	});
-
-	test("a plain reply, or no task, is no question", () => {
-		const chat = new ChatState();
-		expect(chat.hasPendingAsk([])).toBe(false);
-		expect(chat.hasPendingAsk([{ id: "t", state: "done", result: "All done." }])).toBe(false);
 	});
 });

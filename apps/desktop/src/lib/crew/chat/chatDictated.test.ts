@@ -48,12 +48,4 @@ describe("the dictated flag of a task", () => {
 		await chat.send();
 		expect(sent()[0].args).not.toHaveProperty("dictated");
 	});
-
-	test("an answer given by a button (or a retry) is never marked dictated, even while the draft is", async () => {
-		const chat = new ChatState();
-		chat.dictation.dictated = true;
-		await chat.sendText("yes, go ahead");
-		expect(sent()[0].args).toMatchObject({ prompt: "yes, go ahead" });
-		expect(sent()[0].args).not.toHaveProperty("dictated");
-	});
 });

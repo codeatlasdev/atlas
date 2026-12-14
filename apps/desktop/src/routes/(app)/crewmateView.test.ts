@@ -2,12 +2,16 @@
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
+// Dynamic imports on purpose: the Svelte loader in test/setup.ts must be registered before app modules load.
+import { until } from "../../../test/until.ts";
 
-// The chat view as a person meets it: what the message box says it is for. A newest task that holds a question makes
-// it "Type your answer"; dismissing the question (or answering it) puts the plain prompt back, and a server that is
-// offline says so in the box that cannot be typed in. Real view, thread, store and chat state; the Tauri boundary
-// answers every host call with an empty object.
-tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+// The chat view as a person meets it: what the message box says it is for. A newest running task that has a live
+// ask (`task.ask`) with free text accepted makes it "Type your answer"; once answered the plain prompt comes back.
+// A server offline disables the box. Real view, thread, store and chat state; the Tauri boundary is stubbed.
+tauriMock("@tauri-apps/api/core", () => ({
+	// crewmate_tasks must return a valid shape so loadTasks (called after crewmateAnswer) can clear the task list.
+	invoke: async (_cmd: string, a?: { cmd?: string }) => (a?.cmd === "crewmate_tasks" ? { tasks: [] } : {}),
+}));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
@@ -25,22 +29,27 @@ const mate = {
 	state: "idle",
 	queued: 0,
 };
-const asked = {
+
+/** A running task whose crewmate is blocked on a live ask that accepts typed answers. */
+const liveAsking = {
 	id: "t1",
 	ts: 1_700_000_000_000,
 	source: "desktop",
-	prompt: "which one?",
-	state: "done",
-	result: JSON.stringify({
-		ask: { id: "q", question: "Which one?", options: [{ key: "a", title: "Alpha" }] },
-	}),
+	prompt: "pick a deploy target",
+	state: "running",
+	ask: {
+		id: "ask-1",
+		question: "Which environment?",
+		options: [{ key: "stg", title: "Staging" }],
+		allow_text: true,
+	},
 };
 
 let done: (() => void) | undefined;
 beforeEach(() => {
 	crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [mate], paused: false }];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
-	crew.tasks = [asked];
+	crew.tasks = [liveAsking];
 	crew.tasksLoading = false;
 });
 afterEach(() => {
@@ -48,40 +57,37 @@ afterEach(() => {
 	done = undefined;
 });
 
-const until = async (cond: () => unknown, what: string) => {
-	for (let i = 0; i < 300 && !cond(); i++) {
-		await new Promise((r) => setTimeout(r, 0));
-		flushSync();
-	}
-	if (!cond()) throw new Error(`never happened: ${what}`);
-};
-
 async function open() {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(CrewmateView, { target }));
 	done = () => (unmount(app), target.remove());
-	await until(() => target.querySelector(".ask-option"), "the thread and its ask card");
+	await until(() => target.querySelector(".ask-option"), "the thread and its live ask card");
 	return { target, box: target.querySelector("textarea") as HTMLTextAreaElement };
 }
 
-describe("the message box next to a question", () => {
-	test("asks for the answer while the newest task holds a question", async () => {
+describe("the message box next to a live question", () => {
+	test("hints to type an answer while the crewmate is blocked on a live ask that takes free text", async () => {
 		const { box } = await open();
 		expect(box.placeholder).toBe("Type your answer or talk about something else");
 	});
 
-	test("goes back to the plain prompt once the question is dismissed", async () => {
+	test("goes back to the plain prompt once the crewmate has an answer (task reloaded without the ask)", async () => {
 		const { target, box } = await open();
-		target.querySelector(".ask-dismiss").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await tick();
+		target.querySelector(".ask-option").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		// crewmateAnswer fires loadTasks which returns {} (no tasks) from the stub → tasks cleared → no live ask.
+		await until(() => box.placeholder === "Message Ada…", "placeholder reverted to plain");
 		expect(box.placeholder).toBe("Message Ada…");
 	});
 
-	test("goes back to the plain prompt the moment an answer is on its way", async () => {
-		const { target, box } = await open();
-		target.querySelector(".ask-option").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		await tick();
+	test("plain prompt shown when the same task has allow_text false (typing is not the answer path)", async () => {
+		crew.tasks = [{ ...liveAsking, ask: { ...liveAsking.ask, allow_text: false } }];
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(CrewmateView, { target }));
+		done = () => (unmount(app), target.remove());
+		await until(() => target.querySelector(".ask-option"), "the thread and its live ask card");
+		const box = target.querySelector("textarea") as HTMLTextAreaElement;
 		expect(box.placeholder).toBe("Message Ada…");
 	});
 });

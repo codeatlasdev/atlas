@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // Regression (#121): a parked pager layer used to be `inert`, and `rectOf` dropped every swipe zone inside `[inert]`. Without
@@ -17,7 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-const { initNativeSwipe, registerZone } = await import("./nativeSwipe.ts");
+const { initNativeSwipe, registerZone, stopNativeSwipe } = await import("./nativeSwipe.ts");
 
 const inView = (el: HTMLElement) => {
 	el.getBoundingClientRect = () => ({
@@ -53,6 +53,7 @@ afterEach(() => {
 	document.body.innerHTML = "";
 	jest.useRealTimers();
 });
+afterAll(stopNativeSwipe);
 
 function layer(role: "current" | "near", id: string) {
 	const l = document.createElement("div");

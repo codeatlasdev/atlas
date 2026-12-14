@@ -1,5 +1,6 @@
 {
 	"crew_workspace_step_building": "Fazendo o build",
+	"crew_workspace_step_delegating": "Delegando",
 	"crew_workspace_step_editing": "Editando",
 	"crew_workspace_step_editing_file": "Editando {file}",
 	"crew_workspace_step_git": "Verificando o git",
@@ -14,6 +15,7 @@
 	"crew_workspace_step_searching": "Pesquisando",
 	"crew_workspace_step_searching_for": "Pesquisando \"{query}\"",
 	"crew_workspace_step_using_tool": "Usando {tool}",
+	"crew_workspace_step_web_searching": "Pesquisando na web",
 	"crew_workspace_step_writing": "Escrevendo",
 	"crew_workspace_step_writing_file": "Escrevendo {file}"
 }

@@ -31,6 +31,20 @@ describe("stepPhrase", () => {
 		expect(stepPhrase("glob **/*.svelte")).toBe("Looking for files");
 	});
 
+	test("web search and fetch say Searching the web", () => {
+		expect(stepPhrase("WebSearch how to use Svelte 5 runes")).toBe("Searching the web");
+		expect(stepPhrase("websearch query")).toBe("Searching the web");
+		expect(stepPhrase("WebFetch https://example.com")).toBe("Searching the web");
+		expect(stepPhrase("web_search query")).toBe("Searching the web");
+		expect(stepPhrase("web_fetch url")).toBe("Searching the web");
+	});
+
+	test("Task and dispatch say Delegating", () => {
+		expect(stepPhrase("Task run the tests")).toBe("Delegating");
+		expect(stepPhrase("task fix the bug")).toBe("Delegating");
+		expect(stepPhrase("dispatch worker")).toBe("Delegating");
+	});
+
 	test("a tool it does not know still reads as a sentence, never a raw id", () => {
 		expect(stepPhrase('mcp__linear__save_issue {"x":1}')).toBe("Using save issue");
 		expect(stepPhrase("todo")).toBe("Using todo");

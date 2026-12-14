@@ -1,5 +1,6 @@
 {
 	"crew_workspace_step_building": "Working line of a crewmate: its shell command builds or type-checks the project.",
+	"crew_workspace_step_delegating": "Tool row label when the crewmate spawns a sub-task (Task tool, dispatch)",
 	"crew_workspace_step_editing": "Working line of a crewmate that edits without a file name.",
 	"crew_workspace_step_editing_file": "Working line of a crewmate that edits a file; {file} is the file's name.",
 	"crew_workspace_step_git": "Working line of a crewmate: its shell command is git.",
@@ -17,6 +18,7 @@
 	"crew_workspace_step_searching": "Working line of a crewmate that searches without a pattern.",
 	"crew_workspace_step_searching_for": "Working line of a crewmate that greps; {query} is the pattern it looks for.",
 	"crew_workspace_step_using_tool": "Working line of a crewmate that calls a tool this app does not know; {tool} is the tool's name in words.",
+	"crew_workspace_step_web_searching": "Tool row label when the crewmate is running WebSearch or WebFetch",
 	"crew_workspace_step_writing": "Working line of a crewmate that writes without a file name.",
 	"crew_workspace_step_writing_file": "Working line of a crewmate that writes a file; {file} is the file's name."
 }

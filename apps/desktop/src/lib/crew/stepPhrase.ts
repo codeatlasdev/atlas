@@ -50,6 +50,14 @@ export function stepPhrase(step: string | undefined): string {
 			return arg ? m.crew_workspace_step_searching_for({ query: arg }) : m.crew_workspace_step_searching();
 		case "glob":
 			return m.crew_workspace_step_looking_for_files();
+		case "websearch":
+		case "webfetch":
+		case "web_search":
+		case "web_fetch":
+			return m.crew_workspace_step_web_searching();
+		case "task":
+		case "dispatch":
+			return m.crew_workspace_step_delegating();
 		case "bash":
 		case "shell":
 		case "exec": {

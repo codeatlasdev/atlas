@@ -7,8 +7,15 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { Pencil } from "@lucide/svelte";
+	import { Button, DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
+	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import { presenceLabel } from "#lib/crew/status/presence.ts";
 	import {
 		buildOrg,
 		CARD,
@@ -24,10 +31,12 @@
 	import { orgMode } from "./orgMode.svelte.ts";
 	import TeamsDialog from "./TeamsDialog.svelte";
 
-	// The board's tasks name what each card is doing and which delegations are in flight; the board's loader fills them.
+	// The board's tasks name what each card is doing and which delegations are in flight; the board's loader fills them
+	// (every visit reads them again), and the attention list says who needs a person.
 	onMount(() => {
 		crew.boardOpen = true;
-		if (crew.boardEntries.length === 0) void crew.loadBoardTasks();
+		void crew.loadBoardTasks();
+		void crew.loadAttention();
 		return () => {
 			crew.boardOpen = false;
 		};
@@ -53,16 +62,26 @@
 	const olderServer = $derived(crew.servers.some((s) => s.ok && !s.orgCap));
 
 	function open(n: OrgNode) {
-		void crew.select(n.hostKey, n.id);
-		crewView.value = "chat";
+		void crewNav.openChat(n.hostKey, n.id);
 	}
 
-	function stateText(n: OrgNode): string {
-		if (n.status === "archived") return m.crew_status_archived();
-		if (n.status === "paused") return m.crew_status_paused();
-		if (n.needsYou) return m.crew_chat_header_needs_you();
-		return n.state === "working" ? m.crew_chat_header_working() : m.crew_org_state_idle();
-	}
+	/** The crewmate of a card, for its presence. */
+	const crewmateOf = (n: OrgNode) =>
+		crew.allCrewmates.find((b) => b.hostKey === n.hostKey && b.crewmate.id === n.id)?.crewmate;
+	/** The presence in the words of the sidebar and the board (offline, failed, queued...), never a vocabulary of its own. */
+	const presenceOf = (n: OrgNode) => {
+		const c = crewmateOf(n);
+		return c ? crewPresence(n.hostKey, c) : undefined;
+	};
+	const stateText = (n: OrgNode): string => {
+		const p = presenceOf(n);
+		return p ? presenceLabel(p.presence, p.step) : m.crew_org_state_idle();
+	};
+	/** Needs you as the attention list says it (the strip, the view and the board agree); a server without it keeps the old rule. */
+	const needs = (n: OrgNode): boolean =>
+		crew.attention[n.hostKey] !== undefined
+			? crew.attention[n.hostKey]!.entries.some((e) => e.crewmateId === n.id)
+			: n.needsYou;
 
 	function laneTitle(l: { name: string | null; hostName: string }): string {
 		return l.name === null
@@ -105,11 +124,12 @@
 			.map((e) => ({ to: byKey.get(e.to), label: e.label }))
 			.filter((d): d is { to: OrgNode; label: string | undefined } => d.to !== undefined);
 
-	let teamsFor = $state<{ hostKey: string; groupId: string } | undefined>();
+	let teamsFor = $state<{ hostKey: string; groupId: string; teamId?: string } | undefined>();
 	let teamsOpen = $state(false);
-	function editTeams(hostKey: string, groupId: string | null) {
+	/** The teams dialog of a group; with `teamId`, at that team (its section open, the cursor in its name). */
+	function editTeams(hostKey: string, groupId: string | null, teamId?: string) {
 		if (groupId === null || !crew.orgCapOf(hostKey)) return;
-		teamsFor = { hostKey, groupId };
+		teamsFor = { hostKey, groupId, teamId };
 		teamsOpen = true;
 	}
 	const teamsGroup = $derived(
@@ -123,6 +143,7 @@
 	<div class="drag" data-tauri-drag-region aria-hidden="true"></div>
 	<header>
 		<h2 id="org-title">{m.crew_org_title()}</h2>
+		<ViewSwitcher />
 		<div class="modes" role="group" aria-label={m.crew_org_mode_aria()}>
 			<button
 				class:active={orgMode.value === "graph"}
@@ -141,15 +162,42 @@
 		</div>
 	</header>
 
-	{#if needsGroup}
-		<p class="note">{m.crew_org_needs_group()}</p>
+	{#if orgServers.length > 0}
+		<div class="note-row">
+			{#if needsGroup}<p class="note">{m.crew_org_needs_group()}</p>{/if}
+			{#if orgServers.length === 1}
+				<Button
+					size="sm"
+					variant={needsGroup ? "filled" : "ghost"}
+					onclick={() => void newGroup(orgServers[0].key)}
+				>
+					{m.crew_org_group_new_title()}
+				</Button>
+			{:else}
+				<DropdownMenu align="start">
+					{#snippet triggerChild(props)}
+						<Button {...props} size="sm" variant={needsGroup ? "filled" : "ghost"}>
+							{m.crew_org_group_new_title()}
+						</Button>
+					{/snippet}
+					{#each orgServers as s (s.key)}
+						<DropdownMenuItem onclick={() => void newGroup(s.key)}>{s.name}</DropdownMenuItem>
+					{/each}
+				</DropdownMenu>
+			{/if}
+		</div>
 	{/if}
 	{#if olderServer}
 		<p class="note">{m.crew_org_older_server()}</p>
 	{/if}
 
 	{#if view.lanes.length === 0}
-		<p class="empty">{m.crew_org_empty()}</p>
+		<div class="note-row">
+			<p class="empty">{m.crew_org_empty()}</p>
+			<Button size="sm" onclick={() => void recruit.start()}>
+				{m.crew_workspace_empty_recruit_a_crewmate()}
+			</Button>
+		</div>
 	{:else if orgMode.value === "graph"}
 		<div class="scroll">
 			<div
@@ -201,7 +249,7 @@
 										class="edit"
 										title={m.crew_org_edit_team({ name: col.name ?? "" })}
 										aria-label={m.crew_org_edit_team({ name: col.name ?? "" })}
-										onclick={() => editTeams(lane.hostKey, lane.groupId)}
+										onclick={() => editTeams(lane.hostKey, lane.groupId, col.teamId ?? undefined)}
 									>
 										<Pencil size={11} />
 									</button>
@@ -216,7 +264,7 @@
 							{#if b}
 								<button
 									class="card"
-									class:needs={n.needsYou}
+									class:needs={needs(n)}
 									data-org={ids.get(n.key)}
 									style:left="{b.x}px"
 									style:top="{b.y}px"
@@ -228,7 +276,10 @@
 								>
 									<span class="name">{n.name}</span>
 									<span class="role">{n.role}</span>
-									<span class="state" class:needs={n.needsYou}>{stateText(n)}</span>
+									<span class="state" class:needs={needs(n)}>
+										{#if presenceOf(n)}<PresenceChip variant="dot" presence={presenceOf(n)!.presence} />{/if}
+										{stateText(n)}
+									</span>
 									<span class="work">
 										{#if n.work}{n.work}{:else if n.queued > 0}{m.crew_org_work_queued({
 												count: n.queued,
@@ -261,7 +312,10 @@
 							{col.name ?? m.crew_org_no_team()}
 							{#if col.policy}<span class="policy" class:warn={col.policy.error}>{policyText(col)}</span>{/if}
 							{#if col.teamId !== null && crew.orgCapOf(lane.hostKey)}
-								<button class="edit" onclick={() => editTeams(lane.hostKey, lane.groupId)}>
+								<button
+									class="edit"
+									onclick={() => editTeams(lane.hostKey, lane.groupId, col.teamId ?? undefined)}
+								>
 									{m.crew_org_edit_team({ name: col.name ?? "" })}
 								</button>
 							{/if}
@@ -270,10 +324,16 @@
 						<ul>
 							{#each outlineOf(col, (k) => byKey.get(k)?.name) as row (row.node.key)}
 								<li style:padding-inline-start="{row.indent * 20}px">
-									<button class="row" class:needs={row.node.needsYou} onclick={() => open(row.node)}>
+									<button class="row" class:needs={needs(row.node)} onclick={() => open(row.node)}>
 										<span class="name">{row.node.name}</span>
 										<span class="role">{row.node.role}</span>
-										<span class="state" class:needs={row.node.needsYou}>{stateText(row.node)}</span>
+										<span class="state" class:needs={needs(row.node)}>
+											{#if presenceOf(row.node)}<PresenceChip
+													variant="dot"
+													presence={presenceOf(row.node)!.presence}
+												/>{/if}
+											{stateText(row.node)}
+										</span>
 										{#if row.node.work}<span class="work">
 												{row.node.work}
 											</span>{:else if row.node.queued > 0}<span class="work">
@@ -302,7 +362,7 @@
 </section>
 
 {#if teamsGroup && teamsFor}
-	<TeamsDialog bind:open={teamsOpen} hostKey={teamsFor.hostKey} group={teamsGroup} />
+	<TeamsDialog bind:open={teamsOpen} hostKey={teamsFor.hostKey} group={teamsGroup} teamId={teamsFor.teamId} />
 {/if}
 
 <style>
@@ -353,6 +413,15 @@
 		background: var(--ca-surface-base);
 		color: var(--ca-text-primary);
 		box-shadow: var(--ca-shadow-sm);
+	}
+	.note-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin-bottom: 10px;
+	}
+	.note-row p {
+		margin: 0;
 	}
 	.note,
 	.empty,

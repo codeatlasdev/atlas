@@ -1,21 +1,28 @@
 <!--
 	What needs a person, across every crewmate: calls held for an answer, questions, parked cards, budget stops and
-	failed tasks, oldest first, each with how long it has waited and what answering means. Opening an entry goes to its
-	crewmate's chat at the task, where the answer is given. It clears when answered (hostd pushes the change).
+	failed tasks, oldest first, each with how long it has waited. A row is answered where it stands (Allow / Deny, the
+	plain values of a card, Dismiss for a failed task: `AttentionActions`); what only the chat can answer says Review.
+	Opening a row goes to its crewmate's chat at the task. It clears when answered (hostd pushes the change).
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { ChevronRight } from "@lucide/svelte";
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, Skeleton } from "@codeatlasdev/ui";
+	import { clock } from "#lib/clock.svelte.ts";
 	import { ageMs } from "#lib/crew/attention.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "../chat/taskView.ts";
 	import { answerMeaning, attentionTitle } from "./attentionText.ts";
 
-	// An age is counted from when the list was read: no timer ticks it (the list is read again on every change).
 	onMount(() => void crew.loadAttention());
+
+	// An age is what hostd said when the list was read plus the time since: it ticks while the list sits unchanged.
+	let now = $state(Date.now());
+	$effect(() => clock.every(30_000, () => (now = Date.now())));
 
 	const entries = $derived(crew.attentionEntries);
 	const supported = $derived(crew.servers.some((h) => h.runCap));
@@ -24,15 +31,14 @@
 	const loading = $derived(supported && Object.keys(crew.attention).length === 0);
 
 	function open(hostKey: string, crewmateId: string, taskId: string) {
-		crewView.value = "chat";
-		crew.focusTask = taskId;
-		void crew.select(hostKey, crewmateId);
+		void crewNav.openChat(hostKey, crewmateId, taskId);
 	}
 </script>
 
 <section class="attention" aria-labelledby="attention-title">
 	<header>
 		<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>
+		<ViewSwitcher />
 	</header>
 	{#if error && entries.length === 0}
 		<div class="state" role="alert">
@@ -42,29 +48,50 @@
 	{:else if !supported}
 		<div class="state"><p>{m.crew_run_attention_unsupported()}</p></div>
 	{:else if loading}
-		<div class="state" role="status">{m.common_state_loading()}</div>
+		<ul aria-busy="true" aria-label={m.common_state_loading()}>
+			{#each [0, 1, 2] as i (i)}
+				<li><div class="item"><Skeleton variant="rounded" height={44} /></div></li>
+			{/each}
+		</ul>
 	{:else if entries.length === 0}
 		<div class="state" role="status">
 			<p class="empty">{m.crew_run_attention_empty()}</p>
 			<p class="hint">{m.crew_run_attention_empty_hint()}</p>
 		</div>
 	{:else}
+		{#if error}
+			<div class="stale" role="alert">
+				{m.crew_run_attention_error()}
+				<Button size="sm" variant="ghost" onclick={() => void crew.loadAttention()}>
+					{m.common_action_retry()}
+				</Button>
+			</div>
+		{/if}
 		<ul>
 			{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
 				<li data-kind={entry.kind}>
-					<button
-						class="entry"
-						aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
-						onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
-					>
-						<span class="who">{entry.crewmateName}</span>
-						<span class="what">{attentionTitle(entry)}</span>
-						<span class="means">{answerMeaning(entry) ?? ""}</span>
-						<span class="age">
-							{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, readAt)) })}
-						</span>
-						<ChevronRight class="go" size={16} aria-hidden="true" />
-					</button>
+					<div class="item">
+						<button
+							class="entry"
+							aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
+							onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
+						>
+							<span class="who">{entry.crewmateName}</span>
+							<span class="what">{attentionTitle(entry)}</span>
+							<span class="means">{answerMeaning(entry) ?? ""}</span>
+							<span class="age">
+								{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
+							</span>
+							<ChevronRight class="go" size={16} aria-hidden="true" />
+						</button>
+						<div class="act">
+							<AttentionActions
+								{hostKey}
+								{entry}
+								onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
+							/>
+						</div>
+					</div>
 				</li>
 			{/each}
 		</ul>
@@ -81,10 +108,23 @@
 		flex-direction: column;
 		gap: 14px;
 	}
+	header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
 	h2 {
 		margin: 0;
 		font-size: 18px;
 		color: var(--ca-text-primary);
+	}
+	.stale {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12.5px;
+		color: var(--ca-semantic-warning);
 	}
 	.state {
 		display: flex;
@@ -112,6 +152,23 @@
 		flex-direction: column;
 		gap: 8px;
 	}
+	.item {
+		box-sizing: border-box;
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px 14px;
+		border-radius: 12px;
+		background: var(--ca-surface-sunken);
+		border: 0.5px solid var(--ca-outline-subtle);
+	}
+	.item:hover {
+		background: var(--ca-vibrancy-fill);
+	}
+	.act:empty {
+		display: none;
+	}
 	.entry {
 		all: unset;
 		box-sizing: border-box;
@@ -124,13 +181,6 @@
 			"who means age go";
 		column-gap: 14px;
 		row-gap: 2px;
-		padding: 10px 14px;
-		border-radius: 12px;
-		background: var(--ca-surface-sunken);
-		border: 0.5px solid var(--ca-outline-subtle);
-	}
-	.entry:hover {
-		background: var(--ca-vibrancy-fill);
 	}
 	.entry:focus-visible {
 		outline: 2px solid var(--ca-brand-main);
@@ -147,10 +197,6 @@
 	.entry:hover :global(.go),
 	.entry:focus-visible :global(.go) {
 		color: var(--ca-text-primary);
-	}
-	.means {
-		text-decoration: underline dotted;
-		text-underline-offset: 3px;
 	}
 	.who {
 		grid-area: who;

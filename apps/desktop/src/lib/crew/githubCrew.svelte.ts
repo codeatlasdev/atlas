@@ -28,6 +28,11 @@ class GitHubCrewStore {
 	private _flows = $state(new Map<string, ServerLoginFlow>());
 	private _polling = $state(new Set<string>());
 	private _pollTimers = new Map<string, () => void>();
+	/** Servers whose status is being read, and whose login is being started (the 30 s that installs `gh` and waits for the code). */
+	private _loading = $state(new Set<string>());
+	private _starting = $state(new Set<string>());
+	/** Why the last status read or login of a server failed; shown on its row, cleared by the next try. */
+	private _errors = $state(new Map<string, string>());
 
 	// ── UI signals ────────────────────────────────────────────────────────────
 	openIntegrations = $state(false);
@@ -39,8 +44,19 @@ class GitHubCrewStore {
 	get flows(): ReadonlyMap<string, ServerLoginFlow> {
 		return this._flows;
 	}
+	get errors(): ReadonlyMap<string, string> {
+		return this._errors;
+	}
 	isPolling(hostKey: string): boolean {
 		return this._polling.has(hostKey);
+	}
+	/** The status of `hostKey` is being read and none is known yet: rows show a skeleton, never "Not connected". */
+	isLoading(hostKey: string): boolean {
+		return this._loading.has(hostKey) && !this._statuses.has(hostKey);
+	}
+	/** Connect was clicked and the device code has not come back yet. */
+	isStarting(hostKey: string): boolean {
+		return this._starting.has(hostKey);
 	}
 	/** True when at least one crew server has a GitHub login. */
 	get connected(): boolean {
@@ -51,19 +67,55 @@ class GitHubCrewStore {
 	}
 
 	// ── lifecycle ─────────────────────────────────────────────────────────────
+	private _mark(set: "_loading" | "_starting" | "_polling", hostKey: string, on: boolean) {
+		const next = new Set(this[set]);
+		if (on) next.add(hostKey);
+		else next.delete(hostKey);
+		this[set] = next;
+	}
+
+	private _setError(hostKey: string, error: string) {
+		const next = new Map(this._errors);
+		if (error) next.set(hostKey, error);
+		else next.delete(hostKey);
+		this._errors = next;
+	}
+
+	private _dropFlow(hostKey: string) {
+		const next = new Map(this._flows);
+		next.delete(hostKey);
+		this._flows = next;
+	}
+
+	/** Read the GitHub status of every crew server in `hostKeys` (the ones not read yet and the ones that failed). */
+	loadServers(hostKeys: readonly string[]): Promise<void[]> {
+		return Promise.all(
+			hostKeys.filter((k) => !this._statuses.has(k) && !this._loading.has(k)).map((k) => this.loadServer(k)),
+		);
+	}
+
 	async loadServer(hostKey: string): Promise<void> {
+		this._mark("_loading", hostKey, true);
 		try {
 			const data = await hostCall<ServerGithubStatus>("crew_github_status", { host: hostKey });
 			const next = new Map(this._statuses);
 			next.set(hostKey, data);
 			this._statuses = next;
-		} catch {
-			// crew server unreachable — leave previous status
+			this._setError(hostKey, "");
+		} catch (e) {
+			// An unreachable crew server keeps the status it had; with none, the row says it could not check.
+			this._setError(hostKey, errText(e));
+		} finally {
+			this._mark("_loading", hostKey, false);
 		}
 	}
 
 	// ── connect ───────────────────────────────────────────────────────────────
+	/** Start the device-flow login of one server. A second click while one is starting or waiting does nothing. */
 	async startLogin(hostKey: string): Promise<void> {
+		if (this._starting.has(hostKey) || this._flows.has(hostKey)) return;
+		this._mark("_starting", hostKey, true);
+		this._setError(hostKey, "");
 		try {
 			const flow = await hostCall<ServerLoginFlow>("crew_github_login_start", { host: hostKey });
 			const next = new Map(this._flows);
@@ -71,15 +123,16 @@ class GitHubCrewStore {
 			this._flows = next;
 			this._startPolling(hostKey);
 		} catch (e) {
+			this._setError(hostKey, errText(e));
 			toast.error(errText(e));
+		} finally {
+			this._mark("_starting", hostKey, false);
 		}
 	}
 
 	private _startPolling(hostKey: string): void {
 		this._stopPolling(hostKey);
-		const nextPoll = new Set(this._polling);
-		nextPoll.add(hostKey);
-		this._polling = nextPoll;
+		this._mark("_polling", hostKey, true);
 		this._pollTimers.set(
 			hostKey,
 			clock.every(4000, () => void this._poll(hostKey)),
@@ -93,29 +146,30 @@ class GitHubCrewStore {
 			});
 			if (r.state === "done") {
 				this._stopPolling(hostKey);
-				const next = new Map(this._flows);
-				next.delete(hostKey);
-				this._flows = next;
+				this._dropFlow(hostKey);
 				await this.loadServer(hostKey);
 			} else if (r.state === "error") {
-				this._stopPolling(hostKey);
-				const next = new Map(this._flows);
-				next.delete(hostKey);
-				this._flows = next;
-				toast.error(r.error ?? m.crew_workspace_github_sign_in_failed());
+				this._failLogin(hostKey, r.error ?? m.crew_workspace_github_sign_in_failed());
 			}
 			// "pending": keep polling
 		} catch (e) {
-			this._stopPolling(hostKey);
-			toast.error(errText(e));
+			// A poll that cannot be answered ends the login: the code block would sit there waiting for nothing.
+			this._failLogin(hostKey, errText(e));
 		}
 	}
 
+	private _failLogin(hostKey: string, error: string) {
+		this._stopPolling(hostKey);
+		this._dropFlow(hostKey);
+		this._setError(hostKey, error);
+		toast.error(error);
+	}
+
+	/** Cancel: stop waiting and end the `gh auth login` the server started, so it does not stay up for a browser nobody opens. */
 	stopPolling(hostKey: string): void {
 		this._stopPolling(hostKey);
-		const nextFlows = new Map(this._flows);
-		nextFlows.delete(hostKey);
-		this._flows = nextFlows;
+		this._dropFlow(hostKey);
+		void hostCall("crew_github_login_cancel", { host: hostKey }).catch(() => {});
 	}
 
 	private _stopPolling(hostKey: string): void {
@@ -124,20 +178,21 @@ class GitHubCrewStore {
 			stop();
 			this._pollTimers.delete(hostKey);
 		}
-		const next = new Set(this._polling);
-		next.delete(hostKey);
-		this._polling = next;
+		this._mark("_polling", hostKey, false);
 	}
 
 	// ── disconnect ────────────────────────────────────────────────────────────
-	async logout(hostKey: string): Promise<void> {
+	/** Sign the server out of GitHub; true when it did (a failure is a toast and the account stays shown). */
+	async logout(hostKey: string): Promise<boolean> {
 		try {
 			await hostCall("crew_github_logout", { host: hostKey });
 			const next = new Map(this._statuses);
 			next.set(hostKey, { installed: true, login: null });
 			this._statuses = next;
+			return true;
 		} catch (e) {
 			toast.error(errText(e));
+			return false;
 		}
 	}
 }

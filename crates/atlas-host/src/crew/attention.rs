@@ -16,7 +16,8 @@
 //!   when hostd ended the task for a reason a client words itself).
 //! * `answer` says what answering means: the command (`via`) and the `values` it takes, or `input` (`text`, `secret`)
 //!   for a free answer. A failed task is answered by sending the crewmate another task (`via: crewmate_task`): it is
-//!   listed until the crewmate has a newer task, for seven days at most.
+//!   listed until the crewmate has a newer task or the owner dismisses it (`crew_attention_dismiss`), for seven days
+//!   at most.
 //! * `since` and `age_s` (unix seconds, and seconds so far by hostd's own clock): a held call has waited since it was
 //!   held, a failure since it ended, anything else since hostd first listed it (a restart starts that count again).
 //!   The list is oldest first.
@@ -256,7 +257,7 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                     body,
                 });
             }
-            (TaskState::Failed, _) if i == 0 => {
+            (TaskState::Failed, _) if i == 0 && !t.acknowledged => {
                 // A newer task of the crewmate is the owner moving on; an old failure is no longer news.
                 let ended = t.finished_at.unwrap_or(t.ts);
                 if now_s.saturating_sub(ended) <= FAILED_FOR_S {

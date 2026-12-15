@@ -51,7 +51,7 @@
 	/** Last-seen relative time for offline crewmates, e.g. "2h ago". */
 	const lastSeenText = $derived(
 		isOffline && crewmate.last?.ts
-			? m.crew_workspace_row_offline_last_seen({ time: relativeTime(crewmate.last.ts) })
+			? m.crew_workspace_row_last_task({ time: relativeTime(crewmate.last.ts) })
 			: null,
 	);
 	/** Kinds the row says in words; working and needs you are the face and the dot. */

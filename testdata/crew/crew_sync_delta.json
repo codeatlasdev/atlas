@@ -6,6 +6,7 @@
       "hook_task_unbound": true,
       "id": "crewmate-1",
       "last": {
+        "finished_at": 1700000000,
         "state": "done",
         "text": "ok",
         "ts": 1700000000

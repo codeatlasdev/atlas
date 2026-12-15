@@ -23,6 +23,8 @@ export type RecruitStep = "role" | "project" | "name" | "engine" | "mode" | "off
 /** The limits hostd enforces (`valid_name`, `check_role`): the composer shows them before hostd has to refuse. */
 export const NAME_MAX = 40;
 export const ROLE_MAX = 2000;
+/** How long an answer to the name question can be: a name, or a sentence that says it and the job. */
+const SENTENCE_MAX = 300;
 
 // ─── roles ────────────────────────────────────────────────────────────────────
 
@@ -65,8 +67,21 @@ export function dressedFor(look: CrewmateLook, role: RoleKey | null): CrewmateLo
 
 // ─── names ────────────────────────────────────────────────────────────────────
 
-/** Straw Hat crew names, the suggestions of the name question. */
-export const CREW_NAMES = ["Nami", "Zoro", "Usopp", "Sanji", "Chopper", "Robin", "Franky", "Brook"] as const;
+/** Straw Hat crew names and their friends, the suggestions of the name question ("Other names" goes round them). */
+const CREW_NAMES = [
+	"Nami",
+	"Zoro",
+	"Usopp",
+	"Sanji",
+	"Chopper",
+	"Robin",
+	"Franky",
+	"Brook",
+	"Jinbe",
+	"Vivi",
+	"Carrot",
+	"Yamato",
+] as const;
 
 /** Whom a job suits, best fit first (the navigator reads maps and logs, the doctor patches what is broken). */
 const FITS: Record<RoleKey, readonly string[]> = {
@@ -76,24 +91,33 @@ const FITS: Record<RoleKey, readonly string[]> = {
 	other: ["Nami", "Zoro", "Usopp"],
 };
 
-/** `count` names for a job, the ones that fit first, never one a crewmate on this server already has. */
-export function nameSuggestions(role: RoleKey | null, taken: readonly string[] = [], count = 3): string[] {
+/**
+ * `count` names for a job, the ones that fit first, never one a crewmate on this server already has. `round` is how many
+ * times "Other names" was pressed: each press shows the next ones, going back round to the first.
+ */
+export function nameSuggestions(
+	role: RoleKey | null,
+	taken: readonly string[] = [],
+	round = 0,
+	count = 3,
+): string[] {
 	const used = new Set(taken.map((n) => n.trim().toLowerCase()));
-	const order = [...FITS[role ?? "other"], ...CREW_NAMES];
-	return [...new Set(order)].filter((n) => !used.has(n.toLowerCase())).slice(0, count);
+	const pool = [...new Set([...FITS[role ?? "other"], ...CREW_NAMES])].filter(
+		(n) => !used.has(n.toLowerCase()),
+	);
+	if (pool.length <= count) return pool;
+	const start = (round * count) % pool.length;
+	return Array.from({ length: count }, (_, i) => pool[(start + i) % pool.length]);
+}
+
+/** Whether `name` is already one of `taken` (the crewmates of the server), ignoring case and the space around it. */
+export function nameTaken(name: string, taken: readonly string[]): boolean {
+	const key = name.trim().toLowerCase();
+	return taken.some((n) => n.trim().toLowerCase() === key);
 }
 
 /** The characters hostd counts (Unicode scalars, not UTF-16 units): an emoji is one. */
 export const charCount = (s: string): number => [...s].length;
-
-/**
- * A name answer that reads like instructions ("vc é o Juninho e vai cuidar do projeto", the crewmates of the old quiz):
- * more than four words, or a clause break (a comma, colon, semicolon, `!` or `?` followed by more words). A period is
- * left alone: "Dr. Who" is a name.
- */
-export function readsLikeInstructions(name: string): boolean {
-	return name.trim().split(/\s+/).length > 4 || /[,;:!?]\s+\S/.test(name);
-}
 
 /** A name hostd accepts: trimmed, 1 to 40 characters. */
 export function validName(raw: string): string | null {
@@ -163,8 +187,12 @@ export interface QuestionContext {
 	role: RoleKey | null;
 	/** Names the server's crewmates already have. */
 	taken: readonly string[];
+	/** How many times "Other names" was pressed at the name question. */
+	nameRound?: number;
 	/** The person's own projects, offered as answers. */
 	ideProjects: readonly string[];
+	/** The GitHub repositories (`owner/name`) the crew server can see, offered after them. */
+	repos?: readonly string[];
 	engines: readonly { id: string; label: string }[];
 	modes: readonly PermissionMode[];
 }
@@ -172,11 +200,12 @@ export interface QuestionContext {
 /** Where `step` goes next, skipping a step the answers so far settle. */
 export function nextStep(
 	from: RecruitStep,
-	have: { project: boolean; engines: number; canAsk: boolean },
+	have: { project: boolean; engines: number; canAsk: boolean; name?: boolean },
 ): RecruitStep {
 	const order: RecruitStep[] = ["role", "project", "name", "engine", "mode", "offer"];
 	const skipped = (s: RecruitStep) =>
 		(s === "project" && have.project) ||
+		(s === "name" && !!have.name) ||
 		(s === "engine" && have.engines < 2) ||
 		(s === "mode" && !have.canAsk);
 	return order.slice(order.indexOf(from) + 1).find((s) => !skipped(s)) ?? "offer";
@@ -220,7 +249,12 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 				step,
 				text: m.crew_workspace_setup_ask_project(),
 				options: [
-					...ctx.ideProjects.slice(0, 4).map((name) => ({ id: `ide:${name}`, title: name })),
+					...ctx.ideProjects.map((name) => ({ id: `ide:${name}`, title: name })),
+					...(ctx.repos ?? []).map((repo) => ({
+						id: `repo:${repo}`,
+						title: repo,
+						subtitle: m.crew_recruit_project_repo_hint(),
+					})),
 					{
 						id: "other",
 						title: m.crew_workspace_setup_something_else(),
@@ -239,8 +273,9 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 			return {
 				step,
 				text: m.crew_workspace_setup_ask_name(),
-				chips: nameSuggestions(ctx.role, ctx.taken),
-				input: { placeholder: m.crew_recruit_placeholder_name(), max: NAME_MAX },
+				chips: nameSuggestions(ctx.role, ctx.taken, ctx.nameRound),
+				// A sentence is an answer too ("Você é o Carlos e vai revisar…"): the box takes one; NAME_MAX is checked on the name read from it.
+				input: { placeholder: m.crew_recruit_placeholder_name(), max: SENTENCE_MAX },
 			};
 		case "engine":
 			return {

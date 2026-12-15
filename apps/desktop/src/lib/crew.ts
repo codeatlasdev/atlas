@@ -266,7 +266,10 @@ export interface CrewmateStep {
 export interface CrewmateLast {
 	text: string;
 	state: TaskState;
+	/** When the task was created (ms). */
 	ts: number;
+	/** When it ended (ms); absent while it runs, and on a crew server that predates it. */
+	finished_at?: number;
 }
 
 export interface Crewmate {

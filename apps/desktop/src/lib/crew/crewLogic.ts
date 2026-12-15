@@ -53,7 +53,11 @@ export interface UnreadMark {
  */
 export function unreadDividerIndex(tasks: CrewmateTask[], mark: UnreadMark | null): number {
 	if (!mark || mark.seen === 0) return -1;
-	return tasks.findIndex((t) => t.ts > mark.seen && t.ts <= mark.upTo);
+	// A reply that arrived while the chat was closed counts by when it arrived, not by when its task began.
+	return tasks.findIndex((t) => {
+		const at = t.finished_at ?? t.ts;
+		return at > mark.seen && at <= mark.upTo;
+	});
 }
 
 /**

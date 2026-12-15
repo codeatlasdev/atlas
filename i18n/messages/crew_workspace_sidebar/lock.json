@@ -1,0 +1,28 @@
+{
+  "pt-BR": {
+    "crew_workspace_sidebar_archived": "1cb1df699231",
+    "crew_workspace_sidebar_cant_reach": "90ddd616b2d6",
+    "crew_workspace_sidebar_connecting": "6d84772484b2",
+    "crew_workspace_sidebar_footer_add_a_crew_server": "309b34a63db3",
+    "crew_workspace_sidebar_footer_crew_server_settings": "71d10405c53c",
+    "crew_workspace_sidebar_footer_help": "4ef51407b02e",
+    "crew_workspace_sidebar_footer_manage": "b5d526a2f73d",
+    "crew_workspace_sidebar_footer_pause_all": "0cb8fbf99e64",
+    "crew_workspace_sidebar_footer_paused": "b0c0000eeb00",
+    "crew_workspace_sidebar_footer_resume_all": "b405d5175f66",
+    "crew_workspace_sidebar_footer_server_connecting": "c461411bac27",
+    "crew_workspace_sidebar_footer_server_online": "b11148e2002e",
+    "crew_workspace_sidebar_footer_server_unreachable": "c05af577d0fd",
+    "crew_workspace_sidebar_footer_servers": "13b88173c91b",
+    "crew_workspace_sidebar_group_empty": "85fc4c9113ee",
+    "crew_workspace_sidebar_group_more": "7b5e73a98302",
+    "crew_workspace_sidebar_group_pause": "6dfbccf139f1",
+    "crew_workspace_sidebar_group_resume": "17fcc9e00a0a",
+    "crew_workspace_sidebar_header_new_crewmate": "11c7bced249f",
+    "crew_workspace_sidebar_header_recruit_open": "db7a0deb5efa",
+    "crew_workspace_sidebar_header_search": "1a4c07536fbb",
+    "crew_workspace_sidebar_invite_sub": "9e12cba9987e",
+    "crew_workspace_sidebar_new_group": "d39e1153b248",
+    "crew_workspace_sidebar_retrying_in": "6ebcde363e9a"
+  }
+}

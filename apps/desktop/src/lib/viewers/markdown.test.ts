@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { renderMarkdown } from "./markdown.ts";
+import { renderMarkdown, renderReply } from "./markdown.ts";
 
 /** Every CSS rule text in the document's <style> elements. */
 const css = () => [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
@@ -23,4 +23,12 @@ test("the highlight CSS is added once however many blocks render", () => {
 
 test("a fence with no known language is escaped text and needs no style", () => {
 	expect(renderMarkdown("```nope\n<b>x</b>\n```", "")).toContain("&lt;b&gt;x&lt;/b&gt;");
+});
+
+// Agent text: a link's label is rendered text, never HTML the agent wrote.
+test("a link label that is raw HTML is shown as text, and emphasis in it still renders", () => {
+	const html = renderReply("[<img src=x onerror=alert(1)>](https://a.b) and [**bold**](https://c.d)");
+	expect(html).not.toContain("<img");
+	expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+	expect(html).toContain("<strong>bold</strong>");
 });

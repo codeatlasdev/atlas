@@ -24,6 +24,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "./taskView.ts";
+	import { taskHasTerminal } from "./taskOutcome.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -40,6 +41,8 @@
 		status?: CrewmateStatus;
 		/** True from the moment the person sends until the task exists. */
 		sending?: boolean;
+		/** A Stop is under way: the button says so and cannot be pressed again. */
+		stopping?: boolean;
 		onterminal: () => void;
 		onstop: () => void;
 	}
@@ -53,6 +56,7 @@
 		serverName,
 		status = "active",
 		sending = false,
+		stopping = false,
 		onterminal,
 		onstop,
 	}: Props = $props();
@@ -123,15 +127,21 @@
 		<div class="header-right">
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
-				{#if crewmate.running_task.pane}
+				{#if taskHasTerminal(crewmate, { state: "running", pane: crewmate.running_task.pane })}
 					<button class="head-btn" onclick={onterminal} title={m.crew_chat_header_watch_in_a_terminal()}>
 						<Terminal size={14} aria-hidden="true" />
 						{m.crew_chat_header_terminal()}
 					</button>
 				{/if}
-				<button class="head-btn danger" onclick={onstop} title={m.crew_chat_header_stop_the_current_task()}>
+				<button
+					class="head-btn danger"
+					disabled={stopping}
+					aria-busy={stopping}
+					onclick={onstop}
+					title={m.crew_chat_header_stop_the_current_task()}
+				>
 					<X size={14} aria-hidden="true" />
-					{m.crew_chat_header_stop()}
+					{stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
 				</button>
 			{/if}
 			<CrewmateMore {hostKey} {crewmate} />
@@ -232,11 +242,14 @@
 		color: var(--ca-text-secondary);
 		cursor: default;
 	}
-	.head-btn:hover {
+	.head-btn:disabled {
+		opacity: 0.6;
+	}
+	.head-btn:hover:not(:disabled) {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
-	.head-btn.danger:hover {
+	.head-btn.danger:hover:not(:disabled) {
 		color: var(--ca-semantic-error);
 		border-color: color-mix(in oklab, var(--ca-semantic-error) 40%, transparent);
 	}

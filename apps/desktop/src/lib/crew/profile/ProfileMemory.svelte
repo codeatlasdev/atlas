@@ -1,9 +1,11 @@
 <!-- What the crewmate has learned: its memory as lines that can be edited, forgotten or added to in place. -->
 <script lang="ts">
+	import { Skeleton, toast } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
 	import type { Crewmate } from "#lib/crew.ts";
 	import MemoryLine from "#lib/crew/profile/MemoryLine.svelte";
 	import { addMemoryItem, editMemoryItem, memoryItems, type MemoryItem } from "#lib/crew/profile/memory.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -22,6 +24,25 @@
 		void settings.saveMemory();
 	}
 
+	/** Forget a line: gone at once, with an Undo that puts it back (as Gmail and Linear do), not a question. */
+	async function forget(item: MemoryItem) {
+		const raw = await settings.forgetMemoryLine(item.line);
+		if (raw === null) return;
+		toast.info(m.crew_profile_learned_forgotten(), {
+			action: {
+				label: m.common_action_undo(),
+				onClick: () => {
+					// Saving writes to the crewmate that is selected: only put it back there.
+					if (crew.selected?.crewmateId !== crewmate.id) {
+						toast.error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
+						return;
+					}
+					void settings.restoreMemoryLine(item.line, raw);
+				},
+			},
+		});
+	}
+
 	function add() {
 		const next = addMemoryItem(settings.memory, draft);
 		if (next === settings.memory) return;
@@ -37,7 +58,9 @@
 		<SaveStatus field={settings.memoryField} />
 	</div>
 	{#if settings.memoryLoading && !settings.memory}
-		<p class="muted">{m.common_state_loading()}</p>
+		<div class="sk" role="status" aria-label={m.common_state_loading()}>
+			{#each [78, 92, 64] as w (w)}<Skeleton variant="rounded" height={14} width="{w}%" />{/each}
+		</div>
 	{:else if settings.memoryError}
 		<p class="muted" role="alert">{m.crew_settings_memory_could_not_read({ error: settings.memoryError })}</p>
 	{:else}
@@ -58,7 +81,7 @@
 						class="forget"
 						aria-label={m.crew_profile_learned_forget()}
 						title={m.crew_profile_learned_forget()}
-						onclick={() => change(item, "")}
+						onclick={() => void forget(item)}
 					>
 						<X size={13} aria-hidden="true" />
 					</button>
@@ -87,6 +110,12 @@
 </section>
 
 <style>
+	.sk {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 4px 0;
+	}
 	.block {
 		display: flex;
 		flex-direction: column;

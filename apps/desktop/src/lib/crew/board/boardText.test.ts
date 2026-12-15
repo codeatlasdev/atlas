@@ -11,6 +11,10 @@ describe("elapsed", () => {
 		expect(elapsed(0, 120_000)).toBe("2m");
 		expect(elapsed(0, 83_000)).toBe("1m 23s");
 	});
+	test("a long task counts hours and days, not 185 minutes", () => {
+		expect(elapsed(0, 3 * 3600_000 + 5 * 60_000 + 12_000)).toBe("3h 5m");
+		expect(elapsed(0, 26 * 3600_000)).toBe("1d 2h");
+	});
 	test("no start time or a start in the future is empty / zero", () => {
 		expect(elapsed(undefined, 5_000)).toBe("0s");
 		expect(elapsed(10_000, 5_000)).toBe("");
@@ -18,9 +22,18 @@ describe("elapsed", () => {
 });
 
 describe("finishedLabel", () => {
-	test("no timestamp is empty, a timestamp is a time string", () => {
-		expect(finishedLabel(undefined)).toBe("");
-		expect(finishedLabel(1_700_000_000_000)).not.toBe("");
+	const NOW = new Date(2026, 9, 29, 15, 0).getTime();
+	test("no timestamp is empty", () => {
+		expect(finishedLabel(undefined, NOW)).toBe("");
+	});
+	test("today is a time alone, another day says which day (a 7-day Done shows older cards)", () => {
+		const today = new Date(2026, 9, 29, 9, 5).getTime();
+		const tuesday = new Date(2026, 9, 27, 9, 5).getTime();
+		const timeOnly = finishedLabel(today, NOW);
+		expect(timeOnly).toMatch(/9:05|09:05/);
+		const earlier = finishedLabel(tuesday, NOW);
+		expect(earlier).toMatch(/9:05|09:05/);
+		expect(earlier.length).toBeGreaterThan(timeOnly.length);
 	});
 });
 
@@ -43,9 +56,9 @@ describe("actionLabel", () => {
 });
 
 describe("queuedLabel", () => {
-	test("a plain queue is Queued, a task waiting for something says what", () => {
-		expect(queuedLabel({})).toBe("Queued");
-		expect(queuedLabel({ waiting_for: undefined })).toBe("Queued");
+	test("a plain queue says nothing (the column is Queued), a task waiting for something says what", () => {
+		expect(queuedLabel({})).toBe("");
+		expect(queuedLabel({ waiting_for: undefined })).toBe("");
 		expect(queuedLabel({ waiting_for: "server busy" })).toBe("Queued · server busy");
 	});
 

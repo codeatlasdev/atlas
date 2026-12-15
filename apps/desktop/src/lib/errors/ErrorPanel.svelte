@@ -244,7 +244,7 @@
 		<div class="more">
 			<button class="toggle" aria-expanded={open} aria-controls="ep-details" onclick={() => (open = !open)}>
 				<span class="chev" class:open><ChevronRight size={12} /></span>
-				{m.errors_panel_details()}
+				{m.common_details()}
 			</button>
 			{#if open}
 				<div id="ep-details" class="details ca-selectable">

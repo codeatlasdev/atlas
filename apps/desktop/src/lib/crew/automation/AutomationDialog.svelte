@@ -20,8 +20,14 @@
 		tz?: string;
 		/** The server has the limits of an automation (`start_gate`): the fields show and are sent. */
 		limits?: boolean;
-		onsave?: (trigger: Trigger) => void;
-		ondelete?: (id: string) => void;
+		/** The other crewmates of the server (what an after-crewmate automation follows), this crewmate's id and the server's public address (the webhook URL). */
+		crewmates?: Array<{ id: string; name: string }>;
+		crewmateId?: string;
+		publicUrl?: string;
+		/** Resolves true when the automation was saved (the dialog closes), false when it was refused (it stays). */
+		onsave?: (trigger: Trigger) => Promise<boolean> | boolean | void;
+		/** Deletes the automation, with an Undo for it; the dialog closes at once. */
+		ondelete?: (trigger: Trigger) => Promise<boolean | void> | boolean | void;
 	}
 
 	let {
@@ -30,6 +36,9 @@
 		crewmateName,
 		tz,
 		limits = false,
+		crewmates = [],
+		crewmateId = "",
+		publicUrl,
 		onsave,
 		ondelete,
 	}: Props = $props();
@@ -42,7 +51,10 @@
 	// Each open starts from the trigger being edited, or blank.
 	let prevOpen = false;
 	$effect(() => {
-		if (open && !prevOpen) form.load(trigger);
+		if (open && !prevOpen) {
+			form.load(trigger);
+			form.useCrewmates(crewmates);
+		}
 		prevOpen = open;
 	});
 
@@ -58,15 +70,21 @@
 		};
 		saving = true;
 		try {
-			await onsave?.(trig);
+			if ((await onsave?.(trig)) !== false) open = false;
 		} finally {
 			saving = false;
 		}
 	}
 
+	let deleting = $state(false);
 	async function handleDelete() {
-		if (!trigger) return;
-		await ondelete?.(trigger.id);
+		if (!trigger || deleting) return;
+		deleting = true;
+		try {
+			if ((await ondelete?.(trigger)) !== false) open = false;
+		} finally {
+			deleting = false;
+		}
 	}
 
 	const KINDS = $derived<Array<{ kind: TriggerKind; label: string }>>([
@@ -111,7 +129,7 @@
 			{/each}
 		</div>
 
-		<AutomationFields {form} {trigger} {tz} {limits} />
+		<AutomationFields {form} {trigger} {tz} {limits} {crewmates} {crewmateId} {publicUrl} />
 
 		<!-- Prompt (all kinds) -->
 		<div class="prompt-section">
@@ -135,6 +153,8 @@
 			<Button
 				variant="ghost"
 				class="delete-action"
+				loading={deleting}
+				disabled={deleting || saving}
 				onclick={handleDelete}
 				aria-label={m.crew_automation_dialog_delete_automation()}
 			>
@@ -142,7 +162,7 @@
 			</Button>
 		{/if}
 		<Button variant="ghost" onclick={() => (open = false)}>{m.common_action_cancel()}</Button>
-		<Button disabled={!canSave} onclick={handleSave}>
+		<Button loading={saving} disabled={!canSave} onclick={handleSave}>
 			{isEdit ? m.common_action_save() : m.common_action_add()}
 		</Button>
 	{/snippet}

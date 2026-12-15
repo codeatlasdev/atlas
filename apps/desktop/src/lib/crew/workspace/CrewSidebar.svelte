@@ -4,15 +4,17 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
-	import { Pause, Pencil, Play, Plus, Settings2, Users } from "@lucide/svelte";
+	import { ChevronRight, Ellipsis, Pause, Play, Plus, Settings2, Users } from "@lucide/svelte";
+	import { DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
-	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
+	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
 	import { visibleSections } from "#lib/crew/sidebar.ts";
 	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
+	import { palettes } from "#lib/shell/palettes.svelte.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import { handleGroupAction, handleGroupProjects, recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { handleGroupAction, recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
@@ -20,6 +22,7 @@
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import CrewPulse from "#lib/crew/workspace/CrewPulse.svelte";
 	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
+	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { DECK_MIN, deckRoom } from "#lib/crew/workspace/deck.ts";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
@@ -34,18 +37,22 @@
 	}: { hidden?: boolean; onintegrations: () => void; onsettings: () => void; onhelp: () => void } = $props();
 
 	const favoriteEntry = $derived(firstMate.hero);
+	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.
+	const active = $derived(crew.activeCrewmates);
+	const archived = $derived(crew.archivedCrewmates);
+	let archivedOpen = $state(false);
 	const nonFavCrewmates = $derived(
 		favoriteEntry
-			? crew.allCrewmates.filter(
+			? active.filter(
 					(x) => !(x.hostKey === favoriteEntry.hostKey && x.crewmate.id === favoriteEntry.crewmate.id),
 				)
-			: crew.allCrewmates,
+			: active,
 	);
 	// Crew groups (#804) first, each naming its server; the crewmates of no group stay under their server. A server
 	// that never made a group lists exactly as before.
 	const laidOut = $derived(
 		layout(
-			crew.allCrewmates,
+			active,
 			crew.servers,
 			(hostKey) =>
 				crew.servers.find((h) => h.key === hostKey)?.name ?? upperFirst(m.common_os_your_computer()),
@@ -99,13 +106,13 @@
 	// Below the deck's size the crew is the first mate alone (or nobody): invite the next one where the rows would be, as
 	// long as a crew server answers (one that does not has its can't-reach row instead).
 	const invite = $derived(
-		crew.allCrewmates.length > 0 &&
-			crew.allCrewmates.length < DECK_MIN &&
-			crew.servers.some((h) => h.ok && isCrewServerKey(h.key)),
+		active.length > 0 &&
+			active.length < DECK_MIN &&
+			crew.servers.some((h) => crew.connOf(h) === "ok" && isCrewServerKey(h.key)),
 	);
 	$effect(() => {
 		if (!list || !body) return;
-		const measure = () => (room = deckRoom(list!.clientHeight, body!.offsetHeight, crew.allCrewmates.length));
+		const measure = () => (room = deckRoom(list!.clientHeight, body!.offsetHeight, active.length));
 		const ro = new ResizeObserver(measure);
 		ro.observe(list);
 		ro.observe(body);
@@ -145,16 +152,10 @@
 	     there is nothing more to list. The deck is the last thing in the scroll area, pushed to its foot. -->
 	<div class="crewmate-list" role="list" bind:this={list}>
 		<div class="list-body" bind:this={body}>
-			{#each crew.servers.filter((h) => !h.ok && isCrewServerKey(h.key)) as h (h.key)}
-				<!-- A crew server that didn't answer: say so instead of an empty list that looks like the crew is gone. -->
-				<div class="empty-state" role="status">
-					<p class="empty-sub">
-						{h.error
-							? m.crew_workspace_sidebar_cant_reach_error({ server: crewServerLabel(h.name), error: h.error })
-							: m.crew_workspace_sidebar_cant_reach({ server: crewServerLabel(h.name) })}
-					</p>
-					<button class="text-link" onclick={() => void crew.retryFailed()}>{m.common_action_retry()}</button>
-				</div>
+			{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
+				<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
+				     when it is tried again), never an empty list that looks like the crew is gone. -->
+				<ServerStatus server={h} />
 			{/each}
 			{#each listedGroups as g (g.hostKey + g.id)}
 				<div class="host-hd group-hd" data-status={g.status}>
@@ -163,48 +164,42 @@
 						<span class="status-tag">{m.crew_status_paused()}</span>
 					{/if}
 					<span class="group-server">{g.hostName}</span>
-					<button
-						class="group-act group-edit"
-						title={m.crew_workspace_sidebar_group_projects({ name: g.name })}
-						aria-label={m.crew_workspace_sidebar_group_projects({ name: g.name })}
-						onclick={() => void handleGroupProjects(g.hostKey, g.id, g.name)}
-					>
-						<Pencil size={12} />
-					</button>
-					{#if crew.groupConfigOf(g.hostKey)}
-						<button
-							class="group-act"
-							title={m.crew_group_config_open({ name: g.name })}
-							aria-label={m.crew_group_config_open({ name: g.name })}
-							onclick={() => editGroup(g.hostKey, g.id)}
-						>
-							<Settings2 size={12} />
-						</button>
+					<!-- The group's actions live in one "…" menu, shown on hover and focus: four icons on every header were noise. -->
+					{#if crew.groupActionsOf(g.hostKey, g.id).length > 0 || crew.groupConfigOf(g.hostKey) || crew.orgCapOf(g.hostKey)}
+						<DropdownMenu align="end">
+							{#snippet triggerChild(props)}
+								<button
+									{...props}
+									class="group-act group-more"
+									aria-label={m.crew_workspace_sidebar_group_more({ name: g.name })}
+								>
+									<Ellipsis size={14} aria-hidden="true" />
+								</button>
+							{/snippet}
+							{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
+								<DropdownMenuItem onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}>
+									{#snippet icon()}{#if act === "pause"}<Pause size={14} />{:else}<Play
+												size={14}
+											/>{/if}{/snippet}
+									{act === "pause"
+										? m.crew_workspace_sidebar_group_pause({ name: g.name })
+										: m.crew_workspace_sidebar_group_resume({ name: g.name })}
+								</DropdownMenuItem>
+							{/each}
+							{#if crew.groupConfigOf(g.hostKey)}
+								<DropdownMenuItem onclick={() => editGroup(g.hostKey, g.id)}>
+									{#snippet icon()}<Settings2 size={14} />{/snippet}
+									{m.crew_group_config_open({ name: g.name })}
+								</DropdownMenuItem>
+							{/if}
+							{#if crew.orgCapOf(g.hostKey)}
+								<DropdownMenuItem onclick={() => editTeams(g.hostKey, g.id)}>
+									{#snippet icon()}<Users size={14} />{/snippet}
+									{m.crew_org_teams_open({ name: g.name })}
+								</DropdownMenuItem>
+							{/if}
+						</DropdownMenu>
 					{/if}
-					{#if crew.orgCapOf(g.hostKey)}
-						<button
-							class="group-act"
-							title={m.crew_org_teams_open({ name: g.name })}
-							aria-label={m.crew_org_teams_open({ name: g.name })}
-							onclick={() => editTeams(g.hostKey, g.id)}
-						>
-							<Users size={12} />
-						</button>
-					{/if}
-					{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
-						<button
-							class="group-act"
-							title={act === "pause"
-								? m.crew_workspace_sidebar_group_pause({ name: g.name })
-								: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-							aria-label={act === "pause"
-								? m.crew_workspace_sidebar_group_pause({ name: g.name })
-								: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-							onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}
-						>
-							{#if act === "pause"}<Pause size={12} />{:else}<Play size={12} />{/if}
-						</button>
-					{/each}
 				</div>
 				{#if g.empty}
 					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
@@ -236,9 +231,25 @@
 					</span>
 				</button>
 			{/if}
+			{#if archived.length > 0}
+				<!-- Archived crewmates, collapsed: out of the list and the shortcuts, one click from restoring. -->
+				<button
+					class="archived-hd"
+					aria-expanded={archivedOpen}
+					onclick={() => (archivedOpen = !archivedOpen)}
+				>
+					<ChevronRight size={12} class={archivedOpen ? "chev open" : "chev"} aria-hidden="true" />
+					<span>{m.crew_workspace_sidebar_archived({ count: archived.length })}</span>
+				</button>
+				{#if archivedOpen}
+					{#each archived as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+						{@render crewmateRow(hostKey, crewmate)}
+					{/each}
+				{/if}
+			{/if}
 		</div>
 		{#if room}
-			<div class="deck-slot"><CrewDeck /></div>
+			<div class="deck-slot"><CrewDeck onmore={() => (palettes.crew = true)} /></div>
 		{/if}
 	</div>
 
@@ -360,9 +371,44 @@
 		color: var(--ca-text-secondary);
 		cursor: default;
 	}
-	.group-act:hover {
+	.group-act:hover,
+	.group-act[aria-expanded="true"] {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
+	}
+	/* Out of sight until the header is pointed at or one of its controls has focus. */
+	.group-more {
+		opacity: 0;
+	}
+	.group-hd:hover .group-more,
+	.group-hd:focus-within .group-more,
+	.group-more[aria-expanded="true"] {
+		opacity: 1;
+	}
+	.archived-hd {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		width: 100%;
+		padding: 10px var(--side-gutter) 4px;
+		border: none;
+		background: none;
+		font: inherit;
+		font-size: 10.5px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		color: var(--ca-text-secondary);
+		cursor: default;
+		text-align: left;
+	}
+	.archived-hd:hover {
+		color: var(--ca-text-primary);
+	}
+	.archived-hd :global(.chev) {
+		transition: transform 120ms ease;
+	}
+	.archived-hd :global(.chev.open) {
+		transform: rotate(90deg);
 	}
 	.group-empty {
 		padding: 2px var(--side-gutter) 6px;
@@ -452,15 +498,6 @@
 	}
 
 	/* Empty states */
-	.empty-state {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		padding: 32px 16px;
-		gap: 6px;
-		text-align: center;
-	}
-
 	.empty-sub {
 		font-size: 12px;
 		color: var(--ca-text-secondary);

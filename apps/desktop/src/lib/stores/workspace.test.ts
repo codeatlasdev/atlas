@@ -19,10 +19,11 @@ const realApi = await import("#lib/api.ts");
 await mockModule("#lib/api.ts", () => ({ ...realApi, errText: String }));
 let ptyList: () => Promise<unknown[]> = async () => [];
 const created = [];
+const killed = [];
 let nextPty = "p1";
 await mockModule("#lib/host.ts", () => ({
 	host: {
-		ptyKill: async () => {},
+		ptyKill: async (pty) => void killed.push(pty),
 		ptyList: () => ptyList(),
 		ptyCreate: async (a) => (created.push(a), { pty: nextPty }),
 	},
@@ -378,4 +379,38 @@ test("restarting a terminal forgets the old pty, and the old pty's late events d
 	expect(live("p1")).toEqual([false, false, false]);
 	ws.ptyEvent({ ev: "pty_exit", pty: "p1", code: 0 });
 	expect(live("p1")).toEqual([false, false, false]);
+});
+
+test("watching a crewmate's terminal opens a tab on its pty, shows it again instead of a second tab, and never kills or restarts it", async () => {
+	fresh();
+	ws.appMode = "crew";
+	killed.length = 0;
+	const before = created.length;
+	const p = {
+		pty: "task-pty",
+		cwd: "/work",
+		argv: ["claude"],
+		scope: {},
+		title: "",
+		created_at: 1,
+		exited: null,
+		pid: 9,
+		host: "local",
+	};
+	const t = ws.watchPty(p, "Ada");
+	expect(ws.appMode).toBe("ide");
+	expect(ws.tab(t.id)).toMatchObject({
+		kind: "terminal",
+		pty: "task-pty",
+		label: "Ada",
+		watch: { host: "local" },
+	});
+	expect(ws.focusedGroup(W).activeTab).toBe(t.id);
+	expect(ws.watchPty(p, "Ada").id).toBe(t.id);
+	expect(ws.tabsOf(W).filter((x) => x.pty === "task-pty")).toHaveLength(1);
+	await ws.restart(t.id);
+	ws.closeTab(t.id);
+	expect(killed).toEqual([]);
+	expect(ws.doc.closed[W] ?? []).toEqual([]);
+	expect(created).toHaveLength(before);
 });

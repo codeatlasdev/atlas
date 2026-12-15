@@ -1,0 +1,6 @@
+{
+	"crew_settings_provider_configured": "Hint above the custom provider form when the server already has one",
+	"crew_settings_provider_load_failed": "Error above the custom provider form when the server's saved provider could not be read",
+	"crew_settings_provider_saved": "Toast after the custom provider of an engine was saved on a crew server",
+	"crew_settings_provider_scope": "Description of the engine row of the custom provider card in a crew server's settings"
+}

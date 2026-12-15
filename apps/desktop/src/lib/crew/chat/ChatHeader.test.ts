@@ -154,3 +154,29 @@ describe("sending (competitor #1)", () => {
 		expect(status(old.target)).not.toContain("Still starting");
 	});
 });
+
+describe("Terminal and Stop", () => {
+	const running = (extra = {}) => ({
+		...crewmate,
+		state: "working",
+		running_task: { id: "t1", pane: "crew:c1:t1" },
+		...extra,
+	});
+	const buttons = (t: Element) => [...t.querySelectorAll(".head-btn")].map((b) => b.textContent.trim());
+
+	test("Terminal shows only for a task that runs in a terminal; a headless engine has none", () => {
+		expect(buttons(setup({ crewmate: running() }).target)).toEqual(["Terminal", "Stop"]);
+		done();
+		expect(buttons(setup({ crewmate: running({ engine: { kind: "claude" } }) }).target)).toEqual(["Stop"]);
+	});
+
+	test("once Stop is asked it says Stopping… and cannot be pressed again", () => {
+		let stops = 0;
+		const { target } = setup({ crewmate: running(), stopping: true, onstop: () => stops++ });
+		const stop = target.querySelector(".head-btn.danger");
+		expect(stop.textContent.trim()).toBe("Stopping…");
+		expect(stop.disabled).toBe(true);
+		stop.click();
+		expect(stops).toBe(0);
+	});
+});

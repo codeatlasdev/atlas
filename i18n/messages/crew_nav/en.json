@@ -1,6 +1,22 @@
 {
+	"crew_nav_archived": "{name} archived",
 	"crew_nav_confirm_delete_working": "Delete \"{name}\"? Its running task is cancelled first. This cannot be undone.",
 	"crew_nav_confirm_group_pause": "Pause group {name}? Tasks running in it are cancelled and no new ones start until you resume.",
+	"crew_nav_confirm_pause_all": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Pause every crew server? {count} running task is cancelled and no new ones start until you resume.",
+				"countPlural=*": "Pause every crew server? {count} running tasks are cancelled and no new ones start until you resume."
+			}
+		}
+	],
 	"crew_nav_confirm_pause_working": "Pause {name}? Its running task is cancelled. Tasks you send wait until you resume.",
 	"crew_nav_delete_failed": "Couldn't delete {name}: {reason}",
 	"crew_nav_header_open_profile": "Open the profile of {name}",
@@ -10,10 +26,25 @@
 	"crew_nav_menu_make_first_mate": "Make first mate",
 	"crew_nav_menu_message": "Message",
 	"crew_nav_menu_mode": "Mode",
+	"crew_nav_menu_move_to_group": "Move to group…",
 	"crew_nav_menu_profile": "View profile",
 	"crew_nav_menu_remove_first_mate": "Remove first mate",
+	"crew_nav_notify_body_done": "Task done",
+	"crew_nav_notify_body_failed": "Task failed",
+	"crew_nav_notify_fallback_name": "Crewmate",
+	"crew_nav_notify_needs_you": "{name} needs you",
+	"crew_nav_notify_task_done": "{name} finished a task",
+	"crew_nav_notify_task_failed": "{name}: task failed",
+	"crew_nav_notify_wants_tool": "Wants to run {tool}",
+	"crew_nav_notify_wants_tool_unknown": "Wants to run a tool",
+	"crew_nav_pause_all_failed": "Couldn't pause {failed}: {reason}",
+	"crew_nav_pause_all_ok": "Paused {servers}",
+	"crew_nav_pause_all_partial": "Paused {done}, but not {failed}: {reason}",
 	"crew_nav_presence_failed": "Failed",
 	"crew_nav_presence_needs_you_count": "{count} need you",
 	"crew_nav_presence_queued": "{count} queued",
-	"crew_nav_presence_stale": "No activity"
+	"crew_nav_presence_stale": "No activity",
+	"crew_nav_resume_all_failed": "Couldn't resume {failed}: {reason}",
+	"crew_nav_resume_all_ok": "Resumed {servers}",
+	"crew_nav_resume_all_partial": "Resumed {done}, but not {failed}: {reason}"
 }

@@ -129,6 +129,14 @@ describe("the New divider of a chat", () => {
 		expect(unreadDividerIndex(tasks, { seen: 100_000, upTo: 200_000 })).toBe(1);
 	});
 
+	test("a reply that finished while the chat was closed counts by when it finished, not when its task began", () => {
+		// The task was sent at 100 000 (read then: seen = 100 000) and answered at 400 000, while the chat was closed.
+		const sent = [{ ...tasks[0], ts: 100_000, finished_at: 400_000 }];
+		expect(unreadDividerIndex(sent, { seen: 100_000, upTo: 400_000 })).toBe(0);
+		// One that finished before the last visit stays read.
+		expect(unreadDividerIndex(sent, { seen: 400_000, upTo: 400_000 })).toBe(-1);
+	});
+
 	test("none for a crewmate never opened before, for no mark, and for no tasks", () => {
 		expect(unreadDividerIndex(tasks, { seen: 0, upTo: 300_000 })).toBe(-1);
 		expect(unreadDividerIndex(tasks, null)).toBe(-1);

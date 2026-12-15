@@ -64,6 +64,7 @@
 //! | `github_hook_events` | GitHub webhook deliveries to tasks: the same task the poll makes, authors, the actions the poll never sees |
 //! | `github_webhook` | `POST /github/webhook` through a real hostd: signature, replays, audit, polling handover, the public URL setting |
 //! | `hook_fairness` | the hook server's limits shared fairly (#1174): the webhook's body budget apart from the hook calls', a crewmate's calls in flight counted by task |
+//! | `github_login` | the device-flow login: a new login or a cancel ends the `gh` it started instead of leaving it waiting |
 //! | `github_app`  | the GitHub App commands, the desktop fixture, the agent's git env and credential helper |
 //! | `attachments` | images on tasks: stored, staged, refused, fetched, from Telegram, scopes |
 //! | `structure`   | a grep guard: code that touches an isolated crewmate's tree says how it is safe |
@@ -95,6 +96,8 @@ mod contract;
 pub(crate) mod github_fake;
 mod github_hook_events;
 mod github_in;
+#[cfg(unix)]
+mod github_login;
 mod github_out;
 mod github_pr_events;
 mod payloads;

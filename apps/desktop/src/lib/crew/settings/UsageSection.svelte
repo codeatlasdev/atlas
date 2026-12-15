@@ -1,5 +1,6 @@
 <!-- Usage: token sparkline plus today / 7d / 30d totals. -->
 <script lang="ts">
+	import { Skeleton } from "@codeatlasdev/ui";
 	import UsageSparkline from "#lib/crew/UsageSparkline.svelte";
 	import BudgetRows from "#lib/crew/settings/BudgetRows.svelte";
 	import type { Crewmate } from "#lib/crew.ts";
@@ -12,7 +13,15 @@
 
 <BudgetRows {crewmate} />
 {#if settings.usageLoading}
-	<div class="usage-stat">{m.common_state_loading()}</div>
+	<!-- The sparkline and the three totals, as skeletons of their own size. -->
+	<div class="usage-loading" aria-busy="true" aria-label={m.common_state_loading()}>
+		<Skeleton variant="rounded" height={48} />
+		<div class="usage-totals">
+			<Skeleton variant="rounded" width={90} height={14} />
+			<Skeleton variant="rounded" width={90} height={14} />
+			<Skeleton variant="rounded" width={90} height={14} />
+		</div>
+	</div>
 {:else if settings.usageError}
 	<p class="usage-stat" role="alert">
 		{m.crew_settings_usage_could_not_read({ error: settings.usageError })}
@@ -33,6 +42,11 @@
 {/if}
 
 <style>
+	.usage-loading {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
 	.usage-totals {
 		display: flex;
 		gap: 12px;

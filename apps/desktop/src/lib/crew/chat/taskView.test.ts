@@ -1,9 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
 import {
-	COLLAPSE_LINES,
 	cardView,
-	collapsedText,
 	expandKey,
 	fmtDate,
 	fmtElapsed,
@@ -12,7 +10,6 @@ import {
 	moreBelow,
 	needsDateSeparator,
 	splitUi,
-	shouldCollapse,
 	withKey,
 } from "./taskView.ts";
 
@@ -60,22 +57,6 @@ describe("needsDateSeparator", () => {
 	});
 	test("never before the first task", () => {
 		expect(needsDateSeparator([day(11)], true, 0)).toBe(false);
-	});
-});
-
-describe("collapse", () => {
-	const lines = (n: number) => Array.from({ length: n }, (_, i) => `l${i}`).join("\n");
-	test("exactly the limit stays open, one more folds", () => {
-		expect(shouldCollapse(lines(COLLAPSE_LINES))).toBe(false);
-		expect(shouldCollapse(lines(COLLAPSE_LINES + 1))).toBe(true);
-	});
-	test("collapsedText keeps the first lines only", () => {
-		const out = collapsedText(lines(COLLAPSE_LINES + 5));
-		expect(out.split("\n")).toHaveLength(COLLAPSE_LINES);
-		expect(out.startsWith("l0\n")).toBe(true);
-	});
-	test("a short text is returned whole", () => {
-		expect(collapsedText("a\nb")).toBe("a\nb");
 	});
 });
 

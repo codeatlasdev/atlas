@@ -94,3 +94,39 @@ test("the recruit panel gets its seed; choosing another crewmate or another view
 	await settle();
 	expect(shown(target)).not.toContain("profile");
 });
+
+// SN22: the first-run check ran when the workspace was created, before the servers had answered: the crew was always
+// empty then, so a person who never saw the tour (or replayed it and quit) got it over a crew that was about to load.
+test("the first-run tour waits for the first read: not over a crew still loading, not over one that is unreachable", async () => {
+	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	crewOnboarding.open = false;
+	localStorage.removeItem("crew:onboarding:seen");
+	crew.selected = null;
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [], ok: true, conn: "loading" }];
+	await render();
+	expect(crewOnboarding.open).toBe(false);
+
+	crew.servers = [
+		{ key: "ssh:box", name: "box", crewmates: [], ok: false, conn: "unreachable", error: "timeout" },
+	];
+	await settle();
+	expect(crewOnboarding.open).toBe(false);
+
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [mate("a", "Ana")], ok: true, conn: "ok" }];
+	await settle();
+	expect(crewOnboarding.open).toBe(false);
+});
+
+test("the first-run tour opens once every server answered and the crew is empty", async () => {
+	const { crewOnboarding } = await import("./crewOnboarding.svelte.ts");
+	crewOnboarding.open = false;
+	localStorage.removeItem("crew:onboarding:seen");
+	crew.selected = null;
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [], ok: true, conn: "loading" }];
+	await render();
+	expect(crewOnboarding.open).toBe(false);
+	crew.servers = [{ key: "ssh:box", name: "box", crewmates: [], ok: true, conn: "ok" }];
+	await settle();
+	expect(crewOnboarding.open).toBe(true);
+	crewOnboarding.open = false;
+});

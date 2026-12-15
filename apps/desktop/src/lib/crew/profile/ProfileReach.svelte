@@ -5,6 +5,7 @@
 	import { describeTrigger } from "#lib/crew/automations.ts";
 	import { loadReach, type Reach } from "#lib/crew/profile/reach.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 
 	let {
 		crewmate,
@@ -19,6 +20,10 @@
 		/** Open the Crew page of the app settings (Telegram and phones belong to the crew server). */
 		onserver: () => void;
 	} = $props();
+
+	/** An after-crewmate automation stores the crewmate's id: this turns it back into the name. */
+	const crewmateName = (id: string) =>
+		crew.servers.find((s) => s.key === hostKey)?.crewmates.find((c) => c.id === id)?.name;
 
 	let reach = $state<Reach | null>(null);
 	$effect(() => {
@@ -76,7 +81,7 @@
 					{#if automations.length === 0}
 						{m.crew_settings_automations_section_no_automations_yet()}
 					{:else}
-						{automations.map((t) => describeTrigger(t.kind, t.tz)).join(" · ")}
+						{automations.map((t) => describeTrigger(t.kind, t.tz, crewmateName)).join(" · ")}
 					{/if}
 				</span>
 			</div>

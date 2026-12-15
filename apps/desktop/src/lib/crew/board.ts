@@ -4,6 +4,7 @@
  * sorted and filtered — testable without any DOM or Svelte.
  */
 import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
+import type { AttentionEntry } from "#lib/crew/attention.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -33,7 +34,40 @@ export interface BoardColumn {
 }
 // ─── filter options ───────────────────────────────────────────────────────────
 
+/**
+ * What the crew servers say needs a person (`crew_attention`): the one meaning of "Needs you" on every screen. A server
+ * that does not list it (`covers` false) is judged by the task's own state, as before the list existed.
+ */
+export interface BoardAttention {
+	covers(hostKey: string): boolean;
+	has(hostKey: string, crewmateId: string, taskId: string): boolean;
+}
+
+/** What each server's attention list holds, as the store keeps it (`crew.attention`): the input of [`attentionOf`]. */
+export type AttentionByHost = Record<string, { entries: AttentionEntry[] } | undefined>;
+
+/** The [`BoardAttention`] of what the store holds; a server whose list was never read is not covered. */
+export function attentionOf(by: AttentionByHost): BoardAttention {
+	return {
+		covers: (hostKey) => by[hostKey] !== undefined,
+		has: (hostKey, crewmateId, taskId) =>
+			by[hostKey]?.entries.some((e) => e.crewmateId === crewmateId && e.taskId === taskId) ?? false,
+	};
+}
+
+/** The entry of the attention list for a task (the first when it has more than one: a held call and a question). */
+export function entryFor(
+	by: AttentionByHost,
+	hostKey: string,
+	crewmateId: string,
+	taskId: string,
+): AttentionEntry | undefined {
+	return by[hostKey]?.entries.find((e) => e.crewmateId === crewmateId && e.taskId === taskId);
+}
+
 export interface BoardFilterOptions {
+	/** Which tasks are under Needs you; omitted: the tasks' own states decide. */
+	attention?: BoardAttention;
 	/** Only show cards from these crewmates (`crewmateKey(hostKey, crewmateId)`). Empty set = show all. */
 	crewmates?: Set<string>;
 	/** 'chat' = desktop/mobile only; 'auto' = non-chat only; 'all' / omitted = no filter. */
@@ -75,7 +109,8 @@ function endTs(task: CrewmateTask): number {
  * A card is a task, not a message: the work the agent names itself (`title`), one card per crewmate and title holding the
  * latest message about it. A finished chat message the agent never named ("oi") is conversation and stays off; an
  * unnamed one still in flight, or one an automation started, is shown under its prompt.
- * A running task whose crewmate has `pending_approval` goes to Needs you, not Working.
+ * Needs you is what `opts.attention` lists (failed tasks, questions, held calls, parked cards). A server that does not list
+ * it: a running task whose crewmate has `pending_approval`, and a parked or unknown task, go there instead of Working.
  * failed / cancelled tasks go to Done with a flag; pre-window entries are dropped.
  *
  * `opts.crewmates`     — only show cards from these crewmates (`crewmateKey(hostKey, crewmateId)`); empty set = all.
@@ -84,7 +119,7 @@ function endTs(task: CrewmateTask): number {
  * `opts.doneDays` — 1 = calendar today (default); 7 = rolling 7-day window.
  */
 export function boardColumns(entries: BoardEntry[], now: number, opts?: BoardFilterOptions): BoardColumn[] {
-	const { crewmates: crewmateFilter, source: sourceFilter, query, doneDays = 1 } = opts ?? {};
+	const { crewmates: crewmateFilter, source: sourceFilter, query, doneDays = 1, attention } = opts ?? {};
 	const q = query?.toLowerCase();
 
 	// ── pre-dedup entry filters ──────────────────────────────────────────────
@@ -130,13 +165,21 @@ export function boardColumns(entries: BoardEntry[], now: number, opts?: BoardFil
 		const inDoneWindow =
 			doneDays === 1 ? isToday(endTs(task), now) : isWithinDays(endTs(task), now, doneDays);
 
+		// The attention list is the one meaning of "Needs you" (strip, view, Org): a task it holds is here whatever its
+		// state, a failed one included; a task it does not hold is not, even when its crewmate has a pending approval.
+		const listed = attention?.covers(e.hostKey) === true;
+		if (listed && attention!.has(e.hostKey, crewmate.id, task.id)) {
+			needsYou.push(task.state === "failed" ? { ...e, failed: true } : e);
+			continue;
+		}
+
 		switch (task.state) {
 			case "queued":
 				queued.push(e);
 				break;
 
 			case "running":
-				if (crewmate.pending_approval) {
+				if (crewmate.pending_approval && !listed) {
 					needsYou.push(e);
 				} else {
 					working.push(e);

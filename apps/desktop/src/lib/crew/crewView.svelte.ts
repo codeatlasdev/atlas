@@ -6,7 +6,7 @@
 
 const LS_KEY = "atlas.crewView";
 
-type CrewView = "chat" | "board" | "attention" | "organization";
+export type CrewView = "chat" | "board" | "attention" | "organization";
 
 const VIEWS: CrewView[] = ["chat", "board", "attention", "organization"];
 

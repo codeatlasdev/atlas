@@ -22,13 +22,15 @@
 		TOOL_LABELS,
 	} from "#lib/crew/lookLabels.ts";
 	import type { EquipPart } from "#lib/crew/rig.ts";
+	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
 		open?: boolean;
 		look: CrewmateLook;
 		seed: string;
-		onsave?: (look: CrewmateLook) => void;
+		/** Save the look. A promise keeps the dialog open until it settles; a rejection stays on screen as the error. */
+		onsave?: (look: CrewmateLook) => void | Promise<void>;
 	}
 
 	let { open = $bindable(false), look, seed, onsave }: Props = $props();
@@ -72,9 +74,25 @@
 			draft.face !== look.face,
 	);
 
-	function handleSave() {
-		onsave?.(draft);
-		open = false;
+	let saving = $state(false);
+	let saveError = $state("");
+	$effect(() => {
+		if (open) saveError = "";
+	});
+
+	/** The dialog closes once the look is saved, never before: a refused save keeps the edit and says why. */
+	async function handleSave() {
+		if (saving) return;
+		saving = true;
+		saveError = "";
+		try {
+			await onsave?.(draft);
+			open = false;
+		} catch (e) {
+			saveError = errText(e);
+		} finally {
+			saving = false;
+		}
 	}
 </script>
 
@@ -251,12 +269,23 @@
 	</div>
 
 	{#snippet actions()}
-		<Button variant="ghost" onclick={() => (open = false)}>{m.common_action_cancel()}</Button>
-		<Button disabled={!changed} onclick={handleSave}>{m.common_action_save()}</Button>
+		{#if saveError}<span class="save-error" role="alert">{saveError}</span>{/if}
+		<Button variant="ghost" onclick={() => (open = false)} disabled={saving}>
+			{m.common_action_cancel()}
+		</Button>
+		<Button disabled={!changed || saving} onclick={() => void handleSave()}>
+			{saving ? m.common_state_saving() : m.common_action_save()}
+		</Button>
 	{/snippet}
 </Dialog>
 
 <style>
+	.save-error {
+		margin-right: auto;
+		align-self: center;
+		font-size: 12px;
+		color: var(--ca-semantic-error, #ef4444);
+	}
 	.editor.closing :global(*) {
 		animation: none !important;
 		transition: none !important;

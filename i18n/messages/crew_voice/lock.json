@@ -51,6 +51,7 @@
     "crew_voice_speaking_stop": "e42563aabbb7",
     "crew_voice_starting": "7bffe2647416",
     "crew_voice_status_checking": "fa798a178c7c",
+    "crew_voice_status_error": "455254b444a6",
     "crew_voice_status_not_installed": "6d2e8ad085cb",
     "crew_voice_status_not_ready": "05f3cc2234d3",
     "crew_voice_status_off": "50accd740fa2",

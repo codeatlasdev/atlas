@@ -6,8 +6,6 @@
 	 */
 	import { onMount, untrack } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
-	import { toast } from "@codeatlasdev/ui";
-	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
@@ -18,12 +16,13 @@
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Composer from "#lib/crew/chat/Composer.svelte";
+	import ThreadSkeleton from "#lib/crew/chat/ThreadSkeleton.svelte";
+	import { openTaskTerminal } from "#lib/crew/chat/taskOutcome.ts";
 	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
 	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
-	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	const chat = new ChatState();
@@ -76,13 +75,15 @@
 	);
 
 	// Reset approvedReqs when the selected crewmate changes; a dictation in flight belongs to the one it started
-	// in (its audio goes to that crewmate's server), so it ends here and the microphone is released.
+	// in (its audio goes to that crewmate's server), so it ends here and the microphone is released. What was typed
+	// stays with the crewmate it was typed for, and the new thread opens at its end.
 	$effect(() => {
 		void crew.selected;
 		chat.resetApprovals();
 		// Untracked: `cancel` reads the session's state, which must not re-run (and cancel) this effect.
 		untrack(() => {
 			chat.dictation.cancel();
+			chat.follow();
 			// A reply being read belongs to the chat it came from.
 			chat.speech.stop();
 		});
@@ -142,28 +143,13 @@
 		}
 	});
 
-	async function openTerminal() {
-		if (!crewmate?.running_task?.pane || !crew.selected) return;
-		const pty = crewmate.running_task.pane;
-		const args = hostKey ? { pty, host: hostKey } : { pty };
-		await hostCall("pty_attach", { ...args, replay: true, output: true }).catch((e) =>
-			toast.error(errText(e)),
-		);
-	}
+	const runningId = $derived(crewmate?.running_task?.id);
+	const stopping = $derived(chat.isStopping(runningId));
 
-	async function cancelRunningTask() {
-		if (!crewmate?.running_task) return;
-		await crew.cancelTask(crewmate.running_task.id).catch((e) => toast.error(errText(e)));
-	}
-
-	/** Escape in an empty message box: a running task is stopped only after the person says so. */
-	async function offerStop() {
-		if (!crewmate?.running_task) return;
-		const ok = await confirmDialog(m.crew_conv_stop_title({ name: crewmate.name }), {
-			confirmLabel: m.crew_chat_header_stop(),
-			destructive: true,
-		});
-		if (ok) await cancelRunningTask();
+	function openTerminal() {
+		const running = crewmate?.running_task;
+		if (crewmate && running)
+			void openTaskTerminal(hostKey, crewmate, { state: "running", pane: running.pane });
 	}
 </script>
 
@@ -180,8 +166,9 @@
 			serverName={displayServerName}
 			{status}
 			sending={chat.sending}
-			onterminal={() => void openTerminal()}
-			onstop={() => void cancelRunningTask()}
+			{stopping}
+			onterminal={openTerminal}
+			onstop={() => void chat.stop()}
 		/>
 
 		<!-- --crew: this crewmate's own colour, so your bubbles and the composer match the crewmate you're talking to. -->
@@ -201,10 +188,9 @@
 						chat,
 						unreadIdx,
 						now,
-						onterminal: () => void openTerminal(),
 					}}
 				>
-					{#snippet pending()}<div class="thread-pending" aria-hidden="true"></div>{/snippet}
+					{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
 				</Lazy>
 				<Composer
 					bind:value={chat.prompt}
@@ -213,7 +199,8 @@
 					label={m.crew_workspace_crewmate_view_task_prompt_label()}
 					hook="task"
 					working={crewmate.state === "working" || crewmate.state === "needs_you"}
-					onstop={crewmate.running_task ? () => void offerStop() : undefined}
+					onstop={crewmate.running_task ? () => void chat.stop() : undefined}
+					{stopping}
 					onfiles={(files) => void chat.attach(files)}
 					dictation={chat.dictation}
 					dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
@@ -258,8 +245,12 @@
 		gap: 12px;
 	}
 
+	/* Where the thread goes while its code loads: the same inset as the thread, so the skeleton does not jump. */
 	.thread-pending {
 		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		padding: 20px clamp(24px, 5%, 64px) 8px;
 	}
 
 	.chat-col {

@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { inLocale } from "../../../test/locale.ts";
 import {
+	webhookUrl,
 	scheduleFromCron,
 	cronFromSchedule,
 	describeTrigger,
@@ -264,5 +265,32 @@ describe("intervalFromSecs / intervalToSecs", () => {
 			const { value, unit } = intervalFromSecs(secs);
 			expect(intervalToSecs(value, unit)).toBe(secs);
 		}
+	});
+});
+
+// hostd's chain trigger holds the id of the crewmate it follows; the list must say the name.
+describe("describeTrigger of an after-crewmate automation", () => {
+	const kind = { type: "crewmate", from_crewmate: "c-42", on: "done" };
+	test("shows the name of the crewmate whose id is stored", () => {
+		const text = describeTrigger(kind, undefined, (id) => (id === "c-42" ? "Revisor" : undefined));
+		expect(text).toContain("Revisor");
+		expect(text).not.toContain("c-42");
+	});
+	test("an id nobody knows is shown as it is", () => {
+		expect(describeTrigger(kind, undefined, () => undefined)).toContain("c-42");
+	});
+});
+
+describe("webhookUrl", () => {
+	test("is the public address and the path, without a doubled slash", () => {
+		expect(webhookUrl("https://crew.example.com/", "c1", "tok")).toBe(
+			"https://crew.example.com/crew/c1/hook/tok",
+		);
+		expect(webhookUrl("https://crew.example.com", "c1", "tok")).toBe(
+			"https://crew.example.com/crew/c1/hook/tok",
+		);
+	});
+	test("without a public address it is the path alone", () => {
+		expect(webhookUrl(undefined, "c1", "tok")).toBe("/crew/c1/hook/tok");
 	});
 });

@@ -32,7 +32,7 @@ pub(crate) fn folder_outside(path: &str) -> Coded {
 /// A folder project of crewmate `id`: on a crew server where each crewmate runs as its own user the helper starts it only
 /// inside its directory (the rule is the helper's, `check_cwd`), so a folder anywhere else would fail every task. A git
 /// project is cloned into that directory and a server without isolation has no such rule.
-fn check_folder(hub: &Hub, id: &str, project: Option<&ProjectRef>) -> Result<(), Coded> {
+pub(crate) fn check_folder(hub: &Hub, id: &str, project: Option<&ProjectRef>) -> Result<(), Coded> {
     let (Some(ProjectRef::Path { path }), Some(iso)) = (project, hub.crew.store.isolated(id))
     else {
         return Ok(());
@@ -204,11 +204,17 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
                     .chars()
                     .take(140)
                     .collect();
-                json!({
+                // `ts` is when the task was created; `finished_at` (absent until it ends) is when its reply arrived,
+                // which is what a client compares with what its owner last read.
+                let mut last = json!({
                     "text": text,
                     "state": t.state,
                     "ts": t.ts,
-                })
+                });
+                if let Some(f) = t.finished_at {
+                    last["finished_at"] = json!(f);
+                }
+                last
             })
         };
         let mut v = json!({
@@ -562,7 +568,7 @@ pub(crate) fn update(
     approval: Option<String>,
     look: Option<CrewmateLook>,
     engine: Option<EngineConfig>,
-    project: Option<ProjectRef>,
+    project: Option<Option<ProjectRef>>,
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
@@ -578,7 +584,7 @@ pub(crate) fn update(
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
     let before = crewmate.clone();
-    let project_given = project.is_some();
+    let project_given = matches!(project, Some(Some(_)));
     if let Some(n) = name {
         let name = valid_name(&n)?;
         if name != crewmate.name {
@@ -609,20 +615,25 @@ pub(crate) fn update(
     if let Some(e) = engine {
         crewmate.engine = Some(e);
     }
-    if let Some(p) = project {
-        // A folder must exist on this computer now, not fail every later task ("Something else" was saved as
-        // a folder by the setup once). The same check project::prepare runs before each task.
-        if let ProjectRef::Path { path } = &p {
-            project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
+    match project {
+        // `null`: unlink. The crewmate keeps working without a project, as one created without it does.
+        Some(None) => crewmate.project = None,
+        Some(Some(p)) => {
+            // A folder must exist on this computer now, not fail every later task ("Something else" was saved as
+            // a folder by the setup once). The same check project::prepare runs before each task.
+            if let ProjectRef::Path { path } = &p {
+                project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
+            }
+            check_folder(hub, &crewmate.id, Some(&p))?;
+            // A member's checkout is one of its group's repositories (#806). A folder names no repository.
+            if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
+                && let Some(outside) = g.outside(Some(&p), &[])
+            {
+                return Err(super::groups::project_outside(&g, &outside).into());
+            }
+            crewmate.project = Some(p);
         }
-        check_folder(hub, &crewmate.id, Some(&p))?;
-        // A member's checkout is one of its group's repositories (#806). A folder names no repository.
-        if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
-            && let Some(outside) = g.outside(Some(&p), &[])
-        {
-            return Err(super::groups::project_outside(&g, &outside).into());
-        }
-        crewmate.project = Some(p);
+        None => {}
     }
     // Outer Some = caller wants to change setup_step; inner None = clear it.
     if let Some(step) = setup_step {

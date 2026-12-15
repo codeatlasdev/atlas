@@ -153,7 +153,8 @@ class Workspace {
 	}
 
 	removeWorktree(id: string) {
-		const ptys = this.tabsOf(id).flatMap((t) => (t.pty ? [t.pty] : []));
+		// A watched pty is a crewmate's: it keeps running when the worktree goes.
+		const ptys = this.tabsOf(id).flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
 		this.doc.tabs = this.doc.tabs.filter((t) => t.worktreeId !== id);
 		for (const pty of ptys) this.#forgetPty(pty);
@@ -372,14 +373,15 @@ class Workspace {
 		const t = this.tab(tabId);
 		if (!t) return false;
 		if (pinned(t) && !force) return false;
-		if (killPty && t.pty) {
+		if (killPty && t.pty && !t.watch) {
 			this.#forgetPty(t.pty, tabId);
 			void host.ptyKill(t.pty).catch(() => {});
 		}
 		if (t.kind === "browser") void invoke("browser_close", { tab: t.id }).catch(() => {});
 		const g = this.group(t.groupId);
 		const i = g ? g.order.indexOf(tabId) : -1;
-		const snap = snapshot(t, i);
+		// Reopening would start a new terminal with the agent's argv, not watch the task again.
+		const snap = t.watch ? null : snapshot(t, i);
 		if (snap) this.doc.closed[t.worktreeId] = pushClosed(this.doc.closed[t.worktreeId] ?? [], snap);
 		if (g) {
 			g.order = g.order.filter((x) => x !== tabId);
@@ -511,6 +513,36 @@ class Workspace {
 		}
 	}
 
+	/**
+	 * Show a terminal that already runs (a crewmate's task) as a tab of the selected worktree (else the first one that is
+	 * not archived), or focus the tab that already shows it. Watching never owns the pty: see `Tab.watch`. Returns the
+	 * tab, or `undefined` when there is no worktree to hold it.
+	 */
+	watchPty(p: PtySummary, label: string): Tab | undefined {
+		const shown = this.doc.tabs.find((t) => t.pty === p.pty && t.watch);
+		const w =
+			this.worktree(shown?.worktreeId) ?? this.selected ?? this.doc.worktrees.find((x) => !x.archived);
+		if (!w) return;
+		this.ptys[p.pty] = p;
+		this.titles[p.pty] = tabTitle(p.title);
+		if (p.exited) this.exited[p.pty] = p.exited.code;
+		this.appMode = "ide";
+		this.view = "worktree";
+		this.select(w.id);
+		if (shown) {
+			this.activate(shown.id);
+			return shown;
+		}
+		return this.openTab(w.id, {
+			kind: "terminal",
+			label,
+			pty: p.pty,
+			argv: p.argv,
+			cwd: p.cwd,
+			watch: { host: p.host ?? "local" },
+		});
+	}
+
 	/** A host failure folds into the one outage toast; anything else is an ordinary error toast. */
 	fail(e: unknown) {
 		const m = errText(e);
@@ -521,7 +553,7 @@ class Workspace {
 	/** Recreate the pty of an ended terminal tab with its original argv/cwd. */
 	async restart(tabId: string) {
 		const t = this.tab(tabId);
-		if (!t || t.kind !== "terminal") return;
+		if (!t || t.kind !== "terminal" || t.watch) return;
 		// A Restart on a host that is down can only fail the same way: say so once, change nothing.
 		if (this.hostDown) {
 			void errors.captureHost(this.hostError ?? m.errors_headline_host_title());

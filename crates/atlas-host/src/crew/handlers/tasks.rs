@@ -179,6 +179,24 @@ pub(crate) fn cancel(
     Ok(json!({}))
 }
 
+/// `CrewAttentionDismiss`: a failed task the owner has seen leaves the attention list.
+pub(crate) fn attention_dismiss(hub: &Hub, id: &str, task: &str) -> Result<Value, String> {
+    hub.crew
+        .store
+        .update_task(id, task, |t| {
+            if t.state != TaskState::Failed {
+                return Err(format!("task {task} did not fail: nothing to dismiss"));
+            }
+            t.acknowledged = true;
+            Ok(())
+        })?
+        .ok_or_else(|| format!("task {task} not found"))?;
+    if let Some(hub) = hub.crew.hub_arc() {
+        hub.crew.attention.poke(hub.clone());
+    }
+    Ok(json!({}))
+}
+
 /// `CrewmateBudgetRaise`: "raise for today" without a card. The tasks parked on a budget card go on (`budget::raise`).
 pub(crate) fn budget_raise(
     hub: &Hub,

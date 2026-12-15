@@ -153,3 +153,60 @@ export function buildOpencodeConfig(opts: {
 	};
 	return JSON.stringify(config, null, 2) + "\n";
 }
+
+// ─── reading a saved provider back ───────────────────────────────────────────
+
+/** What a server's saved custom provider says, read back from the file the builders above wrote (never the key). */
+export interface SavedProvider {
+	baseUrl: string;
+	apiFormat: ApiFormat;
+	/** "" for an engine whose config names no model (claude). */
+	model: string;
+}
+
+/**
+ * The provider a config file holds, or null when it is not ours (no `atlas_gateway` block, or no URL in it).
+ * `text` is the engine's file as `buildOmpModelsYml`, `buildClaudeEnvLines` (only its `ANTHROPIC_BASE_URL` line),
+ * `buildCodexConfigToml` or `buildOpencodeConfig` (without its `apiKey` line) wrote it.
+ */
+export function parseProviderConfig(agentId: string, text: string): SavedProvider | null {
+	const first = (re: RegExp) => re.exec(text)?.[1]?.trim() ?? "";
+	switch (agentId) {
+		case "omp": {
+			if (!text.includes(`${PROVIDER_ID}:`)) return null;
+			const baseUrl = first(/^\s*baseUrl:\s*(\S+)/m);
+			if (!baseUrl) return null;
+			return {
+				baseUrl,
+				apiFormat: first(/^\s*api:\s*(\S+)/m) === "anthropic-messages" ? "anthropic" : "openai",
+				model: first(/^\s*-\s*id:\s*(\S+)/m),
+			};
+		}
+		case "claude": {
+			const baseUrl = first(/^ANTHROPIC_BASE_URL=(\S+)/m);
+			return baseUrl ? { baseUrl, apiFormat: "anthropic", model: "" } : null;
+		}
+		case "codex": {
+			if (!text.includes(`model_provider = "${PROVIDER_ID}"`)) return null;
+			const baseUrl = first(/^base_url\s*=\s*"([^"]+)"/m);
+			if (!baseUrl) return null;
+			return {
+				baseUrl,
+				apiFormat: "openai",
+				model: first(new RegExp(`^model\\s*=\\s*"${PROVIDER_ID}/([^"]+)"`, "m")),
+			};
+		}
+		case "opencode": {
+			if (!text.includes(`"${PROVIDER_ID}"`)) return null;
+			const baseUrl = first(/"baseURL"\s*:\s*"([^"]+)"/);
+			if (!baseUrl) return null;
+			return {
+				baseUrl,
+				apiFormat: text.includes("@ai-sdk/anthropic") ? "anthropic" : "openai",
+				model: first(/"models"\s*:\s*\{\s*"([^"]+)"/),
+			};
+		}
+		default:
+			return null;
+	}
+}

@@ -5,15 +5,17 @@
  * creates the crewmate.
  */
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
 const HOST = "ssh:atlas-crew@box";
 let calls: string[] = [];
+let offline = false;
 
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name: string, a: Record<string, unknown> = {}) => {
+		if (name === "crew_agent_check" && offline) throw "ssh: connect to host box port 22: Operation timed out";
 		if (name === "crew_agent_check")
 			return { installed: a.agentId === "omp", signed_in: a.agentId === "omp" };
 		if (name !== "host_call") return null;
@@ -44,11 +46,14 @@ let done: () => void;
 let opened: unknown[];
 beforeEach(() => {
 	calls = [];
+	offline = false;
 	opened = [];
 	crew.servers = [{ key: HOST, name: "box", ok: true, crewmates: [] }];
 	spyOn(crewNav, "openChat").mockImplementation(async (...a) => void opened.push(a));
 });
+// `crewNav` is a singleton every later file of a run shares: its stubbed `openChat` goes back when each test ends.
 afterEach(() => {
+	mock.restore();
 	done?.();
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });
@@ -123,4 +128,29 @@ test("Cancel on the offer card closes the panel and creates nothing", async () =
 	cancel.click();
 	expect(closed).toHaveLength(1);
 	expect(calls).not.toContain("crewmate_create");
+}, 20_000);
+
+// The VPN is off: the panel used to vanish and open the first-run onboarding (which can install a duplicate server).
+test("an unreachable server says so in the chat with a Retry, and the panel stays", async () => {
+	offline = true;
+	const { target, closed } = open();
+	await until_(() => target.querySelector("[role=alert]"), "the crewmate's message");
+	expect(target.querySelector("[role=alert]").textContent).toContain("Operation timed out");
+	expect(closed, "the panel did not close").toHaveLength(0);
+	expect(document.querySelector("[data-testid=crew-onboarding]")).toBeNull();
+
+	offline = false;
+	button(target, "Retry").click();
+	await until_(() => button(target, "Fix failing CI"), "the first question after the retry");
+	expect(target.querySelector("[role=alert]")).toBeNull();
+}, 20_000);
+
+// The sidebar reads a failed server again by itself; the conversation waiting on it follows, without a click.
+test("an unreachable server that answers again picks the conversation up by itself", async () => {
+	crew.servers = [{ key: HOST, name: "box", ok: false, conn: "unreachable", crewmates: [] }];
+	const { target } = open();
+	await until_(() => target.querySelector("[role=alert]"), "the crewmate's message");
+	crew.servers = [{ key: HOST, name: "box", ok: true, conn: "ok", crewmates: [] }];
+	await until_(() => button(target, "Fix failing CI"), "the first question after the retry");
+	expect(target.querySelector("[role=alert]")).toBeNull();
 }, 20_000);

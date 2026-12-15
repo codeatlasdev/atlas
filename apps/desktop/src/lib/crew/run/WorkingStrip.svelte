@@ -5,7 +5,8 @@
 -->
 <script lang="ts">
 	import { ChevronDown, ChevronRight } from "@lucide/svelte";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { showView } from "#lib/crew/crewViews.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -13,11 +14,11 @@
 	const MAX_ROWS = 4;
 	let open = $state(false);
 	const working = $derived(crew.working);
+	/** What the Needs you view lists and the board's column holds: one list, one count. */
 	const waiting = $derived(crew.attentionEntries.length);
 
 	function openCrewmate(hostKey: string, id: string) {
-		crewView.value = "chat";
-		void crew.select(hostKey, id);
+		void crewNav.openChat(hostKey, id);
 	}
 </script>
 
@@ -40,7 +41,7 @@
 				</button>
 			{/if}
 			{#if waiting > 0}
-				<button class="needs" onclick={() => (crewView.value = "attention")}>
+				<button class="needs" onclick={() => showView("attention")}>
 					{m.crew_run_needs_you_count({ count: waiting })}
 				</button>
 			{/if}

@@ -140,7 +140,11 @@ describe("the crewmate's own question (AGUI F1)", () => {
 		// The card is gone; the question and the pick are two messages of the conversation.
 		expect(t.querySelector(".ask-card")).toBeNull();
 		expect(t.querySelector(".ask-pair .bubble.in").textContent).toBe("Deploy to which environment?");
-		const mine = [...t.querySelectorAll(".msg-out .bubble.out")].map((b) => b.textContent);
+		// The words of each bubble, exactly: a request's bubble folds, so its text is in `.fold-body` (the bubble also holds
+		// the fold's "Show more" once it is tall).
+		const mine = [...t.querySelectorAll(".msg-out .bubble.out")].map(
+			(b) => (b.querySelector(".fold-body") ?? b).textContent,
+		);
 		expect(mine).toEqual(["pick a deploy target", "Staging"]);
 	});
 
@@ -229,7 +233,12 @@ describe("the honest working line (AGUI F2)", () => {
 		crewmate = {
 			...crewmate,
 			running_task: { id: "task-asking", pane: "p" },
-			pending_approval: { req: "req-1", pane_key: "p", tool_name: "Bash", tool_input: { command: "ls" } },
+			pending_approval: {
+				req: "req-1",
+				pane_key: "crew:crewmate-fixture:task-asking",
+				tool_name: "Bash",
+				tool_input: { command: "ls" },
+			},
 		};
 		const prompt = show(running());
 		expect(prompt.querySelector(".approval-bubble")).not.toBeNull();
@@ -252,7 +261,12 @@ describe("the honest working line (AGUI F2)", () => {
 		crewmate = {
 			...crewmate,
 			running_task: { id: "task-asking", pane: "p" },
-			pending_approval: { req: "req-9", pane_key: "p", tool_name: "Edit", tool_input: { file_path: "a.ts" } },
+			pending_approval: {
+				req: "req-9",
+				pane_key: "crew:crewmate-fixture:task-asking",
+				tool_name: "Edit",
+				tool_input: { file_path: "a.ts" },
+			},
 		};
 		const t = show(running(), {}, Harness);
 		await settle();
@@ -362,10 +376,7 @@ describe("the result card (competitor #8)", () => {
 		expect(pr.getAttribute("href")).toBe("https://github.com/o/r/pull/12");
 	});
 
-	test("Follow up puts a lead-in in the message box, keeps what was typed, and Retry sends the request again", async () => {
-		// Retry sends the task again with its images (`retryTask`, the chat's own tests cover what it sends).
-		const retried = [];
-		chat.retryTask = async (x) => void retried.push(x.prompt);
+	test("Follow up puts a lead-in in the message box and keeps what was typed; a finished task is never run again from its card", async () => {
 		const composer = document.createElement("textarea");
 		composer.setAttribute("data-composer", "task");
 		const t = show(finished());
@@ -377,8 +388,7 @@ describe("the result card (competitor #8)", () => {
 		chat.prompt = "my own words";
 		button(t, "Follow up").click();
 		expect(chat.prompt).toBe("my own words");
-		button(t, "Retry").click();
-		expect(retried).toEqual(["pick a deploy target"]);
+		expect(button(t, "Retry")).toBeUndefined();
 	});
 
 	test("no pull request link when the result names none", () => {
@@ -420,8 +430,10 @@ describe("the failure card (competitor #11, AGUI F9)", () => {
 		button(t, "Retry").click();
 		expect(retried).toEqual(["pick a deploy target"]);
 		button(t, "Edit request").click();
+		await settle();
 		expect(chat.prompt).toBe("pick a deploy target");
-		expect(button(t.querySelector(".outcome"), "Open terminal")).toBeDefined();
+		// The task has ended: its pty is gone, so there is no terminal to open.
+		expect(button(t.querySelector(".outcome"), "Open terminal")).toBeUndefined();
 	});
 
 	test("no terminal for a task that has no pane", () => {

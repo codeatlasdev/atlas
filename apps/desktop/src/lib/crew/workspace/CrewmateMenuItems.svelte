@@ -6,6 +6,7 @@
 	 */
 	import {
 		Archive,
+		FolderInput,
 		ArchiveRestore,
 		MessageSquare,
 		Palette,
@@ -31,6 +32,7 @@
 	import { type ContextAction, handleContextAction, handleMode } from "#lib/crew/workspace/actions.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { moveToGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { hostKey, crewmate }: { hostKey: string; crewmate: Crewmate } = $props();
@@ -39,6 +41,8 @@
 	const isFirstMate = $derived(firstMate.is(hostKey, crewmate.id));
 	const mode = $derived(modeOf(crewmate));
 	const modes = $derived(selectableModes(crew.policyOf(hostKey)));
+	/** A server that has groups can move a crewmate between them. */
+	const hasGroups = $derived((crew.servers.find((h) => h.key === hostKey)?.groups?.length ?? 0) > 0);
 
 	const run = (action: ContextAction) => void handleContextAction(hostKey, crewmate.id, action);
 </script>
@@ -75,6 +79,13 @@
 		{/each}
 	</DropdownMenuRadioGroup>
 </DropdownMenuSub>
+
+{#if hasGroups}
+	<DropdownMenuItem onclick={() => void moveToGroup(hostKey, crewmate.id)}>
+		{#snippet icon()}<FolderInput size={14} />{/snippet}
+		{m.crew_nav_menu_move_to_group()}
+	</DropdownMenuItem>
+{/if}
 
 <DropdownMenuSeparator />
 <DropdownMenuItem onclick={() => run("first_mate")}>

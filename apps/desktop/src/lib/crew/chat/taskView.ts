@@ -1,12 +1,26 @@
 /**
- * Owns: pure display helpers for the task thread: time/size formatting, markdown collapse, the approval-request
+ * Owns: pure display helpers for the task thread: time/size formatting, the approval-request
  * summary, date separators and the "who started this task" label. No Svelte, no stores.
  */
+import type { TaskSource } from "#lib/crew.ts";
 import { dateTime, formatNumber, relative, upperFirst } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
-/** A reply longer than this many lines is folded behind "Show more". */
-export const COLLAPSE_LINES = 12;
+/** Where a task came from, in words, when it was not typed here: absent for the desktop (and for a delegation, the thread says who). */
+export function sourceLabel(source: TaskSource): string | undefined {
+	switch (source) {
+		case "mobile":
+			return m.crew_chat_task_source_mobile();
+		case "telegram":
+			return m.crew_chat_task_source_telegram();
+		case "routine":
+			return m.crew_chat_task_source_routine();
+		case "trigger":
+			return m.crew_chat_task_source_trigger();
+		default:
+			return undefined;
+	}
+}
 
 export function fmtTime(tsMs: number): string {
 	return dateTime(tsMs, { hour: "2-digit", minute: "2-digit" });
@@ -40,15 +54,6 @@ export function fmtDate(tsMs: number, today: Date = new Date()): string {
 export function needsDateSeparator(tasks: Array<{ ts: number }>, groupStart: boolean, i: number): boolean {
 	if (!groupStart || i <= 0) return false;
 	return new Date(tasks[i].ts).toDateString() !== new Date(tasks[i - 1].ts).toDateString();
-}
-
-export function shouldCollapse(text: string): boolean {
-	return text.split("\n").length > COLLAPSE_LINES;
-}
-
-/** The part of `text` shown while a long reply is folded. */
-export function collapsedText(text: string): string {
-	return text.split("\n").slice(0, COLLAPSE_LINES).join("\n");
 }
 
 /** What hostd says it left out of an event: the size and SHA-256 of a tool input too large to keep in it. */
@@ -124,9 +129,15 @@ export function formatApprovalInput(toolName: string, toolInput: unknown): strin
 	return headKey ? [escapeUnseen(inp[headKey] as string, true), ...lines].join("\n") : lines.join("\n");
 }
 
-/** Keys of the per-task "expanded" set: one set holds the folded/full flags of every reply. */
+/** Keys of the per-task "expanded" set: one set holds the folded/full flags of every reply and prompt. */
 export const expandKey = {
 	full: (id: string) => `${id}:full`,
+	/** A long reply, past what fits unfolded (`Foldable`). */
+	reply: (id: string) => `${id}:reply`,
+	/** A long request of yours. */
+	prompt: (id: string) => `${id}:prompt`,
+	/** The last message of a task that was stopped. */
+	partial: (id: string) => `${id}:partial`,
 };
 
 /** Immutable toggle for a `$state<Set>`: returns a new set with `key` added (on) or removed (off). */

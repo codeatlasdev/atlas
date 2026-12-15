@@ -91,7 +91,7 @@ describe("Enter", () => {
 });
 
 describe("Escape", () => {
-	test("in an empty box offers to stop the running task", () => {
+	test("in an empty box stops the running task", () => {
 		const { box, calls } = setup({ value: "" });
 		const e = key(box, { key: "Escape" });
 		expect(calls.stopped).toBe(1);
@@ -119,32 +119,43 @@ describe("Escape", () => {
 	});
 });
 
-describe("steer hint", () => {
-	test("appears when working=true and the box is focused with text", () => {
+describe("Stop in the box", () => {
+	const stopBtn = (t) => t.querySelector("button.box-stop");
+
+	test("while the crewmate works and nothing is typed, the send arrow is a Stop that stops with no question", () => {
+		const { target, calls } = setup({ working: true, value: "" });
+		expect(target.querySelector("button[aria-label=Send]")).toBeNull();
+		stopBtn(target).click();
+		expect(calls.stopped).toBe(1);
+	});
+
+	test("typing brings the send arrow back: the draft is sent, never lost to a Stop", () => {
+		const { target, calls } = setup({ working: true, value: "and then deploy" });
+		expect(stopBtn(target)).toBeNull();
+		target.querySelector("button[aria-label=Send]").click();
+		expect(calls.sent).toBe(1);
+		expect(calls.stopped).toBe(0);
+	});
+
+	test("an idle crewmate, or a task nobody can stop, has no Stop", () => {
+		expect(stopBtn(setup({ working: false, value: "" }).target)).toBeNull();
+		done();
+		expect(stopBtn(setup({ working: true, value: "", onstop: undefined }).target)).toBeNull();
+	});
+
+	test("once asked it says Stopping… and neither the button nor Escape can ask again", () => {
+		const { target, box, calls } = setup({ working: true, value: "", stopping: true });
+		const b = stopBtn(target);
+		expect(b.getAttribute("aria-label")).toBe("Stopping…");
+		expect(b.disabled).toBe(true);
+		b.click();
+		key(box, { key: "Escape" });
+		expect(calls.stopped).toBe(0);
+	});
+
+	test("there is no steer hint: Enter does one thing", () => {
 		const { target, box } = setup({ working: true, value: "steer me" });
-		// Focus the textarea to trigger the hint
 		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
-		flushSync();
-		expect(target.querySelector(".steer-hint")).not.toBeNull();
-	});
-
-	test("absent when working=false (idle crewmate)", () => {
-		const { target, box } = setup({ working: false, value: "type something" });
-		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
-		flushSync();
-		expect(target.querySelector(".steer-hint")).toBeNull();
-	});
-
-	test("absent when the box is empty even if working", () => {
-		const { target, box } = setup({ working: true, value: "" });
-		box.dispatchEvent(new FocusEvent("focus", { bubbles: true }));
-		flushSync();
-		expect(target.querySelector(".steer-hint")).toBeNull();
-	});
-
-	test("absent when not focused even if working with text", () => {
-		const { target } = setup({ working: true, value: "ready to send" });
-		// No focus event fired — box defaults to unfocused
 		flushSync();
 		expect(target.querySelector(".steer-hint")).toBeNull();
 	});

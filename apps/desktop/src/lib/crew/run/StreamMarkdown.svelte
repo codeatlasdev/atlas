@@ -5,14 +5,14 @@
 -->
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import { renderMarkdown } from "#lib/viewers/markdown.ts";
+	import { renderReply } from "#lib/viewers/markdown.ts";
 
 	let { text, open }: { text: string; open: boolean } = $props();
 
 	let html = $state("");
 	let primed = false;
 	let frame = 0;
-	const render = (t: string) => renderMarkdown(t, "", false);
+	const render = renderReply;
 
 	$effect(() => {
 		const t = text;

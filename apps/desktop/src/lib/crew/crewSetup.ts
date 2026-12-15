@@ -23,6 +23,8 @@ export type RecruitStep = "role" | "project" | "name" | "engine" | "mode" | "off
 /** The limits hostd enforces (`valid_name`, `check_role`): the composer shows them before hostd has to refuse. */
 export const NAME_MAX = 40;
 export const ROLE_MAX = 2000;
+/** How long an answer to the name question can be: a name, or a sentence that says it and the job. */
+const SENTENCE_MAX = 300;
 
 // ─── roles ────────────────────────────────────────────────────────────────────
 
@@ -272,7 +274,8 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 				step,
 				text: m.crew_workspace_setup_ask_name(),
 				chips: nameSuggestions(ctx.role, ctx.taken, ctx.nameRound),
-				input: { placeholder: m.crew_recruit_placeholder_name(), max: NAME_MAX },
+				// A sentence is an answer too ("Você é o Carlos e vai revisar…"): the box takes one; NAME_MAX is checked on the name read from it.
+				input: { placeholder: m.crew_recruit_placeholder_name(), max: SENTENCE_MAX },
 			};
 		case "engine":
 			return {

@@ -161,6 +161,39 @@ async fn a_flood_of_authenticated_bodies_does_not_refuse_a_github_delivery() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A call refused before its body is read (here `401`, as `429 task_calls` is) gets its answer even when the body arrives
+// after the refusal was written: the server drains it before closing. A close with the body unread is a reset on the client,
+// which loses the answer it had (seen as a CI flake of `one_task_holding_its_share_does_not_refuse_a_sibling_task` on macOS).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_written_before_the_body_arrives_still_reaches_the_client() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let (port, _) = endpoint(&dir);
+    let body = vec![b'x'; 64 * 1024];
+    let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+        .await
+        .unwrap();
+    let head = format!(
+        "POST /hook/omp HTTP/1.1\r\nX-Atlas-Hook-Token: wrong\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    // The server answers from the head alone; the body comes after it has.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.write_all(&body).await.ok();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut reply = String::new();
+    let read = tokio::time::timeout(atlas_core::scaling::HANG, s.read_to_string(&mut reply))
+        .await
+        .expect("no answer");
+    assert!(
+        read.is_ok() && reply.starts_with("HTTP/1.1 401"),
+        "the refusal was lost ({read:?}): {reply:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
 /// An `ask` call of task `task`, made with the task's own token: held until it is answered.
 fn ask_as(
     dir: &Path,

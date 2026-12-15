@@ -31,6 +31,9 @@ const GITHUB_MAX_BODY: usize = 2 * 1024 * 1024;
 /// How long a client may take to send its request line and headers, and then its body. A hook call or a delivery from the
 /// loopback or a gateway address arrives at once; one that does not is not served (#1046).
 const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long a connection answered before its body was read (a refusal) is kept to take in the rest of that body. Closed with
+/// bytes unread, it is a reset on the client, which then loses the answer it was sent.
+const LINGER: std::time::Duration = std::time::Duration::from_secs(2);
 /// The most bytes of a request line and headers read; more is refused (the line of a client that never ends it is not buffered).
 const MAX_HEAD: u64 = 16 * 1024;
 /// The most connections of one owner (see [`Guard`]) on one address that have not finished sending their request at once. A
@@ -829,18 +832,26 @@ async fn serve(
         };
         looked = Some(found);
     }
-    let (status, body) = if method.as_str() != "POST" {
-        ("405 Method Not Allowed", String::new())
+    // Refused from the head alone: the body, if the client sends one, is still unread when the answer is written.
+    let refused = if method.as_str() != "POST" {
+        Some(("405 Method Not Allowed", String::new()))
     } else if caller.is_none() {
-        ("401 Unauthorized", String::new())
+        Some(("401 Unauthorized", String::new()))
     } else if len > MAX_BODY {
-        ("413 Payload Too Large", String::new())
-    } else if let Some(reason) = over {
-        too_many_calls(reason)
+        Some(("413 Payload Too Large", String::new()))
     } else {
+        over.map(too_many_calls)
+    };
+    if let Some((status, body)) = refused {
+        respond(&mut w, status, &body).await?;
+        linger(&mut w, &mut r, &slot, len).await;
+        return Ok(());
+    }
+    let (status, body) = {
         let Some(body_bytes) = slot.body(&mut r, len, Body::Hook).await? else {
-            drop(slot);
-            return respond(&mut w, "503 Service Unavailable", "").await;
+            respond(&mut w, "503 Service Unavailable", "").await?;
+            linger(&mut w, &mut r, &slot, len).await;
+            return Ok(());
         };
         // Everything the client sends has arrived: from here it may wait as long as its prompt does.
         drop(slot);
@@ -913,6 +924,27 @@ async fn serve(
         }
     };
     respond(&mut w, status, &body).await
+}
+
+/// After an answer written before the body was read (a refusal): the client may still be sending it. Shut the write side (the
+/// answer is whole) and take in what comes, up to `len` bytes (no more than [`MAX_BODY`]), for at most [`LINGER`], while the
+/// connection keeps its place in the pool (a displaced one stops at once). Nothing is kept: the bytes go to a sink.
+async fn linger(
+    w: &mut tokio::net::tcp::OwnedWriteHalf,
+    r: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
+    slot: &Slot,
+    len: usize,
+) {
+    if w.shutdown().await.is_err() {
+        return;
+    }
+    let mut rest = r.take(len.min(MAX_BODY) as u64);
+    let mut sink = tokio::io::sink();
+    tokio::select! {
+        biased;
+        _ = tokio::time::timeout(LINGER, tokio::io::copy(&mut rest, &mut sink)) => {}
+        () = slot.displaced.notified() => {}
+    }
 }
 
 /// A request's line and the headers that matter here.

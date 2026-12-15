@@ -11,7 +11,7 @@
 	import type { Dictation, Target } from "#lib/crew/voice/dictation.svelte.ts";
 	import { DICTATION_STROKE, clock, endsDictationHold, isDictationKey } from "#lib/crew/voice/key.ts";
 	import { dictationKey } from "#lib/crew/voice/mode.svelte.ts";
-	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
+	import { IS_MAC, kbd, label as keyLabel } from "#lib/keys.ts";
 	import ImageThumb from "./ImageThumb.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -29,16 +29,20 @@
 		/** Images waiting to be sent, shown above the box. */
 		images?: PendingImage[];
 		onremoveimage?: (index: number) => void;
-		/** Tasks waiting behind the running one; a hint under the pill when above zero. */
+		/** Tasks waiting behind the running one; a hint under the box when above zero. */
 		queued?: number;
 		/** Controls under the box, on the left (the chat's permission-mode picker). */
 		footer?: Snippet;
 		/** The microphone: hold to talk, the text lands in the box. Without it there is no mic button. */
 		dictation?: Dictation;
+		/** The crewmate is running a task: show the steer-vs-queue hint when the user starts typing. */
+		working?: boolean;
 		/** Nothing can be typed or sent (an archived crewmate takes no tasks); `placeholder` says why. */
 		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
 		dictationUnsupported?: boolean;
+		/** Escape in an empty box offers to stop the running task (the chat's confirm). Without it Escape does nothing here. */
+		onstop?: () => void;
 		onsend: () => void;
 	}
 
@@ -55,7 +59,9 @@
 		footer,
 		dictation,
 		dictationUnsupported = false,
+		working = false,
 		disabled = false,
+		onstop,
 		onsend,
 	}: Props = $props();
 
@@ -130,7 +136,19 @@
 		dictation?.letGo();
 	}
 
+	/** The one send rule: never an empty draft, never while disabled or busy; the box keeps the focus after. */
+	function submit() {
+		if (!value.trim() || disabled || busy) return;
+		onsend();
+		box?.focus();
+	}
+
 	const shortcut = keyLabel(DICTATION_STROKE, IS_MAC);
+	/** Steer hint keys: Enter steers, Cmd/Ctrl+Enter queues. */
+	const steerHintSendKey = kbd("enter", IS_MAC);
+	const steerHintQueueKey = kbd("cmd-enter", IS_MAC);
+	/** Show the steer hint when working and the user has typed something (or is focused with something in the box). */
+	const showSteerHint = $derived(working && focused && !!value.trim());
 
 	/** Fit the box to its text on every change of `value`, typed or set by code. Growing only on `input`
 	 *  left the box two lines tall after a send cleared it, and after a pick or "edit" filled it. */
@@ -209,10 +227,10 @@
 	{/if}
 	<!-- Start, stop, auto-stop and the insertion, said once each for a screen reader. -->
 	<div class="sr-only" role="status" aria-live="polite">{dictation?.announce ?? ""}</div>
-	<div class="pill" class:focused role="group">
+	<div class="box" class:focused role="group">
 		{#if onfiles}
 			<button
-				class="pill-add"
+				class="box-add"
 				aria-label={m.crew_chat_composer_attach()}
 				disabled={disabled || images.length >= MAX_ATTACHMENTS}
 				onclick={() => picker?.click()}
@@ -236,7 +254,7 @@
 			/>
 		{/if}
 		<textarea
-			class="pill-input"
+			class="box-input"
 			bind:value
 			bind:this={box}
 			rows={1}
@@ -245,10 +263,15 @@
 			aria-label={label}
 			data-composer={hook}
 			onkeydown={(e) => {
+				// A key that belongs to an input method (the Enter that picks a candidate) is not ours.
+				if (e.isComposing || e.keyCode === 229) return;
 				if (dictationKeys(e)) return;
 				if (e.key === "Enter" && !e.shiftKey) {
 					e.preventDefault();
-					onsend();
+					submit();
+				} else if (e.key === "Escape" && onstop && !value.trim()) {
+					e.preventDefault();
+					onstop();
 				}
 			}}
 			onpaste={(e) => {
@@ -264,7 +287,7 @@
 			onblur={() => (focused = false)}></textarea>
 		{#if dictation}
 			<button
-				class="pill-mic"
+				class="box-mic"
 				class:live={dictation.listening}
 				aria-label={dictationUnsupported
 					? m.crew_voice_unsupported()
@@ -286,19 +309,23 @@
 			</button>
 		{/if}
 		<button
-			class="pill-send"
+			class="box-send"
 			class:active={!!value.trim()}
 			aria-label={m.crew_chat_composer_send()}
 			disabled={disabled || !value.trim() || busy}
-			onclick={onsend}
+			onclick={submit}
 		>
 			<ArrowUp size={15} />
 		</button>
 	</div>
-	{#if footer || queued > 0}
+	{#if footer || queued > 0 || showSteerHint}
 		<div class="foot">
 			{@render footer?.()}
-			{#if queued > 0}
+			{#if showSteerHint}
+				<div class="steer-hint">
+					{m.crew_chat_composer_hint_steer({ send_key: steerHintSendKey, queue_key: steerHintQueueKey })}
+				</div>
+			{:else if queued > 0}
 				<div class="queue-hint">{m.crew_chat_composer_queued_tasks({ count: queued })}</div>
 			{/if}
 		</div>
@@ -308,7 +335,7 @@
 <style>
 	.composer {
 		flex: none;
-		/* Same side inset as the thread, so the pill lines up with the bubbles above it. */
+		/* Same side inset as the thread, so the box lines up with the bubbles above it. */
 		padding: 8px clamp(24px, 5%, 64px) 20px;
 	}
 	.pending {
@@ -341,10 +368,10 @@
 	.pending-x:hover {
 		color: var(--ca-text-primary);
 	}
-	.pill-add:disabled {
+	.box-add:disabled {
 		opacity: 0.4;
 	}
-	.pill {
+	.box {
 		display: flex;
 		align-items: flex-end;
 		/* Raised, like Grok's composer: a sunken (darker than the page) pill read as a hole with faded edges. */
@@ -359,10 +386,10 @@
 		transition: border-color 120ms;
 		--composer-max-h: 192;
 	}
-	.pill.focused {
+	.box.focused {
 		border-color: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
 	}
-	.pill-add {
+	.box-add {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -378,11 +405,11 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-add:hover {
+	.box-add:hover {
 		background: color-mix(in oklab, var(--ca-outline-subtle) 80%, transparent);
 		color: var(--ca-text-primary);
 	}
-	.pill-input {
+	.box-input {
 		flex: 1;
 		min-width: 0;
 		background: none;
@@ -400,15 +427,15 @@
 		font-family: inherit;
 		field-sizing: content;
 	}
-	/* Without the "+" before it (the setup composer), the text starts at the pill's own edge: inset it so it clears the
+	/* Without the "+" before it (the setup composer), the text starts at the box's own edge: inset it so it clears the
 	   round end like the "+" does in the chat composer. */
-	.pill-input:first-child {
+	.box-input:first-child {
 		padding-left: 14px;
 	}
-	.pill-input::placeholder {
+	.box-input::placeholder {
 		color: var(--ca-text-secondary);
 	}
-	.pill-send {
+	.box-send {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -427,11 +454,11 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-send.active {
+	.box-send.active {
 		background: var(--crew, var(--ca-brand-main));
 		color: var(--ca-surface-base);
 	}
-	.pill-send:disabled:not(.active) {
+	.box-send:disabled:not(.active) {
 		opacity: 0.5;
 	}
 	.foot {
@@ -449,6 +476,21 @@
 		color: var(--ca-text-secondary);
 		text-align: right;
 	}
+	.steer-hint {
+		margin-left: auto;
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+		text-align: right;
+		animation: hint-fadein 120ms ease both;
+	}
+	@keyframes hint-fadein {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
 	.sr-only {
 		position: absolute;
 		width: 1px;
@@ -456,7 +498,7 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
-	.pill-mic {
+	.box-mic {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -474,15 +516,15 @@
 		user-select: none;
 		touch-action: none;
 	}
-	.pill-mic:hover:not(:disabled) {
+	.box-mic:hover:not(:disabled) {
 		color: var(--ca-text-primary);
 		background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
 	}
-	.pill-mic:disabled {
+	.box-mic:disabled {
 		opacity: 0.4;
 	}
 	/* Red and a stop square: the state is never colour alone. */
-	.pill-mic.live {
+	.box-mic.live {
 		color: var(--ca-semantic-error-contrast, #fff);
 		background: var(--ca-semantic-error);
 	}

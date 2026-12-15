@@ -124,10 +124,10 @@
     pt-BR: m
   note: '"o backoff" of restarts and reconnects'
 - term: first mate
-  dnt: true
+  pt-BR: imediato
   gender:
     pt-BR: m
-  note: a crewmate role in the Crew ("o first mate"); stays English in pt-BR
+  note: the crewmate pinned at the top of the Crew sidebar ("o imediato"), the sailing rank under the captain; translated since 1.5.0-alpha.29 because "first mate" read as unexplained English in the menu
 - term: hover
   dnt: true
   note: the LSP hover action; developers say it in English in IDE contexts ("hover e ir para a definição")

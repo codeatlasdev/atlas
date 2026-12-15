@@ -167,6 +167,13 @@ export const ROLE_KITS: {
 		kit: { hat: "none", tool: "magnifier", outfit: "tie", face: "round-glasses" },
 	},
 	{
+		id: "fixer",
+		get label() {
+			return m.crew_workspace_look_kit_fixer();
+		},
+		kit: { hat: "cap", tool: "wrench", outfit: "apron", face: "goggles" },
+	},
+	{
 		id: "lookout",
 		get label() {
 			return m.crew_workspace_look_kit_lookout();

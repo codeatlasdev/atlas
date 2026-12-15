@@ -234,3 +234,52 @@ fn contains_optional_null(v: &Value) -> bool {
             .any(|(k, x)| x.is_null() && !matches!(k.as_str(), "value" | "snapshot" | "event"))
     })
 }
+
+// An activity message is kept current: ACTIVITY_DELTA patches the content its snapshot gave (RFC 6902), as STATE_DELTA
+// patches the state. A patch that cannot apply is a warning, never a failed run.
+#[test]
+fn an_activity_delta_patches_the_activity_it_names() {
+    let run = |activity: Vec<Value>| {
+        let mut stream = vec![json!({"type": "RUN_STARTED", "threadId": "t", "runId": "r"})];
+        stream.extend(activity);
+        stream.push(json!({"type": "RUN_FINISHED", "threadId": "t", "runId": "r"}));
+        let (s, end) = replay(&stream);
+        end.unwrap();
+        s
+    };
+    let snapshot = json!({"type": "ACTIVITY_SNAPSHOT", "messageId": "a1", "activityType": "PLAN",
+        "content": {"steps": ["read"], "done": false}});
+    let s = run(vec![
+        snapshot.clone(),
+        json!({"type": "ACTIVITY_DELTA", "messageId": "a1", "activityType": "PLAN", "patch": [
+            {"op": "replace", "path": "/done", "value": true},
+            {"op": "add", "path": "/steps/-", "value": "write"}]}),
+    ]);
+    let m = s.messages.iter().find(|m| m.id == "a1").unwrap();
+    let super::types::Content::Parts(parts) = &m.content else {
+        panic!("{m:?}")
+    };
+    assert_eq!(parts[0]["activityType"], "PLAN");
+    assert_eq!(
+        parts[0]["content"],
+        json!({"steps": ["read", "write"], "done": true})
+    );
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+
+    // A patch that does not apply, and one for an activity nobody made, leave what is held and say so.
+    let s = run(vec![
+        snapshot,
+        json!({"type": "ACTIVITY_DELTA", "messageId": "a1", "activityType": "PLAN", "patch": [
+            {"op": "remove", "path": "/nope"}]}),
+        json!({"type": "ACTIVITY_DELTA", "messageId": "ghost", "activityType": "PLAN", "patch": []}),
+    ]);
+    let m = s.messages.iter().find(|m| m.id == "a1").unwrap();
+    let super::types::Content::Parts(parts) = &m.content else {
+        panic!("{m:?}")
+    };
+    assert_eq!(
+        parts[0]["content"],
+        json!({"steps": ["read"], "done": false})
+    );
+    assert_eq!(s.warnings.len(), 2, "{:?}", s.warnings);
+}

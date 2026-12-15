@@ -14,6 +14,7 @@
 //! | `approval_resolved` | `req`, `decision` (`allow`, `deny`, `timeout`), `source`     | it was answered, or nobody did     |
 //! | `phase`             | `phase`: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`; `on` (only with `waiting`): `card`, `call`, `question`, `child` | the task's phase changed |
 //! | `text`              | `text`                                                       | the final reply, once, as it settles |
+//! | `plan`              | `items`: `[{text, status}]`, `status` `pending`, `active` or `done` | the agent's checklist changed |
 //!
 //! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
 //!   agent's hooks and a headless engine's stream both pass, and so reads the same for every engine: `call_id` is the
@@ -21,6 +22,9 @@
 //!   ended (a hook that reports only that it ended), `duration_ms` is `null` for a call first heard of at its end. A
 //!   phase or a reply comes from the task itself, at the one place a task's change is broadcast
 //!   ([`Hub::broadcast_task`](crate::server::Hub::broadcast_task)).
+//! * **The plan is a snapshot.** A `plan` event is the whole checklist (at most 50 items of 160 characters, the crewmate's
+//!   secrets scrubbed), so the latest one wins; the same list is not pushed twice, and an empty `items` clears it. It
+//!   comes from the engine's own plan tool, normalized by [`run_plan`](crate::crew::run_plan).
 //! * **Never the call itself.** `summary` is one line of at most 80 characters (the command, the path), the crewmate's
 //!   secrets scrubbed first; the call's input never travels, and a held call is named by its request id and its tool
 //!   only. What a held call is for is `agent_approval`, which needs the `approve` scope.
@@ -45,6 +49,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::events;
+use super::run_plan::PlanItem;
 use super::store::{Task, TaskState, now_s};
 use crate::protocol::PUSH_RUN_EVENTS;
 use crate::server::Hub;
@@ -102,6 +107,10 @@ pub(crate) enum RunEvent {
     Text {
         text: String,
     },
+    /// The agent's checklist as it stands (a whole snapshot, see [`run_plan`](super::run_plan)).
+    Plan {
+        items: Vec<PlanItem>,
+    },
 }
 
 /// The phases of a task that are over.
@@ -152,6 +161,8 @@ struct State {
     seq: HashMap<String, (u64, u64)>,
     /// The last phase pushed for each task.
     phase: HashMap<String, (&'static str, Option<&'static str>)>,
+    /// The last plan pushed for each task: the same list again is not an event.
+    plan: HashMap<String, Vec<PlanItem>>,
 }
 
 /// The writer: numbers a task's events, stores each, and pushes it to the connections that asked.
@@ -184,8 +195,9 @@ impl RunLog {
                 .into_iter()
                 .filter(|(_, (p, _))| !settled(p))
                 .collect();
-            let State { seq, phase } = &mut *st;
+            let State { seq, phase, plan } = &mut *st;
             seq.retain(|task, _| phase.contains_key(task));
+            plan.retain(|task, _| phase.contains_key(task));
         }
         let (generation, last) = match st.seq.get(task_id) {
             Some(n) => *n,
@@ -214,6 +226,28 @@ impl RunLog {
     /// stored read already held (`seq`): nothing is missed in between.
     pub(crate) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<std::sync::Arc<Fed>> {
         self.feed.subscribe()
+    }
+
+    /// The plan of `task` as it stands: pushed unless it is the one the task already has.
+    pub(crate) fn emit_plan(
+        &self,
+        hub: &Hub,
+        crewmate_id: &str,
+        task_id: &str,
+        items: Vec<PlanItem>,
+    ) {
+        {
+            let mut st = self.state.lock();
+            if st
+                .plan
+                .get(task_id)
+                .map_or(items.is_empty(), |p| *p == items)
+            {
+                return;
+            }
+            st.plan.insert(task_id.to_string(), items.clone());
+        }
+        self.emit(hub, crewmate_id, task_id, RunEvent::Plan { items });
     }
 
     /// [`emit`](Self::emit) for a task named by a pane key, which is the agent's own word: only a task `crewmate_id`

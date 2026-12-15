@@ -1,6 +1,7 @@
 <script lang="ts">
 	/** WorkspaceEmpty — the right panel when no crewmate is selected: a calm horizon and the recruit button. */
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 </script>
 
@@ -35,8 +36,11 @@
 			<path d="M2 36 Q14 40 26 36 L24 34 L4 34 Z" fill="currentColor" opacity="0.32" />
 		</g>
 	</svg>
-	<p class="empty-calm">{m.crew_workspace_empty_no_crew_selected()}</p>
-	<p class="panel-empty-hint">{m.crew_workspace_empty_choose_a_crewmate_or_recruit()}</p>
+	<p class="empty-calm">
+		{crew.allCrewmates.length
+			? m.crew_workspace_empty_choose_or_recruit_another()
+			: m.crew_workspace_empty_choose_a_crewmate_or_recruit()}
+	</p>
 	<button class="btn-primary-pill" onclick={() => void recruit.start()} disabled={recruit.creating}>
 		{m.crew_workspace_empty_recruit_a_crewmate()}
 	</button>
@@ -53,12 +57,6 @@
 		padding: 32px;
 		text-align: center;
 	}
-	.panel-empty-hint {
-		font-size: 13px;
-		color: var(--ca-text-secondary);
-		margin: 0;
-	}
-
 	.btn-primary-pill {
 		margin-top: 8px;
 		height: 48px;

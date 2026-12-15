@@ -1,0 +1,101 @@
+{
+	"crew_live_approval_a_call": "a call",
+	"crew_live_approval_allowed": "Allowed {tool}",
+	"crew_live_approval_denied": "Denied {tool}",
+	"crew_live_approval_timed_out": "No one answered for {tool}: denied",
+	"crew_live_ask_from": "Question from {name}",
+	"crew_live_by_grant": "by a standing grant",
+	"crew_live_by_mode": "by the permission mode",
+	"crew_live_by_person": "by you",
+	"crew_live_by_policy": "by a policy",
+	"crew_live_edit_request": "Edit request",
+	"crew_live_failed_approval_expired": "A call waited for your approval and no one answered in time, so it was denied and the task stopped.",
+	"crew_live_failed_done_before": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} step finished before it stopped",
+				"countPlural=*": "{count} steps finished before it stopped"
+			}
+		}
+	],
+	"crew_live_failed_none": "It stopped before its first step finished.",
+	"crew_live_failed_session_gone": "Its session could not be found again after your answer, so the task could not continue.",
+	"crew_live_follow_up": "Follow up",
+	"crew_live_follow_up_prefix": "About this task ({task}): ",
+	"crew_live_has_question": "Has a question for you",
+	"crew_live_id_copied": "Task id copied",
+	"crew_live_menu_copy_id": "Copy task id",
+	"crew_live_menu_label": "Task actions",
+	"crew_live_read_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Read {count} file",
+				"countPlural=*": "Read {count} files"
+			}
+		}
+	],
+	"crew_live_searches": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Ran {count} search",
+				"countPlural=*": "Ran {count} searches"
+			}
+		}
+	],
+	"crew_live_used_tools": "Used {tools}",
+	"crew_live_used_tools_more": "Used {tools} and {count} more",
+	"crew_live_waiting_child": "Waiting for delegated work",
+	"crew_live_waiting_ok": "Waiting for your OK to run {tool}",
+	"crew_live_waiting_ok_call": "Waiting for your OK to run a call",
+	"crew_live_worked": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Worked for {time} · {count} step",
+				"countPlural=*": "Worked for {time} · {count} steps"
+			}
+		}
+	],
+	"crew_live_worked_steps": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Worked · {count} step",
+				"countPlural=*": "Worked · {count} steps"
+			}
+		}
+	]
+}

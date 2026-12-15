@@ -1,0 +1,19 @@
+{
+	"crew_nav_confirm_delete_working": "Delete \"{name}\"? Its running task is cancelled first. This cannot be undone.",
+	"crew_nav_confirm_group_pause": "Pause group {name}? Tasks running in it are cancelled and no new ones start until you resume.",
+	"crew_nav_confirm_pause_working": "Pause {name}? Its running task is cancelled. Tasks you send wait until you resume.",
+	"crew_nav_delete_failed": "Couldn't delete {name}: {reason}",
+	"crew_nav_header_open_profile": "Open the profile of {name}",
+	"crew_nav_header_starting": "Starting…",
+	"crew_nav_header_still_starting": "Still starting…",
+	"crew_nav_menu_customize_look": "Customize look",
+	"crew_nav_menu_make_first_mate": "Make first mate",
+	"crew_nav_menu_message": "Message",
+	"crew_nav_menu_mode": "Mode",
+	"crew_nav_menu_profile": "View profile",
+	"crew_nav_menu_remove_first_mate": "Remove first mate",
+	"crew_nav_presence_failed": "Failed",
+	"crew_nav_presence_needs_you_count": "{count} need you",
+	"crew_nav_presence_queued": "{count} queued",
+	"crew_nav_presence_stale": "No activity"
+}

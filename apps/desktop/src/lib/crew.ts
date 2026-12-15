@@ -196,7 +196,8 @@ export type ServiceTrigger = Trigger & { kind: { type: "service" } };
 // ─── Project linking ──────────────────────────────────────────────────────────
 
 export interface CrewmateProject {
-	name: string;
+	/** Only on a project this client built: hostd lists `{kind, url}` / `{kind, path}`. Read it with `projectName`. */
+	name?: string;
 	kind: "git" | "path";
 	/** Git remote URL (when kind === 'git'). */
 	url?: string;

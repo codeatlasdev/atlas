@@ -9,7 +9,7 @@ import {
 	applyChunk,
 	applySince,
 	hasStream,
-	liveText,
+	heardMessages,
 	parseTextChunk,
 	parseTextSince,
 	resumePoint,
@@ -51,7 +51,8 @@ describe("a reply that grows chunk by chunk", () => {
 		expect(state.messages[0].chars).toBe(35);
 		expect(state.messages[0].ended).toBe(true);
 		expect(state.messages[0].truncated).toBe(true);
-		expect(liveText(state)).toBe("Looking at the failing tests, ol\u00e1 \u2713");
+		// Where it stands among the numbered events: the first chunk's `after_seq`.
+		expect(state.messages[0].afterSeq).toBe(3);
 	});
 
 	test("a chunk already held, or one that overlaps what is held, changes nothing or adds only what is new", () => {
@@ -75,12 +76,12 @@ describe("a reply that grows chunk by chunk", () => {
 		expect(resumePoint(undefined, "message-1").offset).toBe(0);
 	});
 
-	test("a second message does not touch the first, and the thread shows the newest", () => {
+	test("a second message does not touch the first, and every message with text is kept, in order", () => {
 		const a = applyChunk(undefined, chunks[0]).state;
 		const b = applyChunk(a, { ...chunks[0], message_id: "message-2", text: "Next." }).state;
 		expect(b.messages.map((m) => m.text)).toEqual(["Looking at the", "Next."]);
-		expect(liveText(b)).toBe("Next.");
-		expect(liveText(undefined)).toBeUndefined();
+		expect(heardMessages(b).map((m) => m.text)).toEqual(["Looking at the", "Next."]);
+		expect(heardMessages(undefined)).toEqual([]);
 	});
 
 	test("a push that is not a chunk is not one", () => {

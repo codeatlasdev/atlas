@@ -548,6 +548,9 @@ void main() {
       await settle(t);
       final call = _computer.calls('crewmate_create').single;
       expect(call['agent'], 'codex');
+      expect(call['engine'], {
+        'kind': 'codex',
+      }, reason: 'made headless, as on the desktop');
       expect(call['mode'], 'bypass');
       await _unmount(t);
     });

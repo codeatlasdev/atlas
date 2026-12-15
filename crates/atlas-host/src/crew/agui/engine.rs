@@ -23,10 +23,10 @@ use super::config::{self, Config, Open, Status, Thread, Tools};
 use super::consume::{End, Stream};
 use super::sse::Decoder;
 use super::types::{
-    Content, Context, FunctionCall, Interrupt, Message, PROTOCOL_VERSION, ResumeEntry,
+    Body, Content, Context, Event, FunctionCall, Interrupt, Message, PROTOCOL_VERSION, ResumeEntry,
     RunAgentInput, TokenUsage, Tool, ToolCall, ToolCallKind,
 };
-use crate::crew::engine::{ToolEvent, TurnCtx, TurnResult};
+use crate::crew::engine::{TextEvent, ToolEvent, TurnCtx, TurnResult};
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
 /// The engine kind.
@@ -450,9 +450,10 @@ async fn post(
             }
             let raw: Value = serde_json::from_str(&p)
                 .map_err(|e| fail("protocol", format!("an event is not JSON: {e}")))?;
-            stream
+            let events = stream
                 .feed(raw)
                 .map_err(|v| fail("protocol", format!("{} ({})", v.message, v.rule)))?;
+            say(ctx, &stream, &events);
             report_calls(ctx, &stream, tools, &mut reported);
         }
         if chunk.is_none() {
@@ -462,6 +463,39 @@ async fn post(
     stream.finish().map_err(|v| fail("truncated", v.message))?;
     legacy_interrupt(&stream)?;
     Ok(stream)
+}
+
+/// Tell the turn what the events just taken say while the run is still going: the crewmate's own words as they are
+/// written (`crew_text`) and the step it is in. A sub-agent's words and steps are not the crewmate's.
+fn say(ctx: &TurnCtx<'_>, s: &Stream, events: &[Event]) {
+    for e in events.iter().filter(|e| e.env.subagent_run_id.is_none()) {
+        match &e.body {
+            Body::TextMessageContent { message_id, delta } if assistant_message(s, message_id) => {
+                if let Some(sink) = ctx.text {
+                    sink(TextEvent::Delta(delta));
+                }
+            }
+            Body::TextMessageEnd { message_id } if assistant_message(s, message_id) => {
+                if let Some(sink) = ctx.text {
+                    sink(TextEvent::End);
+                }
+            }
+            Body::StepStarted { step_name } => {
+                if let Some(sink) = ctx.tools {
+                    sink(ToolEvent::Step(step_name));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn assistant_message(s: &Stream, id: &str) -> bool {
+    s.messages
+        .iter()
+        .rev()
+        .find(|m| m.id == id)
+        .is_some_and(|m| m.role == "assistant")
 }
 
 /// The start of a response body that is not the stream, for a message: at most [`ERROR_BODY_BYTES`], read under the

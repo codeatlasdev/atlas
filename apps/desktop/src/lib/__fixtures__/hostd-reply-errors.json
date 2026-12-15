@@ -27,6 +27,7 @@
 		"crew.group.forbidden",
 		"crew.group.slots_over_server",
 		"crew.group.project_outside",
+		"crew.project.folder_outside",
 		"crew.capability.forbidden",
 		"crew.capability.not_found",
 		"crew.capability.invalid",
@@ -304,6 +305,13 @@
 			},
 			"code": "crew.group.project_outside",
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
+		},
+		{
+			"args": {
+				"path": "/srv/demo-app"
+			},
+			"code": "crew.project.folder_outside",
+			"message": "/srv/demo-app is a folder outside the crewmate's own directory: a crewmate that runs as its own user can only work in a git project or in a folder inside its own directory; give it a git URL"
 		},
 		{
 			"args": {},

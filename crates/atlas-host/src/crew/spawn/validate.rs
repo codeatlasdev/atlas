@@ -521,7 +521,7 @@ pub fn task_of_cwd<'a>(dir: &str, cwd: &'a str) -> Option<&'a str> {
 /// `cwd` is absolute, has no empty, `.` or `..` segment, and is `dir` or below it. Lexical on
 /// purpose: the helper does the `chdir` only after dropping to the crewmate's user, so a symlink
 /// inside the crewmate's own tree cannot lead anywhere that user could not already go.
-fn check_cwd(cwd: &str, dir: &str) -> Result<(), Refused> {
+pub(crate) fn check_cwd(cwd: &str, dir: &str) -> Result<(), Refused> {
     let bad = || Refused::BadCwd(clip(cwd));
     // `Path::components` folds `/./` and `//`, so the raw segments are checked as text.
     let segments_ok = cwd.strip_prefix('/').is_some_and(|rest| {

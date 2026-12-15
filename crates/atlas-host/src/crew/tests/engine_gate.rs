@@ -68,7 +68,7 @@ plan.calls.forEach((c, i) => {
   if (pre && !c.skip_hook) {
     // An MCP call (`mcp: {server, tool, hook_args, stream_args}`): the hook is asked about `hook_args`, the stream reports `stream_args`.
     const tool = c.mcp ? `mcp__${c.mcp.server}__${c.mcp.tool}` : c.tool || "Bash";
-    const input = c.mcp ? c.mcp.hook_args : tool === "Bash" ? { command: c.cmd } : {};
+    const input = c.input ?? (c.mcp ? c.mcp.hook_args : tool === "Bash" ? { command: c.cmd } : {});
     const r = hook(pre, { hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, tool_use_id: `call_${i}` });
     // codex blocks on exit 2 and on nothing else.
     if (r.status === 2) { log("blocked.log", `${c.cmd} :: ${r.stderr.trim()}`); return; }
@@ -477,6 +477,50 @@ async fn an_allow_for_an_inert_tool_does_not_pay_for_a_call_that_skipped_the_hoo
     wait_task_state(&rig.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
     let a = rig.audit(&id, "gate_bypassed").await;
     assert_eq!(a[0]["why"], "ungated_call", "{a:?}");
+    rig.finish().await;
+}
+
+// codex's `update_plan` is never in its stream (`item.*` has no event for it): the gate's `PreToolUse` is the only place
+// hostd hears of the checklist, and a client that reads the run back finds it as a `plan` event.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_update_plan_the_gate_allows_is_the_plan_event_though_its_stream_never_says_it() {
+    if !have_node() {
+        return;
+    }
+    let rig = Rig::new(
+        json!([
+            {"cmd": "", "tool": "update_plan", "no_stream": true, "input": {"plan": [
+                {"step": "Inspect", "status": "completed"},
+                {"step": "Patch", "status": "in_progress"},
+                {"step": "Verify", "status": "pending"}]}},
+            {"cmd": "echo ok"}
+        ]),
+        json!({}),
+    )
+    .await;
+    let id = rig.crewmate("auto").await;
+    let task = rig.task(&id).await;
+    wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    let since = rig
+        .client
+        .call("crew_run_since", json!({"id": id, "task": task, "seq": 0}))
+        .await
+        .unwrap();
+    let plans: Vec<&Value> = since["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["event"]["type"] == "plan")
+        .collect();
+    assert_eq!(plans.len(), 1, "{since:#}");
+    assert_eq!(
+        plans[0]["event"]["items"],
+        json!([
+            {"text": "Inspect", "status": "done"},
+            {"text": "Patch", "status": "active"},
+            {"text": "Verify", "status": "pending"}
+        ])
+    );
     rig.finish().await;
 }
 

@@ -22,12 +22,25 @@ await mockModule(
 // Dynamic imports on purpose: the module mocks above and the Svelte loader registered by test/setup.ts must exist
 // before these modules load, which a static import cannot guarantee.
 const uiKit = await import("../../../../test/uiKit.ts");
-await uiKit.installUiKit();
+// The rows' menu is the real kit menu: these tests open it, as a person does.
+await uiKit.useRealKit(
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"DropdownMenu/DropdownMenuSeparator",
+	"DropdownMenu/DropdownMenuSub",
+	"DropdownMenu/DropdownMenuSubTrigger",
+	"DropdownMenu/DropdownMenuRadioGroup",
+	"DropdownMenu/DropdownMenuRadioItem",
+	"ContextMenu",
+);
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: CrewSidebar } = await import("./CrewSidebar.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { parseGroups } = await import("#lib/crew/groups.ts");
+const { crewView } = await import("#lib/crew/crewView.svelte.ts");
+const { firstMate } = await import("./firstMate.svelte.ts");
+const { crewNav } = await import("./navigate.svelte.ts");
 
 const groups = parseGroups(fixture.group_list);
 const mate = (c, name) => ({
@@ -42,8 +55,22 @@ const mate = (c, name) => ({
 const inAlpha = (name, id) => mate({ ...fixture.crewmate_in_group, id }, name);
 const loose = (name, id) => mate({ ...fixture.crewmate_in_default_group, id }, name);
 
+// The rows' enter and crossfade transitions run `Element.animate`, which happy-dom lacks.
+Element.prototype.animate = () => ({
+	cancel() {},
+	finish() {},
+	pause() {},
+	play() {},
+	finished: Promise.resolve(),
+	currentTime: 0,
+});
 let done;
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+	localStorage.clear();
+	firstMate.reload();
+	crewNav.closePanel();
+	crewView.value = "chat";
+});
 afterEach(() => {
 	done?.();
 	done = undefined;
@@ -150,4 +177,183 @@ test("a paused group says so in its header and offers Resume; an active one offe
 		`Edit repositories of group ${groups[1].name}`,
 		`Edit repositories of group ${paused[0].name}`,
 	]);
+});
+
+const settle = async () => (flushSync(), await tick(), await new Promise((r) => setTimeout(r, 30)));
+const rowOf = (target, name) =>
+	[...target.querySelectorAll(".row-wrap")].find(
+		(r) => r.querySelector(".name")?.textContent.trim() === name,
+	);
+const menuItems = () => [...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent.trim());
+const withStatus = { statusCap: true };
+
+// F3: the grouped list was a copy of the ungrouped one without `status` and `statusActions`, so a paused crewmate in a
+// group wore no tag and its menu offered only Profile and Delete.
+test("a paused crewmate inside a group wears the Paused chip and its menu offers Resume and Archive", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:one",
+			name: "box one",
+			ok: true,
+			...withStatus,
+			groups,
+			crewmates: [inAlpha("Aria", "a1"), { ...inAlpha("Bo", "b1"), status: "paused" }],
+		},
+	];
+	const target = await render();
+	const bo = rowOf(target, "Bo");
+	expect(texts(target, ".group-name")).toContain("Alpha");
+	expect(bo.querySelector(".presence-chip").textContent.trim()).toBe("Paused");
+	bo.querySelector(".crewmate-more").click();
+	await settle();
+	expect(menuItems()).toEqual([
+		"Message",
+		"View profile",
+		"Rename",
+		"Customize look",
+		"Mode",
+		"Make first mate",
+		"Resume",
+		"Archive",
+		"Delete",
+	]);
+});
+
+// F4: the first mate had no menu and could never be un-starred.
+test("the first mate has the same menu; Remove first mate takes the hero away until one is chosen", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:one",
+			name: "box one",
+			ok: true,
+			...withStatus,
+			crewmates: [loose("Cy", "c1"), loose("Di", "d1")],
+		},
+	];
+	const target = await render();
+	expect(target.querySelector(".hero-name").textContent.trim()).toBe("Cy");
+	target.querySelector(".hero-more .crewmate-more").click();
+	await settle();
+	expect(menuItems()).toContain("Remove first mate");
+	expect(menuItems()).toContain("Pause");
+	[...document.querySelectorAll("[role=menuitem]")]
+		.find((e) => e.textContent.trim() === "Remove first mate")
+		.click();
+	await settle();
+	expect(target.querySelector(".hero-name")).toBeNull();
+	// Both crewmates are in the list now, and a row's menu can make one the first mate again.
+	expect(rowOf(target, "Cy")).toBeDefined();
+	rowOf(target, "Di").querySelector(".crewmate-more").click();
+	await settle();
+	[...document.querySelectorAll("[role=menuitem]")]
+		.find((e) => e.textContent.trim() === "Make first mate")
+		.click();
+	await settle();
+	expect(target.querySelector(".hero-name").textContent.trim()).toBe("Di");
+});
+
+// F1: a click on a crewmate changed the selection and showed nothing unless the view already was the chat.
+test("choosing a crewmate, in the list or as first mate, shows its chat from any view and closes a panel", async () => {
+	const selected = [];
+	const real = crew.select.bind(crew);
+	crew.select = async (h, id) => void selected.push([h, id]);
+	try {
+		crew.servers = [
+			{ key: "", name: "This computer", crewmates: [], ok: true },
+			{ key: "ssh:one", name: "box one", ok: true, crewmates: [loose("Cy", "c1"), loose("Di", "d1")] },
+		];
+		const target = await render();
+		for (const view of ["organization", "attention", "board"]) {
+			crewView.value = view;
+			crewNav.openProfile("ssh:one", "c1");
+			rowOf(target, "Di").querySelector(".row").click();
+			await settle();
+			expect(crewView.value).toBe("chat");
+			expect(crewNav.panel).toBeNull();
+		}
+		crewView.value = "board";
+		target.querySelector(".hero-btn").click();
+		await settle();
+		expect(crewView.value).toBe("chat");
+		expect(selected).toEqual([
+			["ssh:one", "d1"],
+			["ssh:one", "d1"],
+			["ssh:one", "d1"],
+			["ssh:one", "c1"],
+		]);
+	} finally {
+		crew.select = real;
+	}
+});
+
+// The integrator saw "Can't reach <server>: ... is still connecting" stay after the server answered.
+test("the can't-reach row names the server and the reason and goes when the server answers", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:atlas-crew@one",
+			name: "atlas-crew@box-one",
+			ok: false,
+			error: "ssh:atlas-crew@one is still connecting; try again in a few seconds",
+			crewmates: [],
+		},
+	];
+	const target = await render();
+	expect(target.querySelector(".empty-state").textContent).toContain("still connecting");
+	crew.servers[1] = { ...crew.servers[1], ok: true, error: undefined, crewmates: [loose("Cy", "c1")] };
+	await settle();
+	expect(target.querySelector(".empty-state")).toBeNull();
+	expect(target.textContent).toContain("Cy");
+});
+
+// Seen on a real crew server: with the first mate alone the list under it was an empty column.
+test("a crew of one invites a second crewmate under the first mate; it opens recruiting and goes once there are two", async () => {
+	const { recruit } = await import("./actions.svelte.ts");
+	const seeds = [];
+	const start = recruit.start;
+	recruit.start = (seed = {}) => void seeds.push(seed);
+	try {
+		crew.servers = [
+			{ key: "", name: "This computer", crewmates: [], ok: true },
+			{ key: "ssh:atlas-crew@one", name: "box one", ok: true, crewmates: [loose("Cy", "c1")] },
+		];
+		const target = await render();
+		const invite = target.querySelector(".invite");
+		expect(invite?.textContent).toContain("Recruit a crewmate");
+		invite.click();
+		expect(seeds).toEqual([{}]);
+		crew.servers[1] = { ...crew.servers[1], crewmates: [loose("Cy", "c1"), loose("Di", "d1")] };
+		await settle();
+		expect(target.querySelector(".invite")).toBeNull();
+	} finally {
+		recruit.start = start;
+	}
+});
+
+test("a crew server that is not reachable invites nobody: the can't-reach row says what is wrong", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:atlas-crew@one",
+			name: "box one",
+			ok: false,
+			error: "refused",
+			crewmates: [loose("Cy", "c1")],
+		},
+	];
+	const target = await render();
+	expect(target.querySelector(".invite")).toBeNull();
+});
+
+test("two crew servers may hold a crewmate with the same id: both rows show", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{ key: "ssh:one", name: "box one", ok: true, crewmates: [loose("Cy", "same"), loose("Di", "d1")] },
+		{ key: "ssh:two", name: "box two", ok: true, crewmates: [loose("Eli", "same")] },
+	];
+	const target = await render();
+	expect(texts(target, ".name")).toContain("Eli");
+	expect(texts(target, ".name")).toContain("Di");
 });

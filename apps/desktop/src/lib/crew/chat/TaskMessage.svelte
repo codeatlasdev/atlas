@@ -3,29 +3,39 @@
 	 * TaskMessage — one task in the thread: the trigger line, your prompt, a mid-task answer pair, then what the
 	 * crewmate says for the task's state (running / done / failed / cancelled / waiting for an action), and the
 	 * hover toolbar. Queued tasks show only the prompt and a "Queued" line (with why, when hostd says: "Queued · server busy").
+	 * While it runs the crewmate's work is one timeline (its tool rows, its messages, the calls held for you) under a line
+	 * that says what it really waits on; a question it asks is a card you answer here. When it ends, the work folds under
+	 * "Worked for 4m · 23 steps" and the result leads, with what to do next.
 	 */
-	import { RotateCcw, Terminal, X } from "@lucide/svelte";
-	import { CopyButton } from "@codeatlasdev/ui";
+	import { CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { Copy, Ellipsis, RotateCcw, Square, Terminal, X } from "@lucide/svelte";
 	import type { Component } from "svelte";
+	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { queuedLabel } from "#lib/crew/board/boardText.ts";
 	import { STOPPED, taskError } from "#lib/crew/budget.ts";
+	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import CrewTyping from "#lib/crew/CrewTyping.svelte";
 	import type { CrewmateLook } from "#lib/crew/look.ts";
 	import { msgIn, msgOut } from "#lib/crew/motion.ts";
 	import { delegatedByLine, lookupOf, waitingForLine } from "#lib/crew/delegation.ts";
-	import { workingLabel } from "#lib/crew/stepPhrase.ts";
+	import { pendingApprovals } from "#lib/crew/runEvents.ts";
+	import { workingLine } from "#lib/crew/stepPhrase.ts";
+	import ApprovalRow from "#lib/crew/run/ApprovalRow.svelte";
 	import TaskTools from "#lib/crew/run/TaskTools.svelte";
-	import { liveText } from "#lib/crew/streamText.ts";
+	import WorkedFold from "#lib/crew/run/WorkedFold.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
+	import AskCard from "./AskCard.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskImages from "./TaskImages.svelte";
+	import TaskOutcome from "./TaskOutcome.svelte";
 	import TaskReply from "./TaskReply.svelte";
 	import TaskReview from "./TaskReview.svelte";
+	import { openPane, workedMs } from "./taskOutcome.ts";
 	import { settledReview } from "./taskReview.ts";
-	import { cardView, fmtElapsed } from "./taskView.ts";
+	import { cardView, fmtElapsed, fmtTime } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -58,8 +68,6 @@
 	const delegatedBy = $derived(delegatedByLine(t, lookup));
 	const waitingFor = $derived(waitingForLine(t, lookup));
 	const look = $derived(crewmate.look as CrewmateLook | undefined);
-	/** The reply as hostd writes it, while the task runs (`crew_text`); the settled reply replaces it. */
-	const live = $derived(liveText(crew.texts[t.id]));
 	const approval = $derived(crewmate.running_task?.id === t.id ? crewmate.pending_approval : undefined);
 	/** What the owner sent with the prompt (under it) and what the agent captured (under its reply, or on its card). */
 	const ownerImages = $derived((t.attachments ?? []).filter((a) => a.source !== "agent"));
@@ -72,9 +80,117 @@
 	$effect(() => {
 		if (t.state !== "waiting_action") chat.forgetAnswered(t.id);
 	});
+
+	// ─── the crewmate's own question (`task.ask`, hostd's `ask_user`) ───
+	/** What was answered from here, until hostd's task says it (the answer is recorded a round trip later). */
+	let sentAnswer = $state<{ id: string; kind: "key" | "text"; value: string } | undefined>();
+	let answering = $state(false);
+	const ask = $derived(t.ask);
+	const answered = $derived(
+		ask?.answered ?? (sentAnswer && sentAnswer.id === ask?.id ? sentAnswer : undefined) ?? undefined,
+	);
+	/** The question is open: the agent is blocked on it, and nobody answered. */
+	const asking = $derived(t.state === "running" && !!ask && !answered);
+	const answerText = $derived(
+		answered?.kind === "key"
+			? (ask?.options.find((o) => o.key === answered.value)?.title ?? answered.value)
+			: answered?.value,
+	);
+	async function answer(opts: { key?: string; text?: string }) {
+		if (!ask || answering) return;
+		answering = true;
+		try {
+			await crew.crewmateAnswer(ask.id, opts);
+			sentAnswer =
+				opts.key !== undefined
+					? { id: ask.id, kind: "key", value: opts.key }
+					: { id: ask.id, kind: "text", value: opts.text ?? "" };
+		} catch (e) {
+			toast.error(errText(e));
+		} finally {
+			answering = false;
+		}
+	}
+
+	// ─── what it does right now ───
+	const run = $derived(crew.runs[t.id]);
+	const line = $derived(
+		workingLine({
+			run,
+			heldTool: approval?.tool_name,
+			asking,
+			step: t.steps?.at(-1)?.text,
+			stepAt: t.steps?.at(-1)?.ts,
+			now,
+		}),
+	);
+	/** Calls the run events say are held for you before the prompt itself has arrived (`pending_approval` follows). */
+	const heldAhead = $derived(approval ? [] : pendingApprovals(run));
+	/** Calls answered from this view (an older server sends no run events): kept as rows once the prompt is gone. */
+	let promptedTools = $state<Record<string, string>>({});
+	$effect(() => {
+		if (approval && !(approval.req in promptedTools)) {
+			promptedTools = { ...promptedTools, [approval.req]: approval.tool_name };
+		}
+	});
+	const localAnswers = $derived(
+		Object.entries(promptedTools).filter(
+			([req]) =>
+				req !== approval?.req &&
+				chat.answeredReqs[req] &&
+				!run?.approvals.some((a) => a.req === req && a.decision !== undefined),
+		),
+	);
+
+	// ─── older tasks read their run when they come into view ───
+	let row = $state<HTMLElement | undefined>();
+	$effect(() => {
+		if (!row) return;
+		const read = () => crew.ensureRun(crewmate.id, t.id);
+		if (typeof IntersectionObserver === "undefined") return read();
+		const seen = new IntersectionObserver((entries) => {
+			if (entries.some((e) => e.isIntersecting)) {
+				read();
+				seen.disconnect();
+			}
+		});
+		seen.observe(row);
+		return () => seen.disconnect();
+	});
+
+	// ─── the task's menu ───
+	const settled = $derived(t.state === "done" || t.state === "failed" || t.state === "cancelled");
+	const when = $derived(t.finished_at ?? t.started_at ?? t.ts);
+	function copyId() {
+		void navigator.clipboard
+			.writeText(t.id)
+			.then(() => toast.success(m.crew_live_id_copied()))
+			.catch((e) => toast.error(errText(e)));
+	}
+	function terminal() {
+		if (t.state === "running") onterminal();
+		else if (t.pane) openPane(hostKey, t.pane);
+	}
+	function stop() {
+		void crew.cancelTask(t.id).catch((e) => toast.error(errText(e)));
+	}
 </script>
 
-<div class="msg-row" data-task-id={t.id} class:flash={chat.flashTask === t.id} class:group-start={groupStart}>
+{#snippet avatar(face: boolean)}
+	<span class="avatar">
+		{#if face && groupStart}
+			<CrewmateFace seed={crewmate.id} {look} state="idle" size={22} />
+		{/if}
+	</span>
+{/snippet}
+
+<div
+	class="msg-row"
+	bind:this={row}
+	data-task-id={t.id}
+	class:flash={chat.flashTask === t.id}
+	class:group-start={groupStart}
+>
 	{#if t.trigger_event && TrigIcon}
 		<div class="trigger-event" role="note">
 			<span class="trigger-icon" aria-hidden="true"><TrigIcon size={14} /></span>
@@ -108,6 +224,7 @@
 	{#if card.pick}
 		{#if t.action?.kind === "choose" || t.action?.kind === "input"}
 			<div class="msg-in" in:msgIn>
+				{@render avatar(false)}
 				<div class="msg-in-body">
 					<div class="bubble in">{t.action.kind === "choose" ? t.action.question : t.action.label}</div>
 				</div>
@@ -118,27 +235,62 @@
 		</div>
 	{/if}
 
-	{#if t.state === "running"}
-		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+	<!-- The same for the crewmate's own question once answered: it stays, with the answer under it. -->
+	{#if ask && answered}
+		<div class="msg-in ask-pair" in:msgIn>
+			{@render avatar(false)}
 			<div class="msg-in-body">
-				<!-- Same "dots gather, crewmate hops" as the onboarding. The line says what it is doing: its latest
-				     step while fresh, then "Thinking", "Planning"... changing every few seconds. -->
+				<div class="bubble in ca-selectable">{ask.question}</div>
+			</div>
+		</div>
+		<div class="msg-out" in:msgOut>
+			<div class="bubble out ca-selectable">{answerText}</div>
+		</div>
+	{/if}
+
+	{#if t.state === "running"}
+		<div class="msg-in working" class:group-start={groupStart} in:msgIn>
+			{@render avatar(false)}
+			<div class="msg-in-body">
+				<!-- Same "dots gather, crewmate hops" as the onboarding. The line says what it really waits on or is doing:
+				     your OK for a call, a question, delegated work, or its tool in plain words with its own clock. -->
 				<CrewTyping
 					seed={crewmate.id}
 					{look}
-					label={workingLabel(t.steps?.at(-1)?.text, t.steps?.at(-1)?.ts, now)}
-					detail={fmtElapsed(t.started_at ? now - t.started_at : 0)}
+					label={line.label}
+					detail={fmtElapsed(now - (line.since ?? t.started_at ?? now))}
+					paused={line.waiting}
 				/>
-				<!-- While it works, what it is doing stays on screen: a section per title the agent set itself, its
-				     steps ticking off, finished sections folded. -->
-				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running />
-				{#if live}
-					<!-- Plain text while it is written; markdown once the task settles (one render, not one per chunk). -->
-					<div class="bubble in ca-selectable stream-text">{live}</div>
-				{/if}
+				<!-- Its work in the order it happened: tool rows, what it said (growing), the calls answered for it. -->
+				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running {now} />
+				{#each localAnswers as [req, tool] (req)}
+					<ApprovalRow
+						{tool}
+						decision={chat.answeredReqs[req].allow ? "allow" : "deny"}
+						source="person"
+						at={chat.answeredReqs[req].at}
+					/>
+				{/each}
 				{#if waitingFor}
 					<div class="msg-meta muted">{waitingFor}</div>
 				{/if}
+				{#if asking && ask}
+					<div role="group" aria-label={m.crew_live_ask_from({ name: crewmate.name })}>
+						<AskCard
+							ask={{ id: ask.id, question: ask.question, options: ask.options, allow_text: ask.allow_text }}
+							disabled={answering}
+							freeText={ask.allow_text !== false}
+							onpick={(key) => void answer({ key })}
+							onanswer={(text) => void answer({ text })}
+						/>
+					</div>
+				{/if}
+				{#each heldAhead as h (h.req)}
+					<!-- The run events say a call is held before its prompt has reached this view. -->
+					<div class="msg-meta held" role="status">
+						{h.tool ? m.crew_live_waiting_ok({ tool: h.tool }) : m.crew_live_waiting_ok_call()}
+					</div>
+				{/each}
 				{#if approval}
 					<ApprovalPrompt
 						{approval}
@@ -153,9 +305,8 @@
 		</div>
 	{:else if t.state === "done"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			{@render avatar(true)}
 			<div class="msg-in-body">
-				<!-- The work before the reply, folded per section; it stays in the conversation. -->
-				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
 				<TaskReply task={t} {chat} />
 				{#if agentImages.length}
 					<TaskImages
@@ -167,35 +318,39 @@
 					/>
 				{/if}
 				{#if review}<TaskReview {review} />{/if}
+				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 			</div>
 		</div>
 	{:else if t.state === "failed"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			{@render avatar(true)}
 			<div class="msg-in-body">
-				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
-				<div class="bubble in error ca-selectable">{taskError(t) ?? m.crew_chat_task_message_failed()}</div>
+				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 				{#if review}<TaskReview {review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "cancelled"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			{@render avatar(true)}
 			<div class="msg-in-body">
-				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
 				<div class="task-note">
 					<X size={12} aria-hidden="true" />
 					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
 				</div>
+				<WorkedFold taskId={t.id} steps={t.steps ?? []} title={t.title} durationMs={workedMs(t)} {now} />
 				{#if review}<TaskReview {review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "unknown"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			{@render avatar(true)}
 			<div class="msg-in-body">
 				<div class="task-note">{m.crew_unknown_update()}</div>
 			</div>
 		</div>
 	{:else if card.live && t.action}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			{@render avatar(true)}
 			<div class="msg-in-body">
 				<TaskActionCard
 					action={t.action}
@@ -210,18 +365,41 @@
 		</div>
 	{/if}
 
+	{#if t.state !== "queued" && when}
+		<time class="msg-time" datetime={new Date(when).toISOString()}>{fmtTime(when)}</time>
+	{/if}
+
 	<div class="msg-toolbar">
 		<CopyButton value={t.state === "done" ? (t.result ?? "") : t.prompt} label="" size="sm" />
-		{#if t.state === "failed" || t.state === "cancelled"}
-			<button class="tb-btn" title={m.common_action_retry()} onclick={() => void chat.sendText(t.prompt)}>
-				<RotateCcw size={14} />
-			</button>
-		{/if}
-		{#if t.state === "running" && crewmate.running_task?.pane}
-			<button class="tb-btn" title={m.crew_chat_task_message_open_terminal()} onclick={onterminal}>
-				<Terminal size={14} />
-			</button>
-		{/if}
+		<DropdownMenu align="end">
+			{#snippet triggerChild(props)}
+				<button type="button" {...props} class="tb-btn" aria-label={m.crew_live_menu_label()}>
+					<Ellipsis size={14} />
+				</button>
+			{/snippet}
+			<DropdownMenuItem onclick={copyId}>
+				{#snippet icon()}<Copy />{/snippet}
+				{m.crew_live_menu_copy_id()}
+			</DropdownMenuItem>
+			{#if settled}
+				<DropdownMenuItem onclick={() => void chat.retryTask(t)}>
+					{#snippet icon()}<RotateCcw />{/snippet}
+					{m.common_action_retry()}
+				</DropdownMenuItem>
+			{/if}
+			{#if t.pane}
+				<DropdownMenuItem onclick={terminal}>
+					{#snippet icon()}<Terminal />{/snippet}
+					{m.crew_chat_task_message_open_terminal()}
+				</DropdownMenuItem>
+			{/if}
+			{#if t.state === "running"}
+				<DropdownMenuItem variant="destructive" onclick={stop}>
+					{#snippet icon()}<Square />{/snippet}
+					{m.crew_chat_header_stop()}
+				</DropdownMenuItem>
+			{/if}
+		</DropdownMenu>
 	</div>
 </div>
 
@@ -306,10 +484,18 @@
 		z-index: 10;
 		box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
 	}
-	.msg-row:hover .msg-toolbar {
+	.msg-row:hover .msg-toolbar,
+	.msg-row:focus-within .msg-toolbar {
 		display: flex;
 	}
+	.msg-meta.held {
+		display: flex;
+		align-items: center;
+		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
+	}
 	.tb-btn {
+		all: unset;
+		box-sizing: border-box;
 		width: 26px;
 		height: 26px;
 		border: none;
@@ -321,6 +507,10 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
+	}
+	.tb-btn:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 1px;
 	}
 	.tb-btn:hover {
 		background: var(--ca-vibrancy-fill);

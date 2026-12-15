@@ -1,240 +1,260 @@
 /**
- * Setup conversation state machine for a new crewmate.
+ * The pure half of recruiting a crewmate: the questions in the order they are asked, what each answer means, the
+ * role text that is stored, the look a role dresses the crewmate in, the names that fit a role and how a typed
+ * project is read. No Svelte, no Tauri, no store; `recruit/recruit.svelte.ts` drives it and `recruit/` renders it.
  *
- * Pure: no side effects, no imports from Svelte or the store.
- * The CrewmateView setup overlay drives this to render questions and map answers
- * back to crewmate_update calls.
+ * Steps: role -> project -> name -> engine -> mode -> offer. A step the answers already settle is skipped (a
+ * project that came with the click, one ready engine, an engine that cannot ask first has no mode to pick).
  *
- * Steps (persisted on the crewmate record as `setup_step`):
- *   "name" → "role" → "project" → "summary" → (cleared = done)
- *
- * There is no approval step: the crewmate starts in the crew's default permission mode (a crew setting) and the
- * person switches it from the message box. A crewmate saved at the old "approval" step resumes at "summary".
- *
- * The words are catalog messages, so the question and its options are built by functions that read them when the
- * conversation renders (the language can change while a setup is open).
+ * The words are catalog messages built by functions that read them when the conversation renders (the language can
+ * change while a recruit is open). What is stored on the crewmate never depends on the language: the role a button
+ * stands for is stored in English, the person's own words as typed.
  */
 import type { PermissionMode } from "#lib/crew.ts";
-import { modeLabel } from "#lib/crew/permissionMode.ts";
+import { builtinAgent } from "#lib/agentRegistry.ts";
+import type { CrewmateLook } from "#lib/crew/look.ts";
+import { ROLE_KITS } from "#lib/crew/lookLabels.ts";
+import { modeHint, modeLabel } from "#lib/crew/permissionMode.ts";
+import { baseName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { m } from "#lib/i18n/m.ts";
 
-export type SetupStep = "name" | "role" | "project" | "summary";
+export type RecruitStep = "role" | "project" | "name" | "engine" | "mode" | "offer";
 
-/** The step a saved `setup_step` means: the removed "approval" step resumes at the summary; anything unknown is no step. */
-export function normalizeStep(step: string | undefined): SetupStep | undefined {
-	if (step === "approval") return "summary";
-	return step === "name" || step === "role" || step === "project" || step === "summary" ? step : undefined;
+/** The limits hostd enforces (`valid_name`, `check_role`): the composer shows them before hostd has to refuse. */
+export const NAME_MAX = 40;
+export const ROLE_MAX = 2000;
+
+// ─── roles ────────────────────────────────────────────────────────────────────
+
+/** A job a button stands for; `other` is the person's own description. */
+export type RoleKey = "review" | "ci" | "changelog" | "other";
+
+/** What a role button stores: English, whatever language the person reads, because the agent reads it. */
+export function roleText(key: Exclude<RoleKey, "other">): string {
+	const en = { locale: "en" } as const;
+	switch (key) {
+		case "review":
+			return m.crew_workspace_setup_role_review_title({}, en);
+		case "ci":
+			return m.crew_workspace_setup_role_ci_title({}, en);
+		case "changelog":
+			return m.crew_workspace_setup_role_changelog_title({}, en);
+	}
 }
 
-export interface SetupOption {
-	key: string;
+/** Which button a stored role came from (its English text, as `roleText` wrote it); `other` for the person's own words. */
+export function roleKeyOf(role: string): RoleKey {
+	const text = role.trim();
+	for (const key of ["review", "ci", "changelog"] as const) if (text === roleText(key)) return key;
+	return "other";
+}
+
+/** The kit of ROLE_KITS a role dresses the crewmate in; "something else" keeps the look it has. */
+const KIT_OF: Record<Exclude<RoleKey, "other">, string> = {
+	review: "reviewer",
+	ci: "fixer",
+	changelog: "scribe",
+};
+
+/** `look` wearing the kit of `role` (hat, tool, outfit, eyewear; colour and eyes stay). */
+export function dressedFor(look: CrewmateLook, role: RoleKey | null): CrewmateLook {
+	if (!role || role === "other") return look;
+	const kit = ROLE_KITS.find((k) => k.id === KIT_OF[role])?.kit;
+	return kit ? { ...look, ...kit } : look;
+}
+
+// ─── names ────────────────────────────────────────────────────────────────────
+
+/** Straw Hat crew names, the suggestions of the name question. */
+export const CREW_NAMES = ["Nami", "Zoro", "Usopp", "Sanji", "Chopper", "Robin", "Franky", "Brook"] as const;
+
+/** Whom a job suits, best fit first (the navigator reads maps and logs, the doctor patches what is broken). */
+const FITS: Record<RoleKey, readonly string[]> = {
+	review: ["Zoro", "Robin", "Nami"],
+	ci: ["Chopper", "Franky", "Usopp"],
+	changelog: ["Robin", "Brook", "Nami"],
+	other: ["Nami", "Zoro", "Usopp"],
+};
+
+/** `count` names for a job, the ones that fit first, never one a crewmate on this server already has. */
+export function nameSuggestions(role: RoleKey | null, taken: readonly string[] = [], count = 3): string[] {
+	const used = new Set(taken.map((n) => n.trim().toLowerCase()));
+	const order = [...FITS[role ?? "other"], ...CREW_NAMES];
+	return [...new Set(order)].filter((n) => !used.has(n.toLowerCase())).slice(0, count);
+}
+
+/** The characters hostd counts (Unicode scalars, not UTF-16 units): an emoji is one. */
+export const charCount = (s: string): number => [...s].length;
+
+/**
+ * A name answer that reads like instructions ("vc é o Juninho e vai cuidar do projeto", the crewmates of the old quiz):
+ * more than four words, or a clause break (a comma, colon, semicolon, `!` or `?` followed by more words). A period is
+ * left alone: "Dr. Who" is a name.
+ */
+export function readsLikeInstructions(name: string): boolean {
+	return name.trim().split(/\s+/).length > 4 || /[,;:!?]\s+\S/.test(name);
+}
+
+/** A name hostd accepts: trimmed, 1 to 40 characters. */
+export function validName(raw: string): string | null {
+	const name = raw.trim();
+	return name && charCount(name) <= NAME_MAX ? name : null;
+}
+
+// ─── projects ─────────────────────────────────────────────────────────────────
+
+export type ProjectRead =
+	{ ok: true; project: CrewmateProjectRef } | { ok: false; reason: "empty" | "relative" };
+
+const GIT_URL = /^(https?|git|ssh):\/\/\S+$|^[\w.-]+@[\w.-]+:\S+$/;
+
+/**
+ * What a typed project is: a git URL (https, ssh, git, or scp-style), or an absolute folder on the crew server. A
+ * relative or `~` path is neither: hostd does not expand it, so it would fail every task.
+ */
+export function readProject(raw: string): ProjectRead {
+	const text = raw.trim();
+	if (!text) return { ok: false, reason: "empty" };
+	if (GIT_URL.test(text)) return { ok: true, project: { kind: "git", name: baseName(text), url: text } };
+	if (text.startsWith("/")) return { ok: true, project: { kind: "path", name: baseName(text), path: text } };
+	return { ok: false, reason: "relative" };
+}
+
+/** What a project reads as in a bubble or on the card: `owner/repo` for a GitHub URL, else the name it has. */
+export function projectLabel(p: Pick<CrewmateProjectRef, "name"> & { url?: string }): string {
+	return p.url?.replace(/^https?:\/\/github\.com\/|\.git$/g, "") ?? p.name;
+}
+
+// ─── engines and modes ────────────────────────────────────────────────────────
+
+/** Whether the engine can pause a tool call and ask (hostd's `decides`): one that cannot runs in Bypass, unattended. */
+export function canAskFirst(agentId: string): boolean {
+	const a = builtinAgent(agentId);
+	return !a || a.can_ask || a.gate != null;
+}
+
+/** The engine to start with: the one the click named, else the one the server's crewmates use, else the first ready. */
+export function pickEngine(ready: readonly string[], named?: string, usual?: string): string {
+	return [named, usual].find((id) => id && ready.includes(id)) ?? ready[0] ?? "";
+}
+
+// ─── the questions ────────────────────────────────────────────────────────────
+
+export interface RecruitOption {
+	id: string;
 	title: string;
 	subtitle?: string;
-	/** Picking it asks the user to type the answer ("Something else"); it is never the answer itself. */
+	/** Picking it asks the person to type the answer ("Something else"); it is never the answer itself. */
 	write?: true;
 }
 
-/** What picking an option does: answer with its title, or wait for the user to type. */
-export function optionAnswer(option: SetupOption): { answer: string } | { write: true } {
-	return option.write ? { write: true } : { answer: option.title };
-}
-
-export interface SetupQuestion {
-	step: SetupStep;
+export interface RecruitQuestion {
+	step: RecruitStep;
 	/** What the crewmate says. */
 	text: string;
-	/** Rich version of `text` (the summary, with bold names); shown instead of `text` when present. */
-	parts?: SummaryPart[];
-	/** Lettered options for the ask card; absent on free-text-only steps. */
-	options?: SetupOption[];
-	/** Whether to show the free-text composer input. */
-	allowText: boolean;
-	/** Suggested name chips shown below the text input (name step only). */
-	nameChips?: string[];
+	options?: RecruitOption[];
+	/** Name suggestions under the question. */
+	chips?: string[];
+	/** The text box under the thread, when the question takes typing. */
+	input?: { placeholder: string; max: number; multiline?: boolean };
 }
 
-export interface SetupContext {
-	/** Collected name (may be the placeholder "New crewmate" until answered). */
-	name?: string;
-	/** Available project names from the IDE worktrees. */
-	ideProjects?: string[];
+export interface QuestionContext {
+	role: RoleKey | null;
+	/** Names the server's crewmates already have. */
+	taken: readonly string[];
+	/** The person's own projects, offered as answers. */
+	ideProjects: readonly string[];
+	engines: readonly { id: string; label: string }[];
+	modes: readonly PermissionMode[];
 }
 
-// ─── crew name suggestions ────────────────────────────────────────────────────
+/** Where `step` goes next, skipping a step the answers so far settle. */
+export function nextStep(
+	from: RecruitStep,
+	have: { project: boolean; engines: number; canAsk: boolean },
+): RecruitStep {
+	const order: RecruitStep[] = ["role", "project", "name", "engine", "mode", "offer"];
+	const skipped = (s: RecruitStep) =>
+		(s === "project" && have.project) ||
+		(s === "engine" && have.engines < 2) ||
+		(s === "mode" && !have.canAsk);
+	return order.slice(order.indexOf(from) + 1).find((s) => !skipped(s)) ?? "offer";
+}
 
-/** Straw Hat crew names used as suggestions when no prior list exists. */
-export const CREW_NAMES = ["Nami", "Zoro", "Usopp"] as const;
-
-// ─── role options ─────────────────────────────────────────────────────────────
-
-export const roleOptions = (): SetupOption[] => [
+export const roleOptions = (): RecruitOption[] => [
 	{
-		key: "A",
+		id: "review",
 		title: m.crew_workspace_setup_role_review_title(),
 		subtitle: m.crew_workspace_setup_role_review_subtitle(),
 	},
 	{
-		key: "B",
+		id: "ci",
 		title: m.crew_workspace_setup_role_ci_title(),
 		subtitle: m.crew_workspace_setup_role_ci_subtitle(),
 	},
 	{
-		key: "C",
+		id: "changelog",
 		title: m.crew_workspace_setup_role_changelog_title(),
 		subtitle: m.crew_workspace_setup_role_changelog_subtitle(),
 	},
 	{
-		key: "D",
+		id: "other",
 		title: m.crew_workspace_setup_something_else(),
 		subtitle: m.crew_workspace_setup_role_other_subtitle(),
 		write: true,
 	},
 ];
 
-// ─── mapping helpers ──────────────────────────────────────────────────────────
-
-/** Map role option key to a role string to store on the crewmate. */
-export function roleKeyToText(key: string): string {
-	switch (key) {
-		case "A":
-			return m.crew_workspace_setup_role_review_title();
-		case "B":
-			return m.crew_workspace_setup_role_ci_title();
-		case "C":
-			return m.crew_workspace_setup_role_changelog_title();
-		default:
-			return ""; // D = free text, caller supplies text directly
-	}
-}
-
-// ─── question builder ─────────────────────────────────────────────────────────
-
-/**
- * Return the question for a given setup step.
- * `ctx` shapes the question text and chip/option list.
- */
-export function getQuestion(step: SetupStep, ctx: SetupContext = {}): SetupQuestion {
+export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQuestion {
 	switch (step) {
-		case "name": {
-			const chips = (ctx.ideProjects?.length ? ctx.ideProjects.slice(0, 3) : [...CREW_NAMES]) as string[];
-			return {
-				step,
-				text: m.crew_workspace_setup_ask_name(),
-				allowText: true,
-				nameChips: chips,
-			};
-		}
 		case "role":
 			return {
 				step,
 				text: m.crew_workspace_setup_ask_role(),
 				options: roleOptions(),
-				allowText: true,
+				input: { placeholder: m.crew_recruit_placeholder_role(), max: ROLE_MAX, multiline: true },
 			};
-		case "project": {
-			if (ctx.ideProjects?.length) {
-				const projectOptions: SetupOption[] = ctx.ideProjects
-					.slice(0, 3)
-					.map((name, i) => ({ key: String.fromCharCode(65 + i), title: name }));
-				projectOptions.push({
-					key: String.fromCharCode(65 + projectOptions.length),
-					title: m.crew_workspace_setup_something_else(),
-					subtitle: m.crew_workspace_setup_project_other_subtitle(),
-					write: true,
-				});
-				return {
-					step,
-					text: m.crew_workspace_setup_ask_project(),
-					options: projectOptions,
-					allowText: true,
-				};
-			}
+		case "project":
 			return {
 				step,
 				text: m.crew_workspace_setup_ask_project(),
-				options: undefined,
-				allowText: true,
-			};
-		}
-		case "summary":
-			return {
-				step,
-				text: "", // caller fills from summaryText()
 				options: [
-					{ key: "A", title: m.crew_workspace_setup_confirm_title() },
+					...ctx.ideProjects.slice(0, 4).map((name) => ({ id: `ide:${name}`, title: name })),
 					{
-						key: "B",
-						title: m.crew_workspace_setup_change_title(),
-						subtitle: m.crew_workspace_setup_change_subtitle(),
+						id: "other",
+						title: m.crew_workspace_setup_something_else(),
+						subtitle: m.crew_workspace_setup_project_other_subtitle(),
+						write: true,
+					},
+					{
+						id: "none",
+						title: m.crew_recruit_project_none(),
+						subtitle: m.crew_recruit_project_none_hint(),
 					},
 				],
-				allowText: false,
+				input: { placeholder: m.crew_recruit_placeholder_project(), max: 500 },
 			};
+		case "name":
+			return {
+				step,
+				text: m.crew_workspace_setup_ask_name(),
+				chips: nameSuggestions(ctx.role, ctx.taken),
+				input: { placeholder: m.crew_recruit_placeholder_name(), max: NAME_MAX },
+			};
+		case "engine":
+			return {
+				step,
+				text: m.crew_recruit_ask_engine(),
+				options: ctx.engines.map((e) => ({ id: e.id, title: e.label })),
+			};
+		case "mode":
+			return {
+				step,
+				text: m.crew_recruit_ask_mode(),
+				options: ctx.modes.map((mode) => ({ id: mode, title: modeLabel(mode), subtitle: modeHint(mode) })),
+			};
+		case "offer":
+			return { step, text: m.crew_recruit_offer_intro() };
 	}
-}
-
-// ─── step sequencing ──────────────────────────────────────────────────────────
-
-/** The ordered step list. */
-export const STEPS: SetupStep[] = ["name", "role", "project", "summary"];
-
-/** Next step after `current`, or `"done"` when setup is complete. */
-export function nextStep(current: SetupStep): SetupStep | "done" {
-	const idx = STEPS.indexOf(current);
-	if (idx < 0 || idx === STEPS.length - 1) return "done";
-	return STEPS[idx + 1];
-}
-
-/** Step to restart from when the user picks "Change something" at the summary. */
-export const RESTART_STEP: SetupStep = "name";
-
-// ─── summary ──────────────────────────────────────────────────────────────────
-
-export interface SummaryState {
-	name: string;
-	roleText: string;
-	project?: string;
-	/** The mode the crewmate starts in (the crew's default); the summary names it. */
-	mode: PermissionMode;
-}
-
-/** A run of the summary bubble; the chat renders `bold` runs in bold (never markdown, which printed its stars). */
-export interface SummaryPart {
-	text: string;
-	bold?: true;
-}
-
-/** Marks the values the summary shows in bold; the message is one sentence, so word order stays the translator's. */
-const BOLD = "\u2063";
-const bolded = (value: string) => `${BOLD}${value.replaceAll(BOLD, "")}${BOLD}`;
-
-/** The summary bubble shown before confirmation. */
-export function summaryText(s: SummaryState): SummaryPart[] {
-	const mode = modeLabel(s.mode);
-	// Only the first letter drops to lower case: "Review every PR" reads "review every PR", not "every pr".
-	const role = s.roleText.charAt(0).toLowerCase() + s.roleText.slice(1);
-	// A GitHub URL reads as owner/repo; a name or path stays as given.
-	const project = s.project?.replace(/^https?:\/\/github\.com\/|\.git$/g, "");
-	const text = project
-		? m.crew_workspace_setup_summary_project({
-				name: bolded(s.name),
-				role,
-				project: bolded(project),
-				mode: bolded(mode),
-			})
-		: m.crew_workspace_setup_summary({ name: bolded(s.name), role, mode: bolded(mode) });
-	return text
-		.split(BOLD)
-		.map((part, i): SummaryPart => (i % 2 ? { text: part, bold: true } : { text: part }))
-		.filter((part) => part.text !== "");
-}
-
-// ─── typing delay ─────────────────────────────────────────────────────────────
-
-/**
- * Simulated typing delay in ms for the crewmate's next message.
- * Varies between 800–1200 ms; pass a seed for reproducibility in tests.
- */
-export function typingDelay(seed = Math.random()): number {
-	return 800 + Math.round(seed * 400);
 }

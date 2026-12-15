@@ -11,6 +11,24 @@ export type CrewmateProjectRef =
 
 export type Resolved = { ok: true; project: CrewmateProjectRef } | { ok: false; error: string };
 
+/** The last part of a path or URL, without `.git`: `demo-app` of `/srv/demo-app/`, `repo` of `git@host:o/repo.git`. */
+export function baseName(s: string): string {
+	const last = s.replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
+	return last.replace(/\.git$/, "") || s;
+}
+
+/**
+ * A crewmate's project as a person reads it. hostd lists a project as `{kind, url}` or `{kind, path}` with no name (only a
+ * project this client built carries one), so the name is the repo or folder it points at.
+ */
+export function projectName(
+	p: { name?: string; url?: string; path?: string } | null | undefined,
+): string | null {
+	if (!p) return null;
+	const where = p.url ?? p.path;
+	return p.name || (where ? baseName(where) : null);
+}
+
 export function projectForServer(
 	local: { name: string; path: string; branch?: string },
 	origin: string | null,

@@ -32,6 +32,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"setup",
 	"stdin_tool",
 	"suspend",
+	"takes_model",
 	"yolo_args",
 ];
 
@@ -43,6 +44,7 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		expect(typeof a.can_ask).toBe("boolean");
 		expect(typeof a.suspend).toBe("boolean");
 		expect(typeof a.reports_usd).toBe("boolean");
+		expect(typeof a.takes_model).toBe("boolean");
 		expect(typeof a.stdin_tool).toBe("boolean");
 		expect(Array.isArray(a.packages) && a.packages.every((p) => typeof p === "string")).toBe(true);
 		// hostd decides the calls of an engine that cannot ask through a gate (R16): exactly those name one.

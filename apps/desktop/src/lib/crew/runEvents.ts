@@ -16,6 +16,21 @@ export type RunPhase = "queued" | "running" | "waiting" | "done" | "failed" | "c
 
 const PHASES = ["queued", "running", "waiting", "done", "failed", "cancelled"];
 
+/** What a `waiting` task waits on (hostd's `on`): a held call, a question of the agent, a delegated task, or a parked card. */
+export type WaitOn = "call" | "question" | "child" | "card";
+
+const WAIT_ON = ["call", "question", "child", "card"];
+
+/** One line of the agent's checklist: `active` is the one it is on (hostd's `plan` event, `crew::run_plan`). */
+export type PlanStatus = "pending" | "active" | "done";
+
+export interface PlanItem {
+	text: string;
+	status: PlanStatus;
+}
+
+const PLAN_STATUS = ["pending", "active", "done"];
+
 export type RunEvent =
 	| { type: "tool_started"; call_id: string; tool: string; summary: string | null }
 	| {
@@ -28,8 +43,9 @@ export type RunEvent =
 	  }
 	| { type: "approval_held"; req: string; tool: string; expires_at: number }
 	| { type: "approval_resolved"; req: string; decision: string; source: string }
-	| { type: "phase"; phase: RunPhase }
+	| { type: "phase"; phase: RunPhase; on?: WaitOn }
 	| { type: "text"; text: string }
+	| { type: "plan"; items: PlanItem[] }
 	| { type: "unknown" };
 
 /** One `crew_run` push (or one element of a `crew_run_since` reply), the clock in milliseconds. */
@@ -47,12 +63,30 @@ export type ToolStatus = "running" | "ok" | "failed";
 
 /** A tool call as a row: `ok` is also a call whose engine did not say how it ended (hostd's `ok: null`). */
 export interface ToolRow {
+	/** The number of the event that opened the row: where it stands among the reply's messages (`crew_text.after_seq`). */
+	seq: number;
 	callId: string;
 	tool: string;
 	summary?: string;
 	status: ToolStatus;
 	durationMs?: number;
 	startedAt: number;
+}
+
+/** A call that waited for a person: when it was held and, once answered, what was decided and by whom. */
+export interface ApprovalEntry {
+	req: string;
+	/** `""` when only the answer was seen. */
+	tool: string;
+	/** The number of the event that held it. */
+	seq: number;
+	heldAt: number;
+	expiresAt: number;
+	/** `allow`, `deny` or `timeout`; absent while it waits. */
+	decision?: string;
+	/** Who decided: `person`, `policy`, `mode`, `grant`, or `none` for a timeout. */
+	source?: string;
+	resolvedAt?: number;
 }
 
 /** What the desktop knows of one task's run. */
@@ -63,10 +97,16 @@ export interface RunState {
 	gen: number;
 	rows: ToolRow[];
 	phase?: RunPhase;
-	/** Held calls that wait for a person, by request id. */
-	held: Record<string, { tool: string; expiresAt: number }>;
+	/** What the task waits on while `phase` is `waiting` (hostd's `on`); absent otherwise and from a hostd that does not say. */
+	waitingOn?: WaitOn;
+	/** The number of the event where the task last began waiting on a question: where the agent's question stands. */
+	askSeq?: number;
+	/** Every call that was held for a person, oldest first: the ones without a `decision` still wait. */
+	approvals: ApprovalEntry[];
 	/** The final reply, once the task settled. */
 	text?: string;
+	/** The agent's checklist as it stands: each `plan` event is the whole list, so the latest one is all there is. */
+	plan?: PlanItem[];
 	/** A `crew_run_since` reply was cut short: there are more events after `seq`. */
 	more?: boolean;
 }
@@ -107,13 +147,26 @@ function parseEvent(raw: Record<string, unknown>): RunEvent {
 				decision: asString(raw.decision) ?? "",
 				source: asString(raw.source) ?? "",
 			};
-		case "phase":
+		case "phase": {
+			const on = WAIT_ON.includes(raw.on as string) ? (raw.on as WaitOn) : undefined;
 			return {
 				type: "phase",
 				phase: PHASES.includes(raw.phase as string) ? (raw.phase as RunPhase) : "unknown",
+				...(on ? { on } : {}),
 			};
+		}
 		case "text":
 			return { type: "text", text: asString(raw.text) ?? "" };
+		case "plan": {
+			const items: PlanItem[] = [];
+			for (const it of Array.isArray(raw.items) ? (raw.items as Record<string, unknown>[]) : []) {
+				const text = asString(it?.text)?.trim();
+				if (!text) continue;
+				const status = PLAN_STATUS.includes(it.status as string) ? (it.status as PlanStatus) : "pending";
+				items.push({ text, status });
+			}
+			return { type: "plan", items };
+		}
 		default:
 			return { type: "unknown" };
 	}
@@ -137,7 +190,7 @@ export function parseRunLine(raw: unknown): RunLine | null {
 	};
 }
 
-const EMPTY: RunState = { seq: 0, gen: 0, rows: [], held: {} };
+const EMPTY: RunState = { seq: 0, gen: 0, rows: [], approvals: [] };
 
 function fold(s: RunState, line: RunLine): RunState {
 	const e = line.event;
@@ -147,6 +200,7 @@ function fold(s: RunState, line: RunLine): RunState {
 			// numbers its calls per process reuses ids).
 			if (s.rows.some((r) => r.callId === e.call_id && r.status === "running")) return s;
 			const row: ToolRow = {
+				seq: line.seq,
 				callId: e.call_id,
 				tool: e.tool,
 				status: "running",
@@ -165,6 +219,7 @@ function fold(s: RunState, line: RunLine): RunState {
 			if (i < 0) {
 				// Its start was not seen (a hook that only reports the end): a finished row.
 				const row: ToolRow = {
+					seq: line.seq,
 					callId: e.call_id,
 					tool: e.tool,
 					startedAt: line.ts,
@@ -177,16 +232,50 @@ function fold(s: RunState, line: RunLine): RunState {
 			rows[i] = { ...rows[i], ...ended } as ToolRow;
 			return { ...s, rows };
 		}
-		case "approval_held":
-			return { ...s, held: { ...s.held, [e.req]: { tool: e.tool, expiresAt: e.expires_at } } };
-		case "approval_resolved": {
-			const { [e.req]: _gone, ...held } = s.held;
-			return { ...s, held };
+		case "approval_held": {
+			if (s.approvals.some((a) => a.req === e.req && a.decision === undefined)) return s;
+			const held: ApprovalEntry = {
+				req: e.req,
+				tool: e.tool,
+				seq: line.seq,
+				heldAt: line.ts,
+				expiresAt: e.expires_at,
+			};
+			return { ...s, approvals: [...s.approvals, held] };
 		}
-		case "phase":
-			return { ...s, phase: e.phase };
+		case "approval_resolved": {
+			const decided = { decision: e.decision, source: e.source, resolvedAt: line.ts };
+			const i = s.approvals.findLastIndex((a) => a.req === e.req && a.decision === undefined);
+			if (i < 0) {
+				// Its hold was not seen: the answer alone is still a line in the thread.
+				const entry: ApprovalEntry = {
+					req: e.req,
+					tool: "",
+					seq: line.seq,
+					heldAt: line.ts,
+					expiresAt: 0,
+					...decided,
+				};
+				return { ...s, approvals: [...s.approvals, entry] };
+			}
+			const approvals = s.approvals.slice();
+			approvals[i] = { ...approvals[i], ...decided };
+			return { ...s, approvals };
+		}
+		case "phase": {
+			const waitingOn = e.phase === "waiting" ? e.on : undefined;
+			const { waitingOn: _before, ...rest } = s;
+			return {
+				...rest,
+				phase: e.phase,
+				...(waitingOn ? { waitingOn } : {}),
+				...(waitingOn === "question" ? { askSeq: line.seq } : {}),
+			};
+		}
 		case "text":
 			return { ...s, text: e.text };
+		case "plan":
+			return { ...s, plan: e.items };
 		case "unknown":
 			return s;
 	}
@@ -225,6 +314,11 @@ export function applySince(
 /** The rows of a task, in the order the calls started. */
 export function toolRows(state: RunState | undefined): ToolRow[] {
 	return state?.rows ?? [];
+}
+
+/** Calls held for a person that nobody has answered yet, oldest first. */
+export function pendingApprovals(state: RunState | undefined): ApprovalEntry[] {
+	return state?.approvals.filter((a) => a.decision === undefined) ?? [];
 }
 
 /** The call a crewmate is in the middle of, for the "Working" strip: the newest row still running. */

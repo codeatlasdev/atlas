@@ -144,7 +144,7 @@
 		flex-direction: row;
 		align-items: center;
 		gap: 8px;
-		padding: 8px;
+		padding: 8px var(--side-gutter);
 		min-height: 48px;
 		border-top: 1px solid var(--ca-border, rgba(255, 255, 255, 0.06));
 	}

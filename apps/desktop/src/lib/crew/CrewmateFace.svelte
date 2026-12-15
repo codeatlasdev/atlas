@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
 	import CrewmateFaceGear from "#lib/crew/CrewmateFaceGear.svelte";
 	import CrewmateHat from "#lib/crew/CrewmateHat.svelte";
@@ -14,6 +14,9 @@
 	import CrewmateOutfit from "#lib/crew/CrewmateOutfit.svelte";
 	import CrewmateTool from "#lib/crew/CrewmateTool.svelte";
 	import {
+		ackImpulse,
+		celebrate,
+		celebrateImpulse,
 		type EquipPart,
 		equipEnter,
 		equipImpulse,
@@ -31,6 +34,8 @@
 		look,
 		track = false,
 		react,
+		ack,
+		cheer,
 	}: {
 		seed: string;
 		state: CrewmateState;
@@ -44,11 +49,24 @@
 		 * The value present at mount is ignored, so remounts never replay it.
 		 */
 		react?: { n: number; part: EquipPart };
+		/**
+		 * "Got it" signal: bump the number when a message is sent to this crewmate and it nods toward the person and
+		 * looks down at the composer. The value present at mount is ignored. Without motion (reduced-motion) nothing moves.
+		 */
+		ack?: number;
+		/**
+		 * "Well done" signal: bump the number when a task of this crewmate ends well in front of the person and it
+		 * hops, throws its hat and a burst of confetti in its own colour. The value present at mount is ignored. With
+		 * reduced motion it is a brief ring of its colour instead.
+		 */
+		cheer?: number;
 	} = $props();
 
 	const id = `crewmate${++uid}`;
 	const l = $derived(normalizeLook(look, seed));
 	const asleep = $derived(crewmateState === "offline");
+	const failed = $derived(crewmateState === "failed");
+	const reduce = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const ink = "#14142b";
 
 	// Gaze in [-1, 1]; pupils ease toward it through a CSS transition.
@@ -57,6 +75,10 @@
 	let blinking = $state(false);
 	let paused = $state(false);
 	let svg: SVGSVGElement;
+	// The celebration flourish (hat flight, confetti) sampled from rig.celebrate(); `null` = none under way.
+	let cel = $state<ReturnType<typeof celebrate> | null>(null);
+	// Reduced motion: the celebration is a ring of the crewmate's colour for a moment, with no movement.
+	let flash = $state(false);
 
 	// Hands, tool and outfit only read at avatar sizes and up; tiny list icons stay a clean face.
 	const detailed = $derived(size >= 40);
@@ -71,7 +93,6 @@
 	});
 
 	onMount(() => {
-		const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 		const timers = new Set<ReturnType<typeof setTimeout>>();
 		const later = (ms: number, fn: () => void) => {
 			const t = setTimeout(() => {
@@ -104,6 +125,13 @@
 					side = -side;
 					gx = side * 0.7;
 					gy = 0.25;
+				} else if (crewmateState === "thinking") {
+					// Up and to the left, where people look for an answer, wandering a little.
+					gx = -0.55 - Math.random() * 0.25;
+					gy = -0.5 - Math.random() * 0.2;
+				} else if (crewmateState === "failed") {
+					gx = Math.random() * 0.4 - 0.2;
+					gy = 0.85;
 				} else if (crewmateState === "needs_you" || Math.random() < 0.35) {
 					gx = 0;
 					gy = 0;
@@ -136,6 +164,9 @@
 		let last = performance.now();
 		let lastState = crewmateState;
 		let lastReact = react?.n;
+		let lastAck = ack;
+		let lastCheer = cheer;
+		let cheerAt = 0;
 		const equippedAt: Partial<Record<"hat" | "outfit" | "tool" | "face", number>> = {};
 		const t0 = Math.random() * 10;
 		let ch = toChannels(pose(crewmateState, l.tool, t0));
@@ -153,6 +184,35 @@
 				vel[2] -= 2.4;
 				vel[1] += 1.2;
 				lastState = crewmateState;
+				aim(crewmateState);
+			}
+			if (ack !== lastAck) {
+				lastAck = ack;
+				const kick = ackImpulse();
+				for (let i = 0; i < vel.length; i++) vel[i] += kick[i];
+				// Eyes to the person (below, where the composer is), back to the usual glances a moment later.
+				gx = 0;
+				gy = 0.9;
+				later(900, () => (gy = 0));
+			}
+			if (cheer !== lastCheer) {
+				lastCheer = cheer;
+				const kick = celebrateImpulse();
+				for (let i = 0; i < vel.length; i++) vel[i] += kick[i];
+				cheerAt = now;
+				// Eyes up with the hat, two quick blinks of delight.
+				gx = 0;
+				gy = -0.8;
+				later(0, () => (blinking = true));
+				later(110, () => (blinking = false));
+				later(220, () => (blinking = true));
+				later(330, () => (blinking = false));
+				later(900, () => (gy = 0));
+			}
+			if (cheerAt) {
+				const c = celebrate((now - cheerAt) / 1000);
+				cel = c.confetti.length ? c : null;
+				if (!cel) cheerAt = 0;
 			}
 			if (react && react.n !== lastReact) {
 				lastReact = react.n;
@@ -202,6 +262,29 @@
 			window.removeEventListener("pointermove", onPointer);
 			document.removeEventListener("visibilitychange", syncPaused);
 		};
+	});
+
+	// Where the eyes go when the state changes: down for a sheepish face, up and left for a thinking one, else at you.
+	function aim(s: CrewmateState) {
+		gx = s === "thinking" ? -0.6 : 0;
+		gy = s === "failed" ? 0.85 : s === "thinking" ? -0.55 : 0;
+	}
+	// Reduced motion draws no spring pose, so the pose of a new state is taken at once (the slump, the lean), no overshoot.
+	$effect(() => {
+		if (!reduce) return;
+		p = fromChannels(toChannels(pose(crewmateState, l.tool, 0)));
+		aim(crewmateState);
+	});
+	// Reduced motion: a celebration is a ring of the crewmate's colour for a moment. The value at mount is ignored.
+	let seenCheer = untrack(() => cheer);
+	$effect(() => {
+		const n = cheer;
+		if (n === seenCheer) return;
+		seenCheer = n;
+		if (!reduce) return;
+		flash = true;
+		const t = setTimeout(() => (flash = false), 450);
+		return () => clearTimeout(t);
 	});
 
 	const px = $derived(gx * 14);
@@ -281,7 +364,7 @@
 						<circle cx={cx + 7} cy="190" r="6" fill="#fff" />
 					</g>
 				{/each}
-				{#if l.eyes === "sleepy"}
+				{#if l.eyes === "sleepy" || failed}
 					<path d="M128 190 Q170 146 212 190 Z M216 190 Q258 146 300 190 Z" fill={shade(l.color, -0.1)} />
 				{/if}
 			{:else if l.eyes === "dots"}
@@ -329,13 +412,16 @@
 			<ellipse cx="214" cy="272" rx="14" ry="17" fill={ink} />
 		{:else if asleep}
 			<path d="M198 268 L230 268" stroke={ink} stroke-width="10" stroke-linecap="round" />
+		{:else if failed}
+			<path d="M194 276 Q214 258 234 276" stroke={ink} stroke-width="10" stroke-linecap="round" fill="none" />
 		{:else}
 			<path d="M190 262 Q214 286 238 262" stroke={ink} stroke-width="10" stroke-linecap="round" fill="none" />
 		{/if}
 
 		<g
-			class:hat-live={crewmateState === "working"}
-			transform="translate(0 {enter.hat?.dy ?? 0}) rotate({p.hat} 214 60)"
+			class:hat-live={crewmateState === "working" || crewmateState === "thinking"}
+			transform="translate(0 {(enter.hat?.dy ?? 0) + (cel?.hatDy ?? 0)}) rotate({p.hat +
+				(cel?.hatSpin ?? 0)} 214 60)"
 			opacity={enter.hat?.alpha ?? 1}
 		>
 			<CrewmateHat hat={l.hat} color={l.color} />
@@ -369,6 +455,37 @@
 				{/if}
 			</g>
 		</g>
+	{/if}
+
+	{#if cel}
+		<!-- Confetti in the crewmate's own colour, light and dark. -->
+		<g class="confetti">
+			{#each cel.confetti as c, i (i)}
+				<rect
+					x="-9"
+					y="-5"
+					width="18"
+					height="10"
+					rx="2"
+					fill={shade(l.color, c.tone ? -0.2 : 0.45)}
+					opacity={c.alpha}
+					transform="translate({c.x} {c.y}) rotate({c.r})"
+				/>
+			{/each}
+		</g>
+	{/if}
+
+	{#if flash}
+		<circle
+			class="flash"
+			cx="214"
+			cy="213"
+			r="206"
+			fill="none"
+			stroke={shade(l.color, 0.5)}
+			stroke-width="22"
+			opacity=".85"
+		/>
 	{/if}
 
 	{#if asleep}

@@ -1208,6 +1208,8 @@ pub(crate) async fn decide(
             let tool = read["tool_name"].as_str().unwrap_or_default();
             let fingerprint = super::engine::gate::fingerprint(tool, &read["tool_input"]);
             hub.crew.approvals.gate_decided(pane, fingerprint);
+            // codex's `update_plan` is never in its stream: the gate is the only place hostd hears of it.
+            super::journal::feed::gated_call(hub, pane, tool, &read["tool_input"]);
         }
         // A call of an external MCP server's tool that runs: its result is text somebody else may have written.
         if let Some(tool) = read["tool_name"].as_str() {

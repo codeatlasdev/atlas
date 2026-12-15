@@ -102,41 +102,79 @@ describe("the review card", () => {
 });
 
 describe("tool rows in the thread", () => {
-	test("a task with run events shows its rows, else its steps as before", () => {
-		const base = { ...normalizeTask(finished), id: "task-1", steps: [{ ts: 1, text: "Bash ls" }] };
-		let t = show(base);
-		expect(t.querySelector("section[aria-label='Tool calls']")).toBeNull();
-		expect(t.textContent).toContain("1 step");
-		close();
+	const settledRun = () => {
 		let state;
 		for (const raw of terminal) state = applyRun(state, parseRunLine(raw)).state;
-		crew.runs = { "task-1": state };
+		return state;
+	};
+
+	test("a running task with run events shows its rows, else its steps as before", () => {
+		const base = {
+			...normalizeTask(finished),
+			id: "task-1",
+			state: "running",
+			steps: [{ ts: 1, text: "Bash ls" }],
+		};
+		let t = show(base);
+		expect(t.querySelector("section[aria-label='Tool calls']")).toBeNull();
+		close();
+		crew.runs = { "task-1": settledRun() };
 		t = show(base);
 		const rows = [...t.querySelectorAll("section[aria-label='Tool calls'] li")];
 		expect(rows.map((li) => li.dataset.status)).toEqual(["ok", "failed"]);
+	});
+
+	test("a finished task folds them under one line, which opens them; the reply leads", () => {
+		const base = { ...normalizeTask(finished), id: "task-1", state: "done", result: "all green", steps: [] };
+		crew.runs = { "task-1": settledRun() };
+		const t = show(base);
+		expect(t.querySelector("section[aria-label='Tool calls']")).toBeNull();
+		const head = t.querySelector(".worked button.head");
+		expect(head.textContent).toContain("Worked");
+		expect(head.textContent).toContain("2 steps");
+		expect(
+			t.querySelector(".md-result").compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		head.click();
+		flushSync();
+		expect(
+			[...t.querySelectorAll("section[aria-label='Tool calls'] li")].map((li) => li.dataset.status),
+		).toEqual(["ok", "failed"]);
+	});
+
+	test("an older server's steps fold the same way", () => {
+		const base = {
+			...normalizeTask(finished),
+			id: "task-1",
+			state: "done",
+			steps: [{ ts: 1, text: "Bash ls" }],
+		};
+		const t = show(base);
+		expect(t.querySelector(".worked button.head").textContent).toContain("1 step");
 	});
 });
 
 describe("the reply while it is written (R12)", () => {
 	const chunks = fixture("crew_text_chunks.json");
 
-	test("a running task shows what hostd has streamed of its reply, as plain text, and a settled one shows its reply instead", () => {
+	test("a running task shows what hostd has streamed of its reply as markdown, and a settled one shows its reply instead", () => {
 		const base = { ...normalizeTask(finished), id: "task-1", steps: [] };
 		let state;
 		for (const raw of chunks.slice(0, 2)) state = applyChunk(state, parseTextChunk(raw)).state;
 		crew.texts = { "task-1": state };
 		let t = show({ ...base, state: "running" });
-		const live = t.querySelector(".stream-text");
-		expect(live?.textContent).toBe("Looking at the failing tests, ");
+		const live = t.querySelector(".stream-md");
+		expect(live?.textContent.trim()).toBe("Looking at the failing tests,");
+		expect(live.classList.contains("open")).toBe(true);
 		close();
 		// Nothing heard yet: no bubble.
 		crew.texts = {};
 		t = show({ ...base, state: "running" });
-		expect(t.querySelector(".stream-text")).toBeNull();
+		expect(t.querySelector(".stream-md")).toBeNull();
 		close();
 		// Settled: the task's own reply, never the streamed text.
 		crew.texts = { "task-1": state };
 		t = show({ ...base, state: "done" });
-		expect(t.querySelector(".stream-text")).toBeNull();
+		expect(t.querySelector(".stream-md")).toBeNull();
 	});
 });

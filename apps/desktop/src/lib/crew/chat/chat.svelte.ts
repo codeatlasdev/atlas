@@ -1,8 +1,9 @@
 /**
- * Owns: the runes state of one crewmate chat: composer text and send, inline approvals, folded/dismissed replies,
+ * Owns: the runes state of one crewmate chat: composer text and send, inline approvals, folded replies,
  * the action-card inputs, scroll-follow / jump-to-present and the Board "focus this task" flash.
  * Components read the fields; nothing here touches the DOM except the thread element it is handed.
  */
+import { tick } from "svelte";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
@@ -11,7 +12,9 @@ import { hostTextLoaded } from "#lib/hostText.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { expandKey, splitUi, withKey } from "./taskView.ts";
 import { m } from "#lib/i18n/m.ts";
-import { addImages, toSent, type PendingImage } from "#lib/crew/attachments.ts";
+import { addImages, MAX_ATTACHMENTS, toSent, type PendingImage } from "#lib/crew/attachments.ts";
+import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
+import { newSettled, nextSettled, replyLine } from "./settled.ts";
 import type { CrewmateTask } from "#lib/crew.ts";
 import type { ApprovalAnswer } from "#lib/crew/permissionMode.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
@@ -32,6 +35,25 @@ export interface AnsweredApproval extends ApprovalAnswer {
 	at: number;
 }
 
+/** A message on its way to the crewmate, shown in the thread as the person's bubble until hostd has made the task. */
+export interface PendingSend {
+	id: string;
+	prompt: string;
+	/** How many images go with it. */
+	images: number;
+	state: "sending" | "failed";
+	/** Why it did not go (the state is "failed"). */
+	error?: string;
+}
+
+/** What a pending message needs to be sent again: where it goes and everything that goes with it. */
+interface Outbox {
+	to: { hostKey: string; crewmateId: string };
+	images: PendingImage[];
+	ui: boolean;
+	dictated: boolean;
+}
+
 /** Host args for a call on the selected crew server ("" is the local hostd). */
 function hostArgs(): { host?: string } {
 	const hostKey = crew.selected?.hostKey ?? "";
@@ -41,7 +63,6 @@ function hostArgs(): { host?: string } {
 export class ChatState {
 	// composer
 	prompt = $state("");
-	sending = $state(false);
 	composerFocused = $state(false);
 	/** Images waiting to go with the next prompt. */
 	images = $state<PendingImage[]>([]);
@@ -52,11 +73,21 @@ export class ChatState {
 	/** Finished tasks already looked at, so only a reply that finishes while this chat is open is read. */
 	private watch = newWatch();
 	private watchKey = "";
+	/** The same chat for a screen reader: which replies settled while it was open. */
+	private settled = newSettled();
+	/** What the thread tells a screen reader: a reply that just settled, nothing while it streams. */
+	announcement = $state("");
+
+	/** Every message sent from this chat and not yet a task, of every crewmate (`pending` is the open one's). */
+	private outgoing = $state<(PendingSend & { key: string })[]>([]);
+	private outbox = new Map<string, Outbox>();
+	/** Sends go to hostd one after the other, in the order they were typed. */
+	private line: Promise<void> = Promise.resolve();
 
 	// approvals answered in this view (req id -> answer); reset when the selected crewmate changes
 	answeredReqs = $state<Record<string, AnsweredApproval>>({});
 
-	// folded / full / dismissed flags of replies, see expandKey
+	// folded / full flags of replies, see expandKey
 	expandedResults = $state<Set<string>>(new Set());
 
 	// scroll
@@ -137,34 +168,160 @@ export class ChatState {
 		if (key !== this.watchKey) {
 			this.watchKey = key;
 			this.watch = newWatch();
+			this.settled = newSettled();
+			this.announcement = "";
 		}
 		const text = nextSpoken(this.watch, tasks);
 		if (text && readAloud.isOn(key)) void this.speech.speak(text);
+		const done = nextSettled(this.settled, tasks);
+		if (done) {
+			const name = crew.selectedCrewmate?.name ?? "";
+			this.announcement =
+				done.state === "done"
+					? m.crew_conv_announce_replied({ name, reply: replyLine(done) })
+					: m.crew_conv_announce_failed({ name });
+		}
 	}
 
 	// ─── composer ──────────────────────────────────────────────────────────
 
-	/** Send the composer's prompt, with its pending images unless `withImages` is false. A failure keeps both. */
-	async send(withImages = true, dictated = this.dictation.dictated): Promise<void> {
-		if (!this.prompt.trim() || this.sending) return;
-		this.sending = true;
-		try {
-			const { ui, prompt } = splitUi(this.prompt.trim());
-			// A bare `/ui` is not a task (an empty prompt is never useful): say how to use it, send nothing,
-			// and leave what was typed in the box.
-			if (ui && !prompt) {
-				toast.error(m.crew_chat_composer_ui_usage());
-				return;
-			}
-			await crew.sendTask(prompt, withImages ? this.images : [], ui, dictated);
-			this.prompt = "";
-			this.dictation.draftChanged("");
-			if (withImages) this.images = [];
-		} catch (e) {
-			toast.error(errText(e));
-		} finally {
-			this.sending = false;
+	/** The messages of the open crewmate that are not a task yet, oldest first. */
+	get pending(): PendingSend[] {
+		const sel = crew.selected;
+		if (!sel) return [];
+		const key = crewmateKey(sel.hostKey, sel.crewmateId);
+		return this.outgoing.filter((p) => p.key === key);
+	}
+
+	/** A message of the open crewmate is on its way: the header says so. */
+	get sending(): boolean {
+		return this.pending.some((p) => p.state === "sending");
+	}
+
+	/**
+	 * Send the composer's draft with its images. The message is in the thread and the box is empty at once; hostd's
+	 * answer settles the bubble. A bare `/ui` is no task: it is said and the box keeps it.
+	 */
+	send(): Promise<void> {
+		const text = this.prompt.trim();
+		if (!text) return Promise.resolve();
+		const { ui, prompt } = splitUi(text);
+		if (ui && !prompt) {
+			toast.error(m.crew_chat_composer_ui_usage());
+			return Promise.resolve();
 		}
+		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated);
+		this.prompt = "";
+		this.images = [];
+		this.dictation.draftChanged("");
+		return sent;
+	}
+
+	/** Put the message on the thread (as the person's bubble, scrolled to) and send it once the ones before it went. */
+	private enqueue(prompt: string, images: PendingImage[], ui: boolean, dictated: boolean): Promise<void> {
+		const sel = crew.selected;
+		if (!sel) return Promise.resolve();
+		const id = crypto.randomUUID();
+		const to = { hostKey: sel.hostKey, crewmateId: sel.crewmateId };
+		this.outbox.set(id, { to, images, ui, dictated });
+		this.outgoing = [
+			...this.outgoing,
+			{ id, key: crewmateKey(to.hostKey, to.crewmateId), prompt, images: images.length, state: "sending" },
+		];
+		this.pinToEnd();
+		return this.deliver(id);
+	}
+
+	private deliver(id: string): Promise<void> {
+		const run = this.line.then(() => this.post(id));
+		this.line = run;
+		return run;
+	}
+
+	/** One send: the bubble is the task once hostd made it, or says why it did not go. Never throws. */
+	private async post(id: string): Promise<void> {
+		const out = this.outbox.get(id);
+		const p = this.outgoing.find((x) => x.id === id);
+		if (!out || !p) return;
+		try {
+			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to);
+			this.forget(id);
+		} catch (e) {
+			this.mark(id, { state: "failed", error: errText(e) });
+		}
+	}
+
+	private mark(id: string, patch: Partial<PendingSend>): void {
+		this.outgoing = this.outgoing.map((p) => (p.id === id ? { ...p, ...patch } : p));
+	}
+
+	private forget(id: string): void {
+		this.outbox.delete(id);
+		this.outgoing = this.outgoing.filter((p) => p.id !== id);
+	}
+
+	/** Send a message that did not go again: same words, same images, same command id (hostd acts once). */
+	retryPending(id: string): Promise<void> {
+		this.mark(id, { state: "sending", error: undefined });
+		return this.deliver(id);
+	}
+
+	/**
+	 * Take a message that did not go back into the box to change it. What is being typed now stays: the failed words
+	 * go first. Its images and its "dictated" mark come back with it.
+	 */
+	edit(id: string): void {
+		const p = this.outgoing.find((x) => x.id === id);
+		const out = this.outbox.get(id);
+		if (!p || !out) return;
+		const words = out.ui ? `/ui ${p.prompt}` : p.prompt;
+		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
+		this.images = [...out.images, ...this.images].slice(0, MAX_ATTACHMENTS);
+		if (out.dictated) this.dictation.dictated = true;
+		this.forget(id);
+		this.focusComposer();
+	}
+
+	/** Send a task that failed or was cancelled again, with the images the person sent with it (not the agent's captures). */
+	async retryTask(t: CrewmateTask): Promise<void> {
+		const route = hostArgs();
+		let images: PendingImage[];
+		try {
+			images = await Promise.all(
+				(t.attachments ?? [])
+					.filter((a) => a.source !== "agent")
+					.map(async (a) => {
+						const got = await cachedAttachment(
+							`${route.host ?? ""}\n${crew.selected?.crewmateId}\n${t.id}\n${a.name}`,
+							() => ({ id: crew.selected?.crewmateId ?? "", task: t.id, name: a.name, ...route }),
+							(cmd, args) => hostCall(cmd, args),
+						);
+						return { name: a.name, mime: got.mime, bytes: got.bytes };
+					}),
+			);
+		} catch (e) {
+			// Not sent without its images: the task above keeps its Retry.
+			toast.error(errText(e));
+			return;
+		}
+		return this.enqueue(t.prompt, images, !!t.ui, false);
+	}
+
+	/** The thread shows what was just sent, even when the person had scrolled up to read. */
+	private pinToEnd(): void {
+		this.atBottom = true;
+		this.jumpVisible = false;
+		void tick().then(() => {
+			if (this.threadEl) this.threadEl.scrollTop = this.threadEl.scrollHeight;
+		});
+	}
+
+	/** Put the cursor back in the message box (after a starter, or taking a failed message back). */
+	focusComposer(): void {
+		this.threadEl
+			?.closest(".chat-col")
+			?.querySelector<HTMLTextAreaElement>('[data-composer="task"]')
+			?.focus();
 	}
 
 	/** Images from the picker or a paste join the pending ones; each refusal is a toast naming the file. */
@@ -176,14 +333,6 @@ export class ChatState {
 
 	removeImage(index: number): void {
 		this.images = this.images.filter((_, i) => i !== index);
-	}
-
-	/** Put `text` in the composer and send it (ask option, typed answer, retry). A failure leaves it in the box.
-	 *  Images pending for something the user is still typing are not part of an answer or a retry: they stay. */
-	sendText(text: string): Promise<void> {
-		this.prompt = text;
-		// A button's answer or a retry is not what was dictated into the box.
-		return this.send(false, false);
 	}
 
 	// ─── approvals ─────────────────────────────────────────────────────────
@@ -225,14 +374,10 @@ export class ChatState {
 		this.answeredReqs = { ...this.answeredReqs, [req]: { allow, scope: "once", at: Date.now() } };
 	}
 
-	// ─── replies: fold, full text, dismissed ask ────────────────────────────
+	// ─── replies: fold, full text ────────────────────────────
 
 	setExpanded(key: string, on: boolean): void {
 		this.expandedResults = withKey(this.expandedResults, key, on);
-	}
-
-	isDismissed(taskId: string): boolean {
-		return this.expandedResults.has(expandKey.dismissed(taskId));
 	}
 
 	// ─── action cards ──────────────────────────────────────────────────────
@@ -327,6 +472,16 @@ export class ChatState {
 		const { scrollTop, scrollHeight, clientHeight } = this.threadEl;
 		this.atBottom = scrollHeight - scrollTop - clientHeight < 60;
 		this.jumpVisible = !this.atBottom;
+	}
+
+	/**
+	 * Keep to the bottom while the content grows (streamed text, a tool row, an approval, the settled reply, an
+	 * image) when the person is at the bottom; one that scrolled up to read is left where they are.
+	 */
+	observeContent(el: Element): () => void {
+		const ro = new ResizeObserver(() => this.followBottom(true));
+		ro.observe(el);
+		return () => ro.disconnect();
 	}
 
 	jumpToBottom(): void {

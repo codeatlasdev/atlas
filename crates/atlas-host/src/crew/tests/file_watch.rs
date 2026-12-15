@@ -99,11 +99,19 @@ async fn wait_tasks(client: &HostClient, id: &str, n: usize) -> Vec<Value> {
         if ts.len() >= n {
             return ts;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "expected {n} tasks of f1, got {}",
-            ts.len()
-        );
+        if std::time::Instant::now() >= deadline {
+            // A gate that skipped the fire (cooldown, hold, duplicate) names itself in the audit: a failure of this
+            // wait is read from it, not guessed.
+            let audit = client
+                .call("crewmate_audit", json!({"id": id, "limit": 50}))
+                .await
+                .map(|v| v["entries"].clone());
+            panic!(
+                "expected {n} tasks of f1, got {}; watchers (started, alive) {:?}; audit {audit:?}",
+                ts.len(),
+                watching(id)
+            );
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

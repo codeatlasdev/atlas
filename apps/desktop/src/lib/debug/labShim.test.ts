@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, it } from "bun:test";
 import { allowed, sameOrigin } from "../../../scripts/lab-bridge.ts";
-import { deliver, drainBody, invokeBody, listenBody } from "./labShim.ts";
+import { deliver, drainBody, invokeBody, listenBody, settle } from "./labShim.ts";
 
 // The bodies run in the agent instance with full IPC: browser-supplied strings must stay data.
 const run = (body: string, internals: object) =>
@@ -23,6 +23,26 @@ describe("invokeBody", () => {
 		let got;
 		await run(invokeBody("c", undefined), { invoke: async (_c, a) => (got = a) });
 		expect(got).toEqual({});
+	});
+
+	// In the Lab every coded host error read "[object Object]": the instance's eval reply stringified the object a command
+	// rejected with, so the page never saw its `code`.
+	it("a command's rejection reaches the page as the value it rejected with, object or string", async () => {
+		const coded = { code: "hostd.unreachable", args: { host: "ssh:x" }, message: "x is unreachable" };
+		// What `page_eval` (crates/atlas-desktop/src/debug.rs) replies: the body's value as JSON, or, when the body throws,
+		// `String(e)` (an Error's text) as the bridge's error.
+		const pageEval = async (body, internals) => {
+			try {
+				return JSON.parse(JSON.stringify((await run(body, internals)) ?? null));
+			} catch (e) {
+				throw new Error(String(e));
+			}
+		};
+		const viaBridge = async (rejection) =>
+			settle(await pageEval(invokeBody("c", {}), { invoke: async () => Promise.reject(rejection) }));
+		await expect(viaBridge(coded)).rejects.toEqual(coded);
+		await expect(viaBridge("plain text error")).rejects.toBe("plain text error");
+		expect(settle(await run(invokeBody("c", {}), { invoke: async () => ({ ok: 1 }) }))).toEqual({ ok: 1 });
 	});
 });
 

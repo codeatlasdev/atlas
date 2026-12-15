@@ -1977,6 +1977,7 @@ impl From<Failure> for String {
 /// | `crew.org.cycle` | `chain` (crewmate ids) | the manager chosen reports, through others, to this crewmate |
 /// | `crew.org.too_deep` | `max` | the change would make a chain of managers longer than `max` (8) |
 /// | `crew.org.policy_bound` | `team` | a phone asked to take a crewmate out of a team, or to delete a team, that has policy rules or a budget: the owner does that from the desktop |
+/// | `crew.project.folder_outside` | `path` | `crewmate_create` or `crewmate_update` gave a crewmate that runs as its own Linux user a folder project (`{kind: "path"}`) outside its own directory, the only place the spawn helper starts it: use a git project, or a folder inside the crewmate's directory |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 /// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
 /// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
@@ -2011,6 +2012,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::handlers::crewmates::FOLDER_OUTSIDE,
     crate::crew::handlers::capability::FORBIDDEN,
     crate::crew::handlers::capability::NOT_FOUND,
     crate::crew::handlers::capability::INVALID,
@@ -2308,6 +2310,7 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::handlers::crewmates::folder_outside("/srv/demo-app"),
             crate::crew::handlers::capability::forbidden_coded(),
             crate::crew::handlers::capability::not_found_coded("linear"),
             crate::crew::handlers::capability::invalid_coded(

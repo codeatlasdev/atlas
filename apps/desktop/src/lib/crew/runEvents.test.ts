@@ -5,7 +5,15 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyRun, applySince, hasRunEvents, parseRunLine, RUN_EVENTS_CAP, toolRows } from "./runEvents.ts";
+import {
+	applyRun,
+	applySince,
+	hasRunEvents,
+	parseRunLine,
+	pendingApprovals,
+	RUN_EVENTS_CAP,
+	toolRows,
+} from "./runEvents.ts";
 import { ageMs, parseAttention, parseAttentionPush } from "./attention.ts";
 
 const fixture = (name) =>
@@ -13,6 +21,8 @@ const fixture = (name) =>
 const headless = fixture("crew_run_headless.json");
 const terminal = fixture("crew_run_terminal.json");
 const approval = fixture("crew_run_approval.json");
+// A claude task that keeps a todo list: three `TodoWrite` calls, the third a repeat of the second (no event for it).
+const planned = fixture("crew_run_plan.json");
 // What hostd pushes after a restart that found the task's events file full (#984): numbers below what clients hold, `gen` set.
 const restarted = fixture("crew_run_generation.json");
 
@@ -83,13 +93,53 @@ describe("a terminal agent's events", () => {
 });
 
 describe("held calls", () => {
-	test("are listed while they wait and gone once resolved", () => {
+	test("wait as an entry without a decision, and keep who decided what once answered", () => {
 		const firstHeld = approval.findIndex((l) => l.event.type === "approval_held");
 		const held = run(approval.slice(0, firstHeld + 1)).state;
-		expect(Object.keys(held.held)).toEqual(["req-1"]);
-		expect(held.held["req-1"].tool).toBe("Bash");
+		expect(pendingApprovals(held).map((a) => [a.req, a.tool])).toEqual([["req-1", "Bash"]]);
 		const all = run(approval).state;
-		expect(all.held).toEqual({});
+		expect(pendingApprovals(all)).toEqual([]);
+		// Allowed then denied, each by the person, in the order they were held.
+		expect(all.approvals.map((a) => [a.req, a.tool, a.decision, a.source])).toEqual([
+			["req-1", "Bash", "allow", "person"],
+			["req-2", "Bash", "deny", "person"],
+		]);
+		expect(all.approvals[0].seq).toBeLessThan(all.approvals[1].seq);
+	});
+
+	test("an answer whose hold was not seen is still an entry (a client that opened in between)", () => {
+		const answerOnly = approval.filter((l) => l.event.type === "approval_resolved")[0];
+		const seeded = applyRun(
+			{ seq: answerOnly.seq - 1, gen: 0, rows: [], approvals: [] },
+			parseRunLine(answerOnly),
+		).state;
+		expect(seeded.approvals.map((a) => [a.req, a.tool, a.decision])).toEqual([["req-1", "", "allow"]]);
+	});
+});
+
+describe("what a waiting task waits on", () => {
+	const question = fixture("crew_run_question.json");
+
+	test("is kept from hostd's `on`, and dropped when the task runs again", () => {
+		const waiting = run(question.slice(0, 2)).state;
+		expect(waiting.phase).toBe("waiting");
+		expect(waiting.waitingOn).toBe("question");
+		expect(waiting.askSeq).toBe(2);
+		const again = run(question).state;
+		expect(again.phase).toBe("running");
+		expect(again.waitingOn).toBeUndefined();
+	});
+
+	test("a phase of a newer hostd with an `on` this build does not know leaves it unset", () => {
+		const line = { ...question[1], event: { ...question[1].event, on: "something-new" } };
+		expect(run([question[0], line]).state.waitingOn).toBeUndefined();
+	});
+});
+
+describe("a tool row's place", () => {
+	test("is the number of the event that opened it", () => {
+		const { state } = run(terminal);
+		expect(toolRows(state).map((r) => r.seq)).toEqual([2, 4]);
 	});
 });
 
@@ -228,7 +278,7 @@ describe("the attention list", () => {
 });
 
 describe("the numbering that started over (#984)", () => {
-	const held = (extra = {}) => ({ seq: 300, gen: 0, rows: [], held: {}, phase: "running", ...extra });
+	const held = (extra = {}) => ({ seq: 300, gen: 0, rows: [], approvals: [], phase: "running", ...extra });
 
 	test("the fixture is hostd's: a run with a gen and numbers below the 300 a client holds", () => {
 		expect(restarted.map((e) => e.seq)).toEqual([101, 102, 103]);
@@ -263,5 +313,50 @@ describe("the numbering that started over (#984)", () => {
 		expect(next.state.gen).toBe(1_700_000_000_000);
 		expect(next.state.seq).toBe(3);
 		expect(toolRows(next.state)).toHaveLength(1);
+	});
+});
+
+describe("the agent's plan", () => {
+	test("the latest snapshot of the real hostd stream is the whole checklist, in the three statuses", () => {
+		const { state, gaps } = run(planned);
+		expect(gaps.every((g) => g === false)).toBe(true);
+		expect(state.plan.map((i) => i.status)).toEqual(["done", "active", "pending"]);
+		expect(state.plan[0].text).toBe("Read the code");
+		expect(state.plan[2].text).toBe("Run the tests");
+		// Its tool calls are still rows: the plan is one more thing hostd says of them, not a replacement.
+		expect(toolRows(state).map((r) => r.tool)).toEqual(["TodoWrite", "TodoWrite", "TodoWrite"]);
+	});
+
+	test("an earlier snapshot is replaced, never merged, and the one before the last shows the list as it was", () => {
+		const plans = planned.filter((l) => l.event.type === "plan");
+		expect(plans).toHaveLength(2);
+		const upTo = (n) => run(planned.slice(0, planned.indexOf(plans[n]) + 1)).state;
+		expect(upTo(0).plan.map((i) => i.status)).toEqual(["active", "pending", "pending"]);
+		expect(upTo(1).plan.map((i) => i.status)).toEqual(["done", "active", "pending"]);
+	});
+
+	test("a cleared plan leaves an empty list, a task with none has no plan, and a malformed item is skipped", () => {
+		const line = (items) => ({
+			crewmate_id: "c",
+			task_id: "t",
+			seq: 1,
+			ts: 1,
+			event: { type: "plan", items },
+		});
+		expect(run([planned[0]]).state.plan).toBeUndefined();
+		const cleared = applyRun(undefined, parseRunLine(line([]))).state;
+		expect(cleared.plan).toEqual([]);
+		const odd = parseRunLine(
+			line([
+				{ text: "ok", status: "active" },
+				{ status: "done" },
+				{ text: "  ", status: "done" },
+				{ text: "x", status: "weird" },
+			]),
+		);
+		expect(odd.event.items).toEqual([
+			{ text: "ok", status: "active" },
+			{ text: "x", status: "pending" },
+		]);
 	});
 });

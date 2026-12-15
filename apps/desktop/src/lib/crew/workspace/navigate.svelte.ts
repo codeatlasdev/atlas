@@ -24,6 +24,12 @@ class CrewNav {
 		await crew.select(hostKey, crewmateId);
 	}
 
+	/** Show Needs you: what waits for a person, across every crewmate. */
+	openAttention(): void {
+		this.panel = null;
+		crewView.value = "attention";
+	}
+
 	/** Show a crewmate's profile; `focus` puts the cursor in that field (Rename = "name"). */
 	openProfile(hostKey: string, crewmateId: string, focus?: "name" | "role" | "look"): void {
 		this.panel = { kind: "profile", hostKey, crewmateId, focus };

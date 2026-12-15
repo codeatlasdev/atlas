@@ -42,7 +42,7 @@
 		align-items: center;
 		justify-content: flex-end;
 		gap: 4px;
-		padding: 4px 8px;
+		padding: 4px var(--side-gutter);
 		flex: none;
 	}
 

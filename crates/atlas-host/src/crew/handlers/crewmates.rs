@@ -155,8 +155,8 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         let last: Option<Value> = {
             let tasks = hub.crew.store.read_tasks(&b.id, 1);
             tasks.first().map(|t| {
-                // An unanswered live ask shows its question, not the raw `result` text. The raw text is the ask's JSON
-                // (`{"ask":{...}}`), which a client that has not read the ask field would otherwise show verbatim.
+                // A crewmate blocked on its own `ask_user` question shows that question: it is what the owner has to
+                // answer, and the task has no result yet (the preview fell back to the prompt that led to the question).
                 let ask_question = t
                     .ask
                     .as_ref()

@@ -515,6 +515,52 @@ async fn an_ask_user_question_takes_one_answer() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The sidebar row of a crewmate blocked on its own question says the question (`last.text`), not the prompt that led to
+// it: the row is where the owner sees what each crewmate wants. Answered, the question is no longer what it waits for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_ask_user_question_is_the_crewmate_preview_until_answered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Asker").await;
+    let task = log_task(&dir, &id, "task-ask");
+    let (d, crewmate) = (dir.clone(), id.clone());
+    let asked = tokio::spawn(async move {
+        post(
+            &d,
+            &format!("/crew/{crewmate}/ask"),
+            json!({"ask_id": "q1", "question": "Deploy to staging or production?",
+                   "pane_key": format!("crew:{crewmate}:task-ask"),
+                   "options": [{"key": "s", "title": "Staging"}, {"key": "p", "title": "Production"}]}),
+        )
+        .await
+    });
+    let start = std::time::Instant::now();
+    while task_json(&client, &id, &task).await["ask"]["id"] != "q1" {
+        assert!(start.elapsed() < atlas_core::scaling::HANG, "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let preview = |list: Value| -> String {
+        list["crewmates"]
+            .as_array()
+            .and_then(|a| a.iter().find(|c| c["id"] == id.as_str()))
+            .map(|c| c["last"]["text"].as_str().unwrap_or_default().to_string())
+            .unwrap_or_default()
+    };
+
+    let waiting = preview(client.call("crewmate_list", json!({})).await.unwrap());
+    assert_eq!(waiting, "Deploy to staging or production?");
+
+    client
+        .call("crewmate_answer", json!({"id": id, "ask_id": "q1", "key": "s"}))
+        .await
+        .unwrap();
+    asked.await.unwrap();
+    let answered = preview(client.call("crewmate_list", json!({})).await.unwrap());
+    assert_ne!(answered, "Deploy to staging or production?", "an answered question is still the preview");
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // #842: every choice card ends with an "Other…" the client adds, so the answer to a `choose` card can be any text the
 // owner typed, not only one of its options: hostd hands it to the agent as it is, and records it on the task.
 #[tokio::test(flavor = "multi_thread")]

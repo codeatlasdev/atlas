@@ -4,7 +4,7 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
-	import { Pause, Pencil, Play, Settings2, Users } from "@lucide/svelte";
+	import { Pause, Pencil, Play, Plus, Settings2, Users } from "@lucide/svelte";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
@@ -12,7 +12,7 @@
 	import { visibleSections } from "#lib/crew/sidebar.ts";
 	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import { handleGroupAction, handleGroupProjects } from "#lib/crew/workspace/actions.svelte.ts";
+	import { handleGroupAction, handleGroupProjects, recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
@@ -20,7 +20,7 @@
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import CrewPulse from "#lib/crew/workspace/CrewPulse.svelte";
 	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
-	import { deckRoom } from "#lib/crew/workspace/deck.ts";
+	import { DECK_MIN, deckRoom } from "#lib/crew/workspace/deck.ts";
 	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
@@ -96,6 +96,13 @@
 	let list = $state<HTMLElement>();
 	let body = $state<HTMLElement>();
 	let room = $state(false);
+	// Below the deck's size the crew is the first mate alone (or nobody): invite the next one where the rows would be, as
+	// long as a crew server answers (one that does not has its can't-reach row instead).
+	const invite = $derived(
+		crew.allCrewmates.length > 0 &&
+			crew.allCrewmates.length < DECK_MIN &&
+			crew.servers.some((h) => h.ok && isCrewServerKey(h.key)),
+	);
 	$effect(() => {
 		if (!list || !body) return;
 		const measure = () => (room = deckRoom(list!.clientHeight, body!.offsetHeight, crew.allCrewmates.length));
@@ -219,6 +226,16 @@
 					{/each}
 				{/each}
 			{/each}
+			{#if invite}
+				<!-- A crew of one (the first mate alone): the list says what comes next instead of standing empty. -->
+				<button class="invite" onclick={() => recruit.start()} disabled={recruit.creating}>
+					<span class="invite-face" aria-hidden="true"><Plus size={14} /></span>
+					<span class="invite-body">
+						<span class="invite-title">{m.crew_workspace_empty_recruit_a_crewmate()}</span>
+						<span class="invite-sub">{m.crew_workspace_sidebar_invite_sub()}</span>
+					</span>
+				</button>
+			{/if}
 		</div>
 		{#if room}
 			<div class="deck-slot"><CrewDeck /></div>
@@ -375,6 +392,63 @@
 	.deck-slot {
 		flex: none;
 		margin-top: auto;
+	}
+
+	/* The invitation to a second crewmate: a row in the list's geometry, its face a dashed outline still to fill. */
+	.invite {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: calc(100% - 2 * var(--side-hit));
+		margin: 4px var(--side-hit) 0;
+		padding: 10px calc(var(--side-gutter) - var(--side-hit));
+		border: none;
+		border-radius: 10px;
+		background: none;
+		text-align: left;
+		color: var(--ca-text-secondary);
+		cursor: default;
+		transition: background 0.15s ease;
+	}
+	.invite:hover {
+		background: var(--ca-vibrancy-fill);
+	}
+	.invite:hover .invite-face {
+		border-color: var(--ca-accent);
+		color: var(--ca-accent);
+		transform: rotate(90deg);
+	}
+	.invite-face {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		border: 1.5px dashed currentColor;
+		border-radius: 50%;
+		transition:
+			transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+			border-color 0.15s ease,
+			color 0.15s ease;
+	}
+	.invite-body {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.invite-title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
+	.invite-sub {
+		font-size: 12px;
+		line-height: 1.4;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.invite:hover .invite-face {
+			transform: none;
+		}
 	}
 
 	/* Empty states */

@@ -308,6 +308,39 @@ test("the can't-reach row names the server and the reason and goes when the serv
 	expect(target.textContent).toContain("Cy");
 });
 
+// Seen on a real crew server: with the first mate alone the list under it was an empty column.
+test("a crew of one invites a second crewmate under the first mate; it opens recruiting and goes once there are two", async () => {
+	const { recruit } = await import("./actions.svelte.ts");
+	const seeds = [];
+	const start = recruit.start;
+	recruit.start = (seed = {}) => void seeds.push(seed);
+	try {
+		crew.servers = [
+			{ key: "", name: "This computer", crewmates: [], ok: true },
+			{ key: "ssh:atlas-crew@one", name: "box one", ok: true, crewmates: [loose("Cy", "c1")] },
+		];
+		const target = await render();
+		const invite = target.querySelector(".invite");
+		expect(invite?.textContent).toContain("Recruit a crewmate");
+		invite.click();
+		expect(seeds).toEqual([{}]);
+		crew.servers[1] = { ...crew.servers[1], crewmates: [loose("Cy", "c1"), loose("Di", "d1")] };
+		await settle();
+		expect(target.querySelector(".invite")).toBeNull();
+	} finally {
+		recruit.start = start;
+	}
+});
+
+test("a crew server that is not reachable invites nobody: the can't-reach row says what is wrong", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{ key: "ssh:atlas-crew@one", name: "box one", ok: false, error: "refused", crewmates: [loose("Cy", "c1")] },
+	];
+	const target = await render();
+	expect(target.querySelector(".invite")).toBeNull();
+});
+
 test("two crew servers may hold a crewmate with the same id: both rows show", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },

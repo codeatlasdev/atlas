@@ -5,7 +5,17 @@ import { plainText } from "./plainText.ts";
 test("a reply's markdown reads as one plain line in a one-line preview", () => {
 	const reply =
 		"## Done\n\n- fixed **the build** in `ci.yml`\n- see [the run](https://x/1)\n> all green\n```sh\nbun test\n```";
-	expect(plainText(reply)).toBe("Done fixed the build in ci.yml see the run all green bun test");
+	expect(plainText(reply)).toBe("Done · fixed the build in ci.yml · see the run · all green · bun test");
+});
+
+// Seen in the sidebar on a real crew server: "## O que eu fiz\n\nLi src/app.ts…" read "O que eu fiz Li src/app.ts", a heading
+// run into the sentence under it.
+test("a block that does not end a sentence is set apart; a sentence and a soft wrap just continue", () => {
+	expect(plainText("## O que eu fiz\n\nLi src/app.ts e o histórico recente.\nRodei os testes.")).toBe(
+		"O que eu fiz · Li src/app.ts e o histórico recente. Rodei os testes.",
+	);
+	expect(plainText("Fixed it:\n- the build\n- the docs")).toBe("Fixed it: the build · the docs");
+	expect(plainText("one paragraph\nsoft wrapped")).toBe("one paragraph soft wrapped");
 });
 
 test("text that only looks like markers mid-line is kept", () => {

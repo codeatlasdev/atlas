@@ -6,12 +6,14 @@
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import type { Crewmate, CrewmateEngine, PermissionMode, Trigger } from "#lib/crew.ts";
+import { nameTaken } from "#lib/crew/crewSetup.ts";
 import { modeOf } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, syncField, updateSavedRef } from "#lib/crew/settings/autosave.ts";
 import { engineWithModel, modelEditable } from "#lib/crew/profile/engine.ts";
 import { checkName } from "#lib/crew/profile/name.ts";
+import { editMemoryItem, reinsertMemoryLine } from "#lib/crew/profile/memory.ts";
 import { upsertTrigger, withTriggerEnabled, withoutTrigger } from "#lib/crew/settings/triggers.ts";
 import type { AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { VerifyReply } from "#lib/crew/settings/auditChain.ts";
@@ -36,6 +38,8 @@ export class CrewmateSettings {
 	model = $state("");
 	modelSaved = $state("");
 	readonly modelField = new AutosaveField();
+
+	readonly engineField = new AutosaveField();
 
 	role = $state("");
 	roleSaved = $state("");
@@ -84,6 +88,7 @@ export class CrewmateSettings {
 		for (const f of [
 			this.nameField,
 			this.modelField,
+			this.engineField,
 			this.roleField,
 			this.modeField,
 			this.shortRepliesField,
@@ -141,12 +146,15 @@ export class CrewmateSettings {
 		this.roleField.reset();
 	}
 
-	/** Rename (1-40 characters, trimmed); a name hostd would refuse is never sent, the field shows why. */
-	async saveName(crewmate: Crewmate) {
+	/**
+	 * Rename (1-40 characters, trimmed, and not a name another crewmate of the server has, `others`); a name that would
+	 * be refused is never sent, the field shows why.
+	 */
+	async saveName(crewmate: Crewmate, others: readonly string[] = []) {
 		if (!isDirty(this.name, this.nameSaved) || this.nameField.status === "saving") return;
 		const typed = this.name;
 		const check = checkName(typed);
-		if (!check.ok) return;
+		if (!check.ok || nameTaken(check.name, others)) return;
 		if (check.name === this.nameSaved) {
 			this.name = check.name;
 			return;
@@ -175,6 +183,22 @@ export class CrewmateSettings {
 			this.update(crewmate, { engine: engineWithModel(crewmate, attempted) }),
 		);
 		if (ok) this.modelSaved = attempted;
+	}
+
+	/**
+	 * Run the crewmate on another engine (one that is ready on its server). The model belongs to the engine, so it starts
+	 * over. Every engine offered here can ask before a tool call, so its mode stays as it is.
+	 */
+	async saveEngine(crewmate: Crewmate, hostKey: string, agentId: string) {
+		if (this.engineField.status === "saving") return false;
+		const ok = await this.engineField.run(() =>
+			crew.updateCrewmate(hostKey, crewmate.id, {
+				agent: agentId,
+				engine: { kind: agentId },
+			} as CrewmatePatch),
+		);
+		if (ok) this.model = this.modelSaved = "";
+		return ok;
 	}
 
 	revertModel() {
@@ -218,11 +242,34 @@ export class CrewmateSettings {
 		this.memoryLoading = false;
 	}
 
-	async saveMemory() {
-		if (!isDirty(this.memory, this.memorySaved)) return;
+	/** Save the memory text; true when the server has it (or there was nothing to save). */
+	async saveMemory(): Promise<boolean> {
+		if (!isDirty(this.memory, this.memorySaved)) return true;
 		const attempted = this.memory;
 		const ok = await this.memoryField.run(() => crew.setMemory(attempted));
 		this.memorySaved = updateSavedRef(this.memorySaved, attempted, ok);
+		return ok;
+	}
+
+	/**
+	 * Forget the memory line at `line`: it leaves the list at once and the save follows. Resolves with the raw line
+	 * (what `restoreMemoryLine` takes) once the server has it; when the save failed the line is back in the list and
+	 * the answer is null: it is still in the crewmate's memory.
+	 */
+	async forgetMemoryLine(line: number): Promise<string | null> {
+		const before = this.memory;
+		const raw = before.split("\n")[line] ?? "";
+		const after = editMemoryItem(before, line, "");
+		this.memory = after;
+		if (await this.saveMemory()) return raw;
+		if (this.memory === after) this.memory = before;
+		return null;
+	}
+
+	/** Put a forgotten line back where it was (the Undo of `forgetMemoryLine`) and save. */
+	restoreMemoryLine(line: number, raw: string): Promise<boolean> {
+		this.memory = reinsertMemoryLine(this.memory, line, raw);
+		return this.saveMemory();
 	}
 
 	/** Load the audit; called when the Audit section opens (it can be long, so not with the dialog). */

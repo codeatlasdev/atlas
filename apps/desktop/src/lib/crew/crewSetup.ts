@@ -83,6 +83,12 @@ export function nameSuggestions(role: RoleKey | null, taken: readonly string[] =
 	return [...new Set(order)].filter((n) => !used.has(n.toLowerCase())).slice(0, count);
 }
 
+/** Whether `name` is already one of `taken` (the crewmates of the server), ignoring case and the space around it. */
+export function nameTaken(name: string, taken: readonly string[]): boolean {
+	const key = name.trim().toLowerCase();
+	return taken.some((n) => n.trim().toLowerCase() === key);
+}
+
 /** The characters hostd counts (Unicode scalars, not UTF-16 units): an emoji is one. */
 export const charCount = (s: string): number => [...s].length;
 
@@ -165,6 +171,8 @@ export interface QuestionContext {
 	taken: readonly string[];
 	/** The person's own projects, offered as answers. */
 	ideProjects: readonly string[];
+	/** The GitHub repositories (`owner/name`) the crew server can see, offered after them. */
+	repos?: readonly string[];
 	engines: readonly { id: string; label: string }[];
 	modes: readonly PermissionMode[];
 }
@@ -220,7 +228,12 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 				step,
 				text: m.crew_workspace_setup_ask_project(),
 				options: [
-					...ctx.ideProjects.slice(0, 4).map((name) => ({ id: `ide:${name}`, title: name })),
+					...ctx.ideProjects.map((name) => ({ id: `ide:${name}`, title: name })),
+					...(ctx.repos ?? []).map((repo) => ({
+						id: `repo:${repo}`,
+						title: repo,
+						subtitle: m.crew_recruit_project_repo_hint(),
+					})),
 					{
 						id: "other",
 						title: m.crew_workspace_setup_something_else(),

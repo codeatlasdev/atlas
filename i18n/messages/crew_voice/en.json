@@ -50,6 +50,7 @@
 	"crew_voice_speaking_stop": "Stop reading aloud",
 	"crew_voice_starting": "Opening the microphone…",
 	"crew_voice_status_checking": "Checking…",
+	"crew_voice_status_error": "Couldn't reach the server: {reason}",
 	"crew_voice_status_not_installed": "No speech engine installed",
 	"crew_voice_status_not_ready": "{engine}, not ready",
 	"crew_voice_status_off": "Off",

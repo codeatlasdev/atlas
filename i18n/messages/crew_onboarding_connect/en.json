@@ -61,6 +61,7 @@
 	"crew_onboarding_connect_step_password_of": "Password of {user}",
 	"crew_onboarding_connect_step_password_used_once": "Used once to add this computer's key; never stored.",
 	"crew_onboarding_connect_step_port": "Port",
+	"crew_onboarding_connect_step_port_invalid": "A port is a number from 1 to 65535.",
 	"crew_onboarding_connect_step_prefer_the_terminal": "Prefer the terminal?",
 	"crew_onboarding_connect_step_sign_in_with": "Sign in with",
 	"crew_onboarding_connect_step_ssh_address": "SSH address",

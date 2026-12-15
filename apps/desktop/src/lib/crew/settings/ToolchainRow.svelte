@@ -3,7 +3,7 @@
 	import { onMount } from "svelte";
 	import { Button, Spinner } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
-	import { CrewToolchain } from "#lib/crew/toolchain/toolchain.svelte.ts";
+	import { CrewToolchain, pinKey } from "#lib/crew/toolchain/toolchain.svelte.ts";
 	import { missingParts } from "#lib/crew/toolchain/wire.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -73,7 +73,7 @@
 							disabled={!ct.canInstall()}
 							onclick={() => void ct.install(p)}
 						>
-							{#if ct.installing}<Spinner size={12} />
+							{#if ct.installingPin === pinKey(p)}<Spinner size={12} />
 								{m.crew_settings_toolchain_row_installing()}{:else}{m.crew_settings_toolchain_row_install({
 									channel: p.channel,
 								})}{/if}

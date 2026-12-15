@@ -802,8 +802,9 @@ pub enum HostCmd {
         look: Option<crate::crew::store::CrewmateLook>,
         #[serde(default)]
         engine: Option<crate::crew::store::EngineConfig>,
-        #[serde(default)]
-        project: Option<crate::crew::store::ProjectRef>,
+        /// `None` = don't touch; `Some(None)` (`null`) = unlink the project; `Some(Some(p))` = set it.
+        #[serde(default, deserialize_with = "present")]
+        project: Option<Option<crate::crew::store::ProjectRef>>,
         /// `None` = don't touch; `Some(None)` = clear (setup done); `Some(Some(s))` = set step.
         /// serde's default maps `null` to `None` like a missing key, so "Looks good" (which sends `null`) never
         /// ended the setup: `present` keeps `null` as `Some(None)`.
@@ -1127,6 +1128,12 @@ pub enum HostCmd {
         #[serde(default)]
         command_id: Option<String>,
     },
+    /// Stop listing a failed task in the attention list (`crew_attention`): the owner has seen it and moves on without
+    /// sending the crewmate another task. Replies `{}`; a task that is not a failed one is refused.
+    CrewAttentionDismiss {
+        id: String,
+        task: String,
+    },
     CrewmateMemory {
         id: String,
     },
@@ -1405,6 +1412,9 @@ pub enum HostCmd {
     /// Poll running login: pending/done/error. On done configures git.
     #[serde(rename = "crew_github_login_poll")]
     CrewGithubLoginPoll {},
+    /// Stop the login `crew_github_login_start` began: its `gh` child is killed. Nothing in progress is not an error.
+    #[serde(rename = "crew_github_login_cancel")]
+    CrewGithubLoginCancel {},
     /// `gh auth logout` and remove setup-git/insteadOf config.
     #[serde(rename = "crew_github_logout")]
     CrewGithubLogout {},

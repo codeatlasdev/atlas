@@ -71,7 +71,10 @@ export function normalizeCrewmate(c: Crewmate): Crewmate {
 	if (org) out.org = org;
 	else delete out.org;
 	if (c.waiting_task) out.waiting_task = { ...c.waiting_task, action: knownAction(c.waiting_task.action) };
-	if (c.last) out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };
+	if (c.last) {
+		out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };
+		if (c.last.finished_at != null) out.last.finished_at = c.last.finished_at * 1000;
+	}
 	return out;
 }
 

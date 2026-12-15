@@ -8,7 +8,7 @@
  * and answerable. The pure parts (question order, role text, look kits, names) are in crewSetup.ts.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { BUILTIN_AGENTS, builtinAgent } from "#lib/agentRegistry.ts";
+import { builtinAgent } from "#lib/agentRegistry.ts";
 import { errText } from "#lib/api.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 import {
@@ -19,23 +19,24 @@ import {
 	nextStep,
 	pickEngine,
 	projectLabel,
-	readProject,
 	roleText,
 	ROLE_MAX,
+	nameTaken,
 	validName,
 	readsLikeInstructions,
 	type RecruitQuestion,
 	type RecruitStep,
 	type RoleKey,
 } from "#lib/crew/crewSetup.ts";
-import { phaseFromCheck, type AgentCheck } from "#lib/crew/onboarding/engines.ts";
+import { readyEngines } from "#lib/crew/readyEngines.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
 import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
-import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
-import { hostCall } from "#lib/host.ts";
+import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
+import { listServerRepos } from "#lib/crew/remoteAgent.ts";
+import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -90,22 +91,11 @@ export function pickCrewServer() {
 	);
 }
 
-/** The engines `hostKey` has installed and signed in, in display order (`crew_agent_check`, as the onboarding asks). */
-async function readyEngines(hostKey: string): Promise<string[]> {
-	const checks = await Promise.all(
-		BUILTIN_AGENTS.map((a) =>
-			invoke<AgentCheck>("crew_agent_check", { hostKey, agentId: a.id })
-				.then((r) => phaseFromCheck(r) === "ready")
-				.catch(() => false),
-		),
-	);
-	return BUILTIN_AGENTS.filter((_, i) => checks[i]).map((a) => a.id);
-}
-
 export class RecruitFlow {
 	/** Seeds the face (its blinking and glances) and the look until the crewmate has an id of its own. */
 	readonly faceSeed = crypto.randomUUID();
-	readonly hostKey: string;
+	/** The crew server the crewmate is recruited on: the click's, else the first reachable; the offer can change it. */
+	hostKey = $state("");
 	/** `new`: nothing exists yet. `finish`: a crewmate that never finished setup; the offer saves onto it. */
 	readonly kind: "new" | "finish";
 
@@ -122,6 +112,16 @@ export class RecruitFlow {
 	engines = $state<{ id: string; label: string }[]>([]);
 	/** No engine is ready on the crew server: the onboarding sets one up instead. */
 	noEngine = $state(false);
+	/** Why the crew server could not be asked which engines are ready (offline, a dropped connection): said in the chat, with Retry. NOT the onboarding: the server may be fine. */
+	unreachable = $state("");
+	/** The GitHub repositories the crew server can see, offered by the project question. */
+	repos = $state<string[]>([]);
+	/** The typed git URL failed on a GitHub repository while the server is not signed in: the error offers Connect GitHub. */
+	needsGithub = $state(false);
+	/** The offer's server was changed and its engines are being read. */
+	switching = $state(false);
+	/** What changing the offer's server took away (a folder it does not have, a name it already uses); said under the card. */
+	notice = $state("");
 
 	step = $state<RecruitStep>("role");
 	messages = $state<RecruitMessage[]>([]);
@@ -193,6 +193,16 @@ export class RecruitFlow {
 		return new RecruitFlow({ hostKey }, [], timing, c);
 	}
 
+	/** The names the crewmates of this server already have (the one being finished is not "taken" by itself). */
+	private get takenNames(): string[] {
+		return (
+			crew.servers
+				.find((h) => h.key === this.hostKey)
+				?.crewmates.filter((c) => c.id !== this.existing?.id)
+				.map((c) => c.name) ?? []
+		);
+	}
+
 	/** Whether the chosen engine can ask before a tool call; one that cannot runs unattended, in Bypass. */
 	get canAsk(): boolean {
 		return this.existing ? this.existing.approval_supported !== false : canAskFirst(this.draft.agent);
@@ -222,23 +232,50 @@ export class RecruitFlow {
 
 	// ─── the conversation ─────────────────────────────────────────────────────
 
-	/** Read what the server offers, then greet and ask the first question. Nothing is created. */
-	async init(): Promise<void> {
+	/** The name of the server on screen. */
+	get serverName(): string {
+		return crewServerLabel(crew.servers.find((h) => h.key === this.hostKey)?.name ?? this.hostKey);
+	}
+
+	/**
+	 * Read what the server offers, then greet and ask the first question. Nothing is created. A server that cannot be
+	 * reached is not "no engine": it stays `unreachable` (the panel says so and offers Retry); only a server that
+	 * answered with nothing ready sends the person to the onboarding.
+	 */
+	async init(force = false): Promise<void> {
 		if (this.existing) return;
+		this.unreachable = "";
+		this.noEngine = false;
+		if (!this.hostKey) {
+			// No crew server at all: the onboarding adds one.
+			this.noEngine = true;
+			return;
+		}
+		const known = crew.servers.find((h) => h.key === this.hostKey);
+		if (!force && known && !known.ok) {
+			this.unreachable = m.crew_recruit_unreachable_offline();
+			return;
+		}
 		// Reading the server takes seconds over SSH: the crewmate is typing from the first frame, never an empty panel.
 		this.typing = true;
 		await crew.loadPolicy(this.hostKey).catch(() => {});
-		const ready = await readyEngines(this.hostKey);
+		let ready: string[];
+		try {
+			ready = await readyEngines(this.hostKey);
+		} catch (e) {
+			if (this.disposed) return;
+			this.typing = false;
+			this.unreachable = errText(e);
+			return;
+		}
 		if (this.disposed) return;
 		if (!ready.length) {
 			this.typing = false;
 			this.noEngine = true;
 			return;
 		}
-		this.engines = ready.map((id) => ({ id, label: builtinAgent(id)?.label ?? id }));
-		const usual = crew.servers.find((h) => h.key === this.hostKey)?.crewmates.find((c) => c.agent)?.agent;
-		this.draft.agent = pickEngine(ready, this.seed.agent, usual);
-		this.draft.mode = this.canAsk ? crew.policyOf(this.hostKey).default_approval : "bypass";
+		this.useEngines(ready);
+		void this.loadRepos();
 		if (this.seed.project) {
 			const r = await this.fromLocal(this.seed.project);
 			if (r.ok) this.draft.project = r.project;
@@ -249,6 +286,39 @@ export class RecruitFlow {
 		await this.ask("role");
 	}
 
+	/** Try the server again after it could not be reached. */
+	retry(): Promise<void> {
+		return this.init(true);
+	}
+
+	/** The server's ready engines become the choices; the engine and mode start from what the server usually runs. */
+	private useEngines(ready: string[]) {
+		this.engines = ready.map((id) => ({ id, label: builtinAgent(id)?.label ?? id }));
+		const usual = crew.servers.find((h) => h.key === this.hostKey)?.crewmates.find((c) => c.agent)?.agent;
+		this.draft.agent = pickEngine(ready, this.seed.agent, usual);
+		this.draft.mode = this.canAsk ? crew.policyOf(this.hostKey).default_approval : "bypass";
+	}
+
+	/** The repositories of the server's GitHub login, for the project question; none (not signed in, no `gh`) is no list. */
+	private async loadRepos(): Promise<void> {
+		const key = this.hostKey;
+		const repos = await listServerRepos(key).catch(() => []);
+		if (this.disposed || key !== this.hostKey) return;
+		this.repos = repos;
+		if (this.question?.step === "project") this.question = this.buildQuestion("project");
+	}
+
+	private buildQuestion(step: RecruitStep): RecruitQuestion {
+		return getQuestion(step, {
+			role: this.draft.roleKey,
+			taken: this.takenNames,
+			ideProjects: this.ide.map((p) => p.name),
+			repos: this.repos,
+			engines: this.engines,
+			modes: this.modes,
+		});
+	}
+
 	private async ask(step: RecruitStep): Promise<void> {
 		this.step = step;
 		this.question = null;
@@ -256,13 +326,7 @@ export class RecruitFlow {
 		await this.wait(this.timing.typingMs);
 		if (this.disposed) return;
 		this.typing = false;
-		this.question = getQuestion(step, {
-			role: this.draft.roleKey,
-			taken: crew.servers.find((h) => h.key === this.hostKey)?.crewmates.map((c) => c.name) ?? [],
-			ideProjects: this.ide.map((p) => p.name),
-			engines: this.engines,
-			modes: this.modes,
-		});
+		this.question = this.buildQuestion(step);
 		if (step === "project") {
 			this.inputError = this.projectHint;
 			this.projectHint = "";
@@ -278,6 +342,7 @@ export class RecruitFlow {
 		if (!q || this.busy) return;
 		this.busy = true;
 		this.inputError = "";
+		this.needsGithub = false;
 		try {
 			const shown = await this.take(q, a);
 			if (shown === null) return;
@@ -324,7 +389,19 @@ export class RecruitFlow {
 				}
 				if (!option && !text) return null;
 				const ide = option ? this.ide.find((p) => `ide:${p.name}` === option.id) : undefined;
-				const r = ide ? await this.fromLocal(ide) : await this.checkProject(text);
+				const repo = option?.id.startsWith("repo:") ? option.id.slice(5) : undefined;
+				const r: Check = ide
+					? await this.fromLocal(ide)
+					: repo
+						? {
+								ok: true,
+								project: {
+									kind: "git",
+									name: repo.split("/").pop() ?? repo,
+									url: `https://github.com/${repo}`,
+								},
+							}
+						: await this.checkProject(text);
 				if (!r.ok) return this.refuse(r.error);
 				d.project = r.project;
 				return projectLabel(r.project);
@@ -333,6 +410,7 @@ export class RecruitFlow {
 				const name = validName(text);
 				if (!name) return text ? this.refuse(m.crew_recruit_error_name()) : null;
 				if (readsLikeInstructions(name)) return this.refuse(m.crew_recruit_error_name_sentence());
+				if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
 				d.name = name;
 				return name;
 			}
@@ -374,43 +452,27 @@ export class RecruitFlow {
 		return r.ok ? { ok: true, project: r.project } : { ok: false, error: r.error };
 	}
 
-	/**
-	 * A typed project: a git URL by its shape (the server clones it when the crewmate first works), or an absolute
-	 * folder, which must exist on the crew server now.
-	 */
+	/** A typed project, checked on this crew server (`projectCheck.ts`); an unreadable GitHub repository offers Connect GitHub. */
 	async checkProject(raw: string): Promise<Check> {
-		const read = readProject(raw);
-		if (!read.ok) {
-			return {
-				ok: false,
-				error:
-					read.reason === "empty"
-						? m.crew_recruit_error_project_empty()
-						: m.crew_recruit_error_project_relative(),
-			};
-		}
-		if (read.project.kind === "git") return read;
-		const path = read.project.path ?? "";
-		try {
-			const stat = await hostCall<{ kind: string }>("fs_stat", {
-				...(this.hostKey ? { host: this.hostKey } : {}),
-				path,
-			});
-			return stat.kind === "file"
-				? { ok: false, error: m.crew_recruit_error_project_not_folder({ path }) }
-				: read;
-		} catch (e) {
-			return { ok: false, error: m.crew_recruit_error_project_missing({ path, reason: errText(e) }) };
-		}
+		const r = await checkProjectOn(this.hostKey, raw);
+		this.needsGithub = !r.ok && r.connectGithub === true;
+		return r;
 	}
 
 	// ─── the offer ────────────────────────────────────────────────────────────
 
-	/** Edit a field of the offer; false (nothing changed) when hostd would refuse it. */
-	setName(raw: string): boolean {
+	/** Why `raw` cannot be the name ("" when it can): hostd's own rule, then a name already on this server's crew. */
+	nameProblem(raw: string): string {
 		const name = validName(raw);
-		if (name) this.draft.name = name;
-		return name !== null;
+		if (!name) return m.crew_recruit_error_name();
+		return nameTaken(name, this.takenNames) ? m.crew_recruit_error_name_taken({ name }) : "";
+	}
+
+	/** Edit a field of the offer; false (nothing changed) when the name would be refused. */
+	setName(raw: string): boolean {
+		if (this.nameProblem(raw)) return false;
+		this.draft.name = validName(raw)!;
+		return true;
 	}
 
 	setRole(raw: string): boolean {
@@ -435,6 +497,48 @@ export class RecruitFlow {
 			return "";
 		} finally {
 			this.busy = false;
+		}
+	}
+
+	/**
+	 * Recruit on another crew server (the offer's Server row). Its engines are read first and the offer only moves when it
+	 * can recruit there; what the new server does not have (a folder, a free name) is cleared and said in `notice`.
+	 */
+	async setServer(key: string): Promise<void> {
+		if (key === this.hostKey || this.busy || this.switching || this.existing) return;
+		this.switching = true;
+		this.error = "";
+		this.notice = "";
+		const name = crewServerLabel(crew.servers.find((h) => h.key === key)?.name ?? key);
+		try {
+			await crew.loadPolicy(key).catch(() => {});
+			const ready = await readyEngines(key);
+			if (!ready.length) {
+				this.error = m.crew_recruit_server_unusable({
+					server: name,
+					reason: m.crew_recruit_server_no_engine(),
+				});
+				return;
+			}
+			this.hostKey = key;
+			this.repos = [];
+			this.useEngines(ready);
+			void this.loadRepos();
+			const notices: string[] = [];
+			const p = this.draft.project;
+			if (p?.kind === "path" && p.path && !(await this.checkProject(p.path)).ok) {
+				this.draft.project = null;
+				notices.push(m.crew_recruit_server_project_dropped({ path: p.path, server: name }));
+			}
+			if (this.draft.name && nameTaken(this.draft.name, this.takenNames)) {
+				notices.push(m.crew_recruit_error_name_taken({ name: this.draft.name }));
+				this.draft.name = "";
+			}
+			this.notice = notices.join(" ");
+		} catch (e) {
+			this.error = m.crew_recruit_server_unusable({ server: name, reason: errText(e) });
+		} finally {
+			this.switching = false;
 		}
 	}
 

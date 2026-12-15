@@ -79,7 +79,7 @@ async function open() {
 describe("the message box next to a live question", () => {
 	test("hints to type an answer while the crewmate is blocked on a live ask that takes free text", async () => {
 		const { box } = await open();
-		expect(box.placeholder).toBe("Type your answer or talk about something else");
+		expect(box.placeholder).toBe("Type your answer to the question above");
 	});
 
 	test("goes back to the plain prompt once the crewmate has an answer (task reloaded without the ask)", async () => {

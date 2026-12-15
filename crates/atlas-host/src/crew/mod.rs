@@ -624,6 +624,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             task,
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
+        HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
         HostCmd::CrewmateAnswer {
             id,
             ask_id,
@@ -657,6 +658,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewGithubStatus {} => github::status().await,
         HostCmd::CrewGithubLoginStart {} => github::login_start(hub).await,
         HostCmd::CrewGithubLoginPoll {} => github::login_poll(hub).await,
+        HostCmd::CrewGithubLoginCancel {} => github::login_cancel(hub).await,
         HostCmd::CrewGithubLogout {} => github::logout(hub).await,
         HostCmd::CrewGithubConnectResume {} => github::connect_resume(hub),
 

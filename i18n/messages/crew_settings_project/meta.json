@@ -1,0 +1,13 @@
+{
+	"crew_settings_project_card_no_projects_open_in_atlas": "Paragraph in a <p> element, in ProjectCard (apps/desktop/src/lib/crew/settings/ProjectCard.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_project_card_not_linked_pick_one_of": "Text in a <span> element, in ProjectCard (apps/desktop/src/lib/crew/settings/ProjectCard.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_project_card_project": "Text in a <span> element, in ProjectCard (apps/desktop/src/lib/crew/settings/ProjectCard.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_project_card_unlink": "Button label in the <Button> component, in ProjectCard (apps/desktop/src/lib/crew/settings/ProjectCard.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_project_change": "Button of the profile's Project row to pick another project",
+	"crew_settings_project_link": "Button next to the typed project field of the profile's Project row",
+	"crew_settings_project_linked": "Toast after a project was linked to a crewmate from its profile",
+	"crew_settings_project_linking": "Link button while a typed project is checked on the crew server and saved",
+	"crew_settings_project_typed": "Label of the typed project field of the profile's Project row",
+	"crew_settings_project_unlinked": "Toast after a crewmate's project was removed from its profile",
+	"crew_settings_project_unlinking": "Unlink button while the crewmate's project is being removed"
+}

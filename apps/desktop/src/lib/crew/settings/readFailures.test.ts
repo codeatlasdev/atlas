@@ -82,7 +82,7 @@ describe("a page whose read failed", () => {
 });
 
 describe("the Usage page", () => {
-	test("says loading, then why a read failed, never zero totals", async () => {
+	test("shows skeletons while loading, then why a read failed, never zero totals", async () => {
 		const { default: Usage } = await import("./UsageSection.svelte");
 		let release;
 		const gate = new Promise((r) => (release = r));
@@ -93,7 +93,8 @@ describe("the Usage page", () => {
 		const loading = settings.loadUsage();
 		const t = show(Usage, { crewmate, settings });
 		await settle();
-		expect(t.textContent).toContain("Loading");
+		// Skeletons of the chart and the totals (named for a screen reader), not the bare word, and never zero totals.
+		expect(t.querySelector('[aria-busy="true"]')?.getAttribute("aria-label")).toBe("Loading…");
 		expect(t.textContent).not.toContain("Today: 0");
 		release();
 		await loading;

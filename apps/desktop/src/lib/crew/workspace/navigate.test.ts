@@ -9,7 +9,7 @@ await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { crewView } = await import("#lib/crew/crewView.svelte.ts");
-const { crewNav } = await import("./navigate.svelte.ts");
+const { crewNav, openNthCrewmate } = await import("./navigate.svelte.ts");
 
 afterEach(() => {
 	mock.restore();
@@ -51,4 +51,28 @@ test("profile and recruit are panels over the view; closing returns to it", () =
 	crewNav.closePanel();
 	expect(crewNav.panel).toBeNull();
 	expect(crewView.value).toBe("organization");
+});
+
+// SN5: ⌘1…⌘9 used to select behind the Board, Needs you and Organization without showing the chat.
+test("⌘n opens the n-th crewmate of the sidebar as its chat, from any view and over a panel", async () => {
+	const selected = [];
+	spyOn(crew, "select").mockImplementation(async (h, id) => void selected.push([h, id]));
+	crew.sidebarOrder = [
+		{ hostKey: "h1", crewmateId: "a" },
+		{ hostKey: "h2", crewmateId: "b" },
+		{ hostKey: "h1", crewmateId: "c" },
+	];
+	crewView.value = "board";
+	crewNav.openProfile("h1", "z");
+	await openNthCrewmate(2);
+	expect(crewView.value).toBe("chat");
+	expect(crewNav.panel).toBeNull();
+	crewView.value = "organization";
+	await openNthCrewmate("last");
+	expect(crewView.value).toBe("chat");
+	await openNthCrewmate(9);
+	expect(selected).toEqual([
+		["h2", "b"],
+		["h1", "c"],
+	]);
 });

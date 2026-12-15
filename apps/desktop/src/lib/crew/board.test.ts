@@ -511,3 +511,61 @@ describe("boardColumns: filters", () => {
 		expect(cols[3].cards[0].title).toBe("STORE: Old task");
 	});
 });
+
+// ─── Needs you means what the attention list says ───────────────────────────────
+// The strip, the Needs you view and the board's column used to count three different things: the board only knew
+// tasks parked on a card, so a failed task, a question or a budget stop the strip counted was missing from its column.
+
+describe("Needs you column from the attention list", () => {
+	const attention = (...ids: string[]) => ({
+		covers: (hostKey: string) => hostKey === "",
+		has: (hostKey: string, crewmateId: string, taskId: string) =>
+			hostKey === "" && ids.includes(`${crewmateId}/${taskId}`),
+	});
+	const colOf = (cols, id) => cols.find((c) => c.id === id);
+
+	test("a failed task the attention list holds is under Needs you, still marked failed", () => {
+		const failed = makeTask({ id: "f1", state: "failed", finished_at: NOW - 1000 });
+		const cols = boardColumns([entry(failed)], NOW, { attention: attention("bot1/f1") });
+		expect(colOf(cols, "needs_you").cards.map((c) => c.task.id)).toEqual(["f1"]);
+		expect(colOf(cols, "needs_you").cards[0].failed).toBe(true);
+		expect(colOf(cols, "done").cards).toEqual([]);
+	});
+
+	test("a failed task nobody lists (dismissed, or the crewmate moved on) is plain Done", () => {
+		const failed = makeTask({ id: "f1", state: "failed", finished_at: NOW - 1000 });
+		const cols = boardColumns([entry(failed)], NOW, { attention: attention() });
+		expect(colOf(cols, "needs_you").cards).toEqual([]);
+		expect(colOf(cols, "done").cards.map((c) => c.task.id)).toEqual(["f1"]);
+	});
+
+	test("a running task with a question is under Needs you, one without stays under Working", () => {
+		const asking = makeTask({ id: "q1", state: "running", started_at: NOW - 5000 });
+		const busy = makeTask({ id: "w1", state: "running", started_at: NOW - 4000 });
+		const cols = boardColumns([entry(asking), entry(busy, { id: "bot2" })], NOW, {
+			attention: attention("bot1/q1"),
+		});
+		expect(colOf(cols, "needs_you").cards.map((c) => c.task.id)).toEqual(["q1"]);
+		expect(colOf(cols, "working").cards.map((c) => c.task.id)).toEqual(["w1"]);
+	});
+
+	test("a pending approval on the crewmate no longer decides alone when the server lists attention", () => {
+		const t = makeTask({ id: "r1", state: "running", started_at: NOW - 5000 });
+		const cols = boardColumns([entry(t, { pending_approval: { req: "x" } })], NOW, {
+			attention: attention(),
+		});
+		expect(colOf(cols, "working").cards.map((c) => c.task.id)).toEqual(["r1"]);
+	});
+
+	test("a server without the attention list keeps the old rule", () => {
+		const t = makeTask({ id: "r1", state: "running", started_at: NOW - 5000 });
+		const cols = boardColumns(
+			[{ hostKey: "ssh:box", crewmate: makeCrewmate({ pending_approval: { req: "x" } }), task: t }],
+			NOW,
+			{
+				attention: attention(),
+			},
+		);
+		expect(colOf(cols, "needs_you").cards.map((c) => c.task.id)).toEqual(["r1"]);
+	});
+});

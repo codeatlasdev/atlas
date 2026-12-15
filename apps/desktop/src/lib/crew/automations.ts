@@ -129,9 +129,14 @@ export function isEditableTrigger(kind: { type: string }): boolean {
 
 /**
  * Produce a human-readable one-liner for a trigger kind.
- * Pass `tz` to append the timezone to schedule descriptions (used in the dialog's live sentence).
+ * Pass `tz` to append the timezone to schedule descriptions (used in the dialog's live sentence). An after-crewmate
+ * automation stores the crewmate's id: `nameOf` turns it back into the name people know (an id it does not know is shown as is).
  */
-export function describeTrigger(kind: Trigger["kind"], tz?: string): string {
+export function describeTrigger(
+	kind: Trigger["kind"],
+	tz?: string,
+	nameOf?: (crewmateId: string) => string | undefined,
+): string {
 	switch (kind.type) {
 		case "schedule": {
 			const spec = scheduleFromCron(kind.cron);
@@ -171,10 +176,12 @@ export function describeTrigger(kind: Trigger["kind"], tz?: string): string {
 			});
 		case "file":
 			return m.crew_automation_describe_file({ target: kind.glob ?? kind.path });
-		case "crewmate":
+		case "crewmate": {
+			const name = nameOf?.(kind.from_crewmate) ?? kind.from_crewmate;
 			return kind.on === "done"
-				? m.crew_automation_describe_crewmate_done({ name: kind.from_crewmate })
-				: m.crew_automation_describe_crewmate_failed({ name: kind.from_crewmate });
+				? m.crew_automation_describe_crewmate_done({ name })
+				: m.crew_automation_describe_crewmate_failed({ name });
+		}
 		case "service":
 			return kind.on === "failed"
 				? m.crew_automation_describe_service_failed({ name: kind.service })
@@ -210,4 +217,13 @@ export function describeNext(next_fire: number, now: number): string {
 	)
 		return m.crew_automation_describe_next_tomorrow({ time });
 	return m.crew_automation_describe_next_day({ day: dateTime(fire, { weekday: "short" }), time });
+}
+
+/** The path hostd serves a crewmate's webhook on (`/crew/<id>/hook/<token>`). */
+export const webhookPath = (crewmateId: string, token: string): string => `/crew/${crewmateId}/hook/${token}`;
+
+/** The address to give the sender: the server's public address (`public_url`) plus the path; the bare path without one. */
+export function webhookUrl(publicUrl: string | undefined, crewmateId: string, token: string): string {
+	const path = webhookPath(crewmateId, token);
+	return publicUrl ? `${publicUrl.replace(/\/+$/, "")}${path}` : path;
 }

@@ -31,7 +31,10 @@ await uiKit.useRealKit(
 	"DropdownMenu/DropdownMenuSubTrigger",
 	"DropdownMenu/DropdownMenuRadioGroup",
 	"DropdownMenu/DropdownMenuRadioItem",
+	"DropdownMenu/DropdownMenuLabel",
 	"ContextMenu",
+	"Button",
+	"Tooltip",
 );
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
@@ -166,17 +169,25 @@ test("a paused group says so in its header and offers Resume; an active one offe
 	// The two paused groups wear the tag (Alpha of each box), the active Beta does not.
 	expect(texts(target, ".group-hd .status-tag")).toEqual(["Paused", "Paused"]);
 	expect(target.querySelectorAll(".group-hd")[0].dataset.status).toBe("paused");
-	const labels = [...target.querySelectorAll(".group-act:not(.group-edit)")].map((b) =>
-		b.getAttribute("aria-label"),
-	);
-	// box one: Alpha (paused) resumes, Beta (active) pauses; the old box has no pause button at all.
-	expect(labels).toEqual([`Resume group ${paused[0].name}`, `Pause group ${groups[1].name}`]);
-	// #806: every group, on any server, has the pencil for its repositories.
-	expect([...target.querySelectorAll(".group-edit")].map((b) => b.getAttribute("aria-label"))).toEqual([
-		`Edit repositories of group ${paused[0].name}`,
-		`Edit repositories of group ${groups[1].name}`,
-		`Edit repositories of group ${paused[0].name}`,
+	// The actions of a group live in its "…" menu (never four icons on every header). box one: Alpha (paused) resumes, Beta
+	// (active) pauses; the old box has no pause capability, so its group has no menu at all.
+	const mores = [...target.querySelectorAll(".group-more")];
+	expect(mores.map((b) => b.getAttribute("aria-label"))).toEqual([
+		`More actions for group ${paused[0].name}`,
+		`More actions for group ${groups[1].name}`,
 	]);
+	const itemsOf = async (button) => {
+		button.click();
+		await settle();
+		const labels = [...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent.trim());
+		button.click();
+		await settle();
+		return labels;
+	};
+	expect(await itemsOf(mores[0])).toEqual([`Resume group ${paused[0].name}`]);
+	expect(await itemsOf(mores[1])).toEqual([`Pause group ${groups[1].name}`]);
+	// There is no pencil that opens a raw URL prompt: the repositories are a field of the group's settings.
+	expect(target.querySelector(".group-edit")).toBeNull();
 });
 
 const settle = async () => (flushSync(), await tick(), await new Promise((r) => setTimeout(r, 30)));
@@ -213,6 +224,7 @@ test("a paused crewmate inside a group wears the Paused chip and its menu offers
 		"Rename",
 		"Customize look",
 		"Mode",
+		"Move to group…",
 		"Make first mate",
 		"Resume",
 		"Archive",
@@ -288,24 +300,95 @@ test("choosing a crewmate, in the list or as first mate, shows its chat from any
 	}
 });
 
-// The integrator saw "Can't reach <server>: ... is still connecting" stay after the server answered.
-test("the can't-reach row names the server and the reason and goes when the server answers", async () => {
+// The maintainer's top complaint: a server that was only connecting said "Can't reach" and waited for a click on Try again.
+test("a crew server that is loading or connecting says it is connecting, never can't reach, and offers no Retry", async () => {
+	const server = { key: "ssh:atlas-crew@one", name: "atlas-crew@box-one", ok: false, crewmates: [] };
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{ ...server, ok: true, conn: "loading" },
+	];
+	const target = await render();
+	expect(target.textContent).toContain("Connecting to box-one…");
+	expect(target.textContent).not.toContain("Can't reach");
+	expect(target.querySelector(".invite")).toBeNull();
+	expect([...target.querySelectorAll("button")].some((b) => b.textContent.trim() === "Retry")).toBe(false);
+
+	// Its tunnel is coming up (hostd says so): the same words, with the raw `ssh:` key and "try again" nowhere.
+	crew.servers[1] = {
+		...server,
+		conn: "connecting",
+		error: "ssh:atlas-crew@one is still connecting; try again in a few seconds",
+		retryAt: Date.now() + 4000,
+	};
+	await settle();
+	expect(target.textContent).toContain("Connecting to box-one…");
+	expect(target.textContent).not.toContain("ssh:");
+	expect(target.textContent).not.toContain("Can't reach");
+
+	// It answered: the row goes and the crew shows.
+	crew.servers[1] = { ...server, ok: true, conn: "ok", error: undefined, crewmates: [loose("Cy", "c1")] };
+	await settle();
+	expect(target.textContent).not.toContain("Connecting to");
+	expect(target.textContent).toContain("Cy");
+});
+
+test("an unreachable crew server names itself and the reason, counts down to its next try and has a Retry that shows it is working", async () => {
+	const retries = [];
+	const real = crew.retryServer.bind(crew);
+	crew.retryServer = async (key) => void retries.push(key);
+	try {
+		crew.servers = [
+			{ key: "", name: "This computer", crewmates: [], ok: true },
+			{
+				key: "ssh:atlas-crew@one",
+				name: "atlas-crew@box-one",
+				ok: false,
+				conn: "unreachable",
+				error: "Permission denied (publickey)",
+				retryAt: Date.now() + 4000,
+				crewmates: [],
+			},
+		];
+		const target = await render();
+		expect(target.textContent).toContain("Can't reach box-one");
+		expect(target.textContent).toContain("Permission denied (publickey)");
+		expect(target.textContent).toMatch(/Retrying in [1-4]s/);
+		const retry = [...target.querySelectorAll("button")].find((b) => b.textContent.trim() === "Retry");
+		retry.click();
+		expect(retries).toEqual(["ssh:atlas-crew@one"]);
+		// A read in flight: the button is busy and the countdown gives way to it.
+		crew.servers[1] = { ...crew.servers[1], retrying: true };
+		await settle();
+		expect(target.textContent).not.toContain("Retrying in");
+		expect(retry.getAttribute("aria-busy")).toBe("true");
+	} finally {
+		crew.retryServer = real;
+	}
+});
+
+// Archived crewmates took ⌘n slots, stood on the deck and could become the hero.
+test("archived crewmates are out of the list, the first mate and ⌘1…⌘9, and wait in a collapsed Archived section", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },
 		{
-			key: "ssh:atlas-crew@one",
-			name: "atlas-crew@box-one",
-			ok: false,
-			error: "ssh:atlas-crew@one is still connecting; try again in a few seconds",
-			crewmates: [],
+			key: "ssh:one",
+			name: "box one",
+			ok: true,
+			statusCap: true,
+			crewmates: [{ ...loose("Old", "o1"), status: "archived" }, loose("Cy", "c1"), loose("Di", "d1")],
 		},
 	];
 	const target = await render();
-	expect(target.querySelector(".empty-state").textContent).toContain("still connecting");
-	crew.servers[1] = { ...crew.servers[1], ok: true, error: undefined, crewmates: [loose("Cy", "c1")] };
+	// The first crewmate in server order is archived: the hero is the first one that is not.
+	expect(target.querySelector(".hero-btn").getAttribute("aria-label")).toContain("Cy");
+	expect(crew.sidebarOrder.map((e) => e.crewmateId)).toEqual(["c1", "d1"]);
+	expect(rowOf(target, "Old")).toBeUndefined();
+	const head = target.querySelector(".archived-hd");
+	expect(head.textContent).toContain("Archived (1)");
+	head.click();
 	await settle();
-	expect(target.querySelector(".empty-state")).toBeNull();
-	expect(target.textContent).toContain("Cy");
+	expect(rowOf(target, "Old")).toBeDefined();
+	expect(crew.sidebarOrder.map((e) => e.crewmateId)).toEqual(["c1", "d1"]);
 });
 
 // Seen on a real crew server: with the first mate alone the list under it was an empty column.
@@ -356,4 +439,112 @@ test("two crew servers may hold a crewmate with the same id: both rows show", as
 	const target = await render();
 	expect(texts(target, ".name")).toContain("Eli");
 	expect(texts(target, ".name")).toContain("Di");
+});
+
+// SN9, SN10, SN18: the footer had a user button that did nothing, a hand-made menu that showed one server, and an
+// "Add a crew server" that began with two intro screens.
+test("the footer has no dead user button; its menu lists every crew server with its own status and a Retry for the one that is down", async () => {
+	const retries = [];
+	const real = crew.retryServer.bind(crew);
+	crew.retryServer = async (key) => void retries.push(key);
+	try {
+		crew.servers = [
+			{ key: "", name: "This computer", crewmates: [], ok: true },
+			{
+				key: "ssh:atlas-crew@one",
+				name: "atlas-crew@one",
+				ok: true,
+				conn: "ok",
+				crewmates: [loose("Cy", "c1")],
+			},
+			{
+				key: "ssh:atlas-crew@two",
+				name: "atlas-crew@two",
+				ok: false,
+				conn: "unreachable",
+				error: "timeout",
+				crewmates: [],
+			},
+		];
+		const target = await render();
+		expect(target.querySelector(".footer-user-btn")).toBeNull();
+		const pill = target.querySelector(".footer-pill");
+		pill.click();
+		await settle();
+		const items = menuItems();
+		expect(items).toContain("one Online");
+		expect(items).toContain("two Can't reach");
+		expect(items).toContain("Add a crew server");
+		// A server that answers lets you make a group on it; the one that is down does not.
+		expect(items.filter((t) => t.startsWith("New group"))).toEqual(["New group · one"]);
+		const retry = [...document.querySelectorAll("[role=menuitem]")].find(
+			(e) => e.textContent.trim() === "Retry",
+		);
+		retry.click();
+		await settle();
+		expect(retries).toEqual(["ssh:atlas-crew@two"]);
+	} finally {
+		crew.retryServer = real;
+	}
+});
+
+test("with no crew server the footer button starts the setup at the connect step, not at the intro", async () => {
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
+	const steps = [];
+	const real = crewOnboarding.openAt;
+	crewOnboarding.openAt = (step) => void steps.push(step);
+	try {
+		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+		const target = await render();
+		target.querySelector(".footer-pill--launch").click();
+		expect(steps).toEqual(["connect"]);
+	} finally {
+		crewOnboarding.openAt = real;
+	}
+});
+
+// Seen on a fresh install: the empty panel said "recruit your first one" and its Recruit button opened the tour, because
+// a crewmate needs a crew server and there was none. With no server it says so and its one button adds one.
+test("with no crew server the empty panel asks for a server and its button opens the connect step", async () => {
+	const { default: WorkspaceEmpty } = await import("./WorkspaceEmpty.svelte");
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
+	const steps = [];
+	const real = crewOnboarding.openAt;
+	crewOnboarding.openAt = (step) => void steps.push(step);
+	const target = document.createElement("div");
+	document.body.append(target);
+	let app;
+	try {
+		crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
+		app = flushSync(() => mount(WorkspaceEmpty, { target }));
+		expect(target.textContent).toContain("A crew runs on a server of yours");
+		expect(target.textContent).not.toContain("recruit your first one");
+		const buttons = [...target.querySelectorAll("button")];
+		expect(buttons.map((b) => b.textContent.trim())).toEqual(["Add a crew server"]);
+		buttons[0].click();
+		expect(steps).toEqual(["connect"]);
+	} finally {
+		crewOnboarding.openAt = real;
+		if (app) unmount(app);
+		target.remove();
+	}
+});
+
+test("the + button stays on the tab order while recruiting and says why it does nothing", async () => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:atlas-crew@one",
+			name: "atlas-crew@one",
+			ok: true,
+			conn: "ok",
+			crewmates: [loose("Cy", "c1")],
+		},
+	];
+	crewNav.openRecruit({ hostKey: "ssh:atlas-crew@one" });
+	const target = await render();
+	const plus = [...target.querySelectorAll(".icon-btn-round")].at(-1);
+	expect(plus.disabled).toBe(false);
+	expect(plus.getAttribute("aria-disabled")).toBe("true");
+	expect(plus.getAttribute("aria-label")).toBe("A crewmate is already being recruited");
 });

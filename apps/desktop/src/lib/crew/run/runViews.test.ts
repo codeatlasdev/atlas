@@ -296,7 +296,7 @@ describe("the attention view", () => {
 		crew.servers[0].crewmates = [{ ...working(), id: "crewmate-2", name: "Gerente" }, working()];
 		const t = show(AttentionView);
 		await settle();
-		const buttons = [...t.querySelectorAll("li > button.entry")];
+		const buttons = [...t.querySelectorAll("li button.entry")];
 		expect(buttons).toHaveLength(2);
 		for (const b of buttons) {
 			expect(b.tagName).toBe("BUTTON");
@@ -314,6 +314,42 @@ describe("the attention view", () => {
 		await settle();
 		expect(crew.selected.crewmateId).toBe("crewmate-2");
 		expect(crew.focusTask).toBe("task-2");
+	});
+
+	const btn = (root, label) =>
+		[...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
+
+	test("a held call is denied from its row, without opening the chat", async () => {
+		const t = show(AttentionView);
+		await settle();
+		const row = t.querySelector('li[data-kind="approval"]');
+		btn(row, "Deny").click();
+		await settle();
+		const sent = calls.find((c) => c.cmd === "agent_approve");
+		expect(sent.args).toMatchObject({ pane: "crew:crewmate-1:task-1", allow: false, scope: "once" });
+		expect(sent.args.req).toBe(mixed.entries[0].answer.req);
+		expect(crewView.value).toBe("chat");
+		expect(crew.focusTask).toBeNull();
+	});
+
+	test("a card whose answers are the agent's own options is reviewed in the chat, not answered blindly", async () => {
+		const t = show(AttentionView);
+		await settle();
+		const row = t.querySelector('li[data-kind="card"]');
+		expect(btn(row, "Review")).toBeDefined();
+		expect(btn(row, "staging")).toBeUndefined();
+	});
+
+	test("a failed task is dismissed from its row with crew_attention_dismiss", async () => {
+		attentionReply = fixture("crew_attention_failed.json");
+		const t = show(AttentionView);
+		await settle();
+		btn(t.querySelector('li[data-kind="failed"]'), "Dismiss").click();
+		await settle();
+		expect(calls.find((c) => c.cmd === "crew_attention_dismiss").args).toMatchObject({
+			id: "crewmate-1",
+			task: "task-1",
+		});
 	});
 
 	test("an entry that was answered is gone when hostd pushes the change", async () => {

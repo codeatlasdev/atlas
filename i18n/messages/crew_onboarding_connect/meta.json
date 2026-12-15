@@ -81,6 +81,7 @@
 	},
 	"crew_onboarding_connect_step_password_used_once": "Hint under the password field: the password adds the key once and is never saved.",
 	"crew_onboarding_connect_step_port": "Label of the SSH port field.",
+	"crew_onboarding_connect_step_port_invalid": "Inline error under the SSH port field of the connect step when it is not a valid port",
 	"crew_onboarding_connect_step_prefer_the_terminal": "Small link that opens the same install as a command to run in a terminal.",
 	"crew_onboarding_connect_step_sign_in_with": "Label and accessible name of the control that picks the key or the password.",
 	"crew_onboarding_connect_step_ssh_address": "Label of the SSH address field (user@host).",

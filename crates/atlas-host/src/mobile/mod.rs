@@ -563,9 +563,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // The bytes of an image sent with a task: reading what the thread shows.
         | C::CrewmateAttachment { .. } => Scope::Read,
         // Uploading the pieces of an image only ever feeds the `crewmate_task` that names it.
-        C::CrewmateTask { .. } | C::CrewmateAttachmentPut { .. } | C::CrewmateCancel { .. } => {
-            Scope::Act
-        }
+        C::CrewmateTask { .. }
+        | C::CrewmateAttachmentPut { .. }
+        | C::CrewmateCancel { .. }
+        | C::CrewAttentionDismiss { .. } => Scope::Act,
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
@@ -658,7 +659,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewGithubAppStatus {}
         | C::CrewGithubAppRemove {} => return Err("not available on mobile"),
         C::CrewGithubStatus {} | C::CrewGithubLoginPoll {} => Scope::Read,
-        C::CrewGithubLoginStart {} | C::CrewGithubLogout {} => Scope::Act,
+        C::CrewGithubLoginStart {} | C::CrewGithubLoginCancel {} | C::CrewGithubLogout {} => Scope::Act,
         C::CrewmateActionAnswer { .. }
         | C::CrewmateActionAnswerVoice { .. }
         | C::CrewGithubConnectResume {} => Scope::Act,

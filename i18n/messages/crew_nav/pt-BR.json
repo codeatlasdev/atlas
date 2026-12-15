@@ -1,6 +1,22 @@
 {
+	"crew_nav_archived": "{name} arquivado",
 	"crew_nav_confirm_delete_working": "Excluir \"{name}\"? A tarefa em andamento é cancelada antes. Isso não pode ser desfeito.",
 	"crew_nav_confirm_group_pause": "Pausar o grupo {name}? As tarefas em andamento nele são canceladas e nenhuma nova começa até você retomar.",
+	"crew_nav_confirm_pause_all": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Pausar todos os crew servers? {count} tarefa em andamento será cancelada e nenhuma nova começa até você retomar.",
+				"countPlural=*": "Pausar todos os crew servers? {count} tarefas em andamento serão canceladas e nenhuma nova começa até você retomar."
+			}
+		}
+	],
 	"crew_nav_confirm_pause_working": "Pausar {name}? A tarefa em andamento é cancelada. As tarefas que você enviar esperam até você retomar.",
 	"crew_nav_delete_failed": "Não foi possível excluir {name}: {reason}",
 	"crew_nav_header_open_profile": "Abrir o perfil de {name}",
@@ -10,10 +26,25 @@
 	"crew_nav_menu_make_first_mate": "Definir como imediato",
 	"crew_nav_menu_message": "Enviar mensagem",
 	"crew_nav_menu_mode": "Modo",
+	"crew_nav_menu_move_to_group": "Mover para o grupo…",
 	"crew_nav_menu_profile": "Ver perfil",
 	"crew_nav_menu_remove_first_mate": "Remover como imediato",
+	"crew_nav_notify_body_done": "Tarefa concluída",
+	"crew_nav_notify_body_failed": "A tarefa falhou",
+	"crew_nav_notify_fallback_name": "Crewmate",
+	"crew_nav_notify_needs_you": "{name} precisa de você",
+	"crew_nav_notify_task_done": "{name} concluiu uma tarefa",
+	"crew_nav_notify_task_failed": "{name}: a tarefa falhou",
+	"crew_nav_notify_wants_tool": "Quer executar {tool}",
+	"crew_nav_notify_wants_tool_unknown": "Quer executar uma ferramenta",
+	"crew_nav_pause_all_failed": "Não foi possível pausar {failed}: {reason}",
+	"crew_nav_pause_all_ok": "Pausado em {servers}",
+	"crew_nav_pause_all_partial": "Pausado em {done}, mas não em {failed}: {reason}",
 	"crew_nav_presence_failed": "Falhou",
 	"crew_nav_presence_needs_you_count": "{count} precisam de você",
 	"crew_nav_presence_queued": "{count} na fila",
-	"crew_nav_presence_stale": "Sem atividade"
+	"crew_nav_presence_stale": "Sem atividade",
+	"crew_nav_resume_all_failed": "Não foi possível retomar {failed}: {reason}",
+	"crew_nav_resume_all_ok": "Retomado em {servers}",
+	"crew_nav_resume_all_partial": "Retomado em {done}, mas não em {failed}: {reason}"
 }

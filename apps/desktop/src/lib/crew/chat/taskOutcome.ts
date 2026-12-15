@@ -1,14 +1,15 @@
 /**
  * Owns: what the thread says when a task ends: the one human sentence for a failure (hostd's stable error codes worded
- * here, in the app's language), how much of the work finished before it, the usage of a finished task, and the pane of a
- * task opened in the terminal. No Svelte, no stores.
+ * here, in the app's language), how much of the work finished before it, the usage of a finished task, and the terminal
+ * tab of a task that runs in one. No Svelte.
  */
 import { errText } from "#lib/api.ts";
-import type { CrewmateTask } from "#lib/crew.ts";
+import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 import { taskError } from "#lib/crew/budget.ts";
 import type { RunState } from "#lib/crew/runEvents.ts";
-import { hostCall } from "#lib/host.ts";
+import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
+import { ws } from "#lib/stores/workspace.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
 
 /** hostd's names for a held call nobody answered, and for a session it could not find again after the answer. */
@@ -41,14 +42,43 @@ export function workedMs(t: Pick<CrewmateTask, "usage" | "started_at" | "finishe
 		: undefined;
 }
 
-/** Attach to the terminal of a task's pane (a new tab with its output replayed); a failure is said, never swallowed. */
-export function openPane(hostKey: string, pane: string): void {
-	void hostCall("pty_attach", {
-		pty: pane,
-		...(hostKey ? { host: hostKey } : {}),
-		replay: true,
-		output: true,
-	}).catch((e) => toast.error(errText(e)));
+/**
+ * Whether the task has a terminal to show: it runs in a pty of its own (a crewmate with an `engine` runs headless, with
+ * no terminal at all) and the pty lives only while the task runs.
+ */
+export function taskHasTerminal(
+	crewmate: Pick<Crewmate, "engine">,
+	task: Pick<CrewmateTask, "state" | "pane">,
+): boolean {
+	return !crewmate.engine && task.state === "running" && !!task.pane;
+}
+
+/**
+ * Open the terminal of a running task as a tab (its history replayed, then live). The pty is found by the pane key
+ * hostd labelled it with; one that ended meanwhile is said, never a dead tab. A failure is said, never swallowed.
+ */
+export async function openTaskTerminal(
+	hostKey: string,
+	crewmate: Pick<Crewmate, "name" | "engine">,
+	task: Pick<CrewmateTask, "state" | "pane">,
+): Promise<void> {
+	if (!task.pane || !taskHasTerminal(crewmate, task)) {
+		toast.error(m.crew_chat_task_terminal_gone({ name: crewmate.name }));
+		return;
+	}
+	try {
+		const where = hostKey || "local";
+		const found = (await host.ptyList()).find(
+			(p) => p.scope?.pane_key === task.pane && (p.host ?? "local") === where && !p.exited,
+		);
+		if (!found) {
+			toast.error(m.crew_chat_task_terminal_gone({ name: crewmate.name }));
+			return;
+		}
+		if (!ws.watchPty(found, crewmate.name)) toast.error(m.crew_chat_task_terminal_no_workspace());
+	} catch (e) {
+		toast.error(errText(e));
+	}
 }
 
 /** The composer of the chat `from` sits in, to put the caret in it. */

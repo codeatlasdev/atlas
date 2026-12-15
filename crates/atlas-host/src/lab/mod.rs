@@ -187,6 +187,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateAttachment { .. }
         | C::CrewmateTasks { .. }
         | C::CrewmateCancel { .. }
+        | C::CrewAttentionDismiss { .. }
         | C::CrewmateBudgetRaise { .. }
         | C::CrewmateMemory { .. }
         | C::CrewmateMemorySet { .. }
@@ -224,6 +225,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewGithubStatus {}
         | C::CrewGithubLoginStart {}
         | C::CrewGithubLoginPoll {}
+        | C::CrewGithubLoginCancel {}
         | C::CrewGithubLogout {}
         | C::CrewGithubAppManifest { .. }
         | C::CrewGithubAppConvert { .. }

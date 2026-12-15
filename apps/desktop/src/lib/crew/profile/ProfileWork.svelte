@@ -1,5 +1,6 @@
 <!-- What the crewmate has been doing: its last tasks (each opens the chat at that task) and its week in numbers. -->
 <script lang="ts">
+	import { Skeleton } from "@codeatlasdev/ui";
 	import type { Crewmate } from "#lib/crew.ts";
 	import UsageSparkline from "#lib/crew/UsageSparkline.svelte";
 	import { fmtElapsed } from "#lib/crew/chat/taskView.ts";
@@ -55,7 +56,13 @@
 			{/each}
 		</ul>
 	{:else}
-		<p class="muted">{crew.tasksLoading ? m.common_state_loading() : m.crew_profile_recent_empty()}</p>
+		{#if crew.tasksLoading}
+			<div class="sk" role="status" aria-label={m.common_state_loading()}>
+				{#each [0, 1, 2] as i (i)}<Skeleton variant="rounded" height={34} />{/each}
+			</div>
+		{:else}
+			<p class="muted">{m.crew_profile_recent_empty()}</p>
+		{/if}
 	{/if}
 </section>
 
@@ -89,6 +96,11 @@
 </section>
 
 <style>
+	.sk {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
 	.block {
 		display: flex;
 		flex-direction: column;

@@ -5,10 +5,11 @@
 	 * hover toolbar. Queued tasks show only the prompt and a "Queued" line (with why, when hostd says: "Queued · server busy").
 	 * While it runs the crewmate's work is one timeline (its tool rows, its messages, the calls held for you) under a line
 	 * that says what it really waits on; a question it asks is a card you answer here. When it ends, the work folds under
-	 * "Worked for 4m · 23 steps" and the result leads, with what to do next.
+	 * "Worked for 4m · 23 steps" and the result leads, with what to do next. A queued task is managed where it stands
+	 * (remove, or take it back to the message box); a stopped or failed one keeps the last thing the crewmate said.
 	 */
-	import { CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { Copy, Ellipsis, RotateCcw, Square, Terminal, X } from "@lucide/svelte";
+	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
 	import type { Component } from "svelte";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
@@ -28,14 +29,18 @@
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import AskCard from "./AskCard.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
+	import Foldable from "./Foldable.svelte";
+	import PartialReply from "./PartialReply.svelte";
+	import { replyClicks } from "./replyClicks.ts";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskImages from "./TaskImages.svelte";
 	import TaskOutcome from "./TaskOutcome.svelte";
 	import TaskReply from "./TaskReply.svelte";
+	import TaskRetryActions from "./TaskRetryActions.svelte";
 	import TaskReview from "./TaskReview.svelte";
-	import { openPane, workedMs } from "./taskOutcome.ts";
+	import { openTaskTerminal, taskHasTerminal, workedMs } from "./taskOutcome.ts";
 	import { settledReview } from "./taskReview.ts";
-	import { cardView, fmtElapsed, fmtTime } from "./taskView.ts";
+	import { cardView, expandKey, fmtElapsed, fmtTime, sourceLabel } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -47,19 +52,9 @@
 		now: number;
 		/** Icon for the trigger line, resolved by the thread. */
 		triggerIcon?: Component;
-		onterminal: () => void;
 	}
 
-	let {
-		task: t,
-		crewmate,
-		hostKey,
-		chat,
-		groupStart,
-		now,
-		triggerIcon: TrigIcon,
-		onterminal,
-	}: Props = $props();
+	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
 
 	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
 	const lookup = $derived(
@@ -68,7 +63,16 @@
 	const delegatedBy = $derived(delegatedByLine(t, lookup));
 	const waitingFor = $derived(waitingForLine(t, lookup));
 	const look = $derived(crewmate.look as CrewmateLook | undefined);
-	const approval = $derived(crewmate.running_task?.id === t.id ? crewmate.pending_approval : undefined);
+	/**
+	 * The call held for you that belongs to this task, found by its pane (`crew:<crewmate>:<task>`): whichever task of a
+	 * crewmate that runs several at once, and a task whose run ended at the call (suspended: nothing runs, so it is no
+	 * crewmate's `running_task`) alike.
+	 */
+	const approval = $derived(
+		crewmate.pending_approval?.pane_key === `crew:${crewmate.id}:${t.id}`
+			? crewmate.pending_approval
+			: undefined,
+	);
 	/** What the owner sent with the prompt (under it) and what the agent captured (under its reply, or on its card). */
 	const ownerImages = $derived((t.attachments ?? []).filter((a) => a.source !== "agent"));
 	const agentImages = $derived((t.attachments ?? []).filter((a) => a.source === "agent"));
@@ -87,7 +91,9 @@
 	let answering = $state(false);
 	const ask = $derived(t.ask);
 	const answered = $derived(
-		ask?.answered ?? (sentAnswer && sentAnswer.id === ask?.id ? sentAnswer : undefined) ?? undefined,
+		ask?.answered ??
+			(ask ? chat.sentAnswers[ask.id] : undefined) ??
+			(sentAnswer && sentAnswer.id === ask?.id ? sentAnswer : undefined),
 	);
 	/** The question is open: the agent is blocked on it, and nobody answered. */
 	const asking = $derived(t.state === "running" && !!ask && !answered);
@@ -167,13 +173,32 @@
 			.then(() => toast.success(m.crew_live_id_copied()))
 			.catch((e) => toast.error(errText(e)));
 	}
-	function terminal() {
-		if (t.state === "running") onterminal();
-		else if (t.pane) openPane(hostKey, t.pane);
-	}
 	function stop() {
-		void crew.cancelTask(t.id).catch((e) => toast.error(errText(e)));
+		void chat.stop(t.id);
 	}
+
+	// ─── a queued task: remove it, or take it back to the message box ───
+	let unqueuing = $state(false);
+	/** Out of the queue (hostd's cancel removes a task that has not started); false, with the reason said, when it stays. */
+	async function unqueue(): Promise<boolean> {
+		unqueuing = true;
+		try {
+			await crew.cancelTask(t.id);
+			return true;
+		} catch (e) {
+			toast.error(errText(e));
+			return false;
+		} finally {
+			unqueuing = false;
+		}
+	}
+	async function removeFromQueue() {
+		if (await unqueue()) toast.success(m.crew_chat_task_removed_from_queue());
+	}
+	async function editQueued() {
+		if (await unqueue()) await chat.editTask(t);
+	}
+	const source = $derived(sourceLabel(t.source));
 </script>
 
 {#snippet avatar(face: boolean)}
@@ -187,6 +212,7 @@
 <div
 	class="msg-row"
 	bind:this={row}
+	{@attach replyClicks}
 	data-task-id={t.id}
 	class:flash={chat.flashTask === t.id}
 	class:group-start={groupStart}
@@ -198,14 +224,21 @@
 		</div>
 	{/if}
 	<div class="msg-out" in:msgOut>
-		<div class="bubble out ca-selectable">{t.prompt}</div>
+		<div class="bubble out ca-selectable">
+			<Foldable
+				open={chat.expandedResults.has(expandKey.prompt(t.id))}
+				ontoggle={(on) => chat.setExpanded(expandKey.prompt(t.id), on)}
+				max={220}
+				text={t.prompt}
+			/>
+		</div>
 		{#if ownerImages.length}
 			<TaskImages attachments={ownerImages} taskId={t.id} crewmateId={crewmate.id} {hostKey} />
 		{/if}
 		{#if delegatedBy}
 			<div class="msg-meta">· {delegatedBy}</div>
-		{:else if t.source !== "desktop"}
-			<div class="msg-meta">· {t.source}</div>
+		{:else if source}
+			<div class="msg-meta">· {source}</div>
 		{/if}
 		{#if t.preparing}
 			<!-- A first task on a big repo waited over a minute as a bare "Queued". -->
@@ -216,6 +249,23 @@
 			</div>
 		{:else if t.state === "queued"}
 			<div class="msg-meta muted">{queuedLabel(t)}</div>
+		{/if}
+		{#if t.state === "queued"}
+			<div class="queue-actions">
+				<button
+					type="button"
+					class="queue-x"
+					disabled={unqueuing}
+					aria-label={m.crew_chat_task_remove_from_queue()}
+					title={m.crew_chat_task_remove_from_queue()}
+					onclick={() => void removeFromQueue()}
+				>
+					<X size={13} aria-hidden="true" />
+				</button>
+				<Button size="sm" variant="ghost" disabled={unqueuing} onclick={() => void editQueued()}>
+					{m.common_action_edit()}
+				</Button>
+			</div>
 		{/if}
 	</div>
 
@@ -337,8 +387,17 @@
 					<X size={12} aria-hidden="true" />
 					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
 				</div>
-				<WorkedFold taskId={t.id} steps={t.steps ?? []} title={t.title} durationMs={workedMs(t)} {now} />
+				<PartialReply taskId={t.id} {chat} />
+				<WorkedFold
+					taskId={t.id}
+					steps={t.steps ?? []}
+					title={t.title}
+					durationMs={workedMs(t)}
+					{now}
+					keepText
+				/>
 				{#if review}<TaskReview {review} />{/if}
+				<TaskRetryActions task={t} {crewmate} {hostKey} {chat} />
 			</div>
 		</div>
 	{:else if t.state === "unknown"}
@@ -361,6 +420,17 @@
 					attachments={t.attachments}
 					{chat}
 				/>
+				{#if approval}
+					<!-- The call is held and nothing runs meanwhile: it is answered here, on the task it belongs to. -->
+					<ApprovalPrompt
+						{approval}
+						answered={chat.answeredReqs[approval.req]}
+						name={crewmate.name}
+						{chat}
+						{hostKey}
+						onanswer={(pane, req, answer) => void chat.approval(pane, req, answer)}
+					/>
+				{/if}
 			</div>
 		</div>
 	{/if}
@@ -370,7 +440,8 @@
 	{/if}
 
 	<div class="msg-toolbar">
-		<CopyButton value={t.state === "done" ? (t.result ?? "") : t.prompt} label="" size="sm" />
+		<!-- A finished task's reply is copied from its card (the whole reply); here, the request of any other. -->
+		{#if t.state !== "done"}<CopyButton value={t.prompt} label="" size="sm" />{/if}
 		<DropdownMenu align="end">
 			{#snippet triggerChild(props)}
 				<button type="button" {...props} class="tb-btn" aria-label={m.crew_live_menu_label()}>
@@ -382,21 +453,21 @@
 				{m.crew_live_menu_copy_id()}
 			</DropdownMenuItem>
 			{#if settled}
-				<DropdownMenuItem onclick={() => void chat.retryTask(t)}>
-					{#snippet icon()}<RotateCcw />{/snippet}
-					{m.common_action_retry()}
+				<DropdownMenuItem onclick={() => void chat.editTask(t)}>
+					{#snippet icon()}<Pencil />{/snippet}
+					{m.crew_chat_task_edit_and_resend()}
 				</DropdownMenuItem>
 			{/if}
-			{#if t.pane}
-				<DropdownMenuItem onclick={terminal}>
+			{#if taskHasTerminal(crewmate, t)}
+				<DropdownMenuItem onclick={() => void openTaskTerminal(hostKey, crewmate, t)}>
 					{#snippet icon()}<Terminal />{/snippet}
 					{m.crew_chat_task_message_open_terminal()}
 				</DropdownMenuItem>
 			{/if}
 			{#if t.state === "running"}
-				<DropdownMenuItem variant="destructive" onclick={stop}>
+				<DropdownMenuItem variant="destructive" disabled={chat.isStopping(t.id)} onclick={stop}>
 					{#snippet icon()}<Square />{/snippet}
-					{m.crew_chat_header_stop()}
+					{chat.isStopping(t.id) ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
 				</DropdownMenuItem>
 			{/if}
 		</DropdownMenu>
@@ -492,6 +563,35 @@
 		display: flex;
 		align-items: center;
 		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
+	}
+	.queue-actions {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin-top: 2px;
+	}
+	.queue-x {
+		all: unset;
+		box-sizing: border-box;
+		width: 24px;
+		height: 24px;
+		border-radius: 6px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.queue-x:hover:not(:disabled) {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
+	.queue-x:disabled {
+		opacity: 0.5;
+	}
+	.queue-x:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 1px;
 	}
 	.tb-btn {
 		all: unset;

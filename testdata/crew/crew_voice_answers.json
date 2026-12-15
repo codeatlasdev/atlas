@@ -53,6 +53,7 @@
     "hook_task_unbound": true,
     "id": "0123456789abcdef",
     "last": {
+      "finished_at": 1700000000,
       "state": "done",
       "text": "Went with it in src/a.rs.",
       "ts": 1700000000

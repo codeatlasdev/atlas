@@ -25,6 +25,7 @@
 	import { groupSecrets, type SecretRow } from "#lib/crew/secrets.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 
 	let {
 		open = $bindable(false),
@@ -44,6 +45,10 @@
 	let model = $state("");
 	let authors = $state("");
 	let busy = $state(false);
+	// The repositories the group's members may use; none: any. Saved with the button, normalized by hostd.
+	let repos = $state<string[]>([]);
+	let newRepo = $state("");
+	const reposChanged = $derived(repos.join("\n") !== group.projects.join("\n"));
 
 	const authorKinds = GROUP_AUTHORS.join(", ");
 	const authorList = $derived(
@@ -81,6 +86,8 @@
 	$effect(() => {
 		if (open && !wasOpen) {
 			fromDefaults(group.defaults);
+			repos = [...group.projects];
+			newRepo = "";
 			void load();
 		}
 		wasOpen = open;
@@ -96,6 +103,15 @@
 			busy = false;
 		}
 	}
+
+	function addRepo() {
+		const url = newRepo.trim();
+		if (!url) return;
+		if (!repos.includes(url)) repos = [...repos, url];
+		newRepo = "";
+	}
+
+	const saveRepos = () => run(() => crew.setGroupProjects(hostKey, group.id, repos));
 
 	const saveInstructions = () =>
 		run(async () => {
@@ -151,6 +167,47 @@
 					})}
 				</span>
 				<Button size="sm" onclick={saveInstructions} disabled={busy || instructions === savedInstructions}>
+					{m.common_action_save()}
+				</Button>
+			</div>
+		</section>
+
+		<section>
+			<h4>{m.crew_org_group_repos()}</h4>
+			<p class="hint">{m.crew_org_group_repos_hint()}</p>
+			{#each repos as repo (repo)}
+				<div class="secret">
+					<code>{repo}</code>
+					<button
+						class="icon"
+						aria-label={m.crew_org_group_repo_remove({ repo })}
+						title={m.crew_org_group_repo_remove({ repo })}
+						onclick={() => (repos = repos.filter((r) => r !== repo))}
+					>
+						<Trash2 size={13} />
+					</button>
+				</div>
+			{:else}
+				<p class="hint">{m.crew_org_group_repos_any()}</p>
+			{/each}
+			<form
+				class="add repo-add"
+				onsubmit={(e) => {
+					e.preventDefault();
+					addRepo();
+				}}
+			>
+				<TextField
+					placeholder={m.crew_org_group_repo_placeholder()}
+					autocomplete="off"
+					bind:value={newRepo}
+					aria-label={m.crew_org_group_repo_placeholder()}
+				/>
+				<Button size="sm" type="submit" disabled={busy || !newRepo.trim()}>{m.common_action_add()}</Button>
+			</form>
+			<div class="actions">
+				<span class="hint"></span>
+				<Button size="sm" onclick={saveRepos} disabled={busy || !reposChanged}>
 					{m.common_action_save()}
 				</Button>
 			</div>
@@ -320,6 +377,9 @@
 		grid-template-columns: 1fr 1fr auto;
 		gap: 8px;
 		align-items: center;
+	}
+	.repo-add {
+		grid-template-columns: 1fr auto;
 	}
 	.icon {
 		display: inline-flex;

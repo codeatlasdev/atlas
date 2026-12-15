@@ -16,6 +16,7 @@
 		title,
 		durationMs,
 		now,
+		keepText = false,
 	}: {
 		taskId: string;
 		steps: CrewmateStep[];
@@ -23,6 +24,8 @@
 		/** How long the task worked (ms), when known. */
 		durationMs?: number;
 		now?: number;
+		/** The messages it wrote stay in the list: a task that was stopped or failed has no reply that says them. */
+		keepText?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -42,7 +45,7 @@
 			<span>{summary}</span>
 		</button>
 		{#if open}
-			<TaskTools {taskId} {steps} {title} running={false} {now} />
+			<TaskTools {taskId} {steps} {title} running={false} {now} {keepText} />
 		{/if}
 	</div>
 {/if}

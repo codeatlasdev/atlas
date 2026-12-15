@@ -9,6 +9,8 @@ import { m } from "#lib/i18n/m.ts";
 /** hostd's stable names of a task it ended for its budget (`Task.error_code`). */
 export const WALL_TIME = "crew.budget.wall_time";
 export const STOPPED = "crew.budget.stopped";
+/** hostd's code for a folder project an isolated crewmate cannot work in (`crew/handlers/crewmates.rs::check_folder`). */
+export const FOLDER_OUTSIDE = "crew.project.folder_outside";
 
 /** An amount of a limit, in its own unit: tokens and tasks are counts, the cost is US dollars. */
 export function amount(limit: BudgetLimit | string, n: number): string {
@@ -35,6 +37,7 @@ export function taskError(t: Pick<CrewmateTask, "error" | "error_code" | "run">)
 	const minutes = t.run?.budget?.wall_minutes;
 	if (t.error_code === WALL_TIME && minutes != null) return m.crew_budget_task_wall_time({ minutes });
 	if (t.error_code === STOPPED) return m.crew_budget_task_stopped();
+	if (t.error_code === FOLDER_OUTSIDE) return m.crew_chat_task_folder_outside();
 	return t.error;
 }
 

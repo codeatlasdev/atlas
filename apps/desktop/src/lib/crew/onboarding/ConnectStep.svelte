@@ -97,9 +97,10 @@
 				<TextField
 					name="ssh-port"
 					label={m.crew_onboarding_connect_step_port()}
-					type="number"
-					value={String(ob.sshPort)}
-					oninput={(v) => (ob.sshPort = Number(v) || 22)}
+					inputmode="numeric"
+					placeholder="22"
+					bind:value={ob.portText}
+					error={ob.portInvalid ? m.crew_onboarding_connect_step_port_invalid() : undefined}
 					disabled={locked}
 				/>
 			</div>

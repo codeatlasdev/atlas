@@ -38,3 +38,10 @@ export function addMemoryItem(memory: string, text: string): string {
 	const body = memory.replace(/\s+$/, "");
 	return `${body}${body ? "\n" : ""}- ${next}\n`;
 }
+
+/** The memory with the raw line `raw` (marker included) put back at index `line`, or at the end when the text got shorter. */
+export function reinsertMemoryLine(memory: string, line: number, raw: string): string {
+	const lines = memory.split("\n");
+	lines.splice(Math.min(line, lines.length), 0, raw);
+	return lines.join("\n");
+}

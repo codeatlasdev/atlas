@@ -16,7 +16,7 @@ class FirstMate {
 
 	/** The hero: the person's pick that still exists, else the first crewmate, or nobody once the first mate was removed. */
 	get hero() {
-		return favoriteOf(this.#picks, crew.allCrewmates);
+		return favoriteOf(this.#picks, crew.activeCrewmates);
 	}
 
 	/** Whether this crewmate is the hero on screen (a fallback hero counts: it shows as the first mate). */

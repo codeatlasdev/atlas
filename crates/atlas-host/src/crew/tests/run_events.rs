@@ -1183,6 +1183,48 @@ async fn a_failed_task_is_listed_until_the_crewmate_gets_a_newer_one() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A failed task the owner has seen is dismissed from the list without sending the crewmate another task: it goes
+// away for good (the task stays in the chat), a push says so, and a task that did not fail cannot be dismissed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dismissed_failed_task_leaves_the_attention_list() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 3"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "Pat").await;
+    want(&client).await;
+    let mut events = client.events();
+    let failed = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_task_state(&client, &id, &failed, "failed", HANG).await;
+    attention_of(&client, 1).await;
+    attention_push(&mut events, 1).await;
+
+    let wrong = client
+        .call("crew_attention_dismiss", json!({"id": id, "task": "nope"}))
+        .await;
+    assert!(wrong.is_err(), "a task that does not exist is refused");
+
+    client
+        .call("crew_attention_dismiss", json!({"id": id, "task": failed}))
+        .await
+        .unwrap();
+    attention_push(&mut events, 0).await;
+    assert_eq!(attention(&client).await, Vec::<Value>::new());
+    // It is still the crewmate's task, only no longer news.
+    wait_task_state(&client, &id, &failed, "failed", HANG).await;
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // The push that says the list changed is one line the clients read: `{"ev":"crew_attention","count":n}`.
 #[test]
 fn the_attention_push_is_the_line_the_clients_read() {

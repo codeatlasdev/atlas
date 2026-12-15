@@ -20,6 +20,7 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { crewView } from "#lib/crew/crewView.svelte.ts";
+import { openNthCrewmate } from "#lib/crew/workspace/navigate.svelte.ts";
 import {
 	docks,
 	toggleAllDocks,
@@ -255,7 +256,7 @@ function tabCommands(): Command[] {
 			id: "pane::ActivateLastItem",
 			label: () => m.shell_commands_go_to_last_tab(),
 			// In the Crew workspace the same chord picks the last crewmate of the sidebar.
-			run: () => (ws.appMode === "crew" ? crew.selectAt("last") : ws.activateNth(ws.selected!.id, 9)),
+			run: () => (ws.appMode === "crew" ? openNthCrewmate("last") : ws.activateNth(ws.selected!.id, 9)),
 			when: () => (ws.appMode === "crew" ? crew.sidebarOrder.length > 0 : hasWt()),
 		},
 		{
@@ -318,7 +319,7 @@ function numberedCommands(): Command[] {
 			id: `pane::ActivateItem${n}`,
 			label: () => m.shell_commands_go_to_tab({ n }),
 			// ⌘n: the n-th tab in the IDE, the n-th crewmate of the sidebar in the Crew workspace (where there are no tabs).
-			run: () => (ws.appMode === "crew" ? crew.selectAt(n) : ws.activateNth(ws.selected!.id, n)),
+			run: () => (ws.appMode === "crew" ? openNthCrewmate(n) : ws.activateNth(ws.selected!.id, n)),
 			when: () => (ws.appMode === "crew" ? !!crew.sidebarOrder[n - 1] : hasWt()),
 		});
 	for (let n = 1; n <= 6; n++)

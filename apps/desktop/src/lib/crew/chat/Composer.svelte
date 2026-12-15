@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * Composer — the rounded message box under the thread: auto-growing textarea, send button, optional "+" (image
-	 * picker; a pasted image is taken too), the pending images and the queue hint. The chat uses the images; the
+	 * picker; a pasted image is taken too), the pending images and the queue hint. While the crewmate works and the box
+	 * is empty the send arrow is a Stop (■). The chat uses the images; the
 	 * setup conversation reuses the box without them. With a `dictation` it also has the microphone: hold the button
 	 * (or ⌘⇧M / Ctrl+Shift+M) and talk; the text lands in the box and is never sent by itself.
 	 */
@@ -11,7 +12,7 @@
 	import type { Dictation, Target } from "#lib/crew/voice/dictation.svelte.ts";
 	import { DICTATION_STROKE, clock, endsDictationHold, isDictationKey } from "#lib/crew/voice/key.ts";
 	import { dictationKey } from "#lib/crew/voice/mode.svelte.ts";
-	import { IS_MAC, kbd, label as keyLabel } from "#lib/keys.ts";
+	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import ImageThumb from "./ImageThumb.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -35,14 +36,16 @@
 		footer?: Snippet;
 		/** The microphone: hold to talk, the text lands in the box. Without it there is no mic button. */
 		dictation?: Dictation;
-		/** The crewmate is running a task: show the steer-vs-queue hint when the user starts typing. */
+		/** The crewmate is running a task: with an empty box the send arrow is a Stop. */
 		working?: boolean;
 		/** Nothing can be typed or sent (an archived crewmate takes no tasks); `placeholder` says why. */
 		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
 		dictationUnsupported?: boolean;
-		/** Escape in an empty box offers to stop the running task (the chat's confirm). Without it Escape does nothing here. */
+		/** Stops the running task, with no question: the ■ that replaces the send arrow while working with an empty box, and Escape in an empty box. Without it neither is offered. */
 		onstop?: () => void;
+		/** A Stop is under way: the ■ says "Stopping…" and cannot be pressed again. */
+		stopping?: boolean;
 		onsend: () => void;
 	}
 
@@ -62,6 +65,7 @@
 		working = false,
 		disabled = false,
 		onstop,
+		stopping = false,
 		onsend,
 	}: Props = $props();
 
@@ -144,11 +148,8 @@
 	}
 
 	const shortcut = keyLabel(DICTATION_STROKE, IS_MAC);
-	/** Steer hint keys: Enter steers, Cmd/Ctrl+Enter queues. */
-	const steerHintSendKey = kbd("enter", IS_MAC);
-	const steerHintQueueKey = kbd("cmd-enter", IS_MAC);
-	/** Show the steer hint when working and the user has typed something (or is focused with something in the box). */
-	const showSteerHint = $derived(working && focused && !!value.trim());
+	/** The send arrow is a Stop: the crewmate works, there is a task to stop, and nothing is typed to send. */
+	const showStop = $derived(working && !!onstop && !value.trim());
 
 	/** Fit the box to its text on every change of `value`, typed or set by code. Growing only on `input`
 	 *  left the box two lines tall after a send cleared it, and after a pick or "edit" filled it. */
@@ -271,7 +272,7 @@
 					submit();
 				} else if (e.key === "Escape" && onstop && !value.trim()) {
 					e.preventDefault();
-					onstop();
+					if (!stopping) onstop();
 				}
 			}}
 			onpaste={(e) => {
@@ -308,24 +309,33 @@
 				{#if dictation.listening}<Square size={13} />{:else}<Mic size={15} />{/if}
 			</button>
 		{/if}
-		<button
-			class="box-send"
-			class:active={!!value.trim()}
-			aria-label={m.crew_chat_composer_send()}
-			disabled={disabled || !value.trim() || busy}
-			onclick={submit}
-		>
-			<ArrowUp size={15} />
-		</button>
+		{#if showStop}
+			<button
+				class="box-send box-stop active"
+				aria-label={stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
+				title={stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop_the_current_task()}
+				aria-busy={stopping}
+				disabled={disabled || stopping}
+				onclick={() => onstop?.()}
+			>
+				<Square size={12} fill="currentColor" />
+			</button>
+		{:else}
+			<button
+				class="box-send"
+				class:active={!!value.trim()}
+				aria-label={m.crew_chat_composer_send()}
+				disabled={disabled || !value.trim() || busy}
+				onclick={submit}
+			>
+				<ArrowUp size={15} />
+			</button>
+		{/if}
 	</div>
-	{#if footer || queued > 0 || showSteerHint}
+	{#if footer || queued > 0}
 		<div class="foot">
 			{@render footer?.()}
-			{#if showSteerHint}
-				<div class="steer-hint">
-					{m.crew_chat_composer_hint_steer({ send_key: steerHintSendKey, queue_key: steerHintQueueKey })}
-				</div>
-			{:else if queued > 0}
+			{#if queued > 0}
 				<div class="queue-hint">{m.crew_chat_composer_queued_tasks({ count: queued })}</div>
 			{/if}
 		</div>
@@ -461,6 +471,9 @@
 	.box-send:disabled:not(.active) {
 		opacity: 0.5;
 	}
+	.box-stop:disabled {
+		opacity: 0.7;
+	}
 	.foot {
 		display: flex;
 		align-items: center;
@@ -475,21 +488,6 @@
 		font-size: 11px;
 		color: var(--ca-text-secondary);
 		text-align: right;
-	}
-	.steer-hint {
-		margin-left: auto;
-		font-size: 11px;
-		color: var(--ca-text-secondary);
-		text-align: right;
-		animation: hint-fadein 120ms ease both;
-	}
-	@keyframes hint-fadein {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
 	}
 	.sr-only {
 		position: absolute;

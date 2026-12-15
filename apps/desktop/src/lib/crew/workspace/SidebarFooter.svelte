@@ -1,14 +1,19 @@
 <script lang="ts">
 	/**
-	 * SidebarFooter — user avatar and the crew server pill. With no crew server the pill is the "Add a crew server"
-	 * call to action; otherwise it opens a click menu (integrations, crew server settings, help).
+	 * SidebarFooter — the crew server pill. With no crew server the pill is the "Add a crew server" call to action (it
+	 * opens the setup at the connect step); otherwise it opens a menu (integrations, every crew server with its own
+	 * status, pause all, settings, help). The menu is the kit's, so it takes focus, the arrows and Escape like every other.
 	 */
-	import { Settings, CircleHelp, User, Plug2, Pause, Play } from "@lucide/svelte";
-	import { toast } from "@codeatlasdev/ui";
-	import { errText } from "#lib/api.ts";
+	import { untrack } from "svelte";
+	import { Settings, CircleHelp, Plug2, Pause, Play, Plus, RotateCw, FolderPlus } from "@lucide/svelte";
+	import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { connectedIntegrationIds } from "#lib/crew/integrations.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import { togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
+	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -18,120 +23,109 @@
 		onhelp,
 	}: { onintegrations: () => void; onsettings: () => void; onhelp: () => void } = $props();
 
-	let open = $state(false);
-	let wrap = $state<HTMLElement>();
-	$effect(() => {
-		if (!open) return;
-		const onDown = (e: PointerEvent) => {
-			if (wrap && !wrap.contains(e.target as Node)) open = false;
-		};
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") open = false;
-		};
-		document.addEventListener("pointerdown", onDown, true);
-		document.addEventListener("keydown", onKey);
-		return () => {
-			document.removeEventListener("pointerdown", onDown, true);
-			document.removeEventListener("keydown", onKey);
-		};
-	});
-
 	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
+	// The connected count reads the GitHub status of each crew server, which is 0 until it is loaded. `loadServers` reads
+	// store state: untracked, a failing server would re-run this effect and be asked again in a loop.
+	const crewKeys = $derived(remoteServers.map((h) => h.key).filter((k) => k.startsWith("ssh:")));
+	$effect(() => {
+		const keys = crewKeys;
+		untrack(() => void githubCrew.loadServers(keys));
+	});
 	const connectedCount = $derived(connectedIntegrationIds(githubCrew.connected).size);
+	/** Every server that can be paused (this computer's too): a pause on any of them is the kill switch's state. */
+	const paused = $derived(crew.anyPaused);
+	/** One dot for the pill: green only when every crew server answers. */
+	const allOnline = $derived(remoteServers.every((h) => crew.connOf(h) === "ok"));
 
-	const paused = $derived(remoteServers.some((h) => h.paused === true));
-
-	/** Pause every crew server, or resume the paused ones: the kill switch next to the server pill. */
-	async function togglePause() {
-		try {
-			if (paused) {
-				await Promise.all(remoteServers.filter((h) => h.paused).map((h) => crew.resumeServer(h.key)));
-			} else {
-				await Promise.all(remoteServers.map((h) => crew.pauseServer(h.key)));
-			}
-		} catch (e) {
-			toast.error(errText(e));
-		}
-	}
-
-	/** Run a menu action, then close the menu. */
-	function pick(action: () => void) {
-		action();
-		open = false;
-	}
+	const statusText = (h: (typeof remoteServers)[number]) => {
+		const c = crew.connOf(h);
+		return c === "ok"
+			? m.crew_workspace_sidebar_footer_server_online()
+			: c === "unreachable"
+				? m.crew_workspace_sidebar_footer_server_unreachable()
+				: m.crew_workspace_sidebar_footer_server_connecting();
+	};
 </script>
 
-<!-- Footer: user avatar + crew server pill -->
+<!-- Footer: the crew server pill -->
 <div class="dm-footer">
-	<button class="footer-user-btn" aria-label={m.crew_workspace_sidebar_footer_user()}>
-		<User size={15} />
-	</button>
-	<!-- A click menu closes on a click outside or Esc, never on mouseleave: the gap between the pill and the
-	     popover closed it while the pointer travelled up to it. -->
-	<div class="footer-pill-wrap" bind:this={wrap}>
+	<div class="footer-pill-wrap">
 		{#if remoteServers.length === 0}
 			<button
 				class="footer-pill footer-pill--launch"
-				onclick={onhelp}
+				onclick={() => crewOnboarding.openAt("connect")}
 				aria-label={m.crew_workspace_sidebar_footer_add_a_crew_server()}
 			>
 				<CrewFlag size={13} />
 				<span>{m.crew_workspace_sidebar_footer_add_a_crew_server()}</span>
 			</button>
 		{:else}
-			<button
-				class="footer-pill"
-				onclick={() => (open = !open)}
-				aria-label={remoteServers[0].name}
-				aria-expanded={open}
-				aria-haspopup="menu"
-			>
-				<CrewFlag size={13} />
-				<span class="server-dot" class:online={crew.serverOk(remoteServers[0].key)} aria-hidden="true"></span>
-				<span class="footer-server-name">{remoteServers[0].name}</span>
-				{#if paused}<span class="paused-tag">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
-			</button>
-			{#if open}
-				<div class="footer-popover" role="menu">
-					<div class="popover-section-title" aria-hidden="true">
-						{m.crew_workspace_integrations_catalog_integrations()}
-					</div>
-					<button
-						class="popover-item popover-item--integration"
-						role="menuitem"
-						onclick={() => pick(onintegrations)}
-						aria-label={m.crew_workspace_sidebar_footer_open_integrations()}
-					>
-						<Plug2 size={13} aria-hidden="true" />
-						<span>{m.crew_workspace_integrations_catalog_integrations()}</span>
-						{#if connectedCount > 0}
-							<span class="integration-status integration-status--on">
-								{m.crew_workspace_integrations_connected_count({ count: connectedCount })}
-							</span>
-						{:else}
-							<span class="integration-status">{m.crew_workspace_sidebar_footer_manage()}</span>
-						{/if}
+			<DropdownMenu side="top" align="start">
+				{#snippet triggerChild(props)}
+					<button {...props} class="footer-pill" aria-label={remoteServers[0].name}>
+						<CrewFlag size={13} />
+						<span class="server-dot" class:online={allOnline} aria-hidden="true"></span>
+						<span class="footer-server-name">{remoteServers[0].name}</span>
+						{#if paused}<span class="paused-tag">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
 					</button>
-					<div class="popover-divider" role="separator" aria-hidden="true"></div>
-					<button class="popover-item" role="menuitem" onclick={() => pick(() => void togglePause())}>
-						{#if paused}
-							<Play size={13} />
-							<span>{m.crew_workspace_sidebar_footer_resume_all()}</span>
-						{:else}
-							<Pause size={13} />
-							<span>{m.crew_workspace_sidebar_footer_pause_all()}</span>
-						{/if}
-					</button>
-					<button class="popover-item" role="menuitem" onclick={() => pick(onsettings)}>
-						<Settings size={13} />
-						<span>{m.crew_workspace_sidebar_footer_crew_server_settings()}</span>
-					</button>
-					<button class="popover-item" role="menuitem" onclick={() => pick(onhelp)}>
-						<CircleHelp size={13} />
-						<span>{m.crew_workspace_sidebar_footer_help()}</span>
-					</button>
-				</div>
-			{/if}
+				{/snippet}
+				<DropdownMenuItem onclick={onintegrations}>
+					{#snippet icon()}<Plug2 size={13} />{/snippet}
+					{m.crew_workspace_integrations_catalog_integrations()}
+					<span class="integration-status" class:integration-status--on={connectedCount > 0}>
+						{connectedCount > 0
+							? m.crew_workspace_integrations_connected_count({ count: connectedCount })
+							: m.crew_workspace_sidebar_footer_manage()}
+					</span>
+				</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuLabel>{m.crew_workspace_sidebar_footer_servers()}</DropdownMenuLabel>
+				{#each remoteServers as h (h.key)}
+					{@const unreachable = crew.connOf(h) === "unreachable"}
+					<DropdownMenuItem onclick={() => (unreachable ? void crew.retryServer(h.key) : onsettings())}>
+						{#snippet icon()}
+							<span class="server-dot" class:online={crew.connOf(h) === "ok"} aria-hidden="true"></span>
+						{/snippet}
+						{crewServerLabel(h.name)}
+						<span class="integration-status">{statusText(h)}</span>
+					</DropdownMenuItem>
+					{#if unreachable}
+						<DropdownMenuItem onclick={() => void crew.retryServer(h.key)}>
+							{#snippet icon()}<RotateCw size={13} />{/snippet}
+							{m.common_action_retry()}
+						</DropdownMenuItem>
+					{/if}
+				{/each}
+				<DropdownMenuItem onclick={() => crewOnboarding.openAt("connect")}>
+					{#snippet icon()}<Plus size={13} />{/snippet}
+					{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+				</DropdownMenuItem>
+				{#each remoteServers.filter((h) => crew.connOf(h) === "ok") as h (h.key)}
+					<DropdownMenuItem onclick={() => void newGroup(h.key)}>
+						{#snippet icon()}<FolderPlus size={13} />{/snippet}
+						{m.crew_workspace_sidebar_new_group()}{remoteServers.length > 1
+							? ` · ${crewServerLabel(h.name)}`
+							: ""}
+					</DropdownMenuItem>
+				{/each}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onclick={() => void togglePauseAll()}>
+					{#snippet icon()}
+						{#if paused}<Play size={13} />{:else}<Pause size={13} />{/if}
+					{/snippet}
+					{paused
+						? m.crew_workspace_sidebar_footer_resume_all()
+						: m.crew_workspace_sidebar_footer_pause_all()}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={onsettings}>
+					{#snippet icon()}<Settings size={13} />{/snippet}
+					{m.crew_workspace_sidebar_footer_crew_server_settings()}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={onhelp}>
+					{#snippet icon()}<CircleHelp size={13} />{/snippet}
+					{m.crew_workspace_sidebar_footer_help()}
+				</DropdownMenuItem>
+			</DropdownMenu>
 		{/if}
 	</div>
 </div>
@@ -149,23 +143,6 @@
 		border-top: 1px solid var(--ca-border, rgba(255, 255, 255, 0.06));
 	}
 
-	.footer-user-btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-		border: none;
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-secondary);
-		cursor: default;
-		flex: none;
-		padding: 0;
-	}
-	.footer-user-btn:hover {
-		color: var(--ca-text-primary);
-	}
 	.footer-pill-wrap {
 		flex: 1;
 		min-width: 0;
@@ -219,56 +196,15 @@
 		letter-spacing: 0.05em;
 		color: var(--ca-semantic-warning, #e8a33d);
 	}
-	.footer-popover {
-		position: absolute;
-		bottom: calc(100% + 6px);
-		left: 0;
-		/* As wide as the pill, and wider for a longer label (Portuguese runs 20-30% longer): never a wrapped menu row. */
-		min-width: 100%;
-		width: max-content;
-		max-width: min(320px, calc(100vw - 24px));
-		background: var(--ca-surface-overlay, var(--ca-surface-base));
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 10px;
-		box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
-		padding: 4px;
-		z-index: 100;
+	.server-dot {
+		flex: none;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--ca-semantic-warning, #e8a33d);
 	}
-	.popover-item {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		width: 100%;
-		padding: 7px 10px;
-		border: none;
-		background: none;
-		border-radius: 7px;
-		font-size: 12.5px;
-		color: var(--ca-text-primary);
-		cursor: default;
-		text-align: left;
-	}
-	.popover-item:hover {
-		background: var(--ca-vibrancy-fill);
-	}
-
-	.popover-section-title {
-		font-size: 10px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--ca-text-disabled);
-		padding: 6px 10px 2px;
-	}
-	.popover-divider {
-		height: 0.5px;
-		background: var(--ca-outline-subtle);
-		margin: 4px 0;
-	}
-	.popover-item--integration {
-		display: flex;
-		align-items: center;
-		gap: 7px;
+	.server-dot.online {
+		background: var(--ca-semantic-success, #2f9e44);
 	}
 	.integration-status {
 		margin-left: auto;

@@ -2002,6 +2002,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiEngineGet { .. }
         | HostCmd::CrewAguiGet {}
         | HostCmd::CrewmateCancel { .. }
+        | HostCmd::CrewAttentionDismiss { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
@@ -2014,6 +2015,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewGithubStatus {}
         | HostCmd::CrewGithubLoginStart {}
         | HostCmd::CrewGithubLoginPoll {}
+        | HostCmd::CrewGithubLoginCancel {}
         | HostCmd::CrewGithubLogout {}
         | HostCmd::CrewGithubConnectResume {}
         | HostCmd::CrewPause {}

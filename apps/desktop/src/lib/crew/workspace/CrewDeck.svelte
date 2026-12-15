@@ -14,6 +14,9 @@
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
+	/** The "+N" opens ⌘K, where the crew that did not fit is found by name. */
+	let { onmore }: { onmore: () => void } = $props();
+
 	const FACE = 26;
 	/** One wave is `PERIOD` px wide; the water is drawn two widths wide and slides one period, so the loop is seamless. */
 	const WIDTH = 238;
@@ -22,7 +25,7 @@
 	useNow(30_000);
 	const standing = $derived(
 		deckFaces(
-			crew.allCrewmates
+			crew.activeCrewmates
 				.map((e) => ({ ...e, live: crewPresence(e.hostKey, e.crewmate) }))
 				.map((e) => ({
 					...e,
@@ -74,7 +77,15 @@
 			</Tooltip>
 		{/each}
 		{#if standing.more > 0}
-			<span class="more" title={m.crew_workspace_deck_more({ count: standing.more })}>+{standing.more}</span>
+			<!-- Opens ⌘K: the crew that did not fit, by name. -->
+			<button
+				class="more"
+				title={m.crew_workspace_deck_more({ count: standing.more })}
+				aria-label={m.crew_workspace_deck_more({ count: standing.more })}
+				onclick={onmore}
+			>
+				+{standing.more}
+			</button>
 		{/if}
 	</div>
 	<!-- The deck is a plank; under it two swells of the brand colour slide past at different speeds. -->
@@ -127,9 +138,23 @@
 	.more {
 		align-self: center;
 		margin-left: 4px;
+		padding: 2px 4px;
+		border: none;
+		border-radius: 6px;
+		background: none;
+		font: inherit;
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.more:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
+	.more:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 1px;
 	}
 	.water {
 		display: block;

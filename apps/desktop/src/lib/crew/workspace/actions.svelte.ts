@@ -7,14 +7,15 @@ import { errText } from "#lib/api.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { pickCrewServer, type RecruitSeed } from "#lib/crew/recruit/recruit.svelte.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-import { parseProjectsInput, type GroupAction } from "#lib/crew/groups.ts";
+import type { GroupAction } from "#lib/crew/groups.ts";
+import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 import { modeOf } from "#lib/crew/permissionMode.ts";
 import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
-import { confirmDialog, promptDialog } from "#lib/stores/ask.svelte.ts";
+import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
 class Recruit {
 	/** The recruit panel is open: the buttons that open it wait. */
@@ -85,15 +86,32 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 				.catch((e) => toast.error(m.crew_nav_delete_failed({ name: label, reason: errText(e) })));
 			return;
 		}
-		case "archive":
+		case "archive": {
+			// Archiving can be undone (Restore): only a crewmate at work is asked first, since archiving cancels its task.
 			if (
+				isWorking(hostKey, crewmateId) &&
 				!(await confirmDialog(m.crew_status_archive_confirm({ name: name() }), {
 					confirmLabel: m.crew_status_action_archive(),
 					destructive: true,
 				}))
 			)
 				return;
-			break;
+			const label = name();
+			try {
+				await crew.setStatus(hostKey, crewmateId, "archive");
+			} catch (e) {
+				toast.error(errText(e));
+				return;
+			}
+			toast.info(m.crew_nav_archived({ name: label }), {
+				action: {
+					label: m.common_action_undo(),
+					onClick: () =>
+						void crew.setStatus(hostKey, crewmateId, "restore").catch((e) => toast.error(errText(e))),
+				},
+			});
+			return;
+		}
 		case "pause":
 			if (
 				isWorking(hostKey, crewmateId) &&
@@ -141,19 +159,71 @@ export async function handleGroupAction(hostKey: string, groupId: string, action
 	await crew.setGroupStatus(hostKey, groupId, action).catch((e) => toast.error(errText(e)));
 }
 
+/** What "Pause all" acts on: every crew server that answers (this computer's only when it holds a crew). */
+export function pauseTargets(servers: typeof crew.servers = crew.servers): typeof crew.servers {
+	return servers.filter((h) => crew.connOf(h) === "ok" && (h.key !== "" || h.crewmates.length > 0));
+}
+
+/** How many crewmates of `servers` have a task running: what pausing them cancels. */
+function runningIn(servers: typeof crew.servers): number {
+	return servers.reduce(
+		(n, h) => n + h.crewmates.filter((c) => c.state === "working" || c.running_task).length,
+		0,
+	);
+}
+
 /**
- * The pencil of a group's header (#806): asks for the group's repositories, one line of URLs, and sends them. Leaving
- * the question (or an empty line) changes nothing; `-` allows any repository. A refusal (a bad URL) is a toast.
+ * The summary of a pause or resume across servers: one sentence that names which servers did it and which did not and
+ * why (`results` are the settled calls, in the order of `servers`). `ok` is false when none did.
  */
-export async function handleGroupProjects(hostKey: string, groupId: string, name: string) {
-	const current = crew.groupProjects(hostKey, groupId) ?? [];
-	const text = await promptDialog(m.crew_workspace_sidebar_group_projects_title({ name }), {
-		value: current.join(" "),
-		description: m.crew_workspace_sidebar_group_projects_hint(),
-		confirmLabel: m.common_action_save(),
-	});
-	if (text === null) return;
-	await crew
-		.setGroupProjects(hostKey, groupId, parseProjectsInput(text))
-		.catch((e) => toast.error(errText(e)));
+export function pauseSummary(
+	resuming: boolean,
+	servers: { name: string }[],
+	results: PromiseSettledResult<unknown>[],
+): { ok: boolean; text: string } {
+	const label = (h: { name: string }) => crewServerLabel(h.name);
+	const done = servers.filter((_, i) => results[i].status === "fulfilled").map(label);
+	const failed = servers.filter((_, i) => results[i].status === "rejected").map(label);
+	const why = errText(
+		(results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined)?.reason,
+	);
+	if (failed.length === 0)
+		return {
+			ok: true,
+			text: (resuming ? m.crew_nav_resume_all_ok : m.crew_nav_pause_all_ok)({ servers: done.join(", ") }),
+		};
+	const args = { done: done.join(", "), failed: failed.join(", "), reason: why };
+	if (done.length === 0)
+		return { ok: false, text: (resuming ? m.crew_nav_resume_all_failed : m.crew_nav_pause_all_failed)(args) };
+	return { ok: false, text: (resuming ? m.crew_nav_resume_all_partial : m.crew_nav_pause_all_partial)(args) };
+}
+
+/**
+ * The kill switch of the sidebar footer: resume what is paused, or pause every server that answers. Pausing cancels the
+ * running tasks, so with some at work it asks first (like pausing one crewmate or one group does). One server failing never
+ * leaves the person guessing: every server is tried and one toast says which did and which did not.
+ */
+export async function togglePauseAll(): Promise<void> {
+	const resuming = crew.anyPaused;
+	const targets = resuming
+		? crew.servers.filter((h) => h.paused === true)
+		: pauseTargets().filter((h) => !h.paused);
+	if (targets.length === 0) return;
+	if (!resuming) {
+		const count = runningIn(targets);
+		if (
+			count > 0 &&
+			!(await confirmDialog(m.crew_nav_confirm_pause_all({ count }), {
+				confirmLabel: m.crew_workspace_sidebar_footer_pause_all(),
+				destructive: true,
+			}))
+		)
+			return;
+	}
+	const results = await Promise.allSettled(
+		targets.map((h) => (resuming ? crew.resumeServer(h.key) : crew.pauseServer(h.key))),
+	);
+	const sum = pauseSummary(resuming, targets, results);
+	if (sum.ok) toast.success(sum.text);
+	else toast.error(sum.text);
 }

@@ -65,7 +65,6 @@ const WEB: [string, string][] = [
 	[`${C}Logs.svelte`, "logs"],
 	[`${D}lib/panel/`, "panel"],
 	[`${C}mobile/`, "mobile"],
-	[`${C}PairQr.svelte`, "mobile"],
 	[`${D}lib/onboarding/`, "onboarding"],
 	[`${C}Welcome.svelte`, "onboarding"],
 	[`${C}SetupRow.svelte`, "onboarding"],

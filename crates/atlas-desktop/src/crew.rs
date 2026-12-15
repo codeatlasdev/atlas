@@ -237,6 +237,27 @@ fn install_argv(
     a
 }
 
+/// argv of `atlas crew update <target> [--rollback] [--sudo-password-stdin] [--port N] [--identity KEY]`. No
+/// `--version`: the update brings the server to this app's own `atlas`, which is the version the row compares with.
+fn update_argv(
+    target: &str,
+    port: Option<u16>,
+    with_password: bool,
+    rollback: bool,
+    identity: Option<&str>,
+) -> Vec<String> {
+    let mut a: Vec<String> = ["crew", "update", target].map(String::from).into();
+    if rollback {
+        a.push("--rollback".into());
+    }
+    if with_password {
+        a.push("--sudo-password-stdin".into());
+    }
+    push_port(&mut a, port);
+    push_identity(&mut a, identity);
+    a
+}
+
 /// argv of `atlas crew browsers <verb> <target> [--sudo-password-stdin] [--port N] [--identity KEY]`.
 fn browsers_argv(
     verb: &str,
@@ -389,6 +410,28 @@ pub async fn crew_server_install(
         identity.as_deref(),
     );
     run_streamed(app, argv, sudo_password, "atlas crew install").await
+}
+
+/// `atlas crew update <target>`, streaming each line as `crew://install-line` like the install. `rollback` restores
+/// the binary the last update kept. `target` is the admin address (the account that can `sudo`); the password goes
+/// to the CLI's stdin, never argv.
+#[tauri::command]
+pub async fn crew_server_update(
+    app: AppHandle,
+    target: String,
+    port: Option<u16>,
+    sudo_password: Option<String>,
+    identity: Option<String>,
+    rollback: Option<bool>,
+) -> Result<(), ConnectError> {
+    let argv = update_argv(
+        &target,
+        port,
+        sudo_password.is_some(),
+        rollback.unwrap_or(false),
+        identity.as_deref(),
+    );
+    run_streamed(app, argv, sudo_password, "atlas crew update").await
 }
 
 /// What `atlas crew browsers status` found: `ready` when nothing is missing, else one `problems` line per
@@ -1086,6 +1129,38 @@ mod tests {
                 "2222",
                 "--browsers"
             ])
+        );
+    }
+
+    // The desktop's update is the CLI's own `crew update`: the password flag only when one was typed, rollback only
+    // when asked, the key by path, port 22 left out.
+    #[test]
+    fn update_sends_the_flags_the_cli_parses_and_never_a_password() {
+        assert_eq!(
+            update_argv("ubuntu@srv", None, false, false, None),
+            argv(&["crew", "update", "ubuntu@srv"])
+        );
+        let a = update_argv("ubuntu@srv", Some(2222), true, true, Some("/k/id work"));
+        assert_eq!(
+            a,
+            argv(&[
+                "crew",
+                "update",
+                "ubuntu@srv",
+                "--rollback",
+                "--sudo-password-stdin",
+                "--port",
+                "2222",
+                "--identity",
+                "/k/id work"
+            ])
+        );
+        assert!(
+            !update_argv("ubuntu@srv", Some(22), false, false, Some(""))
+                .contains(&"--identity".into())
+        );
+        assert!(
+            !update_argv("ubuntu@srv", Some(22), false, false, None).contains(&"--port".into())
         );
     }
 

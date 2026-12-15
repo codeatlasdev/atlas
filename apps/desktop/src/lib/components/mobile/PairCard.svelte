@@ -26,6 +26,7 @@
 		error,
 		paired,
 		onstart,
+		server = false,
 	}: {
 		pairing: { p: PairStart; at: number } | null;
 		now: number;
@@ -35,6 +36,8 @@
 		/** The name of the phone that just paired, until the next code. */
 		paired: string | null;
 		onstart: () => void;
+		/** The card pairs with a crew server, not with this computer: the third step says so. */
+		server?: boolean;
 	} = $props();
 
 	const left = $derived(pairing ? secondsLeft(pairing.p, pairing.at, now) : 0);
@@ -101,7 +104,11 @@
 				<div>
 					<strong>{m.mobile_pair_card_step_scan()}</strong>
 					<span class="hint">
-						<Rich parts={m.mobile_pair_card_step_scan_hint.parts()} tags={{ em: "em" }} />
+						{#if server}
+							{m.crew_access_pair_scan_hint()}
+						{:else}
+							<Rich parts={m.mobile_pair_card_step_scan_hint.parts()} tags={{ em: "em" }} />
+						{/if}
 					</span>
 				</div>
 			</li>

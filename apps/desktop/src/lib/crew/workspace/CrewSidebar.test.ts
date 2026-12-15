@@ -335,7 +335,13 @@ test("a crew of one invites a second crewmate under the first mate; it opens rec
 test("a crew server that is not reachable invites nobody: the can't-reach row says what is wrong", async () => {
 	crew.servers = [
 		{ key: "", name: "This computer", crewmates: [], ok: true },
-		{ key: "ssh:atlas-crew@one", name: "box one", ok: false, error: "refused", crewmates: [loose("Cy", "c1")] },
+		{
+			key: "ssh:atlas-crew@one",
+			name: "box one",
+			ok: false,
+			error: "refused",
+			crewmates: [loose("Cy", "c1")],
+		},
 	];
 	const target = await render();
 	expect(target.querySelector(".invite")).toBeNull();

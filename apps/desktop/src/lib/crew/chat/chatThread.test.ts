@@ -55,6 +55,8 @@ beforeEach(() => {
 	observers.length = 0;
 	gate = undefined;
 	crew.tasks = [];
+	// A task focused from a Board card or the attention list holds the thread where it is; these tests start without one.
+	crew.focusTask = null;
 	crew.servers = [{ key: "", name: "Here", ok: true, crewmates: [mate()], paused: false }];
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 });

@@ -110,6 +110,9 @@ beforeEach(async () => {
 afterEach(() => {
 	done?.();
 	done = undefined;
+	// Opening an attention entry focuses its task in the shared store; left set, it stops every later chat test's
+	// thread from following the bottom (chatThread.test.ts in the reversed one-process run).
+	crew.focusTask = null;
 });
 
 describe("tool rows", () => {

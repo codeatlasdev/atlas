@@ -1,7 +1,7 @@
 /**
- * Owns: the three ways to begin that an empty thread offers, from what the crewmate is for (its stored role, which is
- * English or the person's own words: `crewSetup.roleText`) and what it works on. A chip fills the message box; nothing
- * here sends.
+ * Owns: the three ways to begin that an empty thread offers as its first-task card, from what the crewmate is for (its
+ * stored role, which is English or the person's own words: `crewSetup.roleText`) and what it works on. Nothing here
+ * sends.
  */
 import { roleKeyOf } from "#lib/crew/crewSetup.ts";
 import { m } from "#lib/i18n/m.ts";

@@ -13,6 +13,7 @@
 	"crew_workspace_sidebar_footer_server_online": "Status next to a crew server in the footer menu when it answers",
 	"crew_workspace_sidebar_footer_server_unreachable": "Status next to a crew server in the footer menu when it did not answer",
 	"crew_workspace_sidebar_footer_servers": "Section title in the footer menu that lists every crew server",
+	"crew_workspace_sidebar_footer_whats_new": "Item of the Crew footer menu that opens the website changelog in the browser",
 	"crew_workspace_sidebar_group_empty": "Muted line under a crew group's header in the Crew sidebar when the group has no crewmate (#804).",
 	"crew_workspace_sidebar_group_more": "Label of the … button on a crew group's header in the sidebar",
 	"crew_workspace_sidebar_group_pause": "Accessible label and tooltip of the button in a crew group's header in the Crew sidebar that pauses the whole group (#685).",

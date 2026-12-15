@@ -240,6 +240,15 @@ export class ChatState {
 		return sent;
 	}
 
+	/**
+	 * Send words that are not the composer's draft (a first task picked from the new crewmate's card): the same bubble
+	 * and delivery as `send`, and what is typed in the box stays there.
+	 */
+	sendNow(text: string): Promise<void> {
+		this.follow();
+		return this.enqueue(text, [], false, false);
+	}
+
 	/** The box says the answer at once; a refused one comes back to the box (of the crewmate it was typed for). */
 	private async answer(ask: AskCard, text: string): Promise<void> {
 		const key = this.draftKey;

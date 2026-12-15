@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "6e5cca684bbac5fe6e9506400be8308039c409fe"
+source_sha: "25bf0bd735ed32ce6ba1ef87f14b14bdfc8cdc8c"
 translation: machine
 ---
 
@@ -193,7 +193,7 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 - **role**: até 2000 caracteres, adicionado antes de cada tarefa como contexto.
 - **agent**: `omp`, `claude`, `codex` ou `opencode`, com modelo e provedor opcionais.
 - **mode** (`approval` em versões antigas): `ask`, `edits` ou `bypass`; veja [Modos de permissão](#modos-de-permissão). Onde funciona depende de como o crewmate roda. Em um terminal (sem `engine` definido), o Claude Code e o Codex perguntam pelo hook deles, e o omp por uma extensão de aprovação que o Atlas grava na pasta do crewmate (nega por padrão: um erro ou timeout nega a chamada). Com um `engine` headless, `claude` e `omp` perguntam por conta própria, e o hostd fica na frente de `codex` e `opencode` ([Engines atrás do portão](#engines-atrás-do-portão)): os quatro aceitam `ask`, `edits` e `bypass` (`approval_supported: true` em `crewmate_list`).
-- **project**: uma URL Git (clonada uma vez por servidor e baixada com checkout como uma worktree por crewmate) ou um caminho no servidor. Pasta de trabalho padrão: `<crewmate dir>/work`.
+- **project**: uma URL Git (clonada uma vez por servidor e baixada com checkout como uma worktree por crewmate) ou um caminho no servidor. Pasta de trabalho padrão: `<crewmate dir>/work`. Um crewmate que roda como seu próprio usuário Linux só pode trabalhar em um projeto Git ou em uma pasta dentro do próprio diretório: `crewmate_create` e `crewmate_update` recusam qualquer outra pasta com `crew.project.folder_outside` (`args: {path}`); dê a ele uma URL Git.
 - **memory**: um arquivo markdown (até 64 KiB) que o agente lê e edita entre tarefas.
 - **look**: veja [Aparência do crewmate](#aparência-do-crewmate).
 - **automations**: veja [Automações](#automações). As rotinas agendadas antigas (cron de 5 campos) viraram automações de agendamento (veja [Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).

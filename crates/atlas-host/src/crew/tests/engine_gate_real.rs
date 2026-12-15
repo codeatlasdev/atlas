@@ -526,18 +526,19 @@ async fn the_real_codex_writes_no_shell_snapshot_under_hostds_overrides() {
         git_init(&work);
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&ch).unwrap();
-        run.exec(&work, &ch, &home, &extra);
+        let stream = run.exec(&work, &ch, &home, &extra);
         assert!(work.join("b.txt").exists(), "the calls ran");
         // The snapshot is removed after use: what stays is the directory codex made for it.
         assert_eq!(
             ch.join("shell_snapshots").exists(),
             snapshot,
-            "{}",
+            "{}: what the codex home holds {:?}; the run: {stream}",
             if snapshot {
                 "the control: codex makes a shell snapshot when the feature is on"
             } else {
                 "hostd's overrides must turn shell snapshots off"
-            }
+            },
+            std::fs::read_dir(&ch).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
         );
     }
     TEST_GATE_COMMAND.set(None);

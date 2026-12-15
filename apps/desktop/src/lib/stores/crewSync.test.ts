@@ -113,6 +113,28 @@ describe("a task push", () => {
 		crew.selected = null;
 	});
 
+	test("for a crewmate kept to open at once but not open, the changed task updates what reopening shows", async () => {
+		// Open crewmate-1, leave it for another: its conversation is kept as it was (the task still running).
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		crew.tasks = [{ ...task("running"), ts: 1_700_000_000_000 }];
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		await crew.select("ssh:new", "crewmate-2");
+		expect(crew.hasCachedTasks("ssh:new", "crewmate-1")).toBe(true);
+		// An earlier test already moved the cursor to the delta's: start from the snapshot's, so the wait below is real.
+		server().syncCursor = fixture("crew_sync_snapshot.json").cursor;
+		calls.length = 0;
+		syncAnswer = () => fixture("crew_sync_delta.json");
+		await crew["onHostEvent"](slim("done"));
+		await until(() => sent("crew_sync").length > 0, "crew_sync is asked");
+		await until(() => server().syncCursor === fixture("crew_sync_delta.json").cursor, "the delta is applied");
+		// Reopening shows the task as hostd last said, before its own read answers.
+		tasksState = "done";
+		const reopened = crew.select("ssh:new", "crewmate-1");
+		expect(crew.tasks.map((t) => t.state)).toEqual(["done"]);
+		await reopened;
+		crew.selected = null;
+	});
+
 	test("a snapshot (hostd restarted) reads everything as before, from the new cursor", async () => {
 		calls.length = 0;
 		syncAnswer = () => ({ state: "snapshot", reason: "epoch", cursor: "e2.0" });

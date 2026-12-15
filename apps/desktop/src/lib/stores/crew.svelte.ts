@@ -885,6 +885,10 @@ class CrewStore {
 			if (selected?.hostKey === key && selected.crewmateId === crewmateId) {
 				this.tasks = mergeTasks(this.tasks, tasks);
 				this.pruneTexts();
+			} else {
+				// A crewmate whose conversation is kept to open at once stays current, so reopening it shows this too.
+				const cached = this.#taskCache.get(crewmateKey(key, crewmateId));
+				if (cached) this.#taskCache.set(crewmateKey(key, crewmateId), mergeTasks(cached, tasks));
 			}
 			const bk = crewmateKey(key, crewmateId);
 			if (this.boardTasks.has(bk)) {

@@ -80,6 +80,23 @@
 	"crew_workspace_crewmate_view_empty": "Select a crewmate from the sidebar.",
 	"crew_workspace_crewmate_view_message_placeholder": "Message {name}…",
 	"crew_workspace_crewmate_view_task_prompt_label": "Task prompt",
+	"crew_workspace_deck_label": "Your crew",
+	"crew_workspace_deck_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} more crewmate",
+				"countPlural=*": "{count} more crewmates"
+			}
+		}
+	],
+	"crew_workspace_deck_open_chat": "Open the chat with {name}",
 	"crew_workspace_demo_page_back_to_the_crew": "Back to the crew",
 	"crew_workspace_demo_page_build_a_crewmate": "Build a crewmate",
 	"crew_workspace_demo_page_state": "State",
@@ -145,6 +162,37 @@
 				"countExact=0, countPlural=*": "Connected: no models listed",
 				"countExact=*, countPlural=one": "Connected: {count} model available",
 				"countExact=*, countPlural=*": "Connected: {count} models available"
+			}
+		}
+	],
+	"crew_workspace_pulse_needs_you": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} needs you",
+				"countPlural=*": "{count} need you"
+			}
+		}
+	],
+	"crew_workspace_pulse_quiet": "All quiet",
+	"crew_workspace_pulse_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} working",
+				"countPlural=*": "{count} working"
 			}
 		}
 	],

@@ -18,6 +18,10 @@
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
+	import CrewPulse from "#lib/crew/workspace/CrewPulse.svelte";
+	import CrewDeck from "#lib/crew/workspace/CrewDeck.svelte";
+	import { deckRoom } from "#lib/crew/workspace/deck.ts";
+	import { FACE_PAD } from "#lib/crew/crewmateFace.ts";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -86,6 +90,21 @@
 	function isActive(hostKey: string, crewmateId: string): boolean {
 		return crew.selected?.hostKey === hostKey && crew.selected?.crewmateId === crewmateId;
 	}
+
+	// The deck stands at the foot of the list only when the rows leave room for it: measured on the rows alone (the
+	// deck would change the scroll height it is judged by), and again whenever the column or the rows change size.
+	let list = $state<HTMLElement>();
+	let body = $state<HTMLElement>();
+	let room = $state(false);
+	$effect(() => {
+		if (!list || !body) return;
+		const measure = () => (room = deckRoom(list!.clientHeight, body!.offsetHeight, crew.allCrewmates.length));
+		const ro = new ResizeObserver(measure);
+		ro.observe(list);
+		ro.observe(body);
+		measure();
+		return () => ro.disconnect();
+	});
 </script>
 
 <!-- One row for the grouped and the ungrouped lists: they drifted apart when each had its own copy (a paused crewmate in a
@@ -102,7 +121,7 @@
 
 <!-- Hidden (not removed: scroll and list state survive) while the Board is up: it covers every crewmate,
      so picking one there meant nothing. -->
-<div class="col-left" {hidden}>
+<div class="col-left" {hidden} style:--face-pad={FACE_PAD}>
 	<SidebarHeader />
 
 	{#if favoriteEntry}
@@ -113,90 +132,97 @@
 		/>
 	{/if}
 
+	<CrewPulse />
+
 	<!-- Crewmate list (non-favorite). With no crewmates the footer "Add a crew server" is the CTA; with only the hero
-	     there is nothing more to list. -->
-	<div class="crewmate-list" role="list">
-		{#each crew.servers.filter((h) => !h.ok && isCrewServerKey(h.key)) as h (h.key)}
-			<!-- A crew server that didn't answer: say so instead of an empty list that looks like the crew is gone. -->
-			<div class="empty-state" role="status">
-				<p class="empty-sub">
-					{h.error
-						? m.crew_workspace_sidebar_cant_reach_error({ server: crewServerLabel(h.name), error: h.error })
-						: m.crew_workspace_sidebar_cant_reach({ server: crewServerLabel(h.name) })}
-				</p>
-				<button class="text-link" onclick={() => void crew.retryFailed()}>{m.common_action_retry()}</button>
-			</div>
-		{/each}
-		{#each listedGroups as g (g.hostKey + g.id)}
-			<div class="host-hd group-hd" data-status={g.status}>
-				<span class="group-name">{g.name}</span>
-				{#if g.status === "paused"}
-					<span class="status-tag">{m.crew_status_paused()}</span>
-				{/if}
-				<span class="group-server">{g.hostName}</span>
-				<button
-					class="group-act group-edit"
-					title={m.crew_workspace_sidebar_group_projects({ name: g.name })}
-					aria-label={m.crew_workspace_sidebar_group_projects({ name: g.name })}
-					onclick={() => void handleGroupProjects(g.hostKey, g.id, g.name)}
-				>
-					<Pencil size={12} />
-				</button>
-				{#if crew.groupConfigOf(g.hostKey)}
-					<button
-						class="group-act"
-						title={m.crew_group_config_open({ name: g.name })}
-						aria-label={m.crew_group_config_open({ name: g.name })}
-						onclick={() => editGroup(g.hostKey, g.id)}
-					>
-						<Settings2 size={12} />
-					</button>
-				{/if}
-				{#if crew.orgCapOf(g.hostKey)}
-					<button
-						class="group-act"
-						title={m.crew_org_teams_open({ name: g.name })}
-						aria-label={m.crew_org_teams_open({ name: g.name })}
-						onclick={() => editTeams(g.hostKey, g.id)}
-					>
-						<Users size={12} />
-					</button>
-				{/if}
-				{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
-					<button
-						class="group-act"
-						title={act === "pause"
-							? m.crew_workspace_sidebar_group_pause({ name: g.name })
-							: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-						aria-label={act === "pause"
-							? m.crew_workspace_sidebar_group_pause({ name: g.name })
-							: m.crew_workspace_sidebar_group_resume({ name: g.name })}
-						onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}
-					>
-						{#if act === "pause"}<Pause size={12} />{:else}<Play size={12} />{/if}
-					</button>
-				{/each}
-			</div>
-			{#if g.empty}
-				<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
-			{/if}
-			{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
-				<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+	     there is nothing more to list. The deck is the last thing in the scroll area, pushed to its foot. -->
+	<div class="crewmate-list" role="list" bind:this={list}>
+		<div class="list-body" bind:this={body}>
+			{#each crew.servers.filter((h) => !h.ok && isCrewServerKey(h.key)) as h (h.key)}
+				<!-- A crew server that didn't answer: say so instead of an empty list that looks like the crew is gone. -->
+				<div class="empty-state" role="status">
+					<p class="empty-sub">
+						{h.error
+							? m.crew_workspace_sidebar_cant_reach_error({ server: crewServerLabel(h.name), error: h.error })
+							: m.crew_workspace_sidebar_cant_reach({ server: crewServerLabel(h.name) })}
+					</p>
+					<button class="text-link" onclick={() => void crew.retryFailed()}>{m.common_action_retry()}</button>
+				</div>
 			{/each}
-		{/each}
-		{#each listed as section (section.hostKey)}
-			{#if sections.length > 1 || laidOut.groups.length > 0}
-				<div class="host-hd">{section.hostName}</div>
-			{/if}
-			{#each section.projects as pg (pg.projectName ?? "__none__")}
-				{#if pg.projectName}
-					<div class="project-hd"><span>{pg.projectName}</span></div>
+			{#each listedGroups as g (g.hostKey + g.id)}
+				<div class="host-hd group-hd" data-status={g.status}>
+					<span class="group-name">{g.name}</span>
+					{#if g.status === "paused"}
+						<span class="status-tag">{m.crew_status_paused()}</span>
+					{/if}
+					<span class="group-server">{g.hostName}</span>
+					<button
+						class="group-act group-edit"
+						title={m.crew_workspace_sidebar_group_projects({ name: g.name })}
+						aria-label={m.crew_workspace_sidebar_group_projects({ name: g.name })}
+						onclick={() => void handleGroupProjects(g.hostKey, g.id, g.name)}
+					>
+						<Pencil size={12} />
+					</button>
+					{#if crew.groupConfigOf(g.hostKey)}
+						<button
+							class="group-act"
+							title={m.crew_group_config_open({ name: g.name })}
+							aria-label={m.crew_group_config_open({ name: g.name })}
+							onclick={() => editGroup(g.hostKey, g.id)}
+						>
+							<Settings2 size={12} />
+						</button>
+					{/if}
+					{#if crew.orgCapOf(g.hostKey)}
+						<button
+							class="group-act"
+							title={m.crew_org_teams_open({ name: g.name })}
+							aria-label={m.crew_org_teams_open({ name: g.name })}
+							onclick={() => editTeams(g.hostKey, g.id)}
+						>
+							<Users size={12} />
+						</button>
+					{/if}
+					{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
+						<button
+							class="group-act"
+							title={act === "pause"
+								? m.crew_workspace_sidebar_group_pause({ name: g.name })
+								: m.crew_workspace_sidebar_group_resume({ name: g.name })}
+							aria-label={act === "pause"
+								? m.crew_workspace_sidebar_group_pause({ name: g.name })
+								: m.crew_workspace_sidebar_group_resume({ name: g.name })}
+							onclick={() => void handleGroupAction(g.hostKey, g.id, act, g.name)}
+						>
+							{#if act === "pause"}<Pause size={12} />{:else}<Play size={12} />{/if}
+						</button>
+					{/each}
+				</div>
+				{#if g.empty}
+					<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
 				{/if}
-				{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+				{#each g.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
 					<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
 				{/each}
 			{/each}
-		{/each}
+			{#each listed as section (section.hostKey)}
+				{#if sections.length > 1 || laidOut.groups.length > 0}
+					<div class="host-hd">{section.hostName}</div>
+				{/if}
+				{#each section.projects as pg (pg.projectName ?? "__none__")}
+					{#if pg.projectName}
+						<div class="project-hd"><span>{pg.projectName}</span></div>
+					{/if}
+					{#each pg.crewmates as { hostKey, crewmate } (crewmateKey(hostKey, crewmate.id))}
+						<div animate:flip={{ duration: 200 }}>{@render crewmateRow(hostKey, crewmate)}</div>
+					{/each}
+				{/each}
+			{/each}
+		</div>
+		{#if room}
+			<div class="deck-slot"><CrewDeck /></div>
+		{/if}
 	</div>
 
 	<SidebarFooter {onintegrations} {onsettings} {onhelp} />
@@ -254,6 +280,11 @@
 		flex-direction: column;
 		background: var(--ca-surface-sunken);
 		border-right: 0.5px solid var(--ca-outline-subtle);
+		/* One gutter for the whole column: the left and right edge of every piece of content (section headers, the
+		   first mate, the pulse, the faces, the times and the menus). A full-width hit area (a row, the card) is
+		   inset by --side-hit and pads the rest, so its content still lands on the gutter. */
+		--side-gutter: 16px;
+		--side-hit: 6px;
 	}
 
 	/* Host header (multi-host only) */
@@ -262,7 +293,7 @@
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		color: var(--ca-text-secondary);
-		padding: 10px 12px 2px;
+		padding: 10px var(--side-gutter) 2px;
 	}
 
 	/* A crew group (#804): its name, and the crew server it lives on as a property of the group. */
@@ -317,7 +348,7 @@
 		color: var(--ca-text-primary);
 	}
 	.group-empty {
-		padding: 2px 12px 6px;
+		padding: 2px var(--side-gutter) 6px;
 	}
 
 	/* Project sub-header within a host section */
@@ -326,14 +357,24 @@
 		font-weight: 600;
 		letter-spacing: 0.05em;
 		color: var(--ca-text-secondary);
-		padding: 8px 12px 2px;
+		padding: 8px var(--side-gutter) 2px;
 		text-transform: uppercase;
 	}
 
 	/* Crewmate list */
 	.crewmate-list {
 		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+	}
+	.list-body {
+		flex: none;
+	}
+	.deck-slot {
+		flex: none;
+		margin-top: auto;
 	}
 
 	/* Empty states */

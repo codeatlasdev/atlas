@@ -167,7 +167,7 @@
 		display: flex;
 		align-items: center;
 		border-radius: 10px;
-		margin: 0 4px 1px;
+		margin: 0 var(--side-hit) 1px;
 		transition: background 80ms;
 	}
 	.row-wrap:hover {
@@ -183,7 +183,7 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 10px 8px;
+		padding: 10px calc(var(--side-gutter) - var(--side-hit));
 		text-align: left;
 		background: none;
 		border: none;
@@ -191,12 +191,14 @@
 		cursor: default;
 	}
 
-	/* Avatar wrapper with presence badge */
+	/* Avatar wrapper with presence badge. The globe is drawn inset in its box: pull the box out so the drawing, not
+	   the box, sits on the sidebar's gutter. */
 	.avatar-wrap {
 		position: relative;
 		flex: none;
 		width: 32px;
 		height: 32px;
+		margin-left: calc(-32px * var(--face-pad));
 	}
 
 	/* Presence dot: bottom-right of avatar, ring cut in sidebar color */
@@ -309,21 +311,33 @@
 		background: var(--ca-brand-main, #228be6);
 	}
 
-	/* The "…" is always in the tab order; it only shows on hover, on keyboard focus and while its menu is open. */
+	/* The "…" is always in the tab order; it only shows on hover, on keyboard focus (not after a click) and while its
+	   menu is open. It floats over the time (which steps aside) so the row keeps one right edge, the gutter, instead of reserving a
+	   column for a button that is mostly hidden. */
 	.menu-wrap {
-		flex: none;
+		position: absolute;
+		top: 8px;
+		/* Its dots end on the right gutter (the button is 24px wide, the dots 14px). */
+		right: calc(var(--side-gutter) - var(--side-hit) - 5px);
 		display: flex;
-		margin-right: 4px;
 		opacity: 0;
 	}
 	.row-wrap:hover .menu-wrap,
-	.row-wrap:focus-within .menu-wrap,
+	.row-wrap:has(:focus-visible) .menu-wrap,
 	.menu-wrap:has(:global([aria-expanded="true"])) {
 		opacity: 1;
+	}
+	.row-wrap:hover .time,
+	.row-wrap:has(:focus-visible) .time,
+	.row-wrap:has(.menu-wrap :global([aria-expanded="true"])) .time {
+		visibility: hidden;
 	}
 	@media (hover: none) {
 		.menu-wrap {
 			opacity: 1;
+		}
+		.time {
+			visibility: hidden;
 		}
 	}
 </style>

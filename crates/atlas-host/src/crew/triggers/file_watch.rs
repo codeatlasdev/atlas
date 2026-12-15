@@ -99,12 +99,15 @@ fn rescan_every() -> Duration {
     Duration::from_secs(120)
 }
 
+/// The debounce window the product runs.
+const DEBOUNCE: Duration = Duration::from_secs(5);
+
 fn debounce() -> Duration {
     #[cfg(test)]
     if let Some(d) = *TEST_FILE_DEBOUNCE.lock() {
         return d;
     }
-    Duration::from_secs(5)
+    DEBOUNCE
 }
 
 /// What a running watcher was started from. A trigger whose fingerprint differs from its watcher's
@@ -193,7 +196,9 @@ impl Default for Pending {
             events: Default::default(),
             synced: parking_lot::Mutex::new(SystemTime::now()),
             fired: Default::default(),
-            remember: (debounce() * 4).max(SLACK * 4),
+            // The product's window, never `debounce()`: a test's shorter window is a process-wide setting, and a late
+            // report of a fired write comes later under load, not sooner because the window is short (#1080).
+            remember: (DEBOUNCE * 4).max(SLACK * 4),
             last: Default::default(),
             rescan: Default::default(),
             wake: Default::default(),
@@ -749,16 +754,11 @@ mod tests {
 
     // #859: a restart's replay fires a file from its change time, and the backend then reports that same write as a
     // live event well after the 200 ms the fire was remembered for (a loaded machine: 0.3 s and more). One write, one task.
-    // The memory is the product's (5 s windows): the integration tests' shorter cadence is a process-wide setting, and
-    // under it (50 ms windows, a 200 ms memory) this test failed whenever it ran next to one of them (#1080).
     #[test]
     fn a_replayed_write_the_backend_reports_late_is_not_fired_twice() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("race.txt");
-        let pending = Pending {
-            remember: Duration::from_secs(5) * 4,
-            ..Pending::default()
-        };
+        let pending = Pending::default();
         std::fs::write(&file, "x").unwrap();
         let p = file.display().to_string();
         pending.replay(dir.path());
@@ -772,6 +772,37 @@ mod tests {
         assert!(
             pending.take().is_empty(),
             "the live report of the same write"
+        );
+    }
+
+    // #1080: the integration tests run a 200 ms window, process-wide, and a loaded machine reports a write late by a
+    // second and more (measured: a write fired twice, 1 s apart). The memory of a fire is the product's whatever window
+    // a test runs, so that report is still the same write.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_late_report_is_remembered_whatever_window_a_test_runs() {
+        // Every test that sets the window holds this lock for its whole run.
+        let _lock = crate::crew::runner::TEST_BIN_LOCK
+            .get_or_init(|| tokio::sync::Mutex::new(()))
+            .lock()
+            .await;
+        let before = TEST_FILE_DEBOUNCE
+            .lock()
+            .replace(Duration::from_millis(200));
+        let pending = Pending::default();
+        *TEST_FILE_DEBOUNCE.lock() = before;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("late.txt");
+        std::fs::write(&file, "x").unwrap();
+        let p = file.display().to_string();
+        pending.push(p.clone());
+        assert_eq!(pending.take(), vec![p.clone()]);
+        // Past 4 windows of 200 ms.
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        pending.push(p);
+        assert!(
+            pending.take().is_empty(),
+            "the same write, reported a second late"
         );
     }
 

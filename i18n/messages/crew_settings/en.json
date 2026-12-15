@@ -138,33 +138,6 @@
 	"crew_settings_sounds_hint": "A short chime when a task finishes or a crewmate needs you. Silent while you are looking at that crewmate's chat.",
 	"crew_settings_sounds_needs_you": "Only when a crewmate needs you",
 	"crew_settings_sounds_off": "Off",
-	"crew_settings_telegram_row_bot_token_hint": "Bot token from @BotFather",
-	"crew_settings_telegram_row_connected": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Connected · no chats linked",
-				"countExact=*, countPlural=one": "Connected · {count} chat linked",
-				"countExact=*, countPlural=*": "Connected · {count} chats linked"
-			}
-		}
-	],
-	"crew_settings_telegram_row_link_chat": "Link chat",
-	"crew_settings_telegram_row_not_set_up": "Not set up",
-	"crew_settings_telegram_row_remove_confirm": "Remove the Telegram bot? Linked chats stop receiving results and approvals.",
-	"crew_settings_telegram_row_replace_token": "Replace token",
-	"crew_settings_telegram_row_send_start_code": "Send this to your bot in Telegram within 10 minutes:",
-	"crew_settings_telegram_row_task_results_and_allow_deny": "Task results and Allow / Deny prompts in a Telegram chat, and /task to start work. Create a bot with @BotFather and paste its token.",
-	"crew_settings_telegram_row_telegram": "Telegram",
-	"crew_settings_telegram_row_telegram_bot_token": "Telegram bot token",
 	"crew_settings_usage_could_not_read": "Could not read the usage: {error}",
 	"crew_settings_usage_section_30d": "30d: {tokens}",
 	"crew_settings_usage_section_7d": "7d: {tokens}",

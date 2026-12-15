@@ -138,33 +138,6 @@
 	"crew_settings_sounds_hint": "Um toque curto quando uma task termina ou um crewmate precisa de você. Fica em silêncio enquanto você olha o chat desse crewmate.",
 	"crew_settings_sounds_needs_you": "Só quando um crewmate precisa de você",
 	"crew_settings_sounds_off": "Desligado",
-	"crew_settings_telegram_row_bot_token_hint": "Token do bot do @BotFather",
-	"crew_settings_telegram_row_connected": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Conectado · nenhum chat vinculado",
-				"countExact=*, countPlural=one": "Conectado · {count} chat vinculado",
-				"countExact=*, countPlural=*": "Conectado · {count} chats vinculados"
-			}
-		}
-	],
-	"crew_settings_telegram_row_link_chat": "Vincular chat",
-	"crew_settings_telegram_row_not_set_up": "Não configurado",
-	"crew_settings_telegram_row_remove_confirm": "Remover o bot do Telegram? Os chats vinculados deixam de receber resultados e aprovações.",
-	"crew_settings_telegram_row_replace_token": "Substituir token",
-	"crew_settings_telegram_row_send_start_code": "Envie isto ao seu bot no Telegram em até 10 minutos:",
-	"crew_settings_telegram_row_task_results_and_allow_deny": "Resultados de tarefas e prompts de Permitir / Negar em um chat do Telegram, e /task para iniciar uma tarefa. Crie um bot com @BotFather e cole o token.",
-	"crew_settings_telegram_row_telegram": "Telegram",
-	"crew_settings_telegram_row_telegram_bot_token": "Token do bot do Telegram",
 	"crew_settings_usage_could_not_read": "Não foi possível ler o uso: {error}",
 	"crew_settings_usage_section_30d": "30d: {tokens}",
 	"crew_settings_usage_section_7d": "7d: {tokens}",

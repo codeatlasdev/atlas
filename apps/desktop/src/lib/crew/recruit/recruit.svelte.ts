@@ -47,7 +47,7 @@ import { listServerRepos } from "#lib/crew/remoteAgent.ts";
 import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
-import { canSpeak, parseTurnReply, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
+import { parseTurnReply, refusedEngine, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
 import { nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -483,15 +483,18 @@ export class RecruitFlow {
 
 	/**
 	 * Ask the server's engine to speak as the crewmate (`crew_recruit_turn`): the whole visible conversation, what is
-	 * settled and what is asked next. Null when it cannot (no capability, an engine that cannot speak), fails, or is late
+	 * settled and what is asked next. Null when it cannot (no capability, an engine the server refused), fails, or is late
 	 * (a reply after `turnMs` is ignored): the caller falls back to the canned words. The error is never shown.
 	 */
+	/** The engines this server refused to speak through: not asked again in this recruit. */
+	private readonly mute = new Set<string>();
+
 	private async engineTurn(asking: RecruitStep): Promise<TurnReply | null> {
 		const d = this.draft;
 		if (
 			this.existing ||
 			!crew.servers.find((h) => h.key === this.hostKey)?.recruitTurnCap ||
-			!canSpeak(d.agent)
+			this.mute.has(d.agent)
 		)
 			return null;
 		const call = invokeHost("crew_recruit_turn", {
@@ -513,6 +516,7 @@ export class RecruitFlow {
 		try {
 			return await Promise.race([call, late]);
 		} catch (e) {
+			if (refusedEngine(e)) this.mute.add(d.agent);
 			console.debug("crew_recruit_turn failed", e);
 			return null;
 		} finally {

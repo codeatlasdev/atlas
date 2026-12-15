@@ -703,16 +703,27 @@ test("an engine that fails says nothing to the person: a canned reaction and the
 	expect(flow.question.step).toBe("look");
 });
 
-test("an engine that cannot speak for a crewmate (not claude or omp) is never asked", async () => {
+// Which engines can speak is the server's to say (the list of engines lives in one registry, never in the app): the
+// first refusal is the answer for the rest of this recruit, and the person never waits on a second one.
+test("an engine the server refuses to speak through is asked once, and the canned words carry on", async () => {
 	ready = ["codex"];
 	crew.servers = CAP_SERVER();
-	turn = () => ({ say: "never", engine: "codex", model: "m" });
+	turn = () => {
+		throw Object.assign(new Error("not this engine"), {
+			code: "crew.recruit.unsupported_engine",
+			args: { engine: "codex" },
+		});
+	};
 	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, quick);
 	await flow.init();
 	expect(flow.draft.agent).toBe("codex");
 	await flow.answer({ option: "review" });
-	expect(sent("crew_recruit_turn")).toEqual([]);
+	expect(sent("crew_recruit_turn")).toHaveLength(1);
+	expect(ROLE_LINES).toContain(flow.messages.at(-1).text);
 	expect(flow.question.text).toBe(NAME_QUESTION);
+	await flow.answer({ text: "Nami" });
+	expect(sent("crew_recruit_turn"), "not asked again for the same engine").toHaveLength(1);
+	expect(flow.question.step).toBe("look");
 });
 
 test("a server without the capability is never asked, and the person gets the canned reaction and question", async () => {

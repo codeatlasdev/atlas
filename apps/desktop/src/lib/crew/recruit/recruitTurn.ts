@@ -1,5 +1,5 @@
 /**
- * Owns: the crewmate's own words while it is recruited (`crew_recruit_turn`): which servers and engines can speak, and
+ * Owns: the crewmate's own words while it is recruited (`crew_recruit_turn`): which servers can speak (and which engine they refused), and
  * what is taken from a reply. Pure. The reply comes from a model, so every field is untrusted: the flow validates a name
  * and a job the way it validates typed ones, and a reply with nothing to say is no reply.
  */
@@ -11,10 +11,12 @@ export function hasRecruitTurn(caps: unknown): boolean {
 	return Array.isArray(caps) && caps.includes(RECRUIT_TURN_CAP);
 }
 
-/** The engines the server can run a recruit turn on (anything else is refused with `crew.recruit.unsupported_engine`). */
-const SPEAKERS = new Set(["claude", "omp"]);
-
-export const canSpeak = (agent: string): boolean => SPEAKERS.has(agent);
+/**
+ * The server refused to speak through this engine (`crew.recruit.unsupported_engine`): which engines can is the server's
+ * to say, and its answer holds for the rest of the recruit.
+ */
+export const refusedEngine = (e: unknown): boolean =>
+	(e as { code?: unknown } | null)?.code === "crew.recruit.unsupported_engine";
 
 /** How long the person waits for the crewmate's own words before the canned ones are used. */
 export const TURN_WAIT_MS = 20_000;

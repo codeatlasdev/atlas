@@ -86,6 +86,15 @@ export function nameSuggestions(role: RoleKey | null, taken: readonly string[] =
 /** The characters hostd counts (Unicode scalars, not UTF-16 units): an emoji is one. */
 export const charCount = (s: string): number => [...s].length;
 
+/**
+ * A name answer that reads like instructions ("vc é o Juninho e vai cuidar do projeto", the crewmates of the old quiz):
+ * more than four words, or a clause break (a comma, colon, semicolon, `!` or `?` followed by more words). A period is
+ * left alone: "Dr. Who" is a name.
+ */
+export function readsLikeInstructions(name: string): boolean {
+	return name.trim().split(/\s+/).length > 4 || /[,;:!?]\s+\S/.test(name);
+}
+
 /** A name hostd accepts: trimmed, 1 to 40 characters. */
 export function validName(raw: string): string | null {
 	const name = raw.trim();

@@ -9,6 +9,7 @@
 	"crew_recruit_edit_field": "Edit {field}",
 	"crew_recruit_error_create": "Could not recruit: {reason}",
 	"crew_recruit_error_name": "A name takes 1 to 40 characters.",
+	"crew_recruit_error_name_sentence": "That reads like instructions. A name is a word or two, like Nami; what it should do goes in its job.",
 	"crew_recruit_error_project_empty": "Type a folder on the crew server or a git URL.",
 	"crew_recruit_error_project_missing": "The crew server cannot open {path}: {reason}",
 	"crew_recruit_error_project_not_folder": "{path} is a file, not a folder.",

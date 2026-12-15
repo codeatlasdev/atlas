@@ -23,6 +23,7 @@ import {
 	roleText,
 	ROLE_MAX,
 	validName,
+	readsLikeInstructions,
 	type RecruitQuestion,
 	type RecruitStep,
 	type RoleKey,
@@ -328,6 +329,7 @@ export class RecruitFlow {
 			case "name": {
 				const name = validName(text);
 				if (!name) return text ? this.refuse(m.crew_recruit_error_name()) : null;
+				if (readsLikeInstructions(name)) return this.refuse(m.crew_recruit_error_name_sentence());
 				d.name = name;
 				return name;
 			}

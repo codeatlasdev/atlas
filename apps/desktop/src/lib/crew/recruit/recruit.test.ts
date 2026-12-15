@@ -139,6 +139,21 @@ test("one of the person's projects goes as its git origin; one with no remote is
 	expect(flow.draft.project).toMatchObject({ kind: "git", url: "https://github.com/me/atlas.git" });
 });
 
+// Crewmates of the old quiz were named "vc é o Juninho e vai cuidar…": the instructions went into the name. A sentence
+// answer to the name question is refused with where it belongs; a name of a few words is taken.
+test("instructions typed as the name are not taken as one; the question says where they go", async () => {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "review" });
+	await flow.answer({ text: "vc é o Juninho e vai cuidar do projeto" });
+	expect(flow.question.step).toBe("name");
+	expect(flow.draft.name).toBe("");
+	expect(flow.inputError).toContain("job");
+	await flow.answer({ text: "Juninho, o revisor" });
+	expect(flow.question.step).toBe("name");
+	await flow.answer({ text: "Mary Jane Watson" });
+	expect(flow.draft.name).toBe("Mary Jane Watson");
+});
+
 test("a project that came with the click is not asked again", async () => {
 	const flow = await started({ hostKey: HOST, project: ide[0] });
 	expect(flow.draft.project).toMatchObject({ kind: "git", name: "atlas" });

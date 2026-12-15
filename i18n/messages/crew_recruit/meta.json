@@ -9,6 +9,7 @@
 	"crew_recruit_edit_field": "Accessible name of the pencil button of an offer card row; field is that row's label",
 	"crew_recruit_error_create": "Shown under the offer card when creating the crewmate failed; reason is the server's message. The offer stays so the person can try again",
 	"crew_recruit_error_name": "Shown in the name question or the offer card when the name is empty or too long",
+	"crew_recruit_error_name_sentence": "Recruit flow: the answer to the name question looks like a sentence of instructions, not a name",
 	"crew_recruit_error_project_empty": "Shown in the project question when the typed project is empty",
 	"crew_recruit_error_project_missing": "Shown in the project question when the typed folder does not exist on the crew server; reason is the server's own message",
 	"crew_recruit_error_project_not_folder": "Shown in the project question when the typed path is a file on the crew server",

@@ -225,10 +225,13 @@ export class RecruitFlow {
 	/** Read what the server offers, then greet and ask the first question. Nothing is created. */
 	async init(): Promise<void> {
 		if (this.existing) return;
+		// Reading the server takes seconds over SSH: the crewmate is typing from the first frame, never an empty panel.
+		this.typing = true;
 		await crew.loadPolicy(this.hostKey).catch(() => {});
 		const ready = await readyEngines(this.hostKey);
 		if (this.disposed) return;
 		if (!ready.length) {
+			this.typing = false;
 			this.noEngine = true;
 			return;
 		}

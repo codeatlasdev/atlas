@@ -14,11 +14,15 @@ let calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let hostFails: Record<string, string> = {};
 let folders: Record<string, "dir" | "file"> = {};
 let ready: string[] = ["omp"];
+/** While set, every engine check waits for it: the check of a real server takes seconds over SSH. */
+let checkGate: Promise<void> | null = null;
 
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name: string, a: Record<string, unknown> = {}) => {
-		if (name === "crew_agent_check")
+		if (name === "crew_agent_check") {
+			if (checkGate) await checkGate;
 			return { installed: ready.includes(a.agentId), signed_in: ready.includes(a.agentId) };
+		}
 		if (name === "project_git_info")
 			return { url: a.path === "/Users/me/atlas" ? "https://github.com/me/atlas.git" : null };
 		if (name !== "host_call") return null;
@@ -51,6 +55,7 @@ beforeEach(() => {
 	hostFails = {};
 	folders = { "/srv/work/atlas": "dir", "/srv/readme": "file" };
 	ready = ["omp"];
+	checkGate = null;
 	opened = [];
 	crew.servers = [
 		{ key: HOST, name: "box", ok: true, crewmates: [{ id: "c0", name: "Zoro", agent: "omp" }] },
@@ -249,10 +254,26 @@ test("a refused create keeps the offer, says why, and Recruit works again; a dou
 	expect(opened).toHaveLength(1);
 });
 
+// Seen on a real crew server: the engine checks took 3.7 s over SSH and the panel stood empty until the greeting.
+test("the crewmate is typing from the first frame while the server is read, never an empty panel", async () => {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	checkGate = promise;
+	const flow = new RecruitFlow({ hostKey: HOST }, ide, quick);
+	const init = flow.init();
+	await Promise.resolve();
+	expect(flow.typing, "typing while the engines are checked").toBe(true);
+	expect(flow.messages).toEqual([]);
+	resolve();
+	await init;
+	expect(flow.typing).toBe(false);
+	expect(flow.question.step).toBe("role");
+});
+
 test("a server with no engine ready sends the person to the onboarding instead of asking", async () => {
 	ready = [];
 	const flow = await started();
 	expect(flow.noEngine).toBe(true);
+	expect(flow.typing, "no typing left over a server with nothing to say").toBe(false);
 	expect(flow.question).toBeNull();
 	expect(sent("crewmate_create")).toEqual([]);
 });

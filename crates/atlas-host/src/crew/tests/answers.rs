@@ -552,12 +552,18 @@ async fn a_waiting_ask_user_question_is_the_crewmate_preview_until_answered() {
     assert_eq!(waiting, "Deploy to staging or production?");
 
     client
-        .call("crewmate_answer", json!({"id": id, "ask_id": "q1", "key": "s"}))
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q1", "key": "s"}),
+        )
         .await
         .unwrap();
     asked.await.unwrap();
     let answered = preview(client.call("crewmate_list", json!({})).await.unwrap());
-    assert_ne!(answered, "Deploy to staging or production?", "an answered question is still the preview");
+    assert_ne!(
+        answered, "Deploy to staging or production?",
+        "an answered question is still the preview"
+    );
     client.call("shutdown", json!({})).await.ok();
 }
 

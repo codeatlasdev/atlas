@@ -5,7 +5,8 @@
 use serde_json::{Value, json};
 
 use super::fixture::{daemon, daemon_with};
-use super::guards::{crewmate_on, project};
+use super::guards::project;
+use super::isolation::{create, slug_dir};
 use super::profiles::install_toolchain;
 use crate::crew::spawn::testing::rig;
 
@@ -29,10 +30,18 @@ async fn the_status_names_what_the_shared_home_holds_and_each_project_pin_it_lac
  {
     let r = rig();
     let tmp = tempfile::tempdir().unwrap();
-    let proj = project(tmp.path());
-    std::fs::write(proj.join("rust-toolchain.toml"), PIN).unwrap();
     let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
-    crewmate_on(&client, &proj).await;
+    // An isolated crewmate works only inside its own directory: the project is a folder there.
+    let id = create(&client, "Guarded").await;
+    let proj = project(&slug_dir(&r, &id));
+    std::fs::write(proj.join("rust-toolchain.toml"), PIN).unwrap();
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "project": {"kind": "path", "path": proj.to_string_lossy()}}),
+        )
+        .await
+        .unwrap();
 
     // Nothing installed: one project, wholly missing, with the command that fixes it.
     let none = client

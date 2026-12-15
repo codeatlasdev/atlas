@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "25bf0bd735ed32ce6ba1ef87f14b14bdfc8cdc8c"
+source_sha: "d46334d821ff00b0bc365b8d48b11705992b887b"
 translation: machine
 ---
 
@@ -66,7 +66,7 @@ Rode `atlas crew status <ssh-target>` depois para conferir.
 | Comando | O que faz |
 |---|---|
 | `atlas crew install <ssh-target> [--yes] [--port N] [--identity KEY] [--binary PATH] [--browsers] [--voice] [--voice-model small\|base]` | instala ou migra um crew server (acima), x86_64 ou aarch64. `--port` para uma porta SSH fora do padrão; `--identity` entra com essa chave privada (`ssh -i`) e instala a chave pública dela para o usuário crew; `--binary` envia esse `atlas` Linux (da arquitetura do servidor) em vez de baixar a versão publicada correspondente a esta (também lido de `ATLAS_CREW_BINARY`); `--browsers` instala também os navegadores de captura ([Capturas](#capturas)) |
-| `atlas crew update <ssh-target> [--version X] [--rollback] [--port N] [--binary PATH]` | coloca uma versão (padrão: a deste CLI) em um crew server, guarda o binário antigo como `atlas.prev`, reinicia, espera o hostd e volta atrás sozinho quando ele não responde; `--rollback` restaura o `atlas.prev` ([Atualizar um crew server](#atualizar-um-crew-server)) |
+| `atlas crew update <ssh-target> [--version X] [--rollback] [--port N] [--identity KEY] [--binary PATH]` | coloca uma versão (padrão: a deste CLI) em um crew server, guarda o binário antigo como `atlas.prev`, reinicia, espera o hostd e volta atrás sozinho quando ele não responde; `--rollback` restaura o `atlas.prev` ([Atualizar um crew server](#atualizar-um-crew-server)) |
 | `atlas crew uninstall <ssh-target> [--yes] [--port N]` | lista o que vai excluir (a home do crew, o número de crewmates e o tamanho), para e remove o serviço, o usuário crew (e o diretório home dele, ou seja, os seus crewmates) e `/usr/local/lib/atlas-crew`. Em um terminal, oferece uma exportação antes e pede para você digitar o nome do servidor; `--yes` pula as perguntas, mas ainda imprime o que foi excluído e confirma que sumiu; sem terminal e sem `--yes`, recusa. Recusa enquanto o usuário ainda tiver uma sessão de login; nunca encerra processos |
 | `atlas crew export <ssh-target> [-o FILE] [--crewmate ID]… [--with-secrets] [--port N]` | grava um arquivo compactado com os crewmates ([Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates)) |
 | `atlas crew import <ssh-target> <FILE> [--rename] [--port N]` | restaura um arquivo compactado em um servidor |
@@ -103,6 +103,10 @@ atlas crew update ubuntu@myserver.example.com --rollback      # volta ao binári
 ```
 
 `atlas crew status <ssh-target>` termina com a versão do atlas do servidor e avisa quando ela está **atrás** deste CLI (ou à frente, ou desconhecida porque o hostd não está rodando). Esse é o sinal para atualizar.
+
+**Pelo Atlas Desktop.** Configurações → Atlas Crew → seu servidor começa com uma linha **Servidor**: "Atlas 1.5.0-alpha.25 · este app 1.5.0-alpha.28" e um destes estados: **Atualizado**, **Atualização disponível**, **Mais novo que este app** (atualize o Atlas Desktop) ou **Não foi possível ler a versão** (o hostd não responde, ou é antigo demais para informá-la). A versão é a que o hostd do servidor informa (`info.version`), comparada por precedência SemVer com a do app. **Atualizar para …** abre uma folha que diz o que é mantido (os crewmates mantêm memória, tarefas e configurações; uma tarefa em andamento volta para a fila e roda de novo) e tem a caixa **Pausar a crew durante a atualização**, marcada quando há uma tarefa rodando (a crew volta quando a atualização termina; uma crew que você mesmo pausou continua pausada). Depois mostra as etapas como a CLI as informa (baixando ou enviando, instalando e reiniciando, conferindo se o hostd responde) com o tempo decorrido e o registro bruto recolhido embaixo. Termina em: **Atualizado para X**; **Voltou para Y: a nova versão não iniciou, nada foi perdido** (saída 3 da CLI: o servidor se restaurou sozinho); ou o motivo da falha. Depois de uma atualização a linha oferece **Voltar para Y** (`--rollback`) pelo resto da sessão. A atualização roda com o endereço de **administrador** com que o servidor foi instalado (a conta que pode usar `sudo`, o mesmo endereço que a linha dos navegadores de captura guarda) e com a chave escolhida ao adicionar o servidor; um servidor sem endereço de administrador, ou offline, mostra por que o botão está desativado. Se o sudo pedir senha, a folha a pede uma vez, envia à CLI pela entrada padrão naquela execução e não a guarda.
+
+As flags da CLI que o desktop usa são as da instalação: `--identity KEY` (a chave privada para entrar, por caminho) e uma `--sudo-password-stdin` oculta (lê uma linha da entrada padrão em vez de exigir sudo sem senha; nunca no argv). A atualização imprime linhas `step: download`, `step: upload`, `step: restore` ou `step: swap` (o mesmo formato do `atlas crew install`) e `outcome: rolled_back` ou `outcome: down` quando a troca falha, em palavras que não mudam com o idioma.
 
 `atlas crew update` precisa do servidor já instalado (`atlas crew install`), de sudo sem senha e do mesmo host Linux x86_64 ou aarch64 da instalação. No servidor, nesta ordem:
 

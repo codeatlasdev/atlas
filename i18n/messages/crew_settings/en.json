@@ -133,6 +133,11 @@
 	"crew_settings_project_card_project": "Project",
 	"crew_settings_project_card_unlink": "Unlink",
 	"crew_settings_save_status_saved": "Saved",
+	"crew_settings_sounds": "Sounds",
+	"crew_settings_sounds_all": "All",
+	"crew_settings_sounds_hint": "A short chime when a task finishes or a crewmate needs you. Silent while you are looking at that crewmate's chat.",
+	"crew_settings_sounds_needs_you": "Only when a crewmate needs you",
+	"crew_settings_sounds_off": "Off",
 	"crew_settings_telegram_row_bot_token_hint": "Bot token from @BotFather",
 	"crew_settings_telegram_row_connected": [
 		{

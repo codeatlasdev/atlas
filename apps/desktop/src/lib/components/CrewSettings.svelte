@@ -17,6 +17,7 @@
 	import ResourcesRows from "#lib/crew/settings/ResourcesRows.svelte";
 	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
 	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
+	import { crewLife } from "#lib/crew/life.svelte.ts";
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
@@ -419,6 +420,20 @@
 			<option value="hold">{m.crew_voice_key_hold()}</option>
 			<option value="tap">{m.crew_voice_key_tap()}</option>
 		</select>
+	</Row>
+</Group>
+
+<Group title={m.crew_settings_celebrations_title()}>
+	<Row
+		id="crew-celebrations"
+		label={m.crew_settings_celebrations_label()}
+		description={m.crew_settings_celebrations_hint()}
+	>
+		<Switch
+			aria-label={m.crew_settings_celebrations_label()}
+			checked={crewLife.celebrations}
+			onchange={(v) => crewLife.setCelebrations(v)}
+		/>
 	</Row>
 </Group>
 

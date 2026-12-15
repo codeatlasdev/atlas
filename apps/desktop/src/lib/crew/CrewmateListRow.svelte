@@ -6,7 +6,6 @@
 	 */
 	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
 	import { plainText } from "#lib/plainText.ts";
 	import { rowIn } from "#lib/crew/motion.ts";
@@ -14,6 +13,7 @@
 	import { ContextMenu } from "@codeatlasdev/ui";
 	import ModeBadge from "#lib/crew/chat/ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
+	import { crewFace } from "#lib/crew/status/crewFace.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
@@ -42,15 +42,7 @@
 	const live = $derived(crewPresence(hostKey, crewmate));
 	const presence = $derived(live.presence);
 
-	const faceState = $derived<FaceState>(
-		presence.kind === "offline"
-			? "offline"
-			: crewmate.state === "needs_you"
-				? "needs_you"
-				: crewmate.state === "working"
-					? "working"
-					: "idle",
-	);
+	const face = $derived(crewFace(hostKey, crewmate, presence));
 
 	const tag = $derived(roleTag(crewmate.role));
 	const icon = $derived(previewIcon(crewmate.last, crewmate.state));
@@ -102,7 +94,14 @@
 			<!-- Avatar with presence dot -->
 			<div class="avatar-wrap">
 				<!-- The crewmate works in plain sight: its face scans while working, hops when it needs you, dozes offline. -->
-				<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={32} />
+				<CrewmateFace
+					seed={crewmate.id}
+					look={crewmate.look}
+					state={face.state}
+					size={32}
+					ack={face.ack}
+					cheer={face.cheer}
+				/>
 				<span class="presence"><PresenceChip variant="dot" {presence} step={live.step} /></span>
 			</div>
 

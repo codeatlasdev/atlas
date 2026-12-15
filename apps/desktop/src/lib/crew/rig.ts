@@ -130,6 +130,34 @@ export function pose(state: CrewmateState, tool: Tool, t: number): Pose {
 		};
 	}
 
+	if (state === "thinking") {
+		// Between calls: hands back at rest, no tool, the head leaning back and swaying, the hat tipped back.
+		return {
+			...idle,
+			y: -2,
+			sy: idle.sy + 0.01,
+			r: -3 + wave(t, 2.1) * 1.5,
+			hat: -5 + wave(t, 2.1, -0.5) * 2,
+			tool: 0,
+		};
+	}
+
+	if (state === "failed") {
+		// Sheepish: slumped and tipped forward, hat askew, hands spread in a shrug, a slow breath.
+		const b = wave(t, 5.5);
+		return {
+			...idle,
+			y: 8,
+			sx: 1.02 + b * 0.006,
+			sy: 0.97 + b * 0.014,
+			r: 8,
+			hat: 11,
+			left: { x: -8, y: 285 + b * 4, r: -22 },
+			right: { x: 436, y: 285 - b * 4, r: 22 },
+			tool: 0,
+		};
+	}
+
 	if (state === "needs_you") {
 		// Hop and wave the free hand overhead; the tool hand bounces along.
 		const phase = (t % 0.9) / 0.9;
@@ -229,6 +257,61 @@ export function ackImpulse(): number[] {
 	kick[8] = 160; // right hand: out
 	kick[9] = -420; // right hand: a small wave up
 	return kick;
+}
+
+/**
+ * The celebration when a task ends well: a big hop stretched tall, both hands thrown up, the hat tossed. Kicks like
+ * `equipImpulse` (the body keeps doing what its state does); the hat's flight and the confetti are `celebrate(k)`.
+ */
+export function celebrateImpulse(): number[] {
+	const kick = new Array<number>(STIFFNESS.length).fill(0);
+	kick[0] = -2300; // body y: a big hop
+	kick[1] = -1.2; // sx: stretch thin on the way up
+	kick[2] = 1.7; // sy: and tall
+	kick[4] = 700; // hat: jolted, as it leaves
+	kick[6] = -2000; // left hand: thrown up
+	kick[9] = -2000; // right hand: thrown up
+	return kick;
+}
+
+/** How long a celebration lasts. */
+export const CELEBRATE_S = 1;
+
+/** One piece of confetti: SVG position around the crewmate, spin in degrees, opacity, and a colour slot (0 light, 1 dark). */
+export interface Confetti {
+	x: number;
+	y: number;
+	r: number;
+	alpha: number;
+	tone: 0 | 1;
+}
+
+/**
+ * The flourish of a celebration `k` seconds in (pure, for CrewmateFace to sample each frame): the hat flies up and
+ * comes back spinning once, and a burst of confetti leaves the crown, falls and fades. Everything is at rest (zero
+ * offset, no confetti) before 0 and from `CELEBRATE_S` on.
+ */
+export function celebrate(k: number): { hatDy: number; hatSpin: number; confetti: Confetti[] } {
+	if (k < 0 || k >= CELEBRATE_S) return { hatDy: 0, hatSpin: 0, confetti: [] };
+	const u = k / 0.8;
+	const toss = u < 1 ? 4 * u * (1 - u) : 0;
+	const spin = Math.min(1, u);
+	const confetti: Confetti[] = [];
+	for (let i = 0; i < 12; i++) {
+		// Fixed per-piece angle and speed (no randomness: the same burst every time), thrown up and out from the crown.
+		const a = ((i + 0.5) / 12) * Math.PI - Math.PI; // upper half-circle
+		const speed = 230 + (i % 3) * 70;
+		const x = 214 + Math.cos(a) * speed * k;
+		const y = 40 + Math.sin(a) * speed * k + 520 * k * k;
+		confetti.push({
+			x,
+			y,
+			r: i * 47 + k * 360,
+			alpha: Math.min(1, (CELEBRATE_S - k) / 0.4),
+			tone: (i % 2) as 0 | 1,
+		});
+	}
+	return { hatDy: -170 * toss, hatSpin: 360 * (1 - (1 - spin) ** 2), confetti };
 }
 
 /**

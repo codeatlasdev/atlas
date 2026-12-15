@@ -47,6 +47,7 @@ import {
 	type GroupAction,
 } from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+import { crewLife } from "#lib/crew/life.svelte.ts";
 import {
 	parseTeamPolicy,
 	type DelegationDirection,
@@ -803,9 +804,11 @@ class CrewStore {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
 		const { crewmates } = parseCrewList({ crewmates: d.crewmates as Crewmate[] });
+		const merged = mergeRows(this.servers[idx].crewmates, crewmates, d.removed);
+		if (this.servers[idx].ok) crewLife.observe(key, this.servers[idx].crewmates, merged);
 		this.servers[idx] = {
 			...this.servers[idx],
-			crewmates: mergeRows(this.servers[idx].crewmates, crewmates, d.removed),
+			crewmates: merged,
 			...(d.crew ? { paused: d.crew.paused } : {}),
 			ok: true,
 			error: undefined,
@@ -1173,6 +1176,8 @@ class CrewStore {
 		const { crewmates, paused } = list;
 		// Back after a failure (a restart, maybe an upgrade): what the server can do is asked again.
 		if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
+		// What ended while the server could not be reached was not seen ending: only a live baseline reacts.
+		if (this.servers[idx].ok) crewLife.observe(key, this.servers[idx].crewmates, crewmates);
 		this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
 		if (!this.servers[idx].policy) void this.loadPolicy(key);
 		if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);

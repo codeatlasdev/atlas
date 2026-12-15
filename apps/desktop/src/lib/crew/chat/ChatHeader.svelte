@@ -11,9 +11,11 @@
 	import { ContextMenu } from "@codeatlasdev/ui";
 	import type { Crewmate, CrewmateStatus } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import ModeBadge from "./ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+	import { crewLife } from "#lib/crew/life.svelte.ts";
+	import { crewFace } from "#lib/crew/status/crewFace.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import { STILL_STARTING_MS } from "#lib/crew/status/presence.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
@@ -57,12 +59,12 @@
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 
-	// The face answers the send within a moment: `ack` goes up on every send, and when it began is kept to tell a slow start.
-	let ack = $state(0);
+	// The face answers the send within a moment: the crewmate's send signal goes up (its sidebar row nods too), and when
+	// it began is kept to tell a slow start.
 	let sentAt = $state(0);
 	$effect(() => {
 		if (!sending) return;
-		untrack(() => (ack += 1));
+		untrack(() => crewLife.ack(crewmateKey(hostKey, crewmate.id)));
 		sentAt = Date.now();
 	});
 
@@ -80,15 +82,7 @@
 	const live = $derived(crewPresence(hostKey, crewmate, { now, starting }));
 	const presence = $derived(live.presence);
 
-	const faceState = $derived<FaceState>(
-		presence.kind === "offline"
-			? "offline"
-			: crewmate.state === "needs_you"
-				? "needs_you"
-				: crewmate.state === "working" || sending
-					? "working"
-					: "idle",
-	);
+	const face = $derived(crewFace(hostKey, crewmate, presence, { sending }));
 	/** Time on the running task, only with a real start: a task waiting for the user has none, and `now - 0` showed the minutes since 1970. */
 	const elapsed = $derived(runningStart ? fmtElapsed(now - runningStart) : undefined);
 </script>
@@ -101,7 +95,14 @@
 			onclick={() => crewNav.openProfile(hostKey, crewmate.id)}
 			aria-label={m.crew_nav_header_open_profile({ name: crewmate.name })}
 		>
-			<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={30} {ack} />
+			<CrewmateFace
+				seed={crewmate.id}
+				look={crewmate.look}
+				state={face.state}
+				size={30}
+				ack={face.ack}
+				cheer={face.cheer}
+			/>
 			<span class="pill-text">
 				<span class="pill-name">
 					{crewmate.name}

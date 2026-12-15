@@ -285,6 +285,7 @@ macro_rules! handlers {
             crew::crew_servers_remove,
             crew::crew_servers_set_admin,
             crew::crew_server_install,
+            crew::crew_server_update,
             crew::crew_browsers_status,
             crew::crew_browsers_install,
             crew::crew_toolchain_sync,

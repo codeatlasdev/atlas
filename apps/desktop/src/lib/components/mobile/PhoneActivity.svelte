@@ -8,7 +8,7 @@
 	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { nodeId, now }: { nodeId: string; now: number } = $props();
+	let { nodeId, host, now }: { nodeId: string; host?: string; now: number } = $props();
 
 	let entries = $state<Activity[] | null>(null);
 	let error = $state<string | null>(null);
@@ -16,8 +16,13 @@
 	async function load() {
 		error = null;
 		try {
-			entries = (await hostCall<{ activity: Activity[] }>("mobile_activity", { node_id: nodeId, limit: 20 }))
-				.activity;
+			entries = (
+				await hostCall<{ activity: Activity[] }>("mobile_activity", {
+					...(host ? { host } : {}),
+					node_id: nodeId,
+					limit: 20,
+				})
+			).activity;
 		} catch (e) {
 			error = errText(e);
 		}

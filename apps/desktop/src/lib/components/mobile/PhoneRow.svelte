@@ -3,8 +3,8 @@
 	 * One paired phone: who it is, whether it is here, what it may do. The phone-level actions (rename, activity,
 	 * unpair) sit in the row header; the permissions fold away under a one-line summary.
 	 */
-	import { Button, Collapsible, Dialog, TextField } from "@codeatlasdev/ui";
-	import { Smartphone } from "@lucide/svelte";
+	import { Button, Collapsible, Dialog, DropdownMenu, DropdownMenuItem, TextField } from "@codeatlasdev/ui";
+	import { Ellipsis, Smartphone } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import Row from "#lib/settings/Row.svelte";
@@ -17,6 +17,8 @@
 	let {
 		device,
 		now,
+		host,
+		onreplace,
 		anchor,
 		onchange,
 		onerror,
@@ -24,6 +26,13 @@
 	}: {
 		device: Device;
 		now: number;
+		/**
+		 * The crew server this phone is paired with (`ssh:user@host`). Absent: this computer's own hostd, whose list
+		 * keeps its row of buttons. Present: a crew server's list, whose actions fold into a "…" menu.
+		 */
+		host?: string;
+		/** A crew server's menu offers "Replace this phone…": the list starts the pairing. */
+		onreplace?: (device: Device) => void;
 		/** The search id of the first row of the list. */
 		anchor?: string;
 		/** Something changed on the computer: read the list again. */
@@ -35,10 +44,14 @@
 	const title = $derived(deviceTitle(device));
 	const level = $derived(access(device.scopes));
 	let showActivity = $state(false);
+	let permissionsOpen = $state(false);
 	let renaming = $state(false);
 	let draft = $state("");
 	let unpairing = $state(false);
 	let busy = $state(false);
+
+	/** The args of a call to this phone's hostd: routed to the crew server when the row belongs to one. */
+	const at = (args: Record<string, unknown>) => (host ? { host, ...args } : args);
 
 	async function run(call: Promise<unknown>, done?: string) {
 		busy = true;
@@ -62,16 +75,19 @@
 		const name = draft.trim();
 		if (!name) return;
 		renaming = false;
-		await run(hostCall("mobile_rename", { node_id: device.node_id, name }));
+		await run(hostCall("mobile_rename", at({ node_id: device.node_id, name })));
 	}
 
 	async function unpair() {
 		unpairing = false;
-		await run(hostCall("mobile_revoke", { node_id: device.node_id }), m.mobile_phone_row_unpaired({ title }));
+		await run(
+			hostCall("mobile_revoke", at({ node_id: device.node_id })),
+			host ? m.crew_access_removed({ title }) : m.mobile_phone_row_unpaired({ title }),
+		);
 	}
 
 	const setScopes = (scopes: Scope[]) =>
-		run(hostCall("mobile_set_scopes", { node_id: device.node_id, scopes }));
+		run(hostCall("mobile_set_scopes", at({ node_id: device.node_id, scopes })));
 </script>
 
 <Row id={anchor} label={title} description={deviceStatus(device, now)}>
@@ -84,29 +100,56 @@
 			<Smartphone size={18} />
 		</span>
 	{/snippet}
-	<Button size="sm" variant="ghost" tone="neutral" onclick={openRename}>{m.common_action_rename()}</Button>
-	<Button
-		size="sm"
-		variant="ghost"
-		tone="neutral"
-		aria-expanded={showActivity}
-		onclick={() => (showActivity = !showActivity)}
-	>
-		{m.mobile_phone_row_activity()}
-	</Button>
-	<Button size="sm" variant="ghost" tone="neutral" onclick={() => (unpairing = true)}>
-		{m.mobile_phone_row_unpair()}
-	</Button>
+	{#if host}
+		<DropdownMenu align="end">
+			{#snippet triggerChild(props)}
+				<Button
+					{...props}
+					size="sm"
+					variant="ghost"
+					tone="neutral"
+					aria-label={m.crew_access_menu_label({ title })}
+				>
+					<Ellipsis size={16} />
+				</Button>
+			{/snippet}
+			<DropdownMenuItem onclick={openRename}>{m.common_action_rename()}</DropdownMenuItem>
+			<DropdownMenuItem onclick={() => (permissionsOpen = !permissionsOpen)}>
+				{m.crew_access_menu_permissions()}
+			</DropdownMenuItem>
+			<DropdownMenuItem onclick={() => (showActivity = !showActivity)}>
+				{m.mobile_phone_row_activity()}
+			</DropdownMenuItem>
+			{#if onreplace}
+				<DropdownMenuItem onclick={() => onreplace(device)}>{m.crew_access_menu_replace()}</DropdownMenuItem>
+			{/if}
+			<DropdownMenuItem onclick={() => (unpairing = true)}>{m.common_action_remove()}</DropdownMenuItem>
+		</DropdownMenu>
+	{:else}
+		<Button size="sm" variant="ghost" tone="neutral" onclick={openRename}>{m.common_action_rename()}</Button>
+		<Button
+			size="sm"
+			variant="ghost"
+			tone="neutral"
+			aria-expanded={showActivity}
+			onclick={() => (showActivity = !showActivity)}
+		>
+			{m.mobile_phone_row_activity()}
+		</Button>
+		<Button size="sm" variant="ghost" tone="neutral" onclick={() => (unpairing = true)}>
+			{m.mobile_phone_row_unpair()}
+		</Button>
+	{/if}
 	{#snippet below()}
 		<div class="access">
 			<span class="level" data-kind={level.kind}>{level.label}</span>
 			<span class="detail">{level.detail}</span>
 		</div>
-		<Collapsible variant="flush" title={m.mobile_phone_row_edit_permissions()}>
+		<Collapsible variant="flush" bind:open={permissionsOpen} title={m.mobile_phone_row_edit_permissions()}>
 			<PhonePermissions scopes={device.scopes} onchange={setScopes} />
 		</Collapsible>
 		{#if showActivity}
-			<PhoneActivity nodeId={device.node_id} {now} />
+			<PhoneActivity nodeId={device.node_id} {host} {now} />
 		{/if}
 	{/snippet}
 </Row>
@@ -140,13 +183,15 @@
 
 <Dialog
 	bind:open={unpairing}
-	title={m.mobile_phone_row_unpair_title({ title })}
-	description={m.mobile_phone_row_unpair_body()}
+	title={host ? m.crew_access_remove_title({ title }) : m.mobile_phone_row_unpair_title({ title })}
+	description={host ? m.crew_access_remove_body() : m.mobile_phone_row_unpair_body()}
 	size="sm"
 >
 	{#snippet actions()}
 		<Button variant="ghost" onclick={() => (unpairing = false)}>{m.common_action_cancel()}</Button>
-		<Button variant="destructive" disabled={busy} onclick={unpair}>{m.mobile_phone_row_unpair()}</Button>
+		<Button variant="destructive" disabled={busy} onclick={unpair}>
+			{host ? m.common_action_remove() : m.mobile_phone_row_unpair()}
+		</Button>
 	{/snippet}
 </Dialog>
 

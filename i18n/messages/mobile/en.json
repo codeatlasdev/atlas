@@ -123,8 +123,6 @@
 	"mobile_pair_help_vpn": "{#b}VPN or Cloudflare WARP on?{/b} Pause it, or exclude your Wi-Fi network from it, then make a new code.",
 	"mobile_pair_help_vpn_docs": "Pairing fails with a VPN or WARP on",
 	"mobile_pair_help_wifi": "{#b}The phone does not need to be on this Wi-Fi.{/b} It connects through an encrypted relay, or straight to this computer when both are on the same network.",
-	"mobile_pair_qr_expired": "The code expired. Make a new one.",
-	"mobile_pair_qr_expires_in": "Expires in {left} s",
 	"mobile_pair_qr_label": "Pairing QR code",
 	"mobile_phone_activity_empty": "No activity yet. Restarts, prompts and approvals made from the phone appear here; just browsing does not.",
 	"mobile_phone_activity_error": "Could not read the activity: {error}",

@@ -1,5 +1,7 @@
 {
   "pt-BR": {
+    "crew_recruit_ack_name": "00c6281c1872",
+    "crew_recruit_ack_name_role": "e97b64c8b652",
     "crew_recruit_action_change_look": "ee8cc6db439d",
     "crew_recruit_action_finish": "2387b181ec37",
     "crew_recruit_action_recruit": "e70b467d9a5a",
@@ -11,7 +13,7 @@
     "crew_recruit_edit_field": "2325d6944e51",
     "crew_recruit_error_create": "b50be488b583",
     "crew_recruit_error_name": "b5118f20d536",
-    "crew_recruit_error_name_sentence": "ad757515d16c",
+    "crew_recruit_error_name_none": "cf09b25f9691",
     "crew_recruit_error_name_taken": "ce00fa0122ed",
     "crew_recruit_error_project_empty": "1fff0d91579b",
     "crew_recruit_error_project_git_timeout": "932fab87d43d",
@@ -33,6 +35,7 @@
     "crew_recruit_finish_intro": "7d82a121d07e",
     "crew_recruit_greeting": "117be1a35eff",
     "crew_recruit_mode_fixed": "cc64555a1d4a",
+    "crew_recruit_more_names": "43733b33c1b0",
     "crew_recruit_no_role": "dc47674093a9",
     "crew_recruit_offer_intro": "313a7ad439a8",
     "crew_recruit_onboarding_primary": "7d87c1c474e5",

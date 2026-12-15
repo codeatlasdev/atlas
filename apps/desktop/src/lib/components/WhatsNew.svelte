@@ -345,7 +345,7 @@
 					{/if}
 					<button class="details" onclick={() => (detailsOpen = !detailsOpen)}>
 						<ChevronDown size={12} class={detailsOpen ? "" : "shut"} />
-						{m.crew_onboarding_connect_step_details()}
+						{m.common_details()}
 					</button>
 					{#if detailsOpen}
 						<pre class="log mono ca-selectable" bind:this={logEl}>{u.log.join("\n") ||

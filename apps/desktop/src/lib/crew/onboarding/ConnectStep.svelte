@@ -232,7 +232,7 @@
 					</div>
 					{#if failure.detail}
 						<details class="failure-details">
-							<summary>{m.crew_onboarding_connect_step_details()}</summary>
+							<summary>{m.common_details()}</summary>
 							<code>{failure.detail}</code>
 						</details>
 					{/if}

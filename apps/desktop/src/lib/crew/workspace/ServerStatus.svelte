@@ -5,6 +5,7 @@
 	 * really failed says "Can't reach {server}", with why, when it is read again by itself, and a Retry that shows it works.
 	 */
 	import { Button, Skeleton } from "@codeatlasdev/ui";
+	import { RotateCw, WifiOff } from "@lucide/svelte";
 	import { crew, type ServerEntry } from "#lib/stores/crew.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { clock, useNow } from "#lib/clock.svelte.ts";
@@ -25,17 +26,20 @@
 
 {#if unreachable}
 	<div class="srv" role="status">
+		<span class="badge" aria-hidden="true"><WifiOff size={16} /></span>
 		<p class="title">{m.crew_workspace_sidebar_cant_reach({ server: label })}</p>
-		{#if server.error}<p class="why">{server.error}</p>{/if}
+		<!-- The tool's own words (ssh, hostd) are for whoever debugs it: folded, never the headline. -->
+		{#if server.error}
+			<details class="detail">
+				<summary>{m.common_details()}</summary>
+				<p class="why">{server.error}</p>
+			</details>
+		{/if}
 		{#if !server.retrying && seconds !== undefined}
 			<p class="why">{m.crew_workspace_sidebar_retrying_in({ seconds })}</p>
 		{/if}
-		<Button
-			size="sm"
-			variant="outlined"
-			loading={server.retrying}
-			onclick={() => void crew.retryServer(server.key)}
-		>
+		<Button size="sm" loading={server.retrying} onclick={() => void crew.retryServer(server.key)}>
+			{#snippet leading()}<RotateCw size={14} />{/snippet}
 			{m.common_action_retry()}
 		</Button>
 	</div>
@@ -68,6 +72,17 @@
 		padding: 16px;
 		text-align: center;
 	}
+	/* A failed server is a state, not an empty column: a soft warning badge above its name. */
+	.badge {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		margin-bottom: 2px;
+		border-radius: 999px;
+		color: var(--ca-warning-main, var(--ca-text-secondary));
+		background: color-mix(in oklab, var(--ca-warning-main, currentColor) 14%, transparent);
+	}
 	.title {
 		margin: 0;
 		font-size: 13px;
@@ -80,6 +95,17 @@
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
 		overflow-wrap: anywhere;
+	}
+	.detail {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.detail summary {
+		cursor: pointer;
+	}
+	.detail .why {
+		margin-top: 4px;
+		text-align: start;
 	}
 	.sk {
 		align-self: stretch;

@@ -1,4 +1,6 @@
 {
+	"crew_recruit_ack_name": "Recruit conversation: the crewmate acknowledges the name it was given (the name may come from a sentence like 'you are Carlos')",
+	"crew_recruit_ack_name_role": "Recruit conversation: the crewmate acknowledges a name and a job given in one sentence ('você é o Carlos e vai revisar os PRs')",
 	"crew_recruit_action_change_look": "Offer card button that opens the look editor on the draft look",
 	"crew_recruit_action_finish": "Offer card button that saves a crewmate that never finished its setup",
 	"crew_recruit_action_recruit": "Offer card button that creates the crewmate",
@@ -10,7 +12,7 @@
 	"crew_recruit_edit_field": "Accessible name of the pencil button of an offer card row; field is that row's label",
 	"crew_recruit_error_create": "Shown under the offer card when creating the crewmate failed; reason is the server's message. The offer stays so the person can try again",
 	"crew_recruit_error_name": "Shown in the name question or the offer card when the name is empty or too long",
-	"crew_recruit_error_name_sentence": "Recruit flow: the answer to the name question looks like a sentence of instructions, not a name",
+	"crew_recruit_error_name_none": "Recruit conversation, name question: the answer was a sentence with no name the app could read",
 	"crew_recruit_error_name_taken": "Inline error when a typed crewmate name is the name of another crewmate of the same crew server (case ignored)",
 	"crew_recruit_error_project_empty": "Shown in the project question when the typed project is empty",
 	"crew_recruit_error_project_git_timeout": "Reason in the inline error when the crew server took too long to read a git URL",
@@ -32,6 +34,7 @@
 	"crew_recruit_finish_intro": "Message above the offer card for a crewmate that never finished its setup (made by an older client or the phone)",
 	"crew_recruit_greeting": "First message of the recruit conversation; the crewmate says it",
 	"crew_recruit_mode_fixed": "Offer card hint: the engine has no approval channel, so the mode is fixed to Bypass",
+	"crew_recruit_more_names": "Recruit conversation, name question: a chip that swaps the suggested names for three new ones",
 	"crew_recruit_no_role": "Offer card job row while it is empty",
 	"crew_recruit_offer_intro": "Message above the offer card at the end of the recruit conversation",
 	"crew_recruit_onboarding_primary": "Primary button of the last onboarding step: opens the recruit conversation",

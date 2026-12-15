@@ -351,7 +351,10 @@ test("an unreachable crew server names itself and the reason, counts down to its
 		];
 		const target = await render();
 		expect(target.textContent).toContain("Can't reach box-one");
-		expect(target.textContent).toContain("Permission denied (publickey)");
+		// The tool's words are there for whoever debugs it, folded under Details, not the headline.
+		const detail = target.querySelector("details");
+		expect(detail.open).toBe(false);
+		expect(detail.textContent).toContain("Permission denied (publickey)");
 		expect(target.textContent).toMatch(/Retrying in [1-4]s/);
 		const retry = [...target.querySelectorAll("button")].find((b) => b.textContent.trim() === "Retry");
 		retry.click();

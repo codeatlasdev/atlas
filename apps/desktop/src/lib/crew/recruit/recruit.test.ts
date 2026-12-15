@@ -187,19 +187,65 @@ test("one of the person's projects goes as its git origin; one with no remote is
 	expect(flow.draft.project).toMatchObject({ kind: "git", url: "https://github.com/me/atlas.git" });
 });
 
-// Crewmates of the old quiz were named "vc é o Juninho e vai cuidar…": the instructions went into the name. A sentence
-// answer to the name question is refused with where it belongs; a name of a few words is taken.
-test("instructions typed as the name are not taken as one; the question says where they go", async () => {
+// Crewmates of the old quiz were named "vc é o Juninho e vai cuidar…", and the guard that followed refused the sentence:
+// "Você é o Carlos" got "that reads like instructions". The conversation reads it as a person would.
+test("a name said in a sentence is understood: the name is taken, the job it gives too, and the crewmate says so", async () => {
 	const flow = await started({ hostKey: HOST, project: ide[0] });
 	await flow.answer({ option: "review" });
-	await flow.answer({ text: "vc é o Juninho e vai cuidar do projeto" });
+	await flow.answer({ text: "Você é o Carlos" });
+	expect(flow.inputError).toBe("");
+	expect(flow.draft.name).toBe("Carlos");
+	expect(flow.question.step).not.toBe("name");
+	expect(flow.messages.some((x) => x.kind === "crewmate" && x.text.includes("Carlos"))).toBe(true);
+
+	const again = await started({ hostKey: HOST, project: ide[0] });
+	await again.answer({ option: "review" });
+	await again.answer({ text: "vc é o Juninho e vai cuidar do projeto" });
+	expect(again.draft.name).toBe("Juninho");
+	expect(again.draft.role).toBe("Cuidar do projeto");
+});
+
+test("a sentence with no name in it keeps the question and says how to answer; a few words are a name", async () => {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "review" });
+	await flow.answer({ text: "não sei, escolhe um pra mim por favor" });
 	expect(flow.question.step).toBe("name");
 	expect(flow.draft.name).toBe("");
-	expect(flow.inputError).toContain("job");
-	await flow.answer({ text: "Juninho, o revisor" });
-	expect(flow.question.step).toBe("name");
-	await flow.answer({ text: "Mary Jane Watson" });
+	expect(flow.inputError).not.toBe("");
+	await flow.answer({ text: "mary jane watson" });
 	expect(flow.draft.name).toBe("Mary Jane Watson");
+});
+
+// Answering the first question with everything at once ("you're Ada and will review every PR") should not be asked
+// again piece by piece.
+test("a first answer that names the crewmate skips the name question", async () => {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "other" });
+	await flow.answer({ text: "você é o Carlos e vai revisar os PRs" });
+	expect(flow.draft.role).toBe("Revisar os PRs");
+	expect(flow.draft.name).toBe("Carlos");
+	expect(flow.question.step).not.toBe("name");
+});
+
+test("Other names swaps the suggested names for new ones, never a taken one, and comes back round", async () => {
+	crew.servers = [{ key: HOST, name: "box", ok: true, crewmates: [{ id: "z", name: "Zoro" }] }];
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "review" });
+	const first = flow.question.chips;
+	expect(first).toHaveLength(3);
+	flow.moreNames();
+	const second = flow.question.chips;
+	expect(second).toHaveLength(3);
+	expect(second.some((n) => first.includes(n))).toBe(false);
+	const seen = new Set([...first, ...second]);
+	for (let i = 0; i < 30; i++) {
+		flow.moreNames();
+		expect(flow.question.chips).toHaveLength(3);
+		expect(flow.question.chips).not.toContain("Zoro");
+		for (const n of flow.question.chips) seen.add(n);
+	}
+	expect(flow.question.step).toBe("name");
+	expect(seen.size).toBeGreaterThan(6);
 });
 
 test("a project that came with the click is not asked again", async () => {
@@ -394,7 +440,7 @@ test("a name another crewmate of the server has is refused, whatever its case, i
 	expect(flow.question.chips).not.toContain("Zoro");
 	await flow.answer({ text: " zoro " });
 	expect(flow.question.step).toBe("name");
-	expect(flow.inputError).toContain("zoro");
+	expect(flow.inputError, "the name as it would be written").toContain("Zoro");
 	expect(flow.draft.name).toBe("");
 	await flow.answer({ text: "Nami" });
 	await toOffer(flow);
@@ -436,6 +482,15 @@ test("a server the app already knows is offline is not asked over SSH", async ()
 	const flow = await started();
 	expect(flow.unreachable).not.toBe("");
 	expect(calls.filter((c) => c.cmd === "crew_agent_check")).toEqual([]);
+});
+
+// The screenshot of the bug: a server whose tunnel was still coming up got "Can't reach crewdev: … still connecting" and a
+// dead Retry. Its engines are checked over SSH, which does not need the tunnel: it is read, never called offline.
+test("a server that is still connecting is read anyway; only one that failed is called offline", async () => {
+	crew.servers = [{ key: HOST, name: "box", ok: false, conn: "connecting", crewmates: [] }];
+	const flow = await started();
+	expect(flow.unreachable).toBe("");
+	expect(flow.question.step).toBe("role");
 });
 
 test("with no crew server at all the onboarding adds one", async () => {

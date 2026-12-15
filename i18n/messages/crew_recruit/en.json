@@ -1,4 +1,6 @@
 {
+	"crew_recruit_ack_name": "Got it, I'm {name}.",
+	"crew_recruit_ack_name_role": "Got it, I'm {name}. My job: {role}.",
 	"crew_recruit_action_change_look": "Change look",
 	"crew_recruit_action_finish": "Finish setup",
 	"crew_recruit_action_recruit": "Recruit",
@@ -10,7 +12,7 @@
 	"crew_recruit_edit_field": "Edit {field}",
 	"crew_recruit_error_create": "Could not recruit: {reason}",
 	"crew_recruit_error_name": "A name takes 1 to 40 characters.",
-	"crew_recruit_error_name_sentence": "That reads like instructions. A name is a word or two, like Nami; what it should do goes in its job.",
+	"crew_recruit_error_name_none": "I didn't catch a name in that. Type just the name, like {example}, or pick one below.",
 	"crew_recruit_error_name_taken": "{name} is already on your crew. Pick another name.",
 	"crew_recruit_error_project_empty": "Type a folder on the crew server or a git URL.",
 	"crew_recruit_error_project_git_timeout": "it did not answer in time",
@@ -32,6 +34,7 @@
 	"crew_recruit_finish_intro": "Setup was never finished. Check the details below, then finish.",
 	"crew_recruit_greeting": "Hi! Let's get me ready. Nothing is created until you say so.",
 	"crew_recruit_mode_fixed": "This engine cannot ask first, so it runs unattended.",
+	"crew_recruit_more_names": "Other names",
 	"crew_recruit_no_role": "Describe the job",
 	"crew_recruit_offer_intro": "Here's the offer. Change anything you like, then recruit me.",
 	"crew_recruit_onboarding_primary": "Recruit a crewmate",

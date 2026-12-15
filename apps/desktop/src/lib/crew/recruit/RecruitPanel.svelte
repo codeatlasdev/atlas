@@ -6,7 +6,7 @@
 	 */
 	import { tick, untrack } from "svelte";
 	import { Button, Spinner } from "@codeatlasdev/ui";
-	import { ArrowUp, CircleAlert } from "@lucide/svelte";
+	import { ArrowUp, CircleAlert, Dices, RotateCw } from "@lucide/svelte";
 	import CrewTyping from "#lib/crew/CrewTyping.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { charCount } from "#lib/crew/crewSetup.ts";
@@ -15,6 +15,7 @@
 	import { msgIn, msgOut, optionIn } from "#lib/crew/motion.ts";
 	import "#lib/crew/chat/chat.css";
 	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import OfferCard from "./OfferCard.svelte";
 	import { RecruitFlow, type RecruitSeed } from "./recruit.svelte.ts";
@@ -48,6 +49,12 @@
 	});
 
 	const q = $derived(flow.question);
+
+	// The sidebar reads a failed server again by itself; when it answers, the conversation waiting on it goes on.
+	const serverUp = $derived(crew.servers.find((h) => h.key === flow.hostKey)?.ok === true);
+	$effect(() => {
+		if (serverUp && untrack(() => flow.unreachable && !flow.retrying)) void untrack(() => flow.retry());
+	});
 
 	// The project question lists every open project and every repository of the server: a filter finds one.
 	let filter = $state("");
@@ -136,7 +143,10 @@
 						{m.crew_recruit_unreachable({ server: flow.serverName, reason: flow.unreachable })}
 					</div>
 					<div class="retry">
-						<Button size="sm" onclick={() => void flow.retry()}>{m.common_action_retry()}</Button>
+						<Button size="sm" variant="outlined" loading={flow.retrying} onclick={() => void flow.retry()}>
+							{#snippet leading()}<RotateCw size={14} />{/snippet}
+							{m.common_action_retry()}
+						</Button>
 					</div>
 				</div>
 			</div>
@@ -176,11 +186,23 @@
 					{/if}
 					{#if q.chips?.length}
 						<div class="chips">
-							{#each q.chips as chip (chip)}
-								<button class="chip" disabled={flow.busy} onclick={() => void flow.answer({ text: chip })}>
-									{chip}
+							{#each q.chips as chip, ci (chip)}
+								<button
+									class="chip"
+									in:optionIn={{ index: ci }}
+									disabled={flow.busy}
+									onclick={() => void flow.answer({ text: chip })}
+								>
+									<CrewmateFace seed={chip} state="idle" size={22} />
+									<span>{chip}</span>
 								</button>
 							{/each}
+							{#if q.step === "name"}
+								<button class="chip more" disabled={flow.busy} onclick={() => flow.moreNames()}>
+									<span class="dice" aria-hidden="true"><Dices size={16} /></span>
+									<span>{m.crew_recruit_more_names()}</span>
+								</button>
+							{/if}
 						</div>
 					{/if}
 					{#if q.step === "offer"}<OfferCard {flow} oncancel={onclose} />{/if}
@@ -305,18 +327,59 @@
 		flex-wrap: wrap;
 		margin-top: 10px;
 	}
+	/* A name chip is a crewmate you could have: its face, the name, and it leans in when pointed at. */
 	.chip {
-		padding: 6px 16px;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 14px 4px 5px;
 		border-radius: 999px;
-		border: 1px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-sunken);
+		border: 1px solid color-mix(in oklab, var(--crew) 22%, var(--ca-outline-subtle));
+		background: color-mix(in oklab, var(--crew) 6%, var(--ca-surface-raised));
 		color: var(--ca-text-primary);
 		font-size: 14px;
+		font-weight: 500;
 		cursor: pointer;
+		transition:
+			transform 140ms var(--ca-ease-out, ease-out),
+			background-color 140ms,
+			border-color 140ms,
+			box-shadow 140ms;
 	}
 	.chip:hover:not(:disabled) {
-		background: color-mix(in oklab, var(--crew) 12%, var(--ca-surface-sunken));
-		border-color: color-mix(in oklab, var(--crew) 40%, transparent);
+		transform: translateY(-1px);
+		background: color-mix(in oklab, var(--crew) 16%, var(--ca-surface-raised));
+		border-color: color-mix(in oklab, var(--crew) 55%, transparent);
+		box-shadow: 0 4px 14px -6px color-mix(in oklab, var(--crew) 60%, transparent);
+	}
+	.chip:active:not(:disabled) {
+		transform: translateY(0) scale(0.97);
+	}
+	.chip.more {
+		padding-left: 10px;
+		border-style: dashed;
+		background: transparent;
+		color: var(--ca-text-secondary);
+	}
+	.chip.more:hover:not(:disabled) {
+		color: var(--ca-text-primary);
+	}
+	.dice {
+		display: inline-flex;
+		transition: transform 300ms var(--ca-ease-out, ease-out);
+	}
+	.chip.more:hover:not(:disabled) .dice {
+		transform: rotate(-35deg);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.chip,
+		.chip:hover:not(:disabled),
+		.chip:active:not(:disabled),
+		.dice,
+		.chip.more:hover:not(:disabled) .dice {
+			transition: none;
+			transform: none;
+		}
 	}
 	.chip:disabled {
 		opacity: 0.5;

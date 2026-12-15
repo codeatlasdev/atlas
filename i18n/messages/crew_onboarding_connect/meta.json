@@ -61,7 +61,6 @@
 	"crew_onboarding_connect_step_copy_install_command": "Accessible name of the copy button of the install command shown under Prefer the terminal.",
 	"crew_onboarding_connect_step_create_one": "Link that creates an SSH key; one refers to the key named in the line before it.",
 	"crew_onboarding_connect_step_creating": "Link label while Atlas creates an SSH key.",
-	"crew_onboarding_connect_step_details": "Summary of the disclosure that holds the raw last line of a failure.",
 	"crew_onboarding_connect_step_how_to_fix": "Link of a failure: opens the troubleshooting section of the docs.",
 	"crew_onboarding_connect_step_installed_connecting": "Line shown when the install finished and Atlas connects to the server.",
 	"crew_onboarding_connect_step_key_file_missing": {

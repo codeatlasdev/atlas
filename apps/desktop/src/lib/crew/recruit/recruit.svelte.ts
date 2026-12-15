@@ -23,7 +23,6 @@ import {
 	ROLE_MAX,
 	nameTaken,
 	validName,
-	readsLikeInstructions,
 	type RecruitQuestion,
 	type RecruitStep,
 	type RoleKey,
@@ -38,6 +37,7 @@ import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
 import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
+import { nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /** What a click that starts recruiting knows already. */
@@ -252,7 +252,9 @@ export class RecruitFlow {
 			return;
 		}
 		const known = crew.servers.find((h) => h.key === this.hostKey);
-		if (!force && known && !known.ok) {
+		// Only a server whose read failed is offline. One still connecting (its tunnel coming up) is read: the engine check
+		// goes over SSH, not the tunnel.
+		if (!force && known && crew.connOf(known) === "unreachable") {
 			this.unreachable = m.crew_recruit_unreachable_offline();
 			return;
 		}
@@ -286,9 +288,18 @@ export class RecruitFlow {
 		await this.ask("role");
 	}
 
+	/** A Retry is reading the server: the button shows it. */
+	retrying = $state(false);
+
 	/** Try the server again after it could not be reached. */
-	retry(): Promise<void> {
-		return this.init(true);
+	async retry(): Promise<void> {
+		if (this.retrying) return;
+		this.retrying = true;
+		try {
+			await this.init(true);
+		} finally {
+			this.retrying = false;
+		}
 	}
 
 	/** The server's ready engines become the choices; the engine and mode start from what the server usually runs. */
@@ -308,10 +319,21 @@ export class RecruitFlow {
 		if (this.question?.step === "project") this.question = this.buildQuestion("project");
 	}
 
+	/** How many times "Other names" was pressed. */
+	private nameRound = 0;
+
+	/** "Other names": the name question shows the next suggested names, the same question otherwise. */
+	moreNames(): void {
+		if (this.question?.step !== "name" || this.busy) return;
+		this.nameRound++;
+		this.question = this.buildQuestion("name");
+	}
+
 	private buildQuestion(step: RecruitStep): RecruitQuestion {
 		return getQuestion(step, {
 			role: this.draft.roleKey,
 			taken: this.takenNames,
+			nameRound: this.nameRound,
 			ideProjects: this.ide.map((p) => p.name),
 			repos: this.repos,
 			engines: this.engines,
@@ -347,11 +369,15 @@ export class RecruitFlow {
 			const shown = await this.take(q, a);
 			if (shown === null) return;
 			this.messages.push({ kind: "crewmate", text: q.text }, { kind: "user", text: shown });
+			// A sentence that said more than the question asked: the crewmate says what it understood.
+			if (this.ack) this.messages.push({ kind: "crewmate", text: this.ack });
+			this.ack = "";
 			this.input = "";
 			const next = nextStep(q.step, {
 				project: this.draft.project !== null,
 				engines: this.engines.length,
 				canAsk: this.canAsk,
+				name: this.draft.name !== "",
 			});
 			await this.ask(next);
 		} finally {
@@ -375,9 +401,13 @@ export class RecruitFlow {
 					d.role = roleText(option.id as Exclude<RoleKey, "other">);
 				} else {
 					if (!text) return null;
-					if (charCount(text) > ROLE_MAX) return this.refuse(m.crew_recruit_error_role_long());
+					// "você é o Carlos e vai revisar os PRs": the job is the part that says what it does, and the name is kept.
+					const u = understand(text);
+					const role = (u.name && u.role) || text;
+					if (charCount(role) > ROLE_MAX) return this.refuse(m.crew_recruit_error_role_long());
 					d.roleKey = "other";
-					d.role = text;
+					d.role = role;
+					await this.takeExtras(u, "role");
 				}
 				this.dress();
 				return option?.title ?? text;
@@ -407,12 +437,20 @@ export class RecruitFlow {
 				return projectLabel(r.project);
 			}
 			case "name": {
-				const name = validName(text);
-				if (!name) return text ? this.refuse(m.crew_recruit_error_name()) : null;
-				if (readsLikeInstructions(name)) return this.refuse(m.crew_recruit_error_name_sentence());
+				if (!text) return null;
+				// Read as a person wrote it: "Você é o Carlos" is Carlos, "nome: Nina" is Nina; a sentence with no name in it
+				// is asked again, never taken whole as the name.
+				const u = nameFrom(text);
+				if (!u?.name)
+					return this.refuse(
+						m.crew_recruit_error_name_none({ example: this.question?.chips?.[0] ?? "Nami" }),
+					);
+				const name = validName(u.name);
+				if (!name) return this.refuse(m.crew_recruit_error_name());
 				if (nameTaken(name, this.takenNames)) return this.refuse(m.crew_recruit_error_name_taken({ name }));
 				d.name = name;
-				return name;
+				await this.takeExtras(u, "name");
+				return text;
 			}
 			case "engine":
 				if (!option) return null;
@@ -426,6 +464,35 @@ export class RecruitFlow {
 			case "offer":
 				return null;
 		}
+	}
+
+	/** What the crewmate says after an answer that gave more than was asked ("" when nothing). */
+	private ack = "";
+
+	/**
+	 * What a sentence gave besides the answer to the question (`asked`): the name, the job, a project. Each is taken when
+	 * it is valid and not already settled, and the crewmate acknowledges what it understood.
+	 */
+	private async takeExtras(u: Understood, asked: "role" | "name"): Promise<void> {
+		const d = this.draft;
+		if (asked === "role" && u.name && !d.name) {
+			const name = validName(u.name);
+			if (name && !nameTaken(name, this.takenNames)) d.name = name;
+		}
+		if (asked === "name" && u.role) {
+			d.roleKey = "other";
+			d.role = u.role.slice(0, ROLE_MAX);
+			this.dress();
+		}
+		if (u.project && !d.project) {
+			const r = await this.checkProject(u.project);
+			if (r.ok) d.project = r.project;
+		}
+		// The name question is always acknowledged (the crewmate takes its name); a job answer only when it named it too.
+		if (d.name && (asked === "name" || u.name))
+			this.ack = u.role
+				? m.crew_recruit_ack_name_role({ name: d.name, role: d.role })
+				: m.crew_recruit_ack_name({ name: d.name });
 	}
 
 	private refuse(error: string): null {

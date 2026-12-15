@@ -1,4 +1,6 @@
 {
+	"crew_recruit_ack_name": "Combinado, sou {name}.",
+	"crew_recruit_ack_name_role": "Combinado, sou {name}. Meu trabalho: {role}.",
 	"crew_recruit_action_change_look": "Mudar visual",
 	"crew_recruit_action_finish": "Concluir configuração",
 	"crew_recruit_action_recruit": "Recrutar",
@@ -10,7 +12,7 @@
 	"crew_recruit_edit_field": "Editar {field}",
 	"crew_recruit_error_create": "Não foi possível recrutar: {reason}",
 	"crew_recruit_error_name": "Um nome tem de 1 a 40 caracteres.",
-	"crew_recruit_error_name_sentence": "Isso parece uma instrução. Um nome tem uma ou duas palavras, como Nami; o que ele deve fazer vai na descrição do trabalho.",
+	"crew_recruit_error_name_none": "Não peguei um nome aí. Escreva só o nome, como {example}, ou escolha um abaixo.",
 	"crew_recruit_error_name_taken": "{name} já está na sua crew. Escolha outro nome.",
 	"crew_recruit_error_project_empty": "Digite uma pasta no crew server ou uma URL git.",
 	"crew_recruit_error_project_git_timeout": "não respondeu a tempo",
@@ -32,6 +34,7 @@
 	"crew_recruit_finish_intro": "A configuração não foi concluída. Confira os detalhes abaixo e conclua.",
 	"crew_recruit_greeting": "Oi! Vamos me preparar. Nada é criado até você confirmar.",
 	"crew_recruit_mode_fixed": "Esta engine não pede aprovação antes, então roda sem supervisão.",
+	"crew_recruit_more_names": "Outros nomes",
 	"crew_recruit_no_role": "Descreva o trabalho",
 	"crew_recruit_offer_intro": "Aqui está a proposta. Mude o que quiser e me recrute.",
 	"crew_recruit_onboarding_primary": "Recrutar um crewmate",

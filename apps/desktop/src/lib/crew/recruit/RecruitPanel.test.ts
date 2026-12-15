@@ -144,3 +144,13 @@ test("an unreachable server says so in the chat with a Retry, and the panel stay
 	await until_(() => button(target, "Fix failing CI"), "the first question after the retry");
 	expect(target.querySelector("[role=alert]")).toBeNull();
 }, 20_000);
+
+// The sidebar reads a failed server again by itself; the conversation waiting on it follows, without a click.
+test("an unreachable server that answers again picks the conversation up by itself", async () => {
+	crew.servers = [{ key: HOST, name: "box", ok: false, conn: "unreachable", crewmates: [] }];
+	const { target } = open();
+	await until_(() => target.querySelector("[role=alert]"), "the crewmate's message");
+	crew.servers = [{ key: HOST, name: "box", ok: true, conn: "ok", crewmates: [] }];
+	await until_(() => button(target, "Fix failing CI"), "the first question after the retry");
+	expect(target.querySelector("[role=alert]")).toBeNull();
+}, 20_000);

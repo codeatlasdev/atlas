@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * ChatThread — the scrolling list of tasks, oldest first: date separators, the "NEW" unread divider, the
-	 * messages still on their way (or not sent), the crewmate's hello when there is nothing yet, a skeleton while it
+	 * messages still on their way (or not sent), the crewmate's hello with its first tasks (FirstTasks) when there is nothing yet, a skeleton while it
 	 * loads, and the "Jump to present" pill when scrolled up. Each task is a TaskMessage. The thread is a log for a
 	 * screen reader that is told only of replies that settled (`chat.announcement`), never of text as it streams.
 	 */
@@ -9,12 +9,10 @@
 	import { ArrowDown } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
-	import { projectName } from "#lib/crew/projectRef.ts";
-	import { startersFor } from "./starters.ts";
 	import type { ChatState } from "./chat.svelte.ts";
+	import FirstTasks from "./FirstTasks.svelte";
 	import TaskMessage from "./TaskMessage.svelte";
 	import ThreadSkeleton from "./ThreadSkeleton.svelte";
 	import { fmtDate, needsDateSeparator } from "./taskView.ts";
@@ -38,14 +36,6 @@
 
 	const grouped = $derived(groupTasks(tasks));
 	const pending = $derived(chat.pending);
-
-	/** Three ways to begin, from what the crewmate is for and what it works on; a chip fills the box and never sends. */
-	const starters = $derived(startersFor(crewmate.role, projectName(crewmate.project)));
-
-	function start(text: string) {
-		chat.prompt = text;
-		chat.focusComposer();
-	}
 
 	// The thread loads after the chat opens (CrewmateView), so the tasks that arrived first had no list to follow.
 	onMount(() => chat.followBottom(true));
@@ -76,19 +66,7 @@
 			{:else if crew.tasksError}
 				{@render loadFailed()}
 			{:else}
-				<div class="empty-thread">
-					<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={72} track />
-					<p class="hello">{m.crew_conv_hello({ name: crewmate.name })}</p>
-					{#if crewmate.role.trim()}
-						<p class="role">{m.crew_conv_my_job({ role: crewmate.role.trim() })}</p>
-					{/if}
-					<p class="intro">{m.crew_conv_intro()}</p>
-					<ul class="starters" aria-label={m.crew_conv_starters_label()}>
-						{#each starters as text (text)}
-							<li><button class="starter" onclick={() => start(text)}>{text}</button></li>
-						{/each}
-					</ul>
-				</div>
+				<FirstTasks {crewmate} {chat} />
 			{/if}
 		{:else}
 			{#if crew.tasksError}{@render loadFailed()}{/if}
@@ -170,49 +148,6 @@
 	}
 	.load-failed-why {
 		overflow-wrap: anywhere;
-	}
-	.empty-thread {
-		margin: auto;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 6px;
-		padding: 40px 0;
-		text-align: center;
-	}
-	.hello {
-		margin: 8px 0 0;
-		font-size: 17px;
-		font-weight: 600;
-		color: var(--ca-text-primary);
-	}
-	.role,
-	.intro {
-		margin: 0;
-		font-size: 14px;
-		color: var(--ca-text-secondary);
-	}
-	.starters {
-		list-style: none;
-		margin: 14px 0 0;
-		padding: 0;
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 8px;
-		max-width: 560px;
-	}
-	.starter {
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-raised, transparent);
-		color: var(--ca-text-primary);
-		border-radius: 16px;
-		padding: 6px 12px;
-		font-size: 12.5px;
-		cursor: default;
-	}
-	.starter:hover {
-		border-color: var(--crew, var(--ca-brand-main));
 	}
 	.sending {
 		opacity: 0.62;

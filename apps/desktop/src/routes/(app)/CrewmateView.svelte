@@ -55,6 +55,10 @@
 		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
 	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first
+	// What ChatThread shows as the first-task card (FirstTasks): nothing yet, loaded, nothing on its way.
+	const firstTasks = $derived(
+		tasks.length === 0 && chat.pending.length === 0 && !crew.tasksLoading && !crew.tasksError,
+	);
 	const unreadIdx = $derived(unreadDividerIndex(orderedTasks, crew.unreadMark));
 	// The open chat is being read: what arrives in it is never left unread (no dot on its row, no divider next time).
 	$effect(() => {
@@ -192,27 +196,30 @@
 				>
 					{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
 				</Lazy>
-				<Composer
-					bind:value={chat.prompt}
-					{placeholder}
-					disabled={status === "archived" || !hostOnline}
-					label={m.crew_workspace_crewmate_view_task_prompt_label()}
-					hook="task"
-					working={crewmate.state === "working" || crewmate.state === "needs_you"}
-					onstop={crewmate.running_task ? () => void chat.stop() : undefined}
-					{stopping}
-					onfiles={(files) => void chat.attach(files)}
-					dictation={chat.dictation}
-					dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
-					images={chat.images}
-					onremoveimage={(i) => chat.removeImage(i)}
-					queued={queuedCount}
-					onsend={() => void chat.send()}
-				>
-					{#snippet footer()}
-						<span class="foot-controls"><ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} /></span>
-					{/snippet}
-				</Composer>
+				<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
+				{#if !firstTasks || chat.writing}
+					<Composer
+						bind:value={chat.prompt}
+						{placeholder}
+						disabled={status === "archived" || !hostOnline}
+						label={m.crew_workspace_crewmate_view_task_prompt_label()}
+						hook="task"
+						working={crewmate.state === "working" || crewmate.state === "needs_you"}
+						onstop={crewmate.running_task ? () => void chat.stop() : undefined}
+						{stopping}
+						onfiles={(files) => void chat.attach(files)}
+						dictation={chat.dictation}
+						dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
+						images={chat.images}
+						onremoveimage={(i) => chat.removeImage(i)}
+						queued={queuedCount}
+						onsend={() => void chat.send()}
+					>
+						{#snippet footer()}
+							<span class="foot-controls"><ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} /></span>
+						{/snippet}
+					</Composer>
+				{/if}
 			{/if}
 		</div>
 	{/if}

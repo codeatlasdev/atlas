@@ -8,10 +8,15 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // scroll that follows the bottom. Only the Tauri boundary (and the browser's ResizeObserver) is stubbed.
 let gate: PromiseWithResolvers<unknown> | undefined;
 const calls: string[] = [];
+/** The prompts that reached hostd's `crewmate_task`. */
+const sent: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
-	invoke: async (_cmd: string, a: { cmd: string }) => {
+	invoke: async (_cmd: string, a: { cmd: string; args?: { prompt?: string } }) => {
 		calls.push(a.cmd);
-		if (a.cmd === "crewmate_task") return gate ? gate.promise : Promise.reject(new Error("offline"));
+		if (a.cmd === "crewmate_task") {
+			sent.push(a.args?.prompt ?? "");
+			return gate ? gate.promise : Promise.reject(new Error("offline"));
+		}
 		return { tasks: [] };
 	},
 }));
@@ -52,6 +57,7 @@ const mate = (extra = {}) => ({
 let done: (() => void) | undefined;
 beforeEach(() => {
 	calls.length = 0;
+	sent.length = 0;
 	observers.length = 0;
 	gate = undefined;
 	crew.tasks = [];
@@ -110,7 +116,7 @@ describe("an empty thread", () => {
 		const { target } = setup();
 		expect(text(target)).toContain("Hi, I'm Ada.");
 		expect(text(target)).toContain("My job: Review every PR");
-		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
+		const chips = [...target.querySelectorAll(".starter .ask-opt-title")].map((b) => b.textContent);
 		expect(chips).toEqual([
 			"Review the newest pull request in atlas",
 			"List the open pull requests in atlas that need a review",
@@ -123,7 +129,7 @@ describe("an empty thread", () => {
 		const { target } = setup({
 			crewmate: mate({ role: "Fix failing CI", project: { kind: "path", path: "/srv/demo-app" } }),
 		});
-		const chips = [...target.querySelectorAll(".starter")].map((b) => b.textContent);
+		const chips = [...target.querySelectorAll(".starter .ask-opt-title")].map((b) => b.textContent);
 		expect(chips).toEqual([
 			"Look at the last failing CI run in demo-app",
 			"Find flaky tests in demo-app",
@@ -139,13 +145,95 @@ describe("an empty thread", () => {
 		expect(text(target)).toContain("What should we start with?");
 	});
 
-	test("a starter fills the message box and sends nothing", async () => {
+	// A job in the person's own words ("Revisar os PRs do atlas") is the first thing to offer: it is what it is for.
+	test("a crewmate with a job in its own words offers that job as its first task", () => {
+		const { target } = setup({ crewmate: mate({ project: undefined, role: "Revisar os PRs do atlas" }) });
+		const starters = [...target.querySelectorAll(".starter")].map((b) =>
+			text(b.querySelector(".ask-opt-title")),
+		);
+		expect(starters[0]).toBe("Revisar os PRs do atlas");
+		expect(starters).toHaveLength(3);
+	});
+
+	test("the hello is the crewmate's own bubble, and the starters are a lettered card ending in Other…", () => {
+		const { target } = setup();
+		const hello = target.querySelector(".msg-in .bubble.in");
+		expect(text(hello)).toContain("Hi, I'm Ada.");
+		expect(text(hello)).toContain("My job: Review every PR");
+		const card = target.querySelector(".ask-card");
+		expect(card.getAttribute("aria-label")).toBe("Ways to start");
+		expect([...card.querySelectorAll(".ask-key")].map((k) => k.textContent)).toEqual(["A", "B", "C", "D"]);
+		expect(text(card.querySelector(".ask-option:last-of-type"))).toContain("Other");
+	});
+
+	test("picking B sends exactly B's words as the first task, once, and the card is gone", async () => {
+		gate = Promise.withResolvers();
 		const { target, chat } = setup();
+		const [, b] = target.querySelectorAll(".starter");
+		b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		b.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		await settle();
+		expect(sent).toEqual(["List the open pull requests in atlas that need a review"]);
+		expect(chat.prompt).toBe("");
+		expect(target.querySelector(".ask-card")).toBeNull();
+		expect(target.querySelector(".pending-send .bubble").textContent).toBe(
+			"List the open pull requests in atlas that need a review",
+		);
+	});
+
+	test("a draft already typed stays in the box when a starter is picked", async () => {
+		gate = Promise.withResolvers();
+		const { target, chat } = setup();
+		chat.prompt = "something else";
 		target.querySelector(".starter").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 		await settle();
-		expect(chat.prompt).toBe("Review the newest pull request in atlas");
-		expect(calls).not.toContain("crewmate_task");
-		expect(chat.pending).toEqual([]);
+		expect(sent).toEqual(["Review the newest pull request in atlas"]);
+		expect(chat.prompt).toBe("something else");
+	});
+
+	test("Other… puts the cursor in the message box and sends nothing", async () => {
+		const { target, chat } = setup();
+		const box = document.createElement("textarea");
+		box.dataset.composer = "task";
+		target.append(box);
+		const other = target.querySelector(".ask-card .ask-option:last-of-type");
+		other.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		await settle();
+		expect(document.activeElement).toBe(box);
+		expect(sent).toEqual([]);
+		expect(chat.prompt).toBe("");
+		expect(target.querySelector(".ask-card")).not.toBeNull();
+	});
+
+	test("the card never comes back once the crewmate has a task, or a message on its way", async () => {
+		const first = setup({ tasks: [task("t1", "done", { result: "ok" })] });
+		expect(first.target.querySelector(".ask-card")).toBeNull();
+		done();
+		const second = setup();
+		second.chat.prompt = "hi";
+		gate = Promise.withResolvers();
+		void second.chat.send();
+		await settle();
+		expect(second.target.querySelector(".ask-card")).toBeNull();
+	});
+
+	test("B on the keyboard picks B, but not while a draft is in the box or a field has the focus", async () => {
+		gate = Promise.withResolvers();
+		const { target, chat } = setup();
+		const press = (key: string, on: EventTarget = document.body) =>
+			on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		chat.prompt = "typing b";
+		press("b");
+		const field = document.createElement("input");
+		target.append(field);
+		chat.prompt = "";
+		press("b", field);
+		press("x");
+		await settle();
+		expect(sent).toEqual([]);
+		press("b");
+		await settle();
+		expect(sent).toEqual(["List the open pull requests in atlas that need a review"]);
 	});
 
 	test("while it loads there is a skeleton, not a line of text, and no hello yet", () => {

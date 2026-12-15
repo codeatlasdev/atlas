@@ -322,7 +322,9 @@
 		<div class="foot">
 			{@render footer?.()}
 			{#if showSteerHint}
-				<div class="steer-hint">{m.crew_chat_composer_hint_steer({ send_key: steerHintSendKey, queue_key: steerHintQueueKey })}</div>
+				<div class="steer-hint">
+					{m.crew_chat_composer_hint_steer({ send_key: steerHintSendKey, queue_key: steerHintQueueKey })}
+				</div>
 			{:else if queued > 0}
 				<div class="queue-hint">{m.crew_chat_composer_queued_tasks({ count: queued })}</div>
 			{/if}
@@ -482,8 +484,12 @@
 		animation: hint-fadein 120ms ease both;
 	}
 	@keyframes hint-fadein {
-		from { opacity: 0; }
-		to { opacity: 1; }
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 	.sr-only {
 		position: absolute;

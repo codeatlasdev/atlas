@@ -2,10 +2,20 @@
 	/**
 	 * SidebarFooter — the crew server pill. With no crew server the pill is the "Add a crew server" call to action (it
 	 * opens the setup at the connect step); otherwise it opens a menu (integrations, every crew server with its own
-	 * status, pause all, settings, help). The menu is the kit's, so it takes focus, the arrows and Escape like every other.
+	 * status, pause all, settings, what's new, help; a dot on the pill and the item says there is news after an update). The menu is the kit's, so it takes focus, the arrows and Escape like every other.
 	 */
 	import { untrack } from "svelte";
-	import { Settings, CircleHelp, Plug2, Pause, Play, Plus, RotateCw, FolderPlus } from "@lucide/svelte";
+	import {
+		Settings,
+		CircleHelp,
+		Plug2,
+		Pause,
+		Play,
+		Plus,
+		RotateCw,
+		FolderPlus,
+		Sparkles,
+	} from "@lucide/svelte";
 	import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
@@ -14,6 +24,7 @@
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
+	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -67,6 +78,7 @@
 						<span class="server-dot" class:online={allOnline} aria-hidden="true"></span>
 						<span class="footer-server-name">{remoteServers[0].name}</span>
 						{#if paused}<span class="paused-tag">{m.crew_workspace_sidebar_footer_paused()}</span>{/if}
+						{#if whatsNew.unseen}<span class="news-dot" aria-hidden="true"></span>{/if}
 					</button>
 				{/snippet}
 				<DropdownMenuItem onclick={onintegrations}>
@@ -120,6 +132,11 @@
 				<DropdownMenuItem onclick={onsettings}>
 					{#snippet icon()}<Settings size={13} />{/snippet}
 					{m.crew_workspace_sidebar_footer_crew_server_settings()}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => whatsNew.open()}>
+					{#snippet icon()}<Sparkles size={13} />{/snippet}
+					{m.crew_workspace_sidebar_footer_whats_new()}
+					{#if whatsNew.unseen}<span class="news-dot news-dot--item" aria-hidden="true"></span>{/if}
 				</DropdownMenuItem>
 				<DropdownMenuItem onclick={onhelp}>
 					{#snippet icon()}<CircleHelp size={13} />{/snippet}
@@ -205,6 +222,17 @@
 	}
 	.server-dot.online {
 		background: var(--ca-semantic-success, #2f9e44);
+	}
+	.news-dot {
+		flex: none;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--ca-brand-main);
+		margin-left: auto;
+	}
+	.news-dot--item {
+		margin-left: 8px;
 	}
 	.integration-status {
 		margin-left: auto;

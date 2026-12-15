@@ -13,6 +13,7 @@
 	"crew_workspace_sidebar_footer_server_online": "Online",
 	"crew_workspace_sidebar_footer_server_unreachable": "Can't reach",
 	"crew_workspace_sidebar_footer_servers": "Crew servers",
+	"crew_workspace_sidebar_footer_whats_new": "What's new in the Crew",
 	"crew_workspace_sidebar_group_empty": "No crewmates in this group yet",
 	"crew_workspace_sidebar_group_more": "More actions for group {name}",
 	"crew_workspace_sidebar_group_pause": "Pause group {name}",

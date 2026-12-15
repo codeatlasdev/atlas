@@ -20,6 +20,7 @@
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import { fmtTime, formatApprovalInput, inputOmitted, moreBelow } from "./taskView.ts";
+	import { approvalHeadline } from "./approvalHeadline.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { ChatState } from "./chat.svelte.ts";
@@ -83,6 +84,11 @@
 		ro.observe(box);
 		return () => ro.disconnect();
 	});
+	/**
+	 * The call in plain words, for the calls that have one. Not for an input that was left out of the event: Allow waits for
+	 * the whole input to be on screen, and a line read from a part of it would stand in for what the person has not seen.
+	 */
+	const headline = $derived(omitted ? null : approvalHeadline(pa.tool_name ?? "", pa.tool_input));
 	const failed = $derived(loadError?.req === pa.req ? loadError : undefined);
 	const canAllow = $derived(!omitted || full !== undefined);
 	/**
@@ -151,9 +157,20 @@
 {:else}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div class="approval-bubble" role="alert" in:embedIn {onkeydown}>
-		<div class="approval-tool">
-			{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
-		</div>
+		{#if headline}
+			<div class="approval-tool approval-headline">{headline}</div>
+			<details class="approval-raw">
+				<summary>{m.common_details()}</summary>
+				<div class="approval-tool">
+					{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
+				</div>
+				{@render inputBox()}
+			</details>
+		{:else}
+			<div class="approval-tool">
+				{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
+			</div>
+		{/if}
 		{#if omitted}
 			<div class="approval-rail">
 				{m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) })}
@@ -168,14 +185,17 @@
 			{:else}
 				<div class="approval-rail">{m.crew_chat_approval_input_loading()}</div>
 			{/if}
-		{:else}
+		{:else if !headline}
 			{@render inputBox()}
 		{/if}
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
 		{/if}
 		{#if pa.rule}
-			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.id })}</div>
+			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.label || pa.rule.id })}</div>
+			{#if pa.rule.reason}
+				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
+			{/if}
 		{/if}
 		{#if pa.reasked_after_restart}
 			<div class="approval-rail">{m.crew_permission_reasked()}</div>
@@ -239,6 +259,20 @@
 	.approval-tool {
 		font-weight: 600;
 		margin-bottom: 6px;
+	}
+	.approval-raw summary {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.approval-raw[open] .approval-tool {
+		margin-top: 6px;
+	}
+	.approval-headline {
+		word-break: break-word;
+	}
+	.approval-rule-reason {
+		margin-top: -2px;
 	}
 	.approval-input {
 		font-family: var(--ca-font-mono, monospace);

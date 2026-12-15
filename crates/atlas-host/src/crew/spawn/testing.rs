@@ -260,7 +260,7 @@ pub fn tool(name: &str) -> Option<String> {
 }
 
 pub fn rig() -> Rig {
-    rig_with(server::Memory::Off("tests run without a cgroup".into()))
+    rig_with(server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()))
 }
 
 /// [`rig`] whose helper reports `memory` (see [`server::Memory::Verdict`]).
@@ -271,7 +271,7 @@ pub fn rig_with(memory: server::Memory) -> Rig {
 /// [`rig`] whose helper asks `egress` whether the firewall is in place ([`server::Config::egress`]).
 pub fn rig_with_egress(egress: fn() -> io::Result<()>) -> Rig {
     rig_full(
-        server::Memory::Off("tests run without a cgroup".into()),
+        server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()),
         egress,
     )
 }
@@ -407,9 +407,10 @@ impl Rig {
         out
     }
 
-    /// Hooks, in the crewmate's own `~/.gitconfig`, that record the environment of every git process that runs
-    /// them (clone's `post-checkout`, a fetch's `reference-transaction`, a pull's `post-merge`): what a crewmate's
-    /// code sees of the git hostd asks for. Returns the file they append to.
+    /// Hooks, in the global configuration of the git hostd runs for the crewmate (`crew-runtime/gitconfig`: its own `~/.gitconfig` is
+    /// not read, #1004), that record the environment of every git process that runs them (clone's `post-checkout`, a fetch's
+    /// `reference-transaction`, a pull's `post-merge`): what a crewmate's code sees of the git hostd asks for. Returns the file
+    /// they append to.
     pub fn env_recording_hooks(&self) -> PathBuf {
         let log = self.cm.join("env.log");
         let hooks = self.cm.join("hooks");
@@ -419,8 +420,9 @@ impl Rig {
             std::fs::write(&h, format!("#!/bin/sh\nenv >> {}\n", log.display())).unwrap();
             std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::create_dir_all(self.cm.join("crew-runtime")).unwrap();
         std::fs::write(
-            self.cm.join("home/.gitconfig"),
+            self.cm.join("crew-runtime/gitconfig"),
             format!("[core]\n\thooksPath = {}\n", hooks.display()),
         )
         .unwrap();
@@ -435,4 +437,18 @@ impl Rig {
             .map(str::to_string)
             .collect()
     }
+}
+
+/// A test that needs a kernel feature this machine lacks (root, systemd as PID 1, Landlock) says so (`skipped: <why>`) and passes, as a
+/// developer's machine may have none of them. CI sets `ATLAS_REQUIRE_KERNEL_TESTS=1` in the jobs that must have them (the root job, and
+/// the ordinary Linux job for the Landlock tests): there a skip is a failure, so a runner that loses systemd or Landlock turns the job red
+/// instead of leaving the checks of the sandbox unrun.
+#[cfg(target_os = "linux")]
+pub(crate) fn skipped(why: std::fmt::Arguments<'_>) {
+    assert!(
+        std::env::var_os("ATLAS_REQUIRE_KERNEL_TESTS").is_none(),
+        "skipped: {why} (ATLAS_REQUIRE_KERNEL_TESTS is set: this job must run the test)"
+    );
+    // i18n-ignore: test output
+    eprintln!("skipped: {why}");
 }

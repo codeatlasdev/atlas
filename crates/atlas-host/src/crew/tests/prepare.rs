@@ -218,7 +218,7 @@ async fn a_task_cancelled_while_its_checkout_finishes_never_starts_the_agent() {
             "git-slow",
             "sleep 3\nfor a in \"$@\"; do last=\"$a\"; done\n\
              case \"$1\" in\n  clone) mkdir -p \"$last/.git\";;\n  worktree) mkdir -p \"$7/.git\" 2>/dev/null; for a in \"$@\"; do w=\"$a\"; done; \
-             mkdir -p \"$w/.git\" ;;\n  rev-parse) echo origin/main;;\nesac\nexit 0",
+             mkdir -p \"$w/.git\" ;;\n  rev-parse) echo origin/main;;\n  ls-remote) printf 'ref: refs/heads/main\\tHEAD\\n';;\nesac\nexit 0",
         );
         *TEST_GIT_PROGRAM.lock() = Some(slow_git.to_string_lossy().into_owned());
         let agent = marker_agent(tmp.path(), &marker);
@@ -324,7 +324,7 @@ async fn two_projects_on_different_repos_prepare_concurrently() {
         &format!(
             "case \"$*\" in\n  *repo-a*) echo $$ >> \"{p}\"; sleep 300 & wait;;\nesac\n\
              for a in \"$@\"; do last=\"$a\"; done\n\
-             case \"$1\" in\n  clone) mkdir -p \"$last/.git\";;\n  worktree) if [ \"$2\" = add ]; then for a in \"$@\"; do w=\"$p\"; p=\"$a\"; done; mkdir -p \"$w/.git\"; fi;;\n  rev-parse) echo origin/main;;\nesac\nexit 0",
+             case \"$1\" in\n  clone) mkdir -p \"$last/.git\";;\n  worktree) if [ \"$2\" = add ]; then for a in \"$@\"; do w=\"$p\"; p=\"$a\"; done; mkdir -p \"$w/.git\"; fi;;\n  rev-parse) echo origin/main;;\n  ls-remote) printf 'ref: refs/heads/main\\tHEAD\\n';;\nesac\nexit 0",
             p = tmp.path().join("git.pid").display()
         ),
     );

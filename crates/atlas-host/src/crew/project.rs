@@ -166,13 +166,14 @@ pub(crate) async fn fetch(
         } else {
             leave_the_mirror(work_dir, git).await;
         }
-        let _ = git_out(
-            git,
-            Some(work_dir),
-            &fetch_args("fetch", &upload_pack),
-            true,
-        )
-        .await;
+        // The refspec is given here: the clone's configuration has none for `origin`, so that a task's own fetch (which gets one from
+        // the helper, into a namespace of its own) never writes the refs hostd fetches (#1004, N3).
+        let mut args = fetch_args("fetch", &upload_pack);
+        args.extend(["origin", ORIGIN_REFSPEC]);
+        if let Err(e) = git_out(git, Some(work_dir), &args, true).await {
+            // i18n-ignore: log
+            eprintln!("atlas crew: fetch in {} failed: {e}", work_dir.display());
+        }
     } else {
         // Find the shared (main) worktree via `git worktree list --porcelain`.
         let list = git_out(
@@ -228,9 +229,20 @@ async fn leave_the_mirror(work_dir: &Path, git: &Git) {
     .await;
 }
 
+/// The directory below `refs/remotes` that holds the remote-tracking refs of each task that has a worktree of its own:
+/// `refs/remotes/atlas-task/<task>/<branch>`, the only ones its `git fetch` and `git push` may write (`spawn::sandbox::remote_env`).
+pub const TASK_REMOTES: &str = "atlas-task";
+
+/// What hostd fetches from `origin` into the clone: the remote's branches, under the names every task starts from.
+const ORIGIN_REFSPEC: &str = "+refs/heads/*:refs/remotes/origin/*";
+
 /// `<sub> --quiet [--upload-pack=<cmd>]`: the crewmate's reads of hostd's mirror name the command that may serve it.
 fn fetch_args<'a>(sub: &'a str, upload_pack: &'a Option<String>) -> Vec<&'a str> {
     let mut args = vec![sub, "--quiet"];
+    // No tags: a tag of the remote's could be named like a branch hostd starts from (round 4, H1).
+    if sub == "fetch" {
+        args.push("--no-tags");
+    }
     if let Some(u) = upload_pack {
         args.push("--upload-pack");
         args.push(u);
@@ -286,7 +298,20 @@ pub async fn start_task(
     mirror: Option<&Mirror>,
     t: &TaskStart<'_>,
 ) -> Result<Vec<String>, String> {
-    fetch(work, git, mirror).await?;
+    start_task_at(work, work, git, mirror, t).await
+}
+
+/// [`start_task`] where the fetches run in `fetch_in`: the crewmate's clone for a task's own worktree, so what is fetched lands in
+/// the clone's objects (a task's git writes the objects it makes to a store of its own, `spawn::sandbox::object_env`) and every
+/// later task finds it.
+async fn start_task_at(
+    work: &Path,
+    fetch_in: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    t: &TaskStart<'_>,
+) -> Result<Vec<String>, String> {
+    fetch(fetch_in, git, mirror).await?;
     if t.resume {
         return Ok(vec![]);
     }
@@ -297,6 +322,10 @@ pub async fn start_task(
         ));
     }
     let g = Tree { git, work };
+    let fetcher = Tree {
+        git,
+        work: fetch_in,
+    };
 
     // The base: the PR's branch (fetched by name when the general fetch did not bring it), the project's, the default.
     let mut base = None;
@@ -307,7 +336,7 @@ pub async fn start_task(
             let refspec = format!("{p}:{remote_ref}");
             let mut args = fetch_args("fetch", &upload_pack);
             args.extend(["origin", &refspec]);
-            let _ = g.out(&args, true).await;
+            let _ = fetcher.out(&args, true).await;
         }
         if g.has_ref(&remote_ref).await {
             base = Some(p.to_string());
@@ -316,11 +345,7 @@ pub async fn start_task(
     let base = match (base, t.branch) {
         (Some(b), _) => b,
         (None, Some(b)) => b.to_string(),
-        (None, None) => g
-            .out(&["rev-parse", "--abbrev-ref", "origin/HEAD"], false)
-            .await?
-            .trim_start_matches("origin/")
-            .to_string(),
+        (None, None) => remote_default_branch(&fetcher, mirror).await?,
     };
     let local = match t.task_branch {
         Some(own) => format!("{own}/{base}"),
@@ -330,18 +355,7 @@ pub async fn start_task(
 
     // A worktree made for this task has nothing to keep: straight to its base.
     if t.task_branch.is_some() {
-        g.out(
-            &[
-                "checkout",
-                "-q",
-                "-B",
-                &local,
-                "--track",
-                &format!("origin/{base}"),
-            ],
-            true,
-        )
-        .await?;
+        checkout_base(&g, git, &local, &base).await?;
         return Ok(vec![]);
     }
 
@@ -352,28 +366,72 @@ pub async fn start_task(
     let mut kept = vec![];
     // i18n-ignore: git commit message, machine output
     let msg = "Atlas crew: what the previous task left in the work tree";
-    kept.extend(g.keep_what_is_left(&wanted, msg).await?);
+    kept.extend(g.keep_what_is_left(&wanted, msg, None).await?);
     let local_ref = format!("refs/heads/{local}");
-    if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix)).await {
+    if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix), None).await {
         let name = g.free_branch(&wanted).await?;
         g.out(&["checkout", "-q", "-b", &name, &local], false)
             .await?;
         kept.push(name);
     }
 
-    g.out(
-        &[
-            "checkout",
-            "-q",
-            "-B",
-            &local,
-            "--track",
-            &format!("origin/{base}"),
-        ],
-        true,
-    )
-    .await?;
+    checkout_base(&g, git, &local, &base).await?;
     Ok(kept)
+}
+
+/// Put the tree on branch `local`, reset to hostd's `origin/<base>` (the ref hostd fetched, which no task can write), tracking it.
+/// For a crewmate that runs as its own user, git cannot set the tracking up itself (it looks for a fetch refspec of the remote in
+/// the clone's configuration, which has none: a task fetches into a namespace of its own, #1004 N3), so the two keys are written.
+async fn checkout_base(g: &Tree<'_>, git: &Git, local: &str, base: &str) -> Result<(), String> {
+    // The full name: `origin/<base>` also names `refs/tags/origin/<base>` and `refs/heads/origin/<base>`, which git prefers (a tag
+    // pushed to the remote, or a ref an unconfined task wrote, would choose what every task starts from; #1004, round 4 H1).
+    let start = format!("refs/remotes/origin/{base}");
+    if !git.is_crewmate() {
+        return g
+            .out(&["checkout", "-q", "-B", local, "--track", &start], true)
+            .await
+            .map(|_| ());
+    }
+    g.out(&["checkout", "-q", "-B", local, "--no-track", &start], true)
+        .await?;
+    let merge = format!("refs/heads/{base}");
+    for (suffix, value) in [("remote", "origin"), ("merge", merge.as_str())] {
+        g.out(
+            &[
+                "config",
+                "--local",
+                &format!("branch.{local}.{suffix}"),
+                value,
+            ],
+            false,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// The branch the remote says is its default: asked of the remote, never read from `refs/remotes/origin/HEAD` (a ref a task could
+/// have pointed at a branch of its own choosing, #1004 N3).
+async fn remote_default_branch(
+    fetcher: &Tree<'_>,
+    mirror: Option<&Mirror>,
+) -> Result<String, String> {
+    let upload_pack = mirror.map(Mirror::upload_pack);
+    let mut args = vec!["ls-remote", "--symref"];
+    if let Some(u) = &upload_pack {
+        args.extend(["--upload-pack", u]);
+    }
+    args.extend(["origin", "HEAD"]);
+    let out = fetcher.out(&args, true).await.map_err(|e| {
+        format!("the remote was not asked for its default branch ({e}); set the project's branch")
+    })?;
+    out.lines()
+        .find_map(|l| l.strip_prefix("ref: refs/heads/")?.split('\t').next())
+        .filter(|b| !b.is_empty() && !b.starts_with('-'))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "the remote's HEAD is not a branch (detached): set the project's branch".to_string()
+        })
 }
 
 /// The local branch of the worktree made for `task_id` of `crewmate_id` (its base follows, see [`TaskStart::task_branch`]).
@@ -395,9 +453,16 @@ pub async fn start_task_tree(
 ) -> Result<Vec<String>, String> {
     let lock = checkout_lock(main);
     let _one_at_a_time = lock.lock().await;
+    // The tasks of this clone are confined from here on: what an unconfined one left in its config is not theirs to run.
+    if git.is_crewmate() {
+        seal_clone(main, git).await?;
+    }
     // tree-access: stat of the task's own entry under `tasks/`
     if !tree.join(".git").exists() {
         let tree_str = tree.to_string_lossy().into_owned();
+        // An entry left by a crash names this task: `worktree add` would call the new one `<task>1`, and git for the task
+        // (the helper pins it to `worktrees/<task>`, the write sandbox grants it) would not find it.
+        let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
         git_out(
             git,
             Some(main),
@@ -406,7 +471,141 @@ pub async fn start_task_tree(
         )
         .await?;
     }
-    start_task(tree, git, mirror, t).await
+    start_task_at(tree, main, git, mirror, t).await
+}
+
+/// Whether the clone's config key `key` (`section.name` or `section.subsection.name`, as `config --list --name-only` prints it)
+/// is one hostd or git sets: the repository's format and extensions (not `worktreeConfig`), where `origin` is, branch tracking, the
+/// author. No other remote is kept. A remote's fetch refspec
+/// is not kept: hostd names it on each fetch, and a task's own fetch gets one that lands in its own namespace (#1004, N3). Anything else
+/// (a program git runs: `core.fsmonitor`, `core.sshCommand`, filters, `credential.helper`, `alias.*`, `include.path`,
+/// `remote.<n>.uploadpack`, `url.<base>.insteadOf`, `http.*`) is not.
+fn clone_config_kept(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    let (Some((section, rest)), Some((_, name))) = (key.split_once('.'), key.rsplit_once('.'))
+    else {
+        return false;
+    };
+    // A subsection's own name keeps its case in git, but only the shape matters here: `section.sub.name`.
+    let has_sub = rest.contains('.');
+    // `remote.<sub>.url`: only `origin`, the one remote hostd made.
+    let origin = rest.strip_suffix(&format!(".{name}")) == Some("origin");
+    matches!(
+        (section, has_sub, name),
+        (
+            "core",
+            false,
+            "repositoryformatversion"
+                | "filemode"
+                | "bare"
+                | "logallrefupdates"
+                | "ignorecase"
+                | "precomposeunicode"
+                | "symlinks"
+                | "autocrlf"
+                | "eol"
+                | "safecrlf",
+        ) | ("branch", true, "remote" | "merge" | "rebase" | "description")
+            | ("user", false, "name" | "email")
+    ) || (section == "remote" && has_sub && origin && matches!(name, "url" | "pushurl"))
+        // The repository's own extensions (its object format, a partial clone's promisor) are kept; `extensions.worktreeConfig` is
+        // not: with it every task's `config.worktree` would be read by the git hostd runs unconfined (#1004, N5).
+        || (section == "extensions" && !has_sub && name != "worktreeconfig")
+}
+
+/// The clone's `.git/config` after unconfined tasks may have written it (#1004): every key that is not [`clone_config_kept`]
+/// is removed, and `core.hooksPath` and `core.fsmonitor` are pinned off, so no hook or program of that file runs in any
+/// task's git. Run (by the crewmate, through the helper) before a worktree is made for a task. A helper older than the
+/// `config` request has no write sandbox either, and the call is skipped.
+pub async fn seal_clone(main: &Path, git: &Git) -> Result<(), String> {
+    let list = match git_out(
+        git,
+        Some(main),
+        &["config", "--local", "--list", "--name-only"],
+        false,
+    )
+    .await
+    {
+        Ok(l) => l,
+        Err(e) if e.contains("subcommand not allowed") => return Ok(()),
+        Err(e) => return Err(format!("the clone's config could not be read: {e}")),
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for key in list.lines().filter(|k| !k.is_empty() && seen.insert(*k)) {
+        if !clone_config_kept(key) {
+            git_out(
+                git,
+                Some(main),
+                &["config", "--local", "--unset-all", key],
+                false,
+            )
+            .await
+            .map_err(|e| format!("the clone's config key {key} was not removed: {e}"))?;
+        }
+    }
+    for pinned in [
+        ["config", "--local", "core.hooksPath", "/dev/null"],
+        ["config", "--local", "core.fsmonitor", "false"],
+    ] {
+        git_out(git, Some(main), &pinned, false)
+            .await
+            .map_err(|e| format!("the clone's config was not pinned: {e}"))?;
+    }
+    Ok(())
+}
+
+/// What `origin` of the clone is, as hostd knows it, before a task gets a worktree of its own: a URL an unconfined task wrote there
+/// (a repository of its own, whose `upload-pack` every confined task's fetch would run) is put back. `url` is the project's. With a
+/// `mirror` hostd's own sets both URLs on each fetch ([`fetch`]) and nothing more is needed; otherwise the fetch URL is kept when it
+/// is one of the forms of the project's (it is rewritten to `https` when the crewmate has a GitHub App token, `use_project_origin`),
+/// else the project's `https` form, and a push URL that is not one of them is removed.
+pub async fn pin_origin(
+    main: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    url: &str,
+) -> Result<(), String> {
+    if mirror.is_some() {
+        return Ok(());
+    }
+    let https = ssh_to_https(url);
+    let mut known = vec![url.to_string(), https.clone()];
+    if let Some(repo) = parse_github_repo(&https) {
+        known.push(format!("https://github.com/{repo}.git"));
+    }
+    let current = git_out(git, Some(main), &["remote", "get-url", "origin"], false)
+        .await
+        .unwrap_or_default();
+    if !known.iter().any(|k| *k == current.trim()) {
+        git_out(
+            git,
+            Some(main),
+            &["remote", "set-url", "origin", &https],
+            false,
+        )
+        .await
+        .map_err(|e| format!("origin was not put back to the project's: {e}"))?;
+    }
+    // `get-url --push` says the fetch URL when there is no push URL of its own.
+    let push = git_out(
+        git,
+        Some(main),
+        &["remote", "get-url", "--push", "origin"],
+        false,
+    )
+    .await
+    .unwrap_or_default();
+    if !known.iter().any(|k| *k == push.trim()) {
+        git_out(
+            git,
+            Some(main),
+            &["config", "--local", "--unset-all", "remote.origin.pushurl"],
+            false,
+        )
+        .await
+        .map_err(|e| format!("a push URL of origin was not removed: {e}"))?;
+    }
+    Ok(())
 }
 
 /// End of a task that had a worktree of its own: what is left in it (edits, new files, commits no remote has) goes on a
@@ -426,9 +625,17 @@ pub async fn remove_task_tree(
     let _one_at_a_time = lock.lock().await;
     let g = Tree { git, work: tree };
     let wanted = format!("crew/{crewmate_id}/leftover-{}", ref_part(task_id));
+    // What the task left is built inside its own sandbox and put on its branch from the clone, which no task can write: nothing
+    // hostd runs here writes in the task's git directory, which the task can fill with links (#1004, N2). What the task committed
+    // is in its own object store, which goes with the worktree: the clone fetches it first, from the store, and git hashes
+    // everything it receives (an object the task rewrote cannot come in under another's name).
     // i18n-ignore: git commit message, machine output
     let kept = g
-        .keep_what_is_left(&wanted, "Atlas crew: what the task left in its work tree")
+        .keep_what_is_left(
+            &wanted,
+            "Atlas crew: what the task left in its work tree",
+            Some(Via { main, task_id }),
+        )
         .await?;
     let tree_str = tree.to_string_lossy().into_owned();
     git_out(
@@ -439,6 +646,26 @@ pub async fn remove_task_tree(
     )
     .await?;
     let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
+    // Its remote-tracking namespace goes with it (nothing else reads it).
+    let ns = format!("refs/remotes/{TASK_REMOTES}/{task_id}/");
+    if let Ok(refs) = git_out(
+        git,
+        Some(main),
+        &["for-each-ref", "--format=%(refname)", &ns],
+        false,
+    )
+    .await
+    {
+        for r in refs.lines().filter(|r| !r.is_empty()) {
+            let _ = git_out(
+                git,
+                Some(main),
+                &["update-ref", "--no-deref", "-d", r],
+                false,
+            )
+            .await;
+        }
+    }
     // The task's own branch only held what the leftover branch (or the remote) has by now.
     let mut undeleted = vec![];
     let pattern = format!("refs/heads/{}/", task_branch(crewmate_id, task_id));
@@ -463,6 +690,52 @@ pub async fn remove_task_tree(
     Ok(Released { kept, undeleted })
 }
 
+/// Fetch the commit `tip` (what the task left, built in its sandbox) from the task's object store into the clone `main`.
+/// `upload-pack` is given without the store's `core.alternateRefsCommand` (the task writes that file, and git would run the
+/// command as the crewmate).
+async fn import_task_objects(
+    main: &Path,
+    tip: &str,
+    git: &Git,
+    task_id: &str,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (main, tip, git, task_id);
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let store = main
+            .join(".git/worktrees")
+            .join(task_id) // tree-access: a path below the crewmate's clone, made by the helper
+            .join("atlas-repo.git");
+        // tree-access: existence of the task's own store (made by the helper); nothing is read
+        if !store.is_dir() {
+            return Ok(());
+        }
+        let store = store.to_string_lossy().into_owned();
+        git_out(
+            git,
+            Some(main),
+            &[
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--upload-pack",
+                "git -c core.alternateRefsCommand= upload-pack",
+                &store,
+                tip,
+            ],
+            false,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("the task's commits could not be copied into the clone: {e}"))
+    }
+}
+
 /// What [`remove_task_tree`] leaves to say.
 #[derive(Debug, Default)]
 pub struct Released {
@@ -470,6 +743,12 @@ pub struct Released {
     pub kept: Option<String>,
     /// The task's own branches that could not be deleted, with git's (or the helper's) reason.
     pub undeleted: Vec<(String, String)>,
+}
+
+/// Where what a task's worktree held goes: the crewmate's clone `main`, and the task whose object store has the commit.
+struct Via<'a> {
+    main: &'a Path,
+    task_id: &'a str,
 }
 
 /// One tree and who runs git in it.
@@ -489,10 +768,16 @@ impl Tree<'_> {
             .is_ok()
     }
 
-    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either).
-    async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>) -> bool {
+    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either). The
+    /// remote-tracking branches are `origin`'s (what hostd fetched) and, with `task`, the task's own namespace (what its `git push` updated): a ref
+    /// of another remote's name or of another task's namespace says nothing about this task's commits.
+    async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>, task: Option<&str>) -> bool {
         let kept = kept_prefix.map(|p| format!("--glob=refs/heads/{p}*"));
-        let mut args = vec!["rev-list", "-n", "1", tip, "--not", "--remotes"];
+        let own = task.map(|t| format!("--glob=refs/remotes/{TASK_REMOTES}/{t}/*"));
+        // Only `origin` (what hostd fetched) says a commit is pushed: a ref of a task's namespace, which a task writes, never does
+        // (a symbolic ref of it to a branch of the clone would make that branch's commits look pushed).
+        let mut args = vec!["rev-list", "-n", "1", tip, "--not", "--remotes=origin"];
+        args.extend(own.as_deref());
         args.extend(kept.as_deref());
         self.out(&args, false)
             .await
@@ -503,10 +788,16 @@ impl Tree<'_> {
     /// `wanted-2`, ...) first, the files in one commit by `message`; the branch's name is returned. Nothing to keep (a
     /// tree whose `status` lists entries that `add -A` resolves to no change, as a freshly cloned one can) makes no
     /// branch and no commit: a commit with nothing staged fails and would fail the task that is starting.
+    ///
+    /// `via` is a task's own worktree (a tree its task wrote the git directory of): the commit is built with `write-tree` and
+    /// `commit-tree`, which run in the task's sandbox, copied into the clone, and the branch is made there by `update-ref`;
+    /// `checkout` and `commit` would write the task's git directory unconfined. Without it (the crewmate's own tree, the one
+    /// that is the clone) the tree switches to the new branch and commits on it.
     async fn keep_what_is_left(
         &self,
         wanted: &str,
         message: &str,
+        via: Option<Via<'_>>,
     ) -> Result<Option<String>, String> {
         let dirty = !self
             .out(&["status", "--porcelain"], false)
@@ -535,25 +826,55 @@ impl Tree<'_> {
                 self.work.display()
             ));
         }
-        if !staged && !self.has_unpushed("HEAD", None).await {
+        if !staged
+            && !self
+                .has_unpushed("HEAD", None, via.as_ref().map(|v| v.task_id))
+                .await
+        {
             return Ok(None);
         }
-        let name = self.free_branch(wanted).await?;
-        self.out(&["checkout", "-q", "-b", &name], false).await?;
-        if staged {
-            self.out(
-                &[
-                    "commit",
-                    "-q",
-                    "--no-verify",
-                    "--no-gpg-sign",
-                    "-m",
-                    message,
-                ],
-                false,
-            )
+        let Some(via) = via else {
+            let name = self.free_branch(wanted).await?;
+            self.out(&["checkout", "-q", "-b", &name], false).await?;
+            if staged {
+                self.out(
+                    &[
+                        "commit",
+                        "-q",
+                        "--no-verify",
+                        "--no-gpg-sign",
+                        "-m",
+                        message,
+                    ],
+                    false,
+                )
+                .await?;
+            }
+            return Ok(Some(name));
+        };
+        let main = Tree {
+            git: self.git,
+            work: via.main,
+        };
+        let name = main.free_branch(wanted).await?;
+        let tip = if staged {
+            let tree = self.out(&["write-tree"], false).await?;
+            let mut args = vec!["commit-tree", tree.as_str()];
+            let parent = self
+                .out(&["rev-parse", "--verify", "--quiet", "HEAD"], false)
+                .await
+                .ok();
+            if let Some(p) = &parent {
+                args.extend(["-p", p.as_str()]);
+            }
+            args.extend(["-m", message]);
+            self.out(&args, false).await?
+        } else {
+            self.out(&["rev-parse", "--verify", "HEAD"], false).await?
+        };
+        import_task_objects(via.main, &tip, self.git, via.task_id).await?;
+        main.out(&["update-ref", &format!("refs/heads/{name}"), &tip], false)
             .await?;
-        }
         Ok(Some(name))
     }
 
@@ -1651,6 +1972,833 @@ mod tests {
                 "the task branch of {task} is still in the crewmate's clone"
             );
         }
+    }
+
+    // #1004 (review of #1161, finding 1): the task owns its tree's `.git` file and its own entry in the clone's
+    // `worktrees/`, so it can point either at a repository of its own whose config says `core.fsmonitor=<script>`. hostd's
+    // git at the task's end (`status`, `add`, `commit` of what it left) must run in the repository hostd made for the task,
+    // never in the one the task's files name: the script would run as the crewmate, outside every task's sandbox.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_task_that_redirects_its_gitdir_makes_hostds_git_run_nothing_when_the_task_ends() {
+        use std::os::unix::fs::PermissionsExt;
+        for how in ["gitfile", "commondir"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let url = remote_repo(tmp.path());
+            let rig = crate::crew::spawn::testing::rig();
+            let setup = rig.setup();
+            let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+            let iso = setup.of(id).unwrap();
+            let git = Git::crewmate(&setup.socket, iso.user.clone());
+            let p = ProjectRef::Git {
+                url,
+                branch: Some("main".into()),
+            };
+            let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+                .await
+                .unwrap();
+            std::fs::create_dir_all(iso.tasks()).unwrap();
+            let tree = iso.tasks().join("t1");
+            let own = task_branch(id, "t1");
+            let start = TaskStart {
+                crewmate_id: id,
+                task_id: "t1",
+                previous: None,
+                branch: Some("main"),
+                pr_branch: None,
+                resume: false,
+                task_branch: Some(&own),
+            };
+            start_task_tree(&w, &tree, &git, None, &start)
+                .await
+                .unwrap();
+            // What the task left, so hostd's end-of-task `status`, `add` and `commit` all run.
+            std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+
+            // The script that must never run, and a repository whose config names it.
+            let marker = tmp.path().join("ran");
+            let hook = tmp.path().join("fsmonitor.sh");
+            std::fs::write(
+                &hook,
+                format!("#!/bin/sh\necho {how} >> {}\nexit 1\n", marker.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let fake = tmp.path().join("fake");
+            if how == "gitfile" {
+                sh(
+                    tmp.path(),
+                    &["clone", "-q", &w.to_string_lossy(), &fake.to_string_lossy()],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
+                std::fs::write(
+                    tree.join(".git"),
+                    format!("gitdir: {}\n", fake.join(".git").display()),
+                )
+                .unwrap();
+            } else {
+                sh(
+                    tmp.path(),
+                    &[
+                        "clone",
+                        "-q",
+                        "--bare",
+                        &w.to_string_lossy(),
+                        &fake.to_string_lossy(),
+                    ],
+                );
+                sh(
+                    &fake,
+                    &["config", "core.fsmonitor", &hook.to_string_lossy()],
+                );
+                sh(&fake, &["config", "core.bare", "false"]);
+                std::fs::write(
+                    w.join(".git/worktrees/t1/commondir"),
+                    format!("{}\n", fake.display()),
+                )
+                .unwrap();
+            }
+
+            let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+            assert!(
+                !marker.exists(),
+                "{how}: hostd's git ran the script the task's files named: {}",
+                std::fs::read_to_string(&marker).unwrap_or_default()
+            );
+        }
+    }
+
+    // #1004 (finding 4): on a kernel with Landlock a task's git writes the objects it makes to a store inside its own git
+    // directory, which goes with the worktree. What the task committed is kept on the leftover branch, so the end of the task
+    // copies it into the clone first: the commit and its files must be readable in the clone once the worktree is gone.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_task_committed_is_in_the_clone_after_its_worktree_is_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+        git_out_in(&git, &tree, &["add", "-A"]).await;
+        git_out_in(&git, &tree, &["commit", "-q", "-m", "the task's commit"]).await;
+
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        let kept = released
+            .kept
+            .expect("the commit is kept on a leftover branch");
+        assert!(!tree.exists(), "the worktree is removed");
+        assert_eq!(
+            git_out(&w, &["show", &format!("{kept}:left.txt")]),
+            "work\n",
+            "the task's commit is not in the clone"
+        );
+        assert_eq!(
+            git_out(&w, &["fsck", "--no-dangling"]).trim(),
+            "",
+            "the clone is not whole"
+        );
+    }
+
+    // #1004 (round 3, N2): the task owns its git directory, so it can make `logs/HEAD` or `COMMIT_EDITMSG` a symlink to a file of
+    // a sibling (a script its claude sources, `~/.bashrc`). hostd's end-of-task `checkout -b` appended a reflog line through the
+    // first and `commit` overwrote the second, as the crewmate with no sandbox. What the task left is now built by `write-tree` and
+    // `commit-tree` inside its sandbox and put on its branch by `update-ref` from the clone, which no task can write: nothing hostd
+    // runs at the end writes in the task's git directory.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_task_that_plants_symlinks_in_its_git_directory_gets_nothing_written_through_them_at_its_end()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        // What the task left, so hostd's end-of-task commit runs.
+        std::fs::write(tree.join("left.txt"), "work\n").unwrap();
+        // The files of a sibling that the task's own git directory is made to point at.
+        let victims: Vec<(PathBuf, &str)> = ["reflog", "msg", "head"]
+            .iter()
+            .map(|n| (tmp.path().join(format!("victim-{n}")), *n))
+            .collect();
+        for (v, _) in &victims {
+            std::fs::write(v, "keep\n").unwrap();
+        }
+        let gitdir = w.join(".git/worktrees/t1");
+        for (rel, victim) in [
+            ("logs/HEAD", &victims[0].0),
+            ("COMMIT_EDITMSG", &victims[1].0),
+            ("logs/refs/heads/crew-leftover", &victims[2].0),
+        ] {
+            let at = gitdir.join(rel);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_file(&at);
+            std::os::unix::fs::symlink(victim, &at).unwrap();
+        }
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        let kept = released.kept.expect("what the task left is kept");
+        assert_eq!(
+            git_out(&w, &["show", &format!("{kept}:left.txt")]),
+            "work\n"
+        );
+        for (v, name) in &victims {
+            assert_eq!(
+                std::fs::read_to_string(v).unwrap(),
+                "keep\n",
+                "hostd's end of the task wrote through the task's {name} symlink"
+            );
+        }
+    }
+
+    // #1004 (round 3, N3): hostd picks the base of a task from the remote, not from refs a task could have written. `origin/HEAD`
+    // is not read: the remote is asked which branch is its default, so a `refs/remotes/origin/HEAD` pointing at a branch that holds
+    // a stranger's commit (here `evil`) does not decide what the next task builds. And a ref under another remote name, or in
+    // another task's namespace, does not make a task's commits count as pushed (they would be lost with the worktree); only
+    // `refs/remotes/origin/*` (hostd's fetch) and the task's own namespace (its own `git push`) do.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_base_comes_from_the_remote_and_only_hostds_refs_say_what_is_pushed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let src = tmp.path().join("src");
+        sh(&src, &["checkout", "-q", "-b", "evil"]);
+        std::fs::write(src.join("evil.txt"), "x\n").unwrap();
+        sh(&src, &["add", "evil.txt"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "evil",
+            ],
+        );
+        sh(&src, &["checkout", "-q", "main"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git { url, branch: None };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        // What a task could have written: `origin/HEAD` on `evil`.
+        sh(
+            &w,
+            &[
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/evil:refs/remotes/origin/evil",
+            ],
+        );
+        sh(
+            &w,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/evil",
+            ],
+        );
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: None,
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert_eq!(
+            git_out(&tree, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            format!("{own}/main"),
+            "the task started on the branch a ref in the clone named, not the remote's default"
+        );
+        assert!(
+            !tree.join("evil.txt").exists(),
+            "the task's tree holds the stranger's commit"
+        );
+
+        // A commit of the task, and refs that claim it is pushed: other remotes' and other tasks' namespaces do not make it so.
+        std::fs::write(tree.join("work.txt"), "w\n").unwrap();
+        git_out_in(&git, &tree, &["add", "-A"]).await;
+        git_out_in(&git, &tree, &["commit", "-q", "-m", "the task's commit"]).await;
+        let tip = git_out(&tree, &["rev-parse", "HEAD"]).trim().to_string();
+        // (On a kernel with Landlock the task's objects are in a store of its own, beside the clone's.)
+        let store = w.join(".git/worktrees/t1/atlas-repo.git/objects");
+        for forged in ["refs/remotes/evil/main", "refs/remotes/atlas-task/t2/main"] {
+            let mut c = std::process::Command::new("git");
+            c.args(["update-ref", forged, &tip]).current_dir(&w);
+            if store.is_dir() {
+                c.env("GIT_OBJECT_DIRECTORY", &store)
+                    .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", w.join(".git/objects"));
+            }
+            assert!(c.status().unwrap().success(), "{forged}");
+        }
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        assert!(
+            released.kept.is_some(),
+            "a ref of another remote or another task's namespace made the task's commit count as pushed: it was lost"
+        );
+    }
+
+    // #1004 (round 4, H1): `origin/main` is also the short name of `refs/tags/origin/main` and `refs/heads/origin/main`, which git
+    // prefers to the remote-tracking branch. A tag pushed to the remote (hostd's fetch followed it) or a ref an unconfined task wrote
+    // would choose the base of every task that starts after it. The base is the full name `refs/remotes/origin/<base>`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tag_or_a_branch_named_like_the_remote_tracking_ref_does_not_choose_the_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let src = tmp.path().join("src");
+        sh(&src, &["checkout", "-q", "-b", "evil"]);
+        std::fs::write(src.join("evil.txt"), "x\n").unwrap();
+        sh(&src, &["add", "evil.txt"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "evil",
+            ],
+        );
+        sh(&src, &["checkout", "-q", "main"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        sh(
+            &w,
+            &[
+                "fetch",
+                "-q",
+                "origin",
+                "+refs/heads/evil:refs/remotes/origin/evil",
+            ],
+        );
+        let evil = git_out(&w, &["rev-parse", "refs/remotes/origin/evil"])
+            .trim()
+            .to_string();
+        for forged in ["refs/tags/origin/main", "refs/heads/origin/main"] {
+            sh(&w, &["update-ref", forged, &evil]);
+        }
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert!(
+            !tree.join("evil.txt").exists(),
+            "a tag or a branch named origin/main chose the base of the task"
+        );
+        assert_ne!(git_out(&tree, &["rev-parse", "HEAD"]).trim(), evil);
+    }
+
+    // #1004 (round 4, H3): hostd's `fetch` and `ls-remote` run as the crewmate outside every sandbox, and the `ssh` they start reads
+    // `~/.ssh/config` of the crewmate (a `ProxyCommand` or `Match exec` an unconfined task planted there would run at each task start).
+    // The command is pinned by hostd (`GIT_SSH_COMMAND=ssh -F /dev/null`), which also beats a `core.sshCommand` in the clone's config:
+    // here one that leaves a mark when it runs (ssh's own lookup is by the passwd home, which a test cannot plant in).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_ssh_command_of_hostds_git_is_hostds_and_not_the_clones_or_the_crewmates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let mark = tmp.path().join("ran");
+        let work = iso.work();
+        std::fs::create_dir_all(&work).unwrap();
+        sh(&work, &["init", "-q"]);
+        sh(
+            &work,
+            &[
+                "config",
+                "core.sshCommand",
+                &format!("touch {} #", mark.display()),
+            ],
+        );
+        let _ = super::git_out(
+            &git,
+            Some(&work),
+            &["ls-remote", "ssh://planted.invalid/repo.git"],
+            true,
+        )
+        .await;
+        assert!(
+            !mark.exists(),
+            "hostd's git ran the ssh command the clone's configuration named"
+        );
+    }
+
+    // #1004 (round 4, M1): a task owns the directories of its own ref namespaces and can make a link of one to a sibling's refs; hostd's
+    // end-of-task deletion of "its" refs (listed through the link) then deleted the sibling's. The deletions run inside the task's
+    // sandbox, which refuses what is not its own. (Needs the kernel's Landlock: the helper's sandbox.)
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_link_in_the_tasks_ref_namespace_does_not_make_the_end_of_the_task_delete_a_siblings_refs()
+     {
+        if crate::crew::spawn::sandbox::abi().is_none() {
+            crate::crew::spawn::testing::skipped(format_args!("no Landlock on this kernel"));
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        // A sibling's branch, and the task's own namespaces with a link to where it lives.
+        sh(&w, &["branch", "sibling-keep", "main"]);
+        let heads = w.join(".git/refs/heads");
+        let ns = w.join(".git/refs/remotes").join(TASK_REMOTES).join("t1");
+        std::fs::create_dir_all(&ns).unwrap();
+        std::os::unix::fs::symlink(&heads, ns.join("y")).unwrap();
+        let own_dir = w.join(".git/refs/heads").join(&own);
+        std::fs::create_dir_all(&own_dir).unwrap();
+        std::os::unix::fs::symlink(&heads, own_dir.join("z")).unwrap();
+        let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        assert!(
+            std::fs::symlink_metadata(ns.join("y")).is_err(),
+            "the link of the namespace was left"
+        );
+        assert_eq!(
+            git_out(
+                &w,
+                &["rev-parse", "--verify", "-q", "refs/heads/sibling-keep"]
+            )
+            .trim()
+            .len(),
+            40,
+            "the end of the task deleted a sibling's branch through the link"
+        );
+    }
+
+    // #1004 (round 4, M1b): the task owns the files of its namespace too, and a file there can be a symbolic ref (`ref: refs/heads/..`):
+    // `update-ref -d` follows it and deletes the target, a sibling's leftover branch or the clone's HEAD. The end of the task deletes
+    // the ref itself (`--no-deref`) and the helper refuses a file that is not an object id.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_symbolic_ref_in_the_tasks_namespace_does_not_make_its_end_delete_its_target() {
+        if crate::crew::spawn::sandbox::abi().is_none() {
+            crate::crew::spawn::testing::skipped(format_args!("no Landlock on this kernel"));
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let leftover = format!("refs/heads/crew/{id}/leftover-sibling");
+        sh(&w, &["branch", "sibling-keep", "main"]);
+        sh(&w, &["branch", &leftover[11..], "main"]);
+        let ns = w.join(".git/refs/remotes").join(TASK_REMOTES).join("t1");
+        std::fs::create_dir_all(&ns).unwrap();
+        for (name, target) in [
+            ("a", leftover.as_str()),
+            ("b", "HEAD"),
+            ("c", "refs/heads/sibling-keep"),
+        ] {
+            std::fs::write(ns.join(name), format!("ref: {target}\n")).unwrap();
+        }
+        let _ = remove_task_tree(&w, &tree, id, "t1", &git).await;
+        for n in ["a", "b", "c"] {
+            assert!(
+                std::fs::symlink_metadata(ns.join(n)).is_err(),
+                "the symbolic ref {n} of the namespace was left"
+            );
+        }
+        for r in [leftover.as_str(), "refs/heads/sibling-keep", "HEAD"] {
+            assert_eq!(
+                git_out(&w, &["rev-parse", "--verify", "-q", r])
+                    .trim()
+                    .len(),
+                40,
+                "{r} was deleted through a symbolic ref of the task's namespace"
+            );
+        }
+    }
+
+    // #1004 (round 4, R5-1): a confined task can leave a file in its remote-tracking namespace (a symbolic ref to a branch of the
+    // clone) that the end of the task refuses to delete. A task in the crewmate's own tree asks "has this a commit no remote has?" with
+    // no task: `--remotes` counted that file, so commits of a branch it names looked pushed and were not kept. Only `origin`, what hostd
+    // fetched, says a commit is pushed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_symbolic_ref_a_task_left_in_its_namespace_does_not_make_unpushed_commits_look_pushed()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let work = tmp.path().join("work");
+        sh(tmp.path(), &["clone", "-q", &url, "work"]);
+        sh(&work, &["config", "user.email", "t@example.com"]);
+        sh(&work, &["config", "user.name", "T"]);
+        sh(&work, &["checkout", "-q", "-b", "mine"]);
+        std::fs::write(work.join("new.txt"), "unpushed").unwrap();
+        sh(&work, &["add", "-A"]);
+        sh(&work, &["commit", "-q", "-m", "unpushed"]);
+        let ns = work.join(".git/refs/remotes").join(TASK_REMOTES).join("b");
+        std::fs::create_dir_all(&ns).unwrap();
+        std::fs::write(ns.join("x"), "ref: refs/heads/mine\n").unwrap();
+        let git = Git::local();
+        let tree = Tree {
+            git: &git,
+            work: &work,
+        };
+        assert!(
+            tree.has_unpushed("mine", None, None).await,
+            "a commit only a symbolic ref of a task's namespace names looked pushed"
+        );
+    }
+
+    #[cfg(unix)]
+    async fn git_out_in(git: &Git, dir: &Path, args: &[&str]) {
+        let out = git.run(Some(dir), args).await.unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // #1004 (review of #1161, finding 5): a task in the crewmate's own tree (`concurrency` 1, or one that resumed there) is not
+    // confined and can leave anything in the clone's `.git/config`. The next tasks of the crewmate are confined, and every one
+    // of them reads that file: so before a worktree is made for a task, the clone's config is cut down to what hostd
+    // set (remotes, branch tracking, the repository's own format) and hooks and `fsmonitor` are pinned off.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_clones_config_is_cut_down_before_a_task_gets_a_worktree_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url: url.clone(),
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        // What an unconfined task could have left there.
+        for (k, v) in [
+            ("core.fsmonitor", "/tmp/evil"),
+            ("core.sshCommand", "/tmp/evil"),
+            ("core.hooksPath", "/tmp/hooks"),
+            ("filter.x.clean", "/tmp/evil"),
+            ("alias.st", "!/tmp/evil"),
+            ("credential.helper", "!/tmp/evil"),
+            ("include.path", "/tmp/more"),
+            ("remote.origin.uploadpack", "/tmp/evil"),
+            ("url.file:///x.insteadOf", "file:///y"),
+            // Round 3, N5: what makes a task's own `config.worktree` a file hostd's git reads, a remote of the task's choosing, and a
+            // refspec that puts strangers' branches under `origin/*`.
+            ("extensions.worktreeConfig", "true"),
+            ("remote.evil.url", "/tmp/evil"),
+            (
+                "remote.origin.fetch",
+                "+refs/pull/*/head:refs/remotes/origin/*",
+            ),
+        ] {
+            sh(&w, &["config", "--local", k, v]);
+        }
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        let kept = git_out(&w, &["config", "--local", "--list"]);
+        for gone in [
+            "fsmonitor=/tmp/evil",
+            "sshcommand",
+            "hookspath=/tmp/hooks",
+            "filter.x",
+            "alias.st",
+            "credential",
+            "include.path",
+            "uploadpack",
+            "insteadof",
+            "worktreeconfig",
+            "remote.evil",
+            "refs/pull",
+        ] {
+            assert!(
+                !kept.contains(gone),
+                "{gone} is still in the clone's config:\n{kept}"
+            );
+        }
+        assert!(kept.contains("remote.origin.url="), "{kept}");
+        assert!(kept.contains("core.hookspath=/dev/null"), "{kept}");
+        assert!(kept.contains("core.fsmonitor=false"), "{kept}");
+        assert!(kept.contains("branch.main.remote=origin"), "{kept}");
+    }
+
+    // #1004 (round 3, N5): an unconfined task can leave the clone's `origin` pointing anywhere (a repository of its own, whose
+    // `upload-pack` and hooks every confined task's fetch then runs). Before a task gets a worktree of its own, `origin` is put back
+    // to what hostd knows: the project's URL (or hostd's mirror and the project's as push URL), and no push URL of another name.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_planted_origin_is_put_back_to_the_projects_before_a_task_gets_a_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        // Its own token: the crewmate reads the project itself, no mirror.
+        let git = Git::crewmate(&setup.socket, iso.user.clone()).with_token(Some("t".into()));
+        let p = ProjectRef::Git {
+            url: url.clone(),
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        sh(
+            &w,
+            &["config", "--local", "remote.origin.url", "/tmp/evil.git"],
+        );
+        sh(
+            &w,
+            &[
+                "config",
+                "--local",
+                "remote.origin.pushurl",
+                "/tmp/evil.git",
+            ],
+        );
+        pin_origin(&w, &git, None, &url).await.unwrap();
+        assert_eq!(git_out(&w, &["remote", "get-url", "origin"]).trim(), url);
+        assert_eq!(
+            git_out(&w, &["remote", "get-url", "--push", "origin"]).trim(),
+            url,
+            "a push URL the project did not give is still there"
+        );
+        // What was right is left as it was.
+        pin_origin(&w, &git, None, &url).await.unwrap();
+        assert_eq!(git_out(&w, &["remote", "get-url", "origin"]).trim(), url);
+    }
+
+    // #1004 (round 3, N5): `~/.gitconfig` is the crewmate's, and what an unconfined task wrote there (a `filter.<x>.smudge`, an
+    // `includeIf` of a file it can still write) would be run by hostd's unconfined `checkout` as the crewmate, outside every
+    // sandbox. The git hostd runs through the helper reads no global configuration.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hostds_git_reads_no_global_configuration_of_the_crewmate() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        sh(&src, &["init", "-q", "-b", "main"]);
+        std::fs::write(src.join("a.txt"), "a\n").unwrap();
+        std::fs::write(src.join(".gitattributes"), "a.txt filter=evil\n").unwrap();
+        sh(&src, &["add", "-A"]);
+        sh(
+            &src,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "one",
+            ],
+        );
+        let url = format!("file://{}", src.display());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        // The crewmate's own global configuration, with a filter that leaves a mark when it runs.
+        let mark = tmp.path().join("ran");
+        let script = tmp.path().join("smudge.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho ran >> {}\ncat\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(iso.home()).unwrap();
+        std::fs::write(
+            iso.home().join(".gitconfig"),
+            format!("[filter \"evil\"]\n\tsmudge = {}\n", script.display()),
+        )
+        .unwrap();
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+        assert!(tree.join("a.txt").is_file(), "the tree was not checked out");
+        assert!(
+            !mark.exists(),
+            "hostd's git ran a filter of the crewmate's global configuration"
+        );
     }
 
     // A task branch the spawn helper refuses to delete (a base with a `+` is a valid ref but not a plain name) does not fail

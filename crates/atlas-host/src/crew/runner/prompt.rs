@@ -113,17 +113,26 @@ pub(super) async fn prepare_task(
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
     )) {
-        // A repository whose profile lists services gives the task ports of its own (`crew::devenv`).
+        // A repository whose profile lists services gives the task ports of its own (`crate::crew::devenv`).
+        // Branches: the work tree lets a task move only its own (`spawn::sandbox`), so a new one is made under its namespace.
+        let branches = format!(
+            "Git: make your own branches only as {}/<name>, and push with `git push origin HEAD:<branch>`; the work tree allows no other local branch names.\n",
+            project::task_branch(&crewmate.id, &task.id)
+        );
         if hub.crew.devenv.env(&task.id).is_empty() {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Do not start services (atlas dev) for this task: another task may need the same ports.\n{branches}"
+            )
         } else {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Your task has ports of its own: start the services it needs only with atlas_start_service, \
-             never with atlas dev or a dev server of your own.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Your task has ports of its own: start the services it needs only with atlas_start_service, \
+                 never with atlas dev or a dev server of your own.\n{branches}"
+            )
         }
     } else {
-        ""
+        String::new()
     };
     let prompt = task_prompt(
         crewmate,
@@ -188,12 +197,10 @@ async fn prepare_work_dir(
         let mut work =
             project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
         let own_existed = work != main;
-        let own_tree = own_existed
-            || (matches!(proj, ProjectRef::Git { .. })
-                && !resume
-                && (super::tree::tasks_at_once(hub, &crewmate.id) > 1
-                    // A task suspended at a held call keeps the crewmate's own tree: this one works in a tree of its own.
-                    || super::suspend::tree_taken(hub, &crewmate.id, &task.id)));
+        // Decided once, where the worker took the task from its queue: the owner changing `concurrency` since then does not move it
+        // from a worktree of its own (confined) to the crewmate's own tree (#1004, N6).
+        let own_tree = super::tree::decided(hub, &crewmate.id, &task.id)
+            .unwrap_or_else(|| super::tree::gets_own_tree(hub, crewmate, task));
         // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
         let resume = resume || own_existed;
         if own_tree {
@@ -256,6 +263,12 @@ async fn prepare_work_dir(
                     };
                     // `p` is the crewmate's clone; the task works in its own worktree of it.
                     let started = if own_tree {
+                        // Its `origin` is what hostd knows before the confined tasks read the clone's configuration (#1004, N5).
+                        if git.is_crewmate()
+                            && let ProjectRef::Git { url, .. } = proj
+                        {
+                            project::pin_origin(&p, &git, mirror.as_ref(), url).await?;
+                        }
                         project::start_task_tree(&p, &work, &git, mirror.as_ref(), &start).await?
                     } else {
                         project::start_task(&p, &git, mirror.as_ref(), &start).await?

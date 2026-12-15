@@ -53,6 +53,8 @@ pub mod protocol;
 pub mod provision;
 #[cfg(unix)]
 pub mod readfile;
+#[cfg(target_os = "linux")]
+pub mod sandbox;
 #[cfg(unix)]
 pub mod server;
 #[cfg(all(test, unix))]

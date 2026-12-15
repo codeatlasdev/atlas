@@ -2502,11 +2502,12 @@ mod tests {
     /// running in one must keep it (and its veth), not get a new, empty one at the next `NetnsFd`.
     #[cfg(target_os = "linux")]
     #[test]
+    #[ignore = "needs root and iproute2 on Linux (see docs/contributing.md)"]
     fn a_restarted_service_adopts_the_namespace_systemd_kept_and_does_not_rebuild_it() {
         if atlas_core::sys::euid() != 0
             || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
         {
-            eprintln!("skipped: needs root and iproute2");
+            crate::crew::spawn::testing::skipped(format_args!("needs root and iproute2"));
             return;
         }
         let user = "atlas-cm-0000000000e2".to_string();
@@ -2542,14 +2543,15 @@ mod tests {
         before.remove(&user, Some(&addr)).unwrap();
     }
 
-    /// Needs root (a namespace, a veth): runs in the real-systemd end-to-end job and on a root shell.
+    /// Needs root (a namespace, a veth): runs in CI's root job and on a root shell.
     #[cfg(target_os = "linux")]
     #[test]
+    #[ignore = "needs root and iproute2 on Linux (see docs/contributing.md)"]
     fn a_real_namespace_has_its_own_loopback_a_veth_and_answers_on_its_stub() {
         if atlas_core::sys::euid() != 0
             || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
         {
-            eprintln!("skipped: needs root and iproute2");
+            crate::crew::spawn::testing::skipped(format_args!("needs root and iproute2"));
             return;
         }
         let user = "atlas-cm-0000000000e1".to_string();

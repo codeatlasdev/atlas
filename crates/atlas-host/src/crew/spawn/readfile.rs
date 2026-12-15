@@ -84,6 +84,8 @@ fn run_inner(cfg: &Config, req: &ReadReq) -> io::Result<(Response, OwnedFd)> {
             tty: false,
             cwd: &dir,
             max_file: Some(READ_MAX + 1),
+            #[cfg(target_os = "linux")]
+            sandbox: None,
         },
     )?;
     drop(cmd);

@@ -113,6 +113,14 @@ pub enum Request {
     Reap {
         user: String,
     },
+    /// End every process of one task of a crewmate (#1004, review N4): what its agent started, what that left behind with `setsid`
+    /// or a double fork (every process of the task's cgroup, `cgroup::Pool::task_leaf`), and the gates it ran; and answer once
+    /// none is left. hostd asks before any git of its own touches the task's tree, so nothing of the task can race it. The tasks
+    /// of the crewmate beside it, and its other sessions, are not touched (`Reap` ends all of them).
+    EndTask {
+        user: String,
+        task: String,
+    },
     /// Set the memory cap of every agent (bytes; the `agent_memory_max` setting, or the computed
     /// default). The helper rewrites `memory.max` of the leaves that exist and uses it for new ones.
     SetMemoryCap {
@@ -192,6 +200,17 @@ pub enum Request {
 
 /// What [`Response::Version`] lists when the helper answers [`Request::PeerTask`].
 pub const CAP_PEER_TASK: &str = "peer_task";
+
+/// What [`Response::Version`] lists when the helper confines the tasks that have a worktree of their own to writing it
+/// ([`super::sandbox`], #1004): the kernel has a Landlock ABI the sandbox accepts. Absent from an older helper and on a
+/// kernel without Landlock: `atlas crew status` reports the sandbox off.
+pub const CAP_WRITE_SANDBOX: &str = "write_sandbox";
+
+/// Listed instead of [`CAP_WRITE_SANDBOX`] when the kernel has no Landlock the sandbox accepts, and [`CAP_NO_CGROUP`] when the helper has no
+/// cgroup v2 to give a task a cgroup of its own: they name what is missing in `atlas crew status`, not something the helper can do.
+pub const CAP_NO_LANDLOCK: &str = "no_landlock";
+/// See [`CAP_NO_LANDLOCK`].
+pub const CAP_NO_CGROUP: &str = "no_cgroup_v2";
 
 /// A task of a crewmate, as the helper knows it from the spawn that started its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

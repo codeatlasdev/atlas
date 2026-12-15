@@ -450,6 +450,32 @@ pub(crate) async fn set_limits(
     {
         return Err(invalid_argument("containers", "invalid", why).into());
     }
+    // Several tasks at once run in a write sandbox that the crewmate's Docker daemon is outside of: one or the other (#1004).
+    let now = store.crewmate_limits(id);
+    let (tasks_after, containers_after) = (
+        tasks.map_or(now.tasks_at_once(), |t| t.unwrap_or(1)),
+        containers.unwrap_or(now.containers == Some(true)),
+    );
+    if tasks_after > 1 && containers_after && store.isolated(id).is_some() {
+        let field = if containers == Some(true) {
+            "containers"
+        } else {
+            "concurrency"
+        };
+        return Err(invalid_argument(
+            field,
+            "invalid",
+            super::super::containers::EXCLUDED_BY_SANDBOX,
+        )
+        .into());
+    }
+    // Several tasks at once are confined by the helper's write sandbox: a server that cannot offer it does not run them side by side (#1004).
+    if tasks.is_some_and(|t| t.is_some())
+        && store.isolated(id).is_some()
+        && let Some(why) = super::super::runner::tree::confinement_missing(hub, id).await
+    {
+        return Err(invalid_argument("concurrency", "invalid", why).into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(

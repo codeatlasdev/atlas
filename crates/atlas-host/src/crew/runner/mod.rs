@@ -62,7 +62,7 @@ mod summary;
 pub(crate) use summary::Health as SummaryHealth;
 pub(crate) mod suspend;
 mod tape;
-mod tree;
+pub(crate) mod tree;
 mod uncertain;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
@@ -131,6 +131,11 @@ struct CrewmateRunner {
     /// Tasks suspended at a held call that the crewmate's other tasks wait for: a crewmate with no Git project has one work
     /// tree and a suspended task keeps it (`suspend::hold_queue`).
     holds: Vec<String>,
+    /// The task of `running` that works in the crewmate's own tree (`tree::uses_main_tree`), when there is one: it runs alone.
+    main: Option<String>,
+    /// For each task the worker took from the queue that has not ended: whether it gets a worktree of its own, decided when it was
+    /// taken (`tree::gets_own_tree`) and never again (#1004, N6).
+    decided: std::collections::HashMap<String, bool>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -147,12 +152,27 @@ impl CrewmateRunner {
             overlapped: vec![],
             unattended: vec![],
             holds: vec![],
+            main: None,
+            decided: std::collections::HashMap::new(),
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
             #[cfg(test)]
             pretend: vec![],
         }
     }
+}
+
+/// A test's hook for the moment a task has been taken from the queue (decided, counted as running) and its tree is not made yet.
+#[cfg(test)]
+type TestPopped = Arc<dyn Fn(&str) + Send + Sync>;
+#[cfg(test)]
+static TEST_POPPED: crate::crew::test_scope::PerRuntime<TestPopped> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// Run `f` with the id of each task the worker takes from the queue, as it starts (see `TEST_POPPED`).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn set_test_popped(f: impl Fn(&str) + Send + Sync + 'static) {
+    TEST_POPPED.set(Some(Arc::new(f)));
 }
 
 // ─── RunnerMap ───────────────────────────────────────────────────────────────
@@ -558,6 +578,10 @@ impl Drop for Running {
             let mut map = self.hub.crew.runners.0.lock();
             map.get_mut(&self.crewmate_id).map(|runner| {
                 runner.running.retain(|t| *t != self.task_id);
+                if runner.main.as_deref() == Some(self.task_id.as_str()) {
+                    runner.main = None;
+                }
+                runner.decided.remove(&self.task_id);
                 runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
@@ -628,6 +652,46 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
     loop {
         // How many may run now: read before the lock (a store read), applied under it.
         let at_once = tree::tasks_at_once(&hub, &crewmate.id);
+        // Whether the task at the head of the queue works in the crewmate's own tree: read before the lock, checked under it.
+        let head = hub
+            .crew
+            .runners
+            .0
+            .lock()
+            .get(&crewmate.id)
+            .and_then(|r| r.queue.front().cloned());
+        let head_own = head
+            .as_ref()
+            .is_some_and(|t| tree::gets_own_tree(&hub, &crewmate, t));
+        let head_main = head
+            .as_ref()
+            .is_some_and(|t| tree::uses_main_tree(&hub, &crewmate, t));
+        // A task in the crewmate's own tree is not confined: what it leaves running could write in the tree of a confined one that
+        // follows. Before the first of those starts (nothing of the crewmate runs then: that task ran alone and has ended), the
+        // crewmate's processes are ended, whatever left their process group (#1004, N4). A failure holds the queue and is tried again.
+        if head.is_some() && !head_main && tree::unconfined_ran(&hub, &crewmate.id) {
+            let idle = hub
+                .crew
+                .runners
+                .0
+                .lock()
+                .get(&crewmate.id)
+                .is_none_or(|r| r.running.is_empty());
+            if idle {
+                if let Err(e) = tree::reap_unconfined(&hub, &crewmate.id).await {
+                    // i18n-ignore: log
+                    eprintln!(
+                        "atlas crew: crewmate {}: its processes were not ended before a confined task ({e}); trying again",
+                        crewmate.id
+                    );
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                }
+                continue;
+            }
+        }
+        if head_main {
+            tree::mark_unconfined(&hub, &crewmate.id);
+        }
         let next = {
             let mut map = hub.crew.runners.0.lock();
             let runner = map
@@ -645,10 +709,25 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
-            if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty()
+            // A task in the crewmate's own tree is not confined (its tree is the clone), so it never runs beside another task
+            // and nothing starts beside it: whatever it plants, no task that is confined can run it (#1004).
+            let head_changed = runner.queue.front().map(|t| &t.id) != head.as_ref().map(|t| &t.id);
+            let alone = runner.running.is_empty();
+            let beside_ok = alone || (runner.main.is_none() && !head_main);
+            if head_changed && !runner.queue.is_empty() {
+                continue;
+            }
+            if !runner.queue.is_empty()
+                && runner.running.len() < at_once
+                && runner.holds.is_empty()
+                && beside_ok
             {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                runner.decided.insert(t.id.clone(), head_own);
+                if head_main {
+                    runner.main = Some(t.id.clone());
+                }
                 if runner.running.len() > 1 {
                     let all = runner.running.clone();
                     for id in all {
@@ -686,6 +765,10 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     // What its crewmate's cgroup had used when the task began, for `task_resources`.
                     let before = crate::crew::resources::snapshot(&hub, &crewmate.id).await;
                     let began = std::time::Instant::now();
+                    #[cfg(test)]
+                    if let Some(f) = TEST_POPPED.get() {
+                        f(&task_id);
+                    }
                     run_one(&hub, &crewmate, task).await;
                     // Handed over: what the task needs next (its tree, its services, its rules) is the successor's, which
                     // resumes it.
@@ -752,6 +835,15 @@ async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
     // Isolation is installed but its helper is not there: never run the crewmate as the crew user instead.
     if let Some(why) = hub.crew.store.isolation_fault() {
         outcome::finish_task(hub, crewmate, task, Err(why.to_string()), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return false;
+    }
+    // A crewmate that runs several tasks at once on a server whose helper cannot confine them (the limit was set before, or by hand, or
+    // the helper lost the capability): its tasks do not start side by side unconfined (#1004).
+    if tree::tasks_at_once(hub, &crewmate.id) > 1
+        && let Some(why) = tree::confinement_missing(hub, &crewmate.id).await
+    {
+        outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return false;
     }

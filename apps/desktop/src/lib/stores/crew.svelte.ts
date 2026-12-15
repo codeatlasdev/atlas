@@ -5,6 +5,7 @@
  * daemon (key `""`) takes no host arg.
  */
 import { taskNotification } from "#lib/crew/notify.ts";
+import { crewSounds } from "#lib/crew/sound.svelte.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
 import { hasCapabilities } from "#lib/crew/capabilities.ts";
 import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
@@ -636,15 +637,33 @@ class CrewStore {
 		await Promise.all(
 			keys.map(async (key) => {
 				const kept = this.attention[key]?.entries ?? [];
+				const firstRead = this.attention[key] === undefined;
 				try {
 					const entries = parseAttention(await hostCall<unknown>("crew_attention", hostArgs(key)));
 					if (!entries) throw new Error("crew_attention: not a list");
+					// What was already waiting when the server was first read is history; what shows up later is news.
+					if (firstRead) crewSounds.remember(entries.map((e) => e.id));
+					else {
+						for (const e of entries) {
+							crewSounds.announce({
+								kind: "needs_you",
+								key: e.id,
+								ageS: e.ageS,
+								watching: this.watching(e.crewmateId),
+							});
+						}
+					}
 					this.attention[key] = { entries, readAt: Date.now() };
 				} catch (e) {
 					this.attention[key] = { entries: kept, readAt: Date.now(), error: errText(e) };
 				}
 			}),
 		);
+	}
+
+	/** The window is focused on this crewmate's own chat: it is already in front of the person, so no chime. */
+	private watching(crewmateId: string | undefined): boolean {
+		return this.selected?.crewmateId === crewmateId && typeof document !== "undefined" && document.hasFocus();
 	}
 
 	/** What needs a person across every server, oldest first. */
@@ -1302,6 +1321,9 @@ class CrewStore {
 				const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
 				const note = taskNotification(entry?.crewmate.name ?? "Crewmate", task);
 				if (note) void invoke("agent_notify", { ...note, sound: true }).catch(() => {});
+				if (note && task.state === "done") {
+					crewSounds.announce({ kind: "done", key: `${task.id}:done`, watching: this.watching(crewmateId) });
+				}
 			}
 			const ownerKey = this.allCrewmates.find((b) => b.crewmate.id === crewmateId)?.hostKey ?? "";
 			// A server that keeps a cursor says what changed: the crewmate's row and the changed task, not every crewmate

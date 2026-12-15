@@ -130,6 +130,11 @@
 	"crew_settings_project_card_project": "Projeto",
 	"crew_settings_project_card_unlink": "Desvincular",
 	"crew_settings_save_status_saved": "Salvo",
+	"crew_settings_sounds": "Sons",
+	"crew_settings_sounds_all": "Todos",
+	"crew_settings_sounds_hint": "Um toque curto quando uma task termina ou um crewmate precisa de você. Fica em silêncio enquanto você olha o chat desse crewmate.",
+	"crew_settings_sounds_needs_you": "Só quando um crewmate precisa de você",
+	"crew_settings_sounds_off": "Desligado",
 	"crew_settings_telegram_row_bot_token_hint": "Token do bot do @BotFather",
 	"crew_settings_telegram_row_connected": [
 		{

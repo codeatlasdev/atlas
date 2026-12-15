@@ -14,6 +14,7 @@
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
 	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
+	import SoundRow from "#lib/crew/settings/SoundRow.svelte";
 	import ResourcesRows from "#lib/crew/settings/ResourcesRows.svelte";
 	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
 	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
@@ -420,6 +421,10 @@
 			<option value="tap">{m.crew_voice_key_tap()}</option>
 		</select>
 	</Row>
+</Group>
+
+<Group title={m.crew_settings_sounds()}>
+	<SoundRow />
 </Group>
 
 <Group title={m.settings_agents_crew_onboarding()}>

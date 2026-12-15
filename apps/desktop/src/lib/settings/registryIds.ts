@@ -457,6 +457,9 @@ export const IDS = [
 						items: [{ id: "crew-dictation-key" }],
 					},
 					{
+						items: [{ id: "crew-celebrations" }],
+					},
+					{
 						items: [{ id: "crew-onboarding" }],
 					},
 				],

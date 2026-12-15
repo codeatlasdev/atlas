@@ -79,7 +79,7 @@ const surfaces = {
 			allow_text: false,
 		};
 		const app = flushSync(() =>
-			mount(AskCard, { target, props: { ask, onanswer: (t: string) => sent.push(t), ondismiss: () => {} } }),
+			mount(AskCard, { target, props: { ask, onanswer: (t: string) => sent.push(t) } }),
 		);
 		done = () => (unmount(app), target.remove());
 		return { target, answers: () => sent };

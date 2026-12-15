@@ -229,6 +229,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
 		}
+		case "crew.project.folder_outside": {
+			const path = s("path");
+			return path === undefined ? undefined : m.hostd_wire_project_folder_outside({ path });
+		}
 		case "crew.secret.unknown": {
 			const name = s("name");
 			return name === undefined ? undefined : m.hostd_wire_secret_unknown({ name });

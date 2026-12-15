@@ -11,9 +11,25 @@
 
 type Callback = (payload: unknown) => void;
 
-/** Instance-side code for one invoke. Command and args travel as JSON literals, never as code. */
+/**
+ * Instance-side code for one invoke. Command and args travel as JSON literals, never as code. A rejection comes back
+ * as data (`{ [REJECTED]: value }`), because the instance's eval reply turns an object it throws into "[object Object]":
+ * a coded host error (`{ code, args, message }`) must reach the page as the object the app's own `invoke` would reject
+ * with, or every coded error in the Lab reads "[object Object]".
+ */
 export function invokeBody(cmd: string, args: unknown): string {
-	return `return await window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? {})});`;
+	return `try { return await window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? {})}); }
+catch (e) { return { ${JSON.stringify(REJECTED)}: e instanceof Error ? e.message : e }; }`;
+}
+
+/** The key of an invoke's rejection carried as data by [`invokeBody`]. */
+export const REJECTED = "__atlasLabRejected";
+
+/** The result of an [`invokeBody`]: its value, or the instance's rejection thrown again as the value it was. */
+export function settle(result: unknown): unknown {
+	if (result && typeof result === "object" && REJECTED in result)
+		throw (result as Record<string, unknown>)[REJECTED];
+	return result;
 }
 
 /**
@@ -86,7 +102,7 @@ export async function installLabShim(): Promise<void> {
 				const { handler, ...rest } = args as { handler: number };
 				return bridge(token, listenBody(client, handler, rest));
 			}
-			return bridge(token, invokeBody(cmd, args));
+			return settle(await bridge(token, invokeBody(cmd, args)));
 		},
 		convertFileSrc(path: string) {
 			return path;

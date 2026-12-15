@@ -25,6 +25,7 @@
     "can_ask": true,
     "suspend": true,
     "reports_usd": true,
+    "takes_model": false,
     "gate": null,
     "stdin_tool": false,
     "packages": ["@oh-my-pi/pi-coding-agent"]
@@ -45,6 +46,7 @@
     "can_ask": true,
     "suspend": true,
     "reports_usd": true,
+    "takes_model": false,
     "gate": null,
     "stdin_tool": false,
     "packages": ["@anthropic-ai/claude-code"]
@@ -75,6 +77,7 @@
     "can_ask": false,
     "suspend": true,
     "reports_usd": false,
+    "takes_model": true,
     "gate": "pre_tool_use_hook",
     "stdin_tool": true,
     "packages": ["@openai/codex"]
@@ -95,6 +98,7 @@
     "can_ask": false,
     "suspend": true,
     "reports_usd": true,
+    "takes_model": true,
     "gate": "plugin",
     "stdin_tool": false,
     "packages": ["opencode-ai"]

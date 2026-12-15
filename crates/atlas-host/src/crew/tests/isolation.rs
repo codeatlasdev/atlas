@@ -921,3 +921,130 @@ async fn a_server_with_isolation_installed_and_no_helper_refuses_tasks_and_start
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A crewmate that runs as its own user is started by the helper only in its own directory (`check_cwd`): a folder project
+// anywhere else would fail every task with "cwd outside the crewmate directory". It is refused when the project is set,
+// with the code a client can render, not at the first task.
+mod folder_projects {
+    use atlas_core::progress::Coded;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn coded(e: &anyhow::Error) -> &Coded {
+        e.chain()
+            .find_map(|c| c.downcast_ref::<Coded>())
+            .unwrap_or_else(|| panic!("not coded: {e:#}"))
+    }
+
+    fn folder(path: &std::path::Path) -> Value {
+        json!({"kind": "path", "path": path})
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_cannot_be_created_with_a_folder_outside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let e = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Ana", "role": "r", "agent": "claude", "approval": "auto",
+                    "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap_err();
+        let c = coded(&e);
+        assert_eq!(c.code, "crew.project.folder_outside");
+        assert_eq!(c.args["path"], json!(demo.path()));
+        // Nothing was made: no crewmate and no Linux user.
+        let list = client.call("crewmate_list", json!({})).await.unwrap();
+        assert!(list["crewmates"].as_array().unwrap().is_empty());
+        assert!(
+            !r.prov_log.lock().iter().any(|l| l.starts_with("useradd")),
+            "a user was made for a refused crewmate"
+        );
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_cannot_be_pointed_at_a_folder_outside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        let e = client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "name": "Renamed", "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap_err();
+        let c = coded(&e);
+        assert_eq!(c.code, "crew.project.folder_outside");
+        assert_eq!(c.args["path"], json!(demo.path()));
+        // The refusal keeps nothing of the update.
+        let list = client.call("crewmate_list", json!({})).await.unwrap();
+        let got = &list["crewmates"][0];
+        assert_eq!(got["name"], "Ana");
+        assert!(got["project"].is_null(), "{got}");
+        // A path that only starts like the directory is outside it.
+        let near = format!("{}-other", slug_dir(&r, &id).display());
+        std::fs::create_dir_all(&near).unwrap();
+        let e = client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(near.as_ref())}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(coded(&e).code, "crew.project.folder_outside");
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    // The rule is the helper's own, so a folder inside the crewmate's directory (its checkout folder) is still accepted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_can_be_pointed_at_a_folder_inside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        let work = slug_dir(&r, &id).join("work");
+        client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(&work)}),
+            )
+            .await
+            .unwrap();
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    // Without a helper the crewmate runs as the crew user, which can work in any folder it can reach.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_a_helper_a_folder_project_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), None).await;
+        let id = create(&client, "Ana").await;
+        client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap();
+        let made = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Bia", "role": "r", "agent": "claude", "approval": "auto",
+                    "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(made["project"]["path"], json!(demo.path()));
+        client.call("shutdown", json!({})).await.ok();
+    }
+}

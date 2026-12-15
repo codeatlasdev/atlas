@@ -168,7 +168,9 @@ async fn crewmate_list_json_contract() {
             json!({
                 "name": "Deployer", "role": "Deploys releases",
                 "agent": "opencode", "approval": "auto",
-                "engine": {"kind": "opencode"}
+                "engine": {"kind": "opencode"},
+                // A project as hostd lists it ({kind, url}: no name), so the clients read the real shape.
+                "project": {"kind": "git", "url": "https://github.com/codeatlasdev/atlas.git"}
             }),
         )
         .await

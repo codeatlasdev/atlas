@@ -2,6 +2,8 @@
 	/** BoardCard — one task on the board; clicking it opens the chat at that task. */
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { faceOf } from "#lib/crew/crewmateFace.ts";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
 	import { actionLabel, elapsed, finishedLabel, queuedLabel } from "#lib/crew/board/boardText.ts";
 	import type { BoardCard, ColumnId } from "#lib/crew/board.ts";
@@ -20,6 +22,8 @@
 	/** Where a delegated task comes from, and what a task that delegated waits for (#694). */
 	const delegatedBy = $derived(delegatedByLine(card.task, lookup));
 	const waitingFor = $derived(waitingForLine(card.task, lookup));
+	/** The crewmate's presence in the vocabulary of the sidebar and the chat header; `now` keeps a quiet one turning stale. */
+	const live = $derived(crewPresence(card.hostKey, card.crewmate, { now }));
 </script>
 
 <button
@@ -31,12 +35,17 @@
 	onclick={onopen}
 >
 	<div class="card-head">
-		<CrewmateFace
-			seed={card.crewmate.id}
-			state={faceOf(card.crewmate.state)}
-			size={22}
-			look={card.crewmate.look}
-		/>
+		<span class="card-face">
+			<CrewmateFace
+				seed={card.crewmate.id}
+				state={faceOf(card.crewmate.state)}
+				size={22}
+				look={card.crewmate.look}
+			/>
+			<span class="card-presence">
+				<PresenceChip variant="dot" presence={live.presence} step={live.step} />
+			</span>
+		</span>
 		<span class="card-name">{card.crewmate.name}</span>
 
 		{#if column === "working"}
@@ -118,6 +127,19 @@
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
+	}
+
+	.card-face {
+		position: relative;
+		flex: none;
+		display: flex;
+	}
+	.card-presence {
+		position: absolute;
+		right: -4px;
+		bottom: -4px;
+		display: flex;
+		transform: scale(0.85);
 	}
 
 	.card-name {

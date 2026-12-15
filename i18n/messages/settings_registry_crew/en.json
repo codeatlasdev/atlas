@@ -1,4 +1,5 @@
 {
+	"settings_registry_crew_celebrations_description": "Let a crewmate hop and toss its hat when a task ends well.",
 	"settings_registry_crew_crew_add_description": "Connect a crew server running `atlas crew install`.",
 	"settings_registry_crew_crew_github_description": "Connect GitHub so your crew can clone private repositories.",
 	"settings_registry_crew_description": "Crewmates running on your crew servers: agents working around the clock.",

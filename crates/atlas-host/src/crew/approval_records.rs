@@ -524,7 +524,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = std::sync::Arc::new(CrewStore::new(tmp.path()));
         let writers = 8;
-        let lines = 400;
+        // 8 writers × 100 lines of ~8 KB: the same 6.4 MB through the 512 KiB cap as 400 lines of 2 KB, so as many cuts
+        // land among the writers, with a quarter of the fsynced appends. Each append flushes to disk under the file's lock,
+        // and on the Windows runner a flush costs ~37 ms: 3200 of them took 119 s there and once passed the 180 s limit
+        // (#1217), against 13 s on macOS.
+        let lines = 100;
         let threads: Vec<_> = (0..writers)
             .map(|w| {
                 let store = store.clone();
@@ -533,7 +537,7 @@ mod tests {
                         let mut m = Map::new();
                         m.insert("w".into(), w.into());
                         m.insert("n".into(), n.into());
-                        m.insert("pad".into(), "p".repeat(2000).into());
+                        m.insert("pad".into(), "p".repeat(8000).into());
                         // Past 512 KiB the file is cut back to its newest 256 KiB: a cut reads and rewrites
                         // hundreds of KiB, a window other writers land in.
                         append_capped(&store, "c1", m, 512 * 1024);

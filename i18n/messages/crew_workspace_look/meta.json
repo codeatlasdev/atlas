@@ -30,6 +30,7 @@
 	"crew_workspace_look_hat_tophat": "Hat name in the crewmate editor.",
 	"crew_workspace_look_hat_wizard": "Hat name in the crewmate editor (a wizard's hat).",
 	"crew_workspace_look_kit_captain": "Name of a one-click look preset in the crewmate editor.",
+	"crew_workspace_look_kit_fixer": "Role kit of the look editor: the crewmate dressed for fixing what is broken",
 	"crew_workspace_look_kit_keeper": "Name of a one-click look preset in the crewmate editor.",
 	"crew_workspace_look_kit_lookout": "Name of a one-click look preset in the crewmate editor (a watcher).",
 	"crew_workspace_look_kit_reviewer": "Name of a one-click look preset in the crewmate editor, and the demo crewmate in the onboarding animation.",

@@ -923,10 +923,36 @@ impl Stream {
                     ));
                 }
             }
+            Body::ActivityDelta {
+                message_id, patch, ..
+            } => {
+                let held = self
+                    .messages
+                    .iter_mut()
+                    .find(|m| &m.id == message_id && m.role == "activity");
+                let content = held.as_ref().and_then(|m| match &m.content {
+                    Content::Parts(p) => p.first().map(|v| v["content"].clone()),
+                    _ => None,
+                });
+                match (held, content) {
+                    (Some(m), Some(base)) => match super::patch::apply(&base, patch) {
+                        Ok(next) => {
+                            if let Content::Parts(p) = &mut m.content {
+                                p[0]["content"] = next;
+                            }
+                        }
+                        Err(e) => self
+                            .warnings
+                            .push(format!("Failed to apply activity patch: {e}")),
+                    },
+                    _ => self.warnings.push(format!(
+                        "Failed to apply activity patch: no activity message '{message_id}'"
+                    )),
+                }
+            }
             Body::ReasoningMessageChunk { .. }
             | Body::TextMessageChunk { .. }
             | Body::ToolCallChunk { .. }
-            | Body::ActivityDelta { .. }
             | Body::ReasoningEncryptedValue { .. }
             | Body::Raw { .. } => {}
             Body::Custom { name, .. } => {

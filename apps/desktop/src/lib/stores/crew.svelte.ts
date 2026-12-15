@@ -145,6 +145,8 @@ interface ServerEntry {
 
 /** How long the streamed text of a settled task waits for the task itself before it is let go (the task is read a round trip after the event). */
 const TEXT_GRACE_MS = 10_000;
+/** How many crewmates' last-read conversations are kept to open at once (each at most 100 tasks). */
+const TASK_CACHE_MAX = 24;
 
 /** Build the `host` routing arg for `hostCall`; omit entirely for local. */
 function hostArgs(key: string): Record<string, unknown> {
@@ -241,6 +243,7 @@ class CrewStore {
 		this.off = [];
 		this.refreshTimers.forEach((t) => clearTimeout(t));
 		this.refreshTimers.clear();
+		this.#taskCache.clear();
 	}
 
 	// ─── host management ──────────────────────────────────────────────────────
@@ -531,6 +534,43 @@ class CrewStore {
 	/** The latest `loadTasks`: an answer to an older one is for a list nobody is waiting for. */
 	#taskReads = 0;
 
+	/**
+	 * What was last read of each crewmate's tasks (newest first): opening one shows its conversation at once and
+	 * `loadTasks` replaces it with hostd's answer. The most recently used `TASK_CACHE_MAX` crewmates are kept.
+	 */
+	#taskCache = new Map<string, CrewmateTask[]>();
+	#prefetching = new Set<string>();
+
+	#cacheTasks(hostKey: string, crewmateId: string, tasks: CrewmateTask[]) {
+		const key = crewmateKey(hostKey, crewmateId);
+		this.#taskCache.delete(key);
+		this.#taskCache.set(key, tasks);
+		while (this.#taskCache.size > TASK_CACHE_MAX) {
+			const oldest = this.#taskCache.keys().next().value;
+			if (oldest === undefined) break;
+			this.#taskCache.delete(oldest);
+		}
+	}
+
+	hasCachedTasks(hostKey: string, crewmateId: string): boolean {
+		return this.#taskCache.has(crewmateKey(hostKey, crewmateId));
+	}
+
+	/** Read a crewmate's tasks ahead (the pointer is on its row), so opening it shows its conversation at once. */
+	async prefetchTasks(hostKey: string, crewmateId: string): Promise<void> {
+		const key = crewmateKey(hostKey, crewmateId);
+		if (this.#taskCache.has(key) || this.#prefetching.has(key)) return;
+		this.#prefetching.add(key);
+		try {
+			const list = await this.fetchTasks(hostKey, crewmateId, 100);
+			if (!this.#taskCache.has(key)) this.#cacheTasks(hostKey, crewmateId, list);
+		} catch {
+			// A read ahead that fails costs nothing: opening the crewmate reads it again and says what went wrong.
+		} finally {
+			this.#prefetching.delete(key);
+		}
+	}
+
 	async loadTasks(): Promise<void> {
 		if (!this.selected) return;
 		const { hostKey, crewmateId } = this.selected;
@@ -542,6 +582,7 @@ class CrewStore {
 			const now = this.selected;
 			if (read !== this.#taskReads || now?.hostKey !== hostKey || now.crewmateId !== crewmateId) return;
 			this.tasks = list;
+			this.#cacheTasks(hostKey, crewmateId, list);
 			this.pruneTexts();
 			// The newest few show their tool rows: read them back when the desktop did not see them run.
 			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
@@ -1059,12 +1100,15 @@ class CrewStore {
 	async select(hostKey: string, crewmateId: string): Promise<void> {
 		const entry = this.servers.find((h) => h.key === hostKey);
 		const moved = this.selected?.hostKey !== hostKey || this.selected.crewmateId !== crewmateId;
+		// The conversation being left is kept as it is now (pushes included), for the next time it opens.
+		if (moved && this.selected) this.#cacheTasks(this.selected.hostKey, this.selected.crewmateId, this.tasks);
 		this.selected = entry ? { hostKey, crewmateId, hostName: entry.name } : null;
 		// What was read before this visit: the "New" divider marks what came after it, as the chat was when opened.
 		const seen = this.#lastSeen.get(crewmateKey(hostKey, crewmateId)) ?? 0;
-		// The previous crewmate's tasks must not show under the new name while its own are read.
+		// The previous crewmate's tasks never show under the new name: its own last-read conversation shows at once
+		// (hostd's answer replaces it), and one never read starts empty while it loads.
 		if (moved) {
-			this.tasks = [];
+			this.tasks = this.#taskCache.get(crewmateKey(hostKey, crewmateId)) ?? [];
 			this.unreadMark = null;
 		}
 		if (this.selected) await this.loadTasks();

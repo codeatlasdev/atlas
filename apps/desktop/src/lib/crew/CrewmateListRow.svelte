@@ -4,7 +4,7 @@
 	 * live step while it works) and the unread dot. Its menu is the crewmate's one menu (`CrewmateMenuItems`): the "…"
 	 * button (a real button, visible on hover and on focus) and a right-click or Shift+F10 on the row.
 	 */
-	import type { Crewmate } from "#lib/stores/crew.svelte.ts";
+	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
@@ -81,8 +81,24 @@
 
 <ContextMenu focusable={false}>
 	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
-	<div class="row-wrap" class:active class:unread class:archived={presence.kind === "archived"} class:offline={isOffline} in:rowIn>
-		<button class="row" class:active class:unread {onclick} aria-current={active ? "page" : undefined}>
+	<div
+		class="row-wrap"
+		class:active
+		class:unread
+		class:archived={presence.kind === "archived"}
+		class:offline={isOffline}
+		in:rowIn
+	>
+		<!-- The pointer on a row reads its conversation ahead, so opening it shows the chat at once. -->
+		<button
+			class="row"
+			class:active
+			class:unread
+			{onclick}
+			onpointerenter={() => void crew.prefetchTasks(hostKey, crewmate.id)}
+			onfocus={() => void crew.prefetchTasks(hostKey, crewmate.id)}
+			aria-current={active ? "page" : undefined}
+		>
 			<!-- Avatar with presence dot -->
 			<div class="avatar-wrap">
 				<!-- The crewmate works in plain sight: its face scans while working, hops when it needs you, dozes offline. -->

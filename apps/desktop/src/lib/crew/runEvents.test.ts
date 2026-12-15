@@ -21,6 +21,8 @@ const fixture = (name) =>
 const headless = fixture("crew_run_headless.json");
 const terminal = fixture("crew_run_terminal.json");
 const approval = fixture("crew_run_approval.json");
+// A claude task that keeps a todo list: three `TodoWrite` calls, the third a repeat of the second (no event for it).
+const planned = fixture("crew_run_plan.json");
 // What hostd pushes after a restart that found the task's events file full (#984): numbers below what clients hold, `gen` set.
 const restarted = fixture("crew_run_generation.json");
 
@@ -311,5 +313,50 @@ describe("the numbering that started over (#984)", () => {
 		expect(next.state.gen).toBe(1_700_000_000_000);
 		expect(next.state.seq).toBe(3);
 		expect(toolRows(next.state)).toHaveLength(1);
+	});
+});
+
+describe("the agent's plan", () => {
+	test("the latest snapshot of the real hostd stream is the whole checklist, in the three statuses", () => {
+		const { state, gaps } = run(planned);
+		expect(gaps.every((g) => g === false)).toBe(true);
+		expect(state.plan.map((i) => i.status)).toEqual(["done", "active", "pending"]);
+		expect(state.plan[0].text).toBe("Read the code");
+		expect(state.plan[2].text).toBe("Run the tests");
+		// Its tool calls are still rows: the plan is one more thing hostd says of them, not a replacement.
+		expect(toolRows(state).map((r) => r.tool)).toEqual(["TodoWrite", "TodoWrite", "TodoWrite"]);
+	});
+
+	test("an earlier snapshot is replaced, never merged, and the one before the last shows the list as it was", () => {
+		const plans = planned.filter((l) => l.event.type === "plan");
+		expect(plans).toHaveLength(2);
+		const upTo = (n) => run(planned.slice(0, planned.indexOf(plans[n]) + 1)).state;
+		expect(upTo(0).plan.map((i) => i.status)).toEqual(["active", "pending", "pending"]);
+		expect(upTo(1).plan.map((i) => i.status)).toEqual(["done", "active", "pending"]);
+	});
+
+	test("a cleared plan leaves an empty list, a task with none has no plan, and a malformed item is skipped", () => {
+		const line = (items) => ({
+			crewmate_id: "c",
+			task_id: "t",
+			seq: 1,
+			ts: 1,
+			event: { type: "plan", items },
+		});
+		expect(run([planned[0]]).state.plan).toBeUndefined();
+		const cleared = applyRun(undefined, parseRunLine(line([]))).state;
+		expect(cleared.plan).toEqual([]);
+		const odd = parseRunLine(
+			line([
+				{ text: "ok", status: "active" },
+				{ status: "done" },
+				{ text: "  ", status: "done" },
+				{ text: "x", status: "weird" },
+			]),
+		);
+		expect(odd.event.items).toEqual([
+			{ text: "ok", status: "active" },
+			{ text: "x", status: "pending" },
+		]);
 	});
 });

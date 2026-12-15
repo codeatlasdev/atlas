@@ -6,7 +6,8 @@
 //! * a headless engine's output (`engine::ToolEvent`), through [`engine_started`] and [`engine_finished`].
 //!
 //! The same calls are the `tool_started` and `tool_ended` events clients that asked for them are pushed
-//! (`crew::run_events`): one feed, so every engine's tool rows read the same.
+//! (`crew::run_events`): one feed, so every engine's tool rows read the same. A call of an engine's plan tool is also
+//! the `plan` event (`crew::run_plan`).
 //!
 //! Hook coverage differs and the journal is only as good as the feed: Claude's and Codex's `pre_tool_use` is
 //! registered for `Bash` only (`atlas setup`), so another tool of theirs is recorded when it ends; opencode reports
@@ -22,6 +23,7 @@ use super::{Class, Of};
 use crate::crew::approval::{self, Call};
 use crate::crew::pane;
 use crate::crew::run_events::{self, RunEvent};
+use crate::crew::run_plan;
 use crate::crew::store::Crewmate;
 use crate::server::Hub;
 
@@ -104,6 +106,33 @@ pub(crate) fn engine_finished(
     }
 }
 
+/// A headless omp's `todo` call returned its list (`phases`, as `engine::ToolEvent::Todos` carries it).
+pub(crate) fn engine_todos(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    work: &Path,
+    phases: &Value,
+) {
+    if let Some(feed) = Feed::open(hub, crewmate_id, task_id, Some(work)) {
+        feed.plan(run_plan::from_omp(phases, |t| feed.scrub(t)));
+    }
+}
+
+/// A call hostd's gate allowed for a headless engine that reports plan tools only to the gate (codex's `update_plan`
+/// never appears in its stream). `pane` is the crewmate's own word: only a task it has gets the plan.
+pub(crate) fn gated_call(hub: &Hub, pane: &str, tool: &str, input: &Value) {
+    let Some(crewmate_id) = pane::crewmate_id(pane) else {
+        return;
+    };
+    let Some(task_id) = pane::task_id(pane, crewmate_id) else {
+        return;
+    };
+    if let Some(feed) = Feed::open(hub, crewmate_id, task_id, None) {
+        feed.plan_of(tool, input);
+    }
+}
+
 struct Feed<'a> {
     hub: &'a Hub,
     crewmate: Crewmate,
@@ -167,6 +196,25 @@ impl<'a> Feed<'a> {
         kind
     }
 
+    /// `text` without the crewmate's secrets.
+    fn scrub(&self, text: &str) -> String {
+        self.hub.crew.audit.scrubbed_full(&self.crewmate.id, text)
+    }
+
+    /// The plan a call of `tool` publishes, when it is a plan tool (`crew::run_plan`).
+    fn plan_of(&self, tool: &str, input: &Value) {
+        if let Some(items) = run_plan::from_call(tool, input, |t| self.scrub(t)) {
+            self.plan(items);
+        }
+    }
+
+    fn plan(&self, items: Vec<run_plan::PlanItem>) {
+        self.hub
+            .crew
+            .runs
+            .emit_plan(self.hub, &self.crewmate.id, self.task_id, items);
+    }
+
     /// Tell the clients that asked (`crew::run_events`): the same call, once, whatever engine it came from.
     fn emit(&self, event: RunEvent) {
         self.hub
@@ -192,6 +240,7 @@ impl<'a> Feed<'a> {
             tool: tool.to_string(),
             summary,
         });
+        self.plan_of(tool, input);
     }
 
     fn ended(&self, id: Option<&str>, tool: &str, ok: Option<bool>, output: Option<&str>) {
@@ -251,5 +300,6 @@ impl<'a> Feed<'a> {
             duration_ms: None,
             summary,
         });
+        self.plan_of(tool, input);
     }
 }

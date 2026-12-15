@@ -255,6 +255,15 @@ async fn drive_rpc(
             }
             Some("tool_execution_end") => {
                 let id = val["toolCallId"].as_str().unwrap_or_default();
+                // `todo` answers with the whole list after the call (not for a `view`, nor a call that failed).
+                if let Some(sink) = tools
+                    && val["toolName"] == "todo"
+                    && val["isError"] != true
+                    && val["result"]["details"]["op"] != "view"
+                    && val["result"]["details"]["phases"].is_array()
+                {
+                    sink(super::ToolEvent::Todos(&val["result"]["details"]["phases"]));
+                }
                 if let (Some(sink), Some((name, args))) = (tools, started.remove(id)) {
                     sink(super::ToolEvent::Finished {
                         id,
@@ -704,6 +713,39 @@ mod tests {
         assert!(!seen[0].3);
         assert_eq!(seen[1].2, "fn main() {}");
         assert!(seen[2].3, "an isError result is reported as one");
+    }
+
+    // omp's `todo` call is an operation on a list hostd cannot see (`op: done`, `task: ...`); the whole list is in the call's
+    // result. A `view` and a call that failed leave it as it was.
+    #[tokio::test]
+    async fn the_rpc_stream_reports_the_list_a_todo_call_returned_and_never_a_view_or_a_failure() {
+        let end = |op: &str, is_error: bool| {
+            json!({"type": "tool_execution_end", "toolCallId": "t", "toolName": "todo", "isError": is_error,
+                   "result": {"content": [], "details": {"op": op, "phases": [
+                       {"name": "Fix", "tasks": [{"content": "Patch", "status": "in_progress"}]}]}}})
+            .to_string()
+        };
+        let stream = [end("start", false), end("view", false), end("done", true)].join("\n") + "\n";
+        let seen: Mutex<Vec<Value>> = Mutex::new(vec![]);
+        let sink = |ev: super::super::ToolEvent<'_>| {
+            if let super::super::ToolEvent::Todos(phases) = ev {
+                seen.lock().unwrap().push(phases.clone());
+            }
+        };
+        let mut stdin = tokio::io::sink();
+        drive_rpc(
+            &mut stdin,
+            stream.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert_eq!(seen[0][0]["tasks"][0]["content"], "Patch");
     }
 
     // The same stream into the crew's tape: the passing test run proves the claim, the failed call does not.

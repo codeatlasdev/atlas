@@ -359,6 +359,16 @@ impl Turn<'_> {
                 }
                 return;
             }
+            if let engine::ToolEvent::Todos(phases) = ev {
+                crate::crew::journal::feed::engine_todos(
+                    hub,
+                    &crewmate.id,
+                    &task_id,
+                    work_dir,
+                    phases,
+                );
+                return;
+            }
             // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
             let ran = match &ev {
                 engine::ToolEvent::Started { tool, .. } => Some(*tool),
@@ -372,7 +382,7 @@ impl Turn<'_> {
                 let (name, input) = match &ev {
                     engine::ToolEvent::Started { tool, input, .. }
                     | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
-                    engine::ToolEvent::Step(_) => return,
+                    engine::ToolEvent::Step(_) | engine::ToolEvent::Todos(_) => return,
                 };
                 match hub.crew.approvals.gate_seen(
                     self.pane_key,
@@ -421,7 +431,7 @@ impl Turn<'_> {
                     output,
                     failed,
                 } => (id, tool, input, output, failed),
-                engine::ToolEvent::Step(_) => return,
+                engine::ToolEvent::Step(_) | engine::ToolEvent::Todos(_) => return,
             };
             // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
             if let Some(dry) = hub.crew.dry_run() {

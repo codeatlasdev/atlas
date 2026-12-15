@@ -21,6 +21,16 @@ export type WaitOn = "call" | "question" | "child" | "card";
 
 const WAIT_ON = ["call", "question", "child", "card"];
 
+/** One line of the agent's checklist: `active` is the one it is on (hostd's `plan` event, `crew::run_plan`). */
+export type PlanStatus = "pending" | "active" | "done";
+
+export interface PlanItem {
+	text: string;
+	status: PlanStatus;
+}
+
+const PLAN_STATUS = ["pending", "active", "done"];
+
 export type RunEvent =
 	| { type: "tool_started"; call_id: string; tool: string; summary: string | null }
 	| {
@@ -35,6 +45,7 @@ export type RunEvent =
 	| { type: "approval_resolved"; req: string; decision: string; source: string }
 	| { type: "phase"; phase: RunPhase; on?: WaitOn }
 	| { type: "text"; text: string }
+	| { type: "plan"; items: PlanItem[] }
 	| { type: "unknown" };
 
 /** One `crew_run` push (or one element of a `crew_run_since` reply), the clock in milliseconds. */
@@ -94,6 +105,8 @@ export interface RunState {
 	approvals: ApprovalEntry[];
 	/** The final reply, once the task settled. */
 	text?: string;
+	/** The agent's checklist as it stands: each `plan` event is the whole list, so the latest one is all there is. */
+	plan?: PlanItem[];
 	/** A `crew_run_since` reply was cut short: there are more events after `seq`. */
 	more?: boolean;
 }
@@ -144,6 +157,16 @@ function parseEvent(raw: Record<string, unknown>): RunEvent {
 		}
 		case "text":
 			return { type: "text", text: asString(raw.text) ?? "" };
+		case "plan": {
+			const items: PlanItem[] = [];
+			for (const it of Array.isArray(raw.items) ? (raw.items as Record<string, unknown>[]) : []) {
+				const text = asString(it?.text)?.trim();
+				if (!text) continue;
+				const status = PLAN_STATUS.includes(it.status as string) ? (it.status as PlanStatus) : "pending";
+				items.push({ text, status });
+			}
+			return { type: "plan", items };
+		}
 		default:
 			return { type: "unknown" };
 	}
@@ -251,6 +274,8 @@ function fold(s: RunState, line: RunLine): RunState {
 		}
 		case "text":
 			return { ...s, text: e.text };
+		case "plan":
+			return { ...s, plan: e.items };
 		case "unknown":
 			return s;
 	}

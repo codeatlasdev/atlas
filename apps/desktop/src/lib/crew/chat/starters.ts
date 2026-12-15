@@ -7,6 +7,14 @@ import { roleKeyOf } from "#lib/crew/crewSetup.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export function startersFor(role: string, project: string | null): string[] {
+	// A job in the person's own words ("Revisar os PRs do atlas") is the first thing to offer: it is what it is for.
+	const own = role.trim();
+	if (own && roleKeyOf(own) === "other") {
+		const rest = project
+			? [m.crew_conv_starter_explain({ project }), m.crew_conv_starter_can_do()]
+			: [m.crew_conv_starter_can_do(), m.crew_conv_starter_need()];
+		return [own, ...rest];
+	}
 	if (!project)
 		return [m.crew_conv_starter_can_do(), m.crew_conv_starter_need(), m.crew_conv_starter_about()];
 	switch (roleKeyOf(role)) {

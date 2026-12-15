@@ -2,7 +2,8 @@
 	/**
 	 * FirstTasks — what a crewmate with no conversation yet says: its hello as its own bubble (name, job) and, under it,
 	 * the ways to start as a lettered card like the ones agents ask with. Picking a letter sends that text as the first
-	 * task through the composer's own send path; "Other…" puts the cursor in the message box and sends nothing. The
+	 * task through the composer's own send path. The message box is not on screen while the card is (a choice is not a
+	 * place to type): "Other…" brings it, with the cursor in it, and sends nothing. The
 	 * thread shows this only while the crewmate has no task and nothing on its way, so it never comes back. A, B, C
 	 * (and the letter of "Other…") work from the keyboard while no field has the focus and the box is empty.
 	 */
@@ -40,7 +41,7 @@
 		if (at?.closest("input, textarea, select, [contenteditable]")) return;
 		if (chat.prompt.trim()) return;
 		e.preventDefault();
-		if (i === starters.length) chat.focusComposer();
+		if (i === starters.length) void chat.write();
 		else pick(starters[i]);
 	}
 </script>
@@ -64,7 +65,7 @@
 					<div class="ask-opt-body"><span class="ask-opt-title">{text}</span></div>
 				</button>
 			{/each}
-			<button class="ask-option" onclick={() => chat.focusComposer()}>
+			<button class="ask-option" onclick={() => void chat.write()}>
 				<span class="ask-key">{letter(starters.length)}</span>
 				<div class="ask-opt-body"><span class="ask-opt-title">{m.crew_chat_choice_other()}</span></div>
 			</button>
@@ -77,6 +78,13 @@
 		margin: auto 0;
 		padding-top: 40px;
 		padding-bottom: 40px;
+	}
+	/* The bubble keeps the text's own line breaks (chat.css): here the lines are paragraphs, not the template's. */
+	.bubble {
+		white-space: normal;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
 	}
 	.bubble p {
 		margin: 0;

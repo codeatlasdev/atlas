@@ -8,9 +8,12 @@ import { until } from "../../../test/until.ts";
 // The chat view as a person meets it: what the message box says it is for. A newest running task that has a live
 // ask (`task.ask`) with free text accepted makes it "Type your answer"; once answered the plain prompt comes back.
 // A server offline disables the box. Real view, thread, store and chat state; the Tauri boundary is stubbed.
+/** What a reload of the tasks answers (the answered task, settled). */
+let reloaded: unknown[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	// crewmate_tasks must return a valid shape so loadTasks (called after crewmateAnswer) can clear the task list.
-	invoke: async (_cmd: string, a?: { cmd?: string }) => (a?.cmd === "crewmate_tasks" ? { tasks: [] } : {}),
+	invoke: async (_cmd: string, a?: { cmd?: string }) =>
+		a?.cmd === "crewmate_tasks" ? { tasks: reloaded } : {},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
@@ -61,6 +64,7 @@ beforeEach(() => {
 	crew.selected = { hostKey: "", crewmateId: "c1", hostName: "Here" };
 	crew.tasks = [liveAsking];
 	crew.tasksLoading = false;
+	reloaded = [];
 });
 afterEach(() => {
 	done?.();
@@ -85,7 +89,8 @@ describe("the message box next to a live question", () => {
 	test("goes back to the plain prompt once the crewmate has an answer (task reloaded without the ask)", async () => {
 		const { target, box } = await open();
 		target.querySelector(".ask-option").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		// crewmateAnswer fires loadTasks which returns {} (no tasks) from the stub → tasks cleared → no live ask.
+		// crewmateAnswer fires loadTasks, which reads the task back settled: no live ask any more.
+		reloaded = [{ ...liveAsking, state: "done", ask: undefined, result: "ok" }];
 		await until(() => box.placeholder === "Message Ada…", "placeholder reverted to plain");
 		expect(box.placeholder).toBe("Message Ada…");
 	});
@@ -108,5 +113,28 @@ describe("an offline server", () => {
 		const { box } = await open();
 		expect(box.disabled).toBe(true);
 		expect(box.placeholder).toBe("Here is offline");
+	});
+});
+
+// The first-task card is a choice: a box under it said "type here" next to a list made for clicking. The box comes
+// when the person says they will type (Other…).
+describe("a crewmate with no conversation yet", () => {
+	async function openEmpty() {
+		crew.tasks = [];
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() => mount(CrewmateView, { target }));
+		done = () => (unmount(app), target.remove());
+		await until(() => target.querySelector(".first-tasks .ask-card"), "the first-task card");
+		return target;
+	}
+
+	test("shows its first tasks with no message box; Other… brings the box with the cursor in it", async () => {
+		const target = await openEmpty();
+		expect(target.querySelector("textarea")).toBeNull();
+		const options = target.querySelectorAll(".first-tasks .ask-option");
+		options[options.length - 1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		await until(() => target.querySelector("textarea"), "the message box");
+		await until(() => document.activeElement === target.querySelector("textarea"), "the cursor in the box");
 	});
 });

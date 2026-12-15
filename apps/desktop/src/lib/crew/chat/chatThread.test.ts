@@ -145,6 +145,16 @@ describe("an empty thread", () => {
 		expect(text(target)).toContain("What should we start with?");
 	});
 
+	// A job in the person's own words ("Revisar os PRs do atlas") is the first thing to offer: it is what it is for.
+	test("a crewmate with a job in its own words offers that job as its first task", () => {
+		const { target } = setup({ crewmate: mate({ project: undefined, role: "Revisar os PRs do atlas" }) });
+		const starters = [...target.querySelectorAll(".starter")].map((b) =>
+			text(b.querySelector(".ask-opt-title")),
+		);
+		expect(starters[0]).toBe("Revisar os PRs do atlas");
+		expect(starters).toHaveLength(3);
+	});
+
 	test("the hello is the crewmate's own bubble, and the starters are a lettered card ending in Other…", () => {
 		const { target } = setup();
 		const hello = target.querySelector(".msg-in .bubble.in");

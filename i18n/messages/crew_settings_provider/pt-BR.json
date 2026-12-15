@@ -1,0 +1,6 @@
+{
+	"crew_settings_provider_configured": "Há um provedor salvo neste servidor. A chave fica lá: digite a chave de novo para mudar o provedor.",
+	"crew_settings_provider_load_failed": "Não foi possível ler o provedor salvo: {reason}",
+	"crew_settings_provider_saved": "Provedor próprio salvo para {engine} em {server}",
+	"crew_settings_provider_scope": "Vale para todos os crewmates {engine} em {server}."
+}

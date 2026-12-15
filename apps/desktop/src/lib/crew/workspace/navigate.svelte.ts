@@ -6,9 +6,12 @@
 import { crewView } from "#lib/crew/crewView.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
+/** What a profile opens on: a field that gets the cursor, the look editor, or the project card. */
+export type ProfileFocus = "name" | "role" | "look" | "project";
+
 /** The main panel of the crew workspace besides the view switcher: a crewmate's profile, or the recruit flow. */
 export type CrewPanel =
-	| { kind: "profile"; hostKey: string; crewmateId: string; focus?: "name" | "role" | "look" }
+	| { kind: "profile"; hostKey: string; crewmateId: string; focus?: ProfileFocus }
 	| { kind: "recruit"; hostKey?: string; project?: { name: string; path: string }; agent?: string }
 	| null;
 
@@ -30,8 +33,8 @@ class CrewNav {
 		crewView.value = "attention";
 	}
 
-	/** Show a crewmate's profile; `focus` puts the cursor in that field (Rename = "name"). */
-	openProfile(hostKey: string, crewmateId: string, focus?: "name" | "role" | "look"): void {
+	/** Show a crewmate's profile; `focus` puts the cursor in that field (Rename = "name"), or shows its project. */
+	openProfile(hostKey: string, crewmateId: string, focus?: ProfileFocus): void {
 		this.panel = { kind: "profile", hostKey, crewmateId, focus };
 	}
 
@@ -46,3 +49,12 @@ class CrewNav {
 }
 
 export const crewNav = new CrewNav();
+
+/**
+ * ⌘1…⌘9 in the Crew workspace: the n-th crewmate of the sidebar (1-based, `"last"` for ⌘9), shown as its chat like every
+ * other way into a crewmate, so the chord does something visible on the Board, Needs you and Organization too.
+ */
+export function openNthCrewmate(n: number | "last"): void {
+	const e = n === "last" ? crew.sidebarOrder.at(-1) : crew.sidebarOrder[n - 1];
+	if (e) void crewNav.openChat(e.hostKey, e.crewmateId);
+}

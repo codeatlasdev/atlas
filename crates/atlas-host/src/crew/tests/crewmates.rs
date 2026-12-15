@@ -361,6 +361,10 @@ async fn crewmate_list_json_contract() {
     );
     assert!(b["last"]["ts"].is_number(), "last.ts must be a number: {b}");
     assert!(
+        b["last"]["finished_at"].is_number(),
+        "last.finished_at (when the reply arrived) must be a number for a done task: {b}"
+    );
+    assert!(
         b["running_task"].is_null(),
         "idle crewmate must have no running_task: {b}"
     );
@@ -409,6 +413,8 @@ async fn crewmate_list_json_contract() {
     }
     b_fix["id"] = json!("crewmate-done");
     b_fix["last"]["ts"] = json!(1700000000u64);
+    // When the reply arrived: a real time too, the same instant in the fixture.
+    b_fix["last"]["finished_at"] = json!(1700000000u64);
     b_fix["queued"] = json!(0);
     // Normalise trigger IDs, last_fired (server baseline, volatile), and next_fire.
     if let Some(triggers) = b_fix["triggers"].as_array_mut() {
@@ -641,6 +647,64 @@ async fn every_look_field_the_editor_sends_survives_update_and_list() {
             .await;
         assert!(r.is_err(), "accepted bad look {bad}");
     }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Incident (Crewmate settings, "Unlink"): `project` was a plain `Option`, so `"project": null` read as "leave
+// it alone" and the crewmate kept the project the person had just unlinked. `null` clears it, a project
+// replaces it, and a request without the key touches nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn crewmate_update_project_null_unlinks_and_a_new_project_replaces_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "Linky").await;
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let project = || async {
+        let v = client.call("crewmate_list", json!({})).await.unwrap();
+        v["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap()["project"]
+            .clone()
+    };
+
+    let a_ref = json!({"kind": "path", "path": a.to_str().unwrap()});
+    client
+        .call("crewmate_update", json!({"id": id, "project": a_ref}))
+        .await
+        .unwrap();
+    assert_eq!(project().await, a_ref);
+
+    // Another request that leaves `project` out keeps it.
+    client
+        .call("crewmate_update", json!({"id": id, "role": "still linked"}))
+        .await
+        .unwrap();
+    assert_eq!(project().await, a_ref, "an absent project must not unlink");
+
+    // Change project.
+    let b_ref = json!({"kind": "path", "path": b.to_str().unwrap()});
+    client
+        .call("crewmate_update", json!({"id": id, "project": b_ref}))
+        .await
+        .unwrap();
+    assert_eq!(project().await, b_ref);
+
+    // Unlink.
+    client
+        .call("crewmate_update", json!({"id": id, "project": null}))
+        .await
+        .unwrap();
+    assert!(
+        project().await.is_null(),
+        "null project must unlink, got {}",
+        project().await
+    );
     client.call("shutdown", json!({})).await.ok();
 }
 

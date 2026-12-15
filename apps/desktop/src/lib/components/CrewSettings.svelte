@@ -23,6 +23,7 @@
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
 	import CapabilityServersCard from "#lib/crew/settings/CapabilityServersCard.svelte";
+	import ProviderCard from "#lib/crew/settings/ProviderCard.svelte";
 	import KnowledgeCard from "#lib/crew/settings/KnowledgeCard.svelte";
 	import { formatBytes } from "#lib/viewers/kind.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -295,6 +296,7 @@
 	{#if online}
 		<CapabilityServersCard hostKey={h.key} />
 		<GithubAppCard hostKey={h.key} serverName={h.name} />
+		<ProviderCard hostKey={h.key} serverName={h.name} />
 		<KnowledgeCard hostKey={h.key} />
 	{/if}
 {/each}

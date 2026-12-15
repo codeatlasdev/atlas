@@ -185,6 +185,15 @@ async fn prepare_work_dir(
         let _ = std::fs::create_dir_all(&dir);
         return Ok(dir.to_string_lossy().into_owned());
     }
+    // A folder an older hostd accepted for a crewmate that runs as its own user: the helper would refuse to start the agent
+    // there ("cwd outside the crewmate directory"). End the task with the rule and its code, which a client renders and
+    // offers a new project for, before anything is spawned.
+    if let Err(c) =
+        crate::crew::handlers::crewmates::check_folder(hub, &crewmate.id, crewmate.project.as_ref())
+    {
+        task.error_code = Some(c.code.to_string());
+        return Err(c.message);
+    }
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);

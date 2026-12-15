@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
-import { failureSentence, finishedSteps, workedMs } from "./taskOutcome.ts";
+import { failureSentence, finishedSteps, taskHasTerminal, workedMs } from "./taskOutcome.ts";
 
 describe("what a failed task says", () => {
 	test("hostd's own codes are sentences, in words a person acts on", () => {
@@ -40,5 +40,16 @@ describe("how long it worked", () => {
 		expect(workedMs({ usage: { duration_ms: 5000 }, started_at: 1, finished_at: 99_999 })).toBe(5000);
 		expect(workedMs({ started_at: 1000, finished_at: 4000 })).toBe(3000);
 		expect(workedMs({ started_at: 1000 })).toBeUndefined();
+	});
+});
+
+describe("the terminal of a task", () => {
+	const ada = { name: "Ada" };
+	test("only a task running in a terminal has one: not a headless engine, not a task that ended or has not started", () => {
+		const running = { state: "running", pane: "crew:c1:t1" };
+		expect(taskHasTerminal(ada, running)).toBe(true);
+		expect(taskHasTerminal({ ...ada, engine: { kind: "claude" } }, running)).toBe(false);
+		expect(taskHasTerminal(ada, { ...running, state: "done" })).toBe(false);
+		expect(taskHasTerminal(ada, { state: "running" })).toBe(false);
 	});
 });

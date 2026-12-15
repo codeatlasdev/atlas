@@ -65,7 +65,7 @@
 			class:active
 			onclick={onselect}
 			aria-label={m.crew_workspace_hero_favorite_label({ name: hero.crewmate.name })}
-			aria-pressed={active}
+			aria-current={active ? "page" : undefined}
 		>
 			<!-- Every few seconds the first mate does one small gesture, so it reads as alive at a glance. -->
 			<span class="hero-face" data-gesture={gesture} style:--face={`${FACE}px`}>

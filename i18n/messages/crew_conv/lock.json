@@ -5,6 +5,7 @@
     "crew_conv_hello": "103f006815d0",
     "crew_conv_images": "14945e40467c",
     "crew_conv_intro": "e939bcfd2736",
+    "crew_conv_load_failed": "9594d1c39711",
     "crew_conv_my_job": "b969d3202b87",
     "crew_conv_not_sent": "7288052d76e9",
     "crew_conv_sending": "3cb74ac22985",
@@ -19,7 +20,6 @@
     "crew_conv_starter_review_open": "fdd9dd6ce856",
     "crew_conv_starter_review_pr": "34a813aabbf1",
     "crew_conv_starters_label": "cb513aad41b6",
-    "crew_conv_stop_title": "873bd72f3a42",
     "crew_conv_thread_loading": "d0908a6c18a9"
   }
 }

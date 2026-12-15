@@ -7,7 +7,8 @@
 	 */
 	import { onMount } from "svelte";
 	import { ArrowDown } from "@lucide/svelte";
-	import { Skeleton } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
@@ -15,6 +16,7 @@
 	import { startersFor } from "./starters.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import TaskMessage from "./TaskMessage.svelte";
+	import ThreadSkeleton from "./ThreadSkeleton.svelte";
 	import { fmtDate, needsDateSeparator } from "./taskView.ts";
 	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
 	import "./chat.css";
@@ -30,10 +32,9 @@
 		/** Index of the first task newer than the last time the user looked, or -1. */
 		unreadIdx: number;
 		now: number;
-		onterminal: () => void;
 	}
 
-	let { tasks, loading, crewmate, hostKey, chat, unreadIdx, now, onterminal }: Props = $props();
+	let { tasks, loading, crewmate, hostKey, chat, unreadIdx, now }: Props = $props();
 
 	const grouped = $derived(groupTasks(tasks));
 	const pending = $derived(chat.pending);
@@ -50,6 +51,16 @@
 	onMount(() => chat.followBottom(true));
 </script>
 
+<!-- The read of the conversation failed: said in place (the tasks held stay below it), never the empty "first meeting" of a crewmate with history. -->
+{#snippet loadFailed()}
+	<div class="load-failed" role="alert">
+		<span class="load-failed-why">{m.crew_conv_load_failed({ reason: crew.tasksError })}</span>
+		<Button size="sm" variant="outlined" {loading} onclick={() => void crew.retryTasks()}>
+			{m.common_action_retry()}
+		</Button>
+	</div>
+{/snippet}
+
 <div
 	class="thread"
 	role="log"
@@ -61,19 +72,9 @@
 	<div class="thread-content" {@attach (el) => chat.observeContent(el)}>
 		{#if tasks.length === 0 && pending.length === 0}
 			{#if loading}
-				<div class="loading" aria-busy="true" role="status" aria-label={m.crew_conv_thread_loading()}>
-					<!-- The shape of a conversation (your message, then the crewmate's reply beside its face) rather than
-					     bare bars, so the thread does not change shape when the tasks arrive. -->
-					{#each [{ out: "38%", lines: ["72%", "54%"] }, { out: "26%", lines: ["64%"] }] as turn, i (i)}
-						<div class="sk-out"><Skeleton variant="rounded" height={34} width={turn.out} /></div>
-						<div class="sk-in">
-							<Skeleton variant="circular" width={30} height={30} />
-							<div class="sk-lines">
-								{#each turn.lines as w, j (j)}<Skeleton variant="rounded" height={16} width={w} />{/each}
-							</div>
-						</div>
-					{/each}
-				</div>
+				<ThreadSkeleton />
+			{:else if crew.tasksError}
+				{@render loadFailed()}
 			{:else}
 				<div class="empty-thread">
 					<CrewmateFace seed={crewmate.id} look={crewmate.look} state="idle" size={72} track />
@@ -90,6 +91,7 @@
 				</div>
 			{/if}
 		{:else}
+			{#if crew.tasksError}{@render loadFailed()}{/if}
 			{#each tasks as t, i (t.id)}
 				{#if i === unreadIdx}
 					<div class="unread-divider" role="separator">
@@ -107,7 +109,6 @@
 					{now}
 					groupStart={!!grouped[i]?.groupStart}
 					triggerIcon={t.trigger_event ? triggerIcon(t.trigger_event.kind) : undefined}
-					{onterminal}
 				/>
 			{/each}
 			{#each pending as p (p.id)}
@@ -154,6 +155,22 @@
 		gap: 2px;
 		min-width: 0;
 	}
+	.load-failed {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin: 12px 0;
+		padding: 10px 12px;
+		border-radius: 10px;
+		background: color-mix(in oklab, var(--ca-semantic-error) 10%, transparent);
+		font-size: 12.5px;
+		color: var(--ca-text-primary);
+	}
+	.load-failed-why {
+		overflow-wrap: anywhere;
+	}
 	.empty-thread {
 		margin: auto;
 		display: flex;
@@ -196,27 +213,6 @@
 	}
 	.starter:hover {
 		border-color: var(--crew, var(--ca-brand-main));
-	}
-	.loading {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-		padding: 16px 0;
-	}
-	.sk-out {
-		display: flex;
-		justify-content: flex-end;
-	}
-	.sk-in {
-		display: flex;
-		align-items: flex-start;
-		gap: 10px;
-	}
-	.sk-lines {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
 	}
 	.sending {
 		opacity: 0.62;

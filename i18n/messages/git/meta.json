@@ -93,7 +93,6 @@
 	"git_source_control_add_an_instruction": "Button label in a <button> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_all_repositories_global": "Field label in a <label> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_amend_last_commit": "Text in the <DropdownMenuItem> component, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
-	"git_source_control_details": "Disclosure title in a <summary> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_discard": "Tooltip (title attribute) of a <button> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_e_g_mention_issue_72": "Placeholder of the field of a <input> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",
 	"git_source_control_e_mail": "Field label in a <label> element, in SourceControl (apps/desktop/src/lib/components/SourceControl.svelte). Extracted by i18n:extract: refine this description on review.",

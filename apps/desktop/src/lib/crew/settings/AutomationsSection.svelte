@@ -2,11 +2,12 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, toast } from "@codeatlasdev/ui";
 	import type { Crewmate, Trigger, TriggerKind } from "#lib/crew.ts";
 	import { describeNext, describeTrigger, isEditableTrigger } from "#lib/crew/automations.ts";
 	import { optionIn } from "#lib/crew/motion.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { hostCall } from "#lib/host.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -14,8 +15,23 @@
 	let { crewmate, settings }: { crewmate: Crewmate; settings: CrewmateSettings } = $props();
 
 	const triggers = $derived(crewmate.triggers ?? []);
+	const hostKey = $derived(crew.selected?.hostKey ?? "");
+	const server = $derived(crew.servers.find((h) => h.key === hostKey));
 	/** The crew server has the limits of an automation (`start_gate`, #690). */
-	const limits = $derived(crew.servers.find((h) => h.key === crew.selected?.hostKey)?.startGateCap === true);
+	const limits = $derived(server?.startGateCap === true);
+	/** The other crewmates of the server: an after-crewmate automation follows one of them, by id. */
+	const others = $derived(
+		(server?.crewmates ?? []).filter((c) => c.id !== crewmate.id).map((c) => ({ id: c.id, name: c.name })),
+	);
+	const nameOf = (id: string) => server?.crewmates.find((c) => c.id === id)?.name;
+
+	// The server's public address, for the URL a webhook automation gives the sender.
+	let publicUrl = $state<string | undefined>();
+	onMount(() => {
+		void hostCall<{ public_url?: string | null }>("crew_settings_get", hostKey ? { host: hostKey } : {})
+			.then((r) => (publicUrl = r.public_url || undefined))
+			.catch(() => {});
+	});
 
 	let dialogOpen = $state(false);
 	let editing = $state<Trigger | null>(null);
@@ -31,12 +47,40 @@
 		dialogOpen = true;
 	}
 
-	async function save(trig: Trigger) {
-		if (await settings.saveTrigger(triggers, trig)) dialogOpen = false;
+	/** True when saved: the dialog closes; a refusal is toasted by `settings` and leaves the dialog open. */
+	const save = (trig: Trigger) => settings.saveTrigger(triggers, trig);
+
+	/** Deleted at once, with an Undo that puts it back (as Gmail and Linear do), not a question. */
+	async function remove(trig: Trigger): Promise<boolean> {
+		if (!(await settings.deleteTrigger(triggers, trig.id))) return false;
+		const owner = { hostKey, id: crewmate.id };
+		toast.info(m.crew_settings_automations_section_deleted(), {
+			action: {
+				label: m.common_action_undo(),
+				onClick: () => {
+					// Saving writes to the crewmate that is open: only put it back there.
+					if (crew.selected?.hostKey !== owner.hostKey || crew.selected.crewmateId !== owner.id) {
+						toast.error(m.crew_settings_automations_section_undo_elsewhere({ name: crewmate.name }));
+						return;
+					}
+					void settings.saveTrigger(crewmate.triggers ?? [], trig);
+				},
+			},
+		});
+		return true;
 	}
 
-	async function remove(id: string) {
-		if (await settings.deleteTrigger(triggers, id)) dialogOpen = false;
+	/** The switches being saved: a switch waits for the server's answer and shows what it says. */
+	let toggling = $state<string[]>([]);
+	async function toggle(trig: Trigger, el: HTMLInputElement) {
+		const on = el.checked;
+		toggling = [...toggling, trig.id];
+		try {
+			// A refused save toasts; the row still holds the old value, so the switch goes back to it.
+			if (!(await settings.toggleTrigger(triggers, trig.id, on))) el.checked = !on;
+		} finally {
+			toggling = toggling.filter((id) => id !== trig.id);
+		}
 	}
 </script>
 
@@ -44,20 +88,29 @@
 	<section class="card rows">
 		{#each triggers as trig, i (trig.id)}
 			{@const TrigIcon = triggerIcon(trig.kind.type as TriggerKind)}
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			{@const editable = isEditableTrigger(trig.kind)}
+			{@const label = describeTrigger(trig.kind, trig.tz, nameOf)}
+			<!-- tabindex is set exactly when role="button" (an editable row); Svelte cannot see that coupling. -->
+			<!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex -->
 			<div
 				class="row automation-row"
-				role="button"
-				tabindex="0"
-				aria-label={m.crew_settings_automations_section_edit_automation()}
+				class:automation-row--fixed={!editable}
+				role={editable ? "button" : undefined}
+				tabindex={editable ? 0 : undefined}
+				aria-label={editable
+					? m.crew_settings_automations_section_edit_automation_named({ what: label })
+					: undefined}
 				onclick={() => openDialog(trig)}
 				onkeydown={(e) => e.key === "Enter" && openDialog(trig)}
 				in:optionIn={{ index: i }}
 			>
 				<span class="auto-icon" aria-hidden="true"><TrigIcon size={15} /></span>
 				<div class="row-text auto-text">
-					<span class="row-label">{describeTrigger(trig.kind, trig.tz)}</span>
+					<span class="row-label">{label}</span>
 					{#if trig.prompt}<span class="row-hint auto-prompt">{trig.prompt}</span>{/if}
+					{#if !editable}
+						<span class="row-hint">{m.crew_settings_automations_section_newer_atlas()}</span>
+					{/if}
 					{#if trig.invalid}
 						<span class="row-hint auto-invalid">
 							{m.settings_automation_invalid({ reason: trig.invalid })}
@@ -75,11 +128,10 @@
 					type="checkbox"
 					role="switch"
 					checked={trig.enabled}
-					disabled={!isEditableTrigger(trig.kind)}
+					disabled={!editable || toggling.includes(trig.id)}
 					aria-label={m.crew_settings_automations_section_automation_on()}
 					onclick={(e) => e.stopPropagation()}
-					onchange={(e) =>
-						void settings.toggleTrigger(triggers, trig.id, (e.currentTarget as HTMLInputElement).checked)}
+					onchange={(e) => void toggle(trig, e.currentTarget as HTMLInputElement)}
 				/>
 			</div>
 		{/each}
@@ -104,6 +156,9 @@
 		bind:open={dialogOpen}
 		trigger={editing}
 		crewmateName={crewmate.name}
+		crewmateId={crewmate.id}
+		crewmates={others}
+		{publicUrl}
 		tz={Intl.DateTimeFormat().resolvedOptions().timeZone}
 		{limits}
 		onsave={save}
@@ -122,6 +177,11 @@
 	}
 	.automation-row:hover {
 		background: var(--ca-vibrancy-fill);
+	}
+	/* A trigger this build cannot edit: nothing to click. */
+	.automation-row--fixed,
+	.automation-row--fixed:hover {
+		background: none;
 	}
 	.automation-row:focus-visible {
 		outline: 2px solid var(--ca-focus-ring);

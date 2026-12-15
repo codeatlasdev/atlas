@@ -9,8 +9,14 @@ import { tauriMock } from "../../../../test/tauri.ts";
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let record: Record<string, unknown>;
 let rejectUpdate: string | null = null;
+let rejectMemory: string | null = null;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_c: string, a: { cmd: string; args: Record<string, unknown> }) => {
+		// The engine checks of the Engine row: claude and omp are ready on this server, codex is not installed.
+		if (_c === "crew_agent_check") {
+			const id = (a as unknown as { agentId: string }).agentId;
+			return { installed: id !== "codex", signed_in: id === "claude" || id === "omp" };
+		}
 		calls.push({ cmd: a.cmd, args: a.args });
 		switch (a.cmd) {
 			case "crewmate_update": {
@@ -21,6 +27,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 			}
 			case "crewmate_list":
 				return { crewmates: [record], paused: false };
+			case "crewmate_memory_set":
+				if (rejectMemory) throw new Error(rejectMemory);
+				return {};
 			case "crewmate_memory":
 				return { text: "# Notes\n- uses bun\n- prefers small PRs\n" };
 			case "crewmate_usage":
@@ -60,6 +69,7 @@ let done: (() => void) | undefined;
 beforeEach(() => {
 	calls.length = 0;
 	rejectUpdate = null;
+	rejectMemory = null;
 });
 afterEach(() => {
 	done?.();
@@ -199,13 +209,13 @@ describe("fields follow the store", () => {
 		const t = await open();
 		record = { ...record, role: "Triages issues", name: "Ana B" };
 		await refresh();
-		expect(field(t, "What Ana B does").value).toBe("Triages issues");
+		expect(field(t, "Job").value).toBe("Triages issues");
 		expect(field(t, "Name").value).toBe("Ana B");
 	});
 
 	test("a field being edited keeps what was typed while the clean ones update", async () => {
 		const t = await open();
-		const role = field(t, "What Ana does");
+		const role = field(t, "Job");
 		await type(role, "Writes release notes");
 		record = { ...record, role: "Triages issues", name: "Ana B" };
 		await refresh();
@@ -225,7 +235,7 @@ describe("focus and the look", () => {
 
 	test("focus=role puts the cursor in the role field", async () => {
 		const t = await open({}, { focus: "role" });
-		expect(document.activeElement).toBe(field(t, "What Ana does"));
+		expect(document.activeElement).toBe(field(t, "Job"));
 	});
 });
 
@@ -272,5 +282,73 @@ describe("what it has learned", () => {
 		expect(calls.find((c) => c.cmd === "crewmate_memory_set").args.text).toBe(
 			"# Notes\n- prefers small PRs\n",
 		);
+	});
+});
+
+describe("two crewmates with one name", () => {
+	test("a name another crewmate of the server has is refused on the page, whatever its case, and never sent", async () => {
+		const t = await open();
+		crew.servers = [
+			{ ...crew.servers[0], crewmates: [{ ...record }, { id: "c2", name: "Zoro", agent: "claude" }] },
+		];
+		await settle();
+		const input = field(t, "Name");
+		await type(input, "zoro");
+		expect(t.querySelector('[role="alert"]')?.textContent).toContain("already on your crew");
+		await key(input, "Enter");
+		expect(updates()).toEqual([]);
+		await type(input, "Bia");
+		await key(input, "Enter");
+		expect(updates().map((c) => c.args.name)).toEqual(["Bia"]);
+	});
+});
+
+describe("the engine", () => {
+	test("is chosen among the engines ready on its server and saved with its own (blank) model", async () => {
+		const t = await open({ agent: "claude", engine: { kind: "claude" } });
+		const select = field(t, "Engine");
+		expect([...select.options].map((o) => o.value)).toEqual(["claude", "omp"]);
+		select.value = "omp";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await settle();
+		expect(updates()).toEqual([
+			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", agent: "omp", engine: { kind: "omp" } } },
+		]);
+	});
+});
+
+describe("the project", () => {
+	// Regression: Unlink sent `project: null`, which hostd read as "leave it alone", so the link stayed.
+	test("Unlink sends null and the page shows it unlinked", async () => {
+		const t = await open({ project: { kind: "git", url: "https://github.com/acme/api" } });
+		expect(t.textContent).toContain("acme/api");
+		const unlink = [...t.querySelectorAll("button")].find((b) => b.textContent.trim() === "Unlink");
+		unlink.click();
+		await settle();
+		expect(updates()).toEqual([{ cmd: "crewmate_update", args: { host: HOST, id: "c1", project: null } }]);
+		expect(t.textContent).toContain("Not linked");
+	});
+});
+
+describe("forgetting what it learned", () => {
+	const forget = (t, i = 0) => t.querySelectorAll('button[aria-label="Forget this"]')[i];
+
+	test("a line leaves the list and the memory; a save the server refused puts it back", async () => {
+		const t = await open();
+		forget(t).click();
+		await settle();
+		expect(calls.find((c) => c.cmd === "crewmate_memory_set").args.text).toBe(
+			"# Notes\n- prefers small PRs\n",
+		);
+		expect(t.querySelectorAll('[aria-label="Memory note"]')).toHaveLength(1);
+	});
+
+	test("when the save fails the line is still listed", async () => {
+		const t = await open();
+		rejectMemory = "disk full";
+		forget(t).click();
+		await settle();
+		expect(t.querySelectorAll('[aria-label="Memory note"]')).toHaveLength(2);
+		expect(t.textContent).toContain("disk full");
 	});
 });

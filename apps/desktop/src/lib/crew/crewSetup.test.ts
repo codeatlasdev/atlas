@@ -82,6 +82,15 @@ describe("name suggestions", () => {
 	});
 });
 
+// The name question is answered with sentences too ("Você é o Carlos e vai revisar os PRs do atlas"): a box cut at the
+// 40 characters of a name sent "…os PRs do" and lost the rest. The limit is the name's, checked on the name read from it.
+describe("the name question's box", () => {
+	it("takes a sentence longer than a name", () => {
+		const q = getQuestion("name", { ...ctx, role: "review" });
+		expect(q.input.max).toBeGreaterThan(80);
+	});
+});
+
 describe("a name hostd accepts", () => {
 	it("is trimmed and takes 1 to 40 characters, counted as characters, not UTF-16 units", () => {
 		expect(validName("  Nami ")).toBe("Nami");

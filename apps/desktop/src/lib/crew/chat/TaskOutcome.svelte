@@ -1,19 +1,22 @@
 <!--
 	How a task ends, under its reply. A task that ended well: how long it worked and how many steps (opening what it did),
-	the tools it used, what it spent, the pull request when the result names one, and what to do next (follow up, retry,
-	copy). A task that failed: one human sentence, how much finished before it stopped, and a retry that is always there.
-	Cancelled is not a failure and stays a quiet line (TaskMessage).
+	the tools it used, what it spent, the pull request when the result names one, and what to do next (follow up, copy the
+	whole reply; never a silent run again). A task that failed: one human sentence, how much finished before it stopped,
+	and Retry / Edit request. Cancelled is not a failure and stays a quiet line (TaskMessage).
 -->
 <script lang="ts">
 	import { CopyButton, Button } from "@codeatlasdev/ui";
 	import { GitPullRequest } from "@lucide/svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
+	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { toolsUsed, prLink } from "#lib/crew/run/timeline.ts";
 	import WorkedFold from "#lib/crew/run/WorkedFold.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { ChatState } from "./chat.svelte.ts";
-	import { composerOf, failureSentence, finishedSteps, openPane, workedMs } from "./taskOutcome.ts";
+	import PartialReply from "./PartialReply.svelte";
+	import TaskRetryActions from "./TaskRetryActions.svelte";
+	import { composerOf, failureSentence, finishedSteps, workedMs } from "./taskOutcome.ts";
 	import { fmtTokens } from "./taskView.ts";
 
 	let {
@@ -41,11 +44,6 @@
 			box?.setSelectionRange(box.value.length, box.value.length);
 		});
 	}
-	/** The request back in the composer, to change it before it goes again. */
-	function editRequest() {
-		chat.prompt = t.prompt;
-		queueMicrotask(() => composerOf(root ?? null)?.focus());
-	}
 </script>
 
 <div class="outcome" class:failed bind:this={root}>
@@ -55,7 +53,15 @@
 			{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}
 		</div>
 	{/if}
-	<WorkedFold taskId={t.id} steps={t.steps ?? []} title={t.title} durationMs={workedMs(t)} {now} />
+	{#if failed}<PartialReply taskId={t.id} {chat} />{/if}
+	<WorkedFold
+		taskId={t.id}
+		steps={t.steps ?? []}
+		title={t.title}
+		durationMs={workedMs(t)}
+		{now}
+		keepText={failed}
+	/>
 	{#if !failed}
 		{@const usage = t.usage}
 		<div class="facts">
@@ -74,7 +80,16 @@
 					})}
 				</span>
 			{/if}
-			{#if usage?.cost_usd}<span>${usage.cost_usd.toFixed(4)}</span>{/if}
+			{#if usage?.cost_usd}
+				<span>
+					{formatNumber(usage.cost_usd, {
+						style: "currency",
+						currency: "USD",
+						minimumFractionDigits: 2,
+						maximumFractionDigits: 4,
+					})}
+				</span>
+			{/if}
 			{#if usage?.model}<span class="model">{usage.model}</span>{/if}
 		</div>
 		{#if pr}
@@ -85,23 +100,14 @@
 			</a>
 		{/if}
 	{/if}
-	<div class="actions">
-		{#if failed}
-			<Button size="sm" onclick={() => void chat.retryTask(t)}>{m.common_action_retry()}</Button>
-			<Button size="sm" variant="ghost" onclick={editRequest}>{m.crew_live_edit_request()}</Button>
-			{#if t.pane}
-				<Button size="sm" variant="ghost" onclick={() => openPane(hostKey, t.pane!)}>
-					{m.crew_chat_task_message_open_terminal()}
-				</Button>
-			{/if}
-		{:else}
+	{#if failed}
+		<TaskRetryActions task={t} {crewmate} {hostKey} {chat} />
+	{:else}
+		<div class="actions">
 			<Button size="sm" variant="ghost" onclick={followUp}>{m.crew_live_follow_up()}</Button>
-			<Button size="sm" variant="ghost" onclick={() => void chat.retryTask(t)}>
-				{m.common_action_retry()}
-			</Button>
 			<CopyButton value={t.reply_full ?? t.result ?? ""} label={m.common_action_copy()} size="sm" />
-		{/if}
-	</div>
+		</div>
+	{/if}
 </div>
 
 <style>

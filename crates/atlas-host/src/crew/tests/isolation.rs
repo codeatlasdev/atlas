@@ -1004,6 +1004,49 @@ mod folder_projects {
         client.call("shutdown", json!({})).await.ok();
     }
 
+    // Seen on a real crew server: a crewmate given an outside folder before the rule existed failed every task with the
+    // helper's "spawn failed: cwd outside the crewmate directory", and the desktop had nothing to offer. The task now ends
+    // before anything is spawned, with the same code as the refusal, so a client can say what to change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_task_of_a_crewmate_left_with_an_outside_folder_fails_with_the_rule_not_a_spawn_error()
+     {
+        let _bin_lock = lock_agent_bin().await;
+        let r = rig();
+        r.engine(
+            "claude",
+            &super::super::fixture::Hooks::new().done("ok").script(),
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let hostd = tmp.path().join("hostd");
+        let client = daemon_with(&hostd, Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        // What an older hostd accepted: the folder written into the crewmate's record, then read again at start.
+        client.call("shutdown", json!({})).await.ok();
+        let file = hostd.join("crew").join(&id).join("crewmate.json");
+        let mut rec: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        rec["project"] = folder(demo.path());
+        std::fs::write(&file, serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+        let client = daemon_with(&hostd, Some(r.setup())).await;
+
+        let v = client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": "hi", "source": "test"}),
+            )
+            .await
+            .unwrap();
+        let task_id = v["task"]["id"].as_str().unwrap().to_string();
+        let task =
+            wait_task_state(&client, &id, &task_id, "failed", atlas_core::scaling::HANG).await;
+        assert_eq!(task["error_code"], "crew.project.folder_outside", "{task}");
+        let error = task["error"].as_str().unwrap_or_default();
+        assert!(!error.contains("spawn failed"), "{error}");
+        assert!(error.contains(demo.path().to_str().unwrap()), "{error}");
+        client.call("shutdown", json!({})).await.ok();
+    }
+
     // The rule is the helper's own, so a folder inside the crewmate's directory (its checkout folder) is still accepted.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_isolated_crewmate_can_be_pointed_at_a_folder_inside_its_directory() {

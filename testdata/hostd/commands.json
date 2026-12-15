@@ -184,6 +184,13 @@
       "optional": [],
       "required": []
     },
+    "crew_attention_dismiss": {
+      "optional": [],
+      "required": [
+        "id",
+        "task"
+      ]
+    },
     "crew_audit": {
       "optional": [
         "kind",
@@ -305,6 +312,10 @@
       "required": []
     },
     "crew_github_connect_resume": {
+      "optional": [],
+      "required": []
+    },
+    "crew_github_login_cancel": {
       "optional": [],
       "required": []
     },

@@ -629,6 +629,9 @@ pub struct Task {
     /// Stamped onto any `add_trigger` action that lands in this task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tz: Option<String>,
+    /// The owner dismissed this failed task from the attention list (`crew_attention_dismiss`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acknowledged: bool,
     /// Started by text strangers can write (a GitHub event, a webhook body) from a trigger without
     /// `allow_auto`: the agent never runs with its bypass flags for it (`triggers::yolo_for`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -772,6 +775,7 @@ impl Task {
             usage: None,
             action: None,
             tz: None,
+            acknowledged: false,
             no_auto: false,
             started_by: None,
             origin: None,

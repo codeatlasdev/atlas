@@ -12,6 +12,7 @@ const calls: Call[] = [];
 let status: unknown = fixture.none;
 let syncError: string | null = null;
 let lineHandler;
+let hold: Promise<void> | undefined;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		if (cmd === "host_call") {
@@ -21,6 +22,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 		calls.push({ cmd, args });
 		if (cmd === "crew_toolchain_sync") {
+			await hold;
 			for (const line of ["step: toolchain", "Installing Rust 1.100.0"])
 				lineHandler?.({ payload: { line, is_err: false } });
 			if (syncError) throw syncError;
@@ -50,6 +52,7 @@ beforeEach(() => {
 	status = fixture.none;
 	syncError = null;
 	lineHandler = undefined;
+	hold = undefined;
 });
 afterEach(() => {
 	done?.();
@@ -145,5 +148,24 @@ describe("the Rust toolchain row on a crew server's settings", () => {
 		status = new Error("unknown command");
 		t = await render();
 		expect(t.querySelector('[data-testid="crew-toolchain"]')).toBeNull();
+	});
+
+	// Two pins used to spin together: with both Install buttons turning into "Installing…" you could not tell which
+	// of them was running.
+	test("only the pin being installed says Installing; the other keeps its name", async () => {
+		const second = { ...fixture.none.projects[0], file: "other/rust-toolchain.toml", channel: "1.90.0" };
+		status = { ...fixture.none, projects: [...fixture.none.projects, second] };
+		let release;
+		hold = new Promise((r) => (release = r));
+		const t = await render();
+		button(t, "Install 1.100.0").click();
+		await settle();
+		expect(button(t, "Installing…")).toBeDefined();
+		expect(
+			[...t.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Installing…"),
+		).toHaveLength(1);
+		expect(button(t, "Install 1.90.0")).toBeDefined();
+		release();
+		await settle();
 	});
 });

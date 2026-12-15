@@ -3,7 +3,10 @@
   GitHub, file, after-crewmate, service, webhook). State is the AutomationForm the dialog owns.
 -->
 <script lang="ts">
+	import { Button, toast } from "@codeatlasdev/ui";
+	import { Check, Copy } from "@lucide/svelte";
 	import type { Trigger } from "#lib/crew.ts";
+	import { webhookUrl } from "#lib/crew/automations.ts";
 	import type { AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -13,7 +16,36 @@
 		trigger,
 		tz,
 		limits = false,
-	}: { form: AutomationForm; trigger: Trigger | null; tz?: string; limits?: boolean } = $props();
+		crewmates = [],
+		crewmateId = "",
+		publicUrl,
+	}: {
+		form: AutomationForm;
+		trigger: Trigger | null;
+		tz?: string;
+		limits?: boolean;
+		/** The other crewmates of the server: what an after-crewmate automation can follow. */
+		crewmates?: Array<{ id: string; name: string }>;
+		/** This crewmate's id and its server's public address: the webhook URL is built from them. */
+		crewmateId?: string;
+		publicUrl?: string;
+	} = $props();
+
+	// The token shows before Save, as the webhook settings of GitHub and Zapier do: it is made when the kind is chosen.
+	$effect(() => {
+		if (form.kind === "webhook") form.ensureWebhookToken();
+	});
+	const hookUrl = $derived(form.webhookToken ? webhookUrl(publicUrl, crewmateId, form.webhookToken) : "");
+	let copied = $state(false);
+	async function copyUrl() {
+		try {
+			await navigator.clipboard.writeText(hookUrl);
+			copied = true;
+			setTimeout(() => (copied = false), 1500);
+		} catch {
+			toast.error(m.crew_automation_fields_copy_failed());
+		}
+	}
 
 	const sentence = $derived(form.liveSentence(tz));
 
@@ -157,8 +189,10 @@
 				bind:value={form.githubRepo}
 				placeholder="owner/repo"
 				aria-label={m.crew_automation_fields_github_repo()}
+				aria-invalid={form.problem === "repo"}
 			/>
 		</div>
+		{#if form.problem === "repo"}<p class="problem" role="status">{m.crew_automation_problem_repo()}</p>{/if}
 		<div class="field-row">
 			<span class="field-label">{m.crew_automation_fields_events()}</span>
 			<div class="check-list">
@@ -175,7 +209,40 @@
 				{/each}
 			</div>
 		</div>
+		{#if form.problem === "events"}<p class="problem" role="status">
+				{m.crew_automation_problem_events()}
+			</p>{/if}
+		{#if form.githubEvents.has("issue_assigned")}
+			<div class="field-row">
+				<label class="field-label" for="gh-assignee">{m.crew_automation_fields_assignee()}</label>
+				<!-- i18n-ignore: an example GitHub login, not prose -->
+				<input
+					id="gh-assignee"
+					class="text-input"
+					bind:value={form.githubAssignee}
+					placeholder="octocat"
+					autocomplete="off"
+					aria-invalid={form.problem === "assignee"}
+				/>
+			</div>
+			{#if form.problem === "assignee"}
+				<p class="problem" role="status">{m.crew_automation_problem_assignee()}</p>
+			{/if}
+		{/if}
 	{:else if form.kind === "file"}
+		<div class="field-row">
+			<label class="field-label" for="file-path">{m.crew_automation_fields_path()}</label>
+			<!-- i18n-ignore: an example path, not prose -->
+			<input
+				id="file-path"
+				class="text-input"
+				bind:value={form.filePath}
+				placeholder="/path/to/dir"
+				aria-label={m.crew_automation_fields_watch_path()}
+				aria-invalid={form.problem === "path"}
+			/>
+		</div>
+		{#if form.problem === "path"}<p class="problem" role="status">{m.crew_automation_problem_path()}</p>{/if}
 		<div class="field-row">
 			<label class="field-label" for="file-glob">{m.crew_automation_fields_glob()}</label>
 			<!-- i18n-ignore: an example glob pattern, not prose -->
@@ -187,28 +254,27 @@
 				aria-label={m.crew_automation_fields_file_glob()}
 			/>
 		</div>
-		<div class="field-row">
-			<label class="field-label" for="file-path">{m.crew_automation_fields_path()}</label>
-			<!-- i18n-ignore: an example path, not prose -->
-			<input
-				id="file-path"
-				class="text-input"
-				bind:value={form.filePath}
-				placeholder="/path/to/dir"
-				aria-label={m.crew_automation_fields_watch_path()}
-			/>
-		</div>
 	{:else if form.kind === "crewmate"}
 		<div class="field-row">
-			<label class="field-label" for="crewmate-from">{m.crew_automation_fields_crewmate_name()}</label>
-			<input
+			<label class="field-label" for="crewmate-from">{m.crew_automation_fields_source_crewmate()}</label>
+			<select
 				id="crewmate-from"
 				class="text-input"
 				bind:value={form.crewmateChainFrom}
-				placeholder={m.crew_automation_fields_crewmate_name_or_id()}
-				aria-label={m.crew_automation_fields_source_crewmate()}
-			/>
+				disabled={crewmates.length === 0}
+				aria-invalid={form.problem === "crewmate"}
+			>
+				<option value="" disabled>{m.crew_automation_fields_choose_crewmate()}</option>
+				{#each crewmates as c (c.id)}
+					<option value={c.id}>{c.name}</option>
+				{/each}
+			</select>
 		</div>
+		{#if crewmates.length === 0}
+			<p class="problem" role="status">{m.crew_automation_problem_no_other_crewmate()}</p>
+		{:else if form.problem === "crewmate"}
+			<p class="problem" role="status">{m.crew_automation_problem_crewmate()}</p>
+		{/if}
 		<div class="field-row">
 			<label class="field-label" for="crewmate-on">{m.crew_automation_fields_when()}</label>
 			<select
@@ -230,8 +296,12 @@
 				bind:value={form.serviceName}
 				placeholder={m.crew_automation_fields_service_name()}
 				aria-label={m.crew_automation_fields_service_name()}
+				aria-invalid={form.problem === "service"}
 			/>
 		</div>
+		{#if form.problem === "service"}<p class="problem" role="status">
+				{m.crew_automation_problem_service()}
+			</p>{/if}
 		<div class="field-row">
 			<label class="field-label" for="svc-dir">{m.crew_automation_fields_project_dir()}</label>
 			<!-- i18n-ignore: an example path, not prose -->
@@ -256,16 +326,16 @@
 			</select>
 		</div>
 	{:else if form.kind === "webhook"}
-		<p class="hint">
-			{m.crew_automation_fields_webhook_hint()}
-			<code>/crew/&#123;crewmate-id&#125;/hook/&#123;token&#125;</code>
-		</p>
-		{#if trigger?.kind.type === "webhook"}
-			<div class="field-row">
-				<span class="field-label">{m.crew_automation_fields_token()}</span>
-				<code class="token-display">{trigger.kind.token}</code>
-			</div>
-		{/if}
+		<p class="hint">{m.crew_automation_fields_webhook_hint()}</p>
+		<div class="field-row">
+			<span class="field-label">{m.crew_automation_fields_webhook_url()}</span>
+			<code class="token-display url">{hookUrl}</code>
+			<Button size="sm" variant="ghost" onclick={() => void copyUrl()}>
+				{#snippet leading()}{#if copied}<Check size={13} />{:else}<Copy size={13} />{/if}{/snippet}
+				{copied ? m.crew_automation_fields_copied() : m.common_action_copy()}
+			</Button>
+		</div>
+		{#if !publicUrl}<p class="hint">{m.crew_automation_fields_webhook_no_public()}</p>{/if}
 	{/if}
 
 	<!-- Limits (every kind), on a server that has them -->
@@ -556,6 +626,20 @@
 		color: var(--ca-text-secondary);
 		margin: 0;
 		line-height: 1.5;
+	}
+
+	.problem {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.4;
+		color: var(--ca-semantic-warning);
+	}
+
+	.token-display.url {
+		overflow-wrap: anywhere;
+		user-select: all;
+		flex: 1;
+		min-width: 0;
 	}
 
 	.token-display {

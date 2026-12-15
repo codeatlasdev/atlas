@@ -7,14 +7,12 @@
 	 * crew/providerForm.svelte.ts (explicit Save / Test).
 	 * All fields autosave: selects on change, text fields on blur / Cmd+Enter.
 	 */
-	import { Dialog, toast } from "@codeatlasdev/ui";
+	import { Dialog } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
-	import { errText } from "#lib/api.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import type { SectionId } from "#lib/crew/settings/dialogSections.ts";
-	import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 	import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 	import SettingsNav from "#lib/crew/settings/SettingsNav.svelte";
 	import AutomationsSection from "#lib/crew/settings/AutomationsSection.svelte";
@@ -30,7 +28,7 @@
 	import OrgSection from "#lib/crew/settings/OrgSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
-	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { handleContextAction } from "#lib/crew/workspace/actions.svelte.ts";
 
 	interface Props {
 		open?: boolean;
@@ -43,7 +41,6 @@
 	let { open = $bindable(false), settings, section = "automations" }: Props = $props();
 
 	const crewmate = $derived(crew.selectedCrewmate);
-	const provider = new ProviderForm();
 
 	const agentLabel = $derived(
 		crewmate
@@ -98,33 +95,25 @@
 		requestAnimationFrame(() => navItemEls[i]?.focus({ focusVisible: false } as FocusOptions));
 	});
 
-	// Every open starts on the section it was asked for, with a blank provider form.
+	// Every open starts on the section it was asked for.
 	let prevOpen = false;
 	$effect(() => {
 		if (open && !prevOpen) {
 			activeSection = section;
-			provider.reset();
 		}
 		prevOpen = open;
 	});
 
 	// ─── delete ───────────────────────────────────────────────────────────────
 
+	// The one delete path of the app: the same question (it says when a running task is cancelled first) and the same
+	// failure text as the crewmate's menu.
 	async function deleteCrewmate() {
 		if (!crew.selected || !crewmate) return;
-		if (
-			!(await confirmDialog(m.crew_settings_crewmate_dialog_delete_confirm({ name: crewmate.name }), {
-				confirmLabel: m.common_action_delete(),
-				destructive: true,
-			}))
-		)
-			return;
-		try {
-			await crew.deleteCrewmate(crew.selected.hostKey, crewmate.id);
-			open = false;
-		} catch (e) {
-			toast.error(errText(e));
-		}
+		const { hostKey } = crew.selected;
+		const id = crewmate.id;
+		await handleContextAction(hostKey, id, "delete");
+		if (!crew.servers.find((h) => h.key === hostKey)?.crewmates.some((c) => c.id === id)) open = false;
 	}
 </script>
 
@@ -162,7 +151,7 @@
 				{#if activeSection === "automations"}
 					<AutomationsSection {crewmate} {settings} />
 				{:else if activeSection === "engine"}
-					<EngineSection {crewmate} {agentLabel} {provider} />
+					<EngineSection {crewmate} {agentLabel} />
 				{:else if activeSection === "organization"}
 					<OrgSection {crewmate} />
 				{:else if activeSection === "tools"}

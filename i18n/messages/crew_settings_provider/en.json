@@ -1,0 +1,6 @@
+{
+	"crew_settings_provider_configured": "A provider is saved on this server. Its key stays there: type the key again to change the provider.",
+	"crew_settings_provider_load_failed": "Could not read the saved provider: {reason}",
+	"crew_settings_provider_saved": "Custom provider saved for {engine} on {server}",
+	"crew_settings_provider_scope": "Applies to every {engine} crewmate on {server}."
+}

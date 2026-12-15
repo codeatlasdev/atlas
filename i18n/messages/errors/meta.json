@@ -39,7 +39,6 @@
 	"errors_panel_detail_file": "Row label in the expanded details of the error card: the file the crashed tab was showing.",
 	"errors_panel_detail_system": "Row label in the expanded details of the error card: the operating system and architecture.",
 	"errors_panel_detail_where": "Row label in the expanded details of the error card: the part of the app that was rendering when it failed.",
-	"errors_panel_details": "Toggle that expands the technical details (where, file, versions, recent steps, stack) of the error card; also the Details button of an error toast.",
 	"errors_panel_explain": "Ask AI action: copies a prompt that asks any chat AI to explain the error in plain language.",
 	"errors_panel_explain_hint": "Hint under the Explain it to me action of Ask AI.",
 	"errors_panel_file_issue": "Ask AI action: hands the error to an agent that files a GitHub issue.",

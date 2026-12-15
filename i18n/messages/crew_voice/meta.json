@@ -50,6 +50,7 @@
 	"crew_voice_speaking_stop": "Button and label that silences the reply being read aloud",
 	"crew_voice_starting": "Shown while the microphone is being opened (the first time the system asks for permission).",
 	"crew_voice_status_checking": "Voice status while the crew server has not answered yet.",
+	"crew_voice_status_error": "Settings > crew server > voice: the status could not be read because the server did not answer (not an old server)",
 	"crew_voice_status_not_installed": "Voice status when the crew server has no speech engine.",
 	"crew_voice_status_not_ready": "Voice status: the speech engine is configured but cannot run right now; {engine} is its label.",
 	"crew_voice_status_off": "Voice status when the owner turned dictation off for the whole crew.",

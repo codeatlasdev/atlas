@@ -367,7 +367,8 @@ describe("offline row: opacity and last-seen", () => {
 		expect(target.querySelector(".row-wrap.offline")).not.toBeNull();
 	});
 
-	test("an offline crewmate with a last task shows the last-seen text in its preview", () => {
+	// Regression: the preview read "Offline · last seen 2 hr ago ago" (relativeTime already says "ago") beside an Offline chip.
+	test("an offline crewmate says Offline once (the chip) and its preview says when its last task was, with no doubled 'ago'", () => {
 		const twoHoursAgoMs = Date.now() - 2 * 60 * 60 * 1000;
 		const mate = { ...crewmate, last: { text: "done", state: "done", ts: twoHoursAgoMs } };
 		crew.servers = [
@@ -383,8 +384,8 @@ describe("offline row: opacity and last-seen", () => {
 		document.body.append(target);
 		const app = flushSync(() => mount(Row, { target, props: { hostKey: "h1", crewmate: mate } }));
 		done = () => (unmount(app), target.remove());
-		const preview = previewOf(target);
-		expect(preview).toMatch(/Offline/i);
+		expect(previewOf(target)).toBe("Last task 2 hr ago");
+		expect(target.textContent.match(/offline/gi)).toHaveLength(1);
 	});
 
 	test("an online crewmate has no .offline class", () => {

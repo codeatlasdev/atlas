@@ -7,13 +7,13 @@
 -->
 <script lang="ts">
 	import { tick, untrack } from "svelte";
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button } from "@codeatlasdev/ui";
 	import { ArrowLeft, Pencil, Settings } from "@lucide/svelte";
-	import { errText } from "#lib/api.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
+	import { nameTaken } from "#lib/crew/crewSetup.ts";
 	import { normalizeLook, type CrewmateLook } from "#lib/crew/look.ts";
 	import InlineField from "#lib/crew/profile/InlineField.svelte";
 	import { checkName, NAME_MAX } from "#lib/crew/profile/name.ts";
@@ -34,6 +34,7 @@
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
+	import type { ProfileFocus } from "#lib/crew/workspace/navigate.svelte.ts";
 
 	let {
 		hostKey,
@@ -43,8 +44,9 @@
 	}: {
 		hostKey: string;
 		crewmateId: string;
-		/** The field that gets the cursor when the page opens (Rename = "name"); "look" opens the look editor. */
-		focus?: "name" | "role" | "look";
+		/** The field that gets the cursor when the page opens (Rename = "name"); "look" opens the look editor; "project"
+		 *  brings the project card into view (a task refused for its folder). */
+		focus?: ProfileFocus;
 		onclose: () => void;
 	} = $props();
 
@@ -104,11 +106,14 @@
 	let nameEl = $state<HTMLInputElement | HTMLTextAreaElement>();
 	let roleEl = $state<HTMLInputElement | HTMLTextAreaElement>();
 	let lookOpen = $state(false);
+	let projectEl = $state<HTMLElement>();
 	let focused = "";
 	$effect(() => {
 		if (!crewmate || !focus || focused === `${crewmateId}/${focus}`) return;
 		focused = `${crewmateId}/${focus}`;
 		if (focus === "look") lookOpen = true;
+		else if (focus === "project")
+			void tick().then(() => projectEl?.scrollIntoView({ block: "center", behavior: "smooth" }));
 		else
 			void tick().then(() => {
 				const el = focus === "name" ? nameEl : roleEl;
@@ -121,19 +126,24 @@
 
 	const nameDirty = $derived(settings.name !== settings.nameSaved);
 	const nameCheck = $derived(checkName(settings.name));
+	// The other crewmates of this server: two with one name cannot be told apart in the sidebar, mentions or notifications.
+	const others = $derived((server?.crewmates ?? []).filter((c) => c.id !== crewmateId).map((c) => c.name));
 	const nameError = $derived(
-		!nameDirty || nameCheck.ok
+		!nameDirty
 			? ""
-			: nameCheck.reason === "empty"
-				? m.crew_profile_name_empty()
-				: m.crew_profile_name_long({ count: nameCheck.count, max: NAME_MAX }),
+			: !nameCheck.ok
+				? nameCheck.reason === "empty"
+					? m.crew_profile_name_empty()
+					: m.crew_profile_name_long({ count: nameCheck.count, max: NAME_MAX })
+				: nameTaken(nameCheck.name, others)
+					? m.crew_recruit_error_name_taken({ name: nameCheck.name })
+					: "",
 	);
 
 	// ─── look, settings dialog ───────────────────────────────────────────────
 
-	async function saveLook(look: CrewmateLook) {
-		await crew.updateCrewmate(hostKey, crewmateId, { look }).catch((e) => toast.error(errText(e)));
-	}
+	// The editor stays open while this runs and shows the failure itself: the person's edit is not lost on a refusal.
+	const saveLook = (look: CrewmateLook) => crew.updateCrewmate(hostKey, crewmateId, { look });
 
 	let settingsOpen = $state(false);
 	let section = $state<SectionId>("automations");
@@ -196,7 +206,7 @@
 								dirty={nameDirty}
 								invalid={nameError !== ""}
 								describedby="profile-name-note"
-								onsave={() => void settings.saveName(crewmate)}
+								onsave={() => void settings.saveName(crewmate, others)}
 								onrevert={() => settings.revertName()}
 							/>
 							<SaveStatus field={settings.nameField} />
@@ -212,7 +222,7 @@
 								bind:el={roleEl}
 								multiline
 								class="role"
-								label={m.crew_profile_role_label({ name: crewmate.name })}
+								label={m.crew_recruit_field_role()}
 								placeholder={m.crew_profile_role_placeholder()}
 								dirty={settings.role !== settings.roleSaved}
 								onsave={() => void settings.saveRole(crewmate)}
@@ -238,8 +248,8 @@
 					</div>
 				</div>
 
-				<ProjectCard {crewmate} />
-				<ProfileEngine {crewmate} {settings} {agentLabel} />
+				<div bind:this={projectEl}><ProjectCard {crewmate} {hostKey} /></div>
+				<ProfileEngine {crewmate} {settings} {agentLabel} {hostKey} />
 				<BehaviourCard {crewmate} {settings} />
 
 				<ProfileWork

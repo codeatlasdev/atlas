@@ -261,3 +261,38 @@
 	background: color-mix(in oklab, var(--ca-surface-sunken) 60%, transparent);
 	font-weight: 600;
 }
+
+/* A code block's copy button (renderReply): in the corner, shown while the block is hovered or has focus (transparent, not removed: a keyboard reaches it). */
+.chat-col .md-result pre.code .code-copy {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	display: flex;
+	opacity: 0;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0.5px solid var(--ca-outline-subtle);
+	border-radius: 6px;
+	background: var(--ca-surface-overlay, var(--ca-surface-base));
+	color: var(--ca-text-secondary);
+	cursor: default;
+}
+.chat-col .md-result pre.code:hover .code-copy,
+.chat-col .md-result pre.code:focus-within .code-copy {
+	opacity: 1;
+}
+.chat-col .md-result pre.code .code-copy:hover {
+	color: var(--ca-text-primary);
+}
+.chat-col .md-result pre.code .code-copy:focus-visible {
+	outline: 2px solid var(--ca-brand-main);
+	outline-offset: 1px;
+}
+
+/* What a crewmate wrote before it was stopped or failed: its last message, quiet, under the outcome. */
+.chat-col .partial {
+	opacity: 0.7;
+}

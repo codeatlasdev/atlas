@@ -5,6 +5,7 @@
 	import { ChevronLeft } from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { registerFact } from "#lib/errors/facts.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import CrewArtIntro from "#lib/crew/CrewArtIntro.svelte";
 	import CrewArtHow from "#lib/crew/CrewArtHow.svelte";
 	import { reducedMotion } from "#lib/crew/motion.ts";
@@ -26,7 +27,8 @@
 
 	// The flow reads `ondone` once at construction; the parent passes a stable callback.
 	// svelte-ignore state_referenced_locally
-	const ob = new Onboarding(ondone);
+	const ob = new Onboarding(ondone, crewOnboarding.start);
+	crewOnboarding.start = "intro";
 	// Debug builds expose the stores as `window.__atlas`; the flow goes there too, so a measurement script can put it in a state.
 	const dbg = (window as unknown as { __atlas?: Record<string, unknown> }).__atlas;
 	if (dbg) dbg.crewOb = ob;
@@ -52,6 +54,7 @@
 	$effect(() => ob.promoteOldServer());
 	$effect(() => ob.checkEngines());
 	$effect(() => ob.watchSigninPty());
+	$effect(() => () => ob.dispose());
 
 	// ─── parallax transitions ─────────────────────────────────────────────────
 
@@ -204,7 +207,7 @@
 							browsers={ob.browsers}
 						/>
 					{:else if ob.step === "engine"}
-						{#if ob.signinActive && (ob.signinPtyId || ob.apiKeyMode || ob.providerOpen)}
+						{#if ob.signinActive}
 							<EngineSignIn {ob} />
 						{:else}
 							<EngineArt {ob} />

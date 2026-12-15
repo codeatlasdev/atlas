@@ -22,6 +22,26 @@
 	import WorkspaceEmpty from "#lib/crew/workspace/WorkspaceEmpty.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { showView } from "#lib/crew/crewViews.ts";
+	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
+	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
+	import { handleContextAction } from "#lib/crew/workspace/actions.svelte.ts";
+	import type { PaletteCommand } from "#lib/crew/CrewPalette.svelte";
+	import {
+		BellRing,
+		Columns3,
+		FolderPlus,
+		Keyboard,
+		MessageSquare,
+		Network,
+		Pencil,
+		Plug,
+		Plus,
+		Settings,
+		Sparkles,
+		UserRound,
+	} from "@lucide/svelte";
+	import { m } from "#lib/i18n/m.ts";
 
 	// A panel (profile, recruit) covers the view it was opened over; choosing another crewmate by any path (⌘1…⌘9, a
 	// strip, a card) or another view takes it away, so the thing just chosen is what shows. Only a change counts: the
@@ -42,13 +62,33 @@
 		if (catalogOpen) catalogSeen = true;
 	});
 
-	// First run: no crew yet and never seen. Replays (the "?" button, the palette, Settings) set the same shared flag.
-	if (
-		typeof localStorage !== "undefined" &&
-		!localStorage.getItem(SEEN_KEY) &&
-		crew.allCrewmates.length === 0
-	)
-		crewOnboarding.open = true;
+	// First run: no crew yet and never seen. Decided once the servers have answered their first read: before that the
+	// crew is always empty, and an existing crew would be greeted with the tour. A crew server that did not answer is
+	// not "no crew" either. Replays (the "?" button, the palette, Settings) set the same shared flag.
+	let firstRunChecked = false;
+	$effect(() => {
+		if (firstRunChecked || !crew.settled) return;
+		const answered = crew.servers.every((h) => crew.connOf(h) === "ok");
+		const none = crew.allCrewmates.length === 0;
+		untrack(() => {
+			if (!answered) return;
+			firstRunChecked = true;
+			if (typeof localStorage !== "undefined" && !localStorage.getItem(SEEN_KEY) && none)
+				crewOnboarding.open = true;
+		});
+	});
+
+	// The chat of the open crewmate is in front of the person (no banner or chime for what it says), and the crewmate that
+	// was open when the app last ran opens again once its server has listed it.
+	$effect(() => {
+		crew.chatInFront = crewView.value === "chat" && crewNav.panel === null;
+		return () => (crew.chatInFront = false);
+	});
+	$effect(() => {
+		void crew.allCrewmates.length;
+		void crew.settled;
+		untrack(() => void crew.restoreSelection());
+	});
 
 	// React to external signal (e.g. from CrewmateView error button).
 	$effect(() => {
@@ -63,6 +103,102 @@
 		catalogOpen = true;
 		catalogDetail = null;
 	}
+
+	// The palette lists the crew in the order of ⌘1…⌘9 (the sidebar's), then the archived ones, which only it can find.
+	const paletteCrewmates = $derived.by(() => {
+		const byKey = new Map(crew.allCrewmates.map((e) => [e.hostKey + "\0" + e.crewmate.id, e]));
+		const listed = crew.sidebarOrder.flatMap((o) => byKey.get(o.hostKey + "\0" + o.crewmateId) ?? []);
+		return [...listed, ...crew.archivedCrewmates];
+	});
+	const paletteCommands = $derived.by((): PaletteCommand[] => {
+		const open = crew.selectedCrewmate;
+		const sel = crew.selected;
+		const reachable = crew.servers.find((h) => isCrewServerKey(h.key) && crew.connOf(h) === "ok");
+		const cmds: PaletteCommand[] = [
+			{
+				id: "new",
+				name: m.crew_workspace_sidebar_header_new_crewmate(),
+				icon: Plus,
+				run: () => void recruit.start(),
+			},
+		];
+		if (reachable)
+			cmds.push({
+				id: "new-group",
+				name: m.crew_workspace_sidebar_new_group(),
+				icon: FolderPlus,
+				run: () => void newGroup(reachable.key),
+			});
+		if (open && sel) {
+			cmds.push(
+				{
+					id: "profile",
+					name: m.crew_nav_menu_profile(),
+					subtitle: open.name,
+					icon: UserRound,
+					run: () => void handleContextAction(sel.hostKey, open.id, "profile"),
+				},
+				{
+					id: "rename",
+					name: m.common_action_rename(),
+					subtitle: open.name,
+					icon: Pencil,
+					run: () => void handleContextAction(sel.hostKey, open.id, "rename"),
+				},
+			);
+		}
+		cmds.push(
+			{
+				id: "view-chat",
+				name: m.crew_workspace_view_bar_chat_view(),
+				icon: MessageSquare,
+				run: () => showView("chat"),
+			},
+			{
+				id: "view-board",
+				name: m.crew_workspace_view_bar_board_view(),
+				icon: Columns3,
+				run: () => showView("board"),
+			},
+			{
+				id: "view-attention",
+				name: m.crew_chat_header_needs_you(),
+				icon: BellRing,
+				run: () => showView("attention"),
+			},
+			{
+				id: "view-organization",
+				name: m.crew_org_title(),
+				icon: Network,
+				run: () => showView("organization"),
+			},
+			{
+				id: "integrations",
+				name: m.crew_workspace_integrations_catalog_integrations(),
+				icon: Plug,
+				run: openCatalog,
+			},
+			{
+				id: "settings",
+				name: m.crew_workspace_sidebar_footer_crew_server_settings(),
+				icon: Settings,
+				run: () => updates.show("crew"),
+			},
+			{
+				id: "shortcuts",
+				name: m.crew_workspace_palette_keyboard_shortcuts(),
+				icon: Keyboard,
+				run: () => updates.show("keyboard"),
+			},
+			{
+				id: "tour",
+				name: m.crew_workspace_palette_tour(),
+				icon: Sparkles,
+				run: () => (crewOnboarding.open = true),
+			},
+		);
+		return cmds;
+	});
 </script>
 
 <div class="crewmates-workspace">
@@ -142,20 +278,10 @@
 	{/if}
 	<CrewPalette
 		bind:open={palettes.crew}
-		crewmates={crew.allCrewmates.map(({ hostKey, crewmate }) => ({
-			id: crewmate.id,
-			hostKey,
-			name: crewmate.name,
-			role: crewmate.role ?? "",
-			look: crewmate.look,
-			state: crewmate.state,
-		}))}
+		crewmates={paletteCrewmates}
+		commands={paletteCommands}
 		onclose={() => (palettes.crew = false)}
 		onSelectCrewmate={(hk, id) => void crewNav.openChat(hk, id)}
-		onNewCrewmate={() => void recruit.start()}
-		onIntegrations={openCatalog}
-		onServerSettings={() => updates.show("crew")}
-		onHelp={() => (crewOnboarding.open = true)}
 	/>
 </div>
 

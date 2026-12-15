@@ -1,25 +1,25 @@
 <script lang="ts">
 	/**
-	 * TaskReply — the body of a finished task: the automation note, then either the summary with
-	 * "See full reply", a long reply split into chat messages, or one reply that folds past a dozen lines; and the
-	 * usage footer. Fold / full flags live in ChatState.expandedResults.
+	 * TaskReply — the body of a finished task: the automation note, then either the summary with "See full reply" or
+	 * the reply (a long one split into chat messages). Whatever is shown folds by its rendered height behind "Show
+	 * more" (`Foldable`). The text is the agent's: rendered as untrusted (`renderReply`). Fold / full flags live in
+	 * ChatState.expandedResults.
 	 */
-	import { ChevronDown, ChevronUp, Check } from "@lucide/svelte";
+	import { Check } from "@lucide/svelte";
 	import type { CrewmateTask } from "#lib/crew.ts";
-	import { renderMarkdown } from "#lib/viewers/markdown.ts";
+	import { renderReply } from "#lib/viewers/markdown.ts";
 	import { msgIn } from "#lib/crew/motion.ts";
 	import { replyParts } from "#lib/crew/replyParts.ts";
 	import type { ChatState } from "./chat.svelte.ts";
-	import { collapsedText, expandKey, shouldCollapse } from "./taskView.ts";
+	import Foldable from "./Foldable.svelte";
+	import { expandKey } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { task: t, chat }: { task: CrewmateTask; chat: ChatState } = $props();
 
-	const html = (text: string) => renderMarkdown(text, "", false);
-
 	const raw = $derived(t.result ?? m.crew_chat_task_reply_done());
-	const folded = $derived(shouldCollapse(raw) && !chat.expandedResults.has(t.id));
 	const shownFull = $derived(chat.expandedResults.has(expandKey.full(t.id)));
+	const foldKey = $derived(expandKey.reply(t.id));
 </script>
 
 {#if t.action?.kind === "add_trigger" && t.answer}
@@ -31,37 +31,27 @@
 		{/if}
 	</div>
 {/if}
-{#if t.summarized && !shownFull}
-	<div class="md-result ca-selectable">{@html html(raw)}</div>
-	<button class="show-more" onclick={() => chat.setExpanded(expandKey.full(t.id), true)}>
-		{m.crew_chat_task_reply_see_full_reply()}
-	</button>
-{:else if t.summarized && shownFull}
-	<div class="md-result ca-selectable">{@html html(t.reply_full ?? raw)}</div>
-	<button class="show-more" onclick={() => chat.setExpanded(expandKey.full(t.id), false)}>
-		{m.crew_chat_task_reply_show_summary()}
-	</button>
-{:else}
-	{@const parts = replyParts(raw)}
-	{#if parts.length > 1}
-		<!-- A long reply as a few chat messages, one per section, instead of one long document. -->
-		{#each parts as part, pi (pi)}
-			<div class="md-result ca-selectable reply-part" in:msgIn={{ delay: pi * 90 }}>{@html html(part)}</div>
-		{/each}
+<Foldable open={chat.expandedResults.has(foldKey)} ontoggle={(on) => chat.setExpanded(foldKey, on)}>
+	{#if t.summarized}
+		<div class="md-result ca-selectable">{@html renderReply(shownFull ? (t.reply_full ?? raw) : raw)}</div>
 	{:else}
-		<div class="md-result ca-selectable" class:collapsed={folded}>
-			{@html html(folded ? collapsedText(raw) : raw)}
-		</div>
-		{#if shouldCollapse(raw)}
-			<button class="show-more" onclick={() => chat.setExpanded(t.id, folded)}>
-				{folded ? m.crew_chat_task_reply_show_more() : m.crew_chat_task_reply_show_less()}
-				{#if folded}<ChevronDown size={12} aria-hidden="true" />{:else}<ChevronUp
-						size={12}
-						aria-hidden="true"
-					/>{/if}
-			</button>
+		{@const parts = replyParts(raw)}
+		{#if parts.length > 1}
+			<!-- A long reply as a few chat messages, one per section, instead of one long document. -->
+			{#each parts as part, pi (pi)}
+				<div class="md-result ca-selectable reply-part" in:msgIn={{ delay: pi * 90 }}>
+					{@html renderReply(part)}
+				</div>
+			{/each}
+		{:else}
+			<div class="md-result ca-selectable">{@html renderReply(raw)}</div>
 		{/if}
 	{/if}
+</Foldable>
+{#if t.summarized}
+	<button class="show-more" onclick={() => chat.setExpanded(expandKey.full(t.id), !shownFull)}>
+		{shownFull ? m.crew_chat_task_reply_show_summary() : m.crew_chat_task_reply_see_full_reply()}
+	</button>
 {/if}
 
 <style>

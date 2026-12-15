@@ -18,6 +18,7 @@
 		}
 	],
 	"crew_conv_intro": "Por onde começamos?",
+	"crew_conv_load_failed": "Não foi possível carregar a conversa: {reason}",
 	"crew_conv_my_job": "Meu trabalho: {role}",
 	"crew_conv_not_sent": "Não enviada",
 	"crew_conv_sending": "Enviando",
@@ -32,6 +33,5 @@
 	"crew_conv_starter_review_open": "Listar os pull requests abertos em {project} que precisam de revisão",
 	"crew_conv_starter_review_pr": "Revisar o pull request mais recente em {project}",
 	"crew_conv_starters_label": "Formas de começar",
-	"crew_conv_stop_title": "Parar a task atual de {name}?",
 	"crew_conv_thread_loading": "Carregando a conversa"
 }

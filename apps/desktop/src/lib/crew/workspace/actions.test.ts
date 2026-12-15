@@ -18,7 +18,8 @@ afterEach(() => mock.restore());
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { handleContextAction, handleGroupAction, handleGroupProjects } = await import("./actions.svelte.ts");
+const { handleContextAction, handleGroupAction, togglePauseAll, pauseSummary } =
+	await import("./actions.svelte.ts");
 const { crewNav } = await import("./navigate.svelte.ts");
 const { firstMate } = await import("./firstMate.svelte.ts");
 const { toast } = await import("@codeatlasdev/ui");
@@ -70,11 +71,12 @@ test("deleting a crewmate from the list asks in the app first and deletes nothin
 	expect(deleted).toEqual([["h1", "c1"]]);
 });
 
-// #685: archiving asks first (it cancels the running task and refuses new ones); pausing, resuming and restoring are
-// one click and send their action with the crewmate's server and id.
-test("archive asks in the app first and sends nothing on no; pause, resume and restore do not ask", async () => {
+// #685: archiving a crewmate at work asks first (it cancels the running task); an idle one is archived at once with an Undo
+// (Restore), and pausing, resuming and restoring are one click and send their action with the crewmate's server and id.
+test("archive asks only for a crewmate at work and sends nothing on no; an idle one archives at once with an Undo", async () => {
 	const sent = [];
 	spyOn(crew, "setStatus").mockImplementation(async (host, id, action) => void sent.push([host, id, action]));
+	serverWith(true);
 	const pending = handleContextAction("h1", "c1", "archive");
 	await Promise.resolve();
 	expect(ask.current, "the question is open").not.toBeNull();
@@ -89,10 +91,22 @@ test("archive asks in the app first and sends nothing on no; pause, resume and r
 	await again;
 	expect(sent).toEqual([["h1", "c1", "archive"]]);
 
+	serverWith(false);
+	const toasts = [];
+	spyOn(toast, "info").mockImplementation((text, opts) => void toasts.push([text, opts]));
 	const asked = ask.current;
+	await handleContextAction("h1", "c1", "archive");
+	expect(ask.current, "an idle crewmate is not asked").toBe(asked);
+	expect(sent.at(-1)).toEqual(["h1", "c1", "archive"]);
+	expect(toasts[0][0]).toBe("Nami archived");
+	expect(toasts[0][1].action.label).toBe("Undo");
+	toasts[0][1].action.onClick();
+	await Promise.resolve();
+	expect(sent.at(-1)).toEqual(["h1", "c1", "restore"]);
+
 	for (const action of ["pause", "resume", "restore"]) await handleContextAction("h2", "c2", action);
 	expect(ask.current, "no new question was opened").toBe(asked);
-	expect(sent.slice(1)).toEqual([
+	expect(sent.slice(-3)).toEqual([
 		["h2", "c2", "pause"],
 		["h2", "c2", "resume"],
 		["h2", "c2", "restore"],
@@ -104,32 +118,76 @@ test("a refusal of the crew server is said, not thrown", async () => {
 	await handleContextAction("h1", "c1", "pause");
 });
 
-// #806: the pencil of a group's header asks for the repositories with the current ones filled in, sends what was
-// typed to the group's own server, and leaving the question sends nothing.
-test("editing a group's repositories asks with the current list and sends the typed one", async () => {
-	const sent = [];
-	spyOn(crew, "groupProjects").mockImplementation(() => ["https://github.com/acme/alpha"]);
-	spyOn(crew, "setGroupProjects").mockImplementation(
-		async (host, id, projects) => void sent.push([host, id, projects]),
+// "Pause all" cancels every running task: it asks first when something runs, includes this computer when it holds a crew,
+// tries every server and says in one toast which paused and which did not.
+const twoServers = (working) => {
+	crew.servers = [
+		{ key: "", name: "This computer", ok: true, conn: "ok", crewmates: [] },
+		{
+			key: "ssh:atlas-crew@a",
+			name: "atlas-crew@a",
+			ok: true,
+			conn: "ok",
+			crewmates: [
+				{
+					id: "c1",
+					name: "Nami",
+					state: working ? "working" : "idle",
+					running_task: working ? { id: "t" } : undefined,
+				},
+			],
+		},
+		{ key: "ssh:atlas-crew@b", name: "atlas-crew@b", ok: true, conn: "ok", crewmates: [] },
+		{ key: "ssh:atlas-crew@down", name: "atlas-crew@down", ok: false, conn: "unreachable", crewmates: [] },
+	];
+};
+
+test("pause all asks first when a task is running and pauses nothing on no; an unreachable server and an empty this-computer are left out", async () => {
+	twoServers(true);
+	const paused = [];
+	spyOn(crew, "pauseServer").mockImplementation(async (k) => void paused.push(k));
+	const pending = togglePauseAll();
+	await Promise.resolve();
+	expect(ask.current.destructive).toBe(true);
+	expect(ask.current.title ?? ask.current.message ?? JSON.stringify(ask.current)).toContain(
+		"1 running task is cancelled",
 	);
-	const pending = handleGroupProjects("h1", "g1", "Alpha");
-	await Promise.resolve();
-	expect(ask.current.input).toBe("https://github.com/acme/alpha");
-	ask.current.resolve(null);
+	ask.current.resolve(false);
 	await pending;
-	expect(sent).toEqual([]);
+	expect(paused).toEqual([]);
 
-	const again = handleGroupProjects("h1", "g1", "Alpha");
+	const again = togglePauseAll();
 	await Promise.resolve();
-	ask.current.resolve("https://github.com/acme/alpha git@github.com:acme/beta.git");
+	ask.current.resolve(true);
 	await again;
-	expect(sent).toEqual([["h1", "g1", ["https://github.com/acme/alpha", "git@github.com:acme/beta.git"]]]);
+	expect(paused).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
+});
 
-	const clear = handleGroupProjects("h1", "g1", "Alpha");
-	await Promise.resolve();
-	ask.current.resolve("-");
-	await clear;
-	expect(sent[1]).toEqual(["h1", "g1", []]);
+test("pause all with nothing running pauses at once, this computer included once it holds a crew, and one failing server does not stop the others", async () => {
+	twoServers(false);
+	crew.servers[0].crewmates = [{ id: "l1", name: "Local", state: "idle" }];
+	const paused = [];
+	spyOn(crew, "pauseServer").mockImplementation(async (k) => {
+		if (k === "ssh:atlas-crew@b") throw new Error("hostd is restarting");
+		paused.push(k);
+	});
+	const errors = [];
+	spyOn(toast, "error").mockImplementation((t) => void errors.push(t));
+	const asked = ask.current;
+	await togglePauseAll();
+	expect(ask.current).toBe(asked);
+	expect(paused).toEqual(["", "ssh:atlas-crew@a"]);
+	expect(errors).toEqual(["Paused This computer, a, but not b: hostd is restarting"]);
+});
+
+test("the summary names the servers that did and did not, in both directions", () => {
+	const servers = [{ name: "atlas-crew@a" }, { name: "atlas-crew@b" }];
+	const ok = { status: "fulfilled" };
+	const bad = { status: "rejected", reason: new Error("nope") };
+	expect(pauseSummary(false, servers, [ok, ok])).toEqual({ ok: true, text: "Paused a, b" });
+	expect(pauseSummary(true, servers, [ok, ok])).toEqual({ ok: true, text: "Resumed a, b" });
+	expect(pauseSummary(false, servers, [bad, bad])).toEqual({ ok: false, text: "Couldn't pause a, b: nope" });
+	expect(pauseSummary(true, servers, [ok, bad])).toEqual({ ok: false, text: "Resumed a, but not b: nope" });
 });
 
 // F7: a refused delete (the crew server rejected it) was an unhandled promise rejection, the one menu action with no

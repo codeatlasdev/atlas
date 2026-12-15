@@ -1,0 +1,13 @@
+{
+	"crew_settings_project_card_no_projects_open_in_atlas": "No projects open in Atlas yet.",
+	"crew_settings_project_card_not_linked_pick_one_of": "Not linked. Pick one of your projects:",
+	"crew_settings_project_card_project": "Project",
+	"crew_settings_project_card_unlink": "Unlink",
+	"crew_settings_project_change": "Change project",
+	"crew_settings_project_link": "Link",
+	"crew_settings_project_linked": "Project linked: {project}",
+	"crew_settings_project_linking": "Linking…",
+	"crew_settings_project_typed": "Or type a folder on the crew server or a git URL",
+	"crew_settings_project_unlinked": "Project unlinked",
+	"crew_settings_project_unlinking": "Unlinking…"
+}

@@ -18,6 +18,7 @@
 		}
 	],
 	"crew_conv_intro": "What should we start with?",
+	"crew_conv_load_failed": "Couldn't load the conversation: {reason}",
 	"crew_conv_my_job": "My job: {role}",
 	"crew_conv_not_sent": "Not sent",
 	"crew_conv_sending": "Sending",
@@ -32,6 +33,5 @@
 	"crew_conv_starter_review_open": "List the open pull requests in {project} that need a review",
 	"crew_conv_starter_review_pr": "Review the newest pull request in {project}",
 	"crew_conv_starters_label": "Ways to start",
-	"crew_conv_stop_title": "Stop {name}'s current task?",
 	"crew_conv_thread_loading": "Loading the conversation"
 }

@@ -8,7 +8,14 @@ import type { OnboardingStep } from "#lib/crew/onboardingFlow.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type EnginePhase =
-	"idle" | "checking" | "not_installed" | "installing" | "install_error" | "needs_signin" | "ready";
+	| "idle"
+	| "checking"
+	| "check_error"
+	| "not_installed"
+	| "installing"
+	| "install_error"
+	| "needs_signin"
+	| "ready";
 
 export interface EngineStatus {
 	phase: EnginePhase;
@@ -34,6 +41,8 @@ export function engineStatusLabel(phase: EnginePhase): string {
 			return m.crew_onboarding_engine_status_installing();
 		case "install_error":
 			return m.common_action_retry();
+		case "check_error":
+			return m.crew_onboarding_check_again();
 		case "needs_signin":
 			return m.crew_onboarding_engine_status_sign_in();
 		case "ready":
@@ -82,7 +91,7 @@ export function engineBusy(phase: EnginePhase): boolean {
 export function engineBadge(phase: EnginePhase): "ready" | "action" | "busy" | "error" {
 	if (phase === "ready") return "ready";
 	if (phase === "not_installed" || phase === "needs_signin") return "action";
-	if (phase === "install_error") return "error";
+	if (phase === "install_error" || phase === "check_error") return "error";
 	return "busy";
 }
 

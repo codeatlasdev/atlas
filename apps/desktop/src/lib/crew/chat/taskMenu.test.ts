@@ -93,9 +93,9 @@ describe("a task's menu", () => {
 		expect(calls.find((c) => c.cmd === "crewmate_cancel").args).toMatchObject({ id: "c1", task: "t1" });
 	});
 
-	test("a finished task without a pane can be copied and retried; there is nothing to stop", async () => {
+	test("a finished task without a pane can be copied and edited and resent; there is nothing to stop or re-run", async () => {
 		const t = show({ ...base, state: "done", result: "ok" });
 		await openMenu(t);
-		expect(items(t)).toEqual(["Copy task id", "Retry"]);
+		expect(items(t)).toEqual(["Copy task id", "Edit and resend"]);
 	});
 });

@@ -50,6 +50,7 @@
 	"crew_voice_speaking_stop": "Parar a leitura em voz alta",
 	"crew_voice_starting": "Abrindo o microfone…",
 	"crew_voice_status_checking": "Verificando…",
+	"crew_voice_status_error": "Não foi possível falar com o servidor: {reason}",
 	"crew_voice_status_not_installed": "Nenhum engine de voz instalado",
 	"crew_voice_status_not_ready": "{engine}, não está pronto",
 	"crew_voice_status_off": "Desativado",

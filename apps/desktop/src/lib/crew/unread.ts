@@ -48,3 +48,8 @@ export function saveSeen(storage: SeenStorage, hostKey: string, crewmateId: stri
 export function isUnread(lastTs: number | undefined, seenTs: number | undefined): boolean {
 	return !!lastTs && lastTs > (seenTs ?? 0);
 }
+
+/** When the newest task of a crewmate last moved (ms): its reply arriving, else its start. A reply that lands while you are away is news even though its task began earlier. */
+export function lastActivity(last: { ts: number; finished_at?: number } | undefined): number | undefined {
+	return last ? (last.finished_at ?? last.ts) : undefined;
+}

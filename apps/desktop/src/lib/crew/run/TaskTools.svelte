@@ -19,17 +19,26 @@
 		title,
 		running,
 		now,
-	}: { taskId: string; steps: CrewmateStep[]; title?: string; running: boolean; now?: number } = $props();
+		keepText = false,
+	}: {
+		taskId: string;
+		steps: CrewmateStep[];
+		title?: string;
+		running: boolean;
+		now?: number;
+		/** Settled, and still show what it wrote (a task with no reply of its own: stopped or failed). */
+		keepText?: boolean;
+	} = $props();
 
 	const items = $derived(buildTimeline(crew.runs[taskId], crew.texts[taskId], !running));
-	/** Messages are the reply as it is written: once the task settled, the task's own reply is the one shown. */
+	/** Messages are the reply as it is written: once the task settled, the task's own reply is the one shown, unless it has none. */
 	const keyOf = (item: (typeof items)[number], i: number) =>
 		item.kind === "text"
 			? "m:" + item.id
 			: item.kind === "tools"
 				? `t:${item.rows[0].callId}:${item.rows[0].seq ?? i}`
 				: `a:${item.entry.req}:${item.entry.seq}`;
-	const shown = $derived(running ? items : items.filter((i) => i.kind !== "text"));
+	const shown = $derived(running || keepText ? items : items.filter((i) => i.kind !== "text"));
 </script>
 
 {#if running}

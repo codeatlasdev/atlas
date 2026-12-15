@@ -19,11 +19,16 @@ type InstallLineEvent = { line: string; is_err: boolean };
 /** Lines of the install log kept on screen. */
 const LOG_LINES = 200;
 
+/** One pin by what it asks for: two pins can share a channel and differ in components or targets. */
+export const pinKey = (p: Pin): string => `${p.channel}\u0000${p.components.join()}\u0000${p.targets.join()}`;
+
 export class CrewToolchain {
 	/** `undefined` until asked; `null`: this server cannot say (an older hostd, or not reachable). */
 	status = $state<ToolchainStatus | null | undefined>(undefined);
 	address = $state("");
 	installing = $state(false);
+	/** The pin being installed (`pinKey`), so only its button shows the spinner. */
+	installingPin = $state("");
 	log = $state<string[]>([]);
 	installError = $state("");
 	needsPassword = $state(false);
@@ -58,6 +63,7 @@ export class CrewToolchain {
 		const p = this.parsed;
 		if (!p.ok || this.installing) return;
 		this.installing = true;
+		this.installingPin = pinKey(pin);
 		this.installError = "";
 		this.log = [];
 		const unlisten = await listen<InstallLineEvent>("crew://install-line", (e) => {
@@ -84,6 +90,7 @@ export class CrewToolchain {
 		} finally {
 			unlisten();
 			this.installing = false;
+			this.installingPin = "";
 		}
 		if (!this.installError) await this.load();
 	}

@@ -1,5 +1,6 @@
 <!-- Engine step right panel while an engine is being signed in: own-provider form, API key form or sign-in terminal. -->
 <script lang="ts">
+	import { Skeleton } from "@codeatlasdev/ui";
 	import { Globe } from "@lucide/svelte";
 	import ModelPicker from "#lib/crew/ModelPicker.svelte";
 	import { AGENT_AUTH_TYPE } from "#lib/crew/remoteAgent.ts";
@@ -84,9 +85,7 @@
 				</button>
 				<button
 					class="text-link"
-					onclick={() => {
-						if (!ob.provider.testResult?.ok) void ob.provider.test();
-					}}
+					onclick={() => void ob.provider.test()}
 					disabled={ob.provider.testing || !ob.provider.canTest}
 				>
 					{ob.provider.testing
@@ -119,6 +118,15 @@
 					: m.crew_onboarding_engine_sign_in_apply()}
 			</button>
 		</div>
+	{:else if ob.signinError}
+		<div class="signin-key-form">
+			<p class="field-error" role="alert">{ob.signinError}</p>
+			<button class="primary-btn" onclick={() => ob.retrySignin()}>{m.common_action_retry()}</button>
+		</div>
+	{:else if !ob.signinPtyId}
+		<div class="signin-key-form" role="status" aria-label={m.crew_onboarding_connecting()}>
+			<Skeleton variant="rounded" height={160} width="100%" />
+		</div>
 	{:else}
 		<div class="signin-terminal">
 			<div
@@ -126,7 +134,7 @@
 				aria-live="polite"
 				aria-label={m.crew_onboarding_engine_sign_in_terminal_output()}
 			>
-				<pre>{ob.signinOutput || m.crew_onboarding_connecting()}</pre>
+				<pre>{ob.signinOutput}</pre>
 			</div>
 			<div class="signin-term-input-row">
 				<input

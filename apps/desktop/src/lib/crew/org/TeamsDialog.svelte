@@ -6,6 +6,7 @@
 	 * crewmate (its Organization settings), never here.
 	 */
 	import { Button, Dialog, TextField, toast } from "@codeatlasdev/ui";
+	import { tick } from "svelte";
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import type { CrewGroup } from "#lib/crew/groups.ts";
@@ -13,12 +14,20 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import * as org from "#lib/crew/org/orgActions.ts";
+	import { planTeamSave, type TeamDraft } from "#lib/crew/org/teamSave.ts";
 
 	let {
 		open = $bindable(false),
 		hostKey,
 		group,
-	}: { open?: boolean; hostKey: string; group: CrewGroup } = $props();
+		teamId,
+	}: {
+		open?: boolean;
+		hostKey: string;
+		group: CrewGroup;
+		/** The team whose section opens, with the cursor in its name (the pencil of a team column). */
+		teamId?: string;
+	} = $props();
 
 	let mission = $state("");
 	let newName = $state("");
@@ -26,7 +35,7 @@
 	let busy = $state(false);
 
 	/** What is typed for each team: its name, mission and policy, from what hostd has when the dialog opens. */
-	type Draft = { name: string; mission: string; rules: string; budget: string; error: string };
+	type Draft = TeamDraft & { error: string };
 	let drafts = $state<Record<string, Draft>>({});
 
 	const EXAMPLE =
@@ -35,15 +44,26 @@
 	async function loadDraft(t: CrewTeam) {
 		try {
 			const p = await org.teamPolicy(hostKey, t.id);
+			const rules = p.rules.length ? JSON.stringify(p.rules, null, 2) : "";
+			const budget = Object.keys(p.budget).length ? JSON.stringify(p.budget, null, 2) : "";
 			drafts[t.id] = {
 				name: t.name,
 				mission: t.mission ?? "",
-				rules: p.rules.length ? JSON.stringify(p.rules, null, 2) : "",
-				budget: Object.keys(p.budget).length ? JSON.stringify(p.budget, null, 2) : "",
+				rules,
+				budget,
+				loaded: { rules, budget },
 				error: "",
 			};
 		} catch (e) {
-			drafts[t.id] = { name: t.name, mission: t.mission ?? "", rules: "", budget: "", error: errText(e) };
+			// The boxes stay empty and locked: saving the team's name must never write an empty policy over the real one.
+			drafts[t.id] = {
+				name: t.name,
+				mission: t.mission ?? "",
+				rules: "",
+				budget: "",
+				loaded: null,
+				error: errText(e),
+			};
 		}
 	}
 
@@ -82,28 +102,28 @@
 		run(async () => {
 			const d = drafts[t.id];
 			d.error = "";
-			let rules: unknown;
-			let budget: unknown;
-			try {
-				rules = d.rules.trim() ? JSON.parse(d.rules) : [];
-				budget = d.budget.trim() ? JSON.parse(d.budget) : {};
-			} catch {
-				d.error = m.crew_org_teams_json_invalid();
+			const plan = planTeamSave(t, d);
+			if ("error" in plan) {
+				d.error =
+					plan.error === "json_invalid" ? m.crew_org_teams_json_invalid() : m.crew_org_teams_json_shape();
 				return;
 			}
-			if (!Array.isArray(rules) || budget === null || typeof budget !== "object" || Array.isArray(budget)) {
-				d.error = m.crew_org_teams_json_shape();
-				return;
-			}
-			const name = d.name.trim();
-			const change = {
-				...(name !== t.name ? { name } : {}),
-				...(d.mission.trim() !== (t.mission ?? "") ? { mission: d.mission.trim() || null } : {}),
-			};
-			if (Object.keys(change).length) await org.updateTeam(hostKey, t.id, change);
-			await org.setTeamPolicy(hostKey, t.id, rules, budget as Record<string, unknown>);
-			toast.success(m.crew_org_teams_saved({ name }));
+			if (Object.keys(plan.change).length) await org.updateTeam(hostKey, t.id, plan.change);
+			if (plan.policy) await org.setTeamPolicy(hostKey, t.id, plan.policy.rules, plan.policy.budget);
+			toast.success(m.crew_org_teams_saved({ name: d.name.trim() }));
 		});
+
+	/** The team the dialog was opened for: its section is open and the cursor is in its name once it is loaded. */
+	let focused = "";
+	$effect(() => {
+		if (!open || !teamId) {
+			focused = "";
+			return;
+		}
+		if (focused === teamId || !(teamId in drafts)) return;
+		focused = teamId;
+		void tick().then(() => document.getElementById(`team-name-${teamId}`)?.focus());
+	});
 
 	const removeTeam = (t: CrewTeam) =>
 		run(async () => {
@@ -139,7 +159,7 @@
 			<p class="hint">{m.crew_org_teams_hint()}</p>
 			{#each group.teams as t (t.id)}
 				{@const d = drafts[t.id]}
-				<details class="team">
+				<details class="team" open={t.id === teamId || undefined}>
 					<summary>
 						<span class="team-name">{t.name}</span>
 						<span class="hint">{m.crew_org_teams_members({ count: t.members.length })}</span>
@@ -147,7 +167,13 @@
 					{#if d}
 						<label class="row">
 							<span>{m.crew_org_teams_name()}</span>
-							<input class="field compact" maxlength={MAX_TEAM_NAME} bind:value={d.name} autocomplete="off" />
+							<input
+								id="team-name-{t.id}"
+								class="field compact"
+								maxlength={MAX_TEAM_NAME}
+								bind:value={d.name}
+								autocomplete="off"
+							/>
 						</label>
 						<label class="col">
 							<span>{m.crew_org_teams_team_mission()}</span>
@@ -160,6 +186,7 @@
 								rows="6"
 								spellcheck="false"
 								placeholder={EXAMPLE}
+								disabled={d.loaded === null}
 								bind:value={d.rules}></textarea>
 							<span class="hint">{m.crew_org_teams_rules_hint()}</span>
 						</label>
@@ -170,9 +197,16 @@
 								rows="3"
 								spellcheck="false"
 								placeholder={'{"tasks_per_day": 10}'}
+								disabled={d.loaded === null}
 								bind:value={d.budget}></textarea>
 							<span class="hint">{m.crew_org_teams_budget_hint()}</span>
 						</label>
+						{#if d.loaded === null}
+							<p class="hint">{m.crew_org_teams_policy_locked()}</p>
+							<Button size="sm" variant="ghost" onclick={() => void loadDraft(t)}>
+								{m.common_action_retry()}
+							</Button>
+						{/if}
 						{#if d.error}<p class="error" role="alert">{d.error}</p>{/if}
 						<div class="actions">
 							<button

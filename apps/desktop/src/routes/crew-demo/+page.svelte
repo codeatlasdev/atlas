@@ -124,7 +124,7 @@
 	</div>
 	{#if building}
 		<div class="editor">
-			<CrewmateEditor bind:open={building} look={draft} seed="builder" onsave={(l) => (draft = l)} />
+			<CrewmateEditor bind:open={building} look={draft} seed="builder" onsave={(l) => void (draft = l)} />
 		</div>
 	{:else}
 		<div class="grid">

@@ -1,17 +1,52 @@
 //! Commands on one crewmate's definition: list, create, update, delete.
 
+use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::super::actor::Actor;
 use super::super::approval::owner_only;
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
+use super::super::spawn::validate::check_cwd;
 use super::super::store::org::OrgSnapshot;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
+
+/// `crew.project.folder_outside`: `path` is a folder project of a crewmate that runs as its own Linux user, outside the
+/// crewmate's directory, where the spawn helper starts it only (`check_cwd`).
+pub(crate) const FOLDER_OUTSIDE: &str = "crew.project.folder_outside";
+
+pub(crate) fn folder_outside(path: &str) -> Coded {
+    Coded::new(
+        FOLDER_OUTSIDE,
+        json!({"path": path}),
+        format!(
+            "{path} is a folder outside the crewmate's own directory: a crewmate that runs as its own user can only work in a git project or in a folder inside its own directory; give it a git URL"
+        ),
+    )
+}
+
+/// A folder project of crewmate `id`: on a crew server where each crewmate runs as its own user the helper starts it only
+/// inside its directory (the rule is the helper's, `check_cwd`), so a folder anywhere else would fail every task. A git
+/// project is cloned into that directory and a server without isolation has no such rule.
+fn check_folder(hub: &Hub, id: &str, project: Option<&ProjectRef>) -> Result<(), Coded> {
+    let (Some(ProjectRef::Path { path }), Some(iso)) = (project, hub.crew.store.isolated(id))
+    else {
+        return Ok(());
+    };
+    let inside = iso
+        .dir()
+        .to_str()
+        .is_some_and(|dir| check_cwd(path, dir).is_ok());
+    if inside {
+        Ok(())
+    } else {
+        Err(folder_outside(path))
+    }
+}
 
 // ── what both create and update check ────────────────────────────────────────
 
@@ -425,6 +460,7 @@ pub(crate) fn create(
         }
     };
     let id = paths::new_id();
+    check_folder(hub, &id, project.as_ref())?;
     // Its own Linux user and directories come first: a crewmate that cannot be isolated is not made
     // (a definition whose every task fails is worse than a clear refusal now).
     provision(hub, &id)?;
@@ -573,6 +609,7 @@ pub(crate) fn update(
         if let ProjectRef::Path { path } = &p {
             project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
         }
+        check_folder(hub, &crewmate.id, Some(&p))?;
         // A member's checkout is one of its group's repositories (#806). A folder names no repository.
         if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
             && let Some(outside) = g.outside(Some(&p), &[])

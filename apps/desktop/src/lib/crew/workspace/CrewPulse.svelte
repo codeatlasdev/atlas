@@ -41,7 +41,8 @@
 		align-items: baseline;
 		gap: 6px;
 		min-height: 20px;
-		padding: 2px var(--side-gutter) 4px;
+		/* Its own line under the first mate's card, not a caption glued to it. */
+		padding: 8px var(--side-gutter) 6px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
 	}

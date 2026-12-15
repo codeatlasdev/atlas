@@ -82,11 +82,27 @@ const type = (t: Element, text: string) => {
 	flushSync();
 };
 
-async function toOffer(target: Element, role: string, name: string) {
-	for (const answer of [role, "No project yet", name, "Ask"]) {
+const looks = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>("[role=radio]")];
+/** What the nameplate under the big face says: the value of each chip ("?" while nothing settled it). */
+const plate = (t: Element) =>
+	Object.fromEntries(
+		[...t.querySelectorAll(".plate-chip")].map((c) => [
+			c.classList[1],
+			c.querySelector(".plate-value").textContent,
+		]),
+	);
+
+async function toLook(target: Element, role: string, name: string) {
+	for (const answer of [role, "No project yet", name]) {
 		await until_(() => button(target, answer), answer);
 		button(target, answer).click();
 	}
+	await until_(() => looks(target).length === 4, "the four looks");
+}
+
+async function toOffer(target: Element, role: string, name: string) {
+	await toLook(target, role, name);
+	looks(target)[0].click();
 	await until_(() => target.querySelector("[data-testid=offer-card]"), "the offer card");
 }
 
@@ -94,14 +110,14 @@ test("a bad project shows the reason in the question and keeps the box to answer
 	const { target } = open();
 	await until_(() => button(target, "Fix failing CI"), "the role question");
 	button(target, "Fix failing CI").click();
-	await until_(() => target.textContent.includes("Which project should I work on?"), "the project question");
+	await until_(() => target.textContent.includes("Which project do I work on?"), "the project question");
 
 	type(target, "/srv/nowhere");
 	target.querySelector(".send").click();
 	await until_(() => target.querySelector("[role=alert]"), "the reason");
 
 	expect(target.querySelector("[role=alert]").textContent).toContain("/srv/nowhere");
-	expect(target.textContent, "the question is still there").toContain("Which project should I work on?");
+	expect(target.textContent, "the question is still there").toContain("Which project do I work on?");
 	expect(target.querySelector("textarea"), "and the box to answer in").not.toBeNull();
 	expect(calls).not.toContain("crewmate_create");
 }, 20_000);
@@ -153,4 +169,85 @@ test("an unreachable server that answers again picks the conversation up by itse
 	crew.servers = [{ key: HOST, name: "box", ok: true, conn: "ok", crewmates: [] }];
 	await until_(() => button(target, "Fix failing CI"), "the first question after the retry");
 	expect(target.querySelector("[role=alert]")).toBeNull();
+}, 20_000);
+
+test("the nameplate under the face fills with name, job and project as the conversation settles them", async () => {
+	const { target } = open();
+	await until_(() => button(target, "Fix failing CI"), "the role question");
+	expect(plate(target), "empty at first: a question mark each").toEqual({
+		name: "?",
+		role: "?",
+		project: "?",
+	});
+
+	button(target, "Fix failing CI").click();
+	await until_(() => button(target, "No project yet"), "the project question");
+	expect(plate(target)).toEqual({ name: "?", role: "Fix failing CI", project: "?" });
+
+	button(target, "No project yet").click();
+	await until_(() => button(target, "Chopper"), "the name question");
+	expect(plate(target).project, "a project turned down reads as such").toBe("No project yet");
+
+	button(target, "Chopper").click();
+	await until_(() => looks(target).length === 4, "the look step");
+	expect(plate(target)).toEqual({ name: "Chopper", role: "Fix failing CI", project: "No project yet" });
+	expect(target.querySelector(".plate").getAttribute("aria-label")).not.toBeNull();
+	expect(target.querySelector(".plate-chip.name .sr").textContent).toContain("Name: Chopper");
+
+	// The offer card says all of it again, editable: the plate gives way to it instead of repeating it above.
+	looks(target)[0].click();
+	await until_(() => target.querySelector("[data-testid=offer-card]"), "the offer card");
+	expect(target.querySelector(".plate")).toBeNull();
+}, 20_000);
+
+test("the look step shows four faces to try on: pointing at one puts it on the big face, clicking picks it, no text box", async () => {
+	const { target } = open();
+	await toLook(target, "Fix failing CI", "Chopper");
+	expect(target.querySelector("textarea"), "the step takes no typing").toBeNull();
+	expect(target.querySelector("[role=radiogroup]")).not.toBeNull();
+	const faces = looks(target);
+	expect(faces.map((f) => f.getAttribute("aria-label"))).toEqual(["Look 1", "Look 2", "Look 3", "Look 4"]);
+
+	const section = target.querySelector(".recruit") as HTMLElement;
+	const worn = section.style.getPropertyValue("--crew");
+	faces[2].dispatchEvent(new Event("pointerenter"));
+	flushSync();
+	expect(section.style.getPropertyValue("--crew"), "tried on").toBe(
+		faces[2].style.getPropertyValue("--look"),
+	);
+	faces[2].dispatchEvent(new Event("pointerleave", { bubbles: true }));
+	flushSync();
+	expect(section.style.getPropertyValue("--crew"), "and taken off again").toBe(worn);
+	expect(calls).not.toContain("crewmate_create");
+
+	const colors = faces.map((f) => f.style.getPropertyValue("--look"));
+	button(target, "Shuffle").click();
+	await until_(
+		() => looks(target).every((f, i) => f.style.getPropertyValue("--look") !== colors[i]),
+		"new looks",
+	);
+
+	looks(target)[3].click();
+	await until_(() => target.querySelector("[data-testid=offer-card]"), "the offer card");
+	expect(looks(target)).toHaveLength(0);
+}, 20_000);
+
+test("the arrow keys move between the looks, and the one with focus is tried on", async () => {
+	const { target } = open();
+	await toLook(target, "Review every PR", "Zoro");
+	const faces = looks(target);
+	expect(faces.map((f) => f.tabIndex)).toEqual([0, -1, -1, -1]);
+	faces[0].focus();
+	faces[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+	flushSync();
+	expect(document.activeElement).toBe(faces[1]);
+	const section = target.querySelector(".recruit") as HTMLElement;
+	expect(section.style.getPropertyValue("--crew")).toBe(faces[1].style.getPropertyValue("--look"));
+}, 20_000);
+
+test("the offer says nothing is created until Recruit, under the button", async () => {
+	const { target } = open();
+	await toOffer(target, "Fix failing CI", "Chopper");
+	const offer = target.querySelector("[data-testid=offer-card]");
+	expect(offer.textContent).toContain("Nothing is created until you recruit me.");
 }, 20_000);

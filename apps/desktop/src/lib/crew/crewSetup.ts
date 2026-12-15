@@ -3,22 +3,21 @@
  * role text that is stored, the look a role dresses the crewmate in, the names that fit a role and how a typed
  * project is read. No Svelte, no Tauri, no store; `recruit/recruit.svelte.ts` drives it and `recruit/` renders it.
  *
- * Steps: role -> project -> name -> engine -> mode -> offer. A step the answers already settle is skipped (a
- * project that came with the click, one ready engine, an engine that cannot ask first has no mode to pick).
+ * Steps: role -> project -> name -> look -> offer. A step the answers already settle is skipped (a project that came
+ * with the click, a name the first answer gave). The engine and the mode are never asked: they start on the server's
+ * defaults and stay editable on the offer.
  *
  * The words are catalog messages built by functions that read them when the conversation renders (the language can
  * change while a recruit is open). What is stored on the crewmate never depends on the language: the role a button
  * stands for is stored in English, the person's own words as typed.
  */
-import type { PermissionMode } from "#lib/crew.ts";
 import { builtinAgent } from "#lib/agentRegistry.ts";
-import type { CrewmateLook } from "#lib/crew/look.ts";
+import { CREWMATE_COLORS, EYE_STYLES, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
 import { ROLE_KITS } from "#lib/crew/lookLabels.ts";
-import { modeHint, modeLabel } from "#lib/crew/permissionMode.ts";
 import { baseName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { m } from "#lib/i18n/m.ts";
 
-export type RecruitStep = "role" | "project" | "name" | "engine" | "mode" | "offer";
+export type RecruitStep = "role" | "project" | "name" | "look" | "offer";
 
 /** The limits hostd enforces (`valid_name`, `check_role`): the composer shows them before hostd has to refuse. */
 export const NAME_MAX = 40;
@@ -63,6 +62,117 @@ export function dressedFor(look: CrewmateLook, role: RoleKey | null): CrewmateLo
 	if (!role || role === "other") return look;
 	const kit = ROLE_KITS.find((k) => k.id === KIT_OF[role])?.kit;
 	return kit ? { ...look, ...kit } : look;
+}
+
+// ─── seeds ────────────────────────────────────────────────────────────────────
+
+/** FNV-1a of a string: the one number every deterministic pick below starts from. */
+function hashOf(seed: string): number {
+	let h = 2166136261;
+	for (const c of seed) h = Math.imul(h ^ c.codePointAt(0)!, 16777619);
+	return h >>> 0;
+}
+
+/** A seeded random source in [0, 1) (mulberry32): the same seed deals the same cards. */
+function rng(seed: string): () => number {
+	let a = hashOf(seed);
+	return () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+function shuffled<T>(items: readonly T[], rand: () => number): T[] {
+	const out = [...items];
+	for (let i = out.length - 1; i > 0; i--) {
+		const j = Math.floor(rand() * (i + 1));
+		[out[i], out[j]] = [out[j], out[i]];
+	}
+	return out;
+}
+
+// ─── looks ────────────────────────────────────────────────────────────────────
+
+const BARE: CrewmateLook = {
+	color: "",
+	eyes: "round",
+	hat: "none",
+	tool: "none",
+	outfit: "none",
+	face: "none",
+};
+
+/** How many looks the look step deals. */
+export const LOOK_CHOICES = 4;
+
+/**
+ * The looks the crewmate tries on at the look step: dressed for the job, each in its own colour, the same for one recruit
+ * `seed` and `round` (how many times Shuffle was pressed). A round never repeats the colour or the eyes of the same
+ * position of the round before.
+ */
+export function lookChoices(
+	seed: string,
+	role: RoleKey | null,
+	round = 0,
+	count = LOOK_CHOICES,
+): CrewmateLook[] {
+	const rand = rng(`${seed}:looks`);
+	const colors = shuffled(CREWMATE_COLORS, rand);
+	const eyes = shuffled(EYE_STYLES, rand);
+	return Array.from({ length: count }, (_, i) => {
+		const n = round * count + i;
+		// A job with a kit wears it; the person's own words leave the pieces to the seed.
+		const pieces = !role || role === "other" ? randomLook(rng(`${seed}:look:${n}`)) : BARE;
+		return dressedFor({ ...pieces, color: colors[n % colors.length], eyes: eyes[n % eyes.length] }, role);
+	});
+}
+
+// ─── in character ─────────────────────────────────────────────────────────────
+
+export type Reaction = "role" | "name" | "project" | "projectNone" | "look";
+
+interface ReactionVars {
+	name: string;
+	project: string;
+}
+
+const REACTIONS: Record<Reaction, readonly ((v: ReactionVars) => string)[]> = {
+	role: [
+		() => m.crew_recruit_react_role_1(),
+		() => m.crew_recruit_react_role_2(),
+		() => m.crew_recruit_react_role_3(),
+	],
+	name: [
+		(v) => m.crew_recruit_react_name_1({ name: v.name }),
+		(v) => m.crew_recruit_react_name_2({ name: v.name }),
+		(v) => m.crew_recruit_react_name_3({ name: v.name }),
+	],
+	project: [
+		(v) => m.crew_recruit_react_project_1({ target: v.project }),
+		(v) => m.crew_recruit_react_project_2({ target: v.project }),
+		(v) => m.crew_recruit_react_project_3({ target: v.project }),
+	],
+	projectNone: [() => m.crew_recruit_react_project_none_1(), () => m.crew_recruit_react_project_none_2()],
+	look: [
+		() => m.crew_recruit_react_look_1(),
+		() => m.crew_recruit_react_look_2(),
+		() => m.crew_recruit_react_look_3(),
+	],
+};
+
+/**
+ * What the crewmate says when an answer lands and the server's engine has nothing to say: one of several lines for what
+ * was just settled, picked from `seed` (the same seed says the same line, the next turn of a recruit uses another).
+ */
+export function reaction(kind: Reaction, seed: string, vars: Partial<ReactionVars> = {}): string {
+	const lines = REACTIONS[kind];
+	return lines[hashOf(`${seed}:${kind}`) % lines.length]({
+		name: vars.name ?? "",
+		project: vars.project ?? "",
+	});
 }
 
 // ─── names ────────────────────────────────────────────────────────────────────
@@ -179,6 +289,8 @@ export interface RecruitQuestion {
 	options?: RecruitOption[];
 	/** Name suggestions under the question. */
 	chips?: string[];
+	/** The looks the crewmate tries on (the look step); `options[i]` names `looks[i]`. */
+	looks?: CrewmateLook[];
 	/** The text box under the thread, when the question takes typing. */
 	input?: { placeholder: string; max: number; multiline?: boolean };
 }
@@ -193,21 +305,14 @@ export interface QuestionContext {
 	ideProjects: readonly string[];
 	/** The GitHub repositories (`owner/name`) the crew server can see, offered after them. */
 	repos?: readonly string[];
-	engines: readonly { id: string; label: string }[];
-	modes: readonly PermissionMode[];
+	/** The looks dealt at the look step. */
+	looks?: readonly CrewmateLook[];
 }
 
 /** Where `step` goes next, skipping a step the answers so far settle. */
-export function nextStep(
-	from: RecruitStep,
-	have: { project: boolean; engines: number; canAsk: boolean; name?: boolean },
-): RecruitStep {
-	const order: RecruitStep[] = ["role", "project", "name", "engine", "mode", "offer"];
-	const skipped = (s: RecruitStep) =>
-		(s === "project" && have.project) ||
-		(s === "name" && !!have.name) ||
-		(s === "engine" && have.engines < 2) ||
-		(s === "mode" && !have.canAsk);
+export function nextStep(from: RecruitStep, have: { project: boolean; name?: boolean }): RecruitStep {
+	const order: RecruitStep[] = ["role", "project", "name", "look", "offer"];
+	const skipped = (s: RecruitStep) => (s === "project" && have.project) || (s === "name" && !!have.name);
 	return order.slice(order.indexOf(from) + 1).find((s) => !skipped(s)) ?? "offer";
 }
 
@@ -240,14 +345,14 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 		case "role":
 			return {
 				step,
-				text: m.crew_workspace_setup_ask_role(),
+				text: m.crew_recruit_ask_role(),
 				options: roleOptions(),
 				input: { placeholder: m.crew_recruit_placeholder_role(), max: ROLE_MAX, multiline: true },
 			};
 		case "project":
 			return {
 				step,
-				text: m.crew_workspace_setup_ask_project(),
+				text: m.crew_recruit_ask_project(),
 				options: [
 					...ctx.ideProjects.map((name) => ({ id: `ide:${name}`, title: name })),
 					...(ctx.repos ?? []).map((repo) => ({
@@ -272,22 +377,20 @@ export function getQuestion(step: RecruitStep, ctx: QuestionContext): RecruitQue
 		case "name":
 			return {
 				step,
-				text: m.crew_workspace_setup_ask_name(),
+				text: m.crew_recruit_ask_name(),
 				chips: nameSuggestions(ctx.role, ctx.taken, ctx.nameRound),
 				// A sentence is an answer too ("Você é o Carlos e vai revisar…"): the box takes one; NAME_MAX is checked on the name read from it.
 				input: { placeholder: m.crew_recruit_placeholder_name(), max: SENTENCE_MAX },
 			};
-		case "engine":
+		case "look":
 			return {
 				step,
-				text: m.crew_recruit_ask_engine(),
-				options: ctx.engines.map((e) => ({ id: e.id, title: e.label })),
-			};
-		case "mode":
-			return {
-				step,
-				text: m.crew_recruit_ask_mode(),
-				options: ctx.modes.map((mode) => ({ id: mode, title: modeLabel(mode), subtitle: modeHint(mode) })),
+				text: m.crew_recruit_ask_look(),
+				looks: [...(ctx.looks ?? [])],
+				options: (ctx.looks ?? []).map((_, i) => ({
+					id: `look:${i}`,
+					title: m.crew_recruit_look_option({ n: i + 1 }),
+				})),
 			};
 		case "offer":
 			return { step, text: m.crew_recruit_offer_intro() };

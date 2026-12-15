@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "025c600698ae2f0a8776618bccd4105973db8cdf"
+source_sha: "94e4981fbb37561e94c87832c08e528fe78f2b92"
 translation: machine
 ---
 
@@ -1981,6 +1981,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_transcribe` | `{id, upload, language?, partial?}` | `{text, raw, engine:{kind, label}, language, duration_ms, partial}`; falhas `crew.voice.off`, `crew.voice.not_installed`, `crew.voice.engine_failed` |
 | `crew_settings_get`, `crew_settings_set` | `{short_replies, short_replies_model?}` | configurações do crew |
 | `crew_engine_status`, `crew_engine_login` | `{refresh?}`, `{engine}` | `{engines:[{engine, state, reason?}]}` com `state` `signed_in` / `needs_signin` / `not_installed` / `unknown`; `{engine, pty}` (um terminal que roda só o login daquele engine; `unknown engine` para qualquer nome fora da lista de permitidos). Escopo `read` / `act` do Mobile; o login nunca passa pelo relay. Push `{"ev":"crew_engine_auth","engine","state","crewmate"}` (escopo `read` do Mobile). Veja [Entrar pelo celular](#entrar-pelo-celular) |
+| `crew_recruit_turn` | `{agent, locale, asking, draft?, history}` | `{say, name?, role?, engine, model}`; o crewmate que está sendo recrutado responde com as próprias palavras pelo engine do servidor (`claude` ou `omp`, um modelo barato, sem ferramentas, no máximo 45 s, nada cobrado de um orçamento). `asking` é o que a tela pergunta agora (`role`, `name`, `look`, `project`, `free`), `draft` o que já está decidido (`{name?, role?, project?}`), `history` a conversa, da mais antiga para a mais nova (`[{from: "crewmate"\|"person", text}]`, a última linha é a nova mensagem da pessoa; o hostd guarda as últimas 16 linhas, cada uma cortada em 2000 caracteres). `say` tem de 1 a 3 frases curtas em `locale`, no máximo 500 caracteres; `name` (no máximo 40 caracteres) e `role` (2000) vêm só do que a pessoa disse (um nome sugerido pelo crewmate só depois que a pessoa aceita) e são omitidos quando passam do limite: o cliente valida cada campo que usa. Falhas `crew.recruit.engine_failed` (`engine`, `why`), `crew.recruit.unsupported_engine` (`engine`). Capacidade `crew_recruit_turn`, escopo `act` do Mobile, só o dono |
 | `crew_github_status`, `_login_start`, `_login_poll`, `_logout`, `_connect_resume` | `{}` | veja [GitHub](#github) |
 | `push_register`, `push_unregister` | `{token, platform:"fcm", grant}`, `{token}` | `{}`; `grant` é o que o relay emitiu para o token (opcional no protocolo para apps mais antigos que a autenticação do relay, que então não recebem notificações) |
 | `mobile_invite`, `mobile_invites`, `mobile_invite_dismiss` | `{url, name}`, `{}`, `{url}` | convites só do desktop para celulares (TTL de 120 s) |

@@ -2,12 +2,14 @@
 /**
  * Recruiting against a scripted Tauri boundary: the conversation holds every answer, a project the crew server cannot
  * open keeps its question answerable, Cancel creates nothing, and Recruit makes the one `crewmate_create` with every
- * field. A crewmate left at a setup step is finished with an update that clears the step.
+ * field. A crewmate left at a setup step is finished with an update that clears the step. The crewmate speaks in its own
+ * voice (`crew_recruit_turn`) when the server can, and the conversation never depends on it.
  */
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { inLocale } from "../../../../test/locale.ts";
+import { until } from "../../../../test/until.ts";
 
 const HOST = "ssh:atlas-crew@box";
 let calls: { cmd: string; args: Record<string, unknown> }[] = [];
@@ -21,6 +23,8 @@ let readable = new Set<string>();
 let repoList = "";
 /** While set, every engine check waits for it: the check of a real server takes seconds over SSH. */
 let checkGate: Promise<void> | null = null;
+/** What `crew_recruit_turn` answers (a reply, or a throw to fail); null while a test has no engine to script. */
+let turn: ((args: Record<string, unknown>) => unknown) | null = null;
 
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name: string, a: Record<string, unknown> = {}) => {
@@ -40,6 +44,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			if (!kind) throw new Error(`${args.path}: No such file or directory`);
 			return { kind, size: 0, mtime: 0 };
 		}
+		if (cmd === "crew_recruit_turn") return turn?.(args);
 		if (cmd === "crewmate_create") return { id: "new1" };
 		if (cmd === "exec") {
 			const argv = args.argv as string[];
@@ -65,9 +70,11 @@ const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { RecruitFlow } = await import("./recruit.svelte.ts");
 
 const quick = { typingMs: 0, helloMs: 0 };
+const { reaction } = await import("#lib/crew/crewSetup.ts");
 const ide = [{ name: "atlas", path: "/Users/me/atlas", branch: "main" }];
 const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 let opened: unknown[];
+let debug: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
 	calls = [];
@@ -78,11 +85,13 @@ beforeEach(() => {
 	readable = new Set();
 	repoList = "";
 	checkGate = null;
+	turn = null;
 	opened = [];
 	crew.servers = [
 		{ key: HOST, name: "box", ok: true, crewmates: [{ id: "c0", name: "Zoro", agent: "omp" }] },
 	];
 	spyOn(crewNav, "openChat").mockImplementation(async (...a) => void opened.push(a));
+	debug = spyOn(console, "debug").mockImplementation(() => {});
 });
 // `crewNav` is a singleton every later file of a run shares: its stubbed `openChat` goes back when each test ends.
 afterEach(() => {
@@ -90,10 +99,10 @@ afterEach(() => {
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });
 
-/** Answers the last question the conversation asks before the offer: the mode (its default). */
+/** Answers the last question the conversation asks before the offer: the look (the first of the four). */
 async function toOffer(flow) {
-	expect(flow.question.step).toBe("mode");
-	await flow.answer({ option: flow.draft.mode });
+	expect(flow.question.step).toBe("look");
+	await flow.answer({ option: "look:0" });
 	expect(flow.question.step).toBe("offer");
 }
 
@@ -103,10 +112,13 @@ async function started(seed = { hostKey: HOST }, projects = ide) {
 	return flow;
 }
 
-test("starting the conversation creates nothing on the server", async () => {
+test("starting the conversation creates nothing on the server, and the crewmate speaks first, as itself", async () => {
 	const flow = await started();
 	expect(flow.question.step).toBe("role");
-	expect(flow.messages[0].kind).toBe("crewmate");
+	expect(flow.question.text, "the greeting is the job question").toBe(
+		"Hi! I'm joining your crew. What am I going to do?",
+	);
+	expect(flow.messages, "no system line before the first question").toEqual([]);
 	expect(sent("crewmate_create")).toEqual([]);
 	expect(sent("crewmate_update")).toEqual([]);
 });
@@ -114,10 +126,11 @@ test("starting the conversation creates nothing on the server", async () => {
 test("picking a role dresses the face and stores the role in English, whatever the UI language", async () => {
 	const flow = await started();
 	const before = flow.draft.look;
+	const hops = flow.react.n;
 	await inLocale("pt-BR", () => flow.answer({ option: "review" }));
 	expect(flow.draft.role).toBe("Review every PR");
 	expect(flow.draft.look).toMatchObject({ tool: "magnifier", face: "round-glasses", color: before.color });
-	expect(flow.react.n).toBe(1);
+	expect(flow.react.n, "the face hops into its kit").toBe(hops + 1);
 });
 
 test("'Something else' waits for the person's own words and stores them as typed", async () => {
@@ -367,16 +380,23 @@ test("a server with no engine ready sends the person to the onboarding instead o
 	expect(sent("crewmate_create")).toEqual([]);
 });
 
-test("with several engines ready the conversation asks which, starting on the server's usual one", async () => {
+// The engine and the mode used to be two questions of a quiz. They start on what the server usually runs and stay
+// editable on the offer card.
+test("the engine and the mode are never asked: the offer starts on the server's defaults and both stay editable", async () => {
 	ready = ["omp", "claude"];
 	const flow = await started({ hostKey: HOST, project: ide[0] });
-	expect(flow.draft.agent).toBe("omp");
+	const asked = [flow.question.step];
 	await flow.answer({ option: "review" });
+	asked.push(flow.question.step);
 	await flow.answer({ text: "Nami" });
-	expect(flow.question.step).toBe("engine");
-	await flow.answer({ option: "claude" });
-	expect(flow.question.step).toBe("mode");
-	await flow.answer({ option: "edits" });
+	asked.push(flow.question.step);
+	await toOffer(flow);
+	expect(asked).toEqual(["role", "name", "look"]);
+	expect(flow.draft).toMatchObject({ agent: "omp", mode: "ask" });
+	expect(flow.engines.map((e) => e.id)).toEqual(["omp", "claude"]);
+
+	flow.setEngine("claude");
+	flow.draft.mode = "edits";
 	await flow.accept();
 	expect(sent("crewmate_create")[0].args).toMatchObject({ agent: "claude", approval: "edits" });
 });
@@ -565,4 +585,277 @@ test("changing the server on the offer reads its engines, and keeps the offer wh
 	await again.setServer(OTHER);
 	expect(again.draft.name).toBe("");
 	expect(again.notice).toContain("Nami");
+});
+
+// ─── the crewmate's own words ─────────────────────────────────────────────────
+
+const CAP_SERVER = () => [
+	{
+		key: HOST,
+		name: "box",
+		ok: true,
+		recruitTurnCap: true,
+		crewmates: [{ id: "c0", name: "Zoro", agent: "omp" }],
+	},
+];
+const ROLE_LINES = [
+	"Got it. That's a job I can do.",
+	"Understood. I'll take that.",
+	"Sounds like work for me.",
+];
+const NAME_QUESTION = "And what do you want to call me?";
+
+/** A recruit on a server that can speak for the crewmate, answered up to the job; the project came with the click. */
+async function speaking(reply, timing = quick) {
+	crew.servers = CAP_SERVER();
+	turn = reply;
+	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, timing);
+	await flow.init();
+	await flow.answer({ option: "review" });
+	return flow;
+}
+
+test("with the server's engine the next bubble is the crewmate's own words, and the request carries the whole conversation", async () => {
+	crew.servers = CAP_SERVER();
+	turn = () => ({ say: "Reviewing PRs, nice. What should I call myself?", engine: "omp", model: "m" });
+	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, quick);
+	await flow.init();
+	await inLocale("pt-BR", () => flow.answer({ option: "review" }));
+
+	expect(flow.question.step).toBe("name");
+	expect(flow.question.text, "the engine's say replaces the canned question").toBe(
+		"Reviewing PRs, nice. What should I call myself?",
+	);
+	expect(flow.question.chips, "the chips of the step still show under it").toHaveLength(3);
+	expect(flow.messages, "no canned reaction next to the engine's words").toHaveLength(2);
+
+	const [req] = sent("crew_recruit_turn");
+	expect(req.args).toMatchObject({ host: HOST, agent: "omp", locale: "pt-BR", asking: "name" });
+	expect(req.args.draft, "what is settled, and nothing else").toEqual({
+		role: "Review every PR",
+		project: "me/atlas",
+	});
+	expect(req.args.history.map((l) => l.from)).toEqual(["crewmate", "person"]);
+	expect(req.args.history[0].text).toContain("crew");
+	expect(req.args.history[1].text, "the bubble the person sees").toBe("Review every PR");
+	expect(req.args, "the vibe is gone from the contract").not.toHaveProperty("vibe");
+
+	// The next turn sees the engine's own bubble in the history, and the question it asks is the one on screen.
+	turn = () => ({ say: "Nami it is. Pick a look.", engine: "omp", model: "m" });
+	await flow.answer({ text: "Nami" });
+	const [, second] = sent("crew_recruit_turn");
+	expect(second.args.asking).toBe("look");
+	expect(second.args.draft).toMatchObject({ name: "Nami" });
+	expect(second.args.history.map((l) => l.text)).toContain("Reviewing PRs, nice. What should I call myself?");
+	expect(second.args.history.at(-1)).toEqual({ from: "person", text: "Nami" });
+	// The engine is told the look is picked on the screen and never to ask for it: its words are its reaction, and the
+	// screen's own question stays (in the live app the look step showed with no question at all).
+	expect(flow.question.step).toBe("look");
+	expect(flow.messages.at(-1)).toEqual({ kind: "crewmate", text: "Nami it is. Pick a look." });
+	expect(flow.question.text).toBe("How about I look like this? Pick a look.");
+});
+
+test("a name the engine gives fills an empty name after the same checks as a typed one", async () => {
+	const flow = await speaking(() => ({
+		say: "Call me Carlos.",
+		name: "  Carlos ",
+		engine: "omp",
+		model: "m",
+	}));
+	expect(flow.draft.name).toBe("Carlos");
+	expect(flow.question.step, "the name is settled: straight to the look").toBe("look");
+	expect(flow.messages.at(-1).text).toBe("Call me Carlos.");
+	expect(flow.question.text).toBe("How about I look like this? Pick a look.");
+});
+
+test("a name the engine gives that is taken or over 40 characters is ignored, and the name is still asked", async () => {
+	for (const name of ["zoro", "n".repeat(41)]) {
+		const flow = await speaking(() => ({ say: "What is my name?", name, engine: "omp", model: "m" }));
+		expect(flow.draft.name, name).toBe("");
+		expect(flow.question.step, name).toBe("name");
+		expect(flow.question.text).toBe("What is my name?");
+	}
+});
+
+test("a job the engine gives never overwrites the one the person picked", async () => {
+	const flow = await speaking(() => ({ say: "Okay.", role: "Bake bread", engine: "omp", model: "m" }));
+	expect(flow.draft.role).toBe("Review every PR");
+	expect(flow.draft.roleKey).toBe("review");
+});
+
+test("an engine that fails says nothing to the person: a canned reaction and the canned question, and the flow goes on", async () => {
+	const flow = await speaking(() => {
+		throw Object.assign(new Error("omp could not answer: it timed out"), {
+			code: "crew.recruit.engine_failed",
+			args: { engine: "omp", why: "it timed out" },
+		});
+	});
+	expect(sent("crew_recruit_turn")).toHaveLength(1);
+	expect(ROLE_LINES).toContain(flow.messages.at(-1).text);
+	expect(flow.messages.at(-1).kind).toBe("crewmate");
+	expect(flow.question.text).toBe(NAME_QUESTION);
+	expect(flow.error + flow.inputError).toBe("");
+	expect(flow.typing).toBe(false);
+	expect(debug, "logged for the developer, not shown").toHaveBeenCalledTimes(1);
+
+	await flow.answer({ text: "Nami" });
+	expect(flow.draft.name).toBe("Nami");
+	expect(flow.question.step).toBe("look");
+});
+
+test("an engine that cannot speak for a crewmate (not claude or omp) is never asked", async () => {
+	ready = ["codex"];
+	crew.servers = CAP_SERVER();
+	turn = () => ({ say: "never", engine: "codex", model: "m" });
+	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, quick);
+	await flow.init();
+	expect(flow.draft.agent).toBe("codex");
+	await flow.answer({ option: "review" });
+	expect(sent("crew_recruit_turn")).toEqual([]);
+	expect(flow.question.text).toBe(NAME_QUESTION);
+});
+
+test("a server without the capability is never asked, and the person gets the canned reaction and question", async () => {
+	turn = () => ({ say: "never", engine: "omp", model: "m" });
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "review" });
+	expect(sent("crew_recruit_turn")).toEqual([]);
+	expect(ROLE_LINES).toContain(flow.messages.at(-1).text);
+	expect(flow.question.text).toBe(NAME_QUESTION);
+});
+
+test("a reply after the wait is over changes nothing: the canned words are already on screen", async () => {
+	const { promise: gate, resolve } = Promise.withResolvers<void>();
+	const flow = new RecruitFlow({ hostKey: HOST, project: ide[0] }, ide, { ...quick, turnMs: 30 });
+	crew.servers = CAP_SERVER();
+	turn = async () => {
+		await gate;
+		return { say: "Sorry I am late.", name: "Zoe", engine: "omp", model: "m" };
+	};
+	await flow.init();
+	const answering = flow.answer({ option: "review" });
+	await until(() => sent("crew_recruit_turn").length === 1);
+	expect(flow.typing, "the face works while it waits").toBe(true);
+	expect(flow.question, "and nothing is asked yet").toBeNull();
+	await answering;
+
+	expect(ROLE_LINES).toContain(flow.messages.at(-1).text);
+	expect(flow.question.text).toBe(NAME_QUESTION);
+	const shown = flow.messages.length;
+
+	resolve();
+	await new Promise((r) => setTimeout(r, 10));
+	expect(flow.draft.name, "the late name is not taken").toBe("");
+	expect(flow.question.text).toBe(NAME_QUESTION);
+	expect(flow.messages).toHaveLength(shown);
+	expect(flow.question.step).toBe("name");
+});
+
+test("the canned reaction is one of several lines, the same for the same recruit", async () => {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "review" });
+	const said = flow.messages.at(-1).text;
+	expect(said).toBe(reaction("role", `${flow.faceSeed}:${flow.messages.length - 1}`));
+	await flow.answer({ text: "Carlos" });
+	expect(flow.messages.at(-1).text).toContain("Carlos");
+});
+
+// ─── asleep, the look step, birth ─────────────────────────────────────────────
+
+test("the crewmate sleeps while the server is read, and wakes with a hop when an engine is ready", async () => {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	checkGate = promise;
+	const flow = new RecruitFlow({ hostKey: HOST }, ide, quick);
+	const hops = flow.react.n;
+	const init = flow.init();
+	await Promise.resolve();
+	expect(flow.waking).toBe(true);
+	resolve();
+	await init;
+	expect(flow.waking).toBe(false);
+	expect(flow.react.n).toBe(hops + 1);
+	expect(flow.question.step).toBe("role");
+});
+
+test("a server that cannot be reached leaves the crewmate awake, saying why", async () => {
+	offline = new Set([HOST]);
+	const flow = await started();
+	expect(flow.waking).toBe(false);
+});
+
+async function atLook(name = "Nami") {
+	const flow = await started({ hostKey: HOST, project: ide[0] });
+	await flow.answer({ option: "ci" });
+	await flow.answer({ text: name });
+	expect(flow.question.step).toBe("look");
+	return flow;
+}
+
+test("the look step deals four looks to try on: trying one on commits nothing, picking one commits it, Shuffle deals four new ones", async () => {
+	const flow = await atLook();
+	const q = flow.question;
+	expect(q.looks).toHaveLength(4);
+	expect(q.options).toHaveLength(4);
+	expect(q.input, "no text box on this step").toBeUndefined();
+	expect(new Set(q.looks.map((l) => l.color)).size).toBe(4);
+	for (const l of q.looks) expect(l).toMatchObject({ tool: "wrench", outfit: "apron" });
+
+	const mine = { ...flow.draft.look };
+	flow.tryLook(2);
+	expect(flow.faceLook, "the big face wears it").toEqual(q.looks[2]);
+	expect(flow.draft.look, "but it is not the crewmate's yet").toEqual(mine);
+	flow.tryLook(null);
+	expect(flow.faceLook).toEqual(mine);
+
+	const first = flow.question.looks.map((l) => ({ ...l }));
+	flow.shuffleLooks();
+	expect(flow.question.step).toBe("look");
+	flow.question.looks.forEach((l, i) => expect(l.color).not.toBe(first[i].color));
+	expect(flow.draft.look, "dealing again picks nothing").toEqual(mine);
+
+	const pick = { ...flow.question.looks[1] };
+	const hops = flow.react.n;
+	await flow.answer({ option: "look:1" });
+	expect(flow.draft.look).toEqual(pick);
+	expect(flow.react.n, "the face hops").toBe(hops + 1);
+	expect(flow.preview).toBeNull();
+	expect(flow.question.step).toBe("offer");
+	await flow.accept();
+	expect(sent("crewmate_create")[0].args.look).toMatchObject(pick);
+});
+
+test("the same recruit is dealt the same four looks again, a different recruit others", async () => {
+	const a = await atLook();
+	const b = await atLook();
+	expect(a.faceSeed).not.toBe(b.faceSeed);
+	expect(a.question.looks.map((l) => l.color)).not.toEqual(b.question.looks.map((l) => l.color));
+});
+
+test("words typed at the look step are understood and fill what is empty, while the look is still to pick", async () => {
+	const flow = await started({ hostKey: HOST });
+	await flow.answer({ option: "ci" });
+	await flow.answer({ option: "none" });
+	await flow.answer({ text: "Nami" });
+	expect(flow.question.step).toBe("look");
+	expect(flow.draft.project).toBeNull();
+
+	await flow.answer({ text: "hmm, let me think" });
+	expect(flow.question.step, "nothing understood: nothing happens").toBe("look");
+	expect(flow.messages.at(-1).kind).toBe("crewmate");
+	const before = flow.messages.length;
+
+	await flow.answer({ text: "work on /srv/work/atlas" });
+	expect(flow.draft.project).toMatchObject({ kind: "path", path: "/srv/work/atlas" });
+	expect(flow.question.step, "the look is still to pick").toBe("look");
+	expect(flow.question.looks).toHaveLength(4);
+	expect(flow.messages.length).toBeGreaterThan(before);
+});
+
+test("Recruit cheers the face before the chat opens", async () => {
+	const flow = await atLook();
+	await flow.answer({ option: "look:0" });
+	expect(flow.cheer).toBe(0);
+	await flow.accept();
+	expect(flow.cheer).toBe(1);
+	expect(opened).toEqual([[HOST, "new1"]]);
 });

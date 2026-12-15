@@ -272,6 +272,14 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		}
 		case "crew.org.policy_bound":
 			return m.hostd_wire_org_policy_bound();
+		case "crew.recruit.engine_failed": {
+			const engine = s("engine");
+			return engine === undefined ? undefined : m.hostd_wire_recruit_engine_failed({ engine });
+		}
+		case "crew.recruit.unsupported_engine": {
+			const engine = s("engine");
+			return engine === undefined ? undefined : m.hostd_wire_recruit_unsupported_engine({ engine });
+		}
 		default:
 			return undefined;
 	}

@@ -12,10 +12,12 @@ import {
 	canAskFirst,
 	dressedFor,
 	getQuestion,
+	lookChoices,
 	nameSuggestions,
 	nextStep,
 	pickEngine,
 	projectLabel,
+	reaction,
 	readProject,
 	roleText,
 	validName,
@@ -25,8 +27,6 @@ const ctx = {
 	role: null,
 	taken: [],
 	ideProjects: [],
-	engines: [{ id: "omp", label: "omp" }],
-	modes: ["ask"],
 };
 
 describe("the stored role never depends on the language", () => {
@@ -131,22 +131,93 @@ describe("reading a typed project", () => {
 });
 
 describe("which steps a conversation skips", () => {
-	const have = { project: false, engines: 2, canAsk: true };
+	const have = { project: false };
 
-	it("asks role, project, name, engine, mode and then offers", () => {
+	// The engine and the mode are never asked: they start on the server's defaults and stay editable on the offer.
+	it("asks role, project, name and look, and then offers", () => {
 		const seen = [];
 		let step = "role";
 		while (step !== "offer") {
 			seen.push(step);
 			step = nextStep(step, have);
 		}
-		expect(seen).toEqual(["role", "project", "name", "engine", "mode"]);
+		expect(seen).toEqual(["role", "project", "name", "look"]);
 	});
 
-	it("skips a project the click brought, a single ready engine, and the mode of an engine that cannot ask", () => {
-		expect(nextStep("role", { ...have, project: true })).toBe("name");
-		expect(nextStep("name", { ...have, engines: 1 })).toBe("mode");
-		expect(nextStep("name", { ...have, engines: 1, canAsk: false })).toBe("offer");
+	it("skips a project the click brought and a name an earlier answer gave, but never the look", () => {
+		expect(nextStep("role", { project: true })).toBe("name");
+		expect(nextStep("role", { project: true, name: true })).toBe("look");
+		expect(nextStep("project", { project: false, name: true })).toBe("look");
+		expect(nextStep("look", { project: false })).toBe("offer");
+	});
+});
+
+describe("the look step", () => {
+	it("deals four looks in four colours, dressed for the job, the same ones for the same recruit", () => {
+		const looks = lookChoices("recruit-1", "review");
+		expect(looks).toHaveLength(4);
+		expect(new Set(looks.map((l) => l.color)).size).toBe(4);
+		for (const l of looks) expect(l).toMatchObject({ tool: "magnifier", face: "round-glasses" });
+		expect(lookChoices("recruit-1", "review")).toEqual(looks);
+		expect(lookChoices("recruit-2", "review").map((l) => l.color)).not.toEqual(looks.map((l) => l.color));
+	});
+
+	it("leaves the pieces to the seed for a job in the person's own words, still four colours", () => {
+		const looks = lookChoices("recruit-1", "other");
+		expect(new Set(looks.map((l) => l.color)).size).toBe(4);
+		expect(new Set(looks.map((l) => JSON.stringify([l.hat, l.tool, l.outfit, l.face]))).size).toBeGreaterThan(
+			1,
+		);
+	});
+
+	it("Shuffle changes every one of the four, round after round", () => {
+		let before = lookChoices("recruit-1", "ci", 0);
+		for (let round = 1; round < 20; round++) {
+			const after = lookChoices("recruit-1", "ci", round);
+			after.forEach((l, i) => {
+				expect(l.color, `round ${round}, look ${i}`).not.toBe(before[i].color);
+				expect(l.eyes, `round ${round}, look ${i}`).not.toBe(before[i].eyes);
+			});
+			before = after;
+		}
+	});
+
+	it("is a question with four named options and no text box", () => {
+		const q = getQuestion("look", { ...ctx, looks: lookChoices("recruit-1", "ci") });
+		expect(q.options.map((o) => o.id)).toEqual(["look:0", "look:1", "look:2", "look:3"]);
+		expect(q.looks).toHaveLength(4);
+		expect(q.input).toBeUndefined();
+	});
+});
+
+describe("the crewmate answers in its own voice", () => {
+	it("says the same line for the same seed and has several lines to rotate through", () => {
+		expect(reaction("name", "s1", { name: "Carlos" })).toBe(reaction("name", "s1", { name: "Carlos" }));
+		for (const kind of ["role", "name", "project", "look"]) {
+			const lines = new Set(
+				Array.from({ length: 40 }, (_, i) =>
+					reaction(kind, `seed${i}`, { name: "Carlos", project: "me/atlas" }),
+				),
+			);
+			expect(lines.size, kind).toBeGreaterThan(1);
+		}
+		expect(reaction("name", "s1", { name: "Carlos" })).toContain("Carlos");
+		expect(reaction("project", "s1", { project: "me/atlas" })).toContain("me/atlas");
+	});
+
+	it("speaks first person, in the person's language", async () => {
+		const pt = await inLocale("pt-BR", () => ({
+			role: getQuestion("role", ctx).text,
+			name: getQuestion("name", ctx).text,
+			look: getQuestion("look", { ...ctx, looks: [] }).text,
+			project: getQuestion("project", ctx).text,
+		}));
+		expect(pt).toEqual({
+			role: "Oi! Vou entrar na sua crew. O que eu vou fazer?",
+			name: "E como você quer me chamar?",
+			look: "Que tal eu ser assim? Escolhe um visual.",
+			project: "Em qual projeto eu trabalho?",
+		});
 	});
 });
 

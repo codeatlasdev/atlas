@@ -1,7 +1,4 @@
 {
-	"crew_workspace_setup_ask_name": "What should I call myself?",
-	"crew_workspace_setup_ask_project": "Which project should I work on?",
-	"crew_workspace_setup_ask_role": "What's my job?",
 	"crew_workspace_setup_project_other_subtitle": "Paste a git URL or path",
 	"crew_workspace_setup_role_changelog_subtitle": "Summarizes commits into release notes",
 	"crew_workspace_setup_role_changelog_title": "Write the changelog",

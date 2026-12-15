@@ -1618,6 +1618,11 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::voice::handle(hub, cmd, &origin).await
         }
+        // The crewmate being recruited speaks through the server's engine; its failures are coded (`crew.recruit.*`).
+        cmd @ HostCmd::CrewRecruitTurn { .. } => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::recruit::handle(hub, cmd, &origin).await
+        }
         cmd @ (HostCmd::CrewToolchainStatus {} | HostCmd::CrewToolchainRecord { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::toolchain_command(hub, cmd, &origin)
@@ -2129,6 +2134,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAuditHead { .. }
         | HostCmd::CrewAuditAccept { .. }
         | HostCmd::CrewAuditKey {}
+        | HostCmd::CrewRecruitTurn { .. }
         | HostCmd::GroupDefaultsSet { .. }
         | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateSecrets { .. }

@@ -290,6 +290,7 @@
 			{/if}
 		</button>
 	</div>
+	{#if !finishing}<p class="promise">{m.crew_recruit_offer_promise()}</p>{/if}
 </div>
 
 <CrewmateEditor
@@ -489,6 +490,12 @@
 		gap: 6px;
 		font-size: 12px;
 		font-weight: 500;
+		color: var(--ca-text-secondary);
+	}
+	.promise {
+		margin: -4px 0 0;
+		text-align: right;
+		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
 	.hint {

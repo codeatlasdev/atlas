@@ -4,21 +4,10 @@
 use std::collections::BTreeMap;
 
 use super::action::visible_reply;
-#[cfg(test)]
-use super::testing::TEST_SUMMARIZER_BIN;
+use super::oneshot::{Failed, OneShot, cheap_model};
 use crate::crew::Crewmate;
-use crate::crew::engine::launch::{self, Cmd};
-use crate::crew::engine::{Exec, TurnCancel};
+use crate::crew::engine::Exec;
 use crate::server::Hub;
-
-fn default_cheap_model(engine_kind: &str) -> &'static str {
-    match engine_kind {
-        "claude" => "claude-haiku-4-5",
-        // omp's own `smol` role, which its settings point at a model it has: a model name of ours is in no catalog but
-        // the one it was written for, and every summary of any other omp ended in `Model "..." not found` (#1060).
-        _ => "pi/smol",
-    }
-}
 
 /// What the last summary of each engine came to, for `crew_settings_get` (`summarizer`): a summarizer that fails
 /// (a model its engine does not have, a sign-in gone) used to show only as the full reply being sent, in a log line.
@@ -69,85 +58,25 @@ async fn summarize(
     exec: &Exec,
     work_dir: &str,
 ) -> Result<Option<String>, String> {
-    const TIMEOUT: tokio::time::Duration = tokio::time::Duration::from_secs(25);
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
     let system = "Same language as the reply. \
         Keep every file path, command, number, error and every question or decision asked of the user. \
         Say what was done, what changed, what is left, what the user must do. \
         No new facts, no preamble, no emojis. At most 6 short lines or bullets.";
     let prompt = format!("{system}\n\n---\n{text}");
-
-    // Copied out first: the lock guard must not live across the await below.
-    #[cfg(test)]
-    let program = TEST_SUMMARIZER_BIN.lock().clone();
-    #[cfg(not(test))]
-    let program: Option<String> = None;
-    let program = program.as_deref().unwrap_or(engine_kind);
-
-    let mut cmd = match engine_kind {
-        "omp" => {
-            let mut c = Cmd::new(program, work_dir);
-            // A one-shot rewrite: no tools, LSP, extensions, skills, rules or context files to load, no session to keep, no
-            // title to ask a model for, and no thinking (a rewrite took 19 to 31 s with it on). `--mode json` makes stdout
-            // events: the summary is the assistant's text in them, so nothing the CLI says on stderr ("Working...") reaches it,
-            // also where the helper merges the two (#1060).
-            c.args(
-                [
-                    "-p",
-                    &prompt,
-                    "--mode",
-                    "json",
-                    "--model",
-                    model,
-                    "--thinking",
-                    "off",
-                    "--no-session",
-                    "--no-title",
-                    "--no-tools",
-                    "--no-lsp",
-                    "--no-extensions",
-                    "--no-skills",
-                    "--no-rules",
-                    "--no-context-files",
-                ]
-                .map(String::from),
-            )
-            .args(crate::crew::engine::omp::overlay_args(crewmate_dir));
-            c
-        }
-        "claude" => {
-            let mut c = Cmd::new(program, work_dir);
-            c.args(["-p", &prompt, "--model", model, "--output-format", "text"].map(String::from));
-            c
-        }
-        _ => return Ok(None),
+    let one = OneShot {
+        engine_kind,
+        model,
+        agent_env,
+        crewmate_dir,
+        exec,
+        work_dir,
     };
-    cmd.envs(agent_env);
-    // Dropping the call at the deadline ends the process tree (the turn executor's guards).
-    let out = match tokio::time::timeout(
-        TIMEOUT,
-        launch::output(exec, cmd, &TurnCancel::new(), engine_kind),
-    )
-    .await
-    {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => return Err(e),
-        Err(_) => {
-            return Err(format!("{engine_kind} took over {}s", TIMEOUT.as_secs()));
-        }
-    };
-    if !out.success() {
-        let said = out.error_text().trim();
-        return Err(format!(
-            "{engine_kind} exited with {}{}{said}",
-            out.code.map_or("a signal".to_string(), |c| c.to_string()),
-            if said.is_empty() { "" } else { ": " },
-        ));
+    match one.ask(&prompt, TIMEOUT).await {
+        Ok(answer) => Ok(shorter(&answer, text)),
+        Err(Failed::Unsupported) => Ok(None),
+        Err(Failed::Error(e)) => Err(e),
     }
-    let answer = match engine_kind {
-        "omp" => crate::crew::engine::omp::print_reply(&out.stdout).unwrap_or_default(),
-        _ => out.stdout,
-    };
-    Ok(shorter(&answer, text))
 }
 
 /// The summary when it is really shorter than `text`; otherwise `None` (the full reply is sent: a "summary" that is empty or
@@ -189,7 +118,7 @@ pub(super) async fn maybe_summarize(
         .short_replies_model
         .as_deref()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| default_cheap_model(engine_kind));
+        .unwrap_or_else(|| cheap_model(engine_kind));
     let ctx = super::isolation::Ctx::of(hub, &crewmate.id);
     let runtime = ctx.runtime_dir(hub, &crewmate.id);
     let summary = summarize(
@@ -380,8 +309,8 @@ mod tests {
     // The default model of an omp summary is its own `smol` role: one that is in every omp's catalog, unlike a model name of ours.
     #[test]
     fn the_default_omp_summarizer_is_the_engines_smol_role() {
-        assert_eq!(default_cheap_model("omp"), "pi/smol");
-        assert_eq!(default_cheap_model("claude"), "claude-haiku-4-5");
+        assert_eq!(cheap_model("omp"), "pi/smol");
+        assert_eq!(cheap_model("claude"), "claude-haiku-4-5");
     }
 
     /// Runs the ignored test `name` of this module in a child of the test binary whose stdin is a pipe that never ends, like the
@@ -475,7 +404,7 @@ mod tests {
         let result = summarize(
             &long_text,
             "omp",
-            default_cheap_model("omp"),
+            cheap_model("omp"),
             &env,
             &crewmate_dir,
             &Exec::local(),

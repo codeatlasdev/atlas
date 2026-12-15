@@ -292,6 +292,8 @@ const LONG: &[&str] = &[
     "crew_github_logout",
     "crew_engine_status",
     "crew_engine_login",
+    // One model call on the server's engine (up to 45 s, a cold start included).
+    "crew_recruit_turn",
     // Reads every task log of the scope, and asks GitHub about the pull requests the tasks opened.
     "crew_value",
     "crewmate_delete",

@@ -4,21 +4,29 @@
  * finishes a crewmate an older client left half set up (`setup_step`): `RecruitFlow.finishing` fills it from the
  * record and saves with `crewmate_update`, clearing the step.
  *
+ * The crewmate is on stage from the first frame and speaks in its own voice. An answer is read at once (`understand.ts`,
+ * the face nods and the draft fills), then the crew server's engine may answer for the crewmate (`crew_recruit_turn`,
+ * `recruitTurn.ts`): its words replace the next canned question. No cap, an engine that cannot speak, a failure or a
+ * wait over `turnMs` leave the canned reaction and question: the engine never blocks the conversation.
+ *
  * Every question that can fail (a project the crew server cannot open) fails INLINE: the question stays on screen
  * and answerable. The pure parts (question order, role text, look kits, names) are in crewSetup.ts.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { builtinAgent } from "#lib/agentRegistry.ts";
 import { errText } from "#lib/api.ts";
+import { invokeHost } from "#lib/host.ts";
 import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 import {
 	canAskFirst,
 	charCount,
 	dressedFor,
 	getQuestion,
+	lookChoices,
 	nextStep,
 	pickEngine,
 	projectLabel,
+	reaction,
 	roleText,
 	ROLE_MAX,
 	nameTaken,
@@ -30,6 +38,7 @@ import {
 import { readyEngines } from "#lib/crew/readyEngines.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
+import type { EquipPart } from "#lib/crew/rig.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
 import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
@@ -37,6 +46,8 @@ import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
 import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 import { m } from "#lib/i18n/m.ts";
+import { appLocale } from "#lib/i18n/locale.svelte.ts";
+import { canSpeak, parseTurnReply, TURN_WAIT_MS, type TurnReply } from "./recruitTurn.ts";
 import { nameFrom, understand, type Understood } from "./understand.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -79,6 +90,8 @@ export interface RecruitTiming {
 	typingMs: number;
 	/** How long the face says hello after the crewmate is created, before its chat opens. */
 	helloMs: number;
+	/** How long the crewmate waits for the engine's own words before it says the canned ones. */
+	turnMs: number;
 }
 
 const calm = (ms: number) => (reducedMotion ? 0 : ms);
@@ -138,8 +151,18 @@ export class RecruitFlow {
 	error = $state("");
 	/** The face says hello (the crewmate exists, its chat is about to open). */
 	hello = $state(false);
-	/** Bumped when the face puts a kit on. */
-	react = $state<{ n: number; part: "kit" }>({ n: 0, part: "kit" });
+	/** The crew server is being read: the face sleeps until the crewmate can think. */
+	waking = $state(false);
+	/** The four looks the look step deals (empty before it). */
+	looks = $state<CrewmateLook[]>([]);
+	/** The look being tried on (hover or focus on the look step): shown on the face, never part of the draft. */
+	preview = $state<CrewmateLook | null>(null);
+	/** Bumped when the face puts something on or wakes up (it hops). */
+	react = $state<{ n: number; part: EquipPart }>({ n: 0, part: "kit" });
+	/** Bumped when an answer lands: the face nods. */
+	nod = $state(0);
+	/** Bumped when the crewmate is born: the face cheers. */
+	cheer = $state(0);
 	/** Bumped when a write-in option was picked: the text box takes the cursor. */
 	focusInput = $state(0);
 
@@ -150,6 +173,10 @@ export class RecruitFlow {
 	/** Why the project the click named could not be used; says it when the project question comes. */
 	private projectHint = "";
 	private projectDirty = false;
+	/** How many times Shuffle was pressed at the look step. */
+	private lookRound = 0;
+	/** What the answer being taken gave besides what was asked: the reaction is about the news. */
+	private gave = { name: false, project: false };
 	private disposed = false;
 
 	constructor(
@@ -162,7 +189,11 @@ export class RecruitFlow {
 		this.ide = ide;
 		this.existing = existing;
 		this.kind = existing ? "finish" : "new";
-		this.timing = { typingMs: calm(timing.typingMs ?? 500), helloMs: calm(timing.helloMs ?? 1100) };
+		this.timing = {
+			typingMs: calm(timing.typingMs ?? 500),
+			helloMs: calm(timing.helloMs ?? 1100),
+			turnMs: timing.turnMs ?? TURN_WAIT_MS,
+		};
 		this.hostKey = seed.hostKey ?? pickCrewServer()?.key ?? "";
 		if (!existing) {
 			this.draft.look = randomLook();
@@ -218,6 +249,11 @@ export class RecruitFlow {
 		return this.engines.find((e) => e.id === id)?.label ?? builtinAgent(id)?.label ?? id;
 	}
 
+	/** The look the big face wears: the one being tried on, else the one picked. */
+	get faceLook(): CrewmateLook {
+		return this.preview ?? this.draft.look;
+	}
+
 	/** Stop waiting: a panel that closed or restarted must not go on to open a chat. */
 	dispose() {
 		this.disposed = true;
@@ -258,8 +294,10 @@ export class RecruitFlow {
 			this.unreachable = m.crew_recruit_unreachable_offline();
 			return;
 		}
-		// Reading the server takes seconds over SSH: the crewmate is typing from the first frame, never an empty panel.
+		// Reading the server takes seconds over SSH: the crewmate is asleep and typing from the first frame, never an empty
+		// panel; it wakes up when an engine is ready.
 		this.typing = true;
+		this.waking = true;
 		await crew.loadPolicy(this.hostKey).catch(() => {});
 		let ready: string[];
 		try {
@@ -267,12 +305,14 @@ export class RecruitFlow {
 		} catch (e) {
 			if (this.disposed) return;
 			this.typing = false;
+			this.waking = false;
 			this.unreachable = errText(e);
 			return;
 		}
 		if (this.disposed) return;
 		if (!ready.length) {
 			this.typing = false;
+			this.waking = false;
 			this.noEngine = true;
 			return;
 		}
@@ -284,7 +324,9 @@ export class RecruitFlow {
 			else this.projectHint = r.error;
 		}
 		if (this.disposed) return;
-		this.messages.push({ kind: "crewmate", text: m.crew_recruit_greeting() });
+		// It wakes up (a hop) and greets: the greeting is the job question itself.
+		this.waking = false;
+		this.react = { n: this.react.n + 1, part: "eyes" };
 		await this.ask("role");
 	}
 
@@ -336,23 +378,44 @@ export class RecruitFlow {
 			nameRound: this.nameRound,
 			ideProjects: this.ide.map((p) => p.name),
 			repos: this.repos,
-			engines: this.engines,
-			modes: this.modes,
+			looks: this.looks,
 		});
 	}
 
-	private async ask(step: RecruitStep): Promise<void> {
+	/** `say`: the crewmate's own words (the engine's), shown instead of the canned question text. */
+	private async ask(step: RecruitStep, say?: string): Promise<void> {
 		this.step = step;
 		this.question = null;
 		this.typing = true;
 		await this.wait(this.timing.typingMs);
 		if (this.disposed) return;
 		this.typing = false;
-		this.question = this.buildQuestion(step);
+		if (step === "look") this.looks = lookChoices(this.faceSeed, this.draft.roleKey, this.lookRound);
+		const q = this.buildQuestion(step);
+		this.question = say ? { ...q, text: say } : q;
 		if (step === "project") {
 			this.inputError = this.projectHint;
 			this.projectHint = "";
 		}
+	}
+
+	/** "Shuffle": the look step deals four new looks. */
+	shuffleLooks(): void {
+		if (this.question?.step !== "look" || this.busy) return;
+		this.lookRound++;
+		this.preview = null;
+		this.looks = lookChoices(this.faceSeed, this.draft.roleKey, this.lookRound);
+		this.question = { ...this.buildQuestion("look"), text: this.question.text };
+	}
+
+	/** Try look `i` on the big face (hover or focus), or take it off again with null. The draft is not touched. */
+	tryLook(i: number | null): void {
+		this.preview = (i === null ? null : this.looks[i]) ?? null;
+	}
+
+	/** Where the conversation goes after `step`, given what is settled. */
+	private nextAfter(step: RecruitStep): RecruitStep {
+		return nextStep(step, { project: this.draft.project !== null, name: this.draft.name !== "" });
 	}
 
 	/**
@@ -365,23 +428,108 @@ export class RecruitFlow {
 		this.busy = true;
 		this.inputError = "";
 		this.needsGithub = false;
+		this.gave = { name: false, project: false };
 		try {
 			const shown = await this.take(q, a);
 			if (shown === null) return;
+			this.preview = null;
 			this.messages.push({ kind: "crewmate", text: q.text }, { kind: "user", text: shown });
-			// A sentence that said more than the question asked: the crewmate says what it understood.
-			if (this.ack) this.messages.push({ kind: "crewmate", text: this.ack });
-			this.ack = "";
 			this.input = "";
-			const next = nextStep(q.step, {
-				project: this.draft.project !== null,
-				engines: this.engines.length,
-				canAsk: this.canAsk,
-				name: this.draft.name !== "",
-			});
-			await this.ask(next);
+			// The instant read is done (the draft is filled): the face nods, then the crewmate answers.
+			this.nod++;
+			// Words at the look step (it takes no typing) are understood, and the look is still to pick.
+			const next = q.step === "look" && !a.option ? "look" : this.nextAfter(q.step);
+			await this.reply(q.step, next);
 		} finally {
 			this.busy = false;
+		}
+	}
+
+	/**
+	 * What the crewmate says after an answer to `asked`, then the question for `next`: the engine's words when the server
+	 * lets it speak and it does in time, else a canned reaction and the canned question.
+	 */
+	private async reply(asked: RecruitStep, next: RecruitStep): Promise<void> {
+		this.step = next;
+		this.question = null;
+		this.typing = true;
+		const turn = await this.engineTurn(next);
+		if (this.disposed) return;
+		if (!turn) {
+			this.messages.push({ kind: "crewmate", text: this.reactionTo(asked) });
+			await this.ask(next);
+			return;
+		}
+		this.takeTurn(turn);
+		const step = next === asked ? asked : this.nextAfter(asked);
+		// The engine asks for the job and the name in its own words; the project and the look are picked on the screen
+		// and it is told never to ask for them, so there its words are its reaction and the screen's question follows.
+		if (step === "role" || step === "name") return this.ask(step, turn.say);
+		this.messages.push({ kind: "crewmate", text: turn.say });
+		await this.ask(step);
+	}
+
+	/** The canned reaction to the answer just taken, in the crewmate's voice (one of several, from the recruit's seed). */
+	private reactionTo(asked: RecruitStep): string {
+		const d = this.draft;
+		const seed = `${this.faceSeed}:${this.messages.length}`;
+		if (this.gave.name || asked === "name") return reaction("name", seed, { name: d.name });
+		if (this.gave.project || asked === "project")
+			return d.project
+				? reaction("project", seed, { project: projectLabel(d.project) })
+				: reaction("projectNone", seed);
+		return reaction(asked === "look" ? "look" : "role", seed);
+	}
+
+	/**
+	 * Ask the server's engine to speak as the crewmate (`crew_recruit_turn`): the whole visible conversation, what is
+	 * settled and what is asked next. Null when it cannot (no capability, an engine that cannot speak), fails, or is late
+	 * (a reply after `turnMs` is ignored): the caller falls back to the canned words. The error is never shown.
+	 */
+	private async engineTurn(asking: RecruitStep): Promise<TurnReply | null> {
+		const d = this.draft;
+		if (
+			this.existing ||
+			!crew.servers.find((h) => h.key === this.hostKey)?.recruitTurnCap ||
+			!canSpeak(d.agent)
+		)
+			return null;
+		const call = invokeHost("crew_recruit_turn", {
+			...(this.hostKey ? { host: this.hostKey } : {}),
+			agent: d.agent,
+			locale: appLocale(),
+			asking: asking === "offer" ? "free" : asking,
+			draft: {
+				...(d.name ? { name: d.name } : {}),
+				...(d.role ? { role: d.role } : {}),
+				...(d.project ? { project: projectLabel(d.project) } : {}),
+			},
+			history: this.messages.map((x) => ({ from: x.kind === "user" ? "person" : "crewmate", text: x.text })),
+		}).then(parseTurnReply);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<null>(
+			(resolve) => (timer = setTimeout(() => resolve(null), this.timing.turnMs)),
+		);
+		try {
+			return await Promise.race([call, late]);
+		} catch (e) {
+			console.debug("crew_recruit_turn failed", e);
+			return null;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	/** What the engine settled besides its words: a name and a job, only into empty fields and only if valid. */
+	private takeTurn(turn: TurnReply): void {
+		const d = this.draft;
+		if (turn.name && !d.name) {
+			const name = validName(turn.name);
+			if (name && !nameTaken(name, this.takenNames)) d.name = name;
+		}
+		if (turn.role && !d.role.trim() && charCount(turn.role) <= ROLE_MAX) {
+			d.roleKey = "other";
+			d.role = turn.role;
 		}
 	}
 
@@ -452,32 +600,37 @@ export class RecruitFlow {
 				await this.takeExtras(u, "name");
 				return text;
 			}
-			case "engine":
-				if (!option) return null;
-				d.agent = option.id;
-				if (!this.canAsk) d.mode = "bypass";
-				return option.title;
-			case "mode":
-				if (!option) return null;
-				d.mode = option.id as PermissionMode;
-				return option.title;
+			case "look": {
+				if (option) {
+					const look = this.looks[Number(option.id.slice("look:".length))];
+					if (!look) return null;
+					d.look = { ...look };
+					this.react = { n: this.react.n + 1, part: "kit" };
+					return option.title;
+				}
+				// The step takes no typing, but a person who types anyway is understood: what the words give fills what is
+				// still empty, and the look is still to pick.
+				if (!text) return null;
+				await this.takeExtras(understand(text), "look");
+				return this.gave.name || this.gave.project ? text : null;
+			}
 			case "offer":
 				return null;
 		}
 	}
 
-	/** What the crewmate says after an answer that gave more than was asked ("" when nothing). */
-	private ack = "";
-
 	/**
 	 * What a sentence gave besides the answer to the question (`asked`): the name, the job, a project. Each is taken when
-	 * it is valid and not already settled, and the crewmate acknowledges what it understood.
+	 * it is valid and not already settled; `gave` remembers what was news, for the crewmate's reaction.
 	 */
-	private async takeExtras(u: Understood, asked: "role" | "name"): Promise<void> {
+	private async takeExtras(u: Understood, asked: "role" | "name" | "look"): Promise<void> {
 		const d = this.draft;
-		if (asked === "role" && u.name && !d.name) {
+		if (u.name && !d.name) {
 			const name = validName(u.name);
-			if (name && !nameTaken(name, this.takenNames)) d.name = name;
+			if (name && !nameTaken(name, this.takenNames)) {
+				d.name = name;
+				this.gave.name = true;
+			}
 		}
 		if (asked === "name" && u.role) {
 			d.roleKey = "other";
@@ -486,13 +639,11 @@ export class RecruitFlow {
 		}
 		if (u.project && !d.project) {
 			const r = await this.checkProject(u.project);
-			if (r.ok) d.project = r.project;
+			if (r.ok) {
+				d.project = r.project;
+				this.gave.project = true;
+			}
 		}
-		// The name question is always acknowledged (the crewmate takes its name); a job answer only when it named it too.
-		if (d.name && (asked === "name" || u.name))
-			this.ack = u.role
-				? m.crew_recruit_ack_name_role({ name: d.name, role: d.role })
-				: m.crew_recruit_ack_name({ name: d.name });
 	}
 
 	private refuse(error: string): null {
@@ -651,6 +802,8 @@ export class RecruitFlow {
 				...(this.canAsk ? { approval: d.mode } : {}),
 				...(d.project ? { project: d.project } : {}),
 			});
+			// Born: the face cheers before the chat opens.
+			this.cheer++;
 			this.hello = true;
 			await this.wait(this.timing.helloMs);
 			if (!this.disposed) await crewNav.openChat(this.hostKey, id);

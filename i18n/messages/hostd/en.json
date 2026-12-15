@@ -85,6 +85,8 @@
 	"hostd_wire_org_self": "A crewmate cannot report to itself.",
 	"hostd_wire_org_too_deep": "A chain of managers is at most {max} long.",
 	"hostd_wire_project_folder_outside": "{path} is outside this crewmate's own directory. A crewmate that runs as its own user can only work in a git project or in a folder inside its own directory: give it a git URL instead.",
+	"hostd_wire_recruit_engine_failed": "{engine} could not answer for the crewmate this time. Check that it is signed in on the crew server.",
+	"hostd_wire_recruit_unsupported_engine": "{engine} cannot speak for a crewmate while it is being recruited. Pick another engine.",
 	"hostd_wire_refused": "hostd: {why}",
 	"hostd_wire_remote_connecting": "{host} is still connecting; try again in a few seconds",
 	"hostd_wire_remote_unreachable": "{host} is not reachable: {why}",

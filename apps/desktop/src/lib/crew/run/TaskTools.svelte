@@ -9,6 +9,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import ApprovalRow from "./ApprovalRow.svelte";
 	import StreamMarkdown from "./StreamMarkdown.svelte";
+	import PlanChecklist from "./PlanChecklist.svelte";
 	import ToolRows from "./ToolRows.svelte";
 	import { buildTimeline } from "./timeline.ts";
 
@@ -31,6 +32,10 @@
 	const shown = $derived(running ? items : items.filter((i) => i.kind !== "text"));
 </script>
 
+{#if running}
+	<!-- The agent's own checklist leads its work while it runs; once the task ends it folds away with the work. -->
+	<PlanChecklist plan={crew.runs[taskId]?.plan} />
+{/if}
 {#if shown.length > 0}
 	{#each shown as item, i (keyOf(item, i))}
 		{#if item.kind === "text"}

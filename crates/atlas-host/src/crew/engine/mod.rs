@@ -457,6 +457,9 @@ pub(crate) enum ToolEvent<'a> {
     /// The agent began a phase of its work it names (an AG-UI `STEP_STARTED`): the task's step group from now on, the
     /// same field an agent's own title sets.
     Step(&'a str),
+    /// The agent's checklist after one of its calls changed it, for an engine whose plan tool is an operation on a list
+    /// hostd cannot see (omp's `todo`): its `phases`, as the call's result reports them (`crew::run_plan::from_omp`).
+    Todos(&'a serde_json::Value),
 }
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;

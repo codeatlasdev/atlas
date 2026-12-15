@@ -10,7 +10,6 @@
 	import { ws, type Worktree } from "#lib/stores/workspace.svelte.ts";
 	import { sidebar } from "./state.svelte.ts";
 	import type { ProjectView } from "#lib/api.ts";
-	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { p, w, onAgent }: { p: ProjectView; w: Worktree | undefined; onAgent?: (worktreeId: string) => void } =
@@ -39,7 +38,10 @@
 
 	function createCrewmateForProject() {
 		ws.appMode = "crew";
-		recruit.start({ project: { name: p.name, path: w?.path ?? p.root, branch: w?.branch || undefined } });
+		const project = { name: p.name, path: w?.path ?? p.root, branch: w?.branch || undefined };
+		// Loaded on the click, not with the IDE sidebar: the recruit flow (and the crew navigation and onboarding it
+		// brings) stays out of the startup bundle (bundle-budget.json).
+		void import("#lib/crew/workspace/actions.svelte.ts").then(({ recruit }) => recruit.start({ project }));
 	}
 </script>
 

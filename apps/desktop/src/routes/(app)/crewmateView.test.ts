@@ -14,6 +14,16 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
+// A task message enters with a Svelte transition (Web Animations); one removed mid-entry is cancelled, and happy-dom
+// rejects its `finished` with an unhandled AbortError. Like the other crew view tests, animations here are inert.
+Element.prototype.animate = () => ({
+	cancel() {},
+	finish() {},
+	pause() {},
+	play() {},
+	finished: Promise.resolve(),
+	currentTime: 0,
+});
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 const { flushSync, mount, unmount, tick } = await import("svelte");

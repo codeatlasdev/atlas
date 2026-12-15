@@ -4,13 +4,13 @@
  * (`opencode.json`); claude and omp choose their model themselves, so there is nothing to set for them.
  */
 import type { Crewmate, CrewmateEngine } from "#lib/crew.ts";
-
-const MODEL_ENGINES = ["codex", "opencode"];
+import { builtinAgent } from "#lib/agentRegistry.ts";
 
 export const engineKindOf = (c: Pick<Crewmate, "agent" | "engine">): string => c.engine?.kind ?? c.agent;
 
+/** Which engines take a model is the registry's (`takes_model` in crates/atlas-core/data/agents.json). */
 export const modelEditable = (c: Pick<Crewmate, "agent" | "engine">): boolean =>
-	MODEL_ENGINES.includes(engineKindOf(c));
+	builtinAgent(engineKindOf(c))?.takes_model ?? false;
 
 /** The engine config of `c` with `model` (blank clears it); the provider and base URL stay as they are. */
 export function engineWithModel(c: Pick<Crewmate, "agent" | "engine">, model: string): CrewmateEngine {

@@ -8,7 +8,7 @@
 	import { clock } from "#lib/clock.svelte.ts";
 	import { flip } from "svelte/animate";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { boardColumns } from "#lib/crew/board.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -44,9 +44,7 @@
 
 	/** Open the chat at this task, not just the crewmate: the conversation scrolls to it and flashes it. */
 	function openCard(card: Card) {
-		crew.focusTask = card.task.id;
-		void crew.select(card.hostKey, card.crewmate.id);
-		crewView.value = "chat";
+		void crewNav.openChat(card.hostKey, card.crewmate.id, card.task.id);
 	}
 
 	const FLIP_MS = reducedMotion ? 0 : 200;

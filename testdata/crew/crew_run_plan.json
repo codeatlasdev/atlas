@@ -1,0 +1,167 @@
+[
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "seq": 1,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t1",
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_started"
+    },
+    "seq": 2,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "items": [
+        {
+          "status": "active",
+          "text": "Read the code"
+        },
+        {
+          "status": "pending",
+          "text": "Fix it with [secret:GITHUB_TOKEN]"
+        },
+        {
+          "status": "pending",
+          "text": "Run the tests"
+        }
+      ],
+      "type": "plan"
+    },
+    "seq": 3,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t1",
+      "duration_ms": 1250,
+      "ok": true,
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_ended"
+    },
+    "seq": 4,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t2",
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_started"
+    },
+    "seq": 5,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "items": [
+        {
+          "status": "done",
+          "text": "Read the code"
+        },
+        {
+          "status": "active",
+          "text": "Fix it with [secret:GITHUB_TOKEN]"
+        },
+        {
+          "status": "pending",
+          "text": "Run the tests"
+        }
+      ],
+      "type": "plan"
+    },
+    "seq": 6,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t2",
+      "duration_ms": 1250,
+      "ok": true,
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_ended"
+    },
+    "seq": 7,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t3",
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_started"
+    },
+    "seq": 8,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t3",
+      "duration_ms": 1250,
+      "ok": true,
+      "summary": null,
+      "tool": "TodoWrite",
+      "type": "tool_ended"
+    },
+    "seq": 9,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "text": "Done.",
+      "type": "text"
+    },
+    "seq": 10,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "done",
+      "type": "phase"
+    },
+    "seq": 11,
+    "task_id": "task-1",
+    "ts": 1700000000
+  }
+]

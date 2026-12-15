@@ -124,10 +124,9 @@ export function formatApprovalInput(toolName: string, toolInput: unknown): strin
 	return headKey ? [escapeUnseen(inp[headKey] as string, true), ...lines].join("\n") : lines.join("\n");
 }
 
-/** Keys of the per-task "expanded" set: one set holds the folded/full/dismissed flags of every reply. */
+/** Keys of the per-task "expanded" set: one set holds the folded/full flags of every reply. */
 export const expandKey = {
 	full: (id: string) => `${id}:full`,
-	dismissed: (id: string) => `${id}:dismissed`,
 };
 
 /** Immutable toggle for a `$state<Set>`: returns a new set with `key` added (on) or removed (off). */

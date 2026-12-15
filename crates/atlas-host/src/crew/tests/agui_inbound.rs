@@ -418,6 +418,137 @@ async fn an_agui_agent_runs_as_a_crewmate_and_its_interrupt_parks_a_card_that_th
     super::contract::check("crew_agui_engine.json", &live);
 }
 
+/// Every `crew_text` of `task` until one ends its message (the last message, when `messages` is more than one).
+async fn heard(
+    events: &mut tokio::sync::broadcast::Receiver<crate::client::HostEvent>,
+    task: &str,
+    messages: usize,
+) -> Vec<Value> {
+    let mut out = vec![];
+    let mut ended = 0;
+    let got = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while ended < messages {
+            let ev = events.recv().await.expect("events");
+            if ev["ev"] == "crew_text" && ev["task_id"] == task {
+                ended += usize::from(ev["end"] == true);
+                out.push((*ev).clone());
+            }
+        }
+    })
+    .await;
+    assert!(got.is_ok(), "the reply stopped short: {out:#?}");
+    out
+}
+
+// G1: the remote agent's words reach the clients that asked for `crew_stream` as it writes them, like claude's and
+// omp's: one message per TEXT_MESSAGE, in order, ended at its end. A sub-agent's words and a message of another role
+// are not the crewmate's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agui_reply_streams_as_the_agent_writes_it() {
+    let rig = Rig::new(Box::new(|_, body| {
+        let mut ev = vec![started(&body["runId"], &body["threadId"])];
+        ev.extend([
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1", "role": "assistant"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "Looking at "}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "the invoice."}),
+            json!({"type": "TEXT_MESSAGE_END", "messageId": "m1"}),
+            json!({"type": "SUBAGENT_STARTED", "subagentRunId": "s1", "name": "helper"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "sub", "role": "assistant", "subagentRunId": "s1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "sub", "delta": "private notes", "subagentRunId": "s1"}),
+            json!({"type": "TEXT_MESSAGE_END", "messageId": "sub", "subagentRunId": "s1"}),
+            json!({"type": "SUBAGENT_FINISHED", "subagentRunId": "s1"}),
+        ]);
+        ev.extend(text("m2", "It is paid."));
+        ev.push(finish(body, None, None));
+        (ev, Ending::Close)
+    }))
+    .await;
+    rig.client
+        .call(
+            "push_wants",
+            json!({"caps": ["crew_run_events", "crew_stream"]}),
+        )
+        .await
+        .unwrap();
+    let mut events = rig.client.events();
+    let task = rig.task("check the invoice").await;
+    let chunks = heard(&mut events, &task, 2).await;
+    let done = rig.state(&task, "done").await;
+
+    let spoken = |message: usize| -> String {
+        let ids: Vec<&str> = chunks
+            .iter()
+            .map(|c| c["message_id"].as_str().unwrap())
+            .fold(vec![], |mut v, id| {
+                if !v.contains(&id) {
+                    v.push(id)
+                }
+                v
+            });
+        chunks
+            .iter()
+            .filter(|c| c["message_id"] == ids[message])
+            .map(|c| c["text"].as_str().unwrap())
+            .collect()
+    };
+    assert_eq!(spoken(0), "Looking at the invoice.", "{chunks:#?}");
+    assert_eq!(spoken(1), "It is paid.", "{chunks:#?}");
+    assert!(
+        !chunks
+            .iter()
+            .any(|c| c.to_string().contains("private notes")),
+        "a sub-agent's words are not the crewmate's: {chunks:#?}"
+    );
+    let reply = done["reply"].as_str().unwrap();
+    assert!(
+        reply.contains("Looking at the invoice.") && reply.contains("It is paid."),
+        "{done}"
+    );
+}
+
+// G2: the step an agent names is the group of the steps after it, and the task's title while it runs (the fields an
+// omp session title sets), so the chat can say what the crewmate is on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_the_agent_names_groups_the_steps_after_it_and_titles_the_task() {
+    let rig = Rig::new(Box::new(|_, body| {
+        let mut ev = vec![started(&body["runId"], &body["threadId"])];
+        ev.push(json!({"type": "STEP_STARTED", "stepName": "Retrieving documents"}));
+        ev.extend(call("c1", "search_docs", "{\"q\":\"invoice\"}"));
+        ev.push(json!({"type": "TOOL_CALL_RESULT", "messageId": "r1", "toolCallId": "c1", "content": "3 hits"}));
+        ev.push(json!({"type": "STEP_FINISHED", "stepName": "Retrieving documents"}));
+        ev.push(json!({"type": "STEP_STARTED", "stepName": "Writing the answer"}));
+        ev.extend(call("c2", "format_reply", "{\"style\":\"short\"}"));
+        ev.push(json!({"type": "TOOL_CALL_RESULT", "messageId": "r2", "toolCallId": "c2", "content": "ok"}));
+        ev.extend(text("m", "Here it is."));
+        ev.push(json!({"type": "STEP_FINISHED", "stepName": "Writing the answer"}));
+        ev.push(finish(body, None, None));
+        (ev, Ending::Close)
+    }))
+    .await;
+    let task = rig.task("find the invoice").await;
+    let done = rig.state(&task, "done").await;
+    let groups: Vec<(&str, &str)> = done["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["text"].as_str().unwrap().split(' ').next().unwrap(),
+                s["group"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            ("search_docs", "Retrieving documents"),
+            ("format_reply", "Writing the answer")
+        ],
+        "{done}"
+    );
+    assert_eq!(done["title"], "Writing the answer", "{done}");
+}
+
 // The consumer's coverage rule: two interrupts are two cards, no request between them, and one resume that covers both.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_interrupts_are_two_cards_and_one_resume_that_covers_both() {

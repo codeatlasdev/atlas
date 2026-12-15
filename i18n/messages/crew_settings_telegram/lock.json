@@ -1,0 +1,14 @@
+{
+  "pt-BR": {
+    "crew_settings_telegram_row_bot_token_hint": "a9fe0ea7340f",
+    "crew_settings_telegram_row_connected": "3044240a7575",
+    "crew_settings_telegram_row_link_chat": "4ba443a91eda",
+    "crew_settings_telegram_row_not_set_up": "daa312274c32",
+    "crew_settings_telegram_row_remove_confirm": "12d2ccb731f7",
+    "crew_settings_telegram_row_replace_token": "ed1c404abf58",
+    "crew_settings_telegram_row_send_start_code": "57c86732fe9d",
+    "crew_settings_telegram_row_task_results_and_allow_deny": "67bbb47c720d",
+    "crew_settings_telegram_row_telegram": "db12de10a303",
+    "crew_settings_telegram_row_telegram_bot_token": "5bb1a3b43b6c"
+  }
+}

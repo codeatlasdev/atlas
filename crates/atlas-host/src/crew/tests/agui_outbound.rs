@@ -31,6 +31,20 @@ async fn post(
     extra: &[(&str, &str)],
     stop_after: Option<usize>,
 ) -> Reply {
+    post_with(addr, path, token, body, extra, stop_after, || {}).await
+}
+
+/// [`post`] that calls `first` once the first frame has been read: the client is subscribed by then.
+async fn post_with(
+    addr: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &Value,
+    extra: &[(&str, &str)],
+    stop_after: Option<usize>,
+    first: impl FnOnce(),
+) -> Reply {
+    let mut first = Some(first);
     let mut s = TcpStream::connect(addr).await.unwrap();
     let body = body.to_string();
     let mut req = format!(
@@ -55,6 +69,12 @@ async fn post(
                 break;
             }
             raw.extend_from_slice(&tmp[..n]);
+            if first.is_some()
+                && !frames_of(&String::from_utf8_lossy(&raw)).is_empty()
+                && let Some(f) = first.take()
+            {
+                f();
+            }
             if let Some(k) = stop_after
                 && frames_of(&String::from_utf8_lossy(&raw)).len() >= k
             {
@@ -133,13 +153,31 @@ const DONE: &str = r#"{"type":"result","session_id":"s","result":"Sent it. The k
 impl Rig {
     /// A hostd whose engine answers with a card the first time and `DONE` after, with the endpoint on.
     async fn new() -> Self {
+        Self::with(|dir| {
+            format!(
+                "if [ -f '{seen}' ]; then printf '%s\\n' '{DONE}'; else touch '{seen}'; printf '%s\\n' '{CARD}'; fi",
+                seen = dir.join("seen").display()
+            )
+        })
+        .await
+    }
+
+    /// [`Self::new`] with an engine that is the claude module over a fake CLI: it reads partial messages, as the real
+    /// one prints them, and says the reply as it is written.
+    async fn with_claude_stream(script: impl FnOnce(&Path) -> String) -> Self {
+        let rig = Self::with(script).await;
+        let fake = rig.tmp.path().join("bin").join("engine");
+        crate::crew::engine::set_test_engine_bin(None);
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some(("claude".into(), fake.to_string_lossy().into())));
+        rig
+    }
+
+    /// A hostd whose engine is the shell `script(dir)` makes, with the endpoint on.
+    async fn with(script: impl FnOnce(&Path) -> String) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
-        let seen = tmp.path().join("seen");
-        let script = format!(
-            "if [ -f '{seen}' ]; then printf '%s\\n' '{DONE}'; else touch '{seen}'; printf '%s\\n' '{CARD}'; fi",
-            seen = seen.display()
-        );
+        let script = script(tmp.path());
         let fake = fake_agent(tmp.path(), "engine", &script);
         crate::crew::engine::set_test_engine_bin(Some(&fake.to_string_lossy()));
         let dir = tmp.path().join("hostd");
@@ -205,6 +243,7 @@ impl Rig {
 
     async fn finish(self) {
         crate::crew::engine::set_test_engine_bin(None);
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
         self.client.call("shutdown", json!({})).await.ok();
         drop(self.tmp);
     }
@@ -672,6 +711,71 @@ async fn the_waiting_phase_of_a_run_event_says_what_it_waits_on() {
     for p in phases.iter().filter(|p| p["phase"] != "waiting") {
         assert!(p.get("on").is_none(), "{p}");
     }
+    rig.finish().await;
+}
+
+// O2: a watcher is sent the reply as the crewmate writes it, whole: the settled reply the run events carry is cut at
+// 2 000 characters, and a reply that streamed is not sent a second time when it settles.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watcher_is_sent_the_reply_as_it_is_written_not_only_its_first_2000_characters() {
+    let piece = "abcdefghij".repeat(10);
+    let reply = piece.repeat(30);
+    let rig = Rig::with_claude_stream(|dir| {
+        let delta = format!(
+            r#"{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"{piece}"}}}}}}"#
+        );
+        let result = format!(
+            r#"{{"type":"result","session_id":"s","result":"{reply}","is_error":false}}"#
+        );
+        format!(
+            "while [ ! -f '{release}' ]; do sleep 0.05; done\n\
+             i=0; while [ $i -lt 30 ]; do printf '%s\\n' '{delta}'; i=$((i+1)); done\n\
+             printf '%s\\n' '{{\"type\":\"stream_event\",\"event\":{{\"type\":\"message_stop\"}}}}'\n\
+             printf '%s\\n' '{result}'",
+            release = dir.join("release").display()
+        )
+    })
+    .await;
+    let release_file = rig.tmp.path().join("release");
+    let (_, read) = rig.token(&["read"], &[&rig.id], false).await;
+    let task = rig
+        .client
+        .call(
+            "crewmate_task",
+            json!({"id": rig.id, "prompt": "write it all", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task}}});
+    let seen = post_with(
+        &rig.addr,
+        &rig.path(),
+        Some(&read),
+        &watch,
+        &[],
+        None,
+        || std::fs::write(&release_file, "").unwrap(),
+    )
+    .await;
+    assert_eq!(seen.status, 200, "{}", seen.body);
+    let s = verified(&seen.frames);
+    assert_eq!(s.runs[0].end, End::Success { pending: vec![] });
+    let t = types(&seen.frames);
+    let streamed = t.iter().filter(|t| *t == "TEXT_MESSAGE_CONTENT").count();
+    assert!(streamed >= 2, "the reply came in pieces: {t:?}");
+    assert_eq!(
+        t.iter().filter(|t| *t == "TEXT_MESSAGE_START").count(),
+        1,
+        "the settled reply is not a second message: {t:?}"
+    );
+    assert_eq!(
+        s.assistant_text(),
+        reply,
+        "the whole reply, not 2000 characters of it"
+    );
     rig.finish().await;
 }
 

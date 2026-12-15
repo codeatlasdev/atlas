@@ -2,7 +2,7 @@
 	/**
 	 * CrewmateView: the chat with the selected crewmate. Header, then either the setup conversation (a new
 	 * crewmate) or the task thread and composer. The parts live in lib/crew/chat; this wires them to the stores.
-	 * Approval is inline in the thread; Telegram and Pair phone live in the settings dialog.
+	 * Approval is inline in the thread; Telegram, phones and every other setting live on the crewmate's profile.
 	 */
 	import { onMount, untrack } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
@@ -12,26 +12,22 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
-	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { normalizeLook } from "#lib/crew/look.ts";
-	import { firstUnreadIndex } from "#lib/crew/crewLogic.ts";
+	import { hasRunningLiveAsk, unreadDividerIndex } from "#lib/crew/crewLogic.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
-	import { normalizeStep } from "#lib/crew/crewSetup.ts";
-	import CrewmateSettingsDialog from "#lib/crew/settings/CrewmateSettingsDialog.svelte";
 	import ChatHeader from "#lib/crew/chat/ChatHeader.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Composer from "#lib/crew/chat/Composer.svelte";
 	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
-	import SetupConversation from "#lib/crew/chat/SetupConversation.svelte";
+	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
-	import { parseAsk } from "#lib/crew/chat/parseAsk.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	const chat = new ChatState();
 
-	let settingsOpen = $state(false);
 	let now = $state(Date.now());
 	/** Actual hostname of the local hostd, fetched on first selection of a local crewmate. */
 	let localHostname = $state("");
@@ -45,12 +41,27 @@
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
 	const queuedCount = $derived(tasks.filter((t) => t.state === "queued").length);
-	/** True when the most recent task has an unanswered ask card. */
-	const hasPendingAsk = $derived(
-		tasks.length > 0 && parseAsk(tasks[0].result) !== null && !(tasks[0].id in chat.answeredReqs),
-	);
+	/** True when the newest running task has an unanswered live ask that accepts free text. */
+	const hasLiveAsk = $derived(hasRunningLiveAsk(tasks));
+	/** What the box says it is for, or why nothing can be typed. */
+	const placeholder = $derived.by(() => {
+		if (!crewmate) return "";
+		if (status === "archived") return m.crew_status_archived_placeholder({ name: crewmate.name });
+		if (!hostOnline)
+			return serverName
+				? m.crew_chat_header_server_offline({ server: serverName })
+				: m.crew_chat_header_server_offline_unnamed();
+		if (status === "paused") return m.crew_status_paused_placeholder({ name: crewmate.name });
+		if (hasLiveAsk) return m.crew_workspace_crewmate_view_answer_placeholder();
+		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
+	});
 	const orderedTasks = $derived([...tasks].reverse()); // oldest first
-	const unreadIdx = $derived(firstUnreadIndex(orderedTasks, crew.selectedLastSeen));
+	const unreadIdx = $derived(unreadDividerIndex(orderedTasks, crew.unreadMark));
+	// The open chat is being read: what arrives in it is never left unread (no dot on its row, no divider next time).
+	$effect(() => {
+		const c = crewmate;
+		if (c?.last?.ts) untrack(() => crew.markRead(hostKey, c.id));
+	});
 
 	const agentLabel = $derived(
 		crewmate
@@ -63,12 +74,6 @@
 	const runningStart = $derived(
 		crewmate?.running_task ? tasks.find((t) => t.id === crewmate.running_task!.id)?.started_at : undefined,
 	);
-
-	/** IDE projects for the setup conversation's project question. */
-	const ideProjects = $derived(
-		ws.doc.worktrees.map((w) => ({ id: w.id, name: w.name, path: w.path, branch: w.branch ?? "" })),
-	);
-	const setupStep = $derived(normalizeStep(crewmate?.setup_step));
 
 	// Reset approvedReqs when the selected crewmate changes; a dictation in flight belongs to the one it started
 	// in (its audio goes to that crewmate's server), so it ends here and the microphone is released.
@@ -150,6 +155,16 @@
 		if (!crewmate?.running_task) return;
 		await crew.cancelTask(crewmate.running_task.id).catch((e) => toast.error(errText(e)));
 	}
+
+	/** Escape in an empty message box: a running task is stopped only after the person says so. */
+	async function offerStop() {
+		if (!crewmate?.running_task) return;
+		const ok = await confirmDialog(m.crew_conv_stop_title({ name: crewmate.name }), {
+			confirmLabel: m.crew_chat_header_stop(),
+			destructive: true,
+		});
+		if (ok) await cancelRunningTask();
+	}
 </script>
 
 <div class="crewmate-view">
@@ -164,15 +179,15 @@
 			{hostOnline}
 			serverName={displayServerName}
 			{status}
-			onsettings={() => (settingsOpen = true)}
+			sending={chat.sending}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
 		/>
 
 		<!-- --crew: this crewmate's own colour, so your bubbles and the composer match the crewmate you're talking to. -->
 		<div class="chat-col" style:--crew={normalizeLook(crewmate.look, crewmate.id).color}>
-			{#if setupStep}
-				<SetupConversation {crewmate} step={setupStep} {ideProjects} />
+			{#if crewmate.setup_step}
+				{#key crewmate.id}<FinishSetup {crewmate} {hostKey} />{/key}
 			{:else}
 				<!-- The thread renders replies as markdown, which pulls in the parsers and every language pack: its
 				     chunk loads when a chat opens, not at startup. The empty box keeps the composer where it goes. -->
@@ -193,16 +208,12 @@
 				</Lazy>
 				<Composer
 					bind:value={chat.prompt}
-					placeholder={status === "archived"
-						? m.crew_status_archived_placeholder({ name: crewmate.name })
-						: status === "paused"
-							? m.crew_status_paused_placeholder({ name: crewmate.name })
-							: hasPendingAsk
-								? m.crew_workspace_crewmate_view_answer_placeholder()
-								: m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name })}
-					disabled={status === "archived"}
+					{placeholder}
+					disabled={status === "archived" || !hostOnline}
 					label={m.crew_workspace_crewmate_view_task_prompt_label()}
-					busy={chat.sending}
+					hook="task"
+					working={crewmate.state === "working" || crewmate.state === "needs_you"}
+					onstop={crewmate.running_task ? () => void offerStop() : undefined}
 					onfiles={(files) => void chat.attach(files)}
 					dictation={chat.dictation}
 					dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
@@ -217,8 +228,6 @@
 				</Composer>
 			{/if}
 		</div>
-
-		<CrewmateSettingsDialog bind:open={settingsOpen} />
 	{/if}
 </div>
 

@@ -32,6 +32,8 @@ export interface BuiltinAgent {
 	suspend: boolean;
 	/** Whether a headless crewmate records the cost of its turns in US dollars: only these count for `usd_per_day`. */
 	reports_usd: boolean;
+	/** Whether a headless crewmate runs the model its owner picks (hostd writes it into the engine's config each turn). */
+	takes_model: boolean;
 	/** How hostd decides a headless crewmate's tool calls when the agent cannot ask: `pre_tool_use_hook`, `plugin`, or null. */
 	gate: string | null;
 	/** Whether the agent has a tool that feeds a running process behind its gate (hostd holds the start of a stdin interpreter). */

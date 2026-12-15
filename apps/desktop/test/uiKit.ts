@@ -30,6 +30,12 @@ const KIT_COMPONENTS = [
 	"DropdownMenuItem",
 	"DropdownMenuSeparator",
 	"DropdownMenuLabel",
+	// The crewmate's menu (Mode submenu, right-click): every suite that mounts a crew row or the chat header imports them.
+	"DropdownMenuRadioGroup",
+	"DropdownMenuRadioItem",
+	"DropdownMenuSub",
+	"DropdownMenuSubTrigger",
+	"ContextMenu",
 	"NotificationBell",
 	"Skeleton",
 	"SchemeAsset",

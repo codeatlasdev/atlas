@@ -1,0 +1,58 @@
+/**
+ * Owns: what the thread says when a task ends: the one human sentence for a failure (hostd's stable error codes worded
+ * here, in the app's language), how much of the work finished before it, the usage of a finished task, and the pane of a
+ * task opened in the terminal. No Svelte, no stores.
+ */
+import { errText } from "#lib/api.ts";
+import type { CrewmateTask } from "#lib/crew.ts";
+import { taskError } from "#lib/crew/budget.ts";
+import type { RunState } from "#lib/crew/runEvents.ts";
+import { hostCall } from "#lib/host.ts";
+import { m } from "#lib/i18n/m.ts";
+import { toast } from "@codeatlasdev/ui";
+
+/** hostd's names for a held call nobody answered, and for a session it could not find again after the answer. */
+const APPROVAL_EXPIRED = "crew.approval.expired";
+const SESSION_GONE = "crew.approval.session_gone";
+
+/** The most of an engine's own error text the thread shows; the rest is in the task. */
+const RAW_ERROR_MAX = 400;
+
+/** What a failed task says: a sentence for a code hostd names, else the error it recorded, else one plain word. */
+export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "run">): string {
+	if (t.error_code === APPROVAL_EXPIRED) return m.crew_live_failed_approval_expired();
+	if (t.error_code === SESSION_GONE) return m.crew_live_failed_session_gone();
+	const text = taskError(t)?.trim();
+	if (!text) return m.crew_chat_task_message_failed();
+	return text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text;
+}
+
+/** How many steps ended well before the task stopped: the run's calls that finished, else the steps an older server records. */
+export function finishedSteps(run: RunState | undefined, steps: readonly unknown[] | undefined): number {
+	if (run && run.rows.length > 0) return run.rows.filter((r) => r.status === "ok").length;
+	return steps?.length ?? 0;
+}
+
+/** How long a task worked (ms): what the engine reported, else from its start to its end. */
+export function workedMs(t: Pick<CrewmateTask, "usage" | "started_at" | "finished_at">): number | undefined {
+	if (t.usage?.duration_ms) return t.usage.duration_ms;
+	return t.started_at && t.finished_at && t.finished_at > t.started_at
+		? t.finished_at - t.started_at
+		: undefined;
+}
+
+/** Attach to the terminal of a task's pane (a new tab with its output replayed); a failure is said, never swallowed. */
+export function openPane(hostKey: string, pane: string): void {
+	void hostCall("pty_attach", {
+		pty: pane,
+		...(hostKey ? { host: hostKey } : {}),
+		replay: true,
+		output: true,
+	}).catch((e) => toast.error(errText(e)));
+}
+
+/** The composer of the chat `from` sits in, to put the caret in it. */
+export function composerOf(from: Element | null): HTMLTextAreaElement | null {
+	const col = from?.closest(".chat-col") ?? document;
+	return col.querySelector<HTMLTextAreaElement>("textarea[data-composer], textarea");
+}

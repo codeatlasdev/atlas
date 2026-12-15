@@ -92,6 +92,7 @@ pub mod relay;
 pub(crate) mod resources;
 pub(crate) mod run;
 pub(crate) mod run_events;
+pub(crate) mod run_plan;
 pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod secrets;

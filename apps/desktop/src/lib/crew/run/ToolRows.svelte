@@ -5,49 +5,98 @@
 	latest few do, behind a button.
 -->
 <script lang="ts">
-	import { Check, CircleAlert, LoaderCircle } from "@lucide/svelte";
+	import { Check, ChevronRight, CircleAlert, LoaderCircle } from "@lucide/svelte";
 	import type { ToolRow } from "#lib/crew/runEvents.ts";
+	import { stepPhrase } from "#lib/crew/stepPhrase.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { fmtDuration } from "./runView.ts";
+	import { stepLines, type StepLine } from "./timeline.ts";
 
-	let { rows }: { rows: ToolRow[] } = $props();
+	let { rows, now = Date.now() }: { rows: ToolRow[]; now?: number } = $props();
 
-	/** The latest calls shown while the list is folded. */
+	/** The latest lines shown while the list is folded. */
 	const LIVE_ROWS = 8;
 	let all = $state(false);
+	/** The lines opened to the raw tool and the whole summary. */
+	let open = $state<Set<string>>(new Set());
+	const lines = $derived(stepLines(rows));
 	const shown = $derived(
-		all || rows.length <= LIVE_ROWS
-			? rows
-			: rows.filter((r, i) => r.status !== "ok" || i >= rows.length - LIVE_ROWS),
+		all || lines.length <= LIVE_ROWS
+			? lines
+			: lines.filter((l, i) => status(l) !== "ok" || i >= lines.length - LIVE_ROWS),
 	);
-	const hidden = $derived(rows.length - shown.length);
-	const label = (s: ToolRow["status"]) =>
+	const hidden = $derived(lines.length - shown.length);
+
+	const status = (l: StepLine) => (l.kind === "row" ? l.row.status : l.status);
+	const first = (l: StepLine) => (l.kind === "row" ? l.row : l.rows[0]);
+	const keyOf = (l: StepLine) => {
+		const r = first(l);
+		return `${r.callId}:${r.startedAt}:${r.seq ?? 0}`;
+	};
+	const label = (l: StepLine) =>
+		l.kind === "fold"
+			? l.class === "read"
+				? m.crew_live_read_files({ count: l.rows.length })
+				: m.crew_live_searches({ count: l.rows.length })
+			: stepPhrase(`${l.row.tool} ${l.row.summary ?? ""}`);
+	/** How long the line took, or, while it runs, how long it has been going (ticks with `now`). */
+	function time(l: StepLine): string | undefined {
+		if (l.kind === "row") {
+			const r = l.row;
+			if (r.status === "running")
+				return r.startedAt && now - r.startedAt >= 1000 ? fmtDuration(now - r.startedAt) : undefined;
+			return r.durationMs !== undefined ? fmtDuration(r.durationMs) : undefined;
+		}
+		const ms = l.rows.reduce((n, r) => n + (r.durationMs ?? 0), 0);
+		return l.status !== "running" && ms > 0 ? fmtDuration(ms) : undefined;
+	}
+	const statusText = (s: ToolRow["status"]) =>
 		s === "running"
 			? m.crew_run_tool_running()
 			: s === "failed"
 				? m.crew_chat_task_message_failed()
 				: m.common_action_done();
+	function toggle(key: string) {
+		const next = new Set(open);
+		if (!next.delete(key)) next.add(key);
+		open = next;
+	}
 </script>
 
 {#if rows.length > 0}
 	<section class="tools" aria-label={m.crew_run_tools_title()}>
 		{#if hidden > 0}
 			<button class="fold" onclick={() => (all = true)}>{m.crew_run_tools_earlier({ count: hidden })}</button>
-		{:else if all && rows.length > LIVE_ROWS}
+		{:else if all && lines.length > LIVE_ROWS}
 			<button class="fold" onclick={() => (all = false)}>{m.crew_run_tools_show_fewer()}</button>
 		{/if}
 		<ul>
-			{#each shown as r (r.callId + ":" + r.startedAt + ":" + rows.indexOf(r))}
-				<li data-status={r.status}>
-					<span class="icon" aria-hidden="true">
-						{#if r.status === "running"}<LoaderCircle size={12} class="spin" />
-						{:else if r.status === "failed"}<CircleAlert size={12} />
-						{:else}<Check size={12} />{/if}
-					</span>
-					<span class="tool">{r.tool}</span>
-					{#if r.summary}<span class="summary" title={r.summary}>{r.summary}</span>{/if}
-					{#if r.durationMs !== undefined}<span class="time">{fmtDuration(r.durationMs)}</span>{/if}
-					<span class="sr-only">{label(r.status)}</span>
+			{#each shown as l (keyOf(l))}
+				{@const key = keyOf(l)}
+				{@const isOpen = open.has(key)}
+				{@const t = time(l)}
+				<li data-status={status(l)}>
+					<button class="head" aria-expanded={isOpen} onclick={() => toggle(key)}>
+						<span class="icon" aria-hidden="true">
+							{#if status(l) === "running"}<LoaderCircle size={12} class="spin" />
+							{:else if status(l) === "failed"}<CircleAlert size={12} />
+							{:else}<Check size={12} />{/if}
+						</span>
+						<span class="what">{label(l)}</span>
+						{#if t}<span class="time">{t}</span>{/if}
+						<span class="sr-only">{statusText(status(l))}</span>
+						<ChevronRight size={12} class={isOpen ? "chev turned" : "chev"} aria-hidden="true" />
+					</button>
+					{#if isOpen}
+						<div class="raw">
+							{#each l.kind === "row" ? [l.row] : l.rows as r (r.callId + ":" + r.startedAt + ":" + (r.seq ?? 0))}
+								<div class="raw-row">
+									<code class="tool">{r.tool}</code>
+									{#if r.summary}<span class="summary">{r.summary}</span>{/if}
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -76,12 +125,56 @@
 		gap: 5px;
 	}
 	li {
-		display: flex;
-		align-items: center;
-		gap: 8px;
 		min-width: 0;
 		font-size: 12.5px;
 		color: var(--ca-text-secondary);
+	}
+	.head {
+		all: unset;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-width: 0;
+		cursor: pointer;
+		border-radius: 6px;
+	}
+	.head:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 2px;
+	}
+	.what {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--ca-text-primary);
+	}
+	li[data-status="failed"] .what {
+		color: inherit;
+	}
+	.head :global(.chev) {
+		flex: none;
+		opacity: 0.5;
+		transition: transform 120ms;
+	}
+	.head :global(.chev.turned) {
+		transform: rotate(90deg);
+	}
+	.raw {
+		margin: 4px 0 2px 26px;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+	}
+	.raw-row {
+		display: flex;
+		gap: 8px;
+		min-width: 0;
+		align-items: baseline;
 	}
 	li[data-status="failed"] {
 		color: var(--ca-semantic-error, #e03131);
@@ -123,15 +216,12 @@
 		font-weight: 600;
 		color: var(--ca-text-primary);
 	}
-	li[data-status="failed"] .tool {
-		color: inherit;
-	}
 	.summary {
-		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+		font-family: var(--ca-font-mono, monospace);
+		font-size: 11.5px;
 	}
 	.time {
 		flex: none;

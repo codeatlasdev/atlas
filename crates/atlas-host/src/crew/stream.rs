@@ -145,13 +145,43 @@ impl TaskText {
     }
 }
 
+/// One chunk pushed, as the readers inside this process (the AG-UI stream, `crew::agui::serve`) get it: the `crew_text`
+/// line without its connection.
+#[derive(Debug, Clone)]
+pub(crate) struct Chunk {
+    pub task_id: String,
+    pub message_id: String,
+    /// Characters of the message before this chunk.
+    pub offset: usize,
+    pub text: String,
+    /// The newest `crew_run` number when the chunk was written: the chunk comes after that event and before the next.
+    pub after_seq: u64,
+    pub end: bool,
+}
+
 /// The text of every running task: what was pushed of it, and the push.
-#[derive(Default)]
 pub(crate) struct Streams {
     tasks: Mutex<HashMap<String, TaskText>>,
+    /// The same chunks, for readers inside this process. A reader too slow to keep up misses some and is told so.
+    feed: tokio::sync::broadcast::Sender<std::sync::Arc<Chunk>>,
+}
+
+impl Default for Streams {
+    fn default() -> Self {
+        Self {
+            tasks: Mutex::default(),
+            feed: tokio::sync::broadcast::channel(2048).0,
+        }
+    }
 }
 
 impl Streams {
+    /// Listen to every task's chunks from now on. Subscribe before reading what is held ([`since`](Self::since)), then
+    /// trim what the held text already has (`offset`): nothing is missed in between.
+    pub(crate) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<std::sync::Arc<Chunk>> {
+        self.feed.subscribe()
+    }
+
     /// More of a message of `task`, which belongs to `crewmate`: opens the message when none is open.
     pub(crate) fn delta(&self, hub: &Hub, crewmate: &str, task: &str, text: &str) {
         if text.is_empty() {
@@ -338,6 +368,17 @@ fn flush(hub: &Hub, crewmate: &str, task: &str, m: &mut Msg, end: bool) {
     m.chars += text.chars().count();
     m.text.push_str(&text);
     let after_seq = hub.crew.runs.newest(hub, crewmate, task);
+    let feed = &hub.crew.streams.feed;
+    if feed.receiver_count() > 0 {
+        let _ = feed.send(std::sync::Arc::new(Chunk {
+            task_id: task.to_string(),
+            message_id: m.id.clone(),
+            offset,
+            text: text.clone(),
+            after_seq,
+            end,
+        }));
+    }
     let line = events::text(
         crewmate,
         task,

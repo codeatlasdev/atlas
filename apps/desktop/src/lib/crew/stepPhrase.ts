@@ -58,6 +58,11 @@ export function stepPhrase(step: string | undefined): string {
 		case "task":
 		case "dispatch":
 			return m.crew_workspace_step_delegating();
+		// The engines' plan tools (claude, opencode, codex, omp): the checklist above the work is what they fill.
+		case "todowrite":
+		case "update_plan":
+		case "todo":
+			return m.crew_workspace_step_updating_plan();
 		case "bash":
 		case "shell":
 		case "exec": {

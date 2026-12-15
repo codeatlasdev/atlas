@@ -39,6 +39,13 @@ describe("stepPhrase", () => {
 		expect(stepPhrase("web_fetch url")).toBe("Searching the web");
 	});
 
+	// Seen on a real crew server: Claude Code's plan tool showed as "Using todowrite" under the checklist it fills.
+	test("every engine's plan tool says Updating the plan", () => {
+		for (const call of ["TodoWrite", "todowrite", "update_plan", "todo start"]) {
+			expect(stepPhrase(call)).toBe("Updating the plan");
+		}
+	});
+
 	test("Task and dispatch say Delegating", () => {
 		expect(stepPhrase("Task run the tests")).toBe("Delegating");
 		expect(stepPhrase("task fix the bug")).toBe("Delegating");
@@ -47,7 +54,8 @@ describe("stepPhrase", () => {
 
 	test("a tool it does not know still reads as a sentence, never a raw id", () => {
 		expect(stepPhrase('mcp__linear__save_issue {"x":1}')).toBe("Using save issue");
-		expect(stepPhrase("todo")).toBe("Using todo");
+		// (`todo` was the example here; it is omp's plan tool, named above.)
+		expect(stepPhrase("lsp")).toBe("Using lsp");
 	});
 
 	test("nothing yet is the plain working line", () => {

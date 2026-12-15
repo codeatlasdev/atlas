@@ -96,7 +96,7 @@
 						/>
 					{/if}
 					<button class="cancel" onclick={() => onanswer(u, undefined)}>
-						{m.crew_chat_ask_card_dismiss()}
+						{m.common_action_cancel()}
 					</button>
 				</div>
 			{/each}

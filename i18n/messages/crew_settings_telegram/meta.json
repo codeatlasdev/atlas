@@ -1,0 +1,12 @@
+{
+	"crew_settings_telegram_row_bot_token_hint": "Placeholder of the token field when no bot is set up. @BotFather is Telegram's bot, a name.",
+	"crew_settings_telegram_row_connected": "Status of the Telegram row when a bot token is set. {count} is the number of linked chats.",
+	"crew_settings_telegram_row_link_chat": "Button label in the <Button> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_telegram_row_not_set_up": "Status of the Telegram row when no bot token is set.",
+	"crew_settings_telegram_row_remove_confirm": "Confirm dialog text when removing the Telegram bot token.",
+	"crew_settings_telegram_row_replace_token": "Placeholder of the token field when a bot is already set up.",
+	"crew_settings_telegram_row_send_start_code": "Line before the /start code that links a Telegram chat. The code follows the colon in its own element.",
+	"crew_settings_telegram_row_task_results_and_allow_deny": "description prop (help line) of a <Row> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_telegram_row_telegram": "label prop of a <Row> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_telegram_row_telegram_bot_token": "Accessible name (aria-label, read by screen readers) of a <TextField> component, in TelegramRow (apps/desktop/src/lib/crew/settings/TelegramRow.svelte). Extracted by i18n:extract: refine this description on review."
+}

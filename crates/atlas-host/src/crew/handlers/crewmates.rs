@@ -190,9 +190,15 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         let last: Option<Value> = {
             let tasks = hub.crew.store.read_tasks(&b.id, 1);
             tasks.first().map(|t| {
-                let text: String = t
-                    .result
-                    .as_deref()
+                // A crewmate blocked on its own `ask_user` question shows that question: it is what the owner has to
+                // answer, and the task has no result yet (the preview fell back to the prompt that led to the question).
+                let ask_question = t
+                    .ask
+                    .as_ref()
+                    .filter(|a| a.answered.is_none())
+                    .map(|a| a.question.as_str());
+                let text: String = ask_question
+                    .or(t.result.as_deref())
                     .or(t.error.as_deref())
                     .unwrap_or(&t.prompt)
                     .chars()

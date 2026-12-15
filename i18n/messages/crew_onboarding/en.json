@@ -19,7 +19,6 @@
 	"crew_onboarding_primary_engine_not_ready": "{engine} isn't ready on your crew server yet ({status}). Go back and finish it.",
 	"crew_onboarding_primary_installing": "Installing…",
 	"crew_onboarding_primary_not_checked": "not checked",
-	"crew_onboarding_primary_open_chat": "Open chat",
 	"crew_onboarding_primary_pick_engine_back": "Go back and pick an engine.",
 	"crew_onboarding_primary_pick_engine_reason": "Click an engine to install it on the server and sign in.",
 	"crew_onboarding_ready_hero_crewmate_name": "My First Crewmate",

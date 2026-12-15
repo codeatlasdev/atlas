@@ -3,8 +3,9 @@
 	 * ApprovalPrompt — the inline "Wants to run <tool>" bubble under the running task while the crewmate waits for the
 	 * user's permission: Allow once (primary), Allow for this task, Deny, and an optional note that reaches the agent.
 	 * A call a rail held (a protected path, a task from GitHub or a webhook) says so and offers no task grant. Once
-	 * answered it leaves one line saying what was answered. Keys, while focus is in the prompt: Esc denies,
-	 * Cmd/Ctrl+Enter allows once (also from the note field).
+	 * answered it leaves one line saying what was answered (and the thread keeps it as a row of its own). Keys, while
+	 * focus is in the prompt: Esc denies, except in the note, where it only leaves the field (a person who presses it to
+	 * stop typing has not decided anything); Cmd/Ctrl+Enter allows once (also from the note field).
 	 */
 	import { Check, X } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
@@ -118,7 +119,9 @@
 			if (canAllow) answer(true);
 		} else if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
 			e.preventDefault();
-			answer(false);
+			// Out of the note, never a denial.
+			if (e.target instanceof HTMLInputElement) e.target.blur();
+			else answer(false);
 		}
 	}
 

@@ -21,7 +21,7 @@
 			{#if mine.action}
 				<button class="act" onclick={runHintAction}>{mine.action.label}</button>
 			{/if}
-			<button class="x" aria-label={m.crew_chat_ask_card_dismiss()} onclick={dismissHint}>×</button>
+			<button class="x" aria-label={m.shell_chrome_corner_notice_dismiss()} onclick={dismissHint}>×</button>
 		</span>
 	{/if}
 	<Popover side="top" align="end" sideOffset={6}>

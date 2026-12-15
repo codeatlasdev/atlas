@@ -74,21 +74,34 @@
 	"crew_workspace_crewmate_editor_randomize": "Randomize",
 	"crew_workspace_crewmate_editor_role_kits": "Role kits",
 	"crew_workspace_crewmate_editor_tool": "Tool",
-	"crew_workspace_crewmate_list_row_first_mate": "First mate",
-	"crew_workspace_crewmate_list_row_make_first_mate": "Make first mate",
 	"crew_workspace_crewmate_list_row_more_options_for_name": "More options for {name}",
-	"crew_workspace_crewmate_list_row_needs_your_attention": "Needs your attention",
-	"crew_workspace_crewmate_list_row_profile": "Profile",
 	"crew_workspace_crewmate_list_row_unread_messages": "Unread messages",
 	"crew_workspace_crewmate_view_answer_placeholder": "Type your answer or talk about something else",
 	"crew_workspace_crewmate_view_empty": "Select a crewmate from the sidebar.",
 	"crew_workspace_crewmate_view_message_placeholder": "Message {name}…",
 	"crew_workspace_crewmate_view_task_prompt_label": "Task prompt",
+	"crew_workspace_deck_label": "Your crew",
+	"crew_workspace_deck_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} more crewmate",
+				"countPlural=*": "{count} more crewmates"
+			}
+		}
+	],
+	"crew_workspace_deck_open_chat": "Open the chat with {name}",
 	"crew_workspace_demo_page_back_to_the_crew": "Back to the crew",
 	"crew_workspace_demo_page_build_a_crewmate": "Build a crewmate",
 	"crew_workspace_demo_page_state": "State",
 	"crew_workspace_empty_choose_a_crewmate_or_recruit": "Choose a crewmate or recruit your first one.",
-	"crew_workspace_empty_no_crew_selected": "No crew selected.",
+	"crew_workspace_empty_choose_or_recruit_another": "Choose a crewmate, or recruit another one.",
 	"crew_workspace_empty_recruit_a_crewmate": "Recruit a crewmate",
 	"crew_workspace_github_accounts_disconnect": "Disconnect",
 	"crew_workspace_github_accounts_no_crew_servers_added_yet": "No crew servers added yet. Add a crew server in the Atlas Crew tab to connect GitHub.",
@@ -153,6 +166,38 @@
 			}
 		}
 	],
+	"crew_workspace_pulse_needs_you": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} needs you",
+				"countPlural=*": "{count} need you"
+			}
+		}
+	],
+	"crew_workspace_pulse_quiet": "All quiet",
+	"crew_workspace_pulse_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} working",
+				"countPlural=*": "{count} working"
+			}
+		}
+	],
+	"crew_workspace_row_offline_last_seen": "Offline · last seen {time} ago",
 	"crew_workspace_sidebar_cant_reach": "Can't reach {server}",
 	"crew_workspace_sidebar_cant_reach_error": "Can't reach {server}: {error}",
 	"crew_workspace_sidebar_footer_add_a_crew_server": "Add a crew server",
@@ -172,6 +217,7 @@
 	"crew_workspace_sidebar_group_resume": "Resume group {name}",
 	"crew_workspace_sidebar_header_new_crewmate": "New crewmate",
 	"crew_workspace_sidebar_header_search": "Search ({key})",
+	"crew_workspace_sidebar_invite_sub": "Reviews PRs, fixes CI, works while you're away",
 	"crew_workspace_ssh_bad_port": "\"{port}\" is not a port. Use a number from 1 to 65535.",
 	"crew_workspace_ssh_close_ipv6": "Close the IPv6 address with ]. Use user@[::1] or user@[::1]:port.",
 	"crew_workspace_ssh_enter_address": "Enter an SSH address, for example ubuntu@my-server.com",

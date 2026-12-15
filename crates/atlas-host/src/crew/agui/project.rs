@@ -11,7 +11,9 @@
 //! | `approval_held` / `approval_resolved`    | `ACTIVITY_SNAPSHOT dev.atlas.approval`: the state, never the call  |
 //! | `phase waiting` on a call, question, child | `ACTIVITY_SNAPSHOT dev.atlas.task`; the run stays open           |
 //! | `phase waiting` on a card                | `RUN_FINISHED {outcome: interrupt}`                                |
-//! | `text`                                   | `TEXT_MESSAGE_START`, `_CONTENT`, `_END`                           |
+//! | `crew_text` chunks of the reply          | `TEXT_MESSAGE_START`, `_CONTENT` per chunk, `_END`                 |
+//! | `text` (the settled reply)               | the end of the open message; a whole message when none streamed    |
+//! | `phase running` after a wait             | `ACTIVITY_SNAPSHOT dev.atlas.task {state: running}`                |
 //! | `phase done`                             | `RUN_FINISHED {outcome: success, usage}`                           |
 //! | `phase failed`                           | `RUN_ERROR`                                                        |
 //! | `phase cancelled`                        | `RUN_FINISHED {outcome: cancelled}`                                |
@@ -30,6 +32,7 @@ use super::types::{
     Body, Content, Event, Interrupt, Outcome, PROTOCOL_VERSION, TextRole, TokenUsage, ToolRole,
 };
 use crate::crew::store::UsageRecord;
+use crate::crew::stream::Chunk;
 
 /// What the projection reads of the task's record, when it needs it.
 pub(crate) trait Source {
@@ -97,6 +100,16 @@ pub(crate) struct Projector {
     calls: Vec<String>,
     /// The activity message of each held call, by request id.
     approvals: HashMap<String, String>,
+    /// The task's activity says `waiting`: a `running` that follows says it is not.
+    waiting: bool,
+    /// The streamed message that is open (its AG-UI id).
+    text: Option<String>,
+    /// Characters of each streamed message already sent, by the id `crew_text` gave it.
+    sent: HashMap<String, usize>,
+    /// The run's text went out as it was written: the settled reply is not sent again.
+    streamed: bool,
+    /// The settled reply went out whole: a chunk that arrives after it is not sent.
+    settled_text: bool,
 }
 
 impl Projector {
@@ -108,6 +121,11 @@ impl Projector {
             open: false,
             calls: vec![],
             approvals: HashMap::new(),
+            waiting: false,
+            text: None,
+            sent: HashMap::new(),
+            streamed: false,
+            settled_text: false,
         }
     }
 
@@ -116,6 +134,11 @@ impl Projector {
         self.open = true;
         self.calls.clear();
         self.approvals.clear();
+        self.waiting = false;
+        self.text = None;
+        self.sent.clear();
+        self.streamed = false;
+        self.settled_text = false;
         Event::new(Body::RunStarted {
             thread_id: self.thread_id.clone(),
             run_id: run_id(&self.task_id, self.runs),
@@ -125,8 +148,17 @@ impl Projector {
         })
     }
 
-    /// Answer every call that never got a result, so no consumer reads it as a frontend call waiting for its client.
-    fn close_calls(&mut self, out: &mut Vec<Event>) {
+    /// Close the message that is open, if one is.
+    fn close_text(&mut self, out: &mut Vec<Event>) {
+        if let Some(message_id) = self.text.take() {
+            out.push(Event::new(Body::TextMessageEnd { message_id }));
+        }
+    }
+
+    /// What a run still has open when it ends: the message being written, and every call that never got a result (so no
+    /// consumer reads one as a frontend call waiting for its client).
+    fn close_open(&mut self, out: &mut Vec<Event>) {
+        self.close_text(out);
         for id in self.calls.drain(..) {
             out.push(
                 Event::new(Body::ToolCallResult {
@@ -243,8 +275,11 @@ impl Projector {
                 }));
             }
             "text" => {
+                // The reply as it settles: the end of what was streamed of it, or all of it when nothing was.
+                self.close_text(&mut out);
+                self.settled_text = true;
                 let t = src.scrub(event["text"].as_str().unwrap_or_default());
-                if !t.trim().is_empty() {
+                if !self.streamed && !t.trim().is_empty() {
                     let id = format!("m-{}-{seq}", self.task_id);
                     out.push(Event::new(Body::TextMessageStart {
                         message_id: id.clone(),
@@ -263,6 +298,59 @@ impl Projector {
         out
     }
 
+    /// The task's one activity message, replaced with `state`.
+    fn task_activity(&self, state: Value) -> Event {
+        Event::new(Body::ActivitySnapshot {
+            message_id: format!("task-{}", self.task_id),
+            activity_type: "dev.atlas.task".into(),
+            content: obj(state),
+            replace: Some(true),
+        })
+    }
+
+    /// Project a chunk of the reply as it is written (`crew_text`): the text of a message the run already sent, up to
+    /// where the chunk reaches, is not sent twice (a watcher that joined mid-message is caught up from what hostd
+    /// holds, and the chunks that follow overlap it). Nothing outside an open run goes out.
+    pub(crate) fn chunk(&mut self, c: &Chunk) -> Vec<Event> {
+        let mut out = vec![];
+        if !self.open || self.settled_text {
+            return out;
+        }
+        let id = format!("m-{}-{}", self.task_id, c.message_id);
+        let sent = self.sent.get(&c.message_id).copied().unwrap_or(0);
+        let skip = sent.saturating_sub(c.offset);
+        let from = c
+            .text
+            .char_indices()
+            .nth(skip)
+            .map_or(c.text.len(), |(i, _)| i);
+        let fresh = &c.text[from..];
+        if !fresh.is_empty() {
+            if self.text.as_deref() != Some(id.as_str()) {
+                self.close_text(&mut out);
+                out.push(Event::new(Body::TextMessageStart {
+                    message_id: id.clone(),
+                    role: Some(TextRole::Assistant),
+                    name: None,
+                }));
+                self.text = Some(id.clone());
+            }
+            out.push(Event::new(Body::TextMessageContent {
+                message_id: id.clone(),
+                delta: fresh.to_string(),
+            }));
+            self.sent.insert(
+                c.message_id.clone(),
+                sent.max(c.offset) + fresh.chars().count(),
+            );
+            self.streamed = true;
+        }
+        if c.end && self.text.as_deref() == Some(id.as_str()) {
+            self.close_text(&mut out);
+        }
+        out
+    }
+
     fn answered(&self, out: &[Event], id: &str) -> bool {
         out.iter().any(
             |e| matches!(&e.body, Body::ToolCallStart { tool_call_id, .. } if tool_call_id == id),
@@ -277,34 +365,37 @@ impl Projector {
             "running" => {
                 if !self.open {
                     out.push(self.start(src));
+                } else if self.waiting {
+                    // The hold ended: the activity the watcher was told `waiting` in says so no more.
+                    self.waiting = false;
+                    out.push(self.task_activity(json!({"state": "running"})));
                 }
             }
-            "waiting" => match event["on"].as_str() {
-                Some("card") => {
-                    self.close_calls(out);
-                    let settled = src.settled();
-                    let interrupt = interrupt_of(&self.task_id, settled.card.as_ref(), src);
-                    self.open = false;
-                    out.push(Event::new(Body::RunFinished {
-                        thread_id: self.thread_id.clone(),
-                        run_id: run_id(&self.task_id, self.runs),
-                        result: None,
-                        outcome: Outcome::interrupt(vec![interrupt]),
-                        usage: None,
-                    }));
+            "waiting" => {
+                match event["on"].as_str() {
+                    Some("card") => {
+                        self.close_open(out);
+                        let settled = src.settled();
+                        let interrupt = interrupt_of(&self.task_id, settled.card.as_ref(), src);
+                        self.open = false;
+                        out.push(Event::new(Body::RunFinished {
+                            thread_id: self.thread_id.clone(),
+                            run_id: run_id(&self.task_id, self.runs),
+                            result: None,
+                            outcome: Outcome::interrupt(vec![interrupt]),
+                            usage: None,
+                        }));
+                    }
+                    other => {
+                        self.waiting = true;
+                        out.push(self.task_activity(
+                            json!({"state": "waiting", "on": other.unwrap_or("call")}),
+                        ));
+                    }
                 }
-                other => {
-                    let state = json!({"state": "waiting", "on": other.unwrap_or("call")});
-                    out.push(Event::new(Body::ActivitySnapshot {
-                        message_id: format!("task-{}", self.task_id),
-                        activity_type: "dev.atlas.task".into(),
-                        content: obj(state),
-                        replace: Some(true),
-                    }));
-                }
-            },
+            }
             "done" => {
-                self.close_calls(out);
+                self.close_open(out);
                 let s = src.settled();
                 self.open = false;
                 out.push(Event::new(Body::RunFinished {
@@ -318,7 +409,7 @@ impl Projector {
                 }));
             }
             "failed" => {
-                self.close_calls(out);
+                self.close_open(out);
                 let s = src.settled();
                 self.open = false;
                 let message = s
@@ -334,7 +425,7 @@ impl Projector {
                 }));
             }
             "cancelled" => {
-                self.close_calls(out);
+                self.close_open(out);
                 self.open = false;
                 out.push(Event::new(Body::RunFinished {
                     thread_id: self.thread_id.clone(),
@@ -485,6 +576,113 @@ mod tests {
         assert_eq!(s.runs[0].usage[0].input_tokens, Some(120));
         assert_eq!(s.runs[0].usage[0].cached_input_tokens, Some(20));
         assert_eq!(s.runs[0].usage[0].cache_write_input_tokens, None);
+    }
+
+    fn task_states(out: &[Event]) -> Vec<String> {
+        out.iter()
+            .filter_map(|e| match &e.body {
+                Body::ActivitySnapshot {
+                    activity_type,
+                    content,
+                    ..
+                } if activity_type == "dev.atlas.task" => {
+                    content["state"].as_str().map(str::to_string)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_hold_that_ends_says_running_in_the_activity_that_said_waiting() {
+        let ev = [
+            json!({"type": "phase", "phase": "running"}),
+            json!({"type": "phase", "phase": "waiting", "on": "call"}),
+            json!({"type": "phase", "phase": "running"}),
+            json!({"type": "phase", "phase": "waiting", "on": "question"}),
+            json!({"type": "phase", "phase": "running"}),
+            json!({"type": "phase", "phase": "running"}),
+            json!({"type": "phase", "phase": "done"}),
+        ];
+        let out = project(&ev, Settled::default());
+        assert_eq!(
+            task_states(&out),
+            ["waiting", "running", "waiting", "running"],
+            "each hold is closed once; a running that follows a running says nothing"
+        );
+        verified(&out);
+        // A run that never waited has no task activity at all.
+        let plain = project(&[ev[0].clone(), ev[6].clone()], Settled::default());
+        assert!(task_states(&plain).is_empty());
+    }
+
+    fn chunk(message: &str, offset: usize, text: &str, end: bool) -> Chunk {
+        Chunk {
+            task_id: "t1".into(),
+            message_id: message.into(),
+            offset,
+            text: text.into(),
+            after_seq: 0,
+            end,
+        }
+    }
+
+    #[test]
+    fn the_reply_streams_as_its_chunks_and_the_settled_reply_only_ends_it() {
+        let src = Fixed(Settled::default());
+        let mut p = Projector::new("c1", "t1");
+        let mut out = p.push(1, &json!({"type": "phase", "phase": "running"}), &src);
+        // Nothing before the run opens, and a repeated chunk (a watcher caught up from what hostd holds) is sent once.
+        out.extend(p.chunk(&chunk("a", 0, "Hello ", false)));
+        out.extend(p.chunk(&chunk("a", 0, "Hello ", false)));
+        out.extend(p.chunk(&chunk("a", 3, "lo wor", false)));
+        out.extend(p.chunk(&chunk("a", 9, "ld", true)));
+        out.extend(p.chunk(&chunk("b", 0, "Second.", true)));
+        out.extend(p.push(
+            2,
+            &json!({"type": "text", "text": "Hello world\n\nSecond."}),
+            &src,
+        ));
+        out.extend(p.push(3, &json!({"type": "phase", "phase": "done"}), &src));
+        let s = verified(&out);
+        let said: Vec<String> = s
+            .messages
+            .iter()
+            .filter(|m| m.role == "assistant")
+            .filter_map(|m| match &m.content {
+                crate::crew::agui::types::Content::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            said,
+            ["Hello world", "Second."],
+            "the settled reply is not a third message"
+        );
+    }
+
+    #[test]
+    fn a_reply_that_never_streamed_is_sent_whole_and_a_late_chunk_is_not_added_to_it() {
+        let src = Fixed(Settled::default());
+        let mut p = Projector::new("c1", "t1");
+        assert!(p.chunk(&chunk("a", 0, "too early", false)).is_empty());
+        let mut out = p.push(1, &json!({"type": "phase", "phase": "running"}), &src);
+        out.extend(p.push(2, &json!({"type": "text", "text": "All green."}), &src));
+        out.extend(p.chunk(&chunk("a", 0, "All green.", true)));
+        out.extend(p.push(3, &json!({"type": "phase", "phase": "done"}), &src));
+        assert_eq!(verified(&out).assistant_text(), "All green.");
+    }
+
+    #[test]
+    fn a_run_that_ends_with_a_message_open_closes_it() {
+        let src = Fixed(Settled::default());
+        let mut p = Projector::new("c1", "t1");
+        let mut out = p.push(1, &json!({"type": "phase", "phase": "running"}), &src);
+        out.extend(p.chunk(&chunk("a", 0, "half a sent", false)));
+        out.extend(p.push(2, &json!({"type": "phase", "phase": "cancelled"}), &src));
+        let s = verified(&out);
+        assert_eq!(s.assistant_text(), "half a sent");
+        assert_eq!(s.runs[0].end, End::Cancelled);
     }
 
     #[test]

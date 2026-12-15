@@ -93,13 +93,15 @@
 	"crew_settings_browsers_row_screenshots_for_ui_work": "Capturas de tela para trabalho em UI",
 	"crew_settings_browsers_row_sudo_password": "Senha do sudo",
 	"crew_settings_browsers_row_why": "Os crewmates olham a UI que constroem: as ferramentas de captura, de UI gate e de localização precisam deles.",
+	"crew_settings_celebrations_hint": "O crewmate pula e joga o chapéu quando uma tarefa termina bem.",
+	"crew_settings_celebrations_label": "Comemorações",
+	"crew_settings_celebrations_title": "Rostos dos crewmates",
 	"crew_settings_containers_hint": "Dá a este crewmate o próprio Docker, em uma rede própria: inicia quando uma tarefa precisa e para quando fica ocioso. Nunca toca no Docker deste servidor.",
 	"crew_settings_containers_label": "Containers",
 	"crew_settings_crewmate_dialog_audit": "Auditoria",
 	"crew_settings_crewmate_dialog_automations": "Automações",
 	"crew_settings_crewmate_dialog_delete_confirm": "Excluir \"{name}\"? Esta ação não pode ser desfeita.",
 	"crew_settings_crewmate_dialog_engine": "Engine",
-	"crew_settings_crewmate_dialog_general": "Geral",
 	"crew_settings_crewmate_dialog_memory": "Memória",
 	"crew_settings_crewmate_dialog_name_settings": "Configurações de {name}",
 	"crew_settings_crewmate_dialog_secrets": "Segredos",
@@ -130,37 +132,12 @@
 	"crew_settings_project_card_not_linked_pick_one_of": "Sem vínculo. Escolha um dos seus projetos:",
 	"crew_settings_project_card_project": "Projeto",
 	"crew_settings_project_card_unlink": "Desvincular",
-	"crew_settings_role_card_its_job_in_a_sentence": "A função em uma ou duas frases. {name} lê antes de cada tarefa.",
-	"crew_settings_role_card_what_it_does": "O que faz",
-	"crew_settings_role_card_what_this_crewmate_does": "O que este crewmate faz",
 	"crew_settings_save_status_saved": "Salvo",
-	"crew_settings_telegram_row_bot_token_hint": "Token do bot do @BotFather",
-	"crew_settings_telegram_row_connected": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Conectado · nenhum chat vinculado",
-				"countExact=*, countPlural=one": "Conectado · {count} chat vinculado",
-				"countExact=*, countPlural=*": "Conectado · {count} chats vinculados"
-			}
-		}
-	],
-	"crew_settings_telegram_row_link_chat": "Vincular chat",
-	"crew_settings_telegram_row_not_set_up": "Não configurado",
-	"crew_settings_telegram_row_remove_confirm": "Remover o bot do Telegram? Os chats vinculados deixam de receber resultados e aprovações.",
-	"crew_settings_telegram_row_replace_token": "Substituir token",
-	"crew_settings_telegram_row_send_start_code": "Envie isto ao seu bot no Telegram em até 10 minutos:",
-	"crew_settings_telegram_row_task_results_and_allow_deny": "Resultados de tarefas e prompts de Permitir / Negar em um chat do Telegram, e /task para iniciar uma tarefa. Crie um bot com @BotFather e cole o token.",
-	"crew_settings_telegram_row_telegram": "Telegram",
-	"crew_settings_telegram_row_telegram_bot_token": "Token do bot do Telegram",
+	"crew_settings_sounds": "Sons",
+	"crew_settings_sounds_all": "Todos",
+	"crew_settings_sounds_hint": "Um toque curto quando uma task termina ou um crewmate precisa de você. Fica em silêncio enquanto você olha o chat desse crewmate.",
+	"crew_settings_sounds_needs_you": "Só quando um crewmate precisa de você",
+	"crew_settings_sounds_off": "Desligado",
 	"crew_settings_usage_could_not_read": "Não foi possível ler o uso: {error}",
 	"crew_settings_usage_section_30d": "30d: {tokens}",
 	"crew_settings_usage_section_7d": "7d: {tokens}",

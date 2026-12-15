@@ -28,6 +28,7 @@ const row = (state: string) => ({
 	queued: 0,
 	last: { text: "old", state, ts: 1 },
 });
+let tasksState = "running";
 const task = (state: string) => ({ id: "task-1", ts: 1_700_000_000, source: "desktop", prompt: "go", state });
 
 tauriMock("@tauri-apps/api/core", () => ({
@@ -45,7 +46,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "crewmate_list":
 				return { crewmates: [row("running")], paused: false };
 			case "crewmate_tasks":
-				return { tasks: [task("running")] };
+				return { tasks: [task(tasksState)] };
 			case "crew_text_since":
 				return textSince();
 			default:
@@ -112,6 +113,28 @@ describe("a task push", () => {
 		crew.selected = null;
 	});
 
+	test("for a crewmate kept to open at once but not open, the changed task updates what reopening shows", async () => {
+		// Open crewmate-1, leave it for another: its conversation is kept as it was (the task still running).
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		crew.tasks = [{ ...task("running"), ts: 1_700_000_000_000 }];
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		await crew.select("ssh:new", "crewmate-2");
+		expect(crew.hasCachedTasks("ssh:new", "crewmate-1")).toBe(true);
+		// An earlier test already moved the cursor to the delta's: start from the snapshot's, so the wait below is real.
+		server().syncCursor = fixture("crew_sync_snapshot.json").cursor;
+		calls.length = 0;
+		syncAnswer = () => fixture("crew_sync_delta.json");
+		await crew["onHostEvent"](slim("done"));
+		await until(() => sent("crew_sync").length > 0, "crew_sync is asked");
+		await until(() => server().syncCursor === fixture("crew_sync_delta.json").cursor, "the delta is applied");
+		// Reopening shows the task as hostd last said, before its own read answers.
+		tasksState = "done";
+		const reopened = crew.select("ssh:new", "crewmate-1");
+		expect(crew.tasks.map((t) => t.state)).toEqual(["done"]);
+		await reopened;
+		crew.selected = null;
+	});
+
 	test("a snapshot (hostd restarted) reads everything as before, from the new cursor", async () => {
 		calls.length = 0;
 		syncAnswer = () => ({ state: "snapshot", reason: "epoch", cursor: "e2.0" });
@@ -149,6 +172,31 @@ describe("the reply as it is written", () => {
 			event: { type: "phase", phase: "done" },
 		});
 		expect(crew.texts["task-1"]).toBeUndefined();
+	});
+
+	test("stays on screen until the settled task is merged, then goes with it (AGUI F4: no flicker at the end)", async () => {
+		crew.selected = { hostKey: "ssh:new", crewmateId: "crewmate-1" };
+		crew.tasks = [{ ...task("running"), ts: 1_700_000_000_000 }];
+		for (const c of chunks.slice(0, 2)) await crew["onHostEvent"](c);
+		const settled = {
+			ev: "crew_run",
+			crewmate_id: "crewmate-1",
+			task_id: "task-1",
+			seq: 7,
+			ts: 1,
+			event: { type: "phase", phase: "done" },
+		};
+		await crew["onHostEvent"](settled);
+		// The run says done, the task is still read as running: the text is all the thread has to show.
+		expect(crew.texts["task-1"].messages[0].text).toBe("Looking at the failing tests, ");
+		// The settled task arrives: the reply replaces the text in the one write.
+		tasksState = "done";
+		await crew.loadTasks();
+		expect(crew.tasks[0].state).toBe("done");
+		expect(crew.texts["task-1"]).toBeUndefined();
+		tasksState = "running";
+		crew.selected = null;
+		crew.tasks = [];
 	});
 
 	test("a chunk that skips reads what hostd holds from where the desktop is", async () => {

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { describe, expect, test } from "bun:test";
-import { stepGroups, stepPhrase, workingLabel, idleWords } from "./stepPhrase.ts";
+import { stepGroups, stepPhrase, workingLabel, workingLine } from "./stepPhrase.ts";
 
 // A step is what hostd records per tool call: "<tool> <first string argument>" (crates/atlas-host/src/crew/runner.rs).
 // The working line shows it as a short phrase, so the user sees what the crewmate is doing, not just "Working".
@@ -31,9 +31,31 @@ describe("stepPhrase", () => {
 		expect(stepPhrase("glob **/*.svelte")).toBe("Looking for files");
 	});
 
+	test("web search and fetch say Searching the web", () => {
+		expect(stepPhrase("WebSearch how to use Svelte 5 runes")).toBe("Searching the web");
+		expect(stepPhrase("websearch query")).toBe("Searching the web");
+		expect(stepPhrase("WebFetch https://example.com")).toBe("Searching the web");
+		expect(stepPhrase("web_search query")).toBe("Searching the web");
+		expect(stepPhrase("web_fetch url")).toBe("Searching the web");
+	});
+
+	// Seen on a real crew server: Claude Code's plan tool showed as "Using todowrite" under the checklist it fills.
+	test("every engine's plan tool says Updating the plan", () => {
+		for (const call of ["TodoWrite", "todowrite", "update_plan", "todo start"]) {
+			expect(stepPhrase(call)).toBe("Updating the plan");
+		}
+	});
+
+	test("Task and dispatch say Delegating", () => {
+		expect(stepPhrase("Task run the tests")).toBe("Delegating");
+		expect(stepPhrase("task fix the bug")).toBe("Delegating");
+		expect(stepPhrase("dispatch worker")).toBe("Delegating");
+	});
+
 	test("a tool it does not know still reads as a sentence, never a raw id", () => {
 		expect(stepPhrase('mcp__linear__save_issue {"x":1}')).toBe("Using save issue");
-		expect(stepPhrase("todo")).toBe("Using todo");
+		// (`todo` was the example here; it is omp's plan tool, named above.)
+		expect(stepPhrase("lsp")).toBe("Using lsp");
 	});
 
 	test("nothing yet is the plain working line", () => {
@@ -42,7 +64,7 @@ describe("stepPhrase", () => {
 	});
 });
 
-// Between tool calls the agent is thinking: the line cycles through short verbs instead of freezing on one phrase.
+// The working line says what is really going on: no clock picks its words.
 describe("workingLabel", () => {
 	const at = (s: number) => s * 1000;
 
@@ -50,20 +72,63 @@ describe("workingLabel", () => {
 		expect(workingLabel("Read src/app.ts", at(10), at(11))).toBe("Reading app.ts");
 	});
 
-	test("after a few quiet seconds it cycles idle words, changing every few seconds", () => {
-		const a = workingLabel("Read src/app.ts", at(10), at(16));
-		const b = workingLabel("Read src/app.ts", at(10), at(20));
-		expect(idleWords()).toContain(a);
-		expect(idleWords()).toContain(b);
-		expect(a).not.toBe(b);
+	test("a step that is no longer fresh, and no step at all, are the one honest word, never a rotating made-up one", () => {
+		for (const now of [at(16), at(20), at(300)]) {
+			expect(workingLabel("Read src/app.ts", at(10), now)).toBe("Thinking");
+		}
+		expect(workingLabel(undefined, undefined, at(1))).toBe("Thinking");
+	});
+});
+
+describe("workingLine", () => {
+	const run = (extra = {}) => ({ seq: 9, gen: 0, rows: [], approvals: [], ...extra });
+	const row = (extra = {}) => ({
+		seq: 2,
+		callId: "c1",
+		tool: "Bash",
+		summary: "cargo test -p atlas-host",
+		status: "running",
+		startedAt: 5000,
+		...extra,
+	});
+	const now = 20_000;
+
+	test("a call held for the person's OK comes first, even over a running tool and a question", () => {
+		const held = { req: "r", tool: "Bash", seq: 3, heldAt: 7000, expiresAt: 0 };
+		const line = workingLine({ run: run({ rows: [row()], approvals: [held] }), asking: true, now });
+		expect(line).toEqual({ label: "Waiting for your OK to run Bash", waiting: true, since: 7000 });
+		// The prompt reaches the view before the run event says anything: the tool is the one it names.
+		expect(workingLine({ heldTool: "mcp__atlas__capture", asking: false, now }).label).toBe(
+			"Waiting for your OK to run capture",
+		);
+		expect(workingLine({ run: run({ phase: "waiting", waitingOn: "call" }), asking: false, now }).label).toBe(
+			"Waiting for your OK to run a call",
+		);
 	});
 
-	test("with no step yet it starts cycling right away", () => {
-		expect(idleWords()).toContain(workingLabel(undefined, undefined, at(1)));
+	test("then a question it asked, then delegated work: both are waiting, not working", () => {
+		expect(workingLine({ asking: true, now })).toEqual({ label: "Has a question for you", waiting: true });
+		expect(
+			workingLine({ run: run({ phase: "waiting", waitingOn: "question" }), asking: false, now }).label,
+		).toBe("Has a question for you");
+		expect(workingLine({ run: run({ phase: "waiting", waitingOn: "child" }), asking: false, now })).toEqual({
+			label: "Waiting for delegated work",
+			waiting: true,
+		});
 	});
 
-	test("the same moment always gives the same word (no flicker on re-render)", () => {
-		expect(workingLabel(undefined, undefined, at(7))).toBe(workingLabel(undefined, undefined, at(7)));
+	test("then the tool it is in the middle of, in plain words, with when it began", () => {
+		const line = workingLine({ run: run({ rows: [row()] }), asking: false, now });
+		expect(line).toEqual({ label: "Running the tests", since: 5000, waiting: false });
+	});
+
+	test("with nothing going on, the legacy step while fresh, else one word", () => {
+		expect(
+			workingLine({ run: run(), asking: false, step: "Read src/a.ts", stepAt: now - 1000, now }).label,
+		).toBe("Reading a.ts");
+		expect(workingLine({ run: run({ rows: [row({ status: "ok" })] }), asking: false, now }).label).toBe(
+			"Thinking",
+		);
 	});
 });
 

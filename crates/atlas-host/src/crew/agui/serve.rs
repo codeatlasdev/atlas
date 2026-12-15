@@ -32,6 +32,7 @@ use super::tokens::{Refused, Scope, Token, Tokens};
 use super::types::{Body, Event, Message, RunAgentInput};
 use crate::crew::policy::Origin;
 use crate::crew::store::{Task, TaskAction, TaskState};
+use crate::crew::stream::Chunk;
 use crate::paths;
 use crate::server::Hub;
 
@@ -1257,6 +1258,8 @@ async fn stream_task(
     let (write, lifetime) = limits();
     // Subscribed before the stored events are read: nothing falls between the two.
     let mut rx = hub.crew.runs.subscribe();
+    let mut trx = hub.crew.streams.subscribe();
+    let mut pending: VecDeque<Arc<Chunk>> = VecDeque::new();
     let stored: Vec<(u64, Value)> = hub
         .crew
         .store
@@ -1278,6 +1281,21 @@ async fn stream_task(
     for (seq, ev) in &stored {
         batches.push((*seq, proj.push(*seq, ev, &src)));
         seen = seen.max(*seq);
+    }
+    // The reply as far as it is written, for a watcher that joins mid-message: text is never stored, hostd holds it.
+    if let Ok(held) = hub.crew.streams.since(hub, ctx.crewmate_id, task_id, None) {
+        let mut caught_up = vec![];
+        for m in held["messages"].as_array().into_iter().flatten() {
+            caught_up.extend(proj.chunk(&Chunk {
+                task_id: task_id.to_string(),
+                message_id: m["message_id"].as_str().unwrap_or_default().to_string(),
+                offset: m["start"].as_u64().unwrap_or(0) as usize,
+                text: m["text"].as_str().unwrap_or_default().to_string(),
+                after_seq: seen,
+                end: m["ended"].as_bool().unwrap_or(false),
+            }));
+        }
+        batches.push((seen, caught_up));
     }
     // What goes out of the replay: an own request's events (after `after_seq`); else the current run, from its start
     // or, with `Last-Event-ID`, from RUN_STARTED and what came after that id.
@@ -1355,18 +1373,21 @@ async fn stream_task(
             json!({"token": ctx.token.prefix, "task_id": task_id, "reason": reason}),
         );
     };
+    let slow = |missed: u64| {
+        // Too slow: the stream ends with no terminal event (a truncation, honestly), and says why.
+        hub.crew.audit.record(
+            Some(ctx.crewmate_id),
+            "agui_stream_dropped",
+            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": "slow", "missed": missed}),
+        );
+    };
     loop {
-        tokio::select! {
+        let (seq, evs) = tokio::select! {
             fed = rx.recv() => {
                 let fed = match fed {
                     Ok(f) => f,
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        // Too slow: the stream ends with no terminal event (a truncation, honestly), and says why.
-                        hub.crew.audit.record(
-                            Some(ctx.crewmate_id),
-                            "agui_stream_dropped",
-                            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": "slow", "missed": n}),
-                        );
+                        slow(n);
                         return;
                     }
                     Err(_) => return,
@@ -1374,42 +1395,86 @@ async fn stream_task(
                 if fed.task_id != task_id || fed.seq <= seen.max(after_seq) {
                     continue;
                 }
-                seen = fed.seq;
-                let evs = proj.push(fed.seq, &fed.event, &src);
-                for e in &evs {
-                    // A token revoked meanwhile gets no further event.
-                    if !live(ctx) {
-                        dropped("token");
-                        return;
-                    }
-                    if !put(&mut sock, frame(fed.seq, e).as_bytes(), write).await {
-                        dropped("write");
-                        return;
-                    }
-                    if terminal(e) {
-                        let _ = sock.shutdown().await;
-                        return;
+                // The text written before this event goes before it, what was written after it goes after.
+                loop {
+                    match trx.try_recv() {
+                        Ok(c) if c.task_id == task_id => pending.push_back(c),
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => {
+                            slow(n);
+                            return;
+                        }
+                        Err(_) => break,
                     }
                 }
+                let mut evs = release(&mut pending, &mut proj, fed.seq - 1);
+                evs.extend(proj.push(fed.seq, &fed.event, &src));
+                seen = fed.seq;
+                evs.extend(release(&mut pending, &mut proj, seen));
+                (fed.seq, evs)
+            }
+            c = trx.recv() => {
+                let c = match c {
+                    Ok(c) => c,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        slow(n);
+                        return;
+                    }
+                    Err(_) => return,
+                };
+                if c.task_id != task_id {
+                    continue;
+                }
+                // A chunk written after an event this loop has not taken yet waits for it.
+                pending.push_back(c);
+                (seen, release(&mut pending, &mut proj, seen))
             }
             _ = check.tick() => {
                 if !live(ctx) {
                     dropped("token");
                     return;
                 }
+                continue;
             }
             _ = keep_alive.tick() => {
                 if !put(&mut sock, b": keep-alive\n\n", write).await {
                     dropped("write");
                     return;
                 }
+                continue;
             }
             _ = &mut ends => {
                 dropped("lifetime");
                 return;
             }
+        };
+        for e in &evs {
+            // A token revoked meanwhile gets no further event.
+            if !live(ctx) {
+                dropped("token");
+                return;
+            }
+            if !put(&mut sock, frame(seq, e).as_bytes(), write).await {
+                dropped("write");
+                return;
+            }
+            if terminal(e) {
+                let _ = sock.shutdown().await;
+                return;
+            }
         }
     }
+}
+
+/// The chunks at the head of `pending` that were written at or before event `upto`, projected.
+fn release(pending: &mut VecDeque<Arc<Chunk>>, proj: &mut Projector, upto: u64) -> Vec<Event> {
+    let mut out = vec![];
+    while pending.front().is_some_and(|c| c.after_seq <= upto) {
+        if let Some(c) = pending.pop_front() {
+            out.extend(proj.chunk(&c));
+        }
+    }
+    out
 }
 
 /// Whether the stream's token still opens anything.

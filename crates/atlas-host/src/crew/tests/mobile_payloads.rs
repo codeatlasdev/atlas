@@ -259,6 +259,12 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     let dir = tmp.path().join("hostd");
     use_agent_bin(&fake_agent(tmp.path(), "claude", "sleep 600"));
     let client = daemon(&dir).await;
+    // The run events of the wait too: the desktop reads what the task waits on (`phase waiting on=question`) from them.
+    client
+        .call("push_wants", json!({"caps": ["crew_run_events"]}))
+        .await
+        .expect("push_wants");
+    let mut run = client.events();
     let id = create_crewmate(&client, "Asker").await;
     let task = send(&client, &id, "pick a deploy target", false).await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
@@ -327,6 +333,31 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     );
 
     super::contract::check("crewmate_task_ask.json", &waiting);
+
+    // The run of that wait as the desktop is pushed it: the task waits on a question, then runs again once answered.
+    let mut lines: Vec<Value> = vec![];
+    let drained = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        loop {
+            let ev = run.recv().await.expect("events");
+            if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
+                lines.push((*ev).clone());
+                let waited = lines.iter().any(|l| l["event"]["on"] == "question");
+                if waited && ev["event"]["phase"] == "running" {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(
+        drained.is_ok(),
+        "the wait never ended in the run events: {lines:#?}"
+    );
+    super::run_events::fixture(
+        "crew_run_question.json",
+        &json!(lines),
+        &[(&id, "crewmate-fixture"), (&task, "task-asking")],
+    );
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
 }

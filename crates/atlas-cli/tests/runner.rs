@@ -95,10 +95,25 @@ actions:
         self.root().join(".logs/atlas.sock")
     }
 
-    /// Runner pid from the status file (None when not running).
-    fn runner_pid(&self) -> Option<i64> {
+    /// The pid in the status file, read once (`None` when there is no file, or no pid in it).
+    fn status_pid(&self) -> Option<i64> {
         let text = std::fs::read_to_string(self.root().join(".logs/.tui-status.json")).ok()?;
         serde_json::from_str::<Value>(&text).ok()?["pid"].as_i64()
+    }
+
+    /// The runner's pid once its status file has one. `dev --detach` returns when the control socket answers; the
+    /// status file is written after that, by the runner's first event or heartbeat (#1277): reading it once raced.
+    fn runner_pid(&self) -> Option<i64> {
+        let deadline = Instant::now() + HANG;
+        loop {
+            if let Some(pid) = self.status_pid() {
+                return Some(pid);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -109,7 +124,7 @@ impl Drop for Project {
             .env("ATLAS_LANG", "en")
             .args(["down", "--dir", self.root().to_str().unwrap()])
             .output();
-        if let Some(pid) = self.runner_pid()
+        if let Some(pid) = self.status_pid()
             && alive(pid)
         {
             unsafe { libc_kill(pid as i32, 9) };

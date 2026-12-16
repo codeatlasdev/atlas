@@ -1434,6 +1434,13 @@ async fn handle_capture(
         Ok(t) => t,
         Err(e) => return e,
     };
+    // The tree the agent works in: its screenshots are copied there for it to open.
+    let work = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .ok()
+        .map(|c| crate::crew::approval::work_dir_of(hub, &c, Some(&task_id)));
     tool_reply(
         crate::crew::capture::handle_with(
             &hub.crew.dir,
@@ -1442,6 +1449,7 @@ async fn handle_capture(
             &task_id,
             &v["args"],
             Some(hub.crew.audit.clone()),
+            work.as_deref(),
         )
         .await,
     )

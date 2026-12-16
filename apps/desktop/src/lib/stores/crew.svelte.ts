@@ -39,7 +39,7 @@ import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
 import { errText } from "#lib/api.ts";
-import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
+import { normalizeTask, withParkedTask, withSettledTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
 import {
@@ -1256,7 +1256,7 @@ class CrewStore {
 		const c = this.servers
 			.find((h) => h.key === this.selected!.hostKey)
 			?.crewmates.find((b) => b.id === this.selected!.crewmateId);
-		return c && withParkedTask(c, this.tasks);
+		return c && withSettledTask(withParkedTask(c, this.tasks), this.tasks);
 	}
 
 	/** All crewmates across all hosts, flat. */

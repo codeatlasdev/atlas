@@ -323,10 +323,11 @@ pub async fn handle(
     task_id: &str,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    handle_with(hostd_dir, store, crewmate_id, task_id, args, None).await
+    handle_with(hostd_dir, store, crewmate_id, task_id, args, None, None).await
 }
 
-/// [`handle`], recording what a capture learns about its browser in `audit`.
+/// [`handle`], recording what a capture learns about its browser in `audit`, and copying the screenshots into
+/// `work_dir` (the agent's work tree) so each shot's `path` is a file the agent can open at once.
 pub(crate) async fn handle_with(
     hostd_dir: &Path,
     store: &CrewStore,
@@ -334,6 +335,7 @@ pub(crate) async fn handle_with(
     task_id: &str,
     args: &serde_json::Value,
     audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
+    work_dir: Option<&Path>,
 ) -> Result<serde_json::Value, String> {
     let dom_dir = task_dom_dir(store, crewmate_id, task_id)?;
     let mut spec = Spec::from_args(args)?;
@@ -349,6 +351,10 @@ pub(crate) async fn handle_with(
     let paths: Vec<PathBuf> = captured.files.iter().map(|(_, p)| p.clone()).collect();
     let names = attach_captures(store, crewmate_id, task_id, &paths)
         .map_err(|e| format!("capture: cannot keep the screenshots: {e}"))?;
+    // The agent's own copies, there before the answer is: it opens them by path instead of looking for them.
+    let staged = work_dir.map_or_else(Vec::new, |w| {
+        crate::crew::attachments::stage_named(store, crewmate_id, task_id, &names, w)
+    });
     // The DOM reports and the findings are JSON, not images: they are kept in the task's own `dom/`
     // folder (the scratch dir goes away with this call), never as attachments.
     let mut kept: std::collections::BTreeMap<PathBuf, String> = Default::default();
@@ -381,9 +387,12 @@ pub(crate) async fn handle_with(
             let mut shot = json!({
                 "engine": c.engine.as_str(), "width": c.width, "theme": c.theme.as_str(),
                 "name": name,
-                // Where the agent opens it: its copy in the work dir (staged when the task starts again).
-                "path": format!("{}/{task_id}/{name}", crate::crew::attachments::WORK_SUBDIR),
             });
+            // Where the agent opens it: its copy in the work dir, relative to it. Only a file that is there.
+            let rel = format!("{}/{task_id}/{name}", crate::crew::attachments::WORK_SUBDIR);
+            if staged.contains(&rel) {
+                shot["path"] = json!(rel);
+            }
             if let Some((_, p)) = captured.doms.iter().find(|(dc, _)| dc == c) {
                 shot["dom"] = json!(kept[p]);
                 shot["dom_path"] = json!(dom_dir.join(&kept[p]));
@@ -401,6 +410,11 @@ pub(crate) async fn handle_with(
         })
         .collect();
     let mut out = json!({"url": spec.url, "visited": shots.len(), "shots": shots});
+    if !staged.is_empty() {
+        out["note"] = json!(
+            "Every screenshot is saved in your working directory at its `path` (relative to it): open them with your file-reading tool, no search is needed. They are also attached to this task, where the person sees them."
+        );
+    }
     // Whether Chromium ran in its own sandbox (only a runner that ran as the crewmate says).
     if !captured.sandbox.is_empty() {
         out["sandbox"] = json!(captured.sandbox);

@@ -358,7 +358,8 @@
 			{@render avatar(true)}
 			<div class="msg-in-body">
 				<TaskReply task={t} {chat} />
-				{#if agentImages.length}
+				<!-- With a review the captures are in its card (a gallery with a full-size viewer); only without it do they sit here. -->
+				{#if agentImages.length && !review?.captures?.length}
 					<TaskImages
 						attachments={agentImages}
 						taskId={t.id}
@@ -367,7 +368,7 @@
 						align="start"
 					/>
 				{/if}
-				{#if review}<TaskReview {review} />{/if}
+				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
 			</div>
 		</div>
@@ -376,7 +377,7 @@
 			{@render avatar(true)}
 			<div class="msg-in-body">
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
-				{#if review}<TaskReview {review} />{/if}
+				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "cancelled"}
@@ -396,7 +397,7 @@
 					{now}
 					keepText
 				/>
-				{#if review}<TaskReview {review} />{/if}
+				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
 				<TaskRetryActions task={t} {crewmate} {hostKey} {chat} />
 			</div>
 		</div>

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../testdata/crew/crewmate_tasks.json" with { type: "json" };
 import { queuedLabel } from "./board/boardText.ts";
-import { normalizeCrewmate, normalizeTask, withParkedTask } from "./wire.ts";
+import { normalizeCrewmate, normalizeTask, withParkedTask, withSettledTask } from "./wire.ts";
 
 // The fixture is what hostd serializes for `crewmate_tasks` (the Rust contract test writes it), so these run the real
 // wire JSON through the boundary instead of a hand-written mock.
@@ -128,5 +128,45 @@ describe("a crewmate parked on a card is never shown as working", () => {
 		expect(withParkedTask(base, tasks).state).toBe("needs_you");
 		expect(withParkedTask(base, tasks.slice(1)).state).toBe("working");
 		expect(withParkedTask({ ...base, state: "idle" }, tasks).state).toBe("idle");
+	});
+});
+
+// Dogfood round 3 (B-G4): after Stop the thread already showed the review card while the header kept "Working" until the
+// crewmate list was read again. The header follows the task the thread shows.
+describe("a crewmate whose running task already ended is not shown as working", () => {
+	const base = {
+		id: "c1",
+		name: "Ana",
+		role: "",
+		agent: "claude",
+		approval: "ask",
+		state: "working",
+		queued: 0,
+		running_task: { id: "t1", pane: "p1" },
+	};
+
+	for (const state of ["cancelled", "done", "failed"]) {
+		test(`${state}: idle at once, no running task`, () => {
+			const out = withSettledTask(base, [{ id: "t1", state }]);
+			expect(out.state).toBe("idle");
+			expect(out.running_task).toBeUndefined();
+		});
+	}
+
+	test("a task still running, or one this chat has not loaded, changes nothing", () => {
+		expect(withSettledTask(base, [{ id: "t1", state: "running" }])).toBe(base);
+		expect(withSettledTask(base, [{ id: "other", state: "cancelled" }])).toBe(base);
+		expect(withSettledTask(base, [])).toBe(base);
+	});
+
+	test("with a queued task behind it the crewmate stays working (the next one starts), without the ended one", () => {
+		const out = withSettledTask({ ...base, queued: 1 }, [{ id: "t1", state: "cancelled" }]);
+		expect(out.state).toBe("working");
+		expect(out.running_task).toBeUndefined();
+	});
+
+	test("a crewmate that needs you keeps saying so", () => {
+		const out = withSettledTask({ ...base, state: "needs_you" }, [{ id: "t1", state: "cancelled" }]);
+		expect(out.state).toBe("needs_you");
 	});
 });

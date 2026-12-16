@@ -252,10 +252,25 @@ pub(crate) fn stage(
     task: &super::store::Task,
     work_dir: &Path,
 ) -> Vec<String> {
+    let names: Vec<&str> = task.attachments.iter().map(|a| a.name.as_str()).collect();
+    stage_named(store, crewmate_id, &task.id, &names, work_dir)
+}
+
+/// [`stage`] for the stored images of task `task_id` called `names` only: what the `capture` tool just took, so
+/// the paths it answers with are files already, not after the next start. `names` are the task's recorded names
+/// (never joined to a path as given by a client: they come from [`store_agent`]).
+pub(crate) fn stage_named<S: AsRef<str>>(
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    names: &[S],
+    work_dir: &Path,
+) -> Vec<String> {
     let mut staged = vec![];
-    for a in &task.attachments {
-        let src = task_dir(store, crewmate_id, &task.id).join(&a.name);
-        let rel = format!("{WORK_SUBDIR}/{}/{}", task.id, a.name);
+    for name in names {
+        let name = name.as_ref();
+        let src = task_dir(store, crewmate_id, task_id).join(name);
+        let rel = format!("{WORK_SUBDIR}/{task_id}/{name}");
         // The checkout is the crewmate's: every component is opened without following a link (N5).
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         let copied = std::fs::File::open(&src)
@@ -263,10 +278,7 @@ pub(crate) fn stage(
         match copied {
             Ok(()) => staged.push(rel),
             // i18n-ignore: log
-            Err(e) => eprintln!(
-                "atlas crew: attachment {} of task {} not staged: {e}",
-                a.name, task.id
-            ),
+            Err(e) => eprintln!("atlas crew: attachment {name} of task {task_id} not staged: {e}"),
         }
     }
     if !staged.is_empty() {

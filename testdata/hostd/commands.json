@@ -283,6 +283,7 @@
     "crew_engine_status": {
       "optional": [
         "crewmate",
+        "engine",
         "refresh"
       ],
       "required": []

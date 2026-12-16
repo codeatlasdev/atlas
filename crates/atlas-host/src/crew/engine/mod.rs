@@ -423,8 +423,10 @@ fn engine_error_codes_fixture_is_every_code() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/crew/engine_error_codes.json");
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        // tree-access: writes a file of this repository (the fixture the clients read), never a crewmate's tree
         std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
     }
+    // tree-access: reads a file of this repository (the fixture the clients read), never a crewmate's tree
     let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
         "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host engine_error_codes_fixture",
     ))

@@ -85,6 +85,7 @@ async fn turn(kind: &str, stream: &str, then: &str, session: CrewmateSession) ->
         provider: None,
         base_url: None,
         model: None,
+        settings: Default::default(),
     };
     let result = run_turn(TurnCtx {
         engine: &engine,

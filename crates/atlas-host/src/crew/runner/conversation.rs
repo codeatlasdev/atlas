@@ -722,6 +722,16 @@ impl Turn<'_> {
                 crewmate.id, self.pane_key
             );
         }
+        // What the engine ran the session at (omp reports it), for `crewmate_list`: the owner's setting can differ from it.
+        if let Some(seen) = &turn.observed
+            && let Err(e) = hub.crew.store.save_engine_observed(&crewmate.id, seen)
+        {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {}: cannot save what its engine ran at: {e}",
+                crewmate.id
+            );
+        }
         #[cfg(test)]
         {
             let hook = super::testing::TEST_AFTER_SESSION_SAVED.lock().clone();

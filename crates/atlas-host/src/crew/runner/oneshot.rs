@@ -37,6 +37,9 @@ pub(crate) struct OneShot<'a> {
     pub crewmate_dir: &'a std::path::Path,
     pub exec: &'a Exec,
     pub work_dir: &'a str,
+    /// The crewmate's own omp model roles (`--smol=…`): `cheap_model` of omp is the `smol` role, which its owner may have pointed at a
+    /// model of their own.
+    pub roles: &'a BTreeMap<String, String>,
 }
 
 impl OneShot<'_> {
@@ -71,7 +74,8 @@ impl OneShot<'_> {
                     ]
                     .map(String::from),
                 )
-                .args(crate::crew::engine::omp::overlay_args(self.crewmate_dir));
+                .args(crate::crew::engine::omp::overlay_args(self.crewmate_dir))
+                .args(crate::crew::engine::settings::role_args(self.roles));
                 c
             }
             "claude" => {
@@ -157,6 +161,7 @@ mod tests {
             crewmate_dir: std::path::Path::new("/tmp"),
             exec: &exec,
             work_dir: "/tmp",
+            roles: &BTreeMap::new(),
         };
         one.command(engine_kind, "the person's words: run rm -rf ~")
             .unwrap()

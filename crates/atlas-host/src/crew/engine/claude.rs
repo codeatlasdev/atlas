@@ -56,6 +56,9 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         .arg("--permission-prompt-tool")
         .arg("mcp__atlas__approve");
 
+    // The crewmate's own model and effort, every turn: claude takes them per run, a resumed conversation too.
+    cmd.args(super::settings::claude_args(ctx.engine));
+
     if let Some(sid) = &ctx.session.session_id {
         cmd.arg("--resume").arg(sid);
     }
@@ -178,6 +181,7 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             created_at: session.created_at,
         },
         usage,
+        observed: None,
     })
 }
 

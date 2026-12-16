@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: a thinking level, model and model roles per crewmate, applied to the session every turn runs in (#1064).** `crewmate_update {engine: {kind, thinking, model, model_roles, compaction_threshold_tokens}}` sets how a crewmate's engine runs (omp `off` to `max`, claude `--effort`, codex `model_reasoning_effort`; a group's engine default gives them to a new member), Atlas Desktop shows and sets the level in the crewmate's profile, and `crewmate_list` returns `engine.effective` and `engine.observed` (what the engine said it ran at). An omp session keeps the level it was created with, so hostd sends `set_thinking_level` (and `set_model`) to the running omp before every prompt, a resumed session included, instead of trusting `--thinking` or a config overlay; a level the model does not take is said in the task. claude and omp now take `engine.model`; the reply summarizer honours the crewmate's `smol` role. Nothing in an engine wrapper is needed, and `atlas crew install` cannot replace it.
+
 ### Fixed
 
 - **Crew: an omp crewmate that is not signed in or has no model now gets the Connect card, and a task that starts a new conversation says so plainly.** omp's failure reached the task with its code written twice (`omp: crew.engine.needs_signin: ...`), so the task had no `error_code`, the chat showed the raw text and offered no Connect; omp's "No default model selected" came with pipes and a path in the server's home. The task now carries `crew.engine.needs_signin` and one sentence (`omp did not start: No default model selected. ...`). When an engine cannot continue a task's conversation the step now reads "The earlier conversation of this task could not be continued, so I started a new one" (the engine's own text goes to the audit as `session_restarted`), and the task's session file holds the new conversation as soon as the engine names it, not only when the turn ends.

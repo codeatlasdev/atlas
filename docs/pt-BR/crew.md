@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "2ddaa9164c4d266f4af8ea6dbae247b829400fcf"
+source_sha: "4fc65fc804369a65a6c1f06f8f3ae348857fabf6"
 translation: machine
 ---
 
@@ -197,7 +197,7 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 
 - **name**: de 1 a 40 caracteres.
 - **role**: até 2000 caracteres, adicionado antes de cada tarefa como contexto.
-- **agent**: `omp`, `claude`, `codex` ou `opencode`, com modelo e provedor opcionais.
+- **agent**: `omp`, `claude`, `codex` ou `opencode`, com modelo e provedor opcionais, e [ajustes do engine](#ajustes-do-engine-nível-de-raciocínio-modelo-papéis-de-modelo) (nível de raciocínio).
 - **mode** (`approval` em versões antigas): `ask`, `edits` ou `bypass`; veja [Modos de permissão](#modos-de-permissão). Onde funciona depende de como o crewmate roda. Em um terminal (sem `engine` definido), o Claude Code e o Codex perguntam pelo hook deles, e o omp por uma extensão de aprovação que o Atlas grava na pasta do crewmate (nega por padrão: um erro ou timeout nega a chamada). Com um `engine` headless, `claude` e `omp` perguntam por conta própria, e o hostd fica na frente de `codex` e `opencode` ([Engines atrás do portão](#engines-atrás-do-portão)): os quatro aceitam `ask`, `edits` e `bypass` (`approval_supported: true` em `crewmate_list`).
 - **project**: uma URL Git (clonada uma vez por servidor e baixada com checkout como uma worktree por crewmate) ou um caminho no servidor. Pasta de trabalho padrão: `<crewmate dir>/work`. Um crewmate que roda como seu próprio usuário Linux só pode trabalhar em um projeto Git ou em uma pasta dentro do próprio diretório: `crewmate_create` e `crewmate_update` recusam qualquer outra pasta com `crew.project.folder_outside` (`args: {path}`); dê a ele uma URL Git. `crewmate_update {project: null}` desvincula o projeto (sem `project`, ele fica como está). Um crewmate que recebeu uma pasta assim antes dessa regra tem cada tarefa encerrada antes de iniciar o agente, com o mesmo código em `error_code`.
 - **memory**: um arquivo markdown (até 64 KiB) que o agente lê e edita entre tarefas.
@@ -281,6 +281,21 @@ Um crewmate roda uma tarefa por vez, a menos que tenha `concurrency` (`crewmate_
 Uma tarefa é um prompt (e, opcionalmente, [imagens](#imagens-nas-tarefas)). Origens: `mobile`, `desktop`, `telegram`, `routine`, `trigger`. Um crewmate roda uma tarefa por vez (em um pty ou como turnos de engine headless); as demais ficam na fila. Uma tarefa espera na fila enquanto o crewmate dela roda outra e também enquanto o servidor já roda `max_agents` agentes (a tarefa mostra `waiting_for: "server busy"`, ou `"group busy"` quando são as [vagas do grupo](#vagas-de-agente-e-limites-de-memória-por-grupo-e-por-crewmate) que estão ocupadas, e o chat também); uma tarefa que só espera por você (um login do GitHub, um card de ação) não ocupa vaga de agente. O checkout do projeto faz parte da tarefa: cada chamada `git` tem prazo de 120 s e é encerrada junto com os processos que iniciou, o lock de checkout é por repositório (dois repositórios fazem checkout ao mesmo tempo) e cancelar a tarefa durante o checkout a interrompe e nunca inicia o agente. Uma tarefa termina em `done`, `failed` ou `cancelled`, com limite rígido de 2 horas (o agente e os processos que ele iniciou são encerrados ao passar disso). Os prompts têm de 1 a 20000 caracteres (contados como caracteres, não bytes; os maiores são recusados, inclusive pelo Telegram), e nomes e roles têm o mesmo limite. Enquanto trabalha, os passos que o agente reporta aparecem ao vivo no chat, agrupados sob o título que ele mesmo definiu.
 
 Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conectar o GitHub, fornecer um segredo, responder a uma pergunta, escolher uma opção, fazer o login de um engine, decidir sobre um trabalho que as [proteções](#proteções-contra-o-próprio-agente) recusaram ou mostrar uma [tarefa de UI](#tarefas-de-ui-e-prova) que voltou sem prova, ou responder a uma [aprovação suspensa](#aprovacoes-duraveis). As respostas passam por `crewmate_action_answer`; todo card de escolha (uma ação `choose` e uma pergunta `ask_user`) termina com uma opção **Outro…** que o Desktop e o Mobile adicionam por conta própria, seja qual for a oferta do agente: ela abre um campo, escolhê-la não envia nada, um texto vazio ou só com espaços não pode ser enviado, e o texto digitado vai ao agente como a resposta (`crewmate_action_answer {value}` para um `choose`, `crewmate_answer {text}` para um `ask_user`; o hostd aceita qualquer texto, então nenhum cliente ou servidor precisa ser atualizado). Prompts de permissão e aprovação e os outros cards de ação nunca a recebem. Um segredo é gravado no `secrets.json` do crewmate e nunca fica salvo na tarefa. Um agente propõe uma ação terminando o turno com uma linha `ATLAS_ACTION: {...}`.
+
+### Ajustes do engine: nível de raciocínio, modelo, papéis de modelo
+
+O `engine` de um crewmate traz, além do tipo, como o engine roda: `thinking` (o nível de raciocínio), `model` e, no omp, `model_roles` (`smol`, `slow`, `plan`: o modelo de cada papel) e `compaction_threshold_tokens` (de 10.000 a 10.000.000: o omp compacta a conversa quando ela passa disso). Todos são opcionais; ausente significa o padrão do engine. Defina com `crewmate_update {id, engine: {kind, thinking, ...}}` (só o dono; o engine é substituído por inteiro, então envie o que deve ficar) ou ao criar o crewmate; o Atlas Desktop define o nível no perfil do crewmate (**Nível de raciocínio**), e o padrão de engine de um grupo (`group_defaults_set`) passa esses ajustes a um novo membro que não informa os seus.
+
+| engine | `thinking` aceita | como o hostd aplica |
+|---|---|---|
+| `omp` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `auto` | `--thinking` e o RPC `set_thinking_level` na sessão viva antes de cada prompt |
+| `claude` | `low`, `medium`, `high`, `xhigh`, `max` | `--effort` em toda execução |
+| `codex` | `minimal`, `low`, `medium`, `high`, `xhigh` | `-c model_reasoning_effort` em toda execução |
+| `opencode` | nada a definir | |
+
+**Vale para uma sessão já em andamento.** Uma sessão do omp guarda o nível com que foi criada: o `defaultThinkingLevel` de um overlay de config não é lido, e um nível guardado na sessão vence a config. Por isso o hostd não confia no argv: a cada turno, inclusive um retomado (resposta a um card, acompanhamento, reinício), ele envia `set_thinking_level` (e `set_model` para um nome `provider/model`) ao omp em execução e só envia o prompt depois que os dois foram respondidos. Um modelo que o omp não tem encerra o turno com `crew.engine.model_unavailable` antes de qualquer chamada ao modelo. claude e codex recebem suas flags em toda execução, retomada ou não. Atualizar o hostd nunca substitui esses ajustes: eles ficam no registro do crewmate, não num wrapper do engine.
+
+**O nível em uso é visível.** `crewmate_list` retorna `engine: {kind, model?, thinking?, model_roles?, compaction_threshold_tokens?, thinking_levels, effective: {thinking?, model?}, observed?: {thinking?, model?}}`: `effective` é o ajuste, senão o que o engine informou por último, e `observed` é o que o `get_state` do omp disse após o último turno. Um modelo limita um nível que ele não aceita (`xhigh` num modelo que vai até `high`): a tarefa então avisa num passo e `observed` mostra o nível em que realmente rodou. O resumo de resposta e a conversa de recrutamento são execuções avulsas com raciocínio desligado; elas respeitam `model_roles.smol` (o papel `smol` do omp é o modelo padrão delas).
 
 ### IDs de comando
 

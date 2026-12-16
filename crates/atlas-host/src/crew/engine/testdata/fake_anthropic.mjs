@@ -4,7 +4,7 @@
 // this file, decides what happens to each call (runs it, asks the permission-prompt tool, denies it). It prints its
 // port on the first line of stdout. argv[3], when given, is a file that gets one JSON line for each request of the agent: the
 // names of the tools it offered and what came back for each call so far (`results`: id, is_error, text), so a test can tell
-// whether the tool of a call was there to call and what it returned. The agent's request is the one that offers `Bash` (claude)
+// whether the tool of a call was there to call and what it returned, and the `model`, `thinking` and `effort` the request asked for. The agent's request is the one that offers `Bash` (claude)
 // or `bash` (omp). argv[4], when it is more than 0, is a model that keeps at it: a call whose result is an error (an engine that has
 // not mounted a server's tools yet answers "not found") is made again, argv[4] milliseconds later and up to 40 times, until one
 // returns; then the model ends its turn. argv[5], when given, is what each request reports as used, as JSON `{input, output,
@@ -43,6 +43,10 @@ http
         const text = (c) => (typeof c === "string" ? c : (c || []).map((x) => x.text ?? "").join(""));
         const entry = {
           offered: (j.tools || []).map((t) => t.name),
+          model: j.model ?? null,
+          // What the agent asked for as reasoning: omp sends `thinking` (and `output_config.effort`), claude `output_config.effort`.
+          thinking: j.thinking ?? null,
+          effort: j.output_config?.effort ?? null,
           results: results.map((r) => ({ id: r.tool_use_id, is_error: r.is_error === true, text: text(r.content) })),
         };
         fs.appendFileSync(log, JSON.stringify(entry) + "\n");

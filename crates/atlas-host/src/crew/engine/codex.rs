@@ -80,12 +80,15 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             cmd.env(k, v);
         }
     }
+    // The crewmate's reasoning effort goes with the gate's overrides: `-c` of this run, a resumed thread included.
+    let mut overrides = super::gate::codex_overrides(&ctx.engine.kind);
+    overrides.extend(super::settings::codex_args(ctx.engine));
     cmd.args(exec_args(
         ctx.session.session_id.as_deref(),
         &result_file,
         ctx.prompt,
         &ctx.mcp_server(),
-        &super::gate::codex_overrides(&ctx.engine.kind),
+        &overrides,
     ));
 
     // Prefix every item id with a turn-unique token so ids like `item_0`, `item_1` do not collide
@@ -196,6 +199,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             created_at: session.created_at,
         },
         usage,
+        observed: None,
     })
 }
 

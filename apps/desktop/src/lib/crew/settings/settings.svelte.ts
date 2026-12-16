@@ -11,7 +11,7 @@ import { modeOf } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, syncField, updateSavedRef } from "#lib/crew/settings/autosave.ts";
-import { engineWithModel, modelEditable } from "#lib/crew/profile/engine.ts";
+import { engineWith, modelEditable } from "#lib/crew/profile/engine.ts";
 import { checkName } from "#lib/crew/profile/name.ts";
 import { editMemoryItem, reinsertMemoryLine } from "#lib/crew/profile/memory.ts";
 import { upsertTrigger, withTriggerEnabled, withoutTrigger } from "#lib/crew/settings/triggers.ts";
@@ -40,6 +40,7 @@ export class CrewmateSettings {
 	readonly modelField = new AutosaveField();
 
 	readonly engineField = new AutosaveField();
+	readonly thinkingField = new AutosaveField();
 
 	role = $state("");
 	roleSaved = $state("");
@@ -89,6 +90,7 @@ export class CrewmateSettings {
 			this.nameField,
 			this.modelField,
 			this.engineField,
+			this.thinkingField,
 			this.roleField,
 			this.modeField,
 			this.shortRepliesField,
@@ -180,7 +182,7 @@ export class CrewmateSettings {
 			return;
 		}
 		const ok = await this.modelField.run(() =>
-			this.update(crewmate, { engine: engineWithModel(crewmate, attempted) }),
+			this.update(crewmate, { engine: engineWith(crewmate, { model: attempted }) }),
 		);
 		if (ok) this.modelSaved = attempted;
 	}
@@ -199,6 +201,17 @@ export class CrewmateSettings {
 		);
 		if (ok) this.model = this.modelSaved = "";
 		return ok;
+	}
+
+	/**
+	 * Set the reasoning level of the crewmate's engine (blank = the engine's own default). hostd applies it to the session
+	 * of every turn, a resumed one included; it is saved at once, a refusal leaves the level as it was.
+	 */
+	saveThinking(crewmate: Crewmate, level: string) {
+		if (this.thinkingField.status === "saving") return Promise.resolve(false);
+		return this.thinkingField.run(() =>
+			this.update(crewmate, { engine: engineWith(crewmate, { thinking: level }) }),
+		);
 	}
 
 	revertModel() {

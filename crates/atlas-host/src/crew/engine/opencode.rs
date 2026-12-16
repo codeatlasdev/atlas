@@ -188,6 +188,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             created_at: session.created_at,
         },
         usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
+        observed: None,
     })
 }
 

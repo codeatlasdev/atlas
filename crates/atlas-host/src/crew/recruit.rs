@@ -102,6 +102,7 @@ async fn speak(dir: &std::path::Path, turn: &Turn<'_>, timeout: Duration) -> Res
         crewmate_dir: dir,
         exec: &exec,
         work_dir: &work_dir,
+        roles: &Default::default(),
     };
     let answer = match one.ask(&prompt(turn), timeout).await {
         Ok(a) => a,

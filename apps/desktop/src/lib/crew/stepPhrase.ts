@@ -155,11 +155,14 @@ export function workingLine(o: {
 	}
 	const row = currentRow(o.run);
 	if (o.run?.stalledSecs !== undefined && !row) {
-		const minutes = Math.max(1, Math.floor(o.run.stalledSecs / 60));
+		// hostd says a silence once; it keeps growing on the clock until the next event.
+		const since = o.run.stalledSince;
+		const secs = Math.max(o.run.stalledSecs, since !== undefined ? Math.floor((o.now - since) / 1000) : 0);
+		const minutes = Math.max(1, Math.floor(secs / 60));
 		return {
 			label: m.crew_chat_phase_stalled({ engine: o.engine ?? "", minutes }),
 			waiting: false,
-			stalledSecs: o.run.stalledSecs,
+			stalledSecs: secs,
 		};
 	}
 	if (row) {

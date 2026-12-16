@@ -126,6 +126,8 @@ export interface RunState {
 	plan?: PlanItem[];
 	/** How long the engine has been silent (seconds), while it is: set by a `stalled` event, gone with the next event. */
 	stalledSecs?: number;
+	/** When that silence began (ms, the event's time less `stalledSecs`): hostd says it once, the silence keeps growing. */
+	stalledSince?: number;
 	/** The provider refusal the engine is waiting out, while it is: set by a `retrying` event, gone with the next one of the task. */
 	retry?: RetryState;
 	/** A `crew_run_since` reply was cut short: there are more events after `seq`. */
@@ -228,15 +230,15 @@ const EMPTY: RunState = { seq: 0, gen: 0, rows: [], approvals: [] };
 
 function fold(s: RunState, line: RunLine): RunState {
 	const e = line.event;
-	if (e.type === "stalled") return { ...s, stalledSecs: e.secs };
+	if (e.type === "stalled") return { ...s, stalledSecs: e.secs, stalledSince: line.ts - e.secs * 1000 };
 	if (e.type === "retrying") {
-		const { stalledSecs: _quiet, ...rest } = s;
+		const { stalledSecs: _quiet, stalledSince: _since, ...rest } = s;
 		const { type: _t, ...retry } = e;
 		return { ...rest, retry: { ...retry, at: line.ts } };
 	}
 	// Anything else the task does is the proof that it moved again (a silence while it waits out a refusal is not).
 	if ((s.stalledSecs !== undefined || s.retry !== undefined) && e.type !== "unknown") {
-		const { stalledSecs: _quiet, retry: _retry, ...moving } = s;
+		const { stalledSecs: _quiet, stalledSince: _since, retry: _retry, ...moving } = s;
 		return foldEvent(moving, line);
 	}
 	return foldEvent(s, line);

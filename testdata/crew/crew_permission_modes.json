@@ -32,7 +32,7 @@
     },
     "crewmate_id": "crewmate-fixture",
     "device": "desktop",
-    "from": "full",
+    "from": "edits",
     "kind": "approval_mode_changed",
     "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "seq": 1,

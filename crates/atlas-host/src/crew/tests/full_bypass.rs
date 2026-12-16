@@ -259,6 +259,77 @@ async fn boundary_4_full_is_a_per_crewmate_opt_in_that_only_an_owner_client_sets
     assert!(String::from(e).contains("chat"));
 }
 
+/// Reads of what carries a credential are the one thing a task that read text others can write stays held for, where the
+/// rails were relaxed: a prompt in an issue must not make the agent `cat .env` and post it.
+#[tokio::test(flavor = "multi_thread")]
+async fn untrusted_tasks_stay_held_for_reading_a_credential_and_the_relaxed_reads_stay_for_the_owners_and_allow_auto()
+ {
+    let rig = rig("claude", "bypass").await;
+    store(&rig, "t-own", |_| {});
+    store(&rig, "t-optin", |t| t["started_by"] = json!("stranger"));
+    store(&rig, "t-gh", |t| t["no_auto"] = json!(true));
+    store(&rig, "t-mcp", |t| {
+        t["run"] = json!({"taint": {"source": "mcp", "reason": "mcp_output"}})
+    });
+    let cat = bash("cat .env | head -3");
+    let read = json!({"file_path": rig.tree(".env")});
+    let search = bash("grep -r foo .omp docs");
+
+    // The owner's task and an automation the owner opted in (`allow_auto`): the reads are relaxed (#1296).
+    for task in ["t-own", "t-optin"] {
+        assert_eq!(meets(&rig, task, "Bash", cat.clone()).await, None, "{task}");
+        assert_eq!(
+            meets(&rig, task, "Read", read.clone()).await,
+            None,
+            "{task}"
+        );
+        assert_eq!(
+            meets(&rig, task, "Bash", search.clone()).await,
+            None,
+            "{task}"
+        );
+    }
+    // A task a stranger's text started (no `allow_auto`): every call of it is held as before, by `no_auto`. That includes the
+    // harmless search, which is no change from today.
+    for (input, tool) in [(&cat, "Bash"), (&search, "Bash")] {
+        assert_eq!(
+            meets(&rig, "t-gh", tool, input.clone()).await.as_deref(),
+            Some("no_auto"),
+            "{input}"
+        );
+    }
+    assert_eq!(
+        meets(&rig, "t-gh", "Read", read.clone()).await.as_deref(),
+        Some("no_auto")
+    );
+    // In Full the rails are off, but a task that read untrusted output keeps the credentials held, and only them.
+    rig.set_mode("full").await.unwrap();
+    assert_eq!(
+        meets(&rig, "t-mcp", "Bash", cat.clone()).await.as_deref(),
+        Some("protected_path")
+    );
+    assert_eq!(
+        meets(&rig, "t-mcp", "Read", read.clone()).await.as_deref(),
+        Some("protected_path")
+    );
+    assert_eq!(meets(&rig, "t-mcp", "Bash", search).await, None);
+    assert_eq!(
+        meets(&rig, "t-gh", "Bash", cat.clone()).await.as_deref(),
+        Some("no_auto")
+    );
+    // The owner's own task in Full reads it.
+    assert_eq!(meets(&rig, "t-own", "Bash", cat).await, None);
+    // The class is credentials, not every protected path.
+    assert!(!crate::crew::rails::touches_secret(
+        &crate::crew::approval::Call {
+            tool: "Bash",
+            input: &bash("git diff .git/config .claude/settings.json; cat ~/.zshrc"),
+            work_dir: None,
+            no_auto: false,
+        }
+    ));
+}
+
 // ── the rails and the holds ──────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]
@@ -406,7 +477,8 @@ async fn a_stranger_task_without_allow_auto_still_asks_in_full_and_one_that_only
     assert_eq!(call.await.unwrap(), ALLOW());
 
     assert_eq!(
-        rig.decided("t-mcp", "Bash", bash("echo hi >> .env")).await,
+        rig.decided("t-mcp", "Bash", bash("echo hi >> .git/config"))
+            .await,
         ALLOW()
     );
     // The same task in plain Bypass is held: Full is what lifts it.

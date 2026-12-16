@@ -1165,12 +1165,6 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
     // A crewmate as `crewmate_list` shows it in each mode (`approval` is the legacy field: `auto` only for
     // bypass), one whose engine cannot ask, and the reply of a switch, which is the same shape.
-    let mut switched = rig.set_mode("edits").await.unwrap();
-    switched["id"] = json!("crewmate-fixture");
-    let edits = listed(rig.id.clone()).await;
-    let unsupported = listed(codex["id"].as_str().unwrap().to_string()).await;
-    rig.set_mode("bypass").await.unwrap();
-    let bypass = listed(rig.id.clone()).await;
     // Full bypass reads as `auto` to a client that only knows the legacy field.
     rig.set_mode("full").await.unwrap();
     let full = listed(rig.id.clone()).await;
@@ -1178,7 +1172,12 @@ async fn permission_mode_fixtures_are_real_payloads() {
         (full["mode"].as_str(), full["approval"].as_str()),
         (Some("full"), Some("auto"))
     );
+    let mut switched = rig.set_mode("edits").await.unwrap();
+    switched["id"] = json!("crewmate-fixture");
+    let edits = listed(rig.id.clone()).await;
+    let unsupported = listed(codex["id"].as_str().unwrap().to_string()).await;
     rig.set_mode("bypass").await.unwrap();
+    let bypass = listed(rig.id.clone()).await;
     assert_eq!(
         (edits["mode"].as_str(), edits["approval"].as_str()),
         (Some("edits"), Some("ask"))

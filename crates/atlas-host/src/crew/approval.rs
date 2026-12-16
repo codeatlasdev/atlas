@@ -1294,6 +1294,18 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
+    // Full bypass lifts the rails for what the owner trusts; a task that read untrusted text (an external tool's result) is
+    // still kept from reading what carries a credential, as every mode but Full holds every call of it.
+    if mode == Mode::Full
+        && call.tool != super::secrets::TOOL
+        && task.as_ref().is_some_and(Task::untrusted)
+        && super::rails::touches_secret(&call)
+    {
+        return match policy() {
+            Some(hit) if hit.effect == Effect::Deny => Auto::Rule(hit),
+            _ => Auto::Hold(Some("protected_path")),
+        };
+    }
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
     classify_under(policy, mode, &call, |key| {
         hub.crew.approvals.granted(pane, key, ttl_s)

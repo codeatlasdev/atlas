@@ -287,3 +287,58 @@ fn heredoc_word(line: &str) -> Option<String> {
         .collect();
     (!word.is_empty()).then_some(word)
 }
+
+// ── what a prompt in text others can write must never read ───────────────────
+
+/// Files that carry a credential: `.env*`, key files, the sign-in files of ssh, cloud CLIs, package registries and the
+/// agents themselves. The rest of the protected paths (`.git` internals, the agents' config folders, shell rc files) are
+/// protected against being *changed*; reading them leaks no secret.
+fn secret_bearing(p: &str, work: Option<&Path>) -> bool {
+    if !protected(p, work) {
+        return false;
+    }
+    let rel = work
+        .and_then(|w| Path::new(p).strip_prefix(w).ok())
+        .map_or_else(|| p.to_string(), |r| r.to_string_lossy().into_owned());
+    let parts: Vec<String> = rel
+        .split(['/', '\\'])
+        .map(|c| c.trim_start_matches(['!', '@', '^']).to_ascii_lowercase())
+        .collect();
+    let last = parts.last().map_or("", String::as_str);
+    parts.iter().any(|c| {
+        c.starts_with(".env")
+            || matches!(
+                c.as_str(),
+                ".ssh"
+                    | ".gnupg"
+                    | ".aws"
+                    | ".netrc"
+                    | ".npmrc"
+                    | ".pgpass"
+                    | ".claude.json"
+                    | "id_rsa"
+                    | "id_dsa"
+                    | "id_ecdsa"
+                    | "id_ed25519"
+            )
+            || c.rsplit_once('.').is_some_and(|(stem, ext)| {
+                !stem.is_empty() && ["pem", "key", "p12", "pfx", "jks", "keystore"].contains(&ext)
+            })
+    }) || ["auth", "credential", "token", "secret"]
+        .iter()
+        .any(|w| last.contains(w))
+}
+
+/// Whether any path a call names, or any word of it, is a secret-bearing protected path, read or write alike. A task that
+/// read text somebody else may have written (`Task::untrusted`) keeps these held even where Full bypass lifted the rails: a
+/// prompt in an issue must not be able to make the agent read `.env` and post it.
+pub(crate) fn touches_secret(call: &Call) -> bool {
+    let work = call.work_dir;
+    let mut hit = approval::paths_of(call.input)
+        .iter()
+        .any(|p| secret_bearing(p, work));
+    approval::strings_of(call.input, &mut |s| {
+        hit = hit || words(s).any(|w| secret_bearing(w, work));
+    });
+    hit
+}

@@ -379,6 +379,82 @@ async fn start_task_at(
     Ok(kept)
 }
 
+/// What [`continue_from`] made of the work an earlier task left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Continued {
+    /// The tree is on the earlier work (its files, as that task left them), on the branch it already was on.
+    On,
+    /// The project's branch already holds that work (it was merged, in whatever way): the tree stays on its base.
+    InBase,
+    /// The ref that held it is gone.
+    Gone,
+}
+
+/// The most files of the earlier work compared with the base to tell that it was merged: the request to the spawn helper is bounded.
+const MERGED_CHECK_FILES: usize = 100;
+
+/// Start a follow-up from what an earlier task left: `source` is the full ref that holds it (a leftover branch `refs/heads/crew/<id>/leftover-<task>`,
+/// or a branch the task pushed, `refs/remotes/origin/<branch>`). Called when the tree is clean on its base (after [`start_task`] or
+/// [`start_task_tree`]). The tree keeps its branch (and the tracking [`checkout_base`] set up), moved to the earlier work, so the
+/// diff the review and the guards read (since where the branch left the base) is that work and what this task adds.
+///
+/// The work is left where it was and the tree stays on the base when every file it changed (up to [`MERGED_CHECK_FILES`]) is the
+/// base's file already: a branch that was merged (squashed ones too: the content, not the commits, says so) has nothing to continue.
+pub async fn continue_from(work: &Path, git: &Git, source: &str) -> Result<Continued, String> {
+    let g = Tree { git, work };
+    if !g.has_ref(source).await {
+        return Ok(Continued::Gone);
+    }
+    let local = g
+        .out(&["symbolic-ref", "--short", "-q", "HEAD"], false)
+        .await?;
+    // Where the earlier work left the base: what it changed is measured from there (a branch of unrelated history is all its own).
+    let fork = g.out(&["merge-base", "HEAD", source], false).await.ok();
+    let changed = match &fork {
+        Some(fork) => {
+            g.out(
+                &[
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    "--no-renames",
+                    fork.as_str(),
+                    source,
+                    "--",
+                ],
+                false,
+            )
+            .await?
+        }
+        None => String::new(),
+    };
+    let files: Vec<&str> = changed.split('\0').filter(|f| !f.is_empty()).collect();
+    if fork.is_some() {
+        if files.is_empty() {
+            return Ok(Continued::InBase);
+        }
+        let mut args = vec![
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "HEAD",
+            source,
+            "--",
+        ];
+        args.extend(files.iter().take(MERGED_CHECK_FILES).copied());
+        if g.out(&args, false).await?.is_empty() {
+            return Ok(Continued::InBase);
+        }
+    }
+    g.out(
+        &["checkout", "-q", "-B", &local, "--no-track", source],
+        false,
+    )
+    .await?;
+    Ok(Continued::On)
+}
+
 /// Put the tree on branch `local`, reset to hostd's `origin/<base>` (the ref hostd fetched, which no task can write), tracking it.
 /// For a crewmate that runs as its own user, git cannot set the tracking up itself (it looks for a fetch refspec of the remote in
 /// the clone's configuration, which has none: a task fetches into a namespace of its own, #1004 N3), so the two keys are written.

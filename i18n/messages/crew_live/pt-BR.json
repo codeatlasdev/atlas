@@ -28,7 +28,6 @@
 	"crew_live_failed_none": "Parou antes de terminar a primeira etapa.",
 	"crew_live_failed_session_gone": "Não foi possível encontrar a sessão de novo depois da sua resposta, então a task não pôde continuar.",
 	"crew_live_follow_up": "Dar seguimento",
-	"crew_live_follow_up_prefix": "Sobre esta task ({task}): ",
 	"crew_live_has_question": "Tem uma pergunta para você",
 	"crew_live_id_copied": "ID da task copiado",
 	"crew_live_menu_copy_id": "Copiar ID da task",

@@ -1169,9 +1169,37 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
-    classify_under(policy, mode, &call, |key| {
+    let auto = classify_under(policy, mode, &call, |key| {
         hub.crew.approvals.granted(pane, key, ttl_s)
-    })
+    });
+    // Only the mode would hold it: the crewmate's own memory file is hostd's, the prompt tells every task to read it first,
+    // and a card about a file the owner never heard of opens every task (dogfood 2, N6). A rail, a rule or a deny still decide.
+    if matches!(auto, Auto::Hold(None))
+        && crewmate
+            .as_ref()
+            .is_some_and(|c| reads_own_memory(hub, c, &call))
+    {
+        return Auto::Allow("memory");
+    }
+    auto
+}
+
+/// Whether `call` only reads the memory file of `c` (`CrewStore::memory_path`): the `read` tool, every path it names that file as
+/// written, `..` applied. A link in its place is not the file: it could point anywhere the crewmate can read.
+fn reads_own_memory(hub: &Hub, c: &Crewmate, call: &Call) -> bool {
+    if !call.tool.eq_ignore_ascii_case("read") {
+        return false;
+    }
+    let memory = hub.crew.store.memory_path(&c.id);
+    let memory = lexical(&memory.to_string_lossy());
+    let paths = paths_of(call.input);
+    // tree-access: lstat of hostd's own memory file for the crewmate (the crew store, never the work tree); nothing is read
+    let linked = std::fs::symlink_metadata(&memory).is_ok_and(|m| m.file_type().is_symlink());
+    !linked
+        && !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| p.starts_with('/') && same_path(&lexical(p), &memory))
 }
 
 /// Decide a permission prompt of a crewmate's pane: see the module docs for the order. Returns when the call

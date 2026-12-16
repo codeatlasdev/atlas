@@ -119,6 +119,7 @@ pub(super) async fn gate_success(
     let git = hub.crew.store.git_in(dir);
     let repo = project::infer_github_repo(dir, &git).await;
     let api = hub.crew.github();
+    let allowed = allowed_files(hub, crewmate, task, dir);
     let verdict = guard::review(
         &Input {
             work_dir: dir,
@@ -126,6 +127,7 @@ pub(super) async fn gate_success(
             repo: repo.as_deref(),
             result: &result,
             commands: &commands,
+            allowed: &allowed,
         },
         api.as_ref(),
     )
@@ -165,6 +167,60 @@ pub(super) async fn gate_success(
 
     // The work passed the guards (or the owner accepted it): a UI task must also have shown itself.
     prove_ui(hub, crewmate, task, kept).await
+}
+
+/// The files the person said yes to in this task, relative to `dir`: what they allowed (the approval record of the task, `approval_decision`
+/// in the audit: a person's answer, or a grant their "allow for this task" made) and what the request names. The guard does not
+/// judge where such a file belongs (N4 of dogfood 2: it refused `notes.txt` right after the person allowed that very Write).
+fn allowed_files(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &Task,
+    dir: &std::path::Path,
+) -> Vec<String> {
+    let mut out = guard::named_in(&task.prompt);
+    let decisions = hub.crew.audit.read(
+        Some(&crewmate.id),
+        &crate::crew::audit::Query {
+            since: None,
+            limit: 1000,
+            kind: Some("approval_decision".into()),
+        },
+    );
+    for d in decisions.iter().filter(|d| {
+        d["task_id"] == task.id.as_str()
+            && d["decision"] == "allow"
+            && matches!(d["source"].as_str(), Some("person" | "grant"))
+    }) {
+        let input = &d["tool_input"];
+        let mut names = crate::crew::approval::paths_of(input);
+        // A command the person allowed names its files in its words (`echo hi > notes.txt`).
+        if !d["tool"]
+            .as_str()
+            .is_some_and(crate::crew::approval::is_edit_tool)
+        {
+            crate::crew::approval::strings_of(input, &mut |s| names.extend(guard::named_in(s)));
+        }
+        for name in names {
+            let at = crate::crew::approval::resolve(dir, &name);
+            if let Some(rel) = relative_to(dir, &at) {
+                out.push(rel);
+            }
+        }
+    }
+    out
+}
+
+/// `at` below `dir`, as a path relative to it. On macOS `/var/..` and `/private/var/..` are one folder and a call may name either: no
+/// file system is read for that, only the prefix is compared.
+fn relative_to(dir: &std::path::Path, at: &std::path::Path) -> Option<String> {
+    use std::path::Path;
+    let bare = |p: &Path| p.strip_prefix("/private").unwrap_or(p).to_path_buf();
+    let rel = match at.strip_prefix(dir) {
+        Ok(rel) => rel.to_path_buf(),
+        Err(_) => bare(at).strip_prefix(bare(dir)).ok()?.to_path_buf(),
+    };
+    Some(rel.to_string_lossy().into_owned())
 }
 
 /// The proof a `ui` task owes before it is `done`: finish when it has it, else park on `ProveUi` and wait for

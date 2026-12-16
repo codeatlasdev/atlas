@@ -29,6 +29,7 @@
 	"crew_chat_composer_attach": "Attach",
 	"crew_chat_composer_attach_images": "Attach images",
 	"crew_chat_composer_attached_images": "Attached images",
+	"crew_chat_composer_following_up": "Following up on: {task}",
 	"crew_chat_composer_queued_tasks": [
 		{
 			"declarations": [
@@ -49,6 +50,7 @@
 	],
 	"crew_chat_composer_remove_image": "Remove {name}",
 	"crew_chat_composer_send": "Send",
+	"crew_chat_composer_stop_following_up": "Stop following up",
 	"crew_chat_composer_ui_usage": "Add a message after /ui, for example: /ui restyle the header",
 	"crew_chat_header_needs_you": "Needs you",
 	"crew_chat_header_server_offline": "{server} is offline",

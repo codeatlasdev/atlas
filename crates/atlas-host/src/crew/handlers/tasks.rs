@@ -24,6 +24,8 @@ pub(crate) struct Marks<'a> {
     pub ui: bool,
     /// The prompt was (partly) dictated: the agent is told to expect homophones (`voice::NOTE`).
     pub dictated: bool,
+    /// The finished task this one follows up (`Task::follow_up_of`).
+    pub follow_up_of: Option<&'a str>,
     pub command_id: Option<&'a str>,
 }
 
@@ -95,6 +97,12 @@ fn queue_task(
     task.tz = tz;
     task.ui = marks.ui;
     task.dictated = marks.dictated;
+    if let Some(earlier) = marks.follow_up_of {
+        match follow_up_target(store, id, earlier) {
+            Ok(()) => task.follow_up_of = Some(earlier.to_string()),
+            Err(e) => return refuse(e.into()),
+        }
+    }
     let incoming = match attachments::resolve(store, id, images) {
         Ok(v) => v,
         Err(e) => return refuse(e.into()),
@@ -111,6 +119,34 @@ fn queue_task(
     runner::enqueue(hub, store, &crewmate, task);
     hub.broadcast(events::task(id, None));
     Ok((task_val, task_id))
+}
+
+/// Whether `earlier` is a task a new one may follow up: one of this crewmate's that has ended, and that nobody else wrote. What a task
+/// started from text a stranger can write (a GitHub event, a webhook) said and left must not flow into the owner's next task as
+/// if it were the owner's.
+fn follow_up_target(
+    store: &super::super::store::CrewStore,
+    id: &str,
+    earlier: &str,
+) -> Result<(), String> {
+    let Some(prev) = store.task(id, earlier) else {
+        return Err(format!(
+            "task {earlier} is not a task of this crewmate: there is nothing to follow up"
+        ));
+    };
+    if matches!(
+        prev.state,
+        TaskState::Queued | TaskState::Running | TaskState::WaitingAction
+    ) {
+        return Err(
+            "that task has not finished: wait for it, or send a message that is not a follow-up"
+                .into(),
+        );
+    }
+    if prev.untrusted() {
+        return Err("that task was started by text others can write: its words and its work do not carry over to a task of yours".into());
+    }
+    Ok(())
 }
 
 /// `CrewmateAttachmentPut`: one piece of an image on its way to a task.

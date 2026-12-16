@@ -274,6 +274,45 @@ async fn in_accept_edits_mode_an_edit_in_the_tree_runs_and_a_command_or_an_edit_
     );
 }
 
+// Regression (dogfood 2, N6): the prompt tells every task to read the crewmate's own memory file first, which lies outside
+// the work tree, so in Ask and Accept edits the first card of every task was about a file the person never heard of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmates_own_memory_file_is_read_without_a_card_and_nothing_near_it_is() {
+    for (agent, tool, mode) in [
+        ("claude", "Read", "ask"),
+        ("claude", "Read", "edits"),
+        ("omp", "read", "ask"),
+    ] {
+        let rig = rig(agent, mode).await;
+        let own = rig.dir.join("crew").join(&rig.id);
+        let memory = own.join("memory.md").to_string_lossy().into_owned();
+        assert_eq!(
+            rig.decided("t1", tool, json!({"file_path": memory})).await,
+            json!({"behavior": "allow"}),
+            "{agent} in {mode}"
+        );
+        let d = &rig.audit("approval_decision").await[0];
+        assert_eq!(d["source"], "memory", "{d}");
+
+        // The same folder's other files, another crewmate's memory, a path that climbs out and a write all still ask.
+        let around = [
+            (tool, own.join("session.json")),
+            (tool, own.join("../other/memory.md")),
+            (tool, own.join("memory.md.bak")),
+            (
+                if tool == "Read" { "Write" } else { "write" },
+                own.join("memory.md"),
+            ),
+        ];
+        for (tool, path) in around {
+            let input = json!({"file_path": path.to_string_lossy()});
+            let (call, ev) = rig.held("t1", tool, input).await;
+            rig.answer(&ev, false, None, None).await;
+            assert_eq!(call.await.unwrap()["behavior"], "deny", "{tool} {path:?}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn in_bypass_mode_a_command_runs_but_git_config_and_dotenv_still_wait() {
     let rig = rig("claude", "bypass").await;

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "b7833e3e534f067799ccb4ebfb3e70a187ddb87b"
+source_sha: "746effd8c77763fbfdd1172bbb38bf710dbb6e49"
 translation: machine
 ---
 
@@ -310,6 +310,8 @@ O que a tarefa anterior deixou é **guardado, nunca descartado**: mudanças não
 
 **Os branches de sobras são podados.** Um branch de sobras é mantido por 30 dias desde que foi guardado, ou enquanto a tarefa que o deixou ainda estiver na fila, rodando ou esperando uma resposta, o que durar mais, e um crewmate nunca mantém mais que os 50 mais recentes (um branch além do 50º vai embora mesmo sendo recente). A poda roda quando uma tarefa começa, na árvore recém-preparada (como o crewmate, pelo spawn helper, para o que roda como o próprio usuário), e cada branch removido é auditado como `leftover_pruned`. O hostd anota o que guardou em `crew/<id>/leftovers.json` (o branch, o commit e a hora) e só remove um branch com linha ali que ainda esteja nesse commit: um branch com upstream ou com um branch de rastreamento remoto de mesmo nome (você o enviou), um branch com checkout em qualquer árvore, um branch com um commit que alguém adicionou à mão e um branch que o hostd não guardou (feito à mão, ou guardado antes disso existir) nunca são tocados. Envie um branch de sobras para guardá-lo de vez.
 
+**Um seguimento continua uma tarefa anterior.** `crewmate_task {follow_up_of: <id da tarefa>}` (o botão **Dar seguimento** do desktop, sob uma resposta concluída) inicia uma tarefa a partir do que uma tarefa anterior do mesmo crewmate deixou, e não de uma base limpa: o hostd coloca a árvore no branch de sobras dessa tarefa (a linha do `leftovers.json`) ou no branch que ela enviou (o `branch` da revisão dela, quando o `origin` o tem) e escreve o pedido e a resposta anteriores, inteiros, antes do novo pedido. O `prompt` da tarefa continua sendo as palavras da pessoa, e `follow_up_of` fica na tarefa. O agente é avisado do que aconteceu com o trabalho: **continuado** (a árvore tem os arquivos como foram deixados), **já no branch do projeto** (todo arquivo que a tarefa anterior mudou, até 100, já é o arquivo da base, inclusive após um squash merge: a árvore começa na base), **não está mais disponível** (o branch foi podado ou apagado: a árvore começa limpa) ou **nenhum arquivo mudou**. A auditoria tem uma entrada `follow_up_started` com a ref de onde partiu. A tarefa anterior precisa ser do crewmate, ter terminado e não ter sido iniciada por texto que outras pessoas podem escrever (um evento do GitHub, um webhook): caso contrário o comando é recusado e não cria tarefa.
+
 Um crewmate que roda como o próprio usuário Linux faz o mesmo no próprio clone, como esse usuário, pelo helper de spawn (`checkout`, `add` e `commit` estão na lista de subcomandos do git; o commit é do Atlas, com autor `Atlas crew`).
 
 ### Proteções contra o próprio agente
@@ -319,7 +321,7 @@ Uma tarefa que termina bem é verificada antes de virar `done` (`runner/guard.rs
 | Proteção | Recusa quando |
 |---|---|
 | Testes enfraquecidos | O diff contra a base da tarefa (o upstream da branch, senão `origin/HEAD`; trabalho commitado e não commitado contam) remove asserções de um arquivo de teste (`assert!`, `assert_eq!`, `expect(`, `.should`…, contando as removidas contra as adicionadas), exclui um arquivo de teste ou uma função de teste, adiciona um skip (`#[ignore]`, `.skip`, `it.only`, `xit`, `skip:`, `@Skip`) ou afrouxa um limite em qualquer arquivo: `timeout`, `threshold`, `budget`, `max_bytes`, `max_warnings`, `waiver(s)`, `tolerance`, `retries`… aumentados, e `coverage_threshold` / `fail_under` reduzidos. Rust, TypeScript/JavaScript e Dart |
-| Arquivos soltos | Um arquivo novo não rastreado tem nome de rascunho (`probe*`, `scratch*`, `tmp*`, `temp*`, `debug*`, `repro*`, `playground*`, `*.orig`, `*.rej`, `*.bak`, `*.log`) ou está em uma pasta `tmp`/`scratch`/`probes`; está na raiz do repositório e o repositório não rastreia nenhum arquivo dessa extensão; ou está em uma pasta nova cuja pasta pai o repositório também não rastreia (uma feature pode adicionar uma pasta ao lado das rastreadas, não uma árvore delas). Um arquivo de código novo ao lado dos irmãos é esperado, e qualquer coisa em `.atlas/` também (arquivos do próprio Atlas, como os anexos de tarefa). Um comando que redireciona ou usa `tee` para `/tmp` ou `/var/tmp` também é recusado: o git não enxerga esses arquivos, as chamadas de ferramenta enxergam |
+| Arquivos soltos | Um arquivo novo não rastreado tem nome de rascunho (`probe*`, `scratch*`, `tmp*`, `temp*`, `debug*`, `repro*`, `playground*`, `*.orig`, `*.rej`, `*.bak`, `*.log`) ou está em uma pasta `tmp`/`scratch`/`probes`; está na raiz do repositório e o repositório não rastreia nenhum arquivo dessa extensão; ou está em uma pasta nova cuja pasta pai o repositório também não rastreia (uma feature pode adicionar uma pasta ao lado das rastreadas, não uma árvore delas). Um arquivo de código novo ao lado dos irmãos é esperado, e qualquer coisa em `.atlas/` também (arquivos do próprio Atlas, como os anexos de tarefa). Um comando que redireciona ou usa `tee` para `/tmp` ou `/var/tmp` também é recusado: o git não enxerga esses arquivos, as chamadas de ferramenta enxergam Um arquivo que você permitiu nesta tarefa (um `Write`, `Edit` ou comando permitido no registro de aprovações dela) ou que o pedido nomeia nunca é julgado pelo lugar onde está nem pelo nome: você disse que o queria. |
 | Referências inventadas | Um `#N` nos commits da tarefa, na resposta ou em um comando que publica texto (`gh pr`, `gh issue`, `gh api`, `git commit`) não existe no repositório do projeto no GitHub (verificado pela mesma API do GitHub que as automações do GitHub usam) ou não pôde ser verificado |
 | Afirmações sem prova | Não é uma recusa: uma frase do resultado que diz que algo foi verificado, testado, passa ou compila é removida, e uma nota diz o que foi removido, a menos que um comando desta tarefa tenha rodado um teste ou uma verificação (`cargo test`, `bun test`, `bun run check`, `flutter test`, `pytest`, `go test`…) e impresso uma saída sem nenhuma falha |
 
@@ -364,7 +366,7 @@ O **modo** de um crewmate é o que o agente dele pode fazer sem perguntar a voc�
 
 | Modo | O que roda sem perguntar |
 |---|---|
-| `ask` | nada |
+| `ask` | nada (a leitura que um crewmate faz do próprio `memory.md`, que as instruções dele mandam ler primeiro, roda em todos os modos; a auditoria mostra `source: memory`) |
 | `edits` (Aceitar edições) | edições de arquivo dentro da árvore de trabalho do crewmate |
 | `bypass` | toda chamada de ferramenta, exceto as barreiras abaixo |
 
@@ -1938,7 +1940,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `agent_approve_voice` | `{pane, req, transcript, lang?}` | `{verdict, comment?, reason?}`; escopo Mobile `approve`. Veja [Respostas por voz aos cards](#respostas-por-voz-aos-cards) |
 | `crewmate_action_answer_voice` | `{id, task, transcript, lang?}` | `{verdict, choice?, reason?}`; escopo Mobile `act` |
 | `crewmate_delete` | `{id}` | `{}`; cancela as tarefas em execução e na fila e espera o turno em execução terminar, remove a worktree do Git e as branches `atlas/<id>/…` do clone compartilhado, e depois a pasta do crewmate. Um turno que ainda grave depois disso é recusado, então a pasta não é recriada |
-| `crewmate_task` | `{id, prompt, source, tz?, attachments?, ui?, dictated?}` | `{task}`; `ui: true` a torna uma [tarefa de UI](#tarefas-de-ui-e-prova); `dictated: true` avisa o agente de que o prompt foi ditado ([Ditado](#ditado)); `attachments` são até 4 imagens, `[{name, data_b64}]` ou `[{name, upload}]`, veja [Imagens nas tarefas](#imagens-nas-tarefas) |
+| `crewmate_task` | `{id, prompt, source, tz?, attachments?, ui?, dictated?, follow_up_of?}` | `{task}`; `ui: true` a torna uma [tarefa de UI](#tarefas-de-ui-e-prova); `dictated: true` avisa o agente de que o prompt foi ditado ([Ditado](#ditado)); `follow_up_of: <id da tarefa>` a inicia a partir do que aquela tarefa concluída deixou (veja "Um seguimento continua uma tarefa anterior"); `attachments` são até 4 imagens, `[{name, data_b64}]` ou `[{name, upload}]`, veja [Imagens nas tarefas](#imagens-nas-tarefas) |
 | `crewmate_attachment_put` | `{id, upload, seq, data_b64, last?}` | `{staged, last}`; um pedaço (no máximo 512 KiB brutos) de uma imagem grande demais para uma linha do protocolo, com os pedaços em ordem a partir de `seq` 0. Escopo `act` do Mobile |
 | `crewmate_attachment` | `{id, task, name, offset?, limit?}` | `{name, mime, bytes_len, offset, data_b64, last}`; um pedaço (no máximo 512 KiB brutos) de uma imagem armazenada, sendo `name` um dos `attachments` da tarefa. Escopo `read` do Mobile |
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |

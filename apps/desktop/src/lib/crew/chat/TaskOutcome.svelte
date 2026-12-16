@@ -34,10 +34,9 @@
 	const done = $derived(finishedSteps(run, t.steps));
 	let root = $state<HTMLElement | undefined>();
 
-	/** The composer with a lead-in naming this task, so the next message reads as a follow-up; what is typed already stays. */
+	/** The next message continues this task: the box names it, and hostd starts the new task from this one's work. What is typed stays. */
 	function followUp() {
-		if (!chat.prompt.trim())
-			chat.prompt = m.crew_live_follow_up_prefix({ task: t.prompt.slice(0, 60).trim() });
+		chat.startFollowUp(t);
 		queueMicrotask(() => {
 			const box = composerOf(root ?? null);
 			box?.focus();

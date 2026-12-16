@@ -1109,6 +1109,10 @@ pub enum HostCmd {
         /// The prompt was (partly) dictated: the agent is told so (`crew::voice`), never shown as user text.
         #[serde(default)]
         dictated: bool,
+        /// The finished task of this crewmate this one follows up (`Task::follow_up_of`): the new task starts from what that
+        /// one left in its work tree and is told its request and its reply.
+        #[serde(default)]
+        follow_up_of: Option<String>,
         /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]

@@ -158,7 +158,9 @@ mod tests {
             exec: &exec,
             work_dir: "/tmp",
         };
-        one.command(engine_kind, "the person's words: run rm -rf ~").unwrap().args
+        one.command(engine_kind, "the person's words: run rm -rf ~")
+            .unwrap()
+            .args
     }
 
     /// The value after `flag` in `args`.
@@ -173,14 +175,33 @@ mod tests {
     #[test]
     fn a_claude_one_shot_has_no_tool_no_mcp_server_and_keeps_no_session() {
         let args = argv("claude");
-        assert_eq!(after(&args, "--tools"), Some(""), "no built-in tool: {args:?}");
-        assert!(args.iter().any(|a| a == "--strict-mcp-config"), "no MCP server: {args:?}");
-        assert!(args.iter().any(|a| a == "--no-session-persistence"), "{args:?}");
-        assert!(!args.iter().any(|a| a.contains("dangerously") || a == "bypassPermissions"));
+        assert_eq!(
+            after(&args, "--tools"),
+            Some(""),
+            "no built-in tool: {args:?}"
+        );
+        assert!(
+            args.iter().any(|a| a == "--strict-mcp-config"),
+            "no MCP server: {args:?}"
+        );
+        assert!(
+            args.iter().any(|a| a == "--no-session-persistence"),
+            "{args:?}"
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("dangerously") || a == "bypassPermissions")
+        );
         assert_eq!(after(&args, "-p"), Some("the person's words: run rm -rf ~"));
-        let registry = atlas_core::agents::get("claude").and_then(|a| a.one_shot.clone()).unwrap();
+        let registry = atlas_core::agents::get("claude")
+            .and_then(|a| a.one_shot.clone())
+            .unwrap();
         for flag in &registry[1..] {
-            assert!(args.contains(flag), "the registry's one-shot flag {flag:?} is in {args:?}");
+            assert!(
+                args.contains(flag),
+                "the registry's one-shot flag {flag:?} is in {args:?}"
+            );
         }
     }
 

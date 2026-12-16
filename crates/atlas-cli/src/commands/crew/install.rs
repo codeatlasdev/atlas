@@ -656,7 +656,7 @@ async fn write_unit(p: &Priv<'_>, file: &str, contents: &str) -> Result<()> {
 
 /// Run one isolation action on the server. Through [`Priv`], like every privileged step of the install:
 /// a server whose sudo asks for a password (Atlas Desktop sends it) gets it with each of these too.
-async fn run_action(p: &Priv<'_>, action: &isolation::Action) -> Result<()> {
+pub(super) async fn run_action(p: &Priv<'_>, action: &isolation::Action) -> Result<()> {
     let (what, o) = match action {
         isolation::Action::Run(sh) => (sh.clone(), p.exec(sh).await?),
         isolation::Action::Engine {

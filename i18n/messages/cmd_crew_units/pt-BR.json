@@ -1,0 +1,6 @@
+{
+	"cmd_crew_units_stale": "O {helper} roda com um arquivo de unit do systemd diferente do que este atlas escreve, então pode faltar uma permissão de que a versão nova precisa (as tarefas falham com \"emptying the bounding set\"). Rode `{command}` para reescrevê-lo.",
+	"cmd_crew_units_update_failed": "O atlas em {target} foi atualizado, mas os arquivos de unit dos helpers de root não puderam ser atualizados ({reason}). As tarefas podem falhar até que sejam: rode `atlas crew update {target}` de novo.",
+	"cmd_crew_units_update_skipped": "Os arquivos de unit dos helpers de root em {host} não foram reescritos: este atlas ({cli}) escreve as units da sua própria versão e você instalou a {version}. Rode `atlas crew update {target}` com o atlas dessa versão para reescrevê-los.",
+	"cmd_crew_units_update_step": "Reescrevendo os arquivos de unit dos helpers de root em {host}: {files}"
+}

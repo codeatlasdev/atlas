@@ -414,6 +414,27 @@ pub(crate) mod codes {
     ];
 }
 
+// Contract with the clients: `testdata/crew/engine_error_codes.json` is every code an engine failure can carry; the desktop
+// test (`taskOutcome.test.ts`) words each one. `UPDATE_FIXTURES=1` rewrites it.
+#[cfg(test)]
+#[test]
+fn engine_error_codes_fixture_is_every_code() {
+    let live = serde_json::json!(codes::ALL);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/crew/engine_error_codes.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+    }
+    let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
+        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host engine_error_codes_fixture",
+    ))
+    .unwrap();
+    assert_eq!(
+        stored, live,
+        "engine_error_codes.json is stale: rerun with UPDATE_FIXTURES=1"
+    );
+}
+
 /// An engine's error `message` with its stable `code`.
 pub(crate) fn coded(code: &str, message: impl std::fmt::Display) -> String {
     format!("{code}: {message}")

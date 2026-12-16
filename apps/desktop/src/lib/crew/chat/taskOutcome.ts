@@ -19,13 +19,33 @@ const SESSION_GONE = "crew.approval.session_gone";
 /** The most of an engine's own error text the thread shows; the rest is in the task. */
 const RAW_ERROR_MAX = 400;
 
+/**
+ * hostd's codes of an engine that failed (`crew/engine/mod.rs::codes`), each with what the person can do about it. The
+ * engine's own text (the provider's message, the model's name) follows the sentence: it is the detail that tells which.
+ */
+const ENGINE_FAILURES: Record<string, () => string> = {
+	"crew.engine.needs_signin": m.crew_chat_engine_failed_needs_signin,
+	"crew.engine.billing": m.crew_chat_engine_failed_billing,
+	"crew.engine.usage_limit": m.crew_chat_engine_failed_usage_limit,
+	"crew.engine.rate_limited": m.crew_chat_engine_failed_rate_limited,
+	"crew.engine.model_unavailable": m.crew_chat_engine_failed_model_unavailable,
+	"crew.engine.provider_error": m.crew_chat_engine_failed_provider_error,
+	"crew.engine.not_started": m.crew_chat_engine_failed_not_started,
+	"crew.engine.no_reply": m.crew_chat_engine_failed_no_reply,
+	"crew.engine.session_lost": m.crew_chat_engine_failed_session_lost,
+};
+
+const clip = (text: string) => (text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text);
+
 /** What a failed task says: a sentence for a code hostd names, else the error it recorded, else one plain word. */
 export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "run">): string {
 	if (t.error_code === APPROVAL_EXPIRED) return m.crew_live_failed_approval_expired();
 	if (t.error_code === SESSION_GONE) return m.crew_live_failed_session_gone();
+	const engine = t.error_code ? ENGINE_FAILURES[t.error_code] : undefined;
 	const text = taskError(t)?.trim();
+	if (engine) return text ? `${engine()} ${m.crew_chat_engine_said({ text: clip(text) })}` : engine();
 	if (!text) return m.crew_chat_task_message_failed();
-	return text.length > RAW_ERROR_MAX ? `${text.slice(0, RAW_ERROR_MAX)}…` : text;
+	return clip(text);
 }
 
 /** How many steps ended well before the task stopped: the run's calls that finished, else the steps an older server records. */

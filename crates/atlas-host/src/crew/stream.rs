@@ -187,6 +187,8 @@ impl Streams {
         if text.is_empty() {
             return;
         }
+        // The reply being written is a sign of life (`runner::watchdog`).
+        hub.crew.runs.touch(task);
         let mut tasks = self.tasks.lock();
         let t = tasks.entry(task.to_string()).or_default();
         if t.messages.last().is_none_or(|m| m.ended) {

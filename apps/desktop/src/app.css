@@ -53,6 +53,10 @@ html.ground-holes.opaque-window body {
 html.opaque-window .peek-panel {
 	top: 8px;
 }
+/* Windows and Linux: no traffic lights, so the Crew views' header is the compact 36 px row (ViewHeader, SidebarHeader). */
+html.opaque-window {
+	--crew-head-centre: 18px;
+}
 /* Windows and Linux: the page's own caption buttons (lib/shell/WindowControls.svelte) sit over the title row's right
    end. A Linux tiling WM owns the window: no buttons, and no band reserved for them (#269). */
 html.custom-chrome {
@@ -74,6 +78,9 @@ html.custom-chrome.tiling-wm {
 	   lib/trafficLights.test.ts pins the pair; change them together. */
 	--window-pad: 8px;
 	--title-row: 40px;
+	/* Where the Crew views' switcher sits, from the window top: the title band's centre (the lights' centre). The
+	   header of every view (crew/ViewHeader.svelte) and the hover bar over the chat (crew/CrewViewBar.svelte) read it. */
+	--crew-head-centre: calc(var(--window-pad) + var(--title-row) / 2);
 
 	/* Motion: one vocabulary for the whole shell. Spring-ish ease-out, fast. */
 	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);

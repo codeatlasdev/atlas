@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** SidebarHeader — the sidebar's window drag band, the view switcher and the search / new-crewmate buttons. */
+	/** SidebarHeader — the sidebar's title band (window drag region, search and new-crewmate buttons beside the macOS traffic lights) and the compact view switcher below it. */
 	import { Plus, Search } from "@lucide/svelte";
 	import { Tooltip } from "@codeatlasdev/ui";
 	import { kbd } from "#lib/keys.ts";
@@ -18,53 +18,74 @@
 	);
 </script>
 
-<!-- Drag region -->
-<div class="col-drag" data-tauri-drag-region aria-hidden="true"></div>
-
-<!-- Top bar: the views, search and add -->
-<div class="top-bar">
-	<ViewSwitcher compact />
-	<span class="spacer"></span>
-	<Tooltip content={search} side="bottom" delay={300}>
-		{#snippet triggerChild(props)}
-			<button {...props} class="icon-btn-round" onclick={() => (palettes.crew = true)} aria-label={search}>
-				<Search size={16} />
-			</button>
-		{/snippet}
-	</Tooltip>
-	<Tooltip content={recruitLabel} side="bottom" delay={300}>
-		{#snippet triggerChild(props)}
-			<button
-				{...props}
-				class="icon-btn-round"
-				class:inactive={recruit.creating}
-				onclick={() => {
-					if (!recruit.creating) void recruit.start();
-				}}
-				aria-label={recruitLabel}
-				aria-disabled={recruit.creating}
-			>
-				<Plus size={16} />
-			</button>
-		{/snippet}
-	</Tooltip>
+<!-- The first row is the title band (app.css `--window-pad` + `--title-row`, as the IDE sidebar's `.drag`): the window's
+     drag region, the macOS traffic lights centred in its left end, search and add right-aligned clear of them. The
+     views sit in the row below, never under the lights. -->
+<div class="head" data-tauri-drag-region>
+	<div class="band" data-tauri-drag-region>
+		<Tooltip content={search} side="bottom" delay={300}>
+			{#snippet triggerChild(props)}
+				<button {...props} class="icon-btn-round" onclick={() => (palettes.crew = true)} aria-label={search}>
+					<Search size={16} />
+				</button>
+			{/snippet}
+		</Tooltip>
+		<Tooltip content={recruitLabel} side="bottom" delay={300}>
+			{#snippet triggerChild(props)}
+				<button
+					{...props}
+					class="icon-btn-round"
+					class:inactive={recruit.creating}
+					onclick={() => {
+						if (!recruit.creating) void recruit.start();
+					}}
+					aria-label={recruitLabel}
+					aria-disabled={recruit.creating}
+				>
+					<Plus size={16} />
+				</button>
+			{/snippet}
+		</Tooltip>
+	</div>
+	<div class="views"><ViewSwitcher compact /></div>
 </div>
 
 <style>
-	/* Drag region at top */
-	.col-drag {
-		height: 12px;
+	.head {
 		flex: none;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
 	}
-
-	/* Top bar */
-	.top-bar {
+	.band {
+		order: -1;
+		flex: 1 0 100%;
+		height: calc(var(--window-pad) + var(--title-row));
+		box-sizing: border-box;
+		padding: var(--window-pad) var(--side-gutter) 0;
 		display: flex;
 		align-items: center;
-		justify-content: flex-start;
+		justify-content: flex-end;
 		gap: 4px;
-		padding: 4px var(--side-gutter);
+	}
+	.views {
+		padding: 0 var(--side-gutter) 4px;
+	}
+	/* Windows and Linux: no traffic lights, so no band: one compact row, the views first and the buttons right. */
+	:global(html.opaque-window) .head {
+		flex-wrap: nowrap;
+		justify-content: space-between;
+		height: 44px;
+		padding: 0 var(--side-gutter);
+	}
+	:global(html.opaque-window) .band {
+		order: 1;
 		flex: none;
+		height: auto;
+		padding: 0;
+	}
+	:global(html.opaque-window) .views {
+		padding: 0;
 	}
 
 	.icon-btn-round {
@@ -89,7 +110,9 @@
 	.icon-btn-round.inactive {
 		opacity: 0.4;
 	}
-	.spacer {
-		flex: 1;
+	@media (prefers-reduced-motion: reduce) {
+		.icon-btn-round {
+			transition: none;
+		}
 	}
 </style>

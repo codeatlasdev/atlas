@@ -16,6 +16,7 @@
 //! | `text`              | `text`                                                       | the final reply, once, as it settles |
 //! | `plan`              | `items`: `[{text, status}]`, `status` `pending`, `active` or `done` | the agent's checklist changed |
 //! | `retrying`          | `why` (`rate_limit`, `overloaded`, `usage_limit`, …), `attempt`, `max`, `delay_ms`, `resets_at` (unix seconds, only for a usage limit whose reset the engine says) | the engine's provider refused and the engine waits to try again; the next event of the task says it moved on. Claude only |
+//! | `stalled`           | `secs`                                                       | the engine of a running task has sent nothing for `secs` seconds (`runner::watchdog`); the next event of the task (a `phase: running` when only a piece of its reply came) says it moved again. Never a failure |
 //!
 //! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
 //!   agent's hooks and a headless engine's stream both pass, and so reads the same for every engine: `call_id` is the
@@ -122,6 +123,10 @@ pub(crate) enum RunEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         resets_at: Option<u64>,
     },
+    /// The engine of a running task has sent no event for `secs` seconds: a client says so instead of a spinner.
+    Stalled {
+        secs: u64,
+    },
 }
 
 /// The phases of a task that are over.
@@ -181,6 +186,9 @@ pub(crate) struct RunLog {
     state: Mutex<State>,
     /// The same events, for readers inside this process. A reader too slow to keep up misses some and is told so.
     feed: tokio::sync::broadcast::Sender<std::sync::Arc<Fed>>,
+    /// When each running task last showed a sign of life: an event, or a piece of its reply (`touch`). What `watchdog::tell_stalls`
+    /// reads; a task's entry is dropped when its run ends (`forget_activity`).
+    activity: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl Default for RunLog {
@@ -188,14 +196,35 @@ impl Default for RunLog {
         Self {
             state: Mutex::default(),
             feed: tokio::sync::broadcast::channel(2048).0,
+            activity: Mutex::default(),
         }
     }
 }
 
 impl RunLog {
+    /// `task` did something now (a piece of its reply, which is no run event).
+    pub(crate) fn touch(&self, task_id: &str) {
+        self.activity
+            .lock()
+            .insert(task_id.to_string(), std::time::Instant::now());
+    }
+
+    /// When `task` last showed a sign of life.
+    pub(super) fn last_activity(&self, task_id: &str) -> Option<std::time::Instant> {
+        self.activity.lock().get(task_id).copied()
+    }
+
+    pub(super) fn forget_activity(&self, task_id: &str) {
+        self.activity.lock().remove(task_id);
+    }
+
     /// Push and store `event` of `task` as its next. The task is one `crewmate_id` has: a caller checks it (a pane key
     /// is the agent's own word).
     pub(crate) fn emit(&self, hub: &Hub, crewmate_id: &str, task_id: &str, event: RunEvent) {
+        // A `stalled` is the silence being told, not the end of it.
+        if !matches!(event, RunEvent::Stalled { .. }) {
+            self.touch(task_id);
+        }
         // Under the lock from the number to the push: two events of a task never swap on the wire.
         let mut st = self.state.lock();
         if st.seq.len() > KEEP {

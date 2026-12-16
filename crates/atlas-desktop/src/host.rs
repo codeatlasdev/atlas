@@ -475,9 +475,9 @@ impl HostHub {
             .call(cmd, args)
             .await
             .map_err(|e| HostFail::from_error(&e))?;
-        if cmd == "pty_create"
-            && let Some(p) = res["pty"].as_str()
-        {
+        // Whatever command made the pty (`pty_create`, `crew_engine_login`, `agent_launch`, a shell open): the host that
+        // answered owns it, and `pty_stream`/`pty_write` must reach that host, not the local one.
+        if let Some(p) = res["pty"].as_str() {
             self.pty_host.lock().insert(p.to_string(), host);
         }
         Ok(res)
@@ -1529,6 +1529,7 @@ mod tests {
                         json!({})
                     }
                     Some("pty_list") => json!({"ptys": [pty("p1", true)]}),
+                    Some("crew_engine_login") => json!({"engine": "omp", "pty": "login1"}),
                     _ => json!({}),
                 };
                 let reply = json!({"id": v["id"], "ok": true, "data": data});
@@ -1537,6 +1538,27 @@ mod tests {
         });
         let c = HostClient::connect(&sock, "t", "test").await.unwrap();
         (tmp, c)
+    }
+
+    // The Connect terminal of a crew server's engine was blank and dead: `crew_engine_login` makes the pty on hostd, so the
+    // hub never learned its host and routed `pty_stream`/`pty_write` to the local daemon ("unknown pty").
+    #[tokio::test]
+    async fn a_pty_handed_back_by_any_command_routes_to_the_host_that_made_it() {
+        let hub = HostHub::default();
+        let (_tmp, c) = hostd_that_floods(0).await;
+        hub.set("ssh:box", Some(c)).await;
+        let r = hub
+            .call(
+                "crew_engine_login",
+                json!({"host": "ssh:box", "engine": "omp"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r["pty"], "login1");
+        assert_eq!(hub.route(&json!({"pty": "login1"})), "ssh:box");
+        // A reply without a pty teaches nothing.
+        hub.call("info", json!({"host": "ssh:box"})).await.unwrap();
+        assert_eq!(hub.pty_host.lock().len(), 1);
     }
 
     // Opening the Crew while a crew server's tunnel was still coming up failed every first read with "still connecting;

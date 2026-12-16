@@ -11,7 +11,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
-	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
@@ -66,12 +66,10 @@
 	const FLIP_MS = reducedMotion ? 0 : 200;
 </script>
 
-<!-- Full window now (no crewmate list beside it): the header keeps the window movable and clear of the traffic lights,
-     which sat over the first column, and holds the view switcher: the way back to the chat. -->
+<!-- Full window now (no crewmate list beside it): the shared header keeps the window movable, holds the view switcher
+     (the way back to the chat) centred, and leaves its left end, where the traffic lights sit, empty. -->
 <div class="board-wrap">
-	<div class="board-head" data-tauri-drag-region>
-		<ViewSwitcher />
-	</div>
+	<ViewHeader />
 
 	<BoardToolbar {filters} />
 
@@ -167,14 +165,6 @@
 		display: flex;
 		flex-direction: column;
 		background: var(--ca-surface-base);
-	}
-	.board-head {
-		flex: none;
-		min-height: 38px;
-		display: flex;
-		align-items: center;
-		/* Clear of the traffic lights, which sit over the left of the window now that the list is hidden. */
-		padding: 4px 12px 4px 84px;
 	}
 	.board-banner {
 		flex: none;

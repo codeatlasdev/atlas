@@ -1875,12 +1875,16 @@ pub enum HostCmd {
     /// Per engine `signed_in` / `needs_signin` / `not_installed` / `unknown`; `refresh` runs each engine's own
     /// status command, without it the last answer (and what failed tasks reported) comes back at once.
     /// With `crewmate` it is that crewmate's own sign-in (its Linux user's), see `crew_engine_login`.
+    /// With `engine` only that engine's row is checked and returned (a client that cares about one does not wait for
+    /// the slowest of the four).
     #[serde(rename = "crew_engine_status")]
     CrewEngineStatus {
         #[serde(default)]
         refresh: bool,
         #[serde(default)]
         crewmate: Option<String>,
+        #[serde(default)]
+        engine: Option<String>,
     },
     /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
     /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled

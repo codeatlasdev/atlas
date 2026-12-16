@@ -43,6 +43,20 @@ test("every first row is built from the shared title band, not its own number", 
 	);
 	expect(drag).toContain("height: calc(var(--window-pad) + var(--title-row))");
 	expect(drag).toContain("padding-top: var(--window-pad)");
+	// Crew workspace sidebar: its first row (`.band`, search and add) is the same band, so the lights have nothing under
+	// them; the views are in the row below. The Board's header (`ViewHeader`, nothing left of centre but a title) is the
+	// same band too, over the window's left end where the lights sit once the list is hidden.
+	for (const [file, selector] of [
+		["./crew/workspace/SidebarHeader.svelte", "\t.band {"],
+		["./crew/ViewHeader.svelte", "\t.view-head {"],
+	]) {
+		const src = read1(file);
+		const start = src.indexOf(selector);
+		expect(start).toBeGreaterThan(-1);
+		const rule = src.slice(start, src.indexOf("}", start));
+		expect(rule).toContain("height: calc(var(--window-pad) + var(--title-row))");
+		expect(rule).toContain("padding: var(--window-pad)");
+	}
 	// Project header and the empty-state drag strips: the title row itself.
 	for (const f of [
 		"../routes/(app)/ProjectHeader.svelte",

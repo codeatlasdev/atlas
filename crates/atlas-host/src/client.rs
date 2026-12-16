@@ -203,6 +203,7 @@ const QUICK: &[&str] = &[
     "crewmate_set_group",
     "crewmate_task",
     "crewmate_tasks",
+    "crewmate_trigger_run",
     "crewmate_triggers_set",
     "crewmate_update",
     "crewmate_usage",

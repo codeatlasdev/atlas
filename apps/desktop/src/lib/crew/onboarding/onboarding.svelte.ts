@@ -43,7 +43,7 @@ import {
 	initialInstallProgress,
 	type InstallProgress,
 } from "./installProgress.ts";
-import type { InstallPhase } from "#lib/crew/installSteps.ts";
+import { parseBrowsersFailure, type InstallPhase } from "#lib/crew/installSteps.ts";
 import {
 	describeConnectError,
 	folderOf,
@@ -102,6 +102,11 @@ export class Onboarding {
 	failure = $state<ConnectFailure | null>(null);
 	installRunning = $state(false);
 	installDone = $state(false);
+	/**
+	 * Why the capture browsers could not be installed, when the install itself worked (`browsers: failed: <why>`): the crew
+	 * server is added and the flow waits for the person to continue, with the reason and where to retry it on screen.
+	 */
+	browsersFailure = $state<string | null>(null);
 	/** Host key of the crew server launched in this onboarding; the first crewmate is created there. */
 	launchedNow = $state("");
 	fieldShake = $state(false);
@@ -167,6 +172,8 @@ export class Onboarding {
 		});
 		switch (this.step) {
 			case "connect":
+				if (this.installDone && this.browsersFailure !== null)
+					return go(m.common_action_continue(), this.advance);
 				if (this.needsSudo) {
 					return go(
 						this.installRunning ? m.crew_onboarding_primary_installing() : m.common_action_continue(),
@@ -430,10 +437,12 @@ export class Onboarding {
 		this.installDone = false;
 		this.failedPhase = null;
 		this.failure = null;
+		this.browsersFailure = null;
 		this.install = { ...initialInstallProgress(), active: "signin" };
 
 		const unlisten = await listen<InstallLineEvent>("crew://install-line", (e) => {
 			this.install = applyInstallLine(this.install, e.payload.line);
+			this.browsersFailure = parseBrowsersFailure(e.payload.line) ?? this.browsersFailure;
 		});
 
 		try {
@@ -474,9 +483,17 @@ export class Onboarding {
 			});
 			this.launchedNow = `ssh:${server}`;
 			this.install = completeInstall(this.install);
+			if (this.browsersFailure !== null) {
+				// Everything is ticked but the browsers: the checklist shows that one, and only that one, as not done.
+				const done = new Set(this.install.done);
+				done.delete("browsers");
+				this.install = { ...this.install, done };
+				this.failedPhase = "browsers";
+			}
 			this.installDone = true;
 			this.sudoPassword = "";
-			setTimeout(this.advance, 900);
+			// A failed browsers step is news the person reads before the flow moves on.
+			if (this.browsersFailure === null) setTimeout(this.advance, 900);
 		} catch (e) {
 			this.failedPhase = this.install.active;
 			this.failure = describeConnectError(parseConnectError(e), this.failureContext());

@@ -12,32 +12,6 @@
 	"cmd_crew_asset_no_binary": "{asset} has no `atlas` binary inside",
 	"cmd_crew_bad_crewmate_id": "\"{id}\" is not a crewmate id (see `atlas crew status`: 36 lowercase characters), or \"{agent}\" is not an agent",
 	"cmd_crew_bad_version": "`{version}` is not a version. Use X.Y.Z, for example {example}.",
-	"cmd_crew_browsers_capture_ready": "capture is ready on {target} (playwright {version}: chromium, webkit).",
-	"cmd_crew_browsers_ready": "Browsers ready on {target}: crewmates can use the capture tool.",
-	"cmd_crew_browsers_step_apt": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "No system libraries to install with apt-get",
-				"countExact=*, countPlural=one": "Installing {count} system library with apt-get (sudo; the only step that runs as root)",
-				"countExact=*, countPlural=*": "Installing {count} system libraries with apt-get (sudo; the only step that runs as root)"
-			}
-		}
-	],
-	"cmd_crew_browsers_step_deps": "Checking the system libraries the browsers need (as the crew user, nothing is installed)",
-	"cmd_crew_browsers_step_deps_ready": "System libraries already installed",
-	"cmd_crew_browsers_step_dir": "Preparing the capture directory (as the crew user)",
-	"cmd_crew_browsers_step_download": "Downloading chromium and webkit (as the crew user, a few minutes)",
-	"cmd_crew_browsers_step_node": "Checking node and npm",
-	"cmd_crew_browsers_step_npm": "Installing playwright {version} from the lockfile (npm ci, as the crew user)",
 	"cmd_crew_cannot_reach": "Couldn't reach {target}: {reason}",
 	"cmd_crew_cannot_reach_bare": "Couldn't reach {target}",
 	"cmd_crew_check_failed": "Checking {target} failed",
@@ -75,11 +49,6 @@
 		}
 	],
 	"cmd_crew_fail_apt_install": "`apt-get install` on {target} failed: {reason}",
-	"cmd_crew_fail_capture_dir": "Creating the capture directory on {target} failed: {reason}",
-	"cmd_crew_fail_install_deps": "`playwright install-deps --dry-run` on {target} failed: {reason}",
-	"cmd_crew_fail_npm_ci": "`npm ci` on {target} failed: {reason}",
-	"cmd_crew_fail_playwright_install": "`playwright install` on {target} failed: {reason}",
-	"cmd_crew_fail_write_file": "Writing {file} on {target} failed: {reason}",
 	"cmd_crew_get_binary_failed": "Couldn't get atlas {version} onto the host.\n  On the host: {on_host}\n  On this machine: {here}\n  There is no cached binary at {path} either.\n  Check this machine's internet access (it honors https_proxy), or give a Linux binary with `--binary`.",
 	"cmd_crew_gone": [
 		{
@@ -145,6 +114,7 @@
 	],
 	"cmd_crew_imported": "Imported into {target}. Sign agents in with `atlas crew login` if this server has none.",
 	"cmd_crew_install_binary_failed": "Installing the binary on {target} failed: {reason}",
+	"cmd_crew_install_browsers_failed": "The crew is installed and running on {target}. Only the browsers for the capture tool failed: {reason}",
 	"cmd_crew_install_containers_missing": "`--containers` needs what this server does not have yet (nothing was changed):\n{reason}",
 	"cmd_crew_install_ready": "Crew server ready: {account}. Add it in Atlas Desktop → Crew, then sign the agents in (`atlas crew login <agent>`).",
 	"cmd_crew_installer_failed": "the installer failed",
@@ -288,7 +258,9 @@
 	"cmd_crew_update_done": "atlas on {host} updated; the previous binary is kept (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "hostd is down on {target}: the update failed and the rollback did not bring it back either. See the logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Update failed on {target}: {reason}",
+	"cmd_crew_update_node_failed": "{host} was updated, but its capture runtime still has no Node.js of its own, so the capture tool will not work there until it does: {reason}",
 	"cmd_crew_update_rolled_back": "The new binary did not bring hostd up within {secs} s, so Atlas rolled back to the previous one, which is running. See the logs: `atlas crew logs {target}`",
+	"cmd_crew_update_step_node": "Installed the Node.js the capture runner uses on {host}",
 	"cmd_crew_update_step_restart": "Restarting {service} and waiting for hostd",
 	"cmd_crew_update_step_restore": "Restoring the previous binary on {host}",
 	"cmd_crew_update_step_runner": "Refreshed the capture runner on {host}",

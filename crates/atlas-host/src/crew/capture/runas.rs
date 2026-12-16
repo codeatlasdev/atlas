@@ -2,8 +2,8 @@
 //!
 //! Before, `node runner.mjs` ran as the crew user: outside every crewmate's firewall chain and cgroup, with Chromium's
 //! sandbox off, so a page that took over the browser could read every crewmate's `secrets.json` (gap N4 of the security
-//! review). Now the spawn helper starts it as the crewmate's own Linux user (`node <capture runtime>/runner.mjs`, the one
-//! program besides an engine the helper starts, see `spawn::validate`), in that crewmate's memory cgroup and behind its
+//! review). Now the spawn helper starts it as the crewmate's own Linux user (`<capture runtime>/node/bin/node <capture runtime>/runner.mjs`, the
+//! one program besides an engine the helper starts, see `spawn::validate`), in that crewmate's memory cgroup and behind its
 //! egress chain, which lets it reach nothing but the capture proxy (`guard`, on one of `GUARD_PORTS`, serving only this
 //! crewmate's connections). What an exploited page reaches is then what the crewmate itself reaches.
 //!
@@ -76,9 +76,13 @@ pub(super) async fn run(
     // The URL first, before anything starts: the answer an agent reads for a page that is out of its reach.
     reach.check_url(&spec.url).await?;
     let script = r.runtime.join("runner.mjs");
+    let node = PathBuf::from(layout::capture_node(&r.runtime.to_string_lossy()));
     // tree-access: the capture runtime, hostd's own and root-installed, never a crewmate's tree
-    if !script.is_file() {
-        return Err(not_installed(&script));
+    for needed in [&script, &node] {
+        // tree-access: the capture runtime, hostd's own and root-installed, never a crewmate's tree
+        if !needed.is_file() {
+            return Err(not_installed(needed));
+        }
     }
     // The crewmate's place among its running captures, held until the runner and its proxy are gone.
     let _place = limit::acquire(&r.runtime, &r.user).await;
@@ -100,7 +104,7 @@ pub(super) async fn run(
     // Its loopback is its own: the browser reaches its dev server directly, and only the rest goes through the proxy.
     input["netns"] = json!(reach.net.is_some());
     input["sandbox_required"] = json!(reach.sandbox_required);
-    let mut cmd = Cmd::new("node", &r.home.to_string_lossy());
+    let mut cmd = Cmd::new(&node.to_string_lossy(), &r.home.to_string_lossy());
     cmd.arg(&script).env(
         "PLAYWRIGHT_BROWSERS_PATH",
         r.runtime.join("browsers").to_string_lossy(),

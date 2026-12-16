@@ -83,3 +83,17 @@ export function withParkedTask(c: Crewmate, tasks: CrewmateTask[]): Crewmate {
 	const parked = tasks.some((t) => t.state === "waiting_action" && t.action);
 	return c.state === "working" && parked ? { ...c, state: "needs_you" } : c;
 }
+
+/**
+ * `c` without the running task its loaded `tasks` already show as ended (done, failed or cancelled), and idle when
+ * nothing is queued behind it. The thread reads the task and the crewmate list is read after it, so for a moment
+ * (after Stop) the header said "Working" over a finished task's review card; the header follows the task.
+ */
+export function withSettledTask(c: Crewmate, tasks: CrewmateTask[]): Crewmate {
+	const running = c.running_task;
+	if (!running) return c;
+	const t = tasks.find((x) => x.id === running.id);
+	if (!t || (t.state !== "done" && t.state !== "failed" && t.state !== "cancelled")) return c;
+	const { running_task: _ended, ...rest } = c;
+	return { ...rest, state: c.state === "working" && c.queued === 0 ? "idle" : c.state };
+}

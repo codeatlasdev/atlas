@@ -199,6 +199,8 @@ mod file_watch;
 #[cfg(unix)]
 mod fixture;
 #[cfg(unix)]
+mod follow_up;
+#[cfg(unix)]
 mod github_app;
 #[cfg(unix)]
 mod github_e2e;

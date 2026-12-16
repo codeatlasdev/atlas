@@ -87,6 +87,25 @@ async fn run(dir: &Path, result: &str, commands: &[Ran]) -> Verdict {
             repo: None,
             result,
             commands,
+            allowed: &[],
+        },
+        &api,
+    )
+    .await
+}
+
+/// [`run`] for a task whose person approved or named `allowed`.
+async fn run_allowing(dir: &Path, allowed: &[&str]) -> Verdict {
+    let api = FakeGithub::new("bot");
+    let allowed: Vec<String> = allowed.iter().map(|s| s.to_string()).collect();
+    review(
+        &Input {
+            work_dir: dir,
+            git: &crate::crew::gitrun::Git::local(),
+            repo: None,
+            result: "Done.",
+            commands: &[],
+            allowed: &allowed,
         },
         &api,
     )
@@ -288,6 +307,55 @@ async fn a_probe_at_the_root_and_a_scratch_file_are_refused_a_sibling_source_fil
     );
 }
 
+// Regression (dogfood 2, N4): "Create notes.txt in the project", the person allowed that Write, and the guard still refused
+// the file as "a new file at the repository root, where nothing like it lives". A file the person approved or named is not
+// a guess about where files belong, whatever its place or its name; every other file of the same task is still judged.
+#[tokio::test]
+async fn a_file_the_person_approved_or_named_is_never_stray_the_others_still_are() {
+    let t = repo();
+    let d = t.path();
+    write(d, "notes.txt", "hello\n");
+    write(d, "scratch.txt", "x\n");
+    write(d, "run.py", "print(1)\n");
+    let v = run_allowing(d, &["notes.txt", "scratch.txt"]).await;
+    assert!(!has(&v, "notes.txt"), "{:?}", v.reasons);
+    assert!(
+        !has(&v, "scratch.txt"),
+        "a person's scratch.txt is theirs: {:?}",
+        v.reasons
+    );
+    assert!(has(&v, "run.py"), "{:?}", v.reasons);
+}
+
+#[test]
+fn a_file_is_named_by_the_words_of_the_request_and_not_by_the_guards_own_retry_text() {
+    let prompt = "Create notes.txt in the project, and (docs/guide.md). Then \"./todo.txt\".";
+    assert_eq!(
+        named_in(prompt),
+        [
+            "Create",
+            "notes.txt",
+            "in",
+            "the",
+            "project",
+            "and",
+            "docs/guide.md",
+            "Then",
+            "todo.txt"
+        ]
+    );
+    let retried = retry_prompt(
+        "Fix the cart",
+        &["a new file at the repository root, where nothing like it lives: run.py".into()],
+    );
+    assert!(
+        !named_in(&retried).contains(&"run.py".to_string()),
+        "the reasons of a retry are not the request: {:?}",
+        named_in(&retried)
+    );
+    assert!(named_in(&retried).contains(&"cart".to_string()));
+}
+
 #[tokio::test]
 async fn a_file_written_to_tmp_by_a_command_is_refused_reading_it_is_not() {
     let t = repo();
@@ -417,6 +485,7 @@ async fn references_in_commits_and_in_a_published_comment_are_checked() {
             repo: Some("o/r"),
             result: "Opened, refs #12.",
             commands: &cmds,
+            allowed: &[],
         },
         api.as_ref(),
     )
@@ -608,6 +677,7 @@ async fn the_guards_never_run_a_crewmates_git_config_as_hostd() {
             repo: None,
             result: "done",
             commands: &[],
+            allowed: &[],
         },
         &api,
     )

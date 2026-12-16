@@ -28,7 +28,6 @@
 	"crew_live_failed_none": "It stopped before its first step finished.",
 	"crew_live_failed_session_gone": "Its session could not be found again after your answer, so the task could not continue.",
 	"crew_live_follow_up": "Follow up",
-	"crew_live_follow_up_prefix": "About this task ({task}): ",
 	"crew_live_has_question": "Has a question for you",
 	"crew_live_id_copied": "Task id copied",
 	"crew_live_menu_copy_id": "Copy task id",

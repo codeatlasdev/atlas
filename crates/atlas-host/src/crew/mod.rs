@@ -249,6 +249,7 @@ pub(crate) async fn handle_coded(
             attachments,
             ui,
             dictated,
+            follow_up_of,
             command_id,
         } => {
             // Work for another crewmate goes through `delegate` (`crew::delegation`): the delegation policy, the depth limit,
@@ -266,6 +267,7 @@ pub(crate) async fn handle_coded(
                 t::Marks {
                     ui,
                     dictated,
+                    follow_up_of: follow_up_of.as_deref(),
                     command_id: command_id.as_deref(),
                 },
             )
@@ -545,6 +547,10 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateTriggersSet { id, triggers } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_triggers(hub, id, triggers)
+        }
+        HostCmd::CrewmateTriggerRun { id, trigger } => {
+            approval::owner_only(origin, "run an automation")?;
+            s::run_trigger(hub, id, trigger)
         }
         HostCmd::CrewmateRoutineSet { id, routines } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;

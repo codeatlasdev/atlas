@@ -45,6 +45,22 @@ pub use spec::{Combo, Reach, Spec};
 /// `atlas crew browsers install`.
 pub const PLAYWRIGHT_VERSION: &str = "1.65.1";
 
+/// The one Node.js the capture runtime runs on (an LTS release, official binaries from nodejs.org), pinned like Playwright:
+/// `atlas crew browsers install` downloads exactly this version into `<capture dir>/node/` and checks the tarball against
+/// the digests below, which are written here and not fetched, so a changed or hijacked download is refused. hostd starts
+/// the runner as `<capture dir>/node/bin/node` and nothing else (`layout::capture_node`): the server's own `node` is never
+/// used. Playwright 1.65 needs Node >= 20; the binaries need glibc >= 2.28 (Debian 10, Ubuntu 20.04 and newer).
+pub const NODE_VERSION: &str = "24.24.0";
+
+/// `sha256` of `node-v{NODE_VERSION}-linux-x64.tar.gz`, from `https://nodejs.org/dist/v{NODE_VERSION}/SHASUMS256.txt` and
+/// checked against the downloaded file.
+pub const NODE_SHA256_X64: &str =
+    "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937";
+
+/// `sha256` of `node-v{NODE_VERSION}-linux-arm64.tar.gz`.
+pub const NODE_SHA256_ARM64: &str =
+    "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8";
+
 /// The runner script, written next to the package at install.
 pub const RUNNER_MJS: &str = include_str!("runner.mjs");
 
@@ -92,8 +108,16 @@ fn runner_command(dir: &Path) -> Result<(tokio::process::Command, Duration), Str
     if !script.is_file() {
         return Err(not_installed(&script));
     }
+    // The runtime's own Node when it has one (a server), else the developer's `node`.
+    let own = dir.join("node/bin/node");
+    // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
+    let own_exists = own.is_file();
     // tree-access: the capture runner (node, hostd's own script); no tree input
-    let mut c = tokio::process::Command::new("node");
+    let mut c = tokio::process::Command::new(if own_exists {
+        own
+    } else {
+        PathBuf::from("node")
+    });
     c.arg(script);
     Ok((c, TIMEOUT))
 }
@@ -323,10 +347,11 @@ pub async fn handle(
     task_id: &str,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    handle_with(hostd_dir, store, crewmate_id, task_id, args, None).await
+    handle_with(hostd_dir, store, crewmate_id, task_id, args, None, None).await
 }
 
-/// [`handle`], recording what a capture learns about its browser in `audit`.
+/// [`handle`], recording what a capture learns about its browser in `audit`, and copying the screenshots into
+/// `work_dir` (the agent's work tree) so each shot's `path` is a file the agent can open at once.
 pub(crate) async fn handle_with(
     hostd_dir: &Path,
     store: &CrewStore,
@@ -334,6 +359,7 @@ pub(crate) async fn handle_with(
     task_id: &str,
     args: &serde_json::Value,
     audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
+    work_dir: Option<&Path>,
 ) -> Result<serde_json::Value, String> {
     let dom_dir = task_dom_dir(store, crewmate_id, task_id)?;
     let mut spec = Spec::from_args(args)?;
@@ -349,6 +375,10 @@ pub(crate) async fn handle_with(
     let paths: Vec<PathBuf> = captured.files.iter().map(|(_, p)| p.clone()).collect();
     let names = attach_captures(store, crewmate_id, task_id, &paths)
         .map_err(|e| format!("capture: cannot keep the screenshots: {e}"))?;
+    // The agent's own copies, there before the answer is: it opens them by path instead of looking for them.
+    let staged = work_dir.map_or_else(Vec::new, |w| {
+        crate::crew::attachments::stage_named(store, crewmate_id, task_id, &names, w)
+    });
     // The DOM reports and the findings are JSON, not images: they are kept in the task's own `dom/`
     // folder (the scratch dir goes away with this call), never as attachments.
     let mut kept: std::collections::BTreeMap<PathBuf, String> = Default::default();
@@ -381,9 +411,12 @@ pub(crate) async fn handle_with(
             let mut shot = json!({
                 "engine": c.engine.as_str(), "width": c.width, "theme": c.theme.as_str(),
                 "name": name,
-                // Where the agent opens it: its copy in the work dir (staged when the task starts again).
-                "path": format!("{}/{task_id}/{name}", crate::crew::attachments::WORK_SUBDIR),
             });
+            // Where the agent opens it: its copy in the work dir, relative to it. Only a file that is there.
+            let rel = format!("{}/{task_id}/{name}", crate::crew::attachments::WORK_SUBDIR);
+            if staged.contains(&rel) {
+                shot["path"] = json!(rel);
+            }
             if let Some((_, p)) = captured.doms.iter().find(|(dc, _)| dc == c) {
                 shot["dom"] = json!(kept[p]);
                 shot["dom_path"] = json!(dom_dir.join(&kept[p]));
@@ -401,6 +434,11 @@ pub(crate) async fn handle_with(
         })
         .collect();
     let mut out = json!({"url": spec.url, "visited": shots.len(), "shots": shots});
+    if !staged.is_empty() {
+        out["note"] = json!(
+            "Every screenshot is saved in your working directory at its `path` (relative to it): open them with your file-reading tool, no search is needed. They are also attached to this task, where the person sees them."
+        );
+    }
     // Whether Chromium ran in its own sandbox (only a runner that ran as the crewmate says).
     if !captured.sandbox.is_empty() {
         out["sandbox"] = json!(captured.sandbox);

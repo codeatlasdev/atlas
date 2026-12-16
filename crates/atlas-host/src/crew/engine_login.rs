@@ -599,9 +599,12 @@ fn brings_credentials(
     {
         return true;
     }
-    let mut env = hub.crew.store.secret_env(&c.id);
-    env.extend(agent_env.clone());
-    env.keys().any(|k| engine_credential(engine, k))
+    hub.crew
+        .store
+        .secret_env_names(&c.id)
+        .iter()
+        .chain(agent_env.keys())
+        .any(|k| engine_credential(engine, k))
 }
 
 /// The check before a task starts on `crewmate`'s engine: `Some((code, text))` when the engine cannot work (not

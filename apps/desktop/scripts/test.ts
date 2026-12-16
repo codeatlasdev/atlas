@@ -1,0 +1,44 @@
+/**
+ * `bun run test`: the desktop suite, sized so it can never freeze the machine it runs on.
+ *
+ * One worker of this suite peaks around 1.2 GB (6 workers held 7.2 GB, measured 2026-12-16 on the full suite), and
+ * `bun test --parallel` alone starts one worker per core: about 14 GB on a 12-core laptop. Two suites at once (two
+ * worktrees, two agents) went past its 24 GB and froze it (macOS jetsam: 51 bun processes holding 23.7 GB). So:
+ *
+ * - on a dev machine with `atlas` the run waits its turn in the machine-wide heavy queue (`atlas run --heavy`), and a run
+ *   started inside a heavy job (the gate's `desktop` check) uses that job's slot;
+ * - it runs as many workers as its share of the machine allows: its CPU share (`ATLAS_HEAVY_WORKERS`, set by the queue)
+ *   and the memory that share holds, whichever is less; without the queue (a CI runner) the cores and 40 % of the memory;
+ * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
+ *
+ * `bun run test` runs `src` in parallel and then `test:one-process` (the two orders that catch leaks between files);
+ * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
+ * always the suite's own.
+ */
+import { availableParallelism, totalmem } from "node:os";
+import { queueWith, workers } from "./testWorkers.ts";
+
+async function run(argv: string[], env?: Record<string, string>): Promise<number> {
+	const p = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...env } });
+	return await p.exited;
+}
+
+if (import.meta.main) {
+	const args = process.argv.slice(2);
+	const atlas = queueWith(process.env, (b) => Bun.which(b));
+	if (atlas) {
+		// The marker goes in by hand too: an atlas older than ATLAS_HEAVY_JOB would otherwise queue this run again, for ever.
+		const self = ["env", "ATLAS_HEAVY_JOB=1", process.execPath, import.meta.path, ...args];
+		process.exit(await run([atlas, "run", "--heavy", "--label", "desktop-test", "--", ...self]));
+	}
+	const n = workers(process.env, availableParallelism(), Math.floor(totalmem() / 2 ** 20));
+	console.error(`desktop tests: ${n} worker(s) (ATLAS_TEST_WORKERS overrides)`);
+	const env = { TZ: "UTC", LC_ALL: "en_US.UTF-8" };
+	const files = args.length > 0 ? args : ["src"];
+	let code = await run(
+		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...files],
+		env,
+	);
+	if (code === 0 && args.length === 0) code = await run(["bun", "run", "test:one-process"], env);
+	process.exit(code);
+}

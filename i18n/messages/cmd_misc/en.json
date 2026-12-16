@@ -164,6 +164,7 @@
 	"cmd_misc_heavy_hold_load": "load {load} >= {max}",
 	"cmd_misc_heavy_hold_memory": "only {free}% of memory free (< {min}%)",
 	"cmd_misc_heavy_hold_waiting": "heavy: {why}, waiting up to {secs}s ({label})",
+	"cmd_misc_heavy_hold_waiting_memory": "heavy: {why}, waiting until memory frees up; it never starts while memory is short (Ctrl-C to stop) ({label})",
 	"cmd_misc_heavy_interrupted_gates": "heavy: interrupted while waiting for the machine ({label})",
 	"cmd_misc_heavy_interrupted_queued": "heavy: interrupted while queued ({label})",
 	"cmd_misc_heavy_not_started_deadline": "{label} did not start: the time of the task that started it is over.",

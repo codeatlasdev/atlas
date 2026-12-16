@@ -163,6 +163,9 @@ pub(super) async fn run_job(
     args: &RunArgs,
     capture: Option<&mut Vec<Chunk>>,
 ) -> Result<i32> {
+    // Inside a heavy job already (a script that queues itself, run by a gate that holds a slot): run in that slot.
+    // Queueing again would hold two slots for one piece of work, and deadlock once every slot is such a parent.
+    let queue = queue.filter(|_| !heavy::inside_job());
     let cwd = std::env::current_dir()?;
     let command_line = super::open::command_line(&args.command);
     let label = label_of(args);
@@ -250,14 +253,15 @@ pub(super) async fn run_job(
     Ok(code)
 }
 
-/// Hold the job while memory is short or the 5-minute load is high ([`heavy::Gates`]), at most
-/// `wait_s` seconds; then run anyway, warned. False when Ctrl-C ended the wait.
+/// Hold the job while memory is short or the 5-minute load is high ([`heavy::Gates`]). The load gate gives up after
+/// `wait_s` seconds and runs it anyway, warned; the memory gate waits for as long as it takes ([`heavy::Gates::gives_up`]).
+/// False when Ctrl-C ended the wait.
 async fn wait_for_gates(gates: &heavy::Gates, label: &str, interrupt: &mut Interrupt) -> bool {
     let start = Instant::now();
     let mut said: Option<String> = None;
     while let Some(hold) = gates.hold_now() {
         let why = describe_hold(atlas_i18n::lang(), &hold);
-        if start.elapsed().as_secs() >= gates.wait_s {
+        if gates.gives_up(&hold, start.elapsed().as_secs()) {
             eprintln!(
                 "{}",
                 t!(
@@ -272,15 +276,22 @@ async fn wait_for_gates(gates: &heavy::Gates, label: &str, interrupt: &mut Inter
         // Say it once per reason: a job that waited for memory and then for load tells both.
         if said.as_deref() != Some(kind(&hold)) {
             said = Some(kind(&hold).to_string());
-            eprintln!(
-                "{}",
-                t!(
+            let line = match hold {
+                heavy::Hold::Memory { .. } => {
+                    t!(
+                        "cmd_misc_heavy_hold_waiting_memory",
+                        why = &why,
+                        label = label
+                    )
+                }
+                heavy::Hold::Load { .. } => t!(
                     "cmd_misc_heavy_hold_waiting",
                     why = &why,
                     secs = gates.wait_s,
                     label = label
-                )
-            );
+                ),
+            };
+            eprintln!("{line}");
         }
         if interrupt.fired_within(GATE_POLL).await {
             eprintln!("{}", t!("cmd_misc_heavy_interrupted_gates", label = label));

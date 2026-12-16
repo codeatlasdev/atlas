@@ -27,6 +27,9 @@ fn heavy(dir: &Path, slots: usize) -> Command {
         .env("ATLAS_HEAVY_MAXLOAD", "0")
         .env("ATLAS_HEAVY_MINMEM", "0")
         .env("HOME", dir.parent().unwrap())
+        // The suite itself may run inside a heavy job (`atlas run --heavy -- cargo nextest`): a job this test starts is
+        // a fresh one, never the nested case, unless a test says so.
+        .env_remove("ATLAS_HEAVY_JOB")
         .stdin(Stdio::null());
     c
 }
@@ -236,32 +239,88 @@ fn the_job_environment_caps_build_parallelism_unless_the_user_set_it() {
     );
 }
 
-// The memory gate: with a threshold no machine meets, the job waits ATLAS_HEAVY_WAIT seconds, says
-// why, and then runs anyway; with the gate off it runs at once and says nothing.
+// The memory gate: with a threshold no machine meets, the job waits past ATLAS_HEAVY_WAIT and never starts on its own
+// (two desktop suites started into a short memory froze a 24 GB laptop); Ctrl-C ends the wait without running it. With
+// the gate off it runs at once and says nothing.
 #[test]
-fn the_memory_gate_holds_a_job_then_runs_it_anyway_after_the_wait() {
+fn the_memory_gate_never_starts_a_job_while_memory_is_short() {
     let f = fixture();
-    let gated = |minmem: &str| {
-        run(&f.dir, 1, "x", "echo ran")
-            // 101 clamps to 100: "all memory free", which a running machine never has.
-            .env("ATLAS_HEAVY_MINMEM", minmem)
-            .env("ATLAS_HEAVY_WAIT", "1")
-            .output()
-            .unwrap()
-    };
-    let out = gated("101");
+    let marker = f.dir.parent().unwrap().join("ran");
+    let mut held = run(&f.dir, 1, "x", &format!("touch {}", marker.display()))
+        // 101 clamps to 100: "all memory free", which a running machine never has.
+        .env("ATLAS_HEAVY_MINMEM", "101")
+        .env("ATLAS_HEAVY_WAIT", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Past two of the gate's 5 s polls: the old gate ran it on its second look (about 5 s in, the 1 s wait over).
+    std::thread::sleep(Duration::from_secs(12));
+    assert!(held.try_wait().unwrap().is_none(), "still waiting");
+    assert!(!marker.exists(), "never started while memory was short");
+    // SAFETY: an exact positive pid of a child we spawned.
+    assert_eq!(unsafe { libc_kill(held.id() as i32, 2) }, 0);
+    let out = held.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ran", "{err}");
     assert!(err.contains("of memory free"), "says why it waits: {err}");
     assert!(
-        err.contains("running x anyway"),
-        "warns when it gives up: {err}"
+        err.contains("never starts while memory is short"),
+        "says it has no time limit: {err}"
     );
-    let out = gated("0");
+    assert!(!err.contains("anyway"), "never gives up: {err}");
+    assert!(!marker.exists(), "Ctrl-C ended the wait without running it");
+
+    let out = run(&f.dir, 1, "x", "echo ran")
+        .env("ATLAS_HEAVY_MINMEM", "0")
+        .output()
+        .unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ran");
     assert!(
         !String::from_utf8_lossy(&out.stderr).contains("memory"),
         "gate off: silent"
+    );
+}
+
+// A script that queues itself (the desktop test suite) run by a gate that already holds a slot: the inner
+// `atlas run --heavy` runs in the parent's slot. With one slot, queueing again would wait for ever on its own parent.
+#[test]
+fn a_heavy_job_inside_a_heavy_job_runs_in_its_parent_slot() {
+    let f = fixture();
+    let inner = format!("{BIN} run --heavy --label inner -- sh -c 'echo inner ran'");
+    let outer = run(&f.dir, 1, "outer", &inner)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(outer.wait_with_output());
+    });
+    let out = finished
+        .recv_timeout(HANG)
+        .expect("the inner job waited for its own parent's slot")
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "inner ran");
+    assert!(out.status.success());
+}
+
+// The job is told its worker share (for `bun test --parallel=N`) and that it runs inside a heavy job.
+#[test]
+fn a_heavy_job_is_told_its_worker_share_and_that_it_is_one() {
+    let f = fixture();
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let out = run(
+        &f.dir,
+        2,
+        "x",
+        "echo workers=$ATLAS_HEAVY_WORKERS job=$ATLAS_HEAVY_JOB",
+    )
+    .env_remove("ATLAS_HEAVY_JOB")
+    .output()
+    .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("workers={} job=1", (cores / 2).max(2))
     );
 }
 

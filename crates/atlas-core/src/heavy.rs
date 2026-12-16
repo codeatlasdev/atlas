@@ -33,8 +33,15 @@ pub const ENV_DIR: &str = "ATLAS_HEAVY_DIR";
 /// Default `0.75 * cores`: a machine at its core count is already saturated, and the load average
 /// lags, so waiting for headroom is what keeps a build from freezing it.
 pub const ENV_MAXLOAD: &str = "ATLAS_HEAVY_MAXLOAD";
-/// Seconds a job waits for the load or memory gate before it runs anyway (default 600).
+/// Seconds a job waits for the load gate before it runs anyway (default 600). The memory gate never gives up: a job
+/// started while memory is short is what froze a 24 GB laptop (two desktop test suites at 14 GB each).
 pub const ENV_LOAD_WAIT: &str = "ATLAS_HEAVY_WAIT";
+/// Set in a heavy job's environment: a heavy job started inside one (a script that queues itself, run by a gate that
+/// already holds a slot) runs in the parent's slot instead of queueing for a second one, which could deadlock.
+pub const ENV_JOB: &str = "ATLAS_HEAVY_JOB";
+/// Set in a heavy job's environment: how many workers the job may run (its share of the cores, the number
+/// `CARGO_BUILD_JOBS` gets). For tools whose worker count is a flag, such as `bun test --parallel=N`.
+pub const ENV_WORKERS: &str = "ATLAS_HEAVY_WORKERS";
 /// Memory gate override: a job starts only while at least this percent of memory is free
 /// (default 20). `0` turns the gate off. Also `heavy.min_mem_pct` in `~/.atlas/config.json`.
 pub const ENV_MINMEM: &str = "ATLAS_HEAVY_MINMEM";
@@ -312,6 +319,13 @@ impl Gates {
         }
     }
 
+    /// Whether a job held back by `hold` for `waited_s` seconds stops waiting and runs: only for the load gate, after
+    /// `wait_s`. A busy CPU only slows the job; starting it while memory is short swaps the machine to a halt, so the
+    /// memory gate waits for as long as it takes (Ctrl-C ends the wait).
+    pub fn gives_up(&self, hold: &Hold, waited_s: u64) -> bool {
+        matches!(hold, Hold::Load { .. }) && waited_s >= self.wait_s
+    }
+
     /// The gate holding a job back now, `None` when it may start. `load` is the 5-minute load and
     /// `free_pct` the free memory, each `None` when the OS cannot tell (that gate then stays open:
     /// never block on a reading that does not exist). Memory is reported first: it freezes a
@@ -338,19 +352,28 @@ impl Gates {
 
 /// Variables that cap how much a heavy job parallelises, so `slots` jobs together stay within the
 /// machine: each gets `max(2, cores / slots)` workers. `set` says which the user already set (a
-/// value of theirs is never replaced). Cargo (`CARGO_BUILD_JOBS`) and the libuv threadpool of
-/// node/bun tooling (`UV_THREADPOOL_SIZE`); bun has no other worker setting. Pure, for tests.
+/// value of theirs is never replaced). Cargo (`CARGO_BUILD_JOBS`), the libuv threadpool of
+/// node/bun tooling (`UV_THREADPOOL_SIZE`) and [`ENV_WORKERS`] for tools that take the count as a flag
+/// (`bun test --parallel=N`), plus [`ENV_JOB`], the marker a nested heavy job reads. Pure, for tests.
 pub fn job_env(
     slots: usize,
     cores: usize,
     set: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, String)> {
     let n = (cores / slots.max(1)).max(2).to_string();
-    ["CARGO_BUILD_JOBS", "UV_THREADPOOL_SIZE"]
+    let mut env: Vec<(&'static str, String)> = ["CARGO_BUILD_JOBS", "UV_THREADPOOL_SIZE"]
         .into_iter()
         .filter(|k| !set(k))
         .map(|k| (k, n.clone()))
-        .collect()
+        .collect();
+    env.push((ENV_WORKERS, n));
+    env.push((ENV_JOB, "1".to_string()));
+    env
+}
+
+/// Whether this process runs inside a heavy job ([`ENV_JOB`] is set).
+pub fn inside_job() -> bool {
+    std::env::var_os(ENV_JOB).is_some_and(|v| !v.is_empty())
 }
 
 /// [`job_env`] for this machine and process environment.
@@ -945,25 +968,68 @@ mod tests {
     fn a_job_gets_a_share_of_the_cores_for_its_builds_unless_the_user_set_it() {
         let none = |_: &str| false;
         let env = |s, c| job_env(s, c, none);
-        let v = |s, c| env(s, c).into_iter().map(|(_, v)| v).collect::<Vec<_>>();
+        // The share each of the three caps gets (the marker is always "1").
+        let v = |s, c| {
+            env(s, c)
+                .into_iter()
+                .filter(|(k, _)| *k != ENV_JOB)
+                .map(|(_, v)| v)
+                .collect::<Vec<_>>()
+        };
         // 12 cores / 3 slots = 4 workers each.
         assert_eq!(
             env(3, 12),
             [
                 ("CARGO_BUILD_JOBS", "4".to_string()),
-                ("UV_THREADPOOL_SIZE", "4".to_string())
+                ("UV_THREADPOOL_SIZE", "4".to_string()),
+                (ENV_WORKERS, "4".to_string()),
+                (ENV_JOB, "1".to_string()),
             ]
         );
-        assert_eq!(v(1, 12), ["12", "12"], "a lone job may use everything");
-        assert_eq!(v(6, 12), ["2", "2"]);
-        assert_eq!(v(12, 12), ["2", "2"], "never below 2");
-        assert_eq!(v(2, 2), ["2", "2"]);
-        assert_eq!(v(0, 8), ["8", "8"], "zero slots counts as one");
-        assert_eq!(v(5, 12), ["2", "2"], "integer division, floor of 2");
-        // What the user set stays theirs; the other one is still filled in.
+        assert_eq!(
+            v(1, 12),
+            ["12", "12", "12"],
+            "a lone job may use everything"
+        );
+        assert_eq!(v(6, 12), ["2", "2", "2"]);
+        assert_eq!(v(12, 12), ["2", "2", "2"], "never below 2");
+        assert_eq!(v(2, 2), ["2", "2", "2"]);
+        assert_eq!(v(0, 8), ["8", "8", "8"], "zero slots counts as one");
+        assert_eq!(v(5, 12), ["2", "2", "2"], "integer division, floor of 2");
+        // What the user set stays theirs; the rest is still filled in, and a nested job always finds the marker.
         let only_cargo = job_env(3, 12, |k| k == "CARGO_BUILD_JOBS");
-        assert_eq!(only_cargo, [("UV_THREADPOOL_SIZE", "4".to_string())]);
-        assert!(job_env(3, 12, |_| true).is_empty());
+        assert_eq!(
+            only_cargo,
+            [
+                ("UV_THREADPOOL_SIZE", "4".to_string()),
+                (ENV_WORKERS, "4".to_string()),
+                (ENV_JOB, "1".to_string()),
+            ]
+        );
+        assert_eq!(
+            job_env(3, 12, |_| true),
+            [(ENV_WORKERS, "4".to_string()), (ENV_JOB, "1".to_string())]
+        );
+    }
+
+    // Two desktop suites at 14 GB each froze a 24 GB laptop: a job held for memory must never start on its own,
+    // however long it waits; a busy CPU only slows a job, so the load gate still gives up after its wait.
+    #[test]
+    fn only_the_load_gate_gives_up_waiting() {
+        let gates = Gates::from_inputs(None, None, None, Some("600"), 12);
+        let memory = Hold::Memory {
+            free_pct: 5,
+            min_pct: 20,
+        };
+        let load = Hold::Load {
+            load: 30.0,
+            max: 9.0,
+        };
+        assert!(!gates.gives_up(&memory, 0));
+        assert!(!gates.gives_up(&memory, 600));
+        assert!(!gates.gives_up(&memory, 86_400), "memory waits for ever");
+        assert!(!gates.gives_up(&load, 599));
+        assert!(gates.gives_up(&load, 600));
     }
 
     #[cfg(unix)]

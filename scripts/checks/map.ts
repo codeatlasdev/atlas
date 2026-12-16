@@ -138,6 +138,9 @@ export interface Check {
 	/** What CI's job text contains when that differs from `cmd` (a different working directory, an action input). */
 	ciRun?: string;
 	why?: string;
+	/** Builds or runs a big suite: on a dev machine the runner queues it behind the machine-wide heavy queue
+	 * (`atlas run --heavy`), so checks of several worktrees or agents never pile into one machine at once. */
+	heavy?: boolean;
 }
 
 /** Every check, in the order `check` runs them. */
@@ -148,14 +151,16 @@ export const CHECKS: Check[] = [
 		area: "rust",
 		cmd: "cargo clippy {cargo} --all-targets --locked -- -D warnings",
 		ci: ["rust-macos", "rust-linux", "rust-windows"],
+		heavy: true,
 	},
 	{
 		id: "nextest",
 		area: "rust",
 		cmd: "cargo nextest run {cargo} --locked",
 		ci: ["rust-macos", "rust-linux", "rust-windows"],
+		heavy: true,
 	},
-	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc", ci: ["rust-macos", "rust-linux", "rust-windows"] },
+	{ id: "doctests", area: "rust", cmd: "cargo test {cargo-lib} --locked --doc", ci: ["rust-macos", "rust-linux", "rust-windows"], heavy: true },
 	{
 		id: "deny",
 		area: "rust",
@@ -214,14 +219,14 @@ export const CHECKS: Check[] = [
 	},
 	{ id: "skills", area: "skills", cmd: "bun scripts/sh.ts scripts/check-skills.sh", ci: ["frontend"], ciRun: "scripts/check-skills.sh" },
 	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["workflows"], ciRun: "scripts/lint-workflows.sh" },
-	{ id: "desktop", area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"] },
+	{ id: "desktop", area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
 	{ id: "i18n", area: "i18n", cmd: "bun run i18n:check", ci: ["i18n"] },
-	{ id: "mobile", area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh" },
+	{ id: "mobile", area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },
-	{ id: "scripts", area: "scripts", cmd: "bun run release:test", ci: ["scripts"] },
+	{ id: "scripts", area: "scripts", cmd: "bun run release:test", ci: ["scripts"], heavy: true },
 	{ id: "dup", area: "dup", cmd: "bun run dup", ci: ["duplication"] },
 	{ id: "site-check", area: "site", cmd: "bun run site:check", ci: ["site"], ciRun: "bun run check" },
-	{ id: "site-build", area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build" },
+	{ id: "site-build", area: "site", cmd: "bun run site:build", ci: ["site"], ciRun: "bun run build", heavy: true },
 	{
 		id: "installer",
 		area: "installer",

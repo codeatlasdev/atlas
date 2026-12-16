@@ -15,7 +15,7 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import EngineSetupCard from "./EngineSetupCard.svelte";
-	import { engineSetupOf } from "./engineSetup.ts";
+	import { setupCardFor } from "./engineSetup.ts";
 	import PartialReply from "./PartialReply.svelte";
 	import TaskRetryActions from "./TaskRetryActions.svelte";
 	import { composerOf, failureSentence, finishedSteps, workedMs } from "./taskOutcome.ts";
@@ -30,8 +30,8 @@
 	}: { task: CrewmateTask; crewmate: Crewmate; hostKey: string; chat: ChatState; now?: number } = $props();
 
 	const failed = $derived(t.state === "failed");
-	/** The engine cannot work on the server: the crewmate says so and the card has the one button that fixes it. */
-	const setup = $derived(engineSetupOf(t));
+	/** The engine cannot work on the server: the crewmate says so and the card has the one button that fixes it (on the newest such task only). */
+	const setup = $derived(setupCardFor(t, crew.tasks));
 	const run = $derived(crew.runs[t.id]);
 	const tools = $derived(toolsUsed(run?.rows ?? []));
 	const pr = $derived(prLink(t.result, t.review?.pr_url));

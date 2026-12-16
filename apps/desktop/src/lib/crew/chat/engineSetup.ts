@@ -23,6 +23,21 @@ export function engineSetupOf(t: Pick<CrewmateTask, "state" | "error_code">): En
 	return undefined;
 }
 
+/**
+ * What the card shows for `t`: only the newest task of the crewmate that failed for the engine (`tasks`, any order)
+ * carries the Connect card. Older ones stay a plain failed line: one fix serves them all, and a card under each (every
+ * Retry adds another failed task) repeats the same button down the thread.
+ */
+export function setupCardFor(
+	t: Pick<CrewmateTask, "id" | "state" | "error_code" | "ts">,
+	tasks: readonly Pick<CrewmateTask, "id" | "state" | "error_code" | "ts">[],
+): EngineSetup | undefined {
+	const kind = engineSetupOf(t);
+	if (!kind) return undefined;
+	const newer = tasks.some((u) => u.id !== t.id && engineSetupOf(u) && u.ts > t.ts);
+	return newer ? undefined : kind;
+}
+
 /** The engine a crewmate runs: its headless engine, else the agent in its terminal. */
 export function engineIdOf(c: Pick<Crewmate, "engine" | "agent">): string {
 	return c.engine?.kind ?? c.agent;

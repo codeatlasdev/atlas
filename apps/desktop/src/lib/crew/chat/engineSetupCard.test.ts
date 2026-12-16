@@ -35,13 +35,23 @@ const loginPty = {
 	pid: 9,
 	host: "ssh:crew@box",
 };
+let frames: ((b: ArrayBuffer) => void) | undefined;
 tauriMock("@tauri-apps/api/core", () => ({
+	Channel: class {
+		constructor(cb: (b: ArrayBuffer) => void) {
+			frames = cb;
+		}
+	},
 	invoke: async (cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		if (cmd === "workspace_load") return { doc: null, recovered: null };
 		if (cmd === "host_pty_list") return [loginPty];
 		if (cmd === "crew_agent_install") {
 			calls.push({ cmd, args: a });
 			return null;
+		}
+		if (cmd === "pty_stream") {
+			calls.push({ cmd, args: a });
+			return 1;
 		}
 		calls.push({ cmd: a?.cmd ?? cmd, args: a?.args ?? {} });
 		if (a?.cmd === "crew_engine_login") return { engine: "omp", pty: "login-1" };
@@ -83,6 +93,8 @@ beforeEach(() => {
 	calls.length = 0;
 	events = [];
 	engineState = "needs_signin";
+	frames = undefined;
+	crew.tasks = [];
 	crew.selected = { hostKey: "ssh:crew@box", crewmateId: "c1" };
 	crew.servers = [{ key: "ssh:crew@box", name: "Crew box", crewmates: [], ok: true, conn: "ok" }];
 	ws.doc.worktrees = [{ id: "w1", repoId: "r", path: "/tmp/w", name: "w", isMain: true }];
@@ -151,6 +163,22 @@ describe("a task whose engine is not signed in", () => {
 		expect(ws.doc.tabs).toEqual([]);
 	});
 
+	test("the sign-in's output appears in the card, streamed by the pty's id alone (the desktop routes it to the server that made it)", async () => {
+		const { click, target } = show(task("crew.engine.needs_signin"));
+		click("Connect omp");
+		await until(() => frames, "the output stream");
+		const stream = calls.find((c) => c.cmd === "pty_stream");
+		expect(stream.args.pty).toBe("login-1");
+		expect(stream.args.host).toBeUndefined();
+		const text = new TextEncoder().encode("Paste code here > ");
+		const frame = new Uint8Array([0, ...text]);
+		frames(frame.buffer);
+		await until(
+			() => target.querySelector(".term pre")?.textContent.includes("Paste code here"),
+			"the output",
+		);
+	});
+
 	test("what is typed in the card goes to the sign-in terminal as a line", async () => {
 		const { click, target } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
@@ -201,6 +229,28 @@ describe("a task whose engine is not signed in", () => {
 		await until(() => target.textContent.includes("still not connected"), "the still-signed-out line");
 		expect(button("Retry")).toBeUndefined();
 		expect(button("Connect omp")).toBeTruthy();
+	});
+});
+
+describe("several tasks failed for the same engine", () => {
+	test("only the newest carries the Connect card; the older ones are a plain failed line", () => {
+		const older = task("crew.engine.needs_signin", { id: "t-1", ts: 1_700_000_000_000 });
+		const newer = task("crew.engine.needs_signin", { id: "t-2", ts: 1_700_000_100_000 });
+		crew.tasks = [newer, older];
+		const first = show(older);
+		expect(first.button("Connect omp")).toBeUndefined();
+		expect(first.target.textContent).toContain("omp is not signed in on this server");
+		expect(first.target.textContent).not.toContain("Connect it and I can start");
+		done();
+		const second = show(newer);
+		expect(second.button("Connect omp")).toBeTruthy();
+	});
+
+	test("a failure for another reason in between does not take the card from the newest engine failure", () => {
+		const engine = task("crew.engine.needs_signin", { id: "t-1", ts: 1_700_000_000_000 });
+		const other = task(undefined, { id: "t-2", ts: 1_700_000_100_000, error: "agent exited (code 1)" });
+		crew.tasks = [other, engine];
+		expect(show(engine).button("Connect omp")).toBeTruthy();
 	});
 });
 

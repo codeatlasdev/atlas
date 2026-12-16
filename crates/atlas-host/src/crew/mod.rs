@@ -546,6 +546,10 @@ pub(crate) async fn handle_coded(
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_triggers(hub, id, triggers)
         }
+        HostCmd::CrewmateTriggerRun { id, trigger } => {
+            approval::owner_only(origin, "run an automation")?;
+            s::run_trigger(hub, id, trigger)
+        }
         HostCmd::CrewmateRoutineSet { id, routines } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_routines(hub, id, routines).map_err(Into::into)

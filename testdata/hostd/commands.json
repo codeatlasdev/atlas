@@ -794,6 +794,13 @@
         "upload"
       ]
     },
+    "crewmate_trigger_run": {
+      "optional": [],
+      "required": [
+        "id",
+        "trigger"
+      ]
+    },
     "crewmate_triggers_set": {
       "optional": [],
       "required": [

@@ -7,6 +7,8 @@
  */
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { inLocale } from "../../../../test/locale.ts";
 import { until } from "../../../../test/until.ts";
@@ -354,6 +356,61 @@ test("a refused create keeps the offer, says why, and Recruit works again; a dou
 	expect(sent("crewmate_create")).toHaveLength(2);
 	expect(flow.error).toBe("");
 	expect(opened).toHaveLength(1);
+});
+
+// Regression (dogfood B7): the "Could not recruit" of a refused create stayed beside the offer after the person fixed the
+// project, so it read as if the new project had been refused too.
+test("a refusal of Recruit goes away as soon as any field of the offer changes", async () => {
+	const edits = {
+		project: (flow) => flow.setProject("https://github.com/me/other.git"),
+		name: (flow) => flow.setName("Robin"),
+		role: (flow) => flow.setRole("Review PRs"),
+		mode: (flow) => flow.setMode("bypass"),
+		engine: (flow) => flow.setEngine("omp"),
+		look: (flow) => flow.setLook({ hat: "crown" }),
+	};
+	for (const [field, edit] of Object.entries(edits)) {
+		readable.add("https://github.com/me/other.git");
+		const flow = await started({ hostKey: HOST, project: ide[0] });
+		await flow.answer({ option: "review" });
+		await flow.answer({ text: "Nami" });
+		await toOffer(flow);
+		hostFails.crewmate_create = "provision: cannot make the Linux user";
+		await flow.accept();
+		expect(flow.error, `refused before editing ${field}`).toContain("cannot make the Linux user");
+		await edit(flow);
+		expect(flow.error, `${field} edited`).toBe("");
+		delete hostFails.crewmate_create;
+	}
+});
+
+// Dogfood B11: with no engine to speak, the crewmate's own canned lines are what the person reads; each must come from the
+// app language's catalog, never from a literal or from English.
+test("the canned conversation is all in the app's language: pt-BR lines are pt-BR catalog lines", async () => {
+	const catalog = JSON.parse(
+		readFileSync(join(import.meta.dir, "../../../../../../i18n/messages/crew_recruit/pt-BR.json"), "utf8"),
+	);
+	const lines = Object.entries(catalog)
+		.filter(([k]) => k.startsWith("crew_recruit_react_") || k.startsWith("crew_recruit_ask_"))
+		.map(
+			([, v]) =>
+				new RegExp(
+					`^${String(v)
+						.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+						.replace(/\\\{\w+\\\}/g, ".+")}$`,
+				),
+		);
+	const flow = await inLocale("pt-BR", () => started({ hostKey: HOST, project: ide[0] }));
+	await inLocale("pt-BR", () => flow.answer({ option: "review" }));
+	await inLocale("pt-BR", () => flow.answer({ text: "Nami" }));
+	const said = [...flow.messages.filter((x) => x.kind === "crewmate").map((x) => x.text), flow.question.text];
+	expect(said.length).toBeGreaterThanOrEqual(3);
+	for (const text of said) {
+		expect(
+			lines.some((re) => re.test(text)),
+			`not a pt-BR catalog line: ${text}`,
+		).toBe(true);
+	}
 });
 
 // Seen on a real crew server: the engine checks took 3.7 s over SSH and the panel stood empty until the greeting.

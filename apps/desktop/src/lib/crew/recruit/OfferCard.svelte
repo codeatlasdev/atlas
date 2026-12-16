@@ -255,7 +255,13 @@
 			{#each shownModes as mode (mode)}
 				{@const Icon = modeIcon[mode]}
 				<label class="mode" class:on={d.mode === mode} class:amber={modeIsAmber(mode)}>
-					<input type="radio" name="offer-mode" value={mode} bind:group={flow.draft.mode} />
+					<input
+						type="radio"
+						name="offer-mode"
+						value={mode}
+						checked={d.mode === mode}
+						onchange={() => flow.setMode(mode)}
+					/>
 					<span class="mode-icon" aria-hidden="true"><Icon size={16} /></span>
 					<span class="mode-name">{modeLabel(mode)}</span>
 					<span class="mode-hint">{flow.canAsk ? modeHint(mode) : m.crew_recruit_mode_fixed()}</span>

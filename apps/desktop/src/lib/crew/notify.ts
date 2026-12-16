@@ -1,5 +1,6 @@
 import type { SoundPref } from "#lib/crew/sound.ts";
 import { m } from "#lib/i18n/m.ts";
+import { plainText } from "#lib/plainText.ts";
 
 /** A system notification of the Crew: what it says and which chime would already announce it (`noticeSound`). */
 export interface CrewNotice {
@@ -18,7 +19,8 @@ export function taskNotification(
 	if (task.outcome === "quiet") return null;
 	const name = crewmateName ?? m.crew_nav_notify_fallback_name();
 	if (task.state === "done") {
-		const body = (task.result ?? m.crew_nav_notify_body_done()).replace(/\s+/g, " ").slice(0, 120);
+		// A system notification cannot render markdown: the marks go, the text of a code span stays.
+		const body = (plainText(task.result ?? "") || m.crew_nav_notify_body_done()).slice(0, 120);
 		return { title: m.crew_nav_notify_task_done({ name }), body, kind: "done" };
 	}
 	return {

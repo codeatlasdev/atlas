@@ -260,6 +260,40 @@ describe("what is a task", () => {
 		expect(boardColumns([a, b], NOW)[1].cards).toHaveLength(2);
 	});
 
+	// Regression (dogfood B6): a Claude crewmate never names its work (`title` comes from a phase the agent sets), so every
+	// finished chat task of it was dropped and the board stayed empty although the crewmate had changed files that day.
+	test("an unnamed chat task that left something to review is work: it is shown under what was asked", () => {
+		const review = { files_total: 1, additions: 2, deletions: 1, branch: "main" };
+		expect(
+			where(
+				board(
+					{
+						source: "desktop",
+						prompt: "tira o código morto",
+						state: "done",
+						review,
+						finished_at: NOW - 1000,
+					},
+					{ source: "desktop", prompt: "oi", state: "done", finished_at: NOW - 500 },
+				),
+			),
+		).toEqual([["done", "tira o código morto"]]);
+	});
+
+	test("an unnamed chat task the attention list holds stays under Needs you, finished or not", () => {
+		const held = { covers: () => true, has: (_h, _c, task) => task === "t0" };
+		const cols = boardColumns(
+			[
+				entry(
+					makeTask({ id: "t0", source: "desktop", prompt: "oi", state: "failed", finished_at: NOW - 1000 }),
+				),
+			],
+			NOW,
+			{ attention: held },
+		);
+		expect(where(cols)).toEqual([["needs_you", "oi"]]);
+	});
+
 	test("work in flight is shown before the agent names it: queued, running, or waiting on you", () => {
 		expect(where(board({ source: "desktop", prompt: "faz o deploy", state: "queued" }))).toEqual([
 			["queued", "faz o deploy"],

@@ -98,6 +98,32 @@ pub(crate) fn default_authors() -> Vec<String> {
         .to_vec()
 }
 
+/// One rule of a `Github` automation: `field` of the issue or pull request, tested with `op` against `value`
+/// (`triggers::github_filter` has the fields and what each op means). Plain strings, so a rule a newer client wrote
+/// survives a round trip through an older one; a rule this server does not know is refused when it is saved and, if it
+/// is found stored, never passes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubFilter {
+    pub field: String,
+    pub op: String,
+    /// One string or a list when read; always a list when written.
+    #[serde(deserialize_with = "one_or_many")]
+    pub value: Vec<String>,
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum V {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match V::deserialize(d)? {
+        V::One(s) => vec![s],
+        V::Many(v) => v,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TriggerKind {
@@ -129,6 +155,10 @@ pub enum TriggerKind {
         /// The GitHub login an issue must be assigned to for `issue_assigned` to fire.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assignee: Option<String>,
+        /// Rules an issue or pull request must pass before an event starts a task, all of them (`triggers::github_filter`).
+        /// Applied before anything is queued, so what they refuse costs no model turn.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        filters: Vec<GithubFilter>,
     },
     File {
         path: String,

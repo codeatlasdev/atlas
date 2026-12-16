@@ -24,6 +24,7 @@ mod file_watch;
 pub(crate) mod gate;
 mod github;
 pub(crate) mod github_events;
+pub(crate) mod github_filter;
 pub(crate) mod github_hook;
 pub(crate) mod manual;
 pub(crate) mod service;
@@ -77,6 +78,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             authors,
             handle,
             assignee,
+            filters,
             ..
         } => {
             if repo.is_empty() {
@@ -100,6 +102,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 }
             }
             check_authors(authors)?;
+            github_filter::validate(filters)?;
             if events.iter().any(|e| e == "issue_assigned")
                 && assignee
                     .as_deref()

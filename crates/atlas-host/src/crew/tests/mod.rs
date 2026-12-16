@@ -95,6 +95,7 @@
 
 mod contract;
 pub(crate) mod github_fake;
+mod github_filters;
 mod github_hook_events;
 mod github_in;
 #[cfg(unix)]

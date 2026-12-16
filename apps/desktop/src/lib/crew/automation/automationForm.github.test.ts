@@ -61,3 +61,70 @@ describe("editing a GitHub automation", () => {
 		expect(form.toKind().authors).toBeUndefined();
 	});
 });
+
+describe("the rules of a GitHub automation", () => {
+	const rules = [
+		{ field: "labels", op: "any_of", value: ["area: crew", "bug"] },
+		{ field: "head_branch", op: "starts_with", value: ["fix/"] },
+	];
+	const loaded = () => {
+		const f = new AutomationForm();
+		f.load({
+			id: "t",
+			prompt: "p",
+			enabled: true,
+			kind: { type: "github", repo: "o/r", events: ["pr_opened"], filters: rules },
+		});
+		return f;
+	};
+
+	test("an edit shows the rules as typed text and sends them back as lists", () => {
+		const f = loaded();
+		expect(f.githubFilters[0]).toEqual({ field: "labels", op: "any_of", value: "area: crew, bug" });
+		expect(f.toKind()).toMatchObject({ filters: rules });
+	});
+
+	test("a value written as one string by another client is shown, and goes back as a list", () => {
+		const f = new AutomationForm();
+		f.load({
+			id: "t",
+			prompt: "p",
+			enabled: true,
+			// @ts-expect-error the wire accepts one string
+			kind: {
+				type: "github",
+				repo: "o/r",
+				events: ["pr_opened"],
+				filters: [{ field: "title", op: "contains", value: "crash" }],
+			},
+		});
+		expect(f.githubFilters[0].value).toBe("crash");
+		expect(f.toKind()).toMatchObject({ filters: [{ field: "title", op: "contains", value: ["crash"] }] });
+	});
+
+	test("no rule sends no filters key, and a rule without a value cannot be saved", () => {
+		const f = new AutomationForm();
+		f.kind = "github";
+		f.prompt = "p";
+		f.githubRepo = "o/r";
+		f.toggleGithubEvent("pr_opened", true);
+		expect("filters" in f.toKind()).toBe(false);
+		f.addFilter();
+		expect(f.problem).toBe("filters");
+		expect(f.valid).toBe(false);
+		f.githubFilters[0].value = " , ";
+		expect(f.valid).toBe(false);
+		f.githubFilters[0].value = "bug";
+		expect(f.valid).toBe(true);
+	});
+
+	test("changing a rule's field picks an operator that field takes, and a draft rule takes true or false", () => {
+		const f = loaded();
+		f.setFilterField(0, "title");
+		expect(f.githubFilters[0].op).toBe("contains");
+		f.setFilterField(0, "draft");
+		expect(f.githubFilters[0]).toMatchObject({ op: "is", value: "false" });
+		f.githubFilters[0].value = "maybe";
+		expect(f.valid).toBe(false);
+	});
+});

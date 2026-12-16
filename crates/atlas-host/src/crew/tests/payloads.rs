@@ -59,7 +59,7 @@ fn crewmate_task_event_fixture_is_real_payload() {
 }
 
 // Issue #204: a task from GitHub carries its origin as structured fields, and a GitHub automation
-// carries `handle`/`assignee` next to `authors`/`allow_auto`. Both clients read this file; the
+// carries `handle`/`assignee`/`filters` next to `authors`/`allow_auto`. Both clients read this file; the
 // editors must hand every one of those fields back unchanged when an automation is edited, else
 // saving it silently resets `authors` and `allow_auto` to their defaults.
 // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host github_origin_fixture_is_real_payload
@@ -86,7 +86,9 @@ fn github_origin_fixture_is_real_payload() {
         "kind": {"type": "github", "repo": "o/r",
                  "events": ["mention", "issue_assigned", "pr_review_comment", "ci_failed"],
                  "authors": ["owner", "member"], "allow_auto": true,
-                 "handle": "nami", "assignee": "nami-bot"}
+                 "handle": "nami", "assignee": "nami-bot",
+                 "filters": [{"field": "labels", "op": "any_of", "value": ["area: crew"]},
+                             {"field": "head_branch", "op": "starts_with", "value": ["fix/"]}]}
     }))
     .unwrap();
     // #803: a task from a PR event carries the PR's base too.

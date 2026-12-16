@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { compile } from "svelte/compiler";
 import { mockModule } from "../../../test/mockModule.ts";
 import { tauriMock } from "../../../test/tauri.ts";
+import { until } from "../../../test/until.ts";
 
 // The crew views' switcher, on the real workspace: in every view the full switcher is the one in the shared header
 // (`ViewHeader`: centred, same place), the view on screen is the only `aria-current="page"` and `.active`, and the
@@ -70,6 +71,8 @@ for (const view of Object.keys(LABELS)) {
 		const target = await render(view);
 		// Chat has no header of its own: its switcher is the hover bar, centred on the same pane and line.
 		const home = view === "chat" ? ".bar" : ".col-right .view-head";
+		// Needs you and Organization are lazy chunks: under a loaded parallel run they land after any fixed delay.
+		await until(() => target.querySelector(`${home} .switcher`), `${view}'s switcher`);
 		const switchers = target.querySelectorAll(`${home} .switcher`);
 		expect(switchers).toHaveLength(1);
 		// No view keeps a copy of its own: besides the hover bar (always mounted, inert) the pane holds that one only.

@@ -1,0 +1,44 @@
+{
+	"cmd_crew_browsers_capture_ready": "capture is ready on {target} (playwright {version}: chromium, webkit).",
+	"cmd_crew_browsers_fail_apt_install": "`apt-get install` on {target} failed: {reason}. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_apt_lock": "apt-get on {target} waited 10 minutes for another package manager (unattended-upgrades or apt) to finish and could not run: {reason}. Wait for it to end, then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_apt_update": "apt-get update on {target} failed: {reason}. The server must reach its package mirrors; check its network, then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_capture_dir": "Creating the capture directory on {target} failed: {reason}. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_disk": "{target} has only {free} MB free in {dir}, and this step needs about {need} MB. Free some space, then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_install_deps": "`playwright install-deps --dry-run` on {target} failed: {reason}. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_node_arch": "Atlas cannot install Node.js on {target}: nodejs.org has no Linux build for {platform}. The capture tool needs an x86_64 or arm64 server.",
+	"cmd_crew_browsers_fail_node_checksum": "The Node.js {version} file that {target} downloaded from {host} is not the one this atlas pins (sha256 {got}, expected {want}), so it was not used. A proxy or a cache may have served another file; run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_node_download": "Downloading Node.js {version} from {host} on {target} failed: {reason}. The server must reach {host} over https: check its network, DNS or proxy, then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_node_file": "Setting up the Node.js files on {target} failed: {reason}. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_node_no_downloader": "{target} has neither curl nor wget, and atlas could not install them. Install one (apt-get install curl ca-certificates), then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_node_wont_run": "Node.js {version} was downloaded on {target} but does not start: {reason}. It needs Linux with glibc 2.28 or newer and a file system that allows running programs (not mounted noexec) under /usr/local/lib/atlas-crew. Fix that, then run: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_npm_ci": "`npm ci` on {target} failed: {reason}. The Playwright package comes from {host}: the server must reach it over https. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_playwright_install": "`playwright install` on {target} failed: {reason}. The browsers come from {host}: the server must reach it over https and have room for them. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_fail_write_file": "Writing {file} on {target} failed: {reason}. Run again: atlas crew browsers install {target}",
+	"cmd_crew_browsers_ready": "Browsers ready on {target}: crewmates can use the capture tool.",
+	"cmd_crew_browsers_step_apt": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "No system libraries to install with apt-get",
+				"countExact=*, countPlural=one": "Installing {count} system library with apt-get (sudo; the only step that runs as root)",
+				"countExact=*, countPlural=*": "Installing {count} system libraries with apt-get (sudo; the only step that runs as root)"
+			}
+		}
+	],
+	"cmd_crew_browsers_step_apt_update": "Refreshing the package index (apt-get update, sudo)",
+	"cmd_crew_browsers_step_deps": "Checking the system libraries the browsers need (as the crew user, nothing is installed)",
+	"cmd_crew_browsers_step_deps_ready": "System libraries already installed",
+	"cmd_crew_browsers_step_dir": "Preparing the capture directory (as the crew user)",
+	"cmd_crew_browsers_step_download": "Downloading chromium and webkit (as the crew user, a few minutes)",
+	"cmd_crew_browsers_step_node": "Installing Node.js {version} for the capture runtime (from nodejs.org, checked against the sha256 this atlas pins)",
+	"cmd_crew_browsers_step_npm": "Installing playwright {version} from the lockfile (npm ci, as the crew user)"
+}

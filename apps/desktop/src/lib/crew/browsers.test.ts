@@ -2,23 +2,13 @@
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../testdata/crew/crew_browsers_status.json" with { type: "json" };
 import { parseSSHTarget } from "./sshTarget.ts";
-import {
-	addressText,
-	adminOf,
-	canInstall,
-	errorView,
-	needsNode,
-	nodeProblem,
-	parseProblem,
-	sameAdmin,
-	viewOf,
-} from "./browsers.ts";
+import { addressText, adminOf, canInstall, errorView, parseProblem, sameAdmin, viewOf } from "./browsers.ts";
 
 // `crew_browsers_status.json` is what the Rust command serializes for the REAL output of `atlas crew browsers status`
-// (a host with Node 18.19.1 and nothing installed; one that is ready), so a rename on either side fails here.
+// (a host whose capture runtime has nothing installed; one that is ready), so a rename on either side fails here.
 
 describe("viewOf the real status", () => {
-	test("a host with Node 18 and nothing installed lists every missing piece, Node first", () => {
+	test("a host with nothing installed lists every missing piece, Node first", () => {
 		const v = viewOf(fixture.missing);
 		expect(v.phase).toBe("missing");
 		expect(v.problems.map((p) => p.kind)).toEqual([
@@ -29,26 +19,18 @@ describe("viewOf the real status", () => {
 			"browsers",
 			"browsers",
 		]);
-		expect(v.needsNode).toBe(true);
 	});
 
 	test("the CLI's own 'run atlas crew browsers install' tail is dropped: the Install button is that instruction", () => {
 		const v = viewOf(fixture.missing);
 		expect(v.problems.map((p) => p.text)).toEqual([
-			"node: Node 18.19.1 found, need >= 20 (install a newer Node.js, for example from nodesource)",
+			"node: Node.js v24.24.0 is not installed in the capture runtime",
 			"runner: missing",
 			"detectors: missing (the runner imports it)",
 			"playwright: package missing",
 			"browsers: chromium missing",
 			"browsers: webkit missing",
 		]);
-	});
-
-	test("the Node requirement is worded from the version the server reported", () => {
-		const v = viewOf(fixture.missing);
-		expect(nodeProblem(v.problems)).toBe(
-			"Node 18.19.1 found, need >= 20 (install a newer Node.js, for example from nodesource)",
-		);
 	});
 
 	test("a ready host is ready, and has nothing to install", () => {
@@ -59,14 +41,13 @@ describe("viewOf the real status", () => {
 });
 
 describe("canInstall", () => {
-	test("Install is offered when only the browsers are missing, not while Node is missing or too old", () => {
-		const onlyBrowsers = viewOf({
-			ready: false,
-			problems: ["runner: missing, run atlas crew browsers install"],
-		});
-		expect(onlyBrowsers.needsNode).toBe(false);
-		expect(canInstall(onlyBrowsers)).toBe(true);
-		expect(canInstall(viewOf(fixture.missing))).toBe(false);
+	// Node.js is Atlas's own on the server (downloaded by the install), so a missing or wrong one is fixed by Install like
+	// every other piece: nothing the person has to do on the server first.
+	test("Install is offered for every missing piece, Node.js included", () => {
+		expect(canInstall(viewOf(fixture.missing))).toBe(true);
+		expect(
+			canInstall(viewOf({ ready: false, problems: ["runner: missing, run atlas crew browsers install"] })),
+		).toBe(true);
 	});
 
 	test("no Install while checking or after an error", () => {
@@ -85,11 +66,6 @@ describe("parseProblem", () => {
 			"deps",
 		);
 		expect(parseProblem("something new").kind).toBe("other");
-	});
-
-	test("a missing npm also needs Node.js first", () => {
-		expect(needsNode([parseProblem("npm: missing (it ships with Node.js from nodesource)")])).toBe(true);
-		expect(needsNode([parseProblem("runner: missing")])).toBe(false);
 	});
 });
 

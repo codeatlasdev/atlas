@@ -462,12 +462,14 @@ fn check_config(args: &[String]) -> Result<(), Refused> {
     }
 }
 
-/// The argv of a capture: `node` and the runner of the capture runtime, nothing else. Node is a general program, so it
-/// is never accepted with any other script or option: the runner is the one script of a directory the crewmate
-/// cannot change (`layout::CAPTURE_DIR`), and what it does as the crewmate is what its browser does, in the crewmate's
-/// cgroup and chain.
+/// The argv of a capture: the capture runtime's own Node (`layout::capture_node`, by its absolute path) and the runner of
+/// that runtime, nothing else. Node is a general program, so it is never accepted with any other script or option, and
+/// never as a bare `node` that a `PATH` could resolve to something else: the runner is the one script of a directory the
+/// crewmate cannot change (`layout::CAPTURE_DIR`), and what it does as the crewmate is what its browser does, in the
+/// crewmate's cgroup and chain.
 fn is_capture_runner(argv: &[String], capture: &str) -> bool {
-    matches!(argv, [node, script] if node == "node" && *script == format!("{capture}/runner.mjs"))
+    matches!(argv, [node, script]
+        if *node == super::layout::capture_node(capture) && *script == format!("{capture}/runner.mjs"))
 }
 
 /// The capture runner gets one variable from hostd, where the browsers are, and exactly that: `NODE_OPTIONS`, `NODE_PATH`,
@@ -1006,8 +1008,9 @@ mod tests {
         assert_eq!(refused(|s| s.argv.clear()), Refused::BadArg("empty"));
     }
 
-    // #693: the one program besides an engine the helper starts is the capture runner, as exactly `node <runtime>/runner.mjs`:
-    // node alone is a general program, so no other script, no extra argument and no option reaches it.
+    // #693: the one program besides an engine the helper starts is the capture runner, as exactly
+    // `<runtime>/node/bin/node <runtime>/runner.mjs`: node alone is a general program, so no other script, no extra argument,
+    // no option and no other `node` (a bare name a `PATH` resolves, the distro's, Bun's shim) reaches it.
     #[test]
     fn node_runs_the_capture_runner_and_nothing_else() {
         let ask = |argv: &[&str]| {
@@ -1015,17 +1018,27 @@ mod tests {
             s.argv = argv.iter().map(|a| a.to_string()).collect();
             check(&Request::Spawn(s), 100)
         };
-        let runner = format!("{}/runner.mjs", crate::crew::spawn::layout::CAPTURE_DIR);
-        assert_eq!(ask(&["node", &runner]), Ok(()));
+        use crate::crew::spawn::layout::{CAPTURE_DIR, capture_node};
+        let runner = format!("{CAPTURE_DIR}/runner.mjs");
+        let node = capture_node(CAPTURE_DIR);
+        assert_eq!(node, "/usr/local/lib/atlas-crew/capture/node/bin/node");
+        assert_eq!(ask(&[&node, &runner]), Ok(()));
         for bad in [
-            vec!["node"],
-            vec!["node", "-e", "process.exit(0)"],
-            vec!["node", "/tmp/x.mjs"],
-            vec!["node", "runner.mjs"],
-            vec!["node", "/usr/local/lib/atlas-crew/capture/../runner.mjs"],
-            vec!["node", &runner, "--inspect"],
-            vec!["node", "--eval", "1", &runner],
+            vec![node.as_str()],
+            vec![&node, "-e", "process.exit(0)"],
+            vec![&node, "/tmp/x.mjs"],
+            vec![&node, "runner.mjs"],
+            vec![&node, "/usr/local/lib/atlas-crew/capture/../runner.mjs"],
+            vec![&node, &runner, "--inspect"],
+            vec![&node, "--eval", "1", &runner],
+            // Not the runtime's own Node: a bare name, the distro's, Bun's shim, another directory's.
+            vec!["node", &runner],
             vec!["/usr/bin/node", &runner],
+            vec!["/root/.bun/bin/node", &runner],
+            vec![
+                "/usr/local/lib/atlas-crew/capture/node/bin/../../../x/node",
+                &runner,
+            ],
             vec!["nodejs", &runner],
         ] {
             assert!(
@@ -1036,7 +1049,10 @@ mod tests {
         }
         // Another runtime directory is another server's: a helper configured for one accepts only that one.
         let mut s = spawn();
-        s.argv = vec!["node".into(), "/srv/capture/runner.mjs".into()];
+        s.argv = vec![
+            "/srv/capture/node/bin/node".into(),
+            "/srv/capture/runner.mjs".into(),
+        ];
         assert_eq!(check_spawn_in(CM_ROOT, "/srv/capture", &s), Ok(()));
         assert!(check_spawn_in(CM_ROOT, "/usr/local/lib/atlas-crew/capture", &s).is_err());
     }
@@ -1107,7 +1123,10 @@ mod tests {
         let capture = crate::crew::spawn::layout::CAPTURE_DIR;
         let runner = |env: &[(&str, &str)]| {
             let mut s = spawn();
-            s.argv = vec!["node".into(), format!("{capture}/runner.mjs")];
+            s.argv = vec![
+                crate::crew::spawn::layout::capture_node(capture),
+                format!("{capture}/runner.mjs"),
+            ];
             s.env = env
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))

@@ -767,6 +767,7 @@
         "attachments",
         "command_id",
         "dictated",
+        "follow_up_of",
         "tz",
         "ui"
       ],

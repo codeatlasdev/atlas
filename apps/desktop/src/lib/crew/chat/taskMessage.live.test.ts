@@ -376,19 +376,21 @@ describe("the result card (competitor #8)", () => {
 		expect(pr.getAttribute("href")).toBe("https://github.com/o/r/pull/12");
 	});
 
-	test("Follow up puts a lead-in in the message box and keeps what was typed; a finished task is never run again from its card", async () => {
+	// Regression (dogfood 2, N3): Follow up used to type "About this task (<first 60 characters, cut mid-word>): " in the box, which was
+	// all the next agent knew of the task. Now the box names the task and hostd carries the whole of it.
+	test("Follow up marks the next message as continuing this task and keeps what was typed; a finished task is never run again from its card", async () => {
 		const composer = document.createElement("textarea");
 		composer.setAttribute("data-composer", "task");
 		const t = show(finished());
 		t.append(composer);
-		button(t, "Follow up").click();
-		await settle();
-		expect(chat.prompt).toBe("About this task (pick a deploy target): ");
-		expect(document.activeElement).toBe(composer);
 		chat.prompt = "my own words";
 		button(t, "Follow up").click();
+		await settle();
+		expect(chat.followUp).toEqual({ id: "task-asking", label: "pick a deploy target" });
 		expect(chat.prompt).toBe("my own words");
+		expect(document.activeElement).toBe(composer);
 		expect(button(t, "Retry")).toBeUndefined();
+		chat.followUp = null;
 	});
 
 	test("no pull request link when the result names none", () => {

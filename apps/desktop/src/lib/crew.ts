@@ -463,6 +463,8 @@ export interface CrewmateTask {
 	attachments?: Attachment[];
 	/** The task changes what people see: it is only done with two captures the agent took (`prove_ui` otherwise). */
 	ui?: boolean;
+	/** The finished task of this crewmate this one follows up: it started from that task's work and was told its request and reply. */
+	follow_up_of?: string;
 	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */
 	review?: TaskReview;
 }

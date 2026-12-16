@@ -54,6 +54,8 @@ interface Outbox {
 	images: PendingImage[];
 	ui: boolean;
 	dictated: boolean;
+	/** The finished task it continues (`crewmate_task {follow_up_of}`). */
+	followUpOf?: string;
 }
 
 /** What was typed for a crewmate that is not the open one: its words, its images, and whether any were dictated. */
@@ -69,12 +71,19 @@ function hostArgs(): { host?: string } {
 	return hostKey ? { host: hostKey } : {};
 }
 
+/** The task a message continues, as the box names it: its own title or its first line, whole (the box clips it to its width). */
+function followOf(t: CrewmateTask): { id: string; label: string } {
+	return { id: t.id, label: (t.title || t.prompt).trim().split("\n")[0] };
+}
+
 export class ChatState {
 	// composer
 	prompt = $state("");
 	composerFocused = $state(false);
 	/** Images waiting to go with the next prompt. */
 	images = $state<PendingImage[]>([]);
+	/** The finished task the next message continues (the "Follow up" of its card): hostd starts it from that task's work. */
+	followUp = $state<{ id: string; label: string } | null>(null);
 	/** The drafts of the crewmates that are not open (the open one's is `prompt` and `images`). */
 	private drafts = new Map<string, Draft>();
 	/** The crewmate the box and the images belong to; null until the first one opens. */
@@ -233,7 +242,8 @@ export class ChatState {
 		const ask = crew.tasks[0]?.ask;
 		if (!ui && this.images.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
 			return this.answer(ask, text);
-		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated);
+		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated, this.followUp?.id);
+		this.followUp = null;
 		this.prompt = "";
 		this.images = [];
 		this.dictation.draftChanged("");
@@ -247,6 +257,22 @@ export class ChatState {
 	sendNow(text: string): Promise<void> {
 		this.follow();
 		return this.enqueue(text, [], false, false);
+	}
+
+	/**
+	 * The next message continues finished task `t`: the box says which (what is typed stays), and hostd starts the new task from
+	 * that task's work and tells it the request and the reply. Sending, or the box's own ✕, ends it.
+	 */
+	startFollowUp(t: CrewmateTask): void {
+		this.follow();
+		this.followUp = followOf(t);
+		this.focusComposer();
+	}
+
+	/** The words of a message that went back into the box keep what they continued, when that task is still in the thread. */
+	private resumeFollowUp(id: string | undefined): void {
+		const t = id ? crew.tasks.find((x) => x.id === id) : undefined;
+		if (t) this.followUp = followOf(t);
 	}
 
 	/** The box says the answer at once; a refused one comes back to the box (of the crewmate it was typed for). */
@@ -299,6 +325,8 @@ export class ChatState {
 		}
 		this.draftKey = key;
 		if (first) return;
+		// A task of the crewmate left is not one of the crewmate now open.
+		this.followUp = null;
 		const next = this.drafts.get(key);
 		this.drafts.delete(key);
 		this.prompt = next?.prompt ?? "";
@@ -308,12 +336,18 @@ export class ChatState {
 	}
 
 	/** Put the message on the thread (as the person's bubble, scrolled to) and send it once the ones before it went. */
-	private enqueue(prompt: string, images: PendingImage[], ui: boolean, dictated: boolean): Promise<void> {
+	private enqueue(
+		prompt: string,
+		images: PendingImage[],
+		ui: boolean,
+		dictated: boolean,
+		followUpOf?: string,
+	): Promise<void> {
 		const sel = crew.selected;
 		if (!sel) return Promise.resolve();
 		const id = crypto.randomUUID();
 		const to = { hostKey: sel.hostKey, crewmateId: sel.crewmateId };
-		this.outbox.set(id, { to, images, ui, dictated });
+		this.outbox.set(id, { to, images, ui, dictated, followUpOf });
 		this.outgoing = [
 			...this.outgoing,
 			{ id, key: crewmateKey(to.hostKey, to.crewmateId), prompt, images: images.length, state: "sending" },
@@ -334,7 +368,7 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		if (!out || !p) return;
 		try {
-			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to);
+			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to, out.followUpOf);
 			this.forget(id);
 		} catch (e) {
 			this.mark(id, { state: "failed", error: errText(e) });
@@ -369,6 +403,7 @@ export class ChatState {
 		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
 		this.images = [...out.images, ...this.images].slice(0, MAX_ATTACHMENTS);
 		if (out.dictated) this.dictation.dictated = true;
+		this.resumeFollowUp(out.followUpOf);
 		this.forget(id);
 		this.focusComposer();
 	}
@@ -401,7 +436,7 @@ export class ChatState {
 			toast.error(errText(e));
 			return;
 		}
-		return this.enqueue(t.prompt, images, !!t.ui, false);
+		return this.enqueue(t.prompt, images, !!t.ui, false, t.follow_up_of);
 	}
 
 	/**
@@ -413,6 +448,7 @@ export class ChatState {
 		const key = this.draftKey;
 		const words = t.ui ? `/ui ${t.prompt}` : t.prompt;
 		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
+		this.resumeFollowUp(t.follow_up_of);
 		this.focusComposer();
 		let images: PendingImage[];
 		try {

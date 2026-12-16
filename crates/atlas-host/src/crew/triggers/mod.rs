@@ -10,6 +10,8 @@
 //! | Crewmate        | another crewmate's task finishes with a matching state     |
 //! | Service    | a service log indicates `failed` or `recovered`       |
 //!
+//! The owner can also run one by hand (`manual`, "Run now"), through the same gate.
+//!
 //! Every source hands what happened to [`gate::gate`] and nothing else enqueues a trigger's task: dedupe keys,
 //! cooldowns, hourly caps, the missed-run policy and the queue cap hold for all of them (`gate` has the order).
 //!
@@ -23,6 +25,7 @@ pub(crate) mod gate;
 mod github;
 pub(crate) mod github_events;
 pub(crate) mod github_hook;
+pub(crate) mod manual;
 pub(crate) mod service;
 pub(crate) mod webhook;
 

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "749ba154c922525fa6fb3fa2293fdc9600a04b1d"
+source_sha: "1d9804dd6313ff04040091c62ce6352e03603889"
 translation: machine
 ---
 
@@ -805,6 +805,7 @@ Regras que o servidor aplica:
 
 - Toda automação tem uma flag `enabled`, um `prompt` (pode conter `{{event}}`) e um `tz` IANA opcional (`"America/Sao_Paulo"`); uma zona desconhecida é rejeitada com `unknown timezone: <tz>`.
 - `crewmate_triggers_set` substitui a lista inteira. Um `id` existente mantém o `last_fired`; um agendamento ou intervalo **novo** começa de agora, então dispara pela primeira vez no próximo horário real, não no próximo tick de 30 s.
+- **Executar agora.** `crewmate_trigger_run {id, trigger}` (cap `crew_trigger_run`; só o dono) inicia uma automação na hora e responde `{task_id}`. Passa pelo mesmo portão de início de um início automático: o intervalo de espera, o limite por hora, o limite da fila, o orçamento diário e um servidor, grupo ou crewmate pausado valem para ele; uma recusa vem codificada: `crew.trigger.not_found`, `crew.trigger.disabled`, `crew.trigger.held`, `crew.trigger.skipped` (com o `reason` que `trigger_skipped` registra na auditoria).
 - `next_fire` é calculado pelo servidor a cada `crewmate_list`; um valor enviado pelo cliente é ignorado. Um agendamento cujo cron o parser recusa (salvo sob um parser mais antigo) aparece com `invalid` (a mensagem do parser, também nas rotinas), nunca dispara e é mantido como foi salvo: editar as outras automações não mexe nele, e mudar o cron dele o valida como qualquer um novo.
 - **Filtro de autores do GitHub.** Qualquer pessoa que pode abrir uma issue ou um PR em um repositório observado controla o texto do evento, então uma automação do GitHub só dispara para autores cujo `author_association` está em `authors`. O padrão é `["owner", "member", "collaborator"]`; adicione `"contributor"` ou outros só para repositórios em que você confia neles. Eventos de qualquer outra pessoa são ignorados.
 - **Tarefas de fora pedem aprovação.** Uma tarefa iniciada por uma automação de **GitHub** ou **webhook** roda com `approval: ask` mesmo em um crewmate `auto`, porque o texto dela vem de fora: uma chamada de ferramenta espera a sua resposta. Defina `allow_auto: true` nessa automação (padrão `false`) para manter `auto`, só onde estranhos não conseguem escrever o evento. As automações de agendamento, intervalo, arquivo, após crewmate e serviço mantêm a aprovação do próprio crewmate, então as rotinas sem supervisão continuam rodando. Um crewmate cujo engine o hostd não cobre (`codex` não isolado, um `codex` ou `opencode` de terminal) se recusa a rodar uma tarefa de GitHub ou webhook sem `allow_auto`. Com `allow_auto`, ela ainda espera o `allow_unattended_engines` do crew (veja [Política](#política)); e agendamentos e as outras automações também esperam por ele em um engine assim. O `opencode`, e um `codex` isolado com a home selada, rodam essas tarefas com toda chamada segurada para você.
@@ -1965,6 +1966,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `knowledge_add`, `knowledge_update`, `knowledge_decide`, `knowledge_policy_set` | `{scope, text, confidence?, expires?}`, `{id, text?, confidence?, expires?}`, `{id, action}` (`approve`, `retract`, `restore`, `delete`), `{write?, ttl_days?}` | o registro, o registro, o registro (`{}` para `delete`), a política; falhas com código `crew.knowledge.not_found`, `crew.knowledge.full`, `crew.knowledge.forbidden`; push `{"ev":"knowledge_changed","scope"?,"id"?}` (escopo do celular `read`); escopo do celular `act` |
 | `crewmate_routine_set` | `{id, routines}` | `{}`; legado: cada rotina é adicionada como automação de agendamento, ou atualiza a que tem o id dela; um cron inválido é rejeitado |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; veja [Automações](#automações) |
+| `crewmate_trigger_run` | `{id, trigger}` | `{task_id}`; "Executar agora", pelo portão de início; codificados `crew.trigger.not_found`, `crew.trigger.disabled`, `crew.trigger.held`, `crew.trigger.skipped` ([Automações](#automações)) |
 | `crewmate_secret_set` | `{id, key, value, mode?, description?, allow_print?}` | `{}`; um segredo novo é emprestado, a menos que `mode` seja `env` ([Segredos](#segredos)) |
 | `crewmate_secrets` | `{id}` | `{secrets, inherited}`: nomes e estado, nunca um valor. Mobile `read` |
 | `crew_secret_revoke`, `crew_secret_restore` | `{crewmate\|group, name}` | `{}`; revogar é Mobile `act`, restaurar não vai ao celular |

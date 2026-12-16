@@ -208,6 +208,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_knowledge");
         // `crew_recruit_turn`: the crewmate being recruited answers in its own words, through the server's engine.
         v.push("crew_recruit_turn");
+        // `crewmate_trigger_run {id, trigger}`: "Run now" for an automation, through the start gate.
+        v.push("crew_trigger_run");
     }
     v
 }
@@ -1238,6 +1240,13 @@ pub enum HostCmd {
         id: String,
         triggers: Vec<serde_json::Value>,
     },
+    /// Run one automation of a crewmate now (cap `crew_trigger_run`), through the same start gate as a tick: replies
+    /// `{task_id}`, or fails with `crew.trigger.not_found`, `crew.trigger.disabled`, `crew.trigger.held` or
+    /// `crew.trigger.skipped {reason}` (the cooldown, an hourly cap, a queue limit, the budget).
+    CrewmateTriggerRun {
+        id: String,
+        trigger: String,
+    },
     /// Add or replace one secret of a crewmate: `mode`, `description` and `allow_print` as `group_secret_set`.
     CrewmateSecretSet {
         id: String,
@@ -2025,6 +2034,10 @@ impl From<Failure> for String {
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 /// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
 /// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
+/// | `crew.trigger.not_found` | `id`, `trigger` | `crewmate_trigger_run` named an automation the crewmate does not have |
+/// | `crew.trigger.disabled` | `id`, `trigger` | the automation is off: turn it on first |
+/// | `crew.trigger.held` | none | the server, the crewmate's group or the crewmate is paused or archived |
+/// | `crew.trigger.skipped` | `reason` (`duplicate`, `cooldown`, `rate`, `budget`, `cap`, `already_queued`, ... as `trigger_skipped` audits it) | the start gate refused this start |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 ///
@@ -2085,6 +2098,10 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::audit_chain::KEY_UNAVAILABLE,
     crate::crew::recruit::ENGINE_FAILED,
     crate::crew::recruit::UNSUPPORTED_ENGINE,
+    crate::crew::triggers::manual::NOT_FOUND,
+    crate::crew::triggers::manual::DISABLED,
+    crate::crew::triggers::manual::HELD,
+    crate::crew::triggers::manual::SKIPPED,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2394,6 +2411,10 @@ mod tests {
             )),
             crate::crew::recruit::engine_failed("claude", "claude took over 45s"),
             crate::crew::recruit::unsupported_engine("codex"),
+            crate::crew::triggers::manual::not_found("crew-1", "nightly"),
+            crate::crew::triggers::manual::disabled("crew-1", "nightly"),
+            crate::crew::triggers::manual::held(),
+            crate::crew::triggers::manual::skipped(crate::crew::triggers::gate::Reason::Cooldown),
         ];
         let errors: Vec<Value> = samples
             .iter()

@@ -4,6 +4,7 @@
  * Fields autosave (selects on change, text on blur / Cmd+Enter); the provider form is crew/providerForm.svelte.ts.
  */
 import { toast } from "@codeatlasdev/ui";
+import { m } from "#lib/i18n/m.ts";
 import { errText } from "#lib/api.ts";
 import type { Crewmate, CrewmateEngine, PermissionMode, Trigger } from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
@@ -322,6 +323,18 @@ export class CrewmateSettings {
 	private async setTriggers(list: Trigger[]): Promise<boolean> {
 		try {
 			await crew.setTriggers(list);
+			return true;
+		} catch (e) {
+			toast.error(errText(e));
+			return false;
+		}
+	}
+
+	/** "Run now": toasts what happened (a refusal says why); resolves true when a task started. */
+	async runTrigger(id: string, crewmateName: string): Promise<boolean> {
+		try {
+			await crew.runTrigger(id);
+			toast.success(m.crew_settings_automations_section_started({ name: crewmateName }));
 			return true;
 		} catch (e) {
 			toast.error(errText(e));

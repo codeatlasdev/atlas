@@ -640,7 +640,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // (`atlas crew toolchain sync`, which also records it).
         C::CrewToolchainStatus {} => Scope::Read,
         C::CrewToolchainRecord { .. } => return Err("not available on mobile"),
-        C::CrewmateTriggersSet { .. } => Scope::Act,
+        C::CrewmateTriggersSet { .. } | C::CrewmateTriggerRun { .. } => Scope::Act,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,
         // The chain, its signed heads and the server's public audit key: read-only, no value of any secret is in them.

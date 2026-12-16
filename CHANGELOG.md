@@ -6,6 +6,16 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+- **Crew: "Run now" on an automation.** The row of an automation in the crewmate's settings has a **Run now** button that starts it at once, to see what it does without waiting for its schedule. It goes through the same start gate as an automatic start (`crewmate_trigger_run {id, trigger}`, cap `crew_trigger_run`), so the automation's cooldown, hourly cap, queue limit, the daily budget and a paused server, group or crewmate all apply, and a refusal says which (`crew.trigger.not_found`, `crew.trigger.disabled`, `crew.trigger.held`, `crew.trigger.skipped` with the reason) instead of starting nothing in silence. The phone has no Run now yet.
+
+### Fixed
+- **Crew: the Board shows the work finished today of every crewmate, and its empty state names nobody.** A crewmate whose agent never names its work (Claude Code) had every finished chat task dropped as conversation, so the Done column stayed empty; a finished chat task that left something to review (files, a branch, a pull request) or that the attention list holds is now a card. "No tasks yet" no longer offers to give the first crewmate of the list a task.
+- **Crew: a refused Recruit no longer outlives the field that caused it.** The "Could not recruit" error under the offer goes away as soon as the name, job, project, engine, permission mode or look changes.
+- **Crew: the `ATLAS_ACTION: {...}` line is not shown in the thread.** A task cancelled at its card keeps the reply streamed while it was written, with the line meant for Atlas in it; the thread now leaves it out, also while it is still arriving.
+- **Crew: the preview of a reply keeps the text of inline code.** The screen-reader announcement of a finished task used hostd's text made for a voice (code and file names dropped), so a sentence lost its subject; it and the system notification now read the reply with the markdown marks off and the code kept, and a preview cut inside a code span no longer shows a stray tick.
+- **Crew: recruiting speaks the person's language.** The crewmate's own words are asked to follow the language the person writes in, not only the app's language.
+
 ## [1.5.0-alpha.29] - 2026-12-16
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

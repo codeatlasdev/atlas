@@ -29,6 +29,7 @@ import {
 	type TaskText,
 } from "#lib/crew/streamText.ts";
 import { hasRecruitTurn } from "#lib/crew/recruit/recruitTurn.ts";
+import { hasTriggerRun } from "#lib/crew/settings/triggers.ts";
 import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -130,6 +131,8 @@ export interface ServerEntry {
 	syncCursor?: string;
 	/** The server lists `crew_recruit_turn` (the crewmate being recruited answers in its own words); read with `statusCap`. */
 	recruitTurnCap?: boolean;
+	/** The server lists `crew_trigger_run` ("Run now" on an automation); read with `statusCap`. */
+	triggerRunCap?: boolean;
 	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
 	auditChainCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
@@ -1055,6 +1058,19 @@ class CrewStore {
 		await this.refreshHost(this.selected.hostKey);
 	}
 
+	/** "Run now": start one automation of the open crewmate through the server's start gate. The id of the task. */
+	async runTrigger(triggerId: string): Promise<string> {
+		if (!this.selected) throw new Error("no crewmate selected");
+		const { hostKey, crewmateId } = this.selected;
+		const r = await hostCall<{ task_id: string }>("crewmate_trigger_run", {
+			...hostArgs(hostKey),
+			id: crewmateId,
+			trigger: triggerId,
+		});
+		await this.refreshHost(hostKey);
+		return r.task_id;
+	}
+
 	// (setRoutines removed — call setTriggers with ScheduleTrigger[] instead)
 
 	// ─── ask answers ──────────────────────────────────────────────────────────
@@ -1348,6 +1364,7 @@ class CrewStore {
 				streamCap: undefined,
 				syncCap: undefined,
 				recruitTurnCap: undefined,
+				triggerRunCap: undefined,
 				auditChainCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
@@ -1403,6 +1420,7 @@ class CrewStore {
 		let streamCap: boolean;
 		let syncCap: boolean;
 		let recruitTurnCap: boolean;
+		let triggerRunCap: boolean;
 		let auditChainCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
@@ -1414,6 +1432,7 @@ class CrewStore {
 			streamCap = hasStream(caps);
 			syncCap = hasSync(caps);
 			recruitTurnCap = hasRecruitTurn(caps);
+			triggerRunCap = hasTriggerRun(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 		} catch {
 			return;
@@ -1430,6 +1449,7 @@ class CrewStore {
 			streamCap,
 			syncCap,
 			recruitTurnCap,
+			triggerRunCap,
 			auditChainCap,
 		};
 		if (runCap) void this.loadAttention(key);

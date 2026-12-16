@@ -19,6 +19,8 @@
 	const server = $derived(crew.servers.find((h) => h.key === hostKey));
 	/** The crew server has the limits of an automation (`start_gate`, #690). */
 	const limits = $derived(server?.startGateCap === true);
+	/** The crew server can start an automation by hand (`crew_trigger_run`). */
+	const canRun = $derived(server?.triggerRunCap === true);
 	/** The other crewmates of the server: an after-crewmate automation follows one of them, by id. */
 	const others = $derived(
 		(server?.crewmates ?? []).filter((c) => c.id !== crewmate.id).map((c) => ({ id: c.id, name: c.name })),
@@ -68,6 +70,17 @@
 			},
 		});
 		return true;
+	}
+
+	/** The automations being started by hand: one press, one task, until the server answers. */
+	let running = $state<string[]>([]);
+	async function runNow(trig: Trigger) {
+		running = [...running, trig.id];
+		try {
+			await settings.runTrigger(trig.id, crewmate.name);
+		} finally {
+			running = running.filter((id) => id !== trig.id);
+		}
 	}
 
 	/** The switches being saved: a switch waits for the server's answer and shows what it says. */
@@ -121,6 +134,20 @@
 						</span>
 					{/if}
 				</div>
+				{#if canRun}
+					<Button
+						size="sm"
+						variant="outlined"
+						disabled={!trig.enabled || running.includes(trig.id)}
+						aria-label={m.crew_settings_automations_section_run_now_named({ what: label })}
+						onclick={(e: MouseEvent) => {
+							e.stopPropagation();
+							void runNow(trig);
+						}}
+					>
+						{m.crew_settings_automations_section_run_now()}
+					</Button>
+				{/if}
 				<!-- A switch, not a checkbox: on/off is the one thing to do from the row. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events -->
 				<input

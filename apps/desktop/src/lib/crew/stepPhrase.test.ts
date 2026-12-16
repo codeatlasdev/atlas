@@ -177,6 +177,26 @@ describe("workingLine", () => {
 				.waiting,
 		).toBe(true);
 	});
+
+	test("a provider refusal counts down to the next attempt, then says it is trying, and a plan limit says when it resets", () => {
+		const retry = { why: "rate_limit", attempt: 2, max: 10, delayMs: 40_000, at: now - 5_000 };
+		const engine = "Claude Code";
+		expect(workingLine({ run: run({ retry }), asking: false, engine, now })).toEqual({
+			label: "Claude Code's provider is busy, trying again in 35 s (attempt 2 of 10)",
+			waiting: true,
+		});
+		expect(workingLine({ run: run({ retry }), asking: false, engine, now: now + 60_000 }).label).toBe(
+			"Claude Code's provider is busy, trying again (attempt 2 of 10)",
+		);
+		// It outranks the silence it causes: the engine is waiting on the provider, not stuck.
+		expect(
+			workingLine({ run: run({ retry, stalledSecs: 130 }), asking: false, engine, now }).stalledSecs,
+		).toBeUndefined();
+		const limit = { ...retry, why: "usage_limit", resetsAt: Date.UTC(2026, 11, 16, 14, 0) };
+		expect(workingLine({ run: run({ retry: limit }), asking: false, engine, now }).label).toBe(
+			"Claude Code's plan limit is used up, it resets at 2:00 PM",
+		);
+	});
 });
 
 // The live card grouped steps only by the latest title: when omp moved to its next piece of work the earlier steps

@@ -6,6 +6,7 @@
  * story does.
  */
 import { m } from "#lib/i18n/m.ts";
+import { dateTime } from "#lib/i18n/fmt.ts";
 import { currentRow, pendingApprovals, type RunState } from "./runEvents.ts";
 
 /** Last path segment; omp's hashline edits name the target "[path#TAG]", so the brackets and tag go first. */
@@ -102,7 +103,8 @@ export interface WorkingLine {
 
 /**
  * The working line from what is really going on, by priority: a call held for the person's OK, a question the crewmate
- * asked, delegated work it waits for, the engine's silence (`stalled`), the tool it is in the middle of, then the phase
+ * asked, delegated work it waits for, a provider refusal the engine waits out (`retrying`: the countdown to its next
+ * attempt, or when a plan limit resets), the engine's silence (`stalled`), the tool it is in the middle of, then the phase
  * the run events say it is in: starting the engine (nothing heard yet) or thinking (between calls). A tool that runs
  * is not a silent engine, however long it takes. The project's download is `task.preparing`, shown while the task is queued. Never a word the clock picked: a server without run events (no `run`) keeps showing the latest recorded step
  * while it is fresh.
@@ -133,6 +135,23 @@ export function workingLine(o: {
 	}
 	if (o.run?.phase === "waiting" && o.run.waitingOn === "child") {
 		return { label: m.crew_live_waiting_child(), waiting: true };
+	}
+	const retry = o.run?.retry;
+	if (retry) {
+		const engine = o.engine ?? "";
+		if (retry.resetsAt !== undefined) {
+			const time = dateTime(retry.resetsAt, { timeStyle: "short" });
+			return { label: m.crew_chat_phase_usage_limit({ engine, time }), waiting: true };
+		}
+		const secs = Math.ceil((retry.at + retry.delayMs - o.now) / 1000);
+		const { attempt, max } = retry;
+		return {
+			label:
+				secs > 0
+					? m.crew_chat_phase_retrying_in({ engine, secs, attempt, max })
+					: m.crew_chat_phase_retrying({ engine, attempt, max }),
+			waiting: true,
+		};
 	}
 	const row = currentRow(o.run);
 	if (o.run?.stalledSecs !== undefined && !row) {

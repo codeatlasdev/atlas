@@ -48,7 +48,22 @@ export type RunEvent =
 	| { type: "plan"; items: PlanItem[] }
 	/** The engine has sent nothing for `secs` seconds (hostd's watchdog); the next event of any other kind says it moved. */
 	| { type: "stalled"; secs: number }
+	/**
+	 * The engine's provider refused and the engine waits `delayMs` before attempt `attempt` of `max` (`why`: `rate_limit`,
+	 * `overloaded`, `usage_limit`, ...); `resetsAt` (ms) when the engine says when a usage limit resets. Claude only.
+	 */
+	| { type: "retrying"; why: string; attempt: number; max: number; delayMs: number; resetsAt?: number }
 	| { type: "unknown" };
+
+/** A provider refusal the engine is waiting out, as of the event's time `at` (ms). */
+export interface RetryState {
+	why: string;
+	attempt: number;
+	max: number;
+	delayMs: number;
+	resetsAt?: number;
+	at: number;
+}
 
 /** One `crew_run` push (or one element of a `crew_run_since` reply), the clock in milliseconds. */
 export interface RunLine {
@@ -111,6 +126,8 @@ export interface RunState {
 	plan?: PlanItem[];
 	/** How long the engine has been silent (seconds), while it is: set by a `stalled` event, gone with the next event. */
 	stalledSecs?: number;
+	/** The provider refusal the engine is waiting out, while it is: set by a `retrying` event, gone with the next one of the task. */
+	retry?: RetryState;
 	/** A `crew_run_since` reply was cut short: there are more events after `seq`. */
 	more?: boolean;
 }
@@ -173,6 +190,17 @@ function parseEvent(raw: Record<string, unknown>): RunEvent {
 		}
 		case "stalled":
 			return { type: "stalled", secs: asNum(raw.secs) ?? 0 };
+		case "retrying": {
+			const resets = asNum(raw.resets_at);
+			return {
+				type: "retrying",
+				why: asString(raw.why) ?? "",
+				attempt: asNum(raw.attempt) ?? 0,
+				max: asNum(raw.max) ?? 0,
+				delayMs: asNum(raw.delay_ms) ?? 0,
+				...(resets !== null ? { resetsAt: resets * 1000 } : {}),
+			};
+		}
 		default:
 			return { type: "unknown" };
 	}
@@ -201,9 +229,14 @@ const EMPTY: RunState = { seq: 0, gen: 0, rows: [], approvals: [] };
 function fold(s: RunState, line: RunLine): RunState {
 	const e = line.event;
 	if (e.type === "stalled") return { ...s, stalledSecs: e.secs };
-	// Anything else the task does is the proof that it moved again.
-	if (s.stalledSecs !== undefined && e.type !== "unknown") {
-		const { stalledSecs: _quiet, ...moving } = s;
+	if (e.type === "retrying") {
+		const { stalledSecs: _quiet, ...rest } = s;
+		const { type: _t, ...retry } = e;
+		return { ...rest, retry: { ...retry, at: line.ts } };
+	}
+	// Anything else the task does is the proof that it moved again (a silence while it waits out a refusal is not).
+	if ((s.stalledSecs !== undefined || s.retry !== undefined) && e.type !== "unknown") {
+		const { stalledSecs: _quiet, retry: _retry, ...moving } = s;
 		return foldEvent(moving, line);
 	}
 	return foldEvent(s, line);
@@ -294,6 +327,7 @@ function foldEvent(s: RunState, line: RunLine): RunState {
 		case "plan":
 			return { ...s, plan: e.items };
 		case "stalled":
+		case "retrying":
 		case "unknown":
 			return s;
 	}

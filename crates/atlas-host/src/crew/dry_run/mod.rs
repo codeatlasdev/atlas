@@ -437,6 +437,7 @@ async fn run_once(
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         });
         hub.crew
             .store

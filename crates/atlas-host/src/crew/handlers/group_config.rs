@@ -32,6 +32,9 @@ fn check_defaults(hub: &Hub, d: &GroupDefaults) -> Result<(), Failure> {
     {
         return Err(bad("engine", format!("unknown engine '{}'", engine.kind)));
     }
+    if let Some(engine) = &d.engine {
+        crate::crew::engine::settings::check(engine).map_err(|e| bad("engine", e))?;
+    }
     super::crewmates::parse_mode(
         hub,
         d.mode.map(|m| m.as_str()),

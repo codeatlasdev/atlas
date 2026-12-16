@@ -89,6 +89,41 @@ pub struct EngineConfig {
     pub base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// How the engine is run beyond which model: the owner's, applied to every turn (`engine::settings`).
+    #[serde(default, flatten)]
+    pub settings: EngineSettings,
+}
+
+/// What the owner sets per crewmate about how its engine thinks and spends (#1064). Each key is the engine's own word:
+/// the runner applies it to every turn, a resumed session too, because an engine keeps the level a session was created with.
+/// Absent: the engine's own default (or the group's, from which a crewmate takes it when it is created).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EngineSettings {
+    /// The reasoning level (`engine::settings::thinking_levels` lists the engine's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    /// omp's model roles (`smol`, `slow`, `plan`): the model each role runs.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_roles: std::collections::BTreeMap<String, String>,
+    /// omp compacts the conversation once it passes this many tokens (`compaction.thresholdTokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_threshold_tokens: Option<u64>,
+}
+
+/// What one turn found its session running at, as the engine reported it: the level and the model, which can differ from the
+/// setting (an engine clamps a level its model does not take).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Observed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl EngineSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Who may fire a GitHub trigger unless it says otherwise.
@@ -1540,6 +1575,27 @@ impl CrewStore {
             .filter(|e| e.file_name().to_string_lossy() != own)
             .any(|e| std::fs::read(e.path()).is_ok_and(held));
         in_dir || self.load_session(id).session_id.as_deref() == Some(session_id)
+    }
+
+    /// `<crewmate_dir>/engine_state.json`: the level and model the engine last ran this crewmate's session at (`Observed`).
+    pub fn engine_observed_path(&self, id: &str) -> PathBuf {
+        self.crewmate_dir(id).join("engine_state.json")
+    }
+
+    /// What the engine last said it ran at; nothing before the first turn that tells (only omp does).
+    pub fn load_engine_observed(&self, id: &str) -> Option<Observed> {
+        serde_json::from_slice(&std::fs::read(self.engine_observed_path(id)).ok()?).ok()
+    }
+
+    /// Keep what a turn's engine ran at, for `crewmate_list`. Written only when it changed.
+    pub fn save_engine_observed(&self, id: &str, seen: &Observed) -> io::Result<()> {
+        if self.is_frozen() || self.load_engine_observed(id).as_ref() == Some(seen) {
+            return Ok(());
+        }
+        self.writable_dir(id)?;
+        let data =
+            serde_json::to_vec(seen).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        paths::write_private(&self.engine_observed_path(id), &data)
     }
 
     pub fn load_session(&self, id: &str) -> CrewmateSession {

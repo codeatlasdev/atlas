@@ -239,6 +239,22 @@ export interface CrewmateEngine {
 	provider?: string;
 	base_url?: string;
 	model?: string;
+	/** The reasoning level the owner set (the engine's own word, one of `thinking_levels`); absent: the engine's default. */
+	thinking?: string;
+	/** omp's model roles (`smol`, `slow`, `plan`). */
+	model_roles?: Record<string, string>;
+	/** omp compacts the conversation past this many tokens. */
+	compaction_threshold_tokens?: number;
+}
+
+/** What `crewmate_list` says of a crewmate's engine beyond what the owner set (read-only). */
+export interface CrewmateEngineView extends CrewmateEngine {
+	/** The words of the engine's reasoning level; absent for an engine with none to set. */
+	thinking_levels?: string[];
+	/** What it runs at: the setting, else what the engine last reported. */
+	effective?: { thinking?: string; model?: string };
+	/** What the engine last said it ran the session at (omp), which can differ from the setting: a model clamps a level it does not take. */
+	observed?: { thinking?: string; model?: string };
 }
 
 export interface PendingApproval {
@@ -307,8 +323,8 @@ export interface Crewmate {
 	org?: Org;
 	/** Unvalidated wire value; render through `normalizeLook`. */
 	look?: unknown;
-	/** Engine config (set by the onboarding conversation). */
-	engine?: CrewmateEngine;
+	/** Engine config (set by the onboarding conversation), with what it runs at. */
+	engine?: CrewmateEngineView;
 	/** Linked project (set during onboarding or later in profile). */
 	project?: CrewmateProject;
 	/** Triggers configured for this crewmate. */

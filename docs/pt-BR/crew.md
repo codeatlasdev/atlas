@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "75531507a316e68972e957a57bb76d7d40d2569e"
+source_sha: "x"
 translation: machine
 ---
 
@@ -197,7 +197,7 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 
 - **name**: de 1 a 40 caracteres.
 - **role**: até 2000 caracteres, adicionado antes de cada tarefa como contexto.
-- **agent**: `omp`, `claude`, `codex` ou `opencode`, com modelo e provedor opcionais.
+- **agent**: `omp`, `claude`, `codex` ou `opencode`, com modelo e provedor opcionais, e [ajustes do engine](#ajustes-do-engine-nível-de-raciocínio-modelo-papéis-de-modelo) (nível de raciocínio).
 - **mode** (`approval` em versões antigas): `ask`, `edits` ou `bypass`; veja [Modos de permissão](#modos-de-permissão). Onde funciona depende de como o crewmate roda. Em um terminal (sem `engine` definido), o Claude Code e o Codex perguntam pelo hook deles, e o omp por uma extensão de aprovação que o Atlas grava na pasta do crewmate (nega por padrão: um erro ou timeout nega a chamada). Com um `engine` headless, `claude` e `omp` perguntam por conta própria, e o hostd fica na frente de `codex` e `opencode` ([Engines atrás do portão](#engines-atrás-do-portão)): os quatro aceitam `ask`, `edits` e `bypass` (`approval_supported: true` em `crewmate_list`).
 - **project**: uma URL Git (clonada uma vez por servidor e baixada com checkout como uma worktree por crewmate) ou um caminho no servidor. Pasta de trabalho padrão: `<crewmate dir>/work`. Um crewmate que roda como seu próprio usuário Linux só pode trabalhar em um projeto Git ou em uma pasta dentro do próprio diretório: `crewmate_create` e `crewmate_update` recusam qualquer outra pasta com `crew.project.folder_outside` (`args: {path}`); dê a ele uma URL Git. `crewmate_update {project: null}` desvincula o projeto (sem `project`, ele fica como está). Um crewmate que recebeu uma pasta assim antes dessa regra tem cada tarefa encerrada antes de iniciar o agente, com o mesmo código em `error_code`.
 - **memory**: um arquivo markdown (até 64 KiB) que o agente lê e edita entre tarefas.
@@ -303,6 +303,21 @@ Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conect
 `error` guarda a mensagem do engine (o texto do provedor, o status HTTP, o provedor e o modelo), e os clientes escrevem o código com as próprias palavras. O Claude é encerrado na hora, sem esperar as dez novas tentativas dele, quando o primeiro `system/api_retry` é um erro de autenticação, organização, cobrança ou conta suspensa; um limite de requisições, uma sobrecarga ou um limite de uso é só esperado e aparece como eventos `retrying` da execução. O erro do codex é o último evento `turn.failed` (ou `error`) do stream JSON dele, não o código de saída e a saída bruta.
 
 **Os diálogos do próprio omp sempre recebem resposta.** O omp pergunta ao host por `extension_ui_request` e espera para sempre sem resposta. O hostd responde a todos: o pedido de aprovação do próprio omp para uma chamada (`select` com `approval: true`) é decidido pela mesma decisão do hostd que a extensão de aprovação usa (o modo do crewmate, as barreiras e as permissões da tarefa, uma pessoa se for preciso), respondido "Approve" ou "Deny"; uma pergunta de sim ou não é respondida com não, e uma escolha, uma entrada de texto, um editor, o formulário da ferramenta `ask` ou o diálogo de uma extensão é cancelado, com um passo na tarefa dizendo qual diálogo foi cancelado e uma mensagem única ao agente para usar a ferramenta `ask_user` em perguntas ao dono. O omp de um crewmate começa com `--no-extensions`: só o pacote do próprio hostd (`--extension`, com a extensão de aprovação e o servidor MCP atlas) é carregado, então uma extensão encontrada nas pastas do usuário ou do projeto não consegue abrir um diálogo que ninguém vê.
+
+### Ajustes do engine: nível de raciocínio, modelo, papéis de modelo
+
+O `engine` de um crewmate traz, além do tipo, como o engine roda: `thinking` (o nível de raciocínio), `model` e, no omp, `model_roles` (`smol`, `slow`, `plan`: o modelo de cada papel) e `compaction_threshold_tokens` (de 10.000 a 10.000.000: o omp compacta a conversa quando ela passa disso). Todos são opcionais; ausente significa o padrão do engine. Defina com `crewmate_update {id, engine: {kind, thinking, ...}}` (só o dono; o engine é substituído por inteiro, então envie o que deve ficar) ou ao criar o crewmate; o Atlas Desktop define o nível no perfil do crewmate (**Nível de raciocínio**), e o padrão de engine de um grupo (`group_defaults_set`) passa esses ajustes a um novo membro que não informa os seus.
+
+| engine | `thinking` aceita | como o hostd aplica |
+|---|---|---|
+| `omp` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `auto` | `--thinking` e o RPC `set_thinking_level` na sessão viva antes de cada prompt |
+| `claude` | `low`, `medium`, `high`, `xhigh`, `max` | `--effort` em toda execução |
+| `codex` | `minimal`, `low`, `medium`, `high`, `xhigh` | `-c model_reasoning_effort` em toda execução |
+| `opencode` | nada a definir | |
+
+**Vale para uma sessão já em andamento.** Uma sessão do omp guarda o nível com que foi criada: o `defaultThinkingLevel` de um overlay de config não é lido, e um nível guardado na sessão vence a config. Por isso o hostd não confia no argv: a cada turno, inclusive um retomado (resposta a um card, acompanhamento, reinício), ele envia `set_thinking_level` (e `set_model` para um nome `provider/model`) ao omp em execução e só envia o prompt depois que os dois foram respondidos. Um modelo que o omp não tem encerra o turno com `crew.engine.model_unavailable` antes de qualquer chamada ao modelo. claude e codex recebem suas flags em toda execução, retomada ou não. Atualizar o hostd nunca substitui esses ajustes: eles ficam no registro do crewmate, não num wrapper do engine.
+
+**O nível em uso é visível.** `crewmate_list` retorna `engine: {kind, model?, thinking?, model_roles?, compaction_threshold_tokens?, thinking_levels, effective: {thinking?, model?}, observed?: {thinking?, model?}}`: `effective` é o ajuste, senão o que o engine informou por último, e `observed` é o que o `get_state` do omp disse após o último turno. Um modelo limita um nível que ele não aceita (`xhigh` num modelo que vai até `high`): a tarefa então avisa num passo e `observed` mostra o nível em que realmente rodou. O resumo de resposta e a conversa de recrutamento são execuções avulsas com raciocínio desligado; elas respeitam `model_roles.smol` (o papel `smol` do omp é o modelo padrão delas).
 
 ### IDs de comando
 

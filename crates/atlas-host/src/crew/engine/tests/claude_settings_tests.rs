@@ -171,6 +171,7 @@ pub(super) async fn turn(
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         },
         session: CrewmateSession::default(),
         prompt: "go",

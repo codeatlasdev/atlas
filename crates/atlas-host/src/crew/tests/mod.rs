@@ -188,6 +188,8 @@ mod engine_sessions;
 #[cfg(unix)]
 mod engine_signin_gate;
 #[cfg(unix)]
+mod engine_settings;
+#[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]
 mod engine_stop;

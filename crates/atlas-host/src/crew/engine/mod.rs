@@ -16,6 +16,7 @@ pub(crate) mod omp_mcp;
 pub mod opencode;
 pub(crate) mod opencode_home;
 pub(crate) mod sealed_home;
+pub(crate) mod settings;
 
 pub(crate) use launch::McpServer;
 pub use launch::{Exec, TurnCtx};
@@ -106,6 +107,7 @@ pub(super) fn cut_at_hold(
             created_at: session.created_at,
         },
         usage: None,
+        observed: None,
     })
 }
 
@@ -511,6 +513,8 @@ pub struct TurnResult {
     pub session: CrewmateSession,
     /// Token/cost usage, only set when the engine reports it.
     pub usage: Option<UsageRecord>,
+    /// The level and model the engine ran the session at, when it says (omp's `get_state`): what a client shows as effective.
+    pub observed: Option<settings::Observed>,
 }
 
 /// Run one turn of conversation for `ctx.engine`: the engine's module launches its CLI through
@@ -664,6 +668,7 @@ pub(crate) async fn run_fake(bin: &str, ctx: TurnCtx<'_>) -> Result<TurnResult, 
         reply,
         session: new_session,
         usage,
+        observed: None,
     })
 }
 

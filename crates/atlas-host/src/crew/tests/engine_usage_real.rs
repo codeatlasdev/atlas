@@ -71,6 +71,7 @@ async fn the_real_omp_reports_all_four_token_counts_and_crewmate_usage_returns_t
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         },
         session: CrewmateSession::default(),
         prompt: "go",

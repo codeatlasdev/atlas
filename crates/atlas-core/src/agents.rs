@@ -52,9 +52,9 @@ pub struct AgentDef {
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
     /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
     pub reports_usd: bool,
-    /// Whether a headless crewmate of this agent runs the model its owner picks: hostd writes the crewmate's
-    /// `engine.model` into the engine's own config before every turn (codex `config.toml`, opencode `opencode.json`).
-    /// An agent that chooses its model itself (claude, omp) has nothing to set.
+    /// Whether a headless crewmate of this agent runs the model its owner picks: hostd gives the crewmate's `engine.model` to the
+    /// engine on every turn (codex `config.toml`, opencode `opencode.json`, claude and omp `--model`; omp's resumed session also
+    /// through its RPC, `engine::omp`).
     #[serde(default)]
     pub takes_model: bool,
     /// How hostd decides the tool calls of a headless crewmate of this agent when the agent cannot ask itself

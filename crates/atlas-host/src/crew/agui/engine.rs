@@ -256,6 +256,7 @@ async fn turn(
                         reply: replies.join("\n\n"),
                         session: CrewmateSession::default(),
                         usage: None,
+                        observed: None,
                     };
                     t.usage = usage_record(&usage, ctx);
                     return Ok(t);
@@ -899,6 +900,7 @@ fn card_turn(ctx: &TurnCtx<'_>, o: &Open, host: &str, note: Option<&str>) -> Tur
             ..Default::default()
         },
         usage: None,
+        observed: None,
     }
 }
 

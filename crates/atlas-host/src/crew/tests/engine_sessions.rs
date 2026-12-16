@@ -301,12 +301,12 @@ async fn a_rate_limited_turn_pushes_retrying_run_events() {
             .join(format!("{t}.events.jsonl")),
     )
     .unwrap_or_default();
-    let retrying: Vec<Value> = log
+    let lines: Vec<Value> = log
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map(|l| l["event"].clone())
-        .filter(|e| e["type"] == "retrying")
+        .filter(|l| l["event"]["type"] == "retrying")
         .collect();
+    let retrying: Vec<Value> = lines.iter().map(|l| l["event"].clone()).collect();
     assert_eq!(retrying.len(), 2, "{log}");
     assert_eq!(retrying[0]["why"], "rate_limit");
     assert_eq!(
@@ -314,4 +314,15 @@ async fn a_rate_limited_turn_pushes_retrying_run_events() {
         (Some(1), Some(2))
     );
     assert_eq!(retrying[0]["delay_ms"], 1135);
+    // The lines the desktop's parser reads (`testdata/crew/crew_run_retrying.json`), as a client is pushed them.
+    // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host a_rate_limited_turn_pushes_retrying_run_events
+    let pushed: Vec<Value> = lines
+        .iter()
+        .map(|l| json!({"ev": "crew_run", "crewmate_id": rig.id, "task_id": t, "seq": l["seq"], "ts": l["ts"], "event": l["event"]}))
+        .collect();
+    super::run_events::fixture(
+        "crew_run_retrying.json",
+        &json!(pushed),
+        &[(&rig.id, "crewmate-1"), (&t, "task-1")],
+    );
 }

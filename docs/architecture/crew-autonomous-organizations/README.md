@@ -18,6 +18,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [routing.md](routing.md) | Routing by role, team or capability, the least-loaded pick, the join and fan-out limits, and the coordinator crewmate pattern (#702) |
 | [crew-access.md](crew-access.md) | Who and what reaches a crew: one Access screen per server (version and update, devices, people), another computer approved from a device you trust, people as relay devices with roles that bundle the phone scopes, never SSH |
 | [resource-limits.md](resource-limits.md) | CPU, disk and heavy-job time per crewmate: weights first and a cap on request, `io.max` on the whole disk, the heavy queue bounded by the task's time, the cgroup tree and a leaf per task (#951), platforms, rollback (#710) |
 | [capabilities.md](capabilities.md) | The capability registry, per-scope grants and external MCP servers (R7, #704): the versioned files, how a tool and a call are decided, how a server runs for an isolated crewmate (uid, network, secrets and the R8 seam), classification, audit, the screens and rollback |

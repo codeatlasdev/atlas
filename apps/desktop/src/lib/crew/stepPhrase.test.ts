@@ -157,6 +157,11 @@ describe("workingLine", () => {
 	test("the engine's silence is said with its minutes, but never while a tool is running", () => {
 		const quiet = workingLine({ run: run({ stalledSecs: 125 }), asking: false, engine: "omp", now });
 		expect(quiet).toEqual({ label: "No answer from omp for 2 min", waiting: false, stalledSecs: 125 });
+		// hostd says it once: ten minutes later the line counts the ten minutes, not the two it was told.
+		const told = run({ stalledSecs: 125, stalledSince: now - 125_000 });
+		expect(workingLine({ run: told, asking: false, engine: "omp", now: now + 600_000 }).label).toBe(
+			"No answer from omp for 12 min",
+		);
 		// Under a minute still reads "1 min", never "0 min".
 		expect(workingLine({ run: run({ stalledSecs: 40 }), asking: false, engine: "omp", now }).label).toBe(
 			"No answer from omp for 1 min",

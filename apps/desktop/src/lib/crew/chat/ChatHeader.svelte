@@ -127,8 +127,15 @@
 		<div class="header-right">
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
-				{#if taskHasTerminal(crewmate, { state: "running", pane: crewmate.running_task.pane })}
-					<button class="head-btn" onclick={onterminal} title={m.crew_chat_header_watch_in_a_terminal()}>
+				<!-- A headless engine has no terminal at all (no button); a terminal task that has not started its pty yet says so. -->
+				{#if !crewmate.engine}
+					{@const live = taskHasTerminal(crewmate, { state: "running", pane: crewmate.running_task.pane })}
+					<button
+						class="head-btn"
+						disabled={!live}
+						onclick={onterminal}
+						title={live ? m.crew_chat_header_watch_in_a_terminal() : m.crew_chat_header_terminal_starting()}
+					>
 						<Terminal size={14} aria-hidden="true" />
 						{m.crew_chat_header_terminal()}
 					</button>

@@ -6,7 +6,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
-## [1.5.0-alpha.29] - 2026-12-15
+## [1.5.0-alpha.29] - 2026-12-16
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).
 

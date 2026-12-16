@@ -38,6 +38,7 @@ mod secrets;
 mod server_sim;
 mod toolchain;
 mod transfer;
+mod units;
 mod update;
 mod voice;
 
@@ -683,10 +684,16 @@ impl AtlasCommand for StatusArgs {
         let server = binary::version_from_status(hostd_out);
         // The helpers against hostd: the cue to run `atlas crew install` again.
         let report = r.exec(&helpers::script()).await?.stdout;
-        let helpers = helpers::parse(&report);
+        let mut helpers = helpers::parse(&report);
+        // The helpers' unit files against this atlas's: a current binary under an older unit still fails closed (the cue to
+        // run `atlas crew update`).
+        let found = units::parse(&r.exec(&units::probe_script()).await?.stdout);
+        helpers::with_units(&mut helpers, found.as_ref());
         let binding = helpers::binding(&helpers, &report);
         let write_sandbox = helpers::write_sandbox(&helpers);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        let update = helpers::update_command(&self.ssh_target, self.ssh.port);
+        let stale_unit = units::any_stale(found.as_ref());
         // Whether every crewmate has a Linux user of its own (the spawn helper answers): without one they share the crew
         // user, and a process of one can read another's environment (`/proc/<pid>/environ`).
         let separate_users = helpers::separate_users(&helpers);
@@ -699,6 +706,13 @@ impl AtlasCommand for StatusArgs {
             let behind = helpers
                 .iter()
                 .any(|h| helpers::state(h, server.as_deref()) == helpers::State::Behind);
+            let mut fixes = vec![];
+            if behind || !unsealed.is_empty() {
+                fixes.push(fix);
+            }
+            if stale_unit {
+                fixes.push(update);
+            }
             let report = serde_json::json!({
                 "target": self.ssh_target,
                 "service": {
@@ -726,7 +740,7 @@ impl AtlasCommand for StatusArgs {
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
                 "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
-                "fix": if behind || !unsealed.is_empty() { vec![fix] } else { vec![] },
+                "fix": fixes,
             });
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
@@ -745,7 +759,7 @@ impl AtlasCommand for StatusArgs {
             "\n{}",
             binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
         );
-        for line in helpers::lines(&helpers, server.as_deref(), &fix) {
+        for line in helpers::lines(&helpers, server.as_deref(), &fix, &update) {
             println!("{line}");
         }
         if separate_users == Some(false) {

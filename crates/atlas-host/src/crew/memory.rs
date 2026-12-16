@@ -229,6 +229,13 @@ pub(crate) fn overflow(text: &str, target: usize) -> Option<Split> {
 
 // ── moving ──────────────────────────────────────────────────────────────────
 
+/// Test only: runs between the write of the archive and the check that the memory is still what was read, where an agent's
+/// append can land.
+#[cfg(all(test, unix))]
+pub(crate) static TEST_AFTER_ARCHIVE: crate::crew::test_scope::PerRuntime<
+    std::sync::Arc<dyn Fn() + Send + Sync>,
+> = crate::crew::test_scope::PerRuntime::new();
+
 /// Who asked for a move.
 pub(crate) enum By<'a> {
     /// The owner, through the command; `origin` is the connection's (`Hub::origin_of`).
@@ -314,6 +321,10 @@ pub(crate) fn archive(hub: &Hub, crewmate_id: &str, by: &By<'_>) -> Result<Moved
     let archive_before = store
         .append_memory_archive(crewmate_id, &entry)
         .map_err(io)?;
+    #[cfg(all(test, unix))]
+    if let Some(hook) = TEST_AFTER_ARCHIVE.get() {
+        hook();
+    }
     // The agent may have appended since the read: then this move is stale, and cancelled.
     if store.read_memory_whole(crewmate_id).ok().as_deref() != Some(text.as_str()) {
         store.truncate_memory_archive(crewmate_id, archive_before);

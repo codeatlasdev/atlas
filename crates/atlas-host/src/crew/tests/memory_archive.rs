@@ -60,6 +60,19 @@ fn without_markers(archive: &str) -> String {
         .to_string()
 }
 
+/// Fails naming each section of `original` that is in none of `parts` (memory.md and the archive after a move).
+fn assert_no_section_lost(original: &str, parts: &[&str]) {
+    let all = parts.concat();
+    let lost: Vec<&str> = original
+        .lines()
+        .filter(|l| l.starts_with("## ") && !all.contains(&format!("{l}\n")))
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "text lost: {lost:?} is in neither memory.md nor the archive"
+    );
+}
+
 fn put(dir: &Path, id: &str, text: &str) {
     std::fs::write(CrewStore::new(dir).memory_path(id), text).unwrap();
 }
@@ -122,6 +135,7 @@ async fn archiving_moves_the_oldest_sections_and_loses_no_text() {
         .await
         .unwrap();
     let moved = without_markers(archive["text"].as_str().unwrap());
+    assert_no_section_lost(&original, &[&kept, &moved]);
     assert_eq!(
         format!("{moved}{kept}"),
         original,
@@ -223,10 +237,9 @@ async fn a_task_starting_on_a_memory_over_the_cap_finds_it_moved_down() {
     let moved = without_markers(
         &std::fs::read_to_string(CrewStore::new(&dir).memory_archive_path(&id)).unwrap(),
     );
-    assert_eq!(
-        format!("{moved}{}", std::fs::read_to_string(&mem).unwrap()),
-        original
-    );
+    let kept = std::fs::read_to_string(&mem).unwrap();
+    assert_no_section_lost(&original, &[&kept, &moved]);
+    assert_eq!(format!("{moved}{kept}"), original);
 
     // A memory within the cap is left alone at the next start.
     let before = std::fs::read_to_string(&mem).unwrap();
@@ -331,5 +344,51 @@ async fn the_task_prompt_asks_for_sections_and_never_names_the_archive() {
         "the prompt names the archive: {prompt}"
     );
     crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// An agent appends while hostd moves: between hostd's read and its rewrite. Rewriting from the stale read would drop that
+// line for good, so the move is cancelled, the archive is cut back, and both files are as they were plus the line.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_append_that_lands_during_the_move_is_never_lost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Racer").await;
+    let original = rounds(12, 9_000);
+    put(&dir, &id, &original);
+    let mem = CrewStore::new(&dir).memory_path(&id);
+    let appended = "## round 12\nLATE-LINE-FROM-THE-AGENT\n";
+    let (m, late) = (mem.clone(), appended.to_string());
+    crate::crew::memory::TEST_AFTER_ARCHIVE.set(Some(std::sync::Arc::new(move || {
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&m)
+            .unwrap()
+            .write_all(late.as_bytes())
+            .unwrap();
+    })));
+
+    let reply = client
+        .call("crewmate_memory_archive", json!({"id": id}))
+        .await;
+    crate::crew::memory::TEST_AFTER_ARCHIVE.set(None);
+    let now = std::fs::read_to_string(&mem).unwrap();
+    assert!(
+        now.contains("LATE-LINE-FROM-THE-AGENT"),
+        "text lost: the agent's line LATE-LINE-FROM-THE-AGENT is gone from memory.md ({} bytes left)",
+        now.len()
+    );
+    assert!(
+        reply.is_err(),
+        "the move went on over a changed memory: {reply:?}"
+    );
+    assert_eq!(now, format!("{original}{appended}"));
+    assert_eq!(
+        CrewStore::new(&dir).memory_archive_len(&id),
+        0,
+        "a cancelled move left text in the archive"
+    );
     client.call("shutdown", json!({})).await.ok();
 }

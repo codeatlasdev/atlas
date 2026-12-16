@@ -232,6 +232,10 @@ pub(super) async fn run_one_conversational(
 /// The error of a turn that did not start because this hostd has handed over (never recorded: the successor resumes the task).
 const HANDING_OVER: &str = "hostd is handing over to a new version";
 
+/// The step a person reads in the chat when the engine could not continue the task's conversation and a new one starts.
+const SESSION_RESTARTED_STEP: &str =
+    "The earlier conversation of this task could not be continued, so I started a new one";
+
 /// What the agent is told when its conversation could not be continued and a new one starts: it has no memory of the task.
 const FRESH_SESSION_NOTE: &str = "Your earlier conversation for this task could not be continued, so you are starting it again with no memory of it. \
 Read the task again and check what is already done (files, git status) before you go on.\n\n";
@@ -264,6 +268,23 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
+    /// Store `session` as the task's own (`sessions/<task>.json`); a file that cannot be written is said in the log, the next
+    /// turn would start a new conversation.
+    fn save_session(&self, task: &str, session: crate::crew::store::CrewmateSession) {
+        if let Err(e) = self
+            .hub
+            .crew
+            .store
+            .save_task_session(&self.crewmate.id, task, &session)
+        {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {} ({task}): cannot save the session: {e}",
+                self.crewmate.id
+            );
+        }
+    }
+
     /// [`Self::run_once`], and what a failure of it says to the task: its stable code (`Task::error_code`, set from the
     /// engine's coded error, [`engine::codes`]), and a conversation the engine could not continue (a session file gone after a
     /// reinstall, a model renamed) started again once, said in the task, instead of failing every turn of it.
@@ -285,20 +306,24 @@ impl Turn<'_> {
             && let Err(e) = &ran
             && engine::split_code(e).0 == Some(engine::codes::SESSION_LOST)
         {
-            let why = engine::split_code(e).1.to_string();
-            let said = format!(
-                "This task's conversation could not be continued ({}); starting a new one",
-                why.chars().take(160).collect::<String>()
+            // What the engine said is for the audit; the step is read by the person in the chat.
+            self.hub.crew.audit.record(
+                Some(&self.crewmate.id),
+                "session_restarted",
+                serde_json::json!({"task_id": task.id, "why": engine::split_code(e).1.chars().take(160).collect::<String>()}),
             );
             if task.steps.len() < MAX_STEPS {
                 let step = crate::crew::store::Step {
                     ts: now_s(),
-                    text: self.hub.crew.audit.scrubbed_full(&self.crewmate.id, &said),
+                    text: SESSION_RESTARTED_STEP.to_string(),
                     group: None,
                 };
                 task.steps.push(step.clone());
                 store_step(self.hub, &self.crewmate.id, task, &step);
             }
+            // The dead id leaves the task's file now, not when the new session ends: a crash or a hand-over meanwhile must not
+            // resume it again (the new id replaces this as soon as the engine prints it, `ToolEvent::Session`).
+            self.save_session(&task.id, crate::crew::store::CrewmateSession::default());
             let fresh = format!("{FRESH_SESSION_NOTE}{prompt}");
             ran = self.run_once(task, &fresh, true).await;
         }
@@ -428,6 +453,20 @@ impl Turn<'_> {
                     work_dir,
                     phases,
                 );
+                return;
+            }
+            // The new conversation of a task that started over: its id is stored the moment the engine prints it.
+            if let engine::ToolEvent::Session(id) = ev {
+                if fresh {
+                    self.save_session(
+                        &task_id,
+                        crate::crew::store::CrewmateSession {
+                            session_id: Some(id.to_string()),
+                            session_file: None,
+                            created_at: now_s(),
+                        },
+                    );
+                }
                 return;
             }
             // What the owner should read in the task: one more step, in the engine's words (never the crewmate's secrets).

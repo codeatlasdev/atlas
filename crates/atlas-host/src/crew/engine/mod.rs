@@ -589,6 +589,9 @@ pub(crate) enum ToolEvent<'a> {
     /// Something the owner should read in the task that is not a tool call: a dialog the engine asked and hostd could not
     /// show (cancelled), a session that could not be continued. One line, added to the task's steps.
     Note(&'a str),
+    /// The engine printed the id of the conversation this turn runs in (claude's `system/init`, codex's `thread.started`,
+    /// opencode's first event), before the turn is over: the runner stores it at once for a turn that starts a new one.
+    Session(&'a str),
     /// The engine is waiting out an error of the provider before it tries again (Claude's `system/api_retry`): why
     /// (`rate_limit`, `overloaded`, `usage_limit`), which attempt of how many, the wait, and when a usage limit resets
     /// (unix seconds) when the engine says. The task's `retrying` run event.

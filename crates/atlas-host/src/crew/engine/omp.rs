@@ -21,7 +21,7 @@ use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
 use super::{
-    TurnCtx, TurnResult, classify_failure, coded, codes, launch, omp_mcp, program,
+    TurnCtx, TurnResult, classify_failure, coded, codes, launch, omp_mcp, program, split_code,
     tool_result_text, turn_timeout,
 };
 
@@ -297,7 +297,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         ));
     }
     let result = match end {
-        End::Rpc(r) => r.map_err(|e| format!("omp: {e}")),
+        // Most failures of the turn are coded already (`coded`): wrapping one again would hide its code from the runner.
+        End::Rpc(r) => r.map_err(|e| {
+            if split_code(&e).0.is_some() {
+                e
+            } else {
+                format!("omp: {e}")
+            }
+        }),
         End::Stopped(why) => Err(format!("omp: {why}")),
     };
 
@@ -377,9 +384,9 @@ async fn drive_rpc(
         duration_ms: None,
     };
     let mut prompt_done = false;
-    // omp printed its `ready` frame: it started. The first lines it printed that are not events say why when it did not.
+    // omp printed its `ready` frame: it started. The first line it printed that is not an event says why when it did not.
     let mut ready = false;
-    let mut stray: Vec<String> = vec![];
+    let mut stray: Option<String> = None;
     // The call omp started last: the tool-approval prompt that follows is about it.
     let mut last_started: Option<(String, Value)> = None;
     // The text of the last assistant message, for a turn whose `agent_end` carried none; and the error of the last one that
@@ -404,9 +411,10 @@ async fn drive_rpc(
         };
         let Some(line) = next else { break };
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
-            // The first lines say it (an error, then how to mend it); a stack trace's tail is only noise.
-            if !line.trim().is_empty() && stray.len() < 4 {
-                stray.push(line.chars().take(300).collect());
+            // The first line says it; what follows tells how to mend it (variables, a file in the server's home) or is a stack
+            // trace: not for a person who reads the chat.
+            if stray.is_none() && !line.trim().is_empty() {
+                stray = Some(line.trim().chars().take(300).collect());
             }
             continue;
         };
@@ -574,19 +582,18 @@ async fn drive_rpc(
     if !prompt_done && !aborted {
         return Err(if ready {
             coded(codes::PROVIDER_ERROR, "omp ended before the turn did")
-        } else if stray.is_empty() {
-            coded(
-                codes::NOT_STARTED,
-                "omp did not start: it exited before it was ready",
-            )
-        } else {
+        } else if let Some(said) = stray {
             // What it printed says why: no model or no sign-in is the sign-in's code, anything else is "did not start".
-            let said = stray.join(" | ");
             let code = match classify_failure(None, &said) {
                 codes::PROVIDER_ERROR => codes::NOT_STARTED,
                 other => other,
             };
             coded(code, format!("omp did not start: {said}"))
+        } else {
+            coded(
+                codes::NOT_STARTED,
+                "omp did not start: it exited before it was ready",
+            )
         });
     }
     if reply.trim().is_empty() {

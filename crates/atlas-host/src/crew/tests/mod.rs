@@ -73,6 +73,7 @@
 //! | `old_crons`   | crons croner 2 accepted and croner 4 refuses: load, list as invalid, never fire, edits of the rest |
 //! | `engine_steps` | a headless engine's task records a step and a `tool_call` audit line per tool call, pushed while it runs (#677) |
 //! | `omp_approval` | omp's `ask` through the real approval extension, under omp's own handler limit and a virtual clock |
+//! | `omp_failures` | an omp that fails to start or to answer ends the task with the engine's code and one clean sentence, through the runner |
 //! | `omp_mcp`     | an omp crewmate calls `capture` and `ask_user` through the atlas MCP server hostd renders for it (#687) |
 //! | `owner_only`  | the commands that change what a crewmate may do refuse a `crewmate:<id>` connection with one code, and leave its file as it was (#1073) |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
@@ -233,6 +234,8 @@ mod notify;
 mod old_crons;
 #[cfg(unix)]
 mod omp_approval;
+#[cfg(unix)]
+mod omp_failures;
 #[cfg(unix)]
 mod omp_mcp;
 #[cfg(unix)]

@@ -92,6 +92,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
                 .and_then(|ev| ev["sessionID"].as_str().map(str::to_string));
             if let Some(id) = &printed {
                 ctx.cancel.note_session(id);
+                if let Some(sink) = ctx.tools {
+                    sink(super::ToolEvent::Session(id));
+                }
             }
         }
         if let Some(sink) = ctx.tools {

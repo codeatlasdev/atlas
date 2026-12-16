@@ -18,6 +18,7 @@
 	import Composer from "#lib/crew/chat/Composer.svelte";
 	import ThreadSkeleton from "#lib/crew/chat/ThreadSkeleton.svelte";
 	import { openTaskTerminal } from "#lib/crew/chat/taskOutcome.ts";
+	import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
 	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
 	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
@@ -153,8 +154,15 @@
 	function openTerminal() {
 		const running = crewmate?.running_task;
 		if (crewmate && running)
-			void openTaskTerminal(hostKey, crewmate, { state: "running", pane: running.pane });
+			void openTaskTerminal(hostKey, crewmate, { state: "running", pane: running.pane, id: running.id });
 	}
+
+	/** This crewmate's task terminal, when it is open: it takes the place of the chat until Back. */
+	const terminal = $derived(crewmate ? taskTerminal.of(hostKey, crewmate.id) : null);
+	// Another crewmate's chat never shows (or later brings back) this one's terminal.
+	$effect(() => {
+		if (taskTerminal.open && !terminal) taskTerminal.open = null;
+	});
 </script>
 
 <div class="crewmate-view">
@@ -176,52 +184,70 @@
 		/>
 
 		<!-- --crew: this crewmate's own colour, so your bubbles and the composer match the crewmate you're talking to. -->
-		<div class="chat-col" style:--crew={normalizeLook(crewmate.look, crewmate.id).color}>
-			{#if crewmate.setup_step}
-				{#key crewmate.id}<FinishSetup {crewmate} {hostKey} />{/key}
-			{:else}
-				<!-- The thread renders replies as markdown, which pulls in the parsers and every language pack: its
+		{#if terminal}
+			<!-- The terminal widgets (xterm.js, the native view) load when a terminal is first opened, not with the chat. -->
+			<Lazy
+				load={() => import("#lib/crew/terminal/TaskTerminalView.svelte")}
+				props={{
+					pty: terminal.pty,
+					hostKey,
+					crewmateName: crewmate.name,
+					task: tasks.find((t) => t.id === terminal.taskId)?.prompt ?? "",
+					serverName: displayServerName,
+					taskLive: crewmate.running_task?.pane === terminal.pty.scope?.pane_key,
+					onback: () => (taskTerminal.open = null),
+				}}
+			/>
+		{:else}
+			<div class="chat-col" style:--crew={normalizeLook(crewmate.look, crewmate.id).color}>
+				{#if crewmate.setup_step}
+					{#key crewmate.id}<FinishSetup {crewmate} {hostKey} />{/key}
+				{:else}
+					<!-- The thread renders replies as markdown, which pulls in the parsers and every language pack: its
 				     chunk loads when a chat opens, not at startup. The empty box keeps the composer where it goes. -->
-				<Lazy
-					load={() => import("#lib/crew/chat/ChatThread.svelte")}
-					props={{
-						tasks: orderedTasks,
-						loading: crew.tasksLoading,
-						crewmate,
-						hostKey,
-						chat,
-						unreadIdx,
-						now,
-					}}
-				>
-					{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
-				</Lazy>
-				<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
-				{#if !firstTasks || chat.writing}
-					<Composer
-						bind:value={chat.prompt}
-						{placeholder}
-						disabled={status === "archived" || !hostOnline}
-						label={m.crew_workspace_crewmate_view_task_prompt_label()}
-						hook="task"
-						working={crewmate.state === "working" || crewmate.state === "needs_you"}
-						onstop={crewmate.running_task ? () => void chat.stop() : undefined}
-						{stopping}
-						onfiles={(files) => void chat.attach(files)}
-						dictation={chat.dictation}
-						dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
-						images={chat.images}
-						onremoveimage={(i) => chat.removeImage(i)}
-						queued={queuedCount}
-						onsend={() => void chat.send()}
+					<Lazy
+						load={() => import("#lib/crew/chat/ChatThread.svelte")}
+						props={{
+							tasks: orderedTasks,
+							loading: crew.tasksLoading,
+							crewmate,
+							hostKey,
+							chat,
+							unreadIdx,
+							now,
+						}}
 					>
-						{#snippet footer()}
-							<span class="foot-controls"><ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} /></span>
-						{/snippet}
-					</Composer>
+						{#snippet pending()}<div class="thread-pending"><ThreadSkeleton /></div>{/snippet}
+					</Lazy>
+					<!-- A crewmate with nothing yet shows its first tasks as a choice: no box to type in until "Other…". -->
+					{#if !firstTasks || chat.writing}
+						<Composer
+							bind:value={chat.prompt}
+							{placeholder}
+							disabled={status === "archived" || !hostOnline}
+							label={m.crew_workspace_crewmate_view_task_prompt_label()}
+							hook="task"
+							working={crewmate.state === "working" || crewmate.state === "needs_you"}
+							onstop={crewmate.running_task ? () => void chat.stop() : undefined}
+							{stopping}
+							onfiles={(files) => void chat.attach(files)}
+							dictation={chat.dictation}
+							dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
+							images={chat.images}
+							onremoveimage={(i) => chat.removeImage(i)}
+							queued={queuedCount}
+							onsend={() => void chat.send()}
+						>
+							{#snippet footer()}
+								<span class="foot-controls">
+									<ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} />
+								</span>
+							{/snippet}
+						</Composer>
+					{/if}
 				{/if}
-			{/if}
-		</div>
+			</div>
+		{/if}
 	{/if}
 </div>
 

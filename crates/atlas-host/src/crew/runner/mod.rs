@@ -65,6 +65,7 @@ pub(crate) mod suspend;
 mod tape;
 pub(crate) mod tree;
 mod uncertain;
+pub(crate) mod watchdog;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
@@ -810,7 +811,17 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
     }
 }
 
-async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
+async fn run_one(hub: &Hub, crewmate: &Crewmate, task: Task) {
+    // Beside the run, a watch that tells the task as `stalled` when nothing of it is heard for a while (`watchdog`).
+    let (crewmate_id, task_id) = (crewmate.id.clone(), task.id.clone());
+    tokio::select! {
+        () = run_task(hub, crewmate, task) => {}
+        () = watchdog::tell_stalls(hub, &crewmate_id, &task_id) => {}
+    }
+    hub.crew.runs.forget_activity(&task_id);
+}
+
+async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     // A task from GitHub answers there from the start, so a failure before the agent even runs
     // (project checkout, GitHub login) still edits a comment instead of leaving the issue silent.
     reporting::start(hub, &crewmate.id, &mut task).await;
@@ -884,6 +895,15 @@ async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
     // admission, the network and the budget, so a task they park or refuse never asks the binary, and before the checkout and the
     // turn, which are what it protects.
     if !exclusive::admit(hub, crewmate, task).await {
+        return false;
+    }
+    // The engine must be there and signed in: an engine that is not waits for keys nobody types and the task would show
+    // "Thinking" until the owner pressed Stop. After the cards above (a parked task never asks the binary), before anything starts.
+    let agent_env = prompt::load_agent_env(&hub.dir, &crewmate.agent);
+    if let Some((code, why)) = crate::crew::engine_login::gate(hub, crewmate, &agent_env).await {
+        task.error_code = Some(code.to_string());
+        outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return false;
     }
     true

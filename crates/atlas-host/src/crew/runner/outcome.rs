@@ -79,17 +79,20 @@ pub(super) fn store_step(hub: &Hub, crewmate_id: &str, task: &Task, step: &Step)
 }
 
 /// Poll agent status events and pty exit to determine the task outcome. `agent_rx` must be
-/// subscribed before the agent was spawned.
+/// subscribed before the agent was spawned. `engine` is the agent's engine: a run that stays silent is looked at
+/// (`watchdog`): on its sign-in screen the task fails as `crew.engine.needs_signin`.
 pub(super) async fn wait_for_outcome(
     hub: &Hub,
     mut agent_rx: tokio::sync::broadcast::Receiver<serde_json::Value>,
     session: &Arc<Session>,
     pane_key: &str,
     crewmate_id: &str,
+    engine: &str,
     task: &mut Task,
 ) -> (Result<String, String>, Vec<Step>) {
     let deadline = tokio::time::sleep(TASK_TIMEOUT);
     tokio::pin!(deadline);
+    let mut watch = super::watchdog::Watch::new();
     // Steps from before a restart ("the server restarted") stay above the run's own.
     let mut steps: Vec<Step> = task.steps.clone();
 
@@ -101,6 +104,11 @@ pub(super) async fn wait_for_outcome(
                 return (Err("timed out after 2h".to_string()), steps);
             }
             ev = agent_rx.recv() => {
+                if let Ok(v) = &ev
+                    && v["pane_key"].as_str() == Some(pane_key)
+                {
+                    watch.touch();
+                }
                 match ev {
                     Ok(v) if v["ev"] == "agent_status"
                         && v["pane_key"].as_str() == Some(pane_key) =>
@@ -158,6 +166,16 @@ pub(super) async fn wait_for_outcome(
                 }
             }
             _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                let quiet = watch.poll();
+                if quiet.look
+                    && session.exited().is_none()
+                    && crate::crew::engine_login::on_login_screen(engine, &session.read_text(40))
+                {
+                    let why = crate::crew::engine_login::note_login_screen(hub, crewmate_id, engine);
+                    task.error_code = Some(crate::crew::engine_login::NEEDS_SIGNIN.to_string());
+                    session.kill().await;
+                    return (Err(why), steps);
+                }
                 if let Some(code) = session.exited() {
                     // Said in words: an OOM kill is a bare "exit 137" otherwise, and the owner
                     // needs to know which setting to raise (#296).

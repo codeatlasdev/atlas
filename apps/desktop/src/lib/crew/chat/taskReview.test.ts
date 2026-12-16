@@ -50,7 +50,12 @@ afterEach(() => {
 function show(review) {
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() => mount(TaskReview, { target, props: { review } }));
+	const app = flushSync(() =>
+		mount(TaskReview, {
+			target,
+			props: { review, taskId: task.id, crewmateId: "crewmate-review", hostKey: "" },
+		}),
+	);
 	done = () => (unmount(app), target.remove());
 	return target;
 }

@@ -8,7 +8,8 @@ use serde_json::Value;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
 use super::{
-    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text,
+    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, classify_failure, coded, codes, launch,
+    program, tool_result_text,
 };
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
@@ -62,6 +63,9 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     cmd.arg(ctx.prompt);
 
     let mut started = BTreeMap::new();
+    // The first `system/api_retry` that no retry can mend (a refused sign-in, a credit balance): the turn ends there
+    // instead of waiting out the retries.
+    let mut fatal: Option<String> = None;
     let mut on_line = |line: &str| {
         // A partial message is only for the live view: it never reaches the parse of the result below.
         if let Some(streamed) = partial_text(line) {
@@ -80,9 +84,37 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         if let Some(health) = ctx.health {
             unconnected_servers(line, health);
         }
+        match api_retry(line) {
+            Some(Retry::Fatal(why)) if fatal.is_none() => {
+                fatal = Some(why);
+                ctx.cancel.fire();
+            }
+            Some(Retry::Waiting {
+                why,
+                attempt,
+                max,
+                delay_ms,
+                resets_at,
+            }) => {
+                if let Some(sink) = ctx.tools {
+                    sink(ToolEvent::Retrying {
+                        why: &why,
+                        attempt,
+                        max,
+                        delay_ms,
+                        resets_at,
+                    });
+                }
+            }
+            _ => {}
+        }
         true
     };
-    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "claude", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "claude", Some(&mut on_line)).await;
+    if let Some(why) = fatal {
+        return Err(why);
+    }
+    let out = out?;
     let (engine, session) = (ctx.engine, ctx.session);
 
     let stdout = out.stdout.as_str();
@@ -115,7 +147,7 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let interrupted =
         result_val.get("terminal_reason").and_then(|v| v.as_str()) == Some("aborted_streaming");
     if is_error && !interrupted {
-        return Err(format!("claude: agent error: {reply}"));
+        return Err(failure(&result_val, &reply, stdout));
     }
 
     let new_session_id = result_val
@@ -144,6 +176,119 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage,
     })
+}
+
+/// What a `system/api_retry` line says (Claude Code 2.1.340: `error`, `error_status`, `attempt`, `max_retries`,
+/// `retry_delay_ms`, and from 2.1.348 `usage_limit {resets_at}` while a usage limit is waited out).
+enum Retry {
+    /// A retry cannot mend it: the coded error that ends the turn.
+    Fatal(String),
+    /// The provider refused for now and claude tries again.
+    Waiting {
+        why: String,
+        attempt: u64,
+        max: u64,
+        delay_ms: u64,
+        resets_at: Option<u64>,
+    },
+}
+
+/// `Some` for an `api_retry` line.
+fn api_retry(line: &str) -> Option<Retry> {
+    if !line.contains(r#""subtype":"api_retry""#) {
+        return None;
+    }
+    let ev: Value = serde_json::from_str(line).ok()?;
+    if ev["type"] != "system" || ev["subtype"] != "api_retry" {
+        return None;
+    }
+    let error = ev["error"].as_str().unwrap_or("unknown");
+    let status = ev["error_status"].as_u64();
+    let at = status.map_or(String::new(), |s| format!(" (HTTP {s})"));
+    let fatal =
+        |code: &str, what: &str| Some(Retry::Fatal(coded(code, format!("claude: {what}{at}"))));
+    match error {
+        "authentication_failed" | "oauth_org_not_allowed" => fatal(
+            codes::NEEDS_SIGNIN,
+            "the sign-in was refused, sign in to Claude again",
+        ),
+        "account_on_hold" | "billing_error" => fatal(
+            codes::BILLING,
+            "the account cannot be charged (billing or account hold)",
+        ),
+        "model_not_found" => fatal(
+            codes::MODEL_UNAVAILABLE,
+            "the model is unavailable to this account",
+        ),
+        _ => {
+            let resets_at = ev["usage_limit"]["resets_at"].as_u64();
+            Some(Retry::Waiting {
+                why: if ev["usage_limit"].is_object() {
+                    "usage_limit".to_string()
+                } else {
+                    error.to_string()
+                },
+                attempt: ev["attempt"].as_u64().unwrap_or(0),
+                max: ev["max_retries"].as_u64().unwrap_or(0),
+                delay_ms: ev["retry_delay_ms"].as_u64().unwrap_or(0),
+                resets_at,
+            })
+        }
+    }
+}
+
+/// The coded error of a `result` that says `is_error`: the provider's own words (`result`, or `errors` of a run that
+/// never started), classified by what the assistant's error line and the result say (`error`, `api_error_status`).
+fn failure(result: &Value, reply: &str, stdout: &str) -> String {
+    let text = if reply.trim().is_empty() {
+        let errors: Vec<&str> = result["errors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if errors.is_empty() {
+            match result["subtype"].as_str() {
+                Some("error_max_turns") => "stopped after the maximum number of turns".to_string(),
+                Some(s) => format!("the run ended with {s}"),
+                None => "the run ended with an error".to_string(),
+            }
+        } else {
+            errors.join("; ")
+        }
+    } else {
+        reply.trim().to_string()
+    };
+    // The error the assistant's own line carries (`authentication_failed`, `billing_error`, `model_not_found`, ...).
+    let kind = stdout
+        .lines()
+        .filter(|l| l.starts_with(r#"{"type":"assistant""#))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find_map(|v| v["error"].as_str().map(str::to_string));
+    let code = if result["startup_failure_reason"] == "resume_target_not_found"
+        || text.contains("No conversation found")
+    {
+        codes::SESSION_LOST
+    } else {
+        match kind.as_deref() {
+            Some("authentication_failed" | "oauth_org_not_allowed") => codes::NEEDS_SIGNIN,
+            Some("billing_error" | "account_on_hold") => codes::BILLING,
+            Some("model_not_found") => codes::MODEL_UNAVAILABLE,
+            _ => classify_failure(result["api_error_status"].as_u64(), &text),
+        }
+    };
+    let denied: Vec<&str> = result["permission_denials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["tool_name"].as_str())
+        .collect();
+    let denied = if denied.is_empty() {
+        String::new()
+    } else {
+        format!(" (calls denied: {})", denied.join(", "))
+    };
+    coded(code, format!("claude: {text}{denied}"))
 }
 
 /// `<crewmate_dir>/mcp-config.<task>.json`: one file per task, because it names the turn's own pane and secret and a crewmate's

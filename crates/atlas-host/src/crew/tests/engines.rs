@@ -8,15 +8,15 @@ use serde_json::json;
 use super::fixture::{daemon, fake_agent, lock_agent_bin, wait_task_state};
 
 #[tokio::test(flavor = "multi_thread")]
-async fn engine_two_turns_keep_session() {
+async fn engine_each_task_has_its_own_session_and_a_second_task_does_not_resume_the_first() {
     let _bin_lock = lock_agent_bin().await;
 
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
 
     // Fake binary: counts invocations via a counter file.
-    // Turn 1: outputs session_id "ses-001", result "first".
-    // Turn 2: detects --resume ses-001 in argv, echoes "resume:ses-001" as result.
+    // Call 1: outputs session_id "ses-001", result "first".
+    // A call with --resume (which a new task must not make): detects --resume ses-001 in argv, echoes "resume:ses-001" as result.
     let counter_file = tmp.path().join("argc.txt");
     let script = format!(
         r#"n=0
@@ -56,7 +56,7 @@ exit 0"#,
         .unwrap();
     let id = crewmate["id"].as_str().unwrap().to_string();
 
-    // Turn 1.
+    // Task 1.
     let v1 = client
         .call(
             "crewmate_task",
@@ -68,14 +68,22 @@ exit 0"#,
     let t1 = wait_task_state(&client, &id, &t1_id, "done", atlas_core::scaling::HANG).await;
     assert_eq!(t1["state"], "done", "turn 1 must succeed");
 
-    // Session file must exist after turn 1.
-    let session_path = dir.join("crew").join(&id).join("session.json");
+    // The session is the task's own file, and the crewmate's old `session.json` is not written.
+    let session_path = dir
+        .join("crew")
+        .join(&id)
+        .join("sessions")
+        .join(format!("{t1_id}.json"));
     assert!(
         session_path.exists(),
-        "session.json must be written after turn 1"
+        "sessions/<task>.json must be written after task 1"
+    );
+    assert!(
+        !dir.join("crew").join(&id).join("session.json").exists(),
+        "session.json is no longer written"
     );
 
-    // Turn 2.
+    // Task 2 is a new task: it starts a new conversation (the fake says `resume:<id>` when given `--resume`).
     let v2 = client
         .call(
             "crewmate_task",
@@ -85,13 +93,12 @@ exit 0"#,
         .unwrap();
     let t2_id = v2["task"]["id"].as_str().unwrap().to_string();
     let t2 = wait_task_state(&client, &id, &t2_id, "done", atlas_core::scaling::HANG).await;
-    assert_eq!(t2["state"], "done", "turn 2 must succeed");
-
-    // Reply on turn 2 must contain the resumed session id.
+    assert_eq!(t2["state"], "done", "task 2 must succeed");
     let reply = t2["result"].as_str().unwrap_or("");
-    assert!(
-        reply.contains("ses-001") || reply.contains("resume"),
-        "turn 2 reply must show the session was resumed, got: {reply}"
+    // The fake answers `resume:<the id it was given>`: none was given.
+    assert_eq!(
+        reply, "resume:",
+        "a new task must not resume the first task's session"
     );
 
     crate::crew::engine::set_test_engine_bin(None);

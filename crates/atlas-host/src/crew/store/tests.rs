@@ -499,3 +499,110 @@ fn hostds_memory_read_and_write_never_follow_a_link_the_crewmate_planted() {
     store.write_memory(id, "likes tabs").unwrap();
     assert_eq!(store.read_memory(id), "likes tabs");
 }
+
+fn session(id: &str) -> CrewmateSession {
+    CrewmateSession {
+        session_id: Some(id.into()),
+        session_file: None,
+        created_at: 1,
+    }
+}
+
+// Two tasks of one crewmate never share an engine session: each has its own file, and saving one leaves the other as it was.
+#[test]
+fn each_task_keeps_its_own_engine_session() {
+    let t = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(t.path());
+    store
+        .save_task_session("c1", "t-a", &session("sess-a"))
+        .unwrap();
+    store
+        .save_task_session("c1", "t-b", &session("sess-b"))
+        .unwrap();
+    store
+        .save_task_session("c1", "t-a", &session("sess-a2"))
+        .unwrap();
+    assert_eq!(
+        store
+            .load_task_session("c1", "t-a", false)
+            .session_id
+            .as_deref(),
+        Some("sess-a2")
+    );
+    assert_eq!(
+        store
+            .load_task_session("c1", "t-b", false)
+            .session_id
+            .as_deref(),
+        Some("sess-b")
+    );
+    // A task that never ran has none.
+    assert_eq!(
+        store.load_task_session("c1", "t-new", false).session_id,
+        None
+    );
+}
+
+// A crewmate's `session.json` from before sessions were per task: a task that was already running when hostd was updated
+// (`inherit_legacy`) continues it, a new task never does, and once the task saved its own that one wins.
+#[test]
+fn the_old_crewmate_session_is_inherited_only_by_a_task_that_began_before_and_only_until_it_saves_its_own()
+ {
+    let t = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(t.path());
+    store.save_session("c1", &session("old")).unwrap();
+    assert_eq!(store.load_task_session("c1", "t1", false).session_id, None);
+    assert_eq!(
+        store
+            .load_task_session("c1", "t1", true)
+            .session_id
+            .as_deref(),
+        Some("old")
+    );
+    store
+        .save_task_session("c1", "t1", &session("new"))
+        .unwrap();
+    assert_eq!(
+        store
+            .load_task_session("c1", "t1", true)
+            .session_id
+            .as_deref(),
+        Some("new")
+    );
+    assert_eq!(
+        store.load_session("c1").session_id.as_deref(),
+        Some("old"),
+        "the old file is left as it was"
+    );
+}
+
+// A task id is a file name hostd made; anything with a path in it is refused, never joined.
+#[test]
+fn a_task_id_that_is_a_path_has_no_session_file() {
+    let t = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(t.path());
+    for bad in ["../x", "a/b", "", "a.json", &"x".repeat(65)] {
+        assert!(
+            store.save_task_session("c1", bad, &session("s")).is_err(),
+            "{bad:?}"
+        );
+        assert_eq!(store.load_task_session("c1", bad, false).session_id, None);
+    }
+    assert!(!t.path().join("crew/x.json").exists());
+}
+
+#[test]
+fn a_session_is_held_by_another_task_when_that_tasks_file_names_it() {
+    let t = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(t.path());
+    store.save_task_session("c1", "t1", &session("s1")).unwrap();
+    store.save_task_session("c1", "t2", &session("s2")).unwrap();
+    assert!(store.session_stored_by_other("c1", "t2", "s1"));
+    assert!(
+        !store.session_stored_by_other("c1", "t1", "s1"),
+        "its own is not another's"
+    );
+    assert!(!store.session_stored_by_other("c1", "t1", "nobody"));
+    store.save_session("c1", &session("legacy")).unwrap();
+    assert!(store.session_stored_by_other("c1", "t1", "legacy"));
+}

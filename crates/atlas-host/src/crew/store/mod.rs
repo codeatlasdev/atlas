@@ -186,6 +186,14 @@ pub enum ProjectRef {
     },
 }
 
+/// A plain file name: letters, digits, `-` and `_` (a task id hostd made), never a path.
+fn is_file_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CrewmateSession {
     /// claude UUID, codex thread_id, opencode ses_...
@@ -502,12 +510,6 @@ pub struct SessionPin {
 }
 
 impl SessionPin {
-    /// The pin is the session in `s` (a crewmate's stored session).
-    pub fn is(&self, s: &CrewmateSession) -> bool {
-        (self.id.is_some() && self.id == s.session_id)
-            || (self.file.is_some() && self.file == s.session_file)
-    }
-
     /// This pin as a crewmate session.
     pub fn as_session(&self, created_at: u64) -> CrewmateSession {
         CrewmateSession {
@@ -1417,9 +1419,76 @@ impl CrewStore {
         paths::write_private(&path, data)
     }
 
-    /// `<crewmate_dir>/session.json`
+    /// `<crewmate_dir>/session.json`: the one engine session a crewmate had before each task got its own
+    /// ([`Self::task_session_path`]). Never written any more; read only to continue a task that began before the change.
     pub fn session_path(&self, id: &str) -> PathBuf {
         self.crewmate_dir(id).join("session.json")
+    }
+
+    /// `<crewmate_dir>/sessions/<task>.json`: the engine session of one task. A task and its follow-up turns (an answered
+    /// card, a delegated task's result, a resume after a restart or a held call) continue it; a new task starts a new one, so
+    /// two tasks of a crewmate that run at once never share, or overwrite, a session.
+    pub fn task_session_path(&self, id: &str, task: &str) -> PathBuf {
+        self.crewmate_dir(id)
+            .join("sessions")
+            .join(format!("{task}.json"))
+    }
+
+    /// The engine session of `task`: its own file, else (`inherit_legacy`: the task began before sessions were per task)
+    /// the crewmate's old `session.json`, else none.
+    pub fn load_task_session(&self, id: &str, task: &str, inherit_legacy: bool) -> CrewmateSession {
+        if is_file_name(task)
+            && let Ok(data) = std::fs::read(self.task_session_path(id, task))
+        {
+            return serde_json::from_slice(&data).unwrap_or_default();
+        }
+        if inherit_legacy {
+            self.load_session(id)
+        } else {
+            CrewmateSession::default()
+        }
+    }
+
+    pub fn save_task_session(
+        &self,
+        id: &str,
+        task: &str,
+        session: &CrewmateSession,
+    ) -> io::Result<()> {
+        if self.is_frozen() {
+            return Ok(());
+        }
+        if !is_file_name(task) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a task id is a plain name",
+            ));
+        }
+        self.writable_dir(id)?;
+        let path = self.task_session_path(id, task);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let data = serde_json::to_vec(session)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        paths::write_private(&path, &data)
+    }
+
+    /// Whether the engine session `session_id` is stored for a task of this crewmate other than `task` (or is the old
+    /// `session.json`'s): a session that is not `task`'s to take.
+    pub fn session_stored_by_other(&self, id: &str, task: &str, session_id: &str) -> bool {
+        let own = format!("{task}.json");
+        let held = |data: Vec<u8>| {
+            serde_json::from_slice::<CrewmateSession>(&data)
+                .is_ok_and(|s| s.session_id.as_deref() == Some(session_id))
+        };
+        let in_dir = std::fs::read_dir(self.crewmate_dir(id).join("sessions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy() != own)
+            .any(|e| std::fs::read(e.path()).is_ok_and(held));
+        in_dir || self.load_session(id).session_id.as_deref() == Some(session_id)
     }
 
     pub fn load_session(&self, id: &str) -> CrewmateSession {

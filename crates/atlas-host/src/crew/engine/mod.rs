@@ -377,6 +377,130 @@ pub(crate) fn tool_result_text(result: &serde_json::Value) -> String {
     }
 }
 
+/// The stable names (`Task::error_code`) of the ways an engine's turn fails, so a client words the failure in its own
+/// language instead of showing a provider's blob. An engine's error text is `"<code>: <message>"` ([`coded`]); the runner
+/// takes the code off ([`split_code`]) and keeps the message as the task's `error`.
+pub(crate) mod codes {
+    /// The sign-in is missing or refused (HTTP 401/403, "not logged in"). The same string the sign-in gate uses
+    /// (`engine_login::NEEDS_SIGNIN`).
+    pub const NEEDS_SIGNIN: &str = "crew.engine.needs_signin";
+    /// The account cannot pay for the call (a credit balance too low, an account on hold).
+    pub const BILLING: &str = "crew.engine.billing";
+    /// The plan's usage limit is used up; it says when it resets when the engine does.
+    pub const USAGE_LIMIT: &str = "crew.engine.usage_limit";
+    /// The provider refused for now (HTTP 429) and the engine's own retries are spent.
+    pub const RATE_LIMITED: &str = "crew.engine.rate_limited";
+    /// The configured model does not exist or the account cannot use it.
+    pub const MODEL_UNAVAILABLE: &str = "crew.engine.model_unavailable";
+    /// Any other error the provider or the engine reported for the turn.
+    pub const PROVIDER_ERROR: &str = "crew.engine.provider_error";
+    /// The engine process did not get to the point of taking the prompt.
+    pub const NOT_STARTED: &str = "crew.engine.not_started";
+    /// The turn ended and the agent said nothing.
+    pub const NO_REPLY: &str = "crew.engine.no_reply";
+    /// The engine could not continue the session the turn asked to resume (the runner starts a new one once).
+    pub const SESSION_LOST: &str = "crew.engine.session_lost";
+
+    pub(super) const ALL: [&str; 9] = [
+        NEEDS_SIGNIN,
+        BILLING,
+        USAGE_LIMIT,
+        RATE_LIMITED,
+        MODEL_UNAVAILABLE,
+        PROVIDER_ERROR,
+        NOT_STARTED,
+        NO_REPLY,
+        SESSION_LOST,
+    ];
+}
+
+// Contract with the clients: `testdata/crew/engine_error_codes.json` is every code an engine failure can carry; the desktop
+// test (`taskOutcome.test.ts`) words each one. `UPDATE_FIXTURES=1` rewrites it.
+#[cfg(test)]
+#[test]
+fn engine_error_codes_fixture_is_every_code() {
+    let live = serde_json::json!(codes::ALL);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/crew/engine_error_codes.json");
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+    }
+    let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
+        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host engine_error_codes_fixture",
+    ))
+    .unwrap();
+    assert_eq!(
+        stored, live,
+        "engine_error_codes.json is stale: rerun with UPDATE_FIXTURES=1"
+    );
+}
+
+/// An engine's error `message` with its stable `code`.
+pub(crate) fn coded(code: &str, message: impl std::fmt::Display) -> String {
+    format!("{code}: {message}")
+}
+
+/// The code an engine's error carries ([`coded`]) and the message without it. A text that does not start with one of
+/// [`codes`] has no code.
+pub(crate) fn split_code(error: &str) -> (Option<&'static str>, &str) {
+    for code in codes::ALL {
+        if let Some(rest) = error.strip_prefix(code).and_then(|r| r.strip_prefix(": ")) {
+            return (Some(code), rest);
+        }
+    }
+    (None, error)
+}
+
+/// Which of [`codes`] a provider's failure is: by the HTTP status when the engine reports one, else by what the text
+/// says. Anything unknown is a provider error.
+pub(crate) fn classify_failure(status: Option<u64>, text: &str) -> &'static str {
+    let t = text.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if has(&[
+        "usage limit",
+        "usage_limit",
+        "hit your limit",
+        "session limit",
+    ]) {
+        return codes::USAGE_LIMIT;
+    }
+    if status == Some(402)
+        || has(&[
+            "credit balance",
+            "billing",
+            "insufficient_quota",
+            "account on hold",
+        ])
+    {
+        return codes::BILLING;
+    }
+    if matches!(status, Some(401 | 403))
+        || has(&[
+            "not logged in",
+            "authentication_error",
+            "authentication_failed",
+            "invalid api key",
+            "invalid x-api-key",
+            "unauthorized",
+            "please run /login",
+            "use /login",
+            "no default model selected",
+            "codex login",
+        ])
+    {
+        return codes::NEEDS_SIGNIN;
+    }
+    if status == Some(404)
+        || (has(&["model"]) && has(&["not found", "does not exist", "not_found", "may not exist"]))
+    {
+        return codes::MODEL_UNAVAILABLE;
+    }
+    if status == Some(429) || has(&["rate limit", "rate_limit"]) {
+        return codes::RATE_LIMITED;
+    }
+    codes::PROVIDER_ERROR
+}
+
 /// Result of one conversational turn.
 pub struct TurnResult {
     /// The engine's reply text.
@@ -460,6 +584,19 @@ pub(crate) enum ToolEvent<'a> {
     /// The agent's checklist after one of its calls changed it, for an engine whose plan tool is an operation on a list
     /// hostd cannot see (omp's `todo`): its `phases`, as the call's result reports them (`crew::run_plan::from_omp`).
     Todos(&'a serde_json::Value),
+    /// Something the owner should read in the task that is not a tool call: a dialog the engine asked and hostd could not
+    /// show (cancelled), a session that could not be continued. One line, added to the task's steps.
+    Note(&'a str),
+    /// The engine is waiting out an error of the provider before it tries again (Claude's `system/api_retry`): why
+    /// (`rate_limit`, `overloaded`, `usage_limit`), which attempt of how many, the wait, and when a usage limit resets
+    /// (unix seconds) when the engine says. The task's `retrying` run event.
+    Retrying {
+        why: &'a str,
+        attempt: u64,
+        max: u64,
+        delay_ms: u64,
+        resets_at: Option<u64>,
+    },
 }
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;

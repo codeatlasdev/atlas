@@ -9,6 +9,7 @@ use crate::crew::store::{CrewmateSession, EngineConfig};
 
 mod claude_capability_tests;
 pub(crate) mod claude_settings_tests;
+mod failure_tests;
 
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
 const HOOK_PORT: u16 = 4711;
@@ -1080,6 +1081,43 @@ async fn omp_loads_only_the_atlas_server_of_its_package() {
     assert!(
         seen.argv.iter().any(|a| a == "--extension"),
         "{:?}",
+        seen.argv
+    );
+}
+
+// Measured on claude 2.1.340 against a stub MCP server named `atlas` with an `approve` tool: `--permission-prompt-tool mcp__atlas__approve`
+// reaches the tool (it was asked about the `Bash` call), while the short form `atlas:approve` exits 1 with "MCP tool atlas:approve
+// (passed via --permission-prompt-tool) not found. Available MCP tools: mcp__atlas__approve, mcp__atlas__ping". The full name is pinned.
+#[tokio::test]
+async fn claude_names_its_permission_prompt_tool_with_the_full_mcp_name() {
+    let seen = run_kind("claude", &[]).await;
+    let at = seen
+        .argv
+        .iter()
+        .position(|a| a == "--permission-prompt-tool")
+        .expect("--permission-prompt-tool");
+    assert_eq!(seen.argv[at + 1], "mcp__atlas__approve", "{:?}", seen.argv);
+}
+
+// An omp discovers extensions (the user's `~/.omp/agent/extensions`, a repository's `.omp/extensions`) and one of them can open a
+// dialog nobody answers; hostd's own package comes with `--extension`, which loads under `--no-extensions` too. Checked with
+// omp 19.6.1 and a stub atlas MCP server: with `--no-extensions` the package's `.mcp.json` server still mounts and its tool runs.
+#[tokio::test]
+async fn omp_loads_hostds_package_and_discovers_no_other_extension() {
+    let seen = run_kind("omp", &[]).await;
+    assert!(
+        seen.argv.iter().any(|a| a == "--no-extensions"),
+        "{:?}",
+        seen.argv
+    );
+    let ext = seen
+        .argv
+        .iter()
+        .position(|a| a == "--extension")
+        .expect("--extension");
+    assert!(
+        seen.argv[ext + 1].ends_with("omp-atlas"),
+        "hostd's package is still loaded: {:?}",
         seen.argv
     );
 }

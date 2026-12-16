@@ -501,13 +501,26 @@ async fn tool_set_ui(client: &reqwest::Client, env: &Env) -> Result<Value, Strin
 
 // ─── approve ──────────────────────────────────────────────────────────────────
 
+/// What claude's permission-prompt tool is called with (`{tool_name, input, tool_use_id}`, recorded from claude 2.1.340 in
+/// `engine/testdata/claude-permission-request.json`) as hostd's decision reads a call: the call's input is `tool_input`. Left
+/// as claude names it, hostd saw no input: the approval card was empty and no rule that reads a command or a path matched.
+fn decision_payload(mut args: Value) -> Value {
+    if let Some(obj) = args.as_object_mut()
+        && !obj.contains_key("tool_input")
+        && let Some(input) = obj.remove("input")
+    {
+        obj.insert("tool_input".into(), input);
+    }
+    args
+}
+
 async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Result<Value, String> {
     // The pane is in the body, as the route reads it.
     let path = "/hook/claude/decision";
     let body = json!({
         "pane_key": env.pane_key,
         "turn": env.turn_secret,
-        "payload": args,
+        "payload": decision_payload(args),
     });
     // Any failure to reach hostd's decision (a refused token, a hostd that went away) is a deny, never a tool error: what claude
     // does with a permission-prompt tool that errors is its own business, and an agent hostd cannot reach must not run a call.
@@ -747,10 +760,10 @@ fn crew_tools() -> Value {
                 "type": "object",
                 "properties": {
                     "tool_name":   { "type": "string" },
-                    "tool_input":  { "type": "object" },
-                    "description": { "type": "string" }
+                    "input":       { "type": "object" },
+                    "tool_use_id": { "type": "string" }
                 },
-                "required": ["tool_name", "tool_input"]
+                "required": ["tool_name", "input"]
             }
         },
         {
@@ -1044,6 +1057,30 @@ mod tests {
                 "the agent is told it was not the owner's no: {r}"
             );
         }
+    }
+
+    // The permission request as claude 2.1.340 sent it (`engine/testdata/claude-permission-request.json`): the call's input is
+    // `input`. hostd's decision reads `tool_input`, so it is renamed on the way; one already named `tool_input` is left alone.
+    #[test]
+    fn claudes_permission_request_reaches_hostd_with_its_input_as_tool_input() {
+        let real: Value = serde_json::from_str(include_str!(
+            "engine/testdata/claude-permission-request.json"
+        ))
+        .unwrap();
+        let sent = decision_payload(real.clone());
+        assert_eq!(sent["tool_name"], "Bash");
+        assert_eq!(sent["tool_input"], real["input"]);
+        assert!(
+            sent["tool_input"]["command"]
+                .as_str()
+                .unwrap()
+                .starts_with("touch "),
+            "{sent}"
+        );
+        assert!(sent.get("input").is_none(), "{sent}");
+        assert_eq!(sent["tool_use_id"], real["tool_use_id"]);
+        let named = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}});
+        assert_eq!(decision_payload(named.clone()), named);
     }
 
     #[test]

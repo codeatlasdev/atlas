@@ -167,7 +167,6 @@ export const CHECKS: Check[] = [
 		cmd: "cargo deny check",
 		only: ["**/Cargo.toml", "Cargo.lock", "deny.toml"],
 		ci: ["deny"],
-		ciRun: "cargo-deny-action",
 	},
 	{
 		id: "desktop-opens",

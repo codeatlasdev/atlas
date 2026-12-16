@@ -16,7 +16,15 @@ use crate::common::*;
 fn crew_hostd(dir: &Path, bin: &Path, script: &str) -> Daemon {
     std::fs::create_dir_all(bin).unwrap();
     let claude = bin.join("claude");
-    std::fs::write(&claude, format!("#!/bin/sh\n{script}\n")).unwrap();
+    // hostd asks the engine whether it is signed in before a task starts (`claude auth status`, exit 0 when it is): the
+    // fake answers like the real one, so that check is not taken for a turn.
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '{{\"loggedIn\": true}}'; exit 0; fi\n{script}\n"
+        ),
+    )
+    .unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!(

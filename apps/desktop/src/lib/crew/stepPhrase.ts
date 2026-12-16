@@ -96,12 +96,16 @@ export interface WorkingLine {
 	since?: number;
 	/** The task is held on a person or on other work: nothing is moving, so the line does not animate. */
 	waiting: boolean;
+	/** The engine has been silent this long (seconds): hostd's watchdog said so. The line says it, with Stop and the terminal beside it. */
+	stalledSecs?: number;
 }
 
 /**
  * The working line from what is really going on, by priority: a call held for the person's OK, a question the crewmate
- * asked, delegated work it waits for, the tool it is in the middle of, the latest recorded step, one honest word.
- * Never a word the clock picked.
+ * asked, delegated work it waits for, the engine's silence (`stalled`), the tool it is in the middle of, then the phase
+ * the run events say it is in: starting the engine (nothing heard yet) or thinking (between calls). A tool that runs
+ * is not a silent engine, however long it takes. The project's download is `task.preparing`, shown while the task is queued. Never a word the clock picked: a server without run events (no `run`) keeps showing the latest recorded step
+ * while it is fresh.
  */
 export function workingLine(o: {
 	run?: RunState;
@@ -112,6 +116,8 @@ export function workingLine(o: {
 	step?: string;
 	stepAt?: number;
 	now: number;
+	/** The engine's name for a person ("omp", "Claude Code"), for "Starting omp". */
+	engine?: string;
 }): WorkingLine {
 	const held = pendingApprovals(o.run)[0];
 	if (o.heldTool !== undefined || held || (o.run?.phase === "waiting" && o.run.waitingOn === "call")) {
@@ -129,6 +135,14 @@ export function workingLine(o: {
 		return { label: m.crew_live_waiting_child(), waiting: true };
 	}
 	const row = currentRow(o.run);
+	if (o.run?.stalledSecs !== undefined && !row) {
+		const minutes = Math.max(1, Math.floor(o.run.stalledSecs / 60));
+		return {
+			label: m.crew_chat_phase_stalled({ engine: o.engine ?? "", minutes }),
+			waiting: false,
+			stalledSecs: o.run.stalledSecs,
+		};
+	}
 	if (row) {
 		return {
 			label: stepPhrase(`${row.tool} ${row.summary ?? ""}`),
@@ -136,7 +150,19 @@ export function workingLine(o: {
 			waiting: false,
 		};
 	}
-	return { label: workingLabel(o.step, o.stepAt, o.now), waiting: false };
+	if (!o.run) return { label: workingLabel(o.step, o.stepAt, o.now), waiting: false };
+	// Running, and nothing of the engine heard yet (no call, no reply, no plan, no question): it is starting.
+	const r = o.run;
+	const heard =
+		r.rows.length > 0 ||
+		r.approvals.length > 0 ||
+		r.text !== undefined ||
+		r.plan !== undefined ||
+		r.askSeq !== undefined;
+	if (!heard && o.engine) {
+		return { label: m.crew_chat_phase_starting({ engine: o.engine }), waiting: false };
+	}
+	return { label: m.crew_chat_setup_conversation_thinking(), waiting: false };
 }
 
 /** A tool's own name for a person: the last segment of an MCP id (`mcp__atlas__capture` is `capture`). */

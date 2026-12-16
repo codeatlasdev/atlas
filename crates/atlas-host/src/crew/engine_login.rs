@@ -9,15 +9,15 @@
 //! [`ENGINES`] is the one table: the allowlist (the security boundary, a phone with the `Act` scope can start
 //! nothing else), the login and status argv, and the strings each CLI prints when its sign-in is gone.
 //! Sources (read 2026-11-14):
-//! - claude: `claude auth login`, `claude auth status` (exit 1 when logged out): code.claude.com/docs/en/cli-reference;
+//! - claude: `claude auth login`, `claude auth status --json` (exit 1 when logged out): code.claude.com/docs/en/cli-reference;
 //!   errors: code.claude.com/docs/en/errors ("Not logged in · Please run /login", "Login expired · Please run /login",
 //!   "OAuth token has expired", "Invalid API key").
 //! - codex: `codex login --device-auth` (no browser on the server: a code to enter on the phone) and
 //!   `codex login status` (`Not logged in` on stderr): openai/codex codex-rs/cli/src/main.rs and login.rs;
 //!   errors: codex-rs/login/src/auth/manager.rs ("Your access token could not be refreshed ... Please log out and
 //!   sign in again.").
-//! - omp: `omp login` (the terminal counterpart of `/login`, a provider picker) and `omp auth export`
-//!   (credential rows): omp.sh/docs, can1357/oh-my-pi docs/providers.md; errors: packages/ai `NoApiKeyError`
+//! - omp: `omp login` (the terminal counterpart of `/login`, a provider picker) and `omp models --json`
+//!   (the models usable now, so an env-key setup counts; `omp auth export` listed stored credentials only): omp.sh/docs, can1357/oh-my-pi docs/providers.md; errors: packages/ai `NoApiKeyError`
 //!   ("No API key for provider: X") and its auth-failure pattern.
 //! - opencode: `opencode auth login` and `opencode auth list`: opencode.ai/docs/cli/providers; errors:
 //!   `ProviderAuthError` (packages/schema/src/v1/session.ts).
@@ -44,13 +44,16 @@ pub(crate) struct Engine {
     pub status: &'static [&'static str],
     /// Case-insensitive fragments of what the engine says when its sign-in is gone.
     signatures: &'static [&'static str],
+    /// Case-insensitive fragments of the interactive screen an engine opens, in a terminal, when it is not signed in
+    /// (its first-run wizard or its login picker): it then waits for keys and never sends an event ([`on_login_screen`]).
+    prompts: &'static [&'static str],
 }
 
 pub(crate) const ENGINES: &[Engine] = &[
     Engine {
         id: "claude",
         login: &["claude", "auth", "login"],
-        status: &["claude", "auth", "status"],
+        status: &["claude", "auth", "status", "--json"],
         signatures: &[
             "please run /login",
             "not logged in",
@@ -59,6 +62,11 @@ pub(crate) const ENGINES: &[Engine] = &[
             "oauth token revoked",
             "invalid api key",
             "invalid authentication credentials",
+        ],
+        prompts: &[
+            "select login method",
+            "choose the text style",
+            "please run /login",
         ],
     },
     Engine {
@@ -71,22 +79,26 @@ pub(crate) const ENGINES: &[Engine] = &[
             "not logged in",
             "refresh token",
         ],
+        prompts: &["sign in with chatgpt"],
     },
     Engine {
         id: "omp",
         login: &["omp", "login"],
-        status: &["omp", "auth", "export"],
+        status: &["omp", "models", "--json"],
         signatures: &[
             "no api key for provider",
             "no api key available",
             "run /login",
         ],
+        // omp's first-run wizard ("Setup step 1 of 6 / Sign in to your providers / Select provider to login").
+        prompts: &["sign in to your providers", "select provider to login"],
     },
     Engine {
         id: "opencode",
         login: &["opencode", "auth", "login"],
         status: &["opencode", "auth", "list"],
         signatures: &["providerautherror", "unauthorized", "api key is missing"],
+        prompts: &[],
     },
 ];
 
@@ -109,11 +121,45 @@ pub(crate) fn is_auth_error(engine: &str, text: &str) -> bool {
     e.signatures.iter().any(|s| low.contains(s))
 }
 
+/// Whether `screen` (the text of an engine's terminal) is `engine` waiting for its sign-in: its first-run wizard or its
+/// login picker. Only that engine's own screens count.
+///
+/// Compared without whitespace on both sides: a TUI draws its words with cursor moves instead of spaces, so the text read off
+/// the pty can be "choosethetextstyle…".
+pub(crate) fn on_login_screen(engine: &str, screen: &str) -> bool {
+    let Some(e) = find(engine) else { return false };
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let low = squash(screen);
+    e.prompts.iter().any(|p| low.contains(&squash(p)))
+}
+
+/// `Task::error_code` of a task that did not start because its engine is not signed in on this server.
+pub(crate) const NEEDS_SIGNIN: &str = "crew.engine.needs_signin";
+/// `Task::error_code` of a task that did not start because its engine is not installed on this server.
+pub(crate) const NOT_INSTALLED: &str = "crew.engine.not_installed";
+
+/// How long a positive answer of the pre-start check is trusted: every task would otherwise run the engine's status
+/// command (up to 20 s) before it starts. A task that fails with the engine's own auth error drops it at once
+/// ([`EngineAuth::flip`]), and a negative answer is never kept.
+const READY_TTL: Duration = Duration::from_secs(60);
+
 /// Whether the status command's output says signed in, for the engines whose exit code does not.
 fn signed_in_output(engine: &str, stdout: &str) -> bool {
     match engine {
-        // `omp auth export` prints the stored credential rows.
-        "omp" => stdout.contains("\"providerType\""),
+        // `omp models --json` lists the models the omp can use right now: the ones of a provider it has a key for, stored
+        // (OAuth, `omp login`) or in the environment (`OPENROUTER_API_KEY`). `apple/on-device` is listed with no key at all
+        // (macOS), so it is not a sign-in.
+        "omp" => serde_json::from_str::<Value>(stdout).is_ok_and(|v| {
+            v["models"].as_array().is_some_and(|ms| {
+                ms.iter()
+                    .any(|m| m["provider"].as_str().is_some_and(|p| p != "apple"))
+            })
+        }),
         // `opencode auth list` ends with "N credentials" (0 when none).
         "opencode" => {
             let t = stdout.trim();
@@ -136,10 +182,13 @@ fn key(subject: Subject<'_>, engine: &str) -> String {
 #[derive(Default)]
 pub(crate) struct EngineAuth {
     flipped: parking_lot::Mutex<BTreeMap<String, String>>,
+    /// When each engine last answered `signed_in` to the pre-start check ([`gate`]).
+    ready: parking_lot::Mutex<BTreeMap<String, std::time::Instant>>,
 }
 
 impl EngineAuth {
     fn flip(&self, subject: Subject<'_>, engine: &str, reason: &str) -> bool {
+        self.ready.lock().remove(&key(subject, engine));
         self.flipped
             .lock()
             .insert(key(subject, engine), reason.chars().take(300).collect())
@@ -492,13 +541,18 @@ fn remember(
 /// `CrewEngineStatus`: `{engines: [{engine, state, reason?}]}` with `state` one of `signed_in`, `needs_signin`,
 /// `not_installed`, `unknown` (the check did not answer). `refresh` runs each engine's status command (bounded);
 /// without it the last answer and what failed tasks reported are returned at once. With `crewmate` it is that
-/// crewmate's own sign-in (see [`login`]).
+/// crewmate's own sign-in (see [`login`]). `only` names one engine to check.
 pub(crate) async fn status(
     hub: &Hub,
     refresh: bool,
     crewmate: Option<&str>,
+    only: Option<&str>,
 ) -> Result<Value, String> {
     let reach = Reach::of(hub, crewmate)?;
+    if let Some(id) = only {
+        let e = find(id).ok_or_else(|| format!("{id:?} is not an engine"))?;
+        return Ok(json!({"engines": [probe(hub, &reach, crewmate, e, refresh).await]}));
+    }
     // Run together: a slow `codex login status` does not hold the other probes.
     let mut probes = ENGINES
         .iter()
@@ -512,6 +566,157 @@ pub(crate) async fn status(
     };
     Ok(json!({"engines": rows}))
 }
+
+/// Whether `key` (an env variable name) is a credential `engine` itself reads. Claude and Codex read a fixed set; omp
+/// and opencode take a key for any of their many providers, so any API key or token counts there, except a git host's
+/// (a crewmate's `GITHUB_TOKEN` signs nothing in).
+fn engine_credential(engine: &str, key: &str) -> bool {
+    let k = key.to_uppercase();
+    match engine {
+        "claude" => {
+            matches!(
+                k.as_str(),
+                "ANTHROPIC_API_KEY"
+                    | "ANTHROPIC_AUTH_TOKEN"
+                    | "CLAUDE_CODE_OAUTH_TOKEN"
+                    | "CLAUDE_CODE_USE_BEDROCK"
+                    | "CLAUDE_CODE_USE_VERTEX"
+            )
+        }
+        "codex" => matches!(k.as_str(), "OPENAI_API_KEY" | "CODEX_API_KEY"),
+        _ => {
+            (k.contains("API_KEY") || k.ends_with("_TOKEN"))
+                && !["GITHUB_", "GH_", "GITLAB_", "GITEA_", "BITBUCKET_"]
+                    .iter()
+                    .any(|p| k.starts_with(p))
+        }
+    }
+}
+
+/// Whether the crewmate brings the credentials of its own, which the engine's stored sign-in says nothing about: a
+/// provider or a base URL in its engine configuration, or a credential `engine` reads among its secrets or the agent's
+/// env file ([`engine_credential`]). Its tasks are never held back on the sign-in answer.
+fn brings_credentials(
+    hub: &Hub,
+    c: &crate::crew::store::Crewmate,
+    engine: &str,
+    agent_env: &BTreeMap<String, String>,
+) -> bool {
+    if c.engine
+        .as_ref()
+        .is_some_and(|e| e.provider.is_some() || e.base_url.is_some())
+    {
+        return true;
+    }
+    hub.crew
+        .store
+        .secret_env_names(&c.id)
+        .iter()
+        .chain(agent_env.keys())
+        .any(|k| engine_credential(engine, k))
+}
+
+/// The check before a task starts on `crewmate`'s engine: `Some((code, text))` when the engine cannot work (not
+/// installed, or not signed in), and the task ends at once with that `Task::error_code` instead of starting an
+/// engine that waits for keys nobody types. A positive answer is trusted for [`READY_TTL`]; an engine whose check
+/// did not answer is let run (it may well be fine). A negative one is pushed as `crew_engine_auth`, as a failed
+/// task's would be.
+pub(crate) async fn gate(
+    hub: &Hub,
+    crewmate: &crate::crew::store::Crewmate,
+    agent_env: &BTreeMap<String, String>,
+) -> Option<(&'static str, String)> {
+    let engine = crewmate
+        .engine
+        .as_ref()
+        .map_or(crewmate.agent.as_str(), |e| e.kind.as_str());
+    let e = find(engine)?;
+    // A replay runs no engine; a test that does not arm the gate runs fake ones.
+    if hub.crew.dry_run().is_some() {
+        return None;
+    }
+    #[cfg(test)]
+    TEST_GATE.get()?;
+    if brings_credentials(hub, crewmate, engine, agent_env) {
+        return None;
+    }
+    let subject = hub
+        .crew
+        .store
+        .isolated(&crewmate.id)
+        .map(|_| crewmate.id.as_str());
+    let fresh = hub
+        .crew
+        .engine_auth
+        .ready
+        .lock()
+        .get(&key(subject, engine))
+        .is_some_and(|at| at.elapsed() < READY_TTL);
+    if fresh && hub.crew.engine_auth.reason(subject, engine).is_none() {
+        return None;
+    }
+    let reach = Reach::of(hub, subject).ok()?;
+    let row = probe(hub, &reach, subject, e, true).await;
+    match row["state"].as_str() {
+        Some("signed_in") => {
+            hub.crew
+                .engine_auth
+                .ready
+                .lock()
+                .insert(key(subject, engine), std::time::Instant::now());
+            None
+        }
+        Some("not_installed") => Some((
+            NOT_INSTALLED,
+            format!(
+                "{engine} is not installed on this server, so the task did not start: install it, then send it again"
+            ),
+        )),
+        Some("needs_signin") => Some((
+            NEEDS_SIGNIN,
+            note_needs_signin(
+                hub,
+                subject,
+                engine,
+                &format!(
+                    "{engine} is not signed in on this server, so the task did not start: sign it in, then send it again"
+                ),
+            ),
+        )),
+        _ => None,
+    }
+}
+
+/// `engine` of a run of `crewmate` was seen on its own sign-in screen (the watchdog, `runner::watchdog`): its sign-in is
+/// gone, recorded as a failed task's auth error is. The text is the task's `error`.
+pub(crate) fn note_login_screen(hub: &Hub, crewmate: &str, engine: &str) -> String {
+    let subject = hub.crew.store.isolated(crewmate).map(|_| crewmate);
+    note_needs_signin(
+        hub,
+        subject,
+        engine,
+        &format!(
+            "{engine} is waiting for its sign-in on this server (its terminal shows the sign-in screen), so the task was stopped: sign it in, then send it again"
+        ),
+    )
+}
+
+/// Flip `engine` of `subject` to `needs_signin` with `text` as the reason, and tell the clients the first time.
+fn note_needs_signin(hub: &Hub, subject: Subject<'_>, engine: &str, text: &str) -> String {
+    if hub.crew.engine_auth.flip(subject, engine, text) {
+        hub.crew
+            .engine_auth_seen
+            .lock()
+            .insert(key(subject, engine), "needs_signin".to_string());
+        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject));
+    }
+    text.to_string()
+}
+
+/// Test-only: arms [`gate`] for the hostd of the test that sets it (every other test runs fake engines it must not probe).
+#[cfg(test)]
+pub(crate) static TEST_GATE: crate::crew::test_scope::PerRuntime<bool> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// A task of `crewmate` on `engine` failed with `error`: when that is the engine's auth error its sign-in is
 /// gone. Flips it once (the first time pushes `crew_engine_auth`, so a phone's settings row updates). On a
@@ -550,6 +755,24 @@ fn engines_table_is_the_registry() {
         assert_eq!(e.login[0], bin, "{}: login runs the agent's binary", e.id);
         assert_eq!(e.status[0], bin, "{}: status runs the agent's binary", e.id);
     }
+}
+
+// The sign-in gate is skipped only for a key the engine itself reads: a crewmate's `GITHUB_TOKEN` (a common secret)
+// must not let a never-signed-in Claude start and sit on its login screen.
+#[cfg(test)]
+#[test]
+fn only_a_credential_the_engine_reads_skips_the_sign_in_gate() {
+    assert!(engine_credential("claude", "ANTHROPIC_API_KEY"));
+    assert!(engine_credential("claude", "CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(!engine_credential("claude", "GITHUB_TOKEN"));
+    assert!(!engine_credential("claude", "OPENAI_API_KEY"));
+    assert!(engine_credential("codex", "OPENAI_API_KEY"));
+    assert!(!engine_credential("codex", "ANTHROPIC_API_KEY"));
+    assert!(engine_credential("omp", "OPENROUTER_API_KEY"));
+    assert!(engine_credential("omp", "ANTHROPIC_AUTH_TOKEN"));
+    assert!(!engine_credential("omp", "GITHUB_TOKEN"));
+    assert!(!engine_credential("opencode", "gh_token"));
+    assert!(!engine_credential("omp", "STRIPE_PUBLIC"));
 }
 
 // Hostd must search where every ssh call to a crew server searches (`atlas_core::ssh::PATH_EXPORT`): a second list

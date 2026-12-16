@@ -110,6 +110,8 @@ fn pin_numbers(v: &mut Value) {
                     ("gen", Value::Number(_)) => *x = json!(1_700_000_000_000u64),
                     ("duration_ms", Value::Number(_)) => *x = json!(1250),
                     ("age_s", Value::Number(_)) => *x = json!(42),
+                    // How long a `stalled` run had been silent: the tests shorten the watchdog.
+                    ("secs", Value::Number(_)) => *x = json!(130),
                     ("expires_at", Value::Number(_)) => *x = json!(1_700_001_800u64),
                     _ => pin_numbers(x),
                 }

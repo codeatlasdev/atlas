@@ -242,7 +242,18 @@ async fn wait_adopted(
             session.kill().await;
             (Ok(st.last_message.unwrap_or_default()), task.steps.clone())
         }
-        None => wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await,
+        None => {
+            wait_for_outcome(
+                hub,
+                agent_rx,
+                &session,
+                pane_key,
+                &crewmate.id,
+                &crewmate.agent,
+                task,
+            )
+            .await
+        }
     };
     drop(wall);
     hub.sessions.lock().remove(&session.id);
@@ -447,8 +458,16 @@ async fn run_pty_inner(
     }
 
     // Wait for completion (the task's wall-time limit watches it: `wall` above).
-    let (outcome, steps) =
-        wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await;
+    let (outcome, steps) = wait_for_outcome(
+        hub,
+        agent_rx,
+        &session,
+        pane_key,
+        &crewmate.id,
+        &crewmate.agent,
+        task,
+    )
+    .await;
     drop(wall);
 
     // Clean up session.

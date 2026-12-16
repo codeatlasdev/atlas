@@ -545,6 +545,26 @@ impl CrewStore {
         env
     }
 
+    /// The names of the secrets [`Store::secret_env`] puts in the crewmate's environment, never their values: the sign-in
+    /// gate asks whether the crewmate brings an engine key of its own (`engine_login::gate`).
+    pub fn secret_env_names(&self, id: &str) -> Vec<String> {
+        // The same delivery rule as `secret_env` (own over the group's, a revoked one by nobody), keeping the names only.
+        let own = self.lenient(&Owner::Crewmate(id.to_string()));
+        let live = |f: &Files, k: &String| !f.meta.get(k).is_some_and(|m| m.revoked);
+        let mut names: BTreeSet<String> =
+            own.env.keys().filter(|k| live(&own, k)).cloned().collect();
+        if let Some(group) = self.group_owner(id) {
+            let g = self.lenient(&group);
+            names.extend(
+                g.env
+                    .keys()
+                    .filter(|k| own.entry(k).is_none() && live(&g, k))
+                    .cloned(),
+            );
+        }
+        names.into_iter().collect()
+    }
+
     /// A group's `env` secrets (a test reads what a member would get from it).
     #[cfg(test)]
     pub fn group_secret_env(&self, id: &str) -> BTreeMap<String, String> {

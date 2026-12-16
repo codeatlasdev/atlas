@@ -46,6 +46,8 @@ export type RunEvent =
 	| { type: "phase"; phase: RunPhase; on?: WaitOn }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
+	/** The engine has sent nothing for `secs` seconds (hostd's watchdog); the next event of any other kind says it moved. */
+	| { type: "stalled"; secs: number }
 	| { type: "unknown" };
 
 /** One `crew_run` push (or one element of a `crew_run_since` reply), the clock in milliseconds. */
@@ -107,6 +109,8 @@ export interface RunState {
 	text?: string;
 	/** The agent's checklist as it stands: each `plan` event is the whole list, so the latest one is all there is. */
 	plan?: PlanItem[];
+	/** How long the engine has been silent (seconds), while it is: set by a `stalled` event, gone with the next event. */
+	stalledSecs?: number;
 	/** A `crew_run_since` reply was cut short: there are more events after `seq`. */
 	more?: boolean;
 }
@@ -167,6 +171,8 @@ function parseEvent(raw: Record<string, unknown>): RunEvent {
 			}
 			return { type: "plan", items };
 		}
+		case "stalled":
+			return { type: "stalled", secs: asNum(raw.secs) ?? 0 };
 		default:
 			return { type: "unknown" };
 	}
@@ -193,6 +199,17 @@ export function parseRunLine(raw: unknown): RunLine | null {
 const EMPTY: RunState = { seq: 0, gen: 0, rows: [], approvals: [] };
 
 function fold(s: RunState, line: RunLine): RunState {
+	const e = line.event;
+	if (e.type === "stalled") return { ...s, stalledSecs: e.secs };
+	// Anything else the task does is the proof that it moved again.
+	if (s.stalledSecs !== undefined && e.type !== "unknown") {
+		const { stalledSecs: _quiet, ...moving } = s;
+		return foldEvent(moving, line);
+	}
+	return foldEvent(s, line);
+}
+
+function foldEvent(s: RunState, line: RunLine): RunState {
 	const e = line.event;
 	switch (e.type) {
 		case "tool_started": {
@@ -276,6 +293,7 @@ function fold(s: RunState, line: RunLine): RunState {
 			return { ...s, text: e.text };
 		case "plan":
 			return { ...s, plan: e.items };
+		case "stalled":
 		case "unknown":
 			return s;
 	}

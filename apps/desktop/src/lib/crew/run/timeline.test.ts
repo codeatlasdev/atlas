@@ -34,6 +34,23 @@ describe("the timeline", () => {
 		]);
 	});
 
+	// Regression (dogfood B8): a task cancelled at its card keeps the text streamed while the reply was written, and the
+	// thread showed the `ATLAS_ACTION: {...}` line meant for Atlas under the outcome.
+	test("the ATLAS_ACTION line of a streamed reply is not shown, nor a message that is only that line", () => {
+		const first = parseTextChunk(chunks[0]);
+		const action = 'ATLAS_ACTION: {"kind":"connect_github","reason":"to clone"}';
+		const said = { ...first, text: `Preciso de acesso ao GitHub.\n${action}`, end: true };
+		const only = { ...first, message_id: "message-2", after_seq: 5, text: action, end: true };
+		const items = buildTimeline(undefined, textOf([said, only]), true);
+		expect(items.map((i) => i.text)).toEqual(["Preciso de acesso ao GitHub."]);
+		// The line while it is still arriving never shows either.
+		const arriving = { ...first, text: "Já volto.\nATLAS_ACT", end: false };
+		expect(buildTimeline(undefined, textOf([arriving])).map((i) => i.text)).toEqual(["Já volto."]);
+		// A reply that merely mentions the word is left alone.
+		const mention = { ...first, text: "O ATLAS_ACTION: aparece no meio da frase", end: true };
+		expect(buildTimeline(undefined, textOf([mention]), true).map((i) => i.text)).toEqual([mention.text]);
+	});
+
 	test("only the last message that has not ended is open; a settled task has none", () => {
 		const first = parseTextChunk(chunks[0]);
 		const ended = { ...first, message_id: "m0", after_seq: 1, end: true };

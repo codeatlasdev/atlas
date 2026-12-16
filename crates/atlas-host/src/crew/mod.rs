@@ -548,6 +548,10 @@ pub(crate) async fn handle_coded(
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_triggers(hub, id, triggers)
         }
+        HostCmd::CrewmateTriggerRun { id, trigger } => {
+            approval::owner_only(origin, "run an automation")?;
+            s::run_trigger(hub, id, trigger)
+        }
         HostCmd::CrewmateRoutineSet { id, routines } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_routines(hub, id, routines).map_err(Into::into)
@@ -654,9 +658,11 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewPause {} => hub.crew.set_paused(hub, true).map(|()| json!({})),
         HostCmd::CrewResume {} => hub.crew.set_paused(hub, false).map(|()| json!({})),
         HostCmd::EngineLimits {} => s::engine_limits(),
-        HostCmd::CrewEngineStatus { refresh, crewmate } => {
-            engine_login::status(hub, refresh, crewmate.as_deref()).await
-        }
+        HostCmd::CrewEngineStatus {
+            refresh,
+            crewmate,
+            engine,
+        } => engine_login::status(hub, refresh, crewmate.as_deref(), engine.as_deref()).await,
 
         HostCmd::CrewGithubStatus {} => github::status().await,
         HostCmd::CrewGithubLoginStart {} => github::login_start(hub).await,

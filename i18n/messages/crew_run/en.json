@@ -38,7 +38,6 @@
 	"crew_run_attention_review": "Review",
 	"crew_run_attention_unsupported": "This crew server is older and does not list what needs you. Update it to see them here.",
 	"crew_run_attention_waiting": "Waiting {age}",
-	"crew_run_board_empty_give_task": "Give {name} a task",
 	"crew_run_board_empty_no_tasks": "No tasks yet.",
 	"crew_run_board_empty_nobody": "Your crew has no crewmates yet.",
 	"crew_run_board_retry_sent": "Sent the task to {name} again.",

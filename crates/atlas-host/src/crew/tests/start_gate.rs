@@ -1494,8 +1494,10 @@ async fn run_now_starts_through_the_gate_and_says_why_it_refuses() {
     )
     .await;
     let run = |trigger: &'static str| {
-        r.client
-            .call("crewmate_trigger_run", json!({"id": id, "trigger": trigger}))
+        r.client.call(
+            "crewmate_trigger_run",
+            json!({"id": id, "trigger": trigger}),
+        )
     };
 
     let task = run("far").await.expect("run now")["task_id"]
@@ -1510,15 +1512,28 @@ async fn run_now_starts_through_the_gate_and_says_why_it_refuses() {
     assert_eq!(e.code, "crew.trigger.skipped", "{e:?}");
     assert_eq!(e.args["reason"], "cooldown");
     assert_eq!(r.skips(&id, "far").await, ["cooldown"]);
-    assert_eq!(r.fired(&id, "far").await.len(), 1, "the refused press started nothing");
+    assert_eq!(
+        r.fired(&id, "far").await.len(),
+        1,
+        "the refused press started nothing"
+    );
 
-    assert_eq!(code_of(&run("off").await.unwrap_err()).code, "crew.trigger.disabled");
-    assert_eq!(code_of(&run("nope").await.unwrap_err()).code, "crew.trigger.not_found");
+    assert_eq!(
+        code_of(&run("off").await.unwrap_err()).code,
+        "crew.trigger.disabled"
+    );
+    assert_eq!(
+        code_of(&run("nope").await.unwrap_err()).code,
+        "crew.trigger.not_found"
+    );
 
     r.client
         .call("crewmate_pause", json!({"id": id}))
         .await
         .unwrap();
-    assert_eq!(code_of(&run("far").await.unwrap_err()).code, "crew.trigger.held");
+    assert_eq!(
+        code_of(&run("far").await.unwrap_err()).code,
+        "crew.trigger.held"
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }

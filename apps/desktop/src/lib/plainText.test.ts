@@ -21,3 +21,12 @@ test("a block that does not end a sentence is set apart; a sentence and a soft w
 test("text that only looks like markers mid-line is kept", () => {
 	expect(plainText("3 - 1 = 2 and 2 * 3 = 6 #1")).toBe("3 - 1 = 2 and 2 * 3 = 6 #1");
 });
+
+// Seen in the chat's reply announcement and the sidebar: a sentence built around code lost its subject ("Alteração está em
+// na working copy de (não commitado)"), and a preview cut inside a span kept a stray tick.
+test("a code span keeps its text, closed or cut off by the preview's length limit", () => {
+	expect(plainText("A alteração está em `src/app.ts` na working copy de `main` (não commitado).")).toBe(
+		"A alteração está em src/app.ts na working copy de main (não commitado).",
+	);
+	expect(plainText("O comando falhou em `/var/lib/atlas/in")).toBe("O comando falhou em /var/lib/atlas/in");
+});

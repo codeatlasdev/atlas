@@ -61,7 +61,7 @@
 	"crew_workspace_board_waiting_for_delegated": "Waiting for a delegated task",
 	"crew_workspace_board_wants_approval": "Wants approval",
 	"crew_workspace_board_work_refused": "Work refused",
-	"crew_workspace_browsers_cost": "Needs Node.js {node}+ on the server and about 500 MB of downloads.",
+	"crew_workspace_browsers_cost": "Atlas installs its own Node.js for it; about 2 GB of downloads and disk on the server.",
 	"crew_workspace_close_button_close_integrations": "Close integrations",
 	"crew_workspace_crewmate_editor_color": "Color",
 	"crew_workspace_crewmate_editor_custom_color": "Custom color",

@@ -19,6 +19,16 @@ describe("the notification of a finished task", () => {
 		});
 	});
 
+	// Regression (dogfood B9): the preview of a reply ate what was inside backticks, so a sentence lost its subject.
+	test("a reply's markdown marks go but the text of a code span stays", () => {
+		const body = taskNotification("Ana", {
+			id: "t",
+			state: "done",
+			result: "## O que mudou\n\nRemovi `legacy_mode` de **config.ts**.",
+		}).body;
+		expect(body).toBe("O que mudou · Removi legacy_mode de config.ts.");
+	});
+
 	test("a quiet task and a task still running notify nobody", () => {
 		expect(
 			taskNotification("Ana", { id: "t", state: "done", result: "nothing", outcome: "quiet" }),

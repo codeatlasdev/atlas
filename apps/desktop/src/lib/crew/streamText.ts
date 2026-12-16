@@ -165,9 +165,33 @@ export function applySince(state: TaskText | undefined, reply: TextSince): TaskT
 	return s;
 }
 
-/** The messages of the reply heard so far that have any text, oldest first. */
+const ACTION_LINE = "ATLAS_ACTION:";
+
+/**
+ * `text` as a person reads it: without the `ATLAS_ACTION: {...}` line an agent ends a reply with to ask for a card (it
+ * is for Atlas; the card is the part shown). hostd strips it from the settled reply, but the text streamed while the
+ * reply was written has it, and a task cancelled at its card keeps that text. A last line still being written (`ATLA`,
+ * `ATLAS_ACTION: {"ki`) is hidden too, so the line never flashes while it arrives.
+ */
+export function withoutAction(text: string): string {
+	if (!text.includes("ATLA")) return text;
+	const lines = text.split("\n");
+	const kept = lines.filter((l, i) => {
+		const t = l.trimStart();
+		if (t.startsWith(ACTION_LINE)) return false;
+		return !(i === lines.length - 1 && t.length >= 4 && ACTION_LINE.startsWith(t));
+	});
+	return kept.length === lines.length ? text : kept.join("\n").trimEnd();
+}
+
+/** The messages of the reply heard so far that have any text to show, oldest first; `chars` stays what was received. */
 export function heardMessages(state: TaskText | undefined): TextMessage[] {
-	return state?.messages.filter((m) => m.text !== "") ?? [];
+	return (state?.messages ?? [])
+		.map((m) => {
+			const text = withoutAction(m.text);
+			return text === m.text ? m : { ...m, text };
+		})
+		.filter((m) => m.text !== "");
 }
 
 /** Where to read from when a chunk left a hole: the message and how many characters of it are held. */

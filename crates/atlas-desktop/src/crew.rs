@@ -1236,7 +1236,7 @@ mod tests {
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
     }
 
-    // Incident class: the screen reads the CLI's printed text. The real output for a host with Node 18 and
+    // Incident class: the screen reads the CLI's printed text. The real output for a host whose capture runtime has
     // nothing installed lists each missing piece; the real output for a ready host says ready.
     #[test]
     fn status_reads_the_real_cli_output() {
@@ -1245,7 +1245,7 @@ mod tests {
         let s = parse_browsers_status(Some(1), &missing, "").unwrap();
         assert!(!s.ready);
         assert!(
-            s.problems[0].starts_with("node: Node 18.19.1 found, need >= 20"),
+            s.problems[0].starts_with("node: Node.js v"),
             "{:?}",
             s.problems
         );

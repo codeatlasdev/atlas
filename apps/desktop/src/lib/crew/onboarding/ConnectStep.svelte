@@ -244,8 +244,25 @@
 			<div class="connect-success">
 				<CrewFlag size={18} />
 				<Check size={15} />
-				<span>{m.crew_onboarding_connect_step_installed_connecting()}</span>
+				<span>
+					{ob.browsersFailure !== null
+						? m.crew_onboarding_connect_step_installed_browsers_pending()
+						: m.crew_onboarding_connect_step_installed_connecting()}
+				</span>
 			</div>
+			{#if ob.browsersFailure !== null}
+				<div class="failure" role="status" data-testid="browsers-failure">
+					<CircleAlert size={16} class="failure-icon" />
+					<div class="failure-main">
+						<p class="failure-title">{m.crew_onboarding_connect_step_browsers_failed_title()}</p>
+						<p class="failure-body">{m.crew_onboarding_connect_step_browsers_failed_body()}</p>
+						<details class="failure-details">
+							<summary>{m.common_details()}</summary>
+							<code>{ob.browsersFailure}</code>
+						</details>
+					</div>
+				</div>
+			{/if}
 		{/if}
 
 		<!-- A small link; the command opens over the layout and pushes nothing. -->

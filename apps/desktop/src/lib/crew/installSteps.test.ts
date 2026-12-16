@@ -1,6 +1,12 @@
 // @ts-nocheck
 import { describe, test, expect } from "bun:test";
-import { parseInstallLine, parseInstallUser, installSteps, type InstallPhase } from "./installSteps.ts";
+import {
+	parseBrowsersFailure,
+	parseInstallLine,
+	parseInstallUser,
+	installSteps,
+	type InstallPhase,
+} from "./installSteps.ts";
 
 describe("parseInstallLine", () => {
 	test("returns null for non-marker lines", () => {
@@ -61,5 +67,23 @@ describe("parseInstallUser", () => {
 		expect(parseInstallUser("user: root; rm -rf /")).toBeNull();
 		expect(parseInstallUser(" user: atlas-crew")).toBeNull();
 		expect(parseInstallUser("created user: atlas-crew")).toBeNull();
+	});
+});
+
+// `atlas crew install --browsers` prints this one stdout line when the crew installed and only the browsers failed.
+describe("parseBrowsersFailure", () => {
+	test("reads the reason of the marker and nothing else", () => {
+		expect(parseBrowsersFailure("browsers: failed: Downloading Node.js 24.24.0 from nodejs.org failed")).toBe(
+			"Downloading Node.js 24.24.0 from nodejs.org failed",
+		);
+		for (const line of [
+			"step: browsers",
+			"browsers: failed",
+			"browsers: failed: ",
+			"user: atlas-crew",
+			"browsers failed: x",
+		]) {
+			expect(parseBrowsersFailure(line)).toBeNull();
+		}
 	});
 });

@@ -183,6 +183,8 @@ mod engine_mcp;
 #[cfg(unix)]
 mod engine_mcp_secret_real;
 #[cfg(unix)]
+mod engine_signin_gate;
+#[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]
 mod engine_stop;
@@ -194,6 +196,8 @@ mod engines;
 mod file_watch;
 #[cfg(unix)]
 mod fixture;
+#[cfg(unix)]
+mod follow_up;
 #[cfg(unix)]
 mod github_app;
 #[cfg(unix)]

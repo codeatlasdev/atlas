@@ -75,6 +75,8 @@ pub(crate) enum Kind {
     File,
     Service,
     Chain,
+    /// The owner's "Run now" (`triggers::manual`).
+    Manual,
 }
 
 impl Kind {

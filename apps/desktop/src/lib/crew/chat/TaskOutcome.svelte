@@ -14,6 +14,8 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { ChatState } from "./chat.svelte.ts";
+	import EngineSetupCard from "./EngineSetupCard.svelte";
+	import { setupCardFor } from "./engineSetup.ts";
 	import PartialReply from "./PartialReply.svelte";
 	import TaskRetryActions from "./TaskRetryActions.svelte";
 	import { composerOf, failureSentence, finishedSteps, workedMs } from "./taskOutcome.ts";
@@ -28,16 +30,17 @@
 	}: { task: CrewmateTask; crewmate: Crewmate; hostKey: string; chat: ChatState; now?: number } = $props();
 
 	const failed = $derived(t.state === "failed");
+	/** The engine cannot work on the server: the crewmate says so and the card has the one button that fixes it (on the newest such task only). */
+	const setup = $derived(setupCardFor(t, crew.tasks));
 	const run = $derived(crew.runs[t.id]);
 	const tools = $derived(toolsUsed(run?.rows ?? []));
 	const pr = $derived(prLink(t.result, t.review?.pr_url));
 	const done = $derived(finishedSteps(run, t.steps));
 	let root = $state<HTMLElement | undefined>();
 
-	/** The composer with a lead-in naming this task, so the next message reads as a follow-up; what is typed already stays. */
+	/** The next message continues this task: the box names it, and hostd starts the new task from this one's work. What is typed stays. */
 	function followUp() {
-		if (!chat.prompt.trim())
-			chat.prompt = m.crew_live_follow_up_prefix({ task: t.prompt.slice(0, 60).trim() });
+		chat.startFollowUp(t);
 		queueMicrotask(() => {
 			const box = composerOf(root ?? null);
 			box?.focus();
@@ -47,7 +50,9 @@
 </script>
 
 <div class="outcome" class:failed bind:this={root}>
-	{#if failed}
+	{#if setup}
+		<EngineSetupCard task={t} {crewmate} {hostKey} {chat} />
+	{:else if failed}
 		<div class="bubble in error ca-selectable">{failureSentence(t)}</div>
 		<div class="facts">
 			{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}
@@ -100,7 +105,9 @@
 			</a>
 		{/if}
 	{/if}
-	{#if failed}
+	{#if setup}
+		<!-- Retry is on the card, once the engine says it is signed in. -->
+	{:else if failed}
 		<TaskRetryActions task={t} {crewmate} {hostKey} {chat} />
 	{:else}
 		<div class="actions">

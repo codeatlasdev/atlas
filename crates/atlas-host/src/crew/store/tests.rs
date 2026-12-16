@@ -406,6 +406,24 @@ fn secret_env_sets_a_corrupt_secrets_file_aside() {
     assert_eq!(store.secret_env("aaa").get("NEW").unwrap(), "value1234");
 }
 
+// The sign-in gate reads only the names of what the agent gets in its environment: the same names `secret_env` delivers,
+// a revoked secret not among them.
+#[test]
+fn secret_env_names_are_the_names_secret_env_delivers() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(dir.path());
+    store
+        .set_secret("aaa", "ANTHROPIC_API_KEY", "sk-ant-1234")
+        .unwrap();
+    store.set_secret("aaa", "OLD_TOKEN", "value1234").unwrap();
+    store
+        .revoke_secret(&super::secrets::Owner::Crewmate("aaa".into()), "OLD_TOKEN")
+        .unwrap();
+    let delivered: Vec<String> = store.secret_env("aaa").into_keys().collect();
+    assert_eq!(delivered, ["ANTHROPIC_API_KEY"]);
+    assert_eq!(store.secret_env_names("aaa"), delivered);
+}
+
 // A secrets file that merely does not exist is not an incident: first secret of a crewmate.
 #[test]
 fn a_missing_secrets_file_is_empty_and_leaves_nothing_aside() {

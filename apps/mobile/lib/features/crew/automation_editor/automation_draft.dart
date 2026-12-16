@@ -35,27 +35,15 @@ enum AutomationKind {
 }
 
 /// The fields a rule of a GitHub automation can test, and the operators each takes (hostd refuses any other:
-/// `triggers/github_filter.rs`). Each entry: field, label, operators as (op, label).
-const githubRuleFields = <(String, String, List<(String, String)>)>[
-  ('labels', 'Labels', [('any_of', 'has any of'), ('none_of', 'is none of')]),
-  ('author', 'Author', [('is_one_of', 'is one of'), ('none_of', 'is none of')]),
-  (
-    'title',
-    'Title',
-    [('contains', 'contains'), ('starts_with', 'starts with')],
-  ),
-  ('draft', 'Draft', [('is', 'is')]),
-  (
-    'head_branch',
-    'Head branch',
-    [('starts_with', 'starts with'), ('is_one_of', 'is one of')],
-  ),
-  (
-    'base_branch',
-    'Base branch',
-    [('is_one_of', 'is one of'), ('starts_with', 'starts with')],
-  ),
-];
+/// `triggers/github_filter.rs`). The words for them are in the catalog (`GithubFields`).
+const githubRuleFields = <String, List<String>>{
+  'labels': ['any_of', 'none_of'],
+  'author': ['is_one_of', 'none_of'],
+  'title': ['contains', 'starts_with'],
+  'draft': ['is'],
+  'head_branch': ['starts_with', 'is_one_of'],
+  'base_branch': ['is_one_of', 'starts_with'],
+};
 
 /// One rule as typed: the alternatives of its value are separated by commas.
 class GithubRuleDraft {

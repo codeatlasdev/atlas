@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 
@@ -72,16 +73,13 @@ class GithubFields extends StatelessWidget {
             draft.githubEvents.contains('ci_passed')) ...[
           const SizedBox(height: Space.sm),
           Text(
-            'Without a GitHub App, CI events come from polling: every 2 '
-            'minutes, the head commit of the 10 most recently updated open '
-            'pull requests. A failing branch with no open pull request '
-            'starts nothing.',
+            context.l10n.mobile_crew_filters_ci_poll_hint,
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
         ],
         const SizedBox(height: Space.md),
-        const FieldLabel('Only when'),
+        FieldLabel(context.l10n.mobile_crew_filters_title),
         const SizedBox(height: Space.sm),
         for (final rule in draft.githubRules)
           _RuleRow(
@@ -98,7 +96,7 @@ class GithubFields extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
             icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add a rule'),
+            label: Text(context.l10n.mobile_crew_filters_add),
             onPressed: () {
               draft.githubRules.add(GithubRuleDraft());
               onChanged();
@@ -107,9 +105,7 @@ class GithubFields extends StatelessWidget {
         ),
         if (draft.githubRules.isNotEmpty)
           Text(
-            'Every rule must hold. Rules on branches and drafts apply to pull '
-            'requests; an issue passes them. Nothing is queued for an event '
-            'the rules refuse.',
+            context.l10n.mobile_crew_filters_hint,
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
@@ -133,7 +129,8 @@ class _RuleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ops = githubRuleFields.firstWhere((f) => f.$1 == rule.field).$3;
+    final l = context.l10n;
+    final ops = githubRuleFields[rule.field] ?? [rule.op];
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.sm),
       child: Wrap(
@@ -145,27 +142,23 @@ class _RuleRow extends StatelessWidget {
             value: rule.field,
             isDense: true,
             items: [
-              for (final f in githubRuleFields)
-                DropdownMenuItem(value: f.$1, child: Text(f.$2)),
+              for (final f in githubRuleFields.keys)
+                DropdownMenuItem(value: f, child: Text(_fieldLabel(l, f))),
             ],
             onChanged: (v) {
               if (v == null) return;
               rule.field = v;
-              rule.op = githubRuleFields
-                  .firstWhere((f) => f.$1 == v)
-                  .$3
-                  .first
-                  .$1;
+              rule.op = githubRuleFields[v]!.first;
               if (v == 'draft') rule.value.text = 'false';
               onChanged();
             },
           ),
           DropdownButton<String>(
-            value: ops.any((o) => o.$1 == rule.op) ? rule.op : ops.first.$1,
+            value: ops.contains(rule.op) ? rule.op : ops.first,
             isDense: true,
             items: [
               for (final o in ops)
-                DropdownMenuItem(value: o.$1, child: Text(o.$2)),
+                DropdownMenuItem(value: o, child: Text(_opLabel(l, o))),
             ],
             onChanged: (v) {
               if (v == null) return;
@@ -177,15 +170,15 @@ class _RuleRow extends StatelessWidget {
             width: 180,
             child: TextField(
               controller: rule.value,
-              decoration: const InputDecoration(
-                hintText: 'one or more, separated by commas',
+              decoration: InputDecoration(
+                hintText: l.mobile_crew_filters_value_hint,
                 isDense: true,
               ),
               onChanged: (_) => onChanged(),
             ),
           ),
           IconButton(
-            tooltip: 'Remove rule',
+            tooltip: l.mobile_crew_filters_remove,
             icon: const Icon(Icons.close, size: 18),
             onPressed: onRemove,
           ),
@@ -194,6 +187,26 @@ class _RuleRow extends StatelessWidget {
     );
   }
 }
+
+String _fieldLabel(AppLocalizations l, String field) => switch (field) {
+  'labels' => l.mobile_crew_filters_field_labels,
+  'author' => l.mobile_crew_filters_field_author,
+  'title' => l.mobile_crew_filters_field_title,
+  'draft' => l.mobile_crew_filters_field_draft,
+  'head_branch' => l.mobile_crew_filters_field_head_branch,
+  'base_branch' => l.mobile_crew_filters_field_base_branch,
+  _ => field,
+};
+
+String _opLabel(AppLocalizations l, String op) => switch (op) {
+  'any_of' => l.mobile_crew_filters_op_any_of,
+  'none_of' => l.mobile_crew_filters_op_none_of,
+  'is_one_of' => l.mobile_crew_filters_op_is_one_of,
+  'contains' => l.mobile_crew_filters_op_contains,
+  'starts_with' => l.mobile_crew_filters_op_starts_with,
+  'is' => l.mobile_crew_filters_op_is,
+  _ => op,
+};
 
 class FileFields extends StatelessWidget {
   const FileFields({super.key, required this.draft, required this.onChanged});

@@ -1,0 +1,46 @@
+{
+  "author_association": "MEMBER",
+  "base": {
+    "ref": "main",
+    "repo": {
+      "full_name": "codeatlasdev/atlas",
+      "id": 1415141600
+    },
+    "sha": "346b5dc87438f6ac734662c1bb03abfe4fc60d48"
+  },
+  "created_at": "2026-12-16T06:20:00Z",
+  "draft": false,
+  "head": {
+    "ref": "fix/spawn-old-unit-bounding-set",
+    "repo": {
+      "full_name": "codeatlasdev/atlas",
+      "id": 1415141600
+    },
+    "sha": "62a23d4309cde46967ab1da6c304d7c297586677"
+  },
+  "labels": [
+    {
+      "id": 12675088057,
+      "name": "type: bug"
+    },
+    {
+      "id": 12675088941,
+      "name": "area: cli"
+    },
+    {
+      "id": 12675090584,
+      "name": "priority: 1 high"
+    },
+    {
+      "id": 13161770604,
+      "name": "area: crew"
+    }
+  ],
+  "number": 1288,
+  "state": "closed",
+  "title": "fix(crew): atlas crew update refreshes the helpers' systemd units; status reports a stale unit",
+  "user": {
+    "id": 34039851,
+    "login": "mvilacad"
+  }
+}

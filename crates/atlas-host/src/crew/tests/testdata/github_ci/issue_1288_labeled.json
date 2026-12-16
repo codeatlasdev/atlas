@@ -1,0 +1,31 @@
+{
+  "author_association": "MEMBER",
+  "draft": false,
+  "labels": [
+    {
+      "id": 12675088057,
+      "name": "type: bug"
+    },
+    {
+      "id": 12675088941,
+      "name": "area: cli"
+    },
+    {
+      "id": 12675090584,
+      "name": "priority: 1 high"
+    },
+    {
+      "id": 13161770604,
+      "name": "area: crew"
+    }
+  ],
+  "number": 1288,
+  "pull_request": {
+    "url": "https://api.github.com/repos/codeatlasdev/atlas/pulls/1288"
+  },
+  "title": "fix(crew): atlas crew update refreshes the helpers' systemd units; status reports a stale unit",
+  "user": {
+    "id": 34039851,
+    "login": "mvilacad"
+  }
+}

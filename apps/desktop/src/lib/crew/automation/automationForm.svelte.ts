@@ -2,7 +2,7 @@
  * Form state of the add / edit automation dialog: the fields of every trigger kind, loading them from an existing
  * trigger, and building the wire `Trigger` back. The dialog and its field components only bind to this.
  */
-import type { MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
+import type { GithubFilter, MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
 import {
 	cronFromSchedule,
 	describeTrigger,
@@ -19,7 +19,28 @@ const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 
 /** The field of the chosen kind that is missing or wrong: the dialog says so under it. */
 export type FormProblem =
-	"schedule" | "interval" | "repo" | "events" | "assignee" | "path" | "crewmate" | "service";
+	"schedule" | "interval" | "repo" | "events" | "assignee" | "filters" | "path" | "crewmate" | "service";
+
+/** The fields a filter rule can test and the operators each takes (`triggers/github_filter.rs`, which refuses any other). */
+export const FILTER_FIELDS: Record<string, string[]> = {
+	labels: ["any_of", "none_of"],
+	author: ["is_one_of", "none_of"],
+	title: ["contains", "starts_with"],
+	draft: ["is"],
+	head_branch: ["starts_with", "is_one_of"],
+	base_branch: ["is_one_of", "starts_with"],
+};
+
+/** A rule as typed: `value` is one text, the alternatives separated by commas. */
+export type FilterRow = { field: string; op: string; value: string };
+
+/** The alternatives of a typed value: split on commas, trimmed, empty ones dropped. */
+export function filterValues(text: string): string[] {
+	return text
+		.split(",")
+		.map((v) => v.trim())
+		.filter(Boolean);
+}
 
 /** The optional limits of an automation (#690): the fields of the wire `Trigger` that are not its kind. */
 export type Limits = {
@@ -47,6 +68,8 @@ export class AutomationForm {
 	githubEvents = $state<Set<string>>(new Set());
 	/** The login `issue_assigned` waits for (hostd refuses that event without it). */
 	githubAssignee = $state("");
+	/** The rules of the GitHub automation, as typed. A rule of a field this build does not know is kept in `githubExtra`. */
+	githubFilters = $state<FilterRow[]>([]);
 	/** The loaded GitHub automation's other fields, handed back untouched by `toKind`. */
 	githubExtra: Record<string, unknown> = {};
 
@@ -125,6 +148,29 @@ export class AutomationForm {
 		return this.kind === "schedule" || this.kind === "interval";
 	}
 
+	addFilter() {
+		this.githubFilters = [...this.githubFilters, { field: "labels", op: "any_of", value: "" }];
+	}
+
+	removeFilter(i: number) {
+		this.githubFilters = this.githubFilters.filter((_, j) => j !== i);
+	}
+
+	/** Change a rule's field: its operator goes back to the first one the new field takes. */
+	setFilterField(i: number, field: string) {
+		this.githubFilters = this.githubFilters.map((r, j) =>
+			j === i ? { field, op: FILTER_FIELDS[field][0], value: field === "draft" ? "false" : r.value } : r,
+		);
+	}
+
+	/** Every rule has a value, and a draft rule is `true` or `false` (hostd refuses anything else). */
+	private get filtersValid(): boolean {
+		return this.githubFilters.every((r) => {
+			const v = filterValues(r.value);
+			return r.field === "draft" ? v.length === 1 && (v[0] === "true" || v[0] === "false") : v.length > 0;
+		});
+	}
+
 	/** The assignee as hostd will get it: no `@`, no spaces around. */
 	private get assignee(): string {
 		return this.githubAssignee.trim().replace(/^@/, "");
@@ -145,6 +191,7 @@ export class AutomationForm {
 				if (!this.githubRepo.trim()) return "repo";
 				if (this.githubEvents.size === 0) return "events";
 				if (this.githubEvents.has("issue_assigned") && !LOGIN.test(this.assignee)) return "assignee";
+				if (!this.filtersValid) return "filters";
 				return null;
 			case "file":
 				return this.filePath.trim() ? null : "path";
@@ -226,7 +273,12 @@ export class AutomationForm {
 			this.githubAssignee = typeof k.assignee === "string" ? k.assignee : "";
 			// Fields the form has no control for (authors, allow_auto, handle, ...): saving the edit
 			// replaces the whole automation, so dropping them here would reset them on the server.
-			const { type: _t, repo: _r, events: _e, assignee: _a, ...extra } = k;
+			const { type: _t, repo: _r, events: _e, assignee: _a, filters, ...extra } = k;
+			this.githubFilters = (filters ?? []).map((f: GithubFilter) => ({
+				field: f.field,
+				op: f.op,
+				value: ([] as string[]).concat(f.value).join(", "),
+			}));
 			this.githubExtra = extra;
 		} else if (k.type === "file") {
 			this.filePath = k.path;
@@ -256,6 +308,7 @@ export class AutomationForm {
 		this.githubRepo = "";
 		this.githubEvents = new Set();
 		this.githubAssignee = "";
+		this.githubFilters = [];
 		this.githubExtra = {};
 		this.filePath = "";
 		this.fileGlob = "";
@@ -310,6 +363,16 @@ export class AutomationForm {
 					events: [...this.githubEvents],
 					// Kept while there is one (an edit hands back what it loaded); required only by `issue_assigned`.
 					...(this.assignee ? { assignee: this.assignee } : {}),
+					// None typed: none sent, so hostd stores no `filters` and an older client sees the shape it knows.
+					...(this.githubFilters.length
+						? {
+								filters: this.githubFilters.map((r) => ({
+									field: r.field,
+									op: r.op,
+									value: filterValues(r.value),
+								})),
+							}
+						: {}),
 				};
 			case "file":
 				return { type: "file", path: this.filePath.trim(), glob: this.fileGlob.trim() || undefined };

@@ -34,6 +34,7 @@ fn cfg(event: &str, authors: &[&str]) -> Cfg {
         authors: authors.iter().map(|a| a.to_string()).collect(),
         handle: "nami".into(),
         assignee: None,
+        filters: Vec::new(),
         own_login: "nami-bot".into(),
     }
 }
@@ -707,7 +708,7 @@ async fn an_older_push_whose_commit_is_not_the_head_any_more_makes_no_task() {
 
 // ─── What the poll spends ────────────────────────────────────────────────────────────────────────────────────────────
 
-use crate::crew::triggers::github_events::{MAX_CI_PRS, ci_passed_open_prs};
+use crate::crew::triggers::github_events::{MAX_CI_PRS, ci_open_prs};
 
 /// `n` open PRs, each at a commit of its own, with `runs` as the checks of every one of them.
 fn many_prs(n: u64, runs: &[Value]) -> FakeGithub {
@@ -748,9 +749,10 @@ async fn the_poll_looks_up_the_checks_of_a_bounded_number_of_open_prs() {
 
     let running = many_prs(40, &[run("lint", "in_progress", None)]);
     assert!(
-        ci_passed_open_prs(&running, REPO, &c, &none)
+        ci_open_prs(&running, REPO, &c, &none)
             .await
             .unwrap()
+            .fired
             .is_empty()
     );
     assert_eq!(
@@ -761,7 +763,7 @@ async fn the_poll_looks_up_the_checks_of_a_bounded_number_of_open_prs() {
     );
 
     let green = many_prs(40, &[run("lint", "completed", Some("success"))]);
-    let fired = ci_passed_open_prs(&green, REPO, &c, &none).await.unwrap();
+    let fired = ci_open_prs(&green, REPO, &c, &none).await.unwrap().fired;
     assert_eq!(fired.len(), MAX_CI_PRS);
     // The list, then per PR its runs and its status, and the base's rules once for all of them (2 reads).
     assert_eq!(
@@ -781,7 +783,7 @@ async fn a_claimed_commit_costs_nothing_and_the_next_pr_is_looked_at() {
         .map(|i| format!("ci_passed:{REPO}:{i:040x}"))
         .collect();
     let claimed = |k: &str| first_ten.iter().any(|c| c == k);
-    let fired = ci_passed_open_prs(&f, REPO, &c, &claimed).await.unwrap();
+    let fired = ci_open_prs(&f, REPO, &c, &claimed).await.unwrap().fired;
     let numbers: Vec<_> = fired
         .iter()
         .map(|f| f.origin.as_ref().unwrap().number.unwrap())
@@ -793,7 +795,7 @@ async fn a_claimed_commit_costs_nothing_and_the_next_pr_is_looked_at() {
 // other failure of that read is an error (nothing fires on a guess).
 #[tokio::test]
 async fn an_unreadable_commit_status_degrades_on_403_and_fails_on_anything_else() {
-    use crate::crew::github::checks::passed;
+    use crate::crew::github::checks::{check_runs, passed};
     let f = world(&[run("lint", "completed", Some("success"))]);
     let status = format!("commits/{HEAD}/status");
     let mut cache = Default::default();
@@ -802,9 +804,28 @@ async fn an_unreadable_commit_status_degrades_on_403_and_fails_on_anything_else(
         "GitHub answered 403: Resource not accessible by integration",
     );
     assert_eq!(
-        passed(&*f, REPO, "main", HEAD, &mut cache).await,
+        passed(
+            &*f,
+            REPO,
+            "main",
+            HEAD,
+            &check_runs(&*f, REPO, HEAD).await.unwrap(),
+            &mut cache
+        )
+        .await,
         Ok(Some(Passed { ran: 1, skipped: 0 }))
     );
     f.stage_error(&status, "GitHub answered 502: bad gateway");
-    assert!(passed(&*f, REPO, "main", HEAD, &mut cache).await.is_err());
+    assert!(
+        passed(
+            &*f,
+            REPO,
+            "main",
+            HEAD,
+            &check_runs(&*f, REPO, HEAD).await.unwrap(),
+            &mut cache
+        )
+        .await
+        .is_err()
+    );
 }

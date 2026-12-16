@@ -6,7 +6,13 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: filters on GitHub automations** ([#1061](https://github.com/codeatlasdev/atlas/issues/1061)). A GitHub automation takes `filters`, a list of `{field, op, value}` rules on the issue or pull request: `labels` (`any_of`, `none_of`), `author`, `title`, `draft`, `head_branch` and `base_branch`. They are checked where the event's issue or PR is already fetched, before a task is queued, so an event they refuse starts no model turn (one crewmate lost 28% to 58% of its issue turns to "the issue does not carry my label"). Desktop and the phone edit them under the events ("Only when"); an automation without rules is unchanged.
+
 ### Fixed
+
+- **Crew: `ci_failed` now fires without a GitHub App, and `ci_passed` works on a private repository without a paid plan** ([#1062](https://github.com/codeatlasdev/atlas/issues/1062)). The poll reads the check runs of the head commit of the open pull requests (bounded, claimed once per commit) for `ci_failed` as it did for `ci_passed`: one task per failing commit, naming the first failed check with the end of its log. GitHub answers 403 to the branch-rules read of such a repository, which made every poll of every PR fail; it now means "no rulesets" like the branch-protection read. When a poll cannot do something the audit says so once (`trigger_notice`: only open PRs are polled; the rules could not be read) and the editor says it under the CI events.
 
 - **Desktop: the Crew views' switcher stays put and shows where you are.** The Chat, Board, Needs you and Organization switcher sits at the same spot in every view and the current view is a raised, highlighted pill; on macOS the Crew sidebar's buttons no longer sit under the window's red, yellow and green buttons.
 - **Desktop: a crewmate's Terminal opens inside the Crew.** The Terminal button in a crewmate's chat shows the task's terminal in the crewmate's own view, naming the crewmate, the task and the crew server, with Back to chat, instead of opening it as a tab of whatever project the IDE had open; the button says when the task has no terminal yet, and an ended task's terminal says so over its last output.

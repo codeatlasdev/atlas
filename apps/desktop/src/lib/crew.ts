@@ -138,6 +138,13 @@ export type TaskAction =
 
 export type TriggerKind = "schedule" | "interval" | "webhook" | "github" | "file" | "crewmate" | "service";
 
+/** One rule of a GitHub automation: `value` is a list of alternatives (a single string is read as a list of one). */
+export interface GithubFilter {
+	field: string;
+	op: string;
+	value: string[];
+}
+
 /** Wire shape: kind is a nested object with a `type` discriminant. */
 export interface Trigger {
 	id: string;
@@ -157,6 +164,8 @@ export interface Trigger {
 				handle?: string;
 				/** The GitHub login `issue_assigned` waits for. */
 				assignee?: string;
+				/** Rules the issue or pull request must all pass before a task is queued (`field` is labels, author, title, draft, head_branch or base_branch). */
+				filters?: GithubFilter[];
 		  }
 		| { type: "file"; path: string; glob?: string }
 		| { type: "crewmate"; from_crewmate: string; on: "done" | "failed" }

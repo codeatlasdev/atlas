@@ -302,7 +302,7 @@
 		display: none;
 	}
 	.col-left {
-		width: 270px;
+		width: var(--crew-sidebar-w, 270px);
 		flex: none;
 		display: flex;
 		flex-direction: column;

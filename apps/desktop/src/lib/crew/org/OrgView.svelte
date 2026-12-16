@@ -12,7 +12,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
-	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
 	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
 	import { presenceLabel } from "#lib/crew/status/presence.ts";
@@ -140,27 +140,27 @@
 </script>
 
 <section class="org" aria-labelledby="org-title" bind:this={root}>
-	<div class="drag" data-tauri-drag-region aria-hidden="true"></div>
-	<header>
-		<h2 id="org-title">{m.crew_org_title()}</h2>
-		<ViewSwitcher />
-		<div class="modes" role="group" aria-label={m.crew_org_mode_aria()}>
-			<button
-				class:active={orgMode.value === "graph"}
-				aria-pressed={orgMode.value === "graph"}
-				onclick={() => (orgMode.value = "graph")}
-			>
-				{m.crew_org_mode_graph()}
-			</button>
-			<button
-				class:active={orgMode.value === "list"}
-				aria-pressed={orgMode.value === "list"}
-				onclick={() => (orgMode.value = "list")}
-			>
-				{m.crew_org_mode_list()}
-			</button>
-		</div>
-	</header>
+	<ViewHeader>
+		{#snippet start()}<h2 id="org-title">{m.crew_org_title()}</h2>{/snippet}
+		{#snippet end()}
+			<div class="modes" role="group" aria-label={m.crew_org_mode_aria()}>
+				<button
+					class:active={orgMode.value === "graph"}
+					aria-pressed={orgMode.value === "graph"}
+					onclick={() => (orgMode.value = "graph")}
+				>
+					{m.crew_org_mode_graph()}
+				</button>
+				<button
+					class:active={orgMode.value === "list"}
+					aria-pressed={orgMode.value === "list"}
+					onclick={() => (orgMode.value = "list")}
+				>
+					{m.crew_org_mode_list()}
+				</button>
+			</div>
+		{/snippet}
+	</ViewHeader>
 
 	{#if orgServers.length > 0}
 		<div class="note-row">
@@ -374,17 +374,8 @@
 		min-width: 0;
 		min-height: 0;
 		padding: 0 24px 16px;
-	}
-	.drag {
-		height: 30px;
-		flex: none;
-	}
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		margin-bottom: 10px;
+		/* The section's own padding already insets the shared header. */
+		--view-head-inset: 0px;
 	}
 	h2 {
 		margin: 0;

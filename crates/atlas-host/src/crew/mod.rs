@@ -88,6 +88,7 @@ pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod record;
+pub(crate) mod recruit;
 pub mod relay;
 pub(crate) mod resources;
 pub(crate) mod run;

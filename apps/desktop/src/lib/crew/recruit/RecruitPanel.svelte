@@ -1,15 +1,17 @@
 <script lang="ts">
 	/**
-	 * RecruitPanel — hiring a crewmate as a short chat with the big living face, which dresses up as you answer. It
-	 * ends in an offer card; nothing exists on the crew server until Recruit. Cancel (or leaving) creates nothing.
+	 * RecruitPanel — hiring a crewmate as a short chat with the big living face: asleep until it can think, nodding at
+	 * every answer, dressing up as you answer, with a nameplate that fills as the conversation settles name, job and
+	 * project. It ends in an offer card; nothing exists on the crew server until Recruit. Cancel (or leaving) creates
+	 * nothing.
 	 * The crew workspace mounts it for `crewNav.panel` of kind recruit.
 	 */
 	import { tick, untrack } from "svelte";
 	import { Button, Spinner } from "@codeatlasdev/ui";
-	import { ArrowUp, CircleAlert, Dices, RotateCw } from "@lucide/svelte";
+	import { ArrowUp, Briefcase, CircleAlert, Dices, FolderGit2, RotateCw, UserRound } from "@lucide/svelte";
 	import CrewTyping from "#lib/crew/CrewTyping.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import { charCount } from "#lib/crew/crewSetup.ts";
+	import { charCount, projectLabel, type RecruitStep } from "#lib/crew/crewSetup.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { msgIn, msgOut, optionIn } from "#lib/crew/motion.ts";
@@ -73,7 +75,42 @@
 	const noMatch = $derived(
 		filterable && filter.trim() !== "" && shownOptions.every((o) => o.write || o.id === "none"),
 	);
-	const faceState = $derived(flow.hello ? "needs_you" : flow.typing || flow.busy ? "working" : "idle");
+	const faceState = $derived(
+		flow.waking ? "offline" : flow.hello ? "needs_you" : flow.typing || flow.busy ? "working" : "idle",
+	);
+
+	// The nameplate: what the conversation has settled so far. A project the person turned down reads as such once asked.
+	const ORDER: RecruitStep[] = ["role", "project", "name", "look", "offer"];
+	const past = (s: RecruitStep) => ORDER.indexOf(flow.step) > ORDER.indexOf(s);
+	const plate = $derived([
+		{ id: "name", Icon: UserRound, field: m.crew_recruit_field_name(), value: flow.draft.name },
+		{ id: "role", Icon: Briefcase, field: m.crew_recruit_field_role(), value: flow.draft.role },
+		{
+			id: "project",
+			Icon: FolderGit2,
+			field: m.crew_recruit_field_project(),
+			value: flow.draft.project
+				? projectLabel(flow.draft.project)
+				: past("project")
+					? m.crew_recruit_project_none()
+					: "",
+		},
+	]);
+
+	// The look step: a radiogroup of big faces; the arrow keys move between them (the focused one is tried on).
+	let lookEls = $state<HTMLButtonElement[]>([]);
+	let lookFocus = $state(0);
+	function lookKey(e: KeyboardEvent, i: number, n: number) {
+		const to =
+			e.key === "ArrowRight" || e.key === "ArrowDown"
+				? (i + 1) % n
+				: e.key === "ArrowLeft" || e.key === "ArrowUp"
+					? (i + n - 1) % n
+					: -1;
+		if (to < 0) return;
+		e.preventDefault();
+		lookEls[to]?.focus();
+	}
 
 	let thread = $state<HTMLElement>();
 	let box = $state<HTMLTextAreaElement>();
@@ -84,6 +121,9 @@
 	$effect(() => {
 		void [flow.focusInput, flow.question];
 		void tick().then(() => box?.focus());
+	});
+	$effect(() => {
+		if (q?.step === "look") lookFocus = 0;
 	});
 
 	function send() {
@@ -97,17 +137,37 @@
 	}
 </script>
 
-<section class="recruit chat-col" aria-label={m.crew_recruit_title()} style:--crew={flow.draft.look.color}>
+<section class="recruit chat-col" aria-label={m.crew_recruit_title()} style:--crew={flow.faceLook.color}>
 	<header class="top">
-		<div class="stage">
-			<CrewmateFace
-				seed={flow.faceSeed}
-				look={flow.draft.look}
-				state={faceState}
-				size={132}
-				track
-				react={flow.react}
-			/>
+		<div class="who">
+			<div class="stage">
+				<CrewmateFace
+					seed={flow.faceSeed}
+					look={flow.faceLook}
+					state={faceState}
+					size={132}
+					track
+					react={flow.react}
+					ack={flow.nod}
+					cheer={flow.cheer}
+				/>
+			</div>
+			{#if flow.waking}
+				<p class="waking" role="status">{m.crew_recruit_waking()}</p>
+			{:else if flow.step !== "offer"}
+				<!-- The offer card says all of it again, editable: the plate gives way to it instead of repeating it. -->
+				<ul class="plate" aria-label={m.crew_recruit_plate_label()}>
+					{#each plate as { id, Icon, field, value } (id)}
+						<li class="plate-chip {id}" class:set={!!value} title={value || undefined}>
+							<span class="sr">
+								{m.crew_recruit_plate_item({ field, value: value || m.crew_recruit_plate_pending() })}
+							</span>
+							<span class="plate-icon" aria-hidden="true"><Icon size={12} /></span>
+							{#key value}<span class="plate-value" aria-hidden="true">{value || "?"}</span>{/key}
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</div>
 		<h2>{m.crew_recruit_title()}</h2>
 		<Button variant="ghost" size="sm" onclick={onclose} disabled={flow.step === "offer" && flow.busy}>
@@ -166,7 +226,7 @@
 						/>
 						{#if noMatch}<p class="hint">{m.crew_recruit_filter_no_match()}</p>{/if}
 					{/if}
-					{#if q.options}
+					{#if q.options && q.step !== "look"}
 						<div class="ask-card setup-ask" class:scroll={filterable}>
 							{#each shownOptions as opt, oi (opt.id)}
 								<button
@@ -182,6 +242,44 @@
 									</div>
 								</button>
 							{/each}
+						</div>
+					{/if}
+					{#if q.step === "look" && q.looks?.length}
+						{@const n = q.looks.length}
+						<div
+							class="looks"
+							role="radiogroup"
+							aria-label={q.text}
+							tabindex="-1"
+							onpointerleave={() => flow.tryLook(null)}
+						>
+							{#each q.looks as look, li (li)}
+								<button
+									class="look"
+									role="radio"
+									aria-checked="false"
+									aria-label={q.options?.[li]?.title}
+									tabindex={li === lookFocus ? 0 : -1}
+									style:--look={look.color}
+									bind:this={lookEls[li]}
+									in:optionIn={{ index: li }}
+									disabled={flow.busy}
+									onpointerenter={() => flow.tryLook(li)}
+									onfocus={() => {
+										lookFocus = li;
+										flow.tryLook(li);
+									}}
+									onblur={() => flow.tryLook(null)}
+									onkeydown={(e) => lookKey(e, li, n)}
+									onclick={() => void flow.answer({ option: `look:${li}` })}
+								>
+									<CrewmateFace seed={`${flow.faceSeed}:look:${li}`} {look} state="idle" size={84} />
+								</button>
+							{/each}
+							<button class="chip more" disabled={flow.busy} onclick={() => flow.shuffleLooks()}>
+								<span class="dice" aria-hidden="true"><Dices size={16} /></span>
+								<span>{m.crew_recruit_look_shuffle()}</span>
+							</button>
 						</div>
 					{/if}
 					{#if q.chips?.length}
@@ -271,6 +369,14 @@
 		gap: 16px;
 		padding: 20px clamp(24px, 5%, 64px) 4px;
 	}
+	.who {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		max-width: 220px;
+	}
 	.stage {
 		flex: none;
 		width: 132px;
@@ -278,6 +384,118 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
+	}
+	.waking {
+		margin: 0;
+		min-height: 24px;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	/* The nameplate: small chips that fill with a pop as the conversation settles them. */
+	.plate {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 6px;
+	}
+	.plate-chip {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		max-width: 100%;
+		padding: 2px 9px 2px 7px;
+		border-radius: 999px;
+		border: 1px dashed var(--ca-outline-subtle);
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		transition:
+			border-color 160ms,
+			background-color 160ms,
+			color 160ms;
+	}
+	.plate-chip.set {
+		border-style: solid;
+		border-color: color-mix(in oklab, var(--crew) 45%, var(--ca-outline-subtle));
+		background: color-mix(in oklab, var(--crew) 10%, var(--ca-surface-raised));
+		color: var(--ca-text-primary);
+	}
+	.plate-chip.name.set {
+		font-weight: 600;
+	}
+	.plate-icon {
+		display: inline-flex;
+		flex: none;
+	}
+	.plate-value {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		animation: plate-pop 280ms var(--ca-ease-out, ease-out);
+	}
+	@keyframes plate-pop {
+		0% {
+			transform: scale(0.6);
+			opacity: 0;
+		}
+		70% {
+			transform: scale(1.12);
+			opacity: 1;
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	/* The look step: four live faces to try on (pointing at one puts it on the big face), then pick. */
+	.looks {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+		margin-top: 10px;
+	}
+	.look {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 8px;
+		border-radius: 22px;
+		border: 1px solid color-mix(in oklab, var(--look) 30%, var(--ca-outline-subtle));
+		background: color-mix(in oklab, var(--look) 8%, var(--ca-surface-raised));
+		cursor: pointer;
+		transition:
+			transform 140ms var(--ca-ease-out, ease-out),
+			border-color 140ms,
+			box-shadow 140ms;
+	}
+	.look:hover:not(:disabled),
+	.look:focus-visible {
+		transform: translateY(-2px);
+		border-color: color-mix(in oklab, var(--look) 70%, transparent);
+		box-shadow: 0 6px 18px -8px color-mix(in oklab, var(--look) 70%, transparent);
+	}
+	.look:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 2px;
+	}
+	.look:active:not(:disabled) {
+		transform: scale(0.97);
+	}
+	.look:disabled {
+		opacity: 0.5;
 	}
 	h2 {
 		flex: 1;
@@ -372,6 +590,17 @@
 		transform: rotate(-35deg);
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.plate-value {
+			animation: none;
+		}
+		.plate-chip,
+		.look,
+		.look:hover:not(:disabled),
+		.look:focus-visible,
+		.look:active:not(:disabled) {
+			transition: none;
+			transform: none;
+		}
 		.chip,
 		.chip:hover:not(:disabled),
 		.chip:active:not(:disabled),

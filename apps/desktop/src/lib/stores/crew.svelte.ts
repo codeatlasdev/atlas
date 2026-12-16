@@ -28,6 +28,7 @@ import {
 	resumePoint,
 	type TaskText,
 } from "#lib/crew/streamText.ts";
+import { hasRecruitTurn } from "#lib/crew/recruit/recruitTurn.ts";
 import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -127,6 +128,8 @@ export interface ServerEntry {
 	/** The cursor of the last `crew_sync` answer: what this desktop holds is current as of it. Kept across a failed
 	 * refresh, so a reconnect asks for what changed instead of reading everything. */
 	syncCursor?: string;
+	/** The server lists `crew_recruit_turn` (the crewmate being recruited answers in its own words); read with `statusCap`. */
+	recruitTurnCap?: boolean;
 	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
 	auditChainCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
@@ -1344,6 +1347,7 @@ class CrewStore {
 				capabilitiesCap: undefined,
 				streamCap: undefined,
 				syncCap: undefined,
+				recruitTurnCap: undefined,
 				auditChainCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
@@ -1398,6 +1402,7 @@ class CrewStore {
 		let capabilitiesCap: boolean;
 		let streamCap: boolean;
 		let syncCap: boolean;
+		let recruitTurnCap: boolean;
 		let auditChainCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
@@ -1408,6 +1413,7 @@ class CrewStore {
 			capabilitiesCap = hasCapabilities(caps);
 			streamCap = hasStream(caps);
 			syncCap = hasSync(caps);
+			recruitTurnCap = hasRecruitTurn(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 		} catch {
 			return;
@@ -1423,6 +1429,7 @@ class CrewStore {
 			capabilitiesCap,
 			streamCap,
 			syncCap,
+			recruitTurnCap,
 			auditChainCap,
 		};
 		if (runCap) void this.loadAttention(key);

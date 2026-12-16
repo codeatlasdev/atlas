@@ -58,6 +58,7 @@ pub(crate) use slots::BUSY as SERVER_BUSY;
 // Only the unix-only crew tests (tests/prepare.rs) set it: a plain cfg(test) re-export is unused on Windows.
 #[cfg(all(test, unix))]
 pub(crate) use slots::TEST_MAX_AGENTS;
+pub(crate) mod oneshot;
 mod summary;
 pub(crate) use summary::Health as SummaryHealth;
 pub(crate) mod suspend;

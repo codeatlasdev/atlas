@@ -206,6 +206,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
         // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
         v.push("crew_knowledge");
+        // `crew_recruit_turn`: the crewmate being recruited answers in its own words, through the server's engine.
+        v.push("crew_recruit_turn");
     }
     v
 }
@@ -331,6 +333,24 @@ pub struct AcceptedLine {
     pub hash: String,
     pub line_seq: u64,
     pub line_hash: String,
+}
+
+/// What the person has settled so far while recruiting a crewmate (`crew_recruit_turn`). Every field is optional.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RecruitDraft {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+/// One line of the recruiting conversation: `from` is `crewmate` or `person`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RecruitLine {
+    pub from: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1862,6 +1882,20 @@ pub enum HostCmd {
         #[serde(default)]
         crewmate: Option<String>,
     },
+    /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
+    /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled
+    /// (`draft`) and what the screen asks now (`asking`: `role`, `name`, `look`, `project` or `free`), and answers
+    /// `{say, name?, role?, engine, model}` in `locale`. `look` is the screen showing looks to pick: the crewmate may
+    /// comment on them, never asks for one. The client validates every field it takes.
+    #[serde(rename = "crew_recruit_turn")]
+    CrewRecruitTurn {
+        agent: String,
+        locale: String,
+        asking: String,
+        #[serde(default)]
+        draft: RecruitDraft,
+        history: Vec<RecruitLine>,
+    },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which
     /// Atlas Mobile reaches through this hostd (`crate::crew`).
     CrewServers {},
@@ -1991,6 +2025,8 @@ impl From<Failure> for String {
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 /// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
 /// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
+/// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
+/// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2047,6 +2083,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::org::POLICY_BOUND,
     crate::crew::audit_chain::FORBIDDEN,
     crate::crew::audit_chain::KEY_UNAVAILABLE,
+    crate::crew::recruit::ENGINE_FAILED,
+    crate::crew::recruit::UNSUPPORTED_ENGINE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2354,6 +2392,8 @@ mod tests {
                 K::PermissionDenied,
                 "Permission denied (os error 13)",
             )),
+            crate::crew::recruit::engine_failed("claude", "claude took over 45s"),
+            crate::crew::recruit::unsupported_engine("codex"),
         ];
         let errors: Vec<Value> = samples
             .iter()

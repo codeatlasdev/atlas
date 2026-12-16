@@ -363,6 +363,17 @@
         "scope"
       ]
     },
+    "crew_recruit_turn": {
+      "optional": [
+        "draft"
+      ],
+      "required": [
+        "agent",
+        "asking",
+        "history",
+        "locale"
+      ]
+    },
     "crew_replays": {
       "optional": [],
       "required": [

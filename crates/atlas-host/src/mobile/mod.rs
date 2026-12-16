@@ -701,6 +701,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // cannot be attached (`CrewCall` below), so the phone pairs with the crew server for this.
         C::CrewEngineStatus { .. } => Scope::Read,
         C::CrewEngineLogin { .. } => Scope::Act,
+        // A model call on the crew server's engine, spoken as the crewmate being recruited: it changes nothing, but it
+        // spends the owner's subscription.
+        C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.

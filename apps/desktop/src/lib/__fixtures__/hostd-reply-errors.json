@@ -51,7 +51,9 @@
 		"crew.org.too_deep",
 		"crew.org.policy_bound",
 		"crew.audit.forbidden",
-		"crew.audit.key_unavailable"
+		"crew.audit.key_unavailable",
+		"crew.recruit.engine_failed",
+		"crew.recruit.unsupported_engine"
 	],
 	"errors": [
 		{
@@ -475,6 +477,21 @@
 			"args": {},
 			"code": "crew.audit.key_unavailable",
 			"message": "the audit key cannot be read or written: Permission denied (os error 13)"
+		},
+		{
+			"args": {
+				"engine": "claude",
+				"why": "claude took over 45s"
+			},
+			"code": "crew.recruit.engine_failed",
+			"message": "claude could not answer: claude took over 45s"
+		},
+		{
+			"args": {
+				"engine": "codex"
+			},
+			"code": "crew.recruit.unsupported_engine",
+			"message": "codex cannot speak for a crewmate being recruited"
 		}
 	]
 }

@@ -253,6 +253,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateRecordingSet { .. }
         | C::CrewEngineLogin { .. }
         | C::CrewEngineStatus { .. }
+        | C::CrewRecruitTurn { .. }
         | C::CrewResourcesGet {}
         | C::CrewResourcesSet { .. }
         | C::CrewmateResources { .. }

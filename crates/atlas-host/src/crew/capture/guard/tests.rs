@@ -772,19 +772,31 @@ async fn the_proxy_refuses_ssh_and_a_denied_host_when_the_crewmates_rules_say_so
 
 // ── the ports are held by hostd (F2) ─────────────────────────────────────────────────────────────────────────────
 
+/// A pool of `n` ports that are free and that it holds. A port found free by binding and letting go can be taken by a test
+/// running beside this one before the pool binds it (a pool then leases only the others): picked again until the pool holds
+/// every one.
+fn pool_of_free_ports(n: usize) -> (Arc<PortPool>, Vec<u16>) {
+    for _ in 0..20 {
+        let free: Vec<u16> = (0..n)
+            .map(|_| {
+                std::net::TcpListener::bind("127.0.0.1:0")
+                    .unwrap()
+                    .local_addr()
+                    .unwrap()
+                    .port()
+            })
+            .collect();
+        let pool = PortPool::bind(free.clone(), Arc::new(NoHolders), None);
+        if pool.slots.lock().iter().all(|s| s.listener.is_some()) {
+            return (pool, free);
+        }
+    }
+    panic!("no {n} free ports the pool could hold in 20 tries");
+}
+
 #[test]
 fn a_pooled_port_cannot_be_bound_by_anyone_else_and_is_handed_out_once_at_a_time() {
-    // Three free ports, found by binding and letting go.
-    let free: Vec<u16> = (0..3)
-        .map(|_| {
-            std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .port()
-        })
-        .collect();
-    let pool = PortPool::bind(free.clone(), Arc::new(NoHolders), None);
+    let (pool, free) = pool_of_free_ports(3);
     for p in &free {
         let e = std::net::TcpListener::bind(("127.0.0.1", *p)).unwrap_err();
         assert_eq!(
@@ -813,12 +825,8 @@ fn a_pooled_port_cannot_be_bound_by_anyone_else_and_is_handed_out_once_at_a_time
 // another crewmate's capture.
 #[tokio::test]
 async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
-    let free = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let pool = PortPool::bind([free], Arc::new(NoHolders), None);
+    let (pool, free) = pool_of_free_ports(1);
+    let free = free[0];
     let (l, lease) = pool.lease().unwrap();
     l.set_nonblocking(true).unwrap();
     let g = Guard::serving(

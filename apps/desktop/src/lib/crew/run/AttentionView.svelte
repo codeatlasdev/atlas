@@ -12,7 +12,7 @@
 	import { ageMs } from "#lib/crew/attention.ts";
 	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
-	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "../chat/taskView.ts";
@@ -36,83 +36,87 @@
 </script>
 
 <section class="attention" aria-labelledby="attention-title">
-	<header>
-		<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>
-		<ViewSwitcher />
-	</header>
-	{#if error && entries.length === 0}
-		<div class="state" role="alert">
-			<p>{m.crew_run_attention_error()}</p>
-			<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
-		</div>
-	{:else if !supported}
-		<div class="state"><p>{m.crew_run_attention_unsupported()}</p></div>
-	{:else if loading}
-		<ul aria-busy="true" aria-label={m.common_state_loading()}>
-			{#each [0, 1, 2] as i (i)}
-				<li><div class="item"><Skeleton variant="rounded" height={44} /></div></li>
-			{/each}
-		</ul>
-	{:else if entries.length === 0}
-		<div class="state" role="status">
-			<p class="empty">{m.crew_run_attention_empty()}</p>
-			<p class="hint">{m.crew_run_attention_empty_hint()}</p>
-		</div>
-	{:else}
-		{#if error}
-			<div class="stale" role="alert">
-				{m.crew_run_attention_error()}
-				<Button size="sm" variant="ghost" onclick={() => void crew.loadAttention()}>
-					{m.common_action_retry()}
-				</Button>
+	<ViewHeader>
+		{#snippet start()}<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>{/snippet}
+	</ViewHeader>
+	<div class="body">
+		{#if error && entries.length === 0}
+			<div class="state" role="alert">
+				<p>{m.crew_run_attention_error()}</p>
+				<Button size="sm" onclick={() => void crew.loadAttention()}>{m.common_action_retry()}</Button>
 			</div>
-		{/if}
-		<ul>
-			{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
-				<li data-kind={entry.kind}>
-					<div class="item">
-						<button
-							class="entry"
-							aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
-							onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
-						>
-							<span class="who">{entry.crewmateName}</span>
-							<span class="what">{attentionTitle(entry)}</span>
-							<span class="means">{answerMeaning(entry) ?? ""}</span>
-							<span class="age">
-								{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
-							</span>
-							<ChevronRight class="go" size={16} aria-hidden="true" />
-						</button>
-						<div class="act">
-							<AttentionActions
-								{hostKey}
-								{entry}
-								onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
-							/>
+		{:else if !supported}
+			<div class="state"><p>{m.crew_run_attention_unsupported()}</p></div>
+		{:else if loading}
+			<ul aria-busy="true" aria-label={m.common_state_loading()}>
+				{#each [0, 1, 2] as i (i)}
+					<li><div class="item"><Skeleton variant="rounded" height={44} /></div></li>
+				{/each}
+			</ul>
+		{:else if entries.length === 0}
+			<div class="state" role="status">
+				<p class="empty">{m.crew_run_attention_empty()}</p>
+				<p class="hint">{m.crew_run_attention_empty_hint()}</p>
+			</div>
+		{:else}
+			{#if error}
+				<div class="stale" role="alert">
+					{m.crew_run_attention_error()}
+					<Button size="sm" variant="ghost" onclick={() => void crew.loadAttention()}>
+						{m.common_action_retry()}
+					</Button>
+				</div>
+			{/if}
+			<ul>
+				{#each entries as { hostKey, entry, readAt } (hostKey + ":" + entry.id)}
+					<li data-kind={entry.kind}>
+						<div class="item">
+							<button
+								class="entry"
+								aria-label={m.crew_run_attention_open({ name: entry.crewmateName })}
+								onclick={() => open(hostKey, entry.crewmateId, entry.taskId)}
+							>
+								<span class="who">{entry.crewmateName}</span>
+								<span class="what">{attentionTitle(entry)}</span>
+								<span class="means">{answerMeaning(entry) ?? ""}</span>
+								<span class="age">
+									{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
+								</span>
+								<ChevronRight class="go" size={16} aria-hidden="true" />
+							</button>
+							<div class="act">
+								<AttentionActions
+									{hostKey}
+									{entry}
+									onopen={() => open(hostKey, entry.crewmateId, entry.taskId)}
+								/>
+							</div>
 						</div>
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
 </section>
 
 <style>
 	.attention {
 		flex: 1;
 		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		/* The same side inset for the shared header and the list below it. */
+		--view-head-inset: clamp(24px, 6%, 80px);
+	}
+	/* The list scrolls under the header, which stays put. */
+	.body {
+		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
-		padding: 28px clamp(24px, 6%, 80px);
+		padding: 14px var(--view-head-inset) 28px;
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
-	}
-	header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
 	}
 	h2 {
 		margin: 0;

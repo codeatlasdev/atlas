@@ -1,8 +1,10 @@
 <script lang="ts">
 	/**
 	 * ViewSwitcher — the segmented control for the crew views (Chat, Board, Needs you, Organization). Always visible in
-	 * the header of Board, Needs you and Organization and in the sidebar header, so a person who landed on a view (it is
-	 * remembered across launches) can always see the way back. `compact` shows icons only, with the name as tooltip.
+	 * the header of Board, Needs you and Organization (ViewHeader, centred) and in the sidebar header, so a person who
+	 * landed on a view (it is remembered across launches) can always see the way back. `compact` shows icons only, with
+	 * the name as tooltip. The view on screen is `aria-current="page"` and drawn as a raised brand-coloured pill, which
+	 * a hovered segment is not.
 	 */
 	import { BellRing, Columns3, MessageSquare, Network } from "@lucide/svelte";
 	import { Tooltip } from "@codeatlasdev/ui";
@@ -34,12 +36,12 @@
 				{...props}
 				class="seg"
 				class:active={crewView.value === id}
-				aria-pressed={crewView.value === id}
+				aria-current={crewView.value === id ? "page" : undefined}
 				aria-label={compact ? label : undefined}
 				onclick={() => pick(id)}
 			>
 				<Icon size={13} aria-hidden="true" />
-				{#if !compact}<span>{label}</span>{/if}
+				{#if !compact}<span class="label" data-label={label}>{label}</span>{/if}
 				{#if id === "attention" && waiting > 0}<span class="count">{waiting}</span>{/if}
 			</button>
 		{/snippet}
@@ -77,12 +79,33 @@
 		cursor: default;
 		transition:
 			background 120ms ease,
-			color 120ms ease;
+			color 120ms ease,
+			box-shadow 120ms ease;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.seg {
+			transition: none;
+		}
 	}
 	.compact .seg {
 		padding: 5px 9px;
 	}
-	.seg:hover {
+	/* The label also carries its bold form, hidden, so the segment keeps one width whichever view is active and the
+	   centred switcher never shifts between views. */
+	.label {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: center;
+	}
+	.label::after {
+		content: attr(data-label);
+		font-weight: 600;
+		height: 0;
+		overflow: hidden;
+		visibility: hidden;
+		pointer-events: none;
+	}
+	.seg:not(.active):hover {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
@@ -92,8 +115,11 @@
 	}
 	.seg.active {
 		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
-		box-shadow: var(--ca-shadow-sm);
+		color: var(--ca-brand-main);
+		font-weight: 600;
+		box-shadow:
+			var(--ca-shadow-sm),
+			inset 0 0 0 0.5px var(--ca-outline-subtle);
 	}
 	.count {
 		min-width: 14px;

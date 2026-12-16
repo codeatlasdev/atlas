@@ -38,6 +38,7 @@
 	import TaskReply from "./TaskReply.svelte";
 	import TaskRetryActions from "./TaskRetryActions.svelte";
 	import TaskReview from "./TaskReview.svelte";
+	import { engineIdOf, engineLabel } from "./engineSetup.ts";
 	import { openTaskTerminal, taskHasTerminal, workedMs } from "./taskOutcome.ts";
 	import { settledReview } from "./taskReview.ts";
 	import { cardView, expandKey, fmtElapsed, fmtTime, sourceLabel } from "./taskView.ts";
@@ -128,6 +129,7 @@
 			step: t.steps?.at(-1)?.text,
 			stepAt: t.steps?.at(-1)?.ts,
 			now,
+			engine: engineLabel(engineIdOf(crewmate)),
 		}),
 	);
 	/** Calls the run events say are held for you before the prompt itself has arrived (`pending_approval` follows). */
@@ -309,8 +311,21 @@
 					{look}
 					label={line.label}
 					detail={fmtElapsed(now - (line.since ?? t.started_at ?? now))}
-					paused={line.waiting}
+					paused={line.waiting || line.stalledSecs !== undefined}
 				/>
+				{#if line.stalledSecs !== undefined}
+					<!-- hostd's watchdog heard nothing from the engine: never a spinner with no way out. -->
+					<div class="stalled" role="status">
+						{#if taskHasTerminal(crewmate, t)}
+							<Button size="sm" variant="ghost" onclick={() => void openTaskTerminal(hostKey, crewmate, t)}>
+								{m.crew_chat_task_message_open_terminal()}
+							</Button>
+						{/if}
+						<Button size="sm" variant="ghost" disabled={chat.isStopping(t.id)} onclick={stop}>
+							{chat.isStopping(t.id) ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
+						</Button>
+					</div>
+				{/if}
 				<!-- Its work in the order it happened: tool rows, what it said (growing), the calls answered for it. -->
 				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running {now} />
 				{#each localAnswers as [req, tool] (req)}
@@ -475,6 +490,12 @@
 </div>
 
 <style>
+	.stalled {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		margin: 0 0 2px;
+	}
 	/* msg-row wraps user + crewmate bubbles for a single task */
 	.msg-row {
 		position: relative;

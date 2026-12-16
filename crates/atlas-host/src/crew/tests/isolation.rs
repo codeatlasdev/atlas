@@ -8,9 +8,10 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::fixture::{daemon_with, lock_agent_bin, wait_task_state};
+use super::hook_binding::post_from_task;
 use crate::crew::spawn::testing::{Rig, rig, rig_with};
 
-async fn create(client: &crate::HostClient, name: &str) -> String {
+pub(super) async fn create(client: &crate::HostClient, name: &str) -> String {
     let v = client
         .call(
             "crewmate_create",
@@ -21,11 +22,11 @@ async fn create(client: &crate::HostClient, name: &str) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
-fn user_of(id: &str) -> String {
+pub(super) fn user_of(id: &str) -> String {
     crate::crew::spawn::validate::user_for(id).unwrap()
 }
 
-fn slug_dir(r: &Rig, id: &str) -> std::path::PathBuf {
+pub(super) fn slug_dir(r: &Rig, id: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(r.setup().root).join(user_of(id).trim_start_matches("atlas-cm-"))
 }
 
@@ -194,6 +195,8 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    super::fixture::log_live_task(&hostd, &a, "t1");
+    super::fixture::log_live_task(&hostd, &b, "t1");
     let store = crate::crew::store::CrewStore::new(&hostd);
     let (ta, tb) = (
         store.ensure_hook_token(&a).unwrap(),
@@ -213,7 +216,11 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
 
     // A's token: its own approval stream, yes; B's pane or B's routes, no.
     let ev = json!({"pane_key": own_pane, "payload": {"event": "agent_end", "text": "x"}});
-    assert_eq!(post(&port, &ta, "/hook/claude", &ev).await, 204);
+    let ta_at = (port.as_str(), ta.as_str());
+    assert_eq!(
+        post_from_task(&r, &a, "t1", ta_at, "/hook/claude", &ev).await,
+        204
+    );
     let foreign = json!({"pane_key": others_pane, "payload": {"event": "agent_end", "text": "x"}});
     assert_eq!(post(&port, &ta, "/hook/claude", &foreign).await, 403);
     assert_eq!(
@@ -227,9 +234,11 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
         403
     );
     assert_eq!(
-        post(
-            &port,
-            &ta,
+        post_from_task(
+            &r,
+            &a,
+            "t1",
+            ta_at,
             &format!("/crew/{a}/set_profile"),
             &json!({"name": "Mine"})
         )
@@ -257,7 +266,18 @@ async fn a_crewmates_hook_token_opens_only_its_own_routes() {
     assert_eq!((name_of(&a).as_str(), name_of(&b).as_str()), ("Mine", "B"));
     // B's token is B's.
     let bev = json!({"pane_key": others_pane, "payload": {"event": "agent_end", "text": "x"}});
-    assert_eq!(post(&port, &tb, "/hook/claude", &bev).await, 204);
+    assert_eq!(
+        post_from_task(
+            &r,
+            &b,
+            "t1",
+            (port.as_str(), tb.as_str()),
+            "/hook/claude",
+            &bev
+        )
+        .await,
+        204
+    );
     // Nobody's token, and an almost-right one.
     assert_eq!(post(&port, "nope", "/hook/claude", &ev).await, 401);
     assert_eq!(
@@ -301,7 +321,7 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
+            json!({"mode": "env", "id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
         )
         .await
         .unwrap();
@@ -325,24 +345,26 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
         reply.contains(&format!("cwd={}", real_work.display())),
         "{reply}"
     );
-    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home.
+    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home: one file per task (it names the turn's
+    // own secret), removed when the turn ends.
+    let cfg = reply
+        .split("cfg=")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
+    let cfg = std::path::Path::new(cfg);
+    assert_eq!(cfg.parent().unwrap(), dir.join("crew-runtime"), "{reply}");
+    let name = cfg.file_name().unwrap().to_string_lossy();
     assert!(
-        reply.contains(&format!(
-            "cfg={}",
-            dir.join("crew-runtime/mcp-config.json").display()
-        )),
-        "{reply}"
+        name.starts_with("mcp-config.") && name.ends_with(&format!("{task_id}.json")),
+        "{name}"
     );
-    assert!(dir.join("crew-runtime/mcp-config.json").is_file());
-    assert!(
-        !hostd
-            .join("crew")
-            .join(&id)
-            .join("mcp-config.json")
-            .exists()
-    );
-    // The secret reached the agent's environment (through the helper's socket, never a file).
-    assert!(reply.contains("secret=s3cr3t-value"), "{reply}");
+    assert!(!cfg.exists(), "nothing keeps the turn's secret after it");
+    assert!(!hostd.join("crew").join(&id).join(name.as_ref()).exists());
+    // The secret reached the agent's environment (through the helper's socket, never a file): the reply that says so is
+    // stored with the value scrubbed.
+    assert!(reply.contains("secret=[secret:MY_SECRET]"), "{reply}");
+    assert!(!reply.contains("s3cr3t-value"), "{reply}");
     client.call("shutdown", json!({})).await.ok();
 }
 
@@ -694,6 +716,7 @@ async fn every_agent_route_reaches_its_handler_with_the_crewmates_own_token() {
     let hostd = tmp.path().join("hostd");
     let client = daemon_with(&hostd, Some(r.setup())).await;
     let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    super::fixture::log_live_task(&hostd, &a, "no-such-task");
     let store = crate::crew::store::CrewStore::new(&hostd);
     let ta = store.ensure_hook_token(&a).unwrap();
     let endpoint = std::fs::read_to_string(hostd.join("desktop/hook-endpoint.env")).unwrap();
@@ -703,13 +726,16 @@ async fn every_agent_route_reaches_its_handler_with_the_crewmates_own_token() {
         .unwrap()
         .to_string();
     let pane = format!("crew:{a}:no-such-task");
-    for sub in crate::agents::hook_auth::AGENT_ROUTES {
+    for &sub in crate::agents::hook_auth::AGENT_ROUTES {
         if sub == "ask" {
             continue;
         }
-        let own = post(
-            &port,
-            &ta,
+        // From a live task of the crewmate, as its MCP server posts (the pane names that task).
+        let own = post_from_task(
+            &r,
+            &a,
+            "no-such-task",
+            (port.as_str(), ta.as_str()),
             &format!("/crew/{a}/{sub}"),
             &json!({"pane_key": pane}),
         )
@@ -894,4 +920,174 @@ async fn a_server_with_isolation_installed_and_no_helper_refuses_tasks_and_start
     assert!(!marker.exists(), "the agent was started without isolation");
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
+}
+
+// A crewmate that runs as its own user is started by the helper only in its own directory (`check_cwd`): a folder project
+// anywhere else would fail every task with "cwd outside the crewmate directory". It is refused when the project is set,
+// with the code a client can render, not at the first task.
+mod folder_projects {
+    use atlas_core::progress::Coded;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn coded(e: &anyhow::Error) -> &Coded {
+        e.chain()
+            .find_map(|c| c.downcast_ref::<Coded>())
+            .unwrap_or_else(|| panic!("not coded: {e:#}"))
+    }
+
+    fn folder(path: &std::path::Path) -> Value {
+        json!({"kind": "path", "path": path})
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_cannot_be_created_with_a_folder_outside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let e = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Ana", "role": "r", "agent": "claude", "approval": "auto",
+                    "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap_err();
+        let c = coded(&e);
+        assert_eq!(c.code, "crew.project.folder_outside");
+        assert_eq!(c.args["path"], json!(demo.path()));
+        // Nothing was made: no crewmate and no Linux user.
+        let list = client.call("crewmate_list", json!({})).await.unwrap();
+        assert!(list["crewmates"].as_array().unwrap().is_empty());
+        assert!(
+            !r.prov_log.lock().iter().any(|l| l.starts_with("useradd")),
+            "a user was made for a refused crewmate"
+        );
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_cannot_be_pointed_at_a_folder_outside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        let e = client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "name": "Renamed", "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap_err();
+        let c = coded(&e);
+        assert_eq!(c.code, "crew.project.folder_outside");
+        assert_eq!(c.args["path"], json!(demo.path()));
+        // The refusal keeps nothing of the update.
+        let list = client.call("crewmate_list", json!({})).await.unwrap();
+        let got = &list["crewmates"][0];
+        assert_eq!(got["name"], "Ana");
+        assert!(got["project"].is_null(), "{got}");
+        // A path that only starts like the directory is outside it.
+        let near = format!("{}-other", slug_dir(&r, &id).display());
+        std::fs::create_dir_all(&near).unwrap();
+        let e = client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(near.as_ref())}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(coded(&e).code, "crew.project.folder_outside");
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    // Seen on a real crew server: a crewmate given an outside folder before the rule existed failed every task with the
+    // helper's "spawn failed: cwd outside the crewmate directory", and the desktop had nothing to offer. The task now ends
+    // before anything is spawned, with the same code as the refusal, so a client can say what to change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_task_of_a_crewmate_left_with_an_outside_folder_fails_with_the_rule_not_a_spawn_error()
+     {
+        let _bin_lock = lock_agent_bin().await;
+        let r = rig();
+        r.engine(
+            "claude",
+            &super::super::fixture::Hooks::new().done("ok").script(),
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let hostd = tmp.path().join("hostd");
+        let client = daemon_with(&hostd, Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        // What an older hostd accepted: the folder written into the crewmate's record, then read again at start.
+        client.call("shutdown", json!({})).await.ok();
+        let file = hostd.join("crew").join(&id).join("crewmate.json");
+        let mut rec: Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        rec["project"] = folder(demo.path());
+        std::fs::write(&file, serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+        let client = daemon_with(&hostd, Some(r.setup())).await;
+
+        let v = client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": "hi", "source": "test"}),
+            )
+            .await
+            .unwrap();
+        let task_id = v["task"]["id"].as_str().unwrap().to_string();
+        let task =
+            wait_task_state(&client, &id, &task_id, "failed", atlas_core::scaling::HANG).await;
+        assert_eq!(task["error_code"], "crew.project.folder_outside", "{task}");
+        let error = task["error"].as_str().unwrap_or_default();
+        assert!(!error.contains("spawn failed"), "{error}");
+        assert!(error.contains(demo.path().to_str().unwrap()), "{error}");
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    // The rule is the helper's own, so a folder inside the crewmate's directory (its checkout folder) is still accepted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_isolated_crewmate_can_be_pointed_at_a_folder_inside_its_directory() {
+        let r = rig();
+        let tmp = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+        let id = create(&client, "Ana").await;
+        let work = slug_dir(&r, &id).join("work");
+        client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(&work)}),
+            )
+            .await
+            .unwrap();
+        client.call("shutdown", json!({})).await.ok();
+    }
+
+    // Without a helper the crewmate runs as the crew user, which can work in any folder it can reach.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_a_helper_a_folder_project_is_accepted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let demo = tempfile::tempdir().unwrap();
+        let client = daemon_with(&tmp.path().join("hostd"), None).await;
+        let id = create(&client, "Ana").await;
+        client
+            .call(
+                "crewmate_update",
+                json!({"id": id, "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap();
+        let made = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Bia", "role": "r", "agent": "claude", "approval": "auto",
+                    "project": folder(demo.path())}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(made["project"]["path"], json!(demo.path()));
+        client.call("shutdown", json!({})).await.ok();
+    }
 }

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::clean_tree::{git, remote, shared_clone};
 use super::fixture::{Hooks, daemon, fake_agent, use_agent_bin, wait_task_state};
 use super::slot_limits::{
-    Guard, group, holding_agent, peak_of, running, send, set_servers_agents, task_of,
+    Guard, group, holding_agent, peak_of, running, send, set_servers_agents, task_of, until_live,
 };
 use crate::HostClient;
 
@@ -211,6 +211,7 @@ async fn concurrent_tasks_each_take_a_server_slot_and_the_extra_one_waits() {
         Some(3),
         "all three were started by the worker, the third waits for its slot: {me}"
     );
+    until_live(tmp.path(), &[id.as_str()], 2).await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for t in &ts {
         wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await;
@@ -497,4 +498,33 @@ echo edit >> README.md
     );
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
+}
+
+// Containers are the crewmate's own rootless Docker, started by the containers unit: on a server with no per-crewmate users
+// the owner cannot turn them on (a setting nothing could honour would only make every task of the crewmate fail), and turning
+// them off still works.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = super::fixture::create_crewmate(&client, "C").await;
+    let e = client
+        .call(
+            "crewmate_limits_set",
+            serde_json::json!({"id": id, "containers": true}),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("one Linux user per crewmate"),
+        "{e:#}"
+    );
+    client
+        .call(
+            "crewmate_limits_set",
+            serde_json::json!({"id": id, "containers": false}),
+        )
+        .await
+        .unwrap();
+    client.call("shutdown", serde_json::json!({})).await.ok();
 }

@@ -30,6 +30,9 @@ pub(crate) struct GithubLoginHandle {
     pub verification_uri: String,
     /// Shared state updated by the background waiter.
     pub state: Arc<parking_lot::Mutex<GithubLoginState>>,
+    /// Dropping the handle (a new login, a cancel, a logout) drops this and the waiter kills the `gh` child, so an
+    /// abandoned login does not stay waiting for a browser nobody will open.
+    _cancel: tokio::sync::oneshot::Sender<()>,
 }
 
 #[derive(Debug, Clone)]
@@ -102,8 +105,15 @@ pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
             .ok_or("gh auth login did not produce a device code within 30s")?;
     let state = Arc::new(parking_lot::Mutex::new(GithubLoginState::Pending));
     let state2 = Arc::clone(&state);
+    let (cancel, cancelled) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
-        let result = child.wait().await;
+        let result = tokio::select! {
+            r = child.wait() => r,
+            _ = cancelled => {
+                let _ = child.kill().await;
+                return;
+            }
+        };
         let mut s = state2.lock();
         if matches!(*s, GithubLoginState::Pending) {
             match result {
@@ -120,6 +130,7 @@ pub(super) async fn login_start(hub: &Hub) -> Result<Value, String> {
         user_code: user_code.clone(),
         verification_uri: verification_uri.clone(),
         state,
+        _cancel: cancel,
     });
     Ok(json!({"user_code": user_code, "verification_uri": verification_uri}))
 }
@@ -154,6 +165,12 @@ pub(super) async fn login_poll(hub: &Hub) -> Result<Value, String> {
             Ok(json!({"state": "done", "login": login}))
         }
     }
+}
+
+/// `CrewGithubLoginCancel`: stop the login in progress (its `gh` child is killed); none in progress is not an error.
+pub(super) async fn login_cancel(hub: &Hub) -> Result<Value, String> {
+    *hub.crew.github_login.lock().await = None;
+    Ok(json!({}))
 }
 
 /// `CrewGithubLogout`

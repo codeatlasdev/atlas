@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/engine_signin.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
@@ -108,6 +109,7 @@ class _FormState extends ConsumerState<_Form> {
       padding: const EdgeInsets.all(Space.lg),
       children: [
         _EngineSignin(device: widget.device),
+        _ToolchainCard(device: widget.device),
         AtlasCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,6 +291,9 @@ class _FormState extends ConsumerState<_Form> {
               ],
             ),
           ),
+        // Only on a crew server that has AG-UI: no extra child of the list otherwise.
+        if (ref.watch(aguiProvider(widget.device)).value != null)
+          AguiCard(device: widget.device),
         const SizedBox(height: Space.sm),
         Row(
           children: [
@@ -309,6 +314,65 @@ class _FormState extends ConsumerState<_Form> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The shared Rust toolchain of the crew server, read-only: what is installed and whether each project's pin is met. Hidden
+/// on a server without per-crewmate users (no shared home) and on an older hostd.
+class _ToolchainCard extends ConsumerWidget {
+  const _ToolchainCard({required this.device});
+  final MacDevice device;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(crewToolchainProvider(device)).value;
+    if (t == null || !t.isolated) return const SizedBox.shrink();
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final body = Theme.of(context).textTheme.bodyMedium!;
+    return AtlasCard(
+      child: Column(
+        key: const Key('crew-toolchain'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              l.mobile_crew_settings_toolchain_title,
+              style: Theme.of(context).textTheme.bodyLarge!
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: Space.xs),
+          Text(
+            l.mobile_crew_settings_toolchain_detail,
+            style: body.copyWith(color: c.muted, height: 1.4),
+          ),
+          const SizedBox(height: Space.sm),
+          if (t.toolchains.isEmpty)
+            Text(l.mobile_crew_settings_toolchain_none, style: body)
+          else
+            Text(t.toolchains.join(', '), style: body),
+          for (final p in t.projects) ...[
+            const SizedBox(height: Space.xs),
+            Text(
+              p.met
+                  ? l.mobile_crew_settings_toolchain_met(p.channel)
+                  : p.missingChannel
+                  ? l.mobile_crew_settings_toolchain_lacks_channel(p.channel)
+                  : l.mobile_crew_settings_toolchain_lacks_parts(
+                      p.channel,
+                      p.missingParts.join(', '),
+                    ),
+              style: body.copyWith(
+                fontWeight: FontWeight.w600,
+                color: p.met ? c.success : c.error,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

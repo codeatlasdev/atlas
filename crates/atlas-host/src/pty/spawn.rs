@@ -10,7 +10,7 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 #[cfg(unix)]
 use super::isolation::{IsoRef, Isolation};
 use super::master::{Master, Waiter};
-use super::{Buf, Init, Io, Meta, Session, bin_path, meta_path, now_s, open_append};
+use super::{Buf, Init, Io, Meta, Session, bin_path, meta_path, now_ms, now_s, open_append};
 use crate::protocol::{Mode, PtyCreate};
 
 /// The default terminal command: the account's login shell, started as a login shell.
@@ -215,6 +215,7 @@ fn spawn_isolated(
     let mut env: std::collections::BTreeMap<String, String> = env.into_iter().collect();
     // The helper sets TERM itself.
     env.remove("TERM");
+    let task = crate::crew::pane::task_of_env(&env);
     let wire = SpawnReq {
         user: user.to_string(),
         argv: argv.to_vec(),
@@ -223,6 +224,7 @@ fn spawn_isolated(
         mode: WireMode::Pty,
         cols: req.cols.max(1),
         rows: req.rows.max(1),
+        task,
     };
     let (sp, fd) = client
         .spawn(&wire)
@@ -394,6 +396,7 @@ impl Session {
             argv,
             scope: req.scope.clone(),
             created_at: now_s(),
+            created_ms: now_ms(),
         };
         let _ = atlas_core::fs::write_atomic(
             &meta_path(scroll_dir, &id),

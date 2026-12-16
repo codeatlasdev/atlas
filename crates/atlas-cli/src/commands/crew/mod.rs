@@ -10,14 +10,20 @@
 //! - `logs`      stream journalctl output
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
+//! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
+//! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
+//! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
+//! - `audit`     verify the hash chain of a server's audit, export it signed, show its signing key
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
 
 mod apt;
+mod audit;
 mod binary;
 mod browsers;
+mod dry_run;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -26,8 +32,11 @@ mod isolation;
 mod layout;
 mod pair;
 mod privileged;
+mod resources;
+mod secrets;
 #[cfg(all(test, unix))]
 mod server_sim;
+mod toolchain;
 mod transfer;
 mod update;
 mod voice;
@@ -63,23 +72,97 @@ pub enum CrewCommands {
     Import(ImportArgs),
     /// Show the crew service status on a server
     Status(StatusArgs),
+    /// Show the external MCP servers and tool grants of a server, and what one crewmate has
+    Capabilities(CapabilitiesArgs),
     /// Stream the crew service logs from a server
     Logs(LogsArgs),
     /// Pause every crewmate on a server: running tasks are cancelled, queues are held, automations skip
     Pause(PauseArgs),
     /// Resume the crewmates on a server after a pause
     Resume(PauseArgs),
+    /// Print what the crew of a server did in a window as one JSON object, from what hostd recorded (no figure it does not hold)
+    Value(ValueArgs),
     /// Open an interactive agent sign-in session as the crew user on a server
     Login(LoginArgs),
     /// Pair a phone with a crew server: prints a QR code and a code; the phone then reaches the server directly
     Pair(pair::PairArgs),
+    /// Give a crewmate its own containers (rootless Docker in its own network), or take them away
+    Containers(ContainersArgs),
     /// Install or check the browsers behind the crewmates' `capture` tool (Playwright chromium + webkit)
     Browsers(browsers::BrowsersArgs),
+    /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
+    Resources(Box<resources::ResourcesArgs>),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// List, revoke, restore or move the secrets of a crew server (names and state, never a value)
+    Secrets(Box<secrets::SecretsArgs>),
+    /// A secret as a lease for one operation, from inside a crewmate's task: `get` and `exec`
+    #[command(hide = true)]
+    Secret(Box<secrets::SecretArgs>),
+    /// Tamper evidence for a server's audit: verify its hash chain, export it signed, show its signing key
+    Audit(audit::AuditArgs),
+    /// Rehearse a policy, trigger or budget change on a recorded task: what hostd would decide, no token spent, nothing touched
+    #[command(name = "dry-run")]
+    DryRun(dry_run::DryRunArgs),
+    /// List the recordings of a crewmate's turns (the replays `dry-run` takes)
+    Replays(dry_run::ReplaysArgs),
+    /// Turn the recording of a crewmate's turns on or off
+    Record(dry_run::RecordArgs),
+    /// Run the scenario suite (the RFC's acceptance scenarios A to H) and score each
+    Eval(dry_run::EvalArgs),
+    /// Install the Rust toolchain a project pins into the server's shared home, once for every crewmate, or check it
+    Toolchain(toolchain::ToolchainArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// Run an external MCP server with a clean environment: what hostd renders for a crewmate's engine, never run by hand
+    #[command(hide = true, name = "mcp-exec")]
+    McpExec(McpExecArgs),
+    /// Start an MCP server that needs a secret only for the start that serves the turn: what hostd renders, never run by hand
+    #[command(hide = true, name = "mcp-gate")]
+    McpGate(McpExecArgs),
+    /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
+    #[command(hide = true)]
+    Gate(GateArgs),
+}
+
+/// `atlas crew mcp-exec [--env NAME=VALUE]... -- <command> [args]...`: the engine starts this, and this starts the
+/// server with the environment rebuilt from `PATH`, `HOME` and the like plus the `--env` pairs (`atlas_host::crew::mcp_exec`).
+#[derive(Debug, Args)]
+pub struct McpExecArgs {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+    pub args: Vec<String>,
+}
+
+impl McpExecArgs {
+    /// A leading `--` separates this program's own arguments from the command.
+    fn dashless(&self) -> &[String] {
+        match self.args.split_first() {
+            Some((d, rest)) if d == "--" => rest,
+            _ => &self.args,
+        }
+    }
+}
+
+impl AtlasCommand for McpExecArgs {
+    async fn run(self) -> Result<()> {
+        let code = atlas_host::crew::mcp_exec::run(self.dashless()).map_err(anyhow::Error::msg)?;
+        std::process::exit(code)
+    }
+}
+
+/// `atlas crew gate <engine>`: a hook command of an engine that cannot ask by itself. The event is on stdin; the exit
+/// code is for the engine (2 blocks the call). Run by the engine, never by a person.
+#[derive(Debug, Args)]
+pub struct GateArgs {
+    /// The engine whose hook this is (`codex`)
+    pub engine: String,
+}
+
+impl AtlasCommand for GateArgs {
+    async fn run(self) -> Result<()> {
+        std::process::exit(atlas_host::crew::gate_cli::run(&self.engine))
+    }
 }
 
 /// `atlas crew git-credential <get|store|erase>`: git's credential helper protocol (stdin and stdout are git's).
@@ -105,14 +188,33 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Export(a) => a.run().await,
             CrewCommands::Import(a) => a.run().await,
             CrewCommands::Status(a) => a.run().await,
+            CrewCommands::Capabilities(a) => a.run().await,
             CrewCommands::Logs(a) => a.run().await,
             CrewCommands::Pause(a) => a.run(true).await,
             CrewCommands::Resume(a) => a.run(false).await,
+            CrewCommands::Value(a) => a.run().await,
             CrewCommands::Login(a) => a.run().await,
             CrewCommands::Pair(a) => a.run().await,
+            CrewCommands::Containers(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
+            CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::Audit(a) => a.run().await,
+            CrewCommands::DryRun(a) => a.run().await,
+            CrewCommands::Replays(a) => a.run().await,
+            CrewCommands::Record(a) => a.run().await,
+            CrewCommands::Eval(a) => a.run().await,
+            CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::McpExec(a) => a.run().await,
+            CrewCommands::McpGate(a) => {
+                let code =
+                    atlas_host::crew::mcp_gate::run(a.dashless()).map_err(anyhow::Error::msg)?;
+                std::process::exit(code)
+            }
+            CrewCommands::Secrets(a) => a.run().await,
+            CrewCommands::Secret(a) => a.run().await,
+            CrewCommands::Gate(a) => a.run().await,
         }
     }
 }
@@ -413,6 +515,139 @@ impl AtlasCommand for ImportArgs {
     }
 }
 
+// ── capabilities ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct CapabilitiesArgs {
+    /// SSH target for the host (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// Only what this crewmate has: its grants and which scope decided each tool
+    #[arg(long, value_name = "ID")]
+    pub crewmate: Option<String>,
+    /// Print the registry as hostd's own `capability_list` reply
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl AtlasCommand for CapabilitiesArgs {
+    async fn run(self) -> Result<()> {
+        let r = self.ssh.remote(&self.ssh_target);
+        // Read from the files as the crew user, so it works with hostd stopped.
+        let of = self
+            .crewmate
+            .as_deref()
+            .map(|id| format!(" --capabilities-of {}", atlas_core::heavy::sh_quote(id)))
+            .unwrap_or_default();
+        let o = r
+            .exec(&format!(
+                "u=$({}); sudo -u \"$u\" {}/atlas hostd --crew-capabilities{of} --dir \"/var/lib/$u/.atlas\"",
+                layout::WHICH_USER,
+                layout::INSTALL_DIR
+            ))
+            .await?;
+        if o.code != 0 {
+            anyhow::bail!("{}", o.stderr.trim());
+        }
+        if self.json {
+            print!("{}", o.stdout);
+            return Ok(());
+        }
+        let v: serde_json::Value = serde_json::from_str(&o.stdout)?;
+        println!("{}", capabilities_text(&v));
+        Ok(())
+    }
+}
+
+/// Secret names, comma separated: the definition lists them as strings, a crewmate's view as `{name, available}`.
+fn names(list: &serde_json::Value) -> String {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().or_else(|| x["name"].as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The registry as lines a person reads. The state words are machine words (`granted`, `revoked`, ...): the same ones
+/// `--json` carries, so nobody has to translate one to find the other.
+fn capabilities_text(v: &serde_json::Value) -> String {
+    let mut out = vec![];
+    let servers = v["servers"].as_array().cloned().unwrap_or_default();
+    out.push(t!("cmd_crew_caps_servers", count = servers.len()));
+    for s in &servers {
+        let name = s["name"].as_str().unwrap_or_default();
+        match s["error"].as_str() {
+            Some(e) => out.push(format!("  {name}: {e}")),
+            None => out.push(format!(
+                "  {name}  {}  {}",
+                s["label"].as_str().unwrap_or_default(),
+                s["command"].as_str().unwrap_or_default()
+            )),
+        }
+        let needs = names(&s["secrets"]);
+        if !needs.is_empty() {
+            out.push(format!(
+                "    {}",
+                t!("cmd_crew_caps_needs", secrets = needs)
+            ));
+        }
+    }
+    if let Some(eff) = v.get("effective") {
+        out.push(t!(
+            "cmd_crew_caps_crewmate",
+            engine = eff["engine"].as_str().unwrap_or_default()
+        ));
+        for t in eff["tools"].as_array().into_iter().flatten() {
+            if t["granted"] == true {
+                continue;
+            }
+            out.push(format!(
+                "  {}  {}  {}",
+                t["name"].as_str().unwrap_or_default(),
+                t["code"].as_str().unwrap_or_default(),
+                t["scope"].as_str().unwrap_or_default()
+            ));
+        }
+        for s in eff["servers"].as_array().into_iter().flatten() {
+            out.push(format!(
+                "  {}  {}  {}",
+                s["name"].as_str().unwrap_or_default(),
+                if s["granted"] == true {
+                    "granted"
+                } else {
+                    "off"
+                },
+                s["code"].as_str().unwrap_or_default()
+            ));
+            let missing = names(&serde_json::Value::Array(
+                s["secrets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|x| x["available"] == false)
+                    .map(|x| x["name"].clone())
+                    .collect(),
+            ));
+            if !missing.is_empty() {
+                out.push(format!(
+                    "    {}",
+                    t!("cmd_crew_caps_missing", secrets = missing)
+                ));
+            }
+        }
+    }
+    for e in v["errors"].as_array().into_iter().flatten() {
+        out.push(t!(
+            "cmd_crew_caps_error",
+            file = e["file"].as_str().unwrap_or_default(),
+            error = e["error"].as_str().unwrap_or_default()
+        ));
+    }
+    out.join("\n")
+}
+
 // ── status ────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Args)]
@@ -447,8 +682,17 @@ impl AtlasCommand for StatusArgs {
         // The server's atlas against this CLI's: the cue to run `atlas crew update`.
         let server = binary::version_from_status(hostd_out);
         // The helpers against hostd: the cue to run `atlas crew install` again.
-        let helpers = helpers::parse(&r.exec(&helpers::script()).await?.stdout);
+        let report = r.exec(&helpers::script()).await?.stdout;
+        let helpers = helpers::parse(&report);
+        let binding = helpers::binding(&helpers, &report);
+        let write_sandbox = helpers::write_sandbox(&helpers);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        // Whether every crewmate has a Linux user of its own (the spawn helper answers): without one they share the crew
+        // user, and a process of one can read another's environment (`/proc/<pid>/environ`).
+        let separate_users = helpers::separate_users(&helpers);
+        // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
+        let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
+        let unsealed = helpers::unsealed(hostd_json.as_ref());
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -461,7 +705,7 @@ impl AtlasCommand for StatusArgs {
                     "active": service.lines().next().unwrap_or_default().trim(),
                     "output": service,
                 },
-                "hostd": serde_json::from_str::<serde_json::Value>(hostd_out).ok(),
+                "hostd": hostd_json,
                 "atlas": {
                     "server": server,
                     "cli": cli,
@@ -473,8 +717,16 @@ impl AtlasCommand for StatusArgs {
                     },
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
+                // `false`: the crewmates share one Linux user; `null`: the server did not say.
+                "isolation": {"separate_users": separate_users},
+                // Whether a hook call is bound to its task (#951), and the Yama setting that limits it.
+                "hook_binding": binding,
+                // Whether a task with a worktree of its own can write only that worktree (#1004).
+                "write_sandbox": write_sandbox,
+                // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
+                "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
-                "fix": if behind { vec![fix] } else { vec![] },
+                "fix": if behind || !unsealed.is_empty() { vec![fix] } else { vec![] },
             });
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
@@ -494,6 +746,18 @@ impl AtlasCommand for StatusArgs {
             binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
         );
         for line in helpers::lines(&helpers, server.as_deref(), &fix) {
+            println!("{line}");
+        }
+        if separate_users == Some(false) {
+            println!("{}", t!("cmd_crew_shared_user", command = fix.as_str()));
+        }
+        if let Some(line) = helpers::binding_line(&binding) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::write_sandbox_line(&write_sandbox, separate_users) {
+            println!("{line}");
+        }
+        if let Some(line) = helpers::unsealed_line(&unsealed, &fix) {
             println!("{line}");
         }
         Ok(())
@@ -545,6 +809,70 @@ impl PauseArgs {
     }
 }
 
+// ── value report ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct ValueArgs {
+    /// SSH target for the host (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// How far back the window starts: `90m`, `24h`, `7d`, or a unix time
+    #[arg(long, value_name = "SPAN", default_value = "24h")]
+    pub since: String,
+    /// When the window ends, a unix time (default now)
+    #[arg(long, value_name = "UNIX")]
+    pub until: Option<u64>,
+    /// `crew` (default), `group:<id>` or `crewmate:<id>`
+    #[arg(long, value_name = "SCOPE", default_value = "crew")]
+    pub scope: String,
+    /// Do not ask GitHub what became of the pull requests the tasks opened
+    #[arg(long)]
+    pub no_lookup: bool,
+}
+
+impl ValueArgs {
+    async fn run(self) -> Result<()> {
+        // Both reach a shell on the server: only the characters a span and a scope are made of.
+        for (name, v) in [("--since", &self.since), ("--scope", &self.scope)] {
+            let ok = !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'));
+            if !ok {
+                bail!("{}", t!("cmd_crew_value_bad_arg", name = name));
+            }
+        }
+        let o = self
+            .ssh
+            .remote(&self.ssh_target)
+            .exec(&layout::value_script(
+                &self.since,
+                self.until,
+                &self.scope,
+                self.no_lookup,
+            ))
+            .await?;
+        if o.code != 0 {
+            let why = if o.stderr.trim().is_empty() {
+                o.stdout.trim()
+            } else {
+                o.stderr.trim()
+            };
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_value_failed",
+                    target = self.ssh_target.as_str(),
+                    reason = why
+                )
+            );
+        }
+        // The report is the output: one JSON object, never translated.
+        println!("{}", o.stdout.trim_end());
+        Ok(())
+    }
+}
+
 // ── logs ──────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Args)]
@@ -565,6 +893,78 @@ impl AtlasCommand for LogsArgs {
         if code != 0 {
             std::process::exit(code);
         }
+        Ok(())
+    }
+}
+
+// ── containers ────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct ContainersArgs {
+    /// SSH target for the crew server (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// The crewmate, by id or name
+    pub crewmate: String,
+    /// `on` gives it containers (its own rootless Docker, started when a task needs it and stopped when idle); `off` takes them away
+    #[arg(value_parser = ["on", "off"])]
+    pub state: String,
+    /// Print the result as one JSON object (what Atlas Desktop reads) instead of a sentence
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl AtlasCommand for ContainersArgs {
+    async fn run(self) -> Result<()> {
+        let on = self.state == "on";
+        let script = layout::containers_script(&self.crewmate, on)
+            .with_context(|| t!("cmd_crew_containers_bad_name"))?;
+        let o = self.ssh.remote(&self.ssh_target).exec(&script).await?;
+        if o.code != 0 {
+            let why = if o.stderr.trim().is_empty() {
+                o.stdout.trim()
+            } else {
+                o.stderr.trim()
+            };
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_containers_failed",
+                    target = self.ssh_target.as_str(),
+                    reason = why
+                )
+            );
+        }
+        let line = o
+            .stdout
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'));
+        if self.json {
+            println!("{}", line.unwrap_or("{}"));
+            return Ok(());
+        }
+        let name = line
+            .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .and_then(|v| v["name"].as_str().map(str::to_string))
+            .unwrap_or_else(|| self.crewmate.clone());
+        println!(
+            "\x1b[32m✓\x1b[0m {}",
+            if on {
+                t!(
+                    "cmd_crew_containers_on",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
+            } else {
+                t!(
+                    "cmd_crew_containers_off",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
+            }
+        );
         Ok(())
     }
 }
@@ -677,5 +1077,66 @@ impl LoginArgs {
             std::process::exit(status.code().unwrap_or(1));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod capabilities_tests {
+    use super::capabilities_text;
+    use serde_json::json;
+
+    #[test]
+    fn the_text_lists_servers_what_is_off_and_the_files_that_cannot_be_read() {
+        let v = json!({
+            "servers": [{"name": "docs", "label": "Docs", "command": "npx"}, {"name": "bad", "error": "not json"}],
+            "errors": [{"file": "servers/bad", "error": "not json"}],
+            "effective": {
+                "engine": "claude",
+                "tools": [
+                    {"name": "capture", "granted": false, "code": "revoked", "scope": "crew"},
+                    {"name": "locate", "granted": true}
+                ],
+                "servers": [{"name": "docs", "granted": true}]
+            }
+        });
+        let text = capabilities_text(&v);
+        assert!(
+            !text.contains("secrets"),
+            "a server with none lists none: {text}"
+        );
+        assert!(text.contains("docs  Docs  npx"), "{text}");
+        assert!(text.contains("bad: not json"), "{text}");
+        assert!(text.contains("capture  revoked  crew"), "{text}");
+        assert!(
+            !text.contains("locate"),
+            "a tool that is on is not listed: {text}"
+        );
+        assert!(text.contains("docs  granted"), "{text}");
+        assert!(text.contains("servers/bad"), "{text}");
+    }
+
+    // #991: `--json` carries a server's secrets and which one a crewmate cannot use; the table says the same, names only.
+    #[test]
+    fn the_text_names_the_secrets_a_server_needs_and_the_one_the_crewmate_cannot_use() {
+        let v = json!({
+            "servers": [{"name": "linear", "label": "Linear", "command": "npx", "secrets": ["LINEAR_API_KEY", "TEAM_KEY"]}],
+            "effective": {
+                "engine": "claude",
+                "tools": [],
+                "servers": [{"name": "linear", "granted": true, "code": "secret",
+                             "secrets": [{"name": "LINEAR_API_KEY", "available": true},
+                                         {"name": "TEAM_KEY", "available": false}]}]
+            }
+        });
+        let text = capabilities_text(&v);
+        assert!(text.contains("LINEAR_API_KEY, TEAM_KEY"), "{text}");
+        assert!(
+            text.contains("this crewmate cannot use: TEAM_KEY"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("cannot use: LINEAR_API_KEY"),
+            "an available secret is not listed as missing: {text}"
+        );
     }
 }

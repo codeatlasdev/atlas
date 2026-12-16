@@ -143,3 +143,55 @@ async fn hostd_exits_when_its_dir_disappears() {
     })
     .await;
 }
+
+// `atlas hostd --stop` answers before the daemon has finished: it ends its terminals first (one that ignores TERM
+// takes seconds), and only then gives up its socket and its pid-file lock. A script, a user or a unit that starts the
+// next daemon on the heels of the stop must get one: it used to end with "another atlas hostd is running" (or "socket
+// in use") and leave nobody serving.
+//
+// The new daemon finds the old one by its process (`ps`). On a loaded machine that takes a while, and the old daemon
+// can exit between the moment the lock was found held and the moment its process was looked for: a stand-in `ps` that
+// answers late makes that the usual case, as it was on CI (the new daemon ended with status 1).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_daemon_started_right_after_a_stop_waits_for_the_old_one_and_serves() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd-dir");
+    let late = tmp.path().join("late-ps");
+    std::fs::create_dir(&late).unwrap();
+    let ps = late.join("ps");
+    std::fs::write(
+        &ps,
+        "#!/bin/sh\nout=$(PATH=$REAL_PATH ps \"$@\")\nsleep 0.3\nprintf '%s\\n' \"$out\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&ps, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let real_path = std::env::var("PATH").unwrap_or_default();
+    let path = format!("{}:{real_path}", late.display());
+
+    let (_old, c) = start(&dir).await;
+    // The shell tells when its trap is in: TERM ends it at once before that, and then there is nothing to wait for.
+    let ready = tmp.path().join("trap-installed");
+    c.call(
+        "pty_create",
+        json!({"cwd": tmp.path(), "argv": ["sh", "-c", format!("trap '' TERM HUP; touch {}; sleep 30", ready.display())]}),
+    )
+    .await
+    .unwrap();
+    wait_for("the shell's trap", || ready.exists()).await;
+    c.call("shutdown", json!({})).await.unwrap();
+    let mut next = spawn_with(&dir, &[("PATH", &path), ("REAL_PATH", &real_path)]);
+    let mut up = None;
+    for _ in 0..400 {
+        if let Some(status) = next.0.try_wait().unwrap() {
+            panic!("the new daemon ended on start: {status}");
+        }
+        if let Ok(client) = HostClient::connect_dir(&dir, "test").await {
+            up = Some(client);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(up.is_some(), "the new daemon never served");
+}

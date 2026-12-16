@@ -1,0 +1,176 @@
+<!-- The engine a crewmate runs on and, where the engine takes one, its model: chosen here, saved when the field is left. -->
+<script lang="ts">
+	import { Skeleton } from "@codeatlasdev/ui";
+	import { builtinAgent } from "#lib/agentRegistry.ts";
+	import { errText } from "#lib/api.ts";
+	import type { Crewmate } from "#lib/crew.ts";
+	import InlineField from "#lib/crew/profile/InlineField.svelte";
+	import { engineKindOf, modelEditable } from "#lib/crew/profile/engine.ts";
+	import { readyEngines } from "#lib/crew/readyEngines.ts";
+	import { readProviderConfig } from "#lib/crew/remoteAgent.ts";
+	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
+	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
+	import { m } from "#lib/i18n/m.ts";
+
+	let {
+		crewmate,
+		settings,
+		agentLabel,
+		hostKey,
+	}: { crewmate: Crewmate; settings: CrewmateSettings; agentLabel: string; hostKey: string } = $props();
+
+	const editable = $derived(modelEditable(crewmate));
+	const kind = $derived(engineKindOf(crewmate));
+	// Only the engines the server can run right now, and always the one it runs on already. A remote AG-UI engine is
+	// not one of them: it is set up in the crewmate's settings.
+	const switchable = $derived(builtinAgent(kind) !== undefined);
+
+	/** null while the server is asked; an unreachable server leaves only the current engine. */
+	let ready = $state<string[] | null>(null);
+	let readError = $state("");
+	$effect(() => {
+		const key = hostKey;
+		if (!switchable) return;
+		ready = null;
+		readError = "";
+		let live = true;
+		readyEngines(key)
+			.then((r) => live && (ready = r))
+			.catch((e) => {
+				if (!live) return;
+				ready = [];
+				readError = errText(e);
+			});
+		return () => (live = false);
+	});
+	const options = $derived(
+		[...new Set([kind, ...(ready ?? [])])].map((id) => ({ id, label: builtinAgent(id)?.label ?? id })),
+	);
+
+	// The model the server's own custom provider uses, offered as a one-click choice (the provider is per server).
+	let providerModel = $state("");
+	$effect(() => {
+		const key = hostKey;
+		const agent = kind;
+		providerModel = "";
+		if (!modelEditable({ agent, engine: { kind: agent } })) return;
+		let live = true;
+		readProviderConfig(key, agent)
+			.then((p) => live && (providerModel = p?.model ?? ""))
+			.catch(() => {});
+		return () => (live = false);
+	});
+</script>
+
+<section class="card rows">
+	<div class="row">
+		<div class="row-text">
+			<span class="row-label">
+				{m.crew_settings_crewmate_dialog_engine()}
+				<SaveStatus field={settings.engineField} />
+			</span>
+			<span class="row-hint">
+				{#if readError}
+					{m.crew_profile_engine_unreachable({ reason: readError })}
+				{:else if switchable && ready !== null && ready.filter((id) => id !== kind).length === 0}
+					{m.crew_profile_engine_only_one({ name: crewmate.name })}
+				{:else}
+					{m.crew_settings_engine_section_the_coding_agent_that_runs({ name: crewmate.name })}
+				{/if}
+			</span>
+		</div>
+		{#if !switchable}
+			<span class="row-value">{agentLabel}</span>
+		{:else if ready === null}
+			<Skeleton variant="rounded" height={28} width={120} />
+		{:else}
+			<select
+				class="field-select"
+				aria-label={m.crew_settings_crewmate_dialog_engine()}
+				value={kind}
+				disabled={options.length < 2 || settings.engineField.status === "saving"}
+				onchange={(e) => {
+					const el = e.currentTarget;
+					void settings.saveEngine(crewmate, hostKey, el.value).then((ok) => {
+						if (!ok) el.value = kind;
+					});
+				}}
+			>
+				{#each options as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
+			</select>
+		{/if}
+	</div>
+	<div class="row">
+		<div class="row-text">
+			<span class="row-label">
+				{m.crew_settings_engine_section_model()}
+				<SaveStatus field={settings.modelField} />
+			</span>
+			<span class="row-hint">
+				{editable ? m.crew_profile_model_hint() : m.crew_profile_model_fixed()}
+			</span>
+		</div>
+		{#if editable}
+			<div class="model">
+				<InlineField
+					bind:value={settings.model}
+					label={m.crew_settings_engine_section_model()}
+					placeholder={m.crew_profile_model_placeholder()}
+					dirty={settings.model !== settings.modelSaved}
+					onsave={() => void settings.saveModel(crewmate)}
+					onrevert={() => settings.revertModel()}
+				/>
+				{#if providerModel && providerModel !== settings.model}
+					<button
+						class="suggest"
+						onclick={() => {
+							settings.model = providerModel;
+							void settings.saveModel(crewmate);
+						}}
+					>
+						{m.crew_profile_model_use_provider({ model: providerModel })}
+					</button>
+				{/if}
+			</div>
+		{:else if crewmate.engine?.model}
+			<span class="row-value">{crewmate.engine.model}</span>
+		{/if}
+	</div>
+</section>
+
+<style>
+	.model {
+		flex: none;
+		width: 220px;
+		padding-left: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.suggest {
+		align-self: flex-start;
+		border: 0;
+		background: none;
+		padding: 2px 4px;
+		font-size: 11.5px;
+		color: var(--ca-brand-main);
+		cursor: pointer;
+		border-radius: 4px;
+	}
+	.suggest:hover {
+		text-decoration: underline;
+	}
+	.suggest:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 1px;
+	}
+	.field-select {
+		font: inherit;
+		font-size: 13px;
+		padding: 5px 8px;
+		border-radius: 8px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		background: var(--ca-surface-base);
+		color: var(--ca-text-primary);
+	}
+</style>

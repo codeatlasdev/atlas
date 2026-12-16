@@ -22,6 +22,8 @@ use crate::server::Hub;
 const MAX_COMMANDS: usize = 300;
 /// Bytes of output kept per command (the tail: test runners print their verdict last).
 const MAX_OUTPUT: usize = 16 * 1024;
+/// The line an output ends with when the tool reported a failure: no proof of anything, and no creation.
+pub(crate) const FAILURE_MARK: &str = "error: the tool reported a failure";
 
 #[derive(Default)]
 pub(crate) struct Tape(Mutex<HashMap<String, Vec<Ran>>>);
@@ -97,7 +99,7 @@ impl Tape {
             return;
         };
         let text = if is_error {
-            format!("{text}\nerror: the tool reported a failure")
+            format!("{text}\n{FAILURE_MARK}")
         } else {
             text
         };
@@ -115,6 +117,22 @@ impl Tape {
     /// What `task_id` ran so far.
     pub(crate) fn of(&self, task_id: &str) -> Vec<Ran> {
         self.0.lock().get(task_id).cloned().unwrap_or_default()
+    }
+
+    /// The issues and PRs `task_id` created so far (`crew::created`): what its `gh issue create` and `gh pr create`
+    /// printed. Read in place: the outputs are not copied.
+    pub(crate) fn created(&self, task_id: &str) -> Vec<(String, u64)> {
+        self.0.lock().get(task_id).map_or_else(Vec::new, |l| {
+            l.iter()
+                .filter_map(|c| {
+                    Some(crate::crew::created::made_by(
+                        &c.command,
+                        c.output.as_deref()?,
+                    ))
+                })
+                .flatten()
+                .collect()
+        })
     }
 
     /// The task ended (or runs again from scratch): forget its commands.
@@ -176,6 +194,10 @@ pub(crate) fn observe(hub_w: Weak<Hub>) {
             let Some(task_id) = pane_key.rsplit(':').next() else {
                 continue;
             };
+            let Some(crewmate_id) = pane::crewmate_id(pane_key).filter(|c| pane::is_plain_name(c))
+            else {
+                continue;
+            };
             let Some(h) = hub_w.upgrade() else { return };
             if is_step {
                 h.crew.tape.record(
@@ -192,6 +214,8 @@ pub(crate) fn observe(hub_w: Weak<Hub>) {
                     ev["is_error"].as_bool() == Some(true),
                 );
             }
+            // What the call created is kept before the next poll or delivery can ask about it (`crew::created`).
+            crate::crew::created::note(&h, crewmate_id, task_id);
         }
     });
 }
@@ -246,6 +270,25 @@ mod tests {
             t.of("t1")[0].output.as_deref(),
             Some("test result: ok. 3 passed")
         );
+    }
+
+    // Q1 of the review of #1153: an output or an input too large for an event arrives as a marker. The marker is no command and
+    // no output text, so it records nothing and proves nothing (the safe direction: the claim is judged without it).
+    #[test]
+    fn a_marker_input_or_output_records_no_command_and_no_proof() {
+        let marker = json!({"truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        let t = Tape::default();
+        t.record("t1", &json!("bash"), &marker, &Value::Null);
+        assert!(t.of("t1").is_empty(), "a marker is not a command");
+        t.record(
+            "t1",
+            &json!("bash"),
+            &json!({"command": "cargo test"}),
+            &marker,
+        );
+        let ran = t.of("t1");
+        assert_eq!(ran.len(), 1);
+        assert_eq!(ran[0].output, None, "a marker is not test output");
     }
 
     #[test]

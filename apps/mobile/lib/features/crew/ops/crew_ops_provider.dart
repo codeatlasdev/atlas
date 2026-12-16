@@ -3,10 +3,18 @@
 /// crew server behind one) and throws with the server's own message when it refuses.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
+
+import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -89,6 +97,21 @@ final crewVoiceProvider = FutureProvider.autoDispose
       }
     });
 
+/// The shared Rust toolchain of the crew server (`crew_toolchain_status`, `read` scope). Nothing is shown when the
+/// server is an older hostd that has no such command, refuses, or cannot be reached.
+final crewToolchainProvider = FutureProvider.autoDispose
+    .family<CrewToolchain, MacDevice>((ref, device) async {
+      try {
+        return CrewToolchain.fromJson(
+          await callCrew(ref, device, 'crew_toolchain_status'),
+        );
+      } on StateError {
+        return CrewToolchain.unavailable;
+      } on DeviceUnavailable {
+        return CrewToolchain.unavailable;
+      }
+    });
+
 /// Saves [settings] (`crew_settings_set`, `Act` scope) and re-reads them.
 Future<void> saveCrewSettings(
   WidgetRef ref,
@@ -104,6 +127,43 @@ Future<void> saveCrewSettings(
   // Bypass off moves crewmates out of it: their rows are read again.
   ref.invalidate(crewProvider(device));
 }
+
+/// The AG-UI endpoint of [device] (`crew_agui_get`, `Read`); null from a crew server that has none (older hostd).
+final aguiProvider = FutureProvider.autoDispose
+    .family<AguiEndpoint?, MacDevice>((ref, device) async {
+      try {
+        final data = await callCrew(ref, device, 'crew_agui_get');
+        // A server with no AG-UI refuses the command (or a stand-in answers with nothing): no card.
+        return data.containsKey('listener')
+            ? AguiEndpoint.fromJson(data)
+            : null;
+      } on StateError {
+        return null;
+      }
+    });
+
+/// Revokes a token of the AG-UI endpoint (`crew_agui_token_revoke`, `Act` scope): its open streams end at once.
+Future<void> revokeAguiToken(WidgetRef ref, MacDevice device, String id) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crew_agui_token_revoke', {'id': id});
+  if (resp['ok'] != true) {
+    throw StateError(resp['error'] as String? ?? 'the server refused');
+  }
+  ref.invalidate(aguiProvider(device));
+}
+
+/// A crewmate's remote AG-UI agent (`crew_agui_engine_get`, `Read`).
+final aguiEngineProvider = FutureProvider.autoDispose
+    .family<AguiEngine, ({MacDevice device, String crewmateId})>((
+      ref,
+      key,
+    ) async {
+      return AguiEngine.fromJson(
+        await callCrew(ref, key.device, 'crew_agui_engine_get', {
+          'id': key.crewmateId,
+        }),
+      );
+    });
 
 /// Whether each engine of [device] is signed in (`crew_engine_status` with `refresh`: hostd runs each engine's
 /// own status command, bounded, so the row is the truth when the screen opens and after a sign-in).
@@ -148,3 +208,239 @@ Future<void> saveRoutines(
   }
   ref.invalidate(crewProvider(device));
 }
+
+/// What one crewmate has (`capability_list` for it): hostd's own tools and the registered external MCP servers, with
+/// what decided each. `null` from a reply with no `effective`.
+final capabilitiesProvider = FutureProvider.autoDispose
+    .family<CrewmateCapabilities?, ({MacDevice device, String crewmateId})>((
+      ref,
+      key,
+    ) async {
+      final data = await callCrew(ref, key.device, 'capability_list', {
+        'crewmate': key.crewmateId,
+      });
+      return CrewmateCapabilities.fromList(data);
+    });
+
+/// Where this phone keeps the heads it saw of [device]'s audit logs.
+String _pinsKey(MacDevice device) => _auditKey(device, 'pins');
+
+SharedPreferencesAsync? _prefs() {
+  try {
+    return SharedPreferencesAsync();
+  } on StateError {
+    return null; // no platform (tests): the pins are an extra, never a reason to fail a read
+  }
+}
+
+/// The owner-side pins of the audit (R14): ask the server for the head of the crew log and of the crewmate's, give
+/// back the heads this phone remembers, keep what it says. The changes are the logs whose pinned line the server no
+/// longer holds: its history was cut or rewritten since this phone saw it.
+final auditChainProvider = FutureProvider.autoDispose
+    .family<List<ChainChange>, AuditScope>((ref, scope) async {
+      final info = await ref.watch(hostInfoProvider(scope.device).future);
+      if (!info.hasAuditChain) return const [];
+      final prefs = _prefs();
+      final key = _pinsKey(scope.device);
+      final held = decodePins(await prefs?.getString(key));
+      // Every log is pinned on every read; the pins go in batches of what hostd answers.
+      final reply = await askHeads(
+        held,
+        (args) => callCrew(ref, scope.device, 'crew_audit_head', args),
+      );
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final deletions = [
+        for (final d in jsonDecodeList(
+          await prefs?.getString(_deletionsKey(scope.device)),
+        ))
+          '$d',
+      ];
+      final heldLies = [
+        for (final c in jsonDecodeList(
+          await prefs?.getString(_contradictedKey(scope.device)),
+        ))
+          ?ContradictedRec.fromJsonRec(c),
+      ];
+      final judged = await judgePins(
+        reply,
+        held,
+        (next) => callCrew(ref, scope.device, 'crew_audit_head', {
+          'logs': [next.log],
+          'pins': [
+            {'log': next.log, 'seq': next.seq, 'hash': next.hash},
+          ],
+        }),
+        deletions,
+        [
+          for (final a in jsonDecodeList(
+            await prefs?.getString(_acceptedLinesKey(scope.device)),
+          ))
+            ?ContradictedLine.fromJson(a),
+        ],
+        heldLies,
+      );
+      return settleRead(
+        judged: judged,
+        reply: reply,
+        held: held,
+        now: now,
+        heldLies: heldLies,
+        read: (name) async => prefs?.getString(_auditKey(scope.device, name)),
+        write: (name, value) async =>
+            prefs?.setString(_auditKey(scope.device, name), value),
+      );
+    });
+
+/// Where this phone keeps one thing of [device]'s audit pins (`pins`, `deletions`, `gone`, ...).
+String _auditKey(MacDevice device, String name) =>
+    'audit-$name:${device.nodeId}|${device.crewServer ?? ''}';
+
+String _deletionsKey(MacDevice device) => _auditKey(device, 'deletions');
+String _behindShownKey(MacDevice device) => _auditKey(device, 'behind-shown');
+String _noticesKey(MacDevice device) => _auditKey(device, 'notices');
+String _contradictedKey(MacDevice device) => _auditKey(device, 'contradicted');
+String _acceptedLinesKey(MacDevice device) =>
+    _auditKey(device, 'accepted-lines');
+String _goneKey(MacDevice device) => _auditKey(device, 'gone');
+String _keyIdKey(MacDevice device) => _auditKey(device, 'key');
+String _acceptedKey(MacDevice device) => _auditKey(device, 'accepted');
+
+/// The pins dropped by a deletion in the last week, newest first: said on the audit screen, nothing to accept.
+final auditNoticesProvider = FutureProvider.autoDispose
+    .family<List<ChainNotice>, AuditScope>((ref, scope) async {
+      // Read again after every look at the pins (that is what writes them).
+      await ref.watch(auditChainProvider(scope).future);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return decodeNotices(
+        await _prefs()?.getString(_noticesKey(scope.device)),
+        now,
+      );
+    });
+
+/// The logs the last read could not catch up on: said on the audit screen until they do, nothing to accept.
+final auditBehindProvider = FutureProvider.autoDispose
+    .family<List<({String log, int gap})>, AuditScope>((ref, scope) async {
+      await ref.watch(auditChainProvider(scope).future);
+      return [
+        for (final b in jsonDecodeList(
+          await _prefs()?.getString(_behindShownKey(scope.device)),
+        ))
+          if (b is Map && b['log'] is String && b['gap'] is num)
+            (log: b['log'] as String, gap: (b['gap'] as num).toInt()),
+      ];
+    });
+
+/// The histories the person accepted on this phone, newest first.
+final auditAcceptedProvider = FutureProvider.autoDispose
+    .family<List<AcceptedHistory>, AuditScope>((ref, scope) async {
+      return decodeAccepted(
+        await _prefs()?.getString(_acceptedKey(scope.device)),
+      );
+    });
+
+/// The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`; a server that
+/// cannot is not accepted and the warning stays), then this phone forgets the failed pins (the next read pins the
+/// current heads) and keeps what it accepted. A contradicted deletion line is recorded on its own, against the pin this
+/// phone holds of that crewmate's log (old and new head alike), naming the line, the whole list in one call; a line the
+/// server refuses stays an alert and does not stop the others, a row with no pin of that log (it is gone, or was never
+/// pinned) goes by its line alone (the server records it only for a log it does not have), and the pins are never
+/// touched by it.
+Future<void> acceptAuditHistory(
+  WidgetRef ref,
+  AuditScope scope,
+  List<ChainChange> changes,
+) async {
+  final history = [
+    for (final c in changes)
+      if (c.status != 'contradicted') c,
+  ];
+  for (final c in history) {
+    final isKey = c.status == 'key_changed';
+    if (!isKey && (c.headSeq == null || c.headHash == null)) continue;
+    final mux = await requireMuxOf(ref, scope.device);
+    final resp = await mux.call('crew_audit_accept', {
+      if (isKey)
+        'key_id': c.keyId
+      else ...{
+        'log': c.log,
+        'seq': c.seq,
+        'hash': c.hash.isEmpty ? '0' * 64 : c.hash,
+        'new_seq': c.headSeq,
+        'new_hash': c.headHash,
+      },
+    });
+    if (resp['ok'] != true) {
+      throw StateError(resp['error'] as String? ?? 'the server refused');
+    }
+  }
+  // The whole list in one call: the person confirmed it once (see [acceptContradictions]).
+  final accepted = await acceptContradictions(changes, (args) async {
+    final mux = await requireMuxOf(ref, scope.device);
+    final resp = await mux.call('crew_audit_accept', args);
+    if (resp['ok'] != true) {
+      throw StateError(resp['error'] as String? ?? 'the server refused');
+    }
+    return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+  });
+  final done = accepted.done;
+  final prefs = _prefs();
+  final key = _pinsKey(scope.device);
+  final held = decodePins(await prefs?.getString(key));
+  await prefs?.setString(
+    key,
+    encodePins(
+      acceptHistory(
+        held,
+        history,
+        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      ),
+    ),
+  );
+  final goneKey = _goneKey(scope.device);
+  await prefs?.setString(
+    goneKey,
+    jsonEncode([
+      for (final g in jsonDecodeList(await prefs.getString(goneKey)))
+        if (!history.any((c) => c.log == g)) g,
+    ]),
+  );
+  final overflow = changes.any(
+    (c) => c.status == 'contradicted' && c.lineSeq == null,
+  );
+  if (prefs != null && (done.isNotEmpty || overflow)) {
+    await recordAcceptedContradictions(
+      done: done,
+      overflow: overflow,
+      read: (name) => prefs.getString(_auditKey(scope.device, name)),
+      write: (name, value) =>
+          prefs.setString(_auditKey(scope.device, name), value),
+      remove: (name) => prefs.remove(_auditKey(scope.device, name)),
+    );
+  }
+  if (history.any((c) => c.status == 'key_changed')) {
+    await prefs?.remove(_keyIdKey(scope.device));
+  }
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  await prefs?.setString(
+    _acceptedKey(scope.device),
+    encodeAccepted([
+      for (final c in [...history, ...done]) acceptedEntry(c, now),
+      ...decodeAccepted(await prefs.getString(_acceptedKey(scope.device))),
+    ]),
+  );
+  ref.invalidate(auditChainProvider(scope));
+  ref.invalidate(auditAcceptedProvider(scope));
+  if (accepted.error != null) throw StateError(accepted.error!);
+}
+
+/// `crew_audit_verify` for [scope] (a crewmate's log, or every log with no id): read when the person asks.
+final auditVerifyProvider = FutureProvider.autoDispose
+    .family<({List<ChainReport> logs, bool keysExposed}), AuditScope>((
+      ref,
+      scope,
+    ) async {
+      final id = scope.crewmateId;
+      return parseVerify(
+        await callCrew(ref, scope.device, 'crew_audit_verify', {'id': ?id}),
+      );
+    });

@@ -100,7 +100,7 @@ function setup({ text = "", status = STATUS, mode = "hold", unsupported = false 
 }
 
 const box = (t) => t.querySelector("textarea");
-const mic = (t) => t.querySelector("button.pill-mic");
+const mic = (t) => t.querySelector("button.box-mic");
 const chord = (el, type = "keydown") =>
 	el.dispatchEvent(
 		new KeyboardEvent(type, {
@@ -136,7 +136,7 @@ describe("the microphone button", () => {
 			mount(Composer, { target, props: { value: "", placeholder: "m", label: "l", onsend: () => {} } }),
 		);
 		done = () => (unmount(app), target.remove());
-		expect(target.querySelector("button.pill-mic")).toBeNull();
+		expect(target.querySelector("button.box-mic")).toBeNull();
 	});
 });
 

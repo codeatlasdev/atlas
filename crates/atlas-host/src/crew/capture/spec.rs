@@ -83,6 +83,18 @@ pub struct Spec {
     pub reach: Option<Reach>,
 }
 
+/// Where a crewmate that runs in its own network namespace sits (`spawn::netns`): hostd's proxy for its captures listens on the
+/// gateway address, and the block its addresses are cut from is out of reach of every page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetReach {
+    /// The host's end of the crewmate's veth: where the capture proxy listens, and the only host address it may reach.
+    pub gateway: std::net::Ipv4Addr,
+    /// The crewmate's own address: the source of every connection to the proxy.
+    pub peer: std::net::Ipv4Addr,
+    /// The block of every crewmate's `/30` (`198.18.0.0/15`): no page loads another crewmate's address.
+    pub prefix: String,
+}
+
 /// The Linux user a capture is made for: an isolated crewmate's. `uid` is the one whose listening sockets on this
 /// machine the page may load; every other port of this machine and every private network is out of reach.
 #[derive(Clone)]
@@ -103,6 +115,9 @@ pub struct Reach {
     /// Where `capture_sandbox` is recorded.
     #[cfg(unix)]
     pub(crate) audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
+    /// In its own network namespace: its own loopback is the crewmate's, so a page of its dev server on `localhost` needs no
+    /// proxy, and the proxy listens on the gateway ([`NetReach`]). `None`: it shares the host's loopback.
+    pub net: Option<NetReach>,
     /// Run the runner as that crewmate through the spawn helper (`runas`). Always set for a crewmate of a real server;
     /// a test that only exercises the proxy leaves it out.
     #[cfg(unix)]
@@ -145,6 +160,7 @@ impl Reach {
             live: None,
             sandbox_required: false,
             audit: None,
+            net: None,
             runner: None,
         }
     }

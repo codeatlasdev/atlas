@@ -1,0 +1,65 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "messageId": "m-t1-2",
+    "role": "assistant",
+    "type": "TEXT_MESSAGE_START"
+  },
+  {
+    "delta": "I need an answer.",
+    "messageId": "m-t1-2",
+    "type": "TEXT_MESSAGE_CONTENT"
+  },
+  {
+    "messageId": "m-t1-2",
+    "type": "TEXT_MESSAGE_END"
+  },
+  {
+    "outcome": {
+      "interrupts": [
+        {
+          "id": "card:t1",
+          "message": "This task waits for something only its owner can give in Atlas.",
+          "reason": "dev.atlas.owner_action"
+        }
+      ],
+      "type": "interrupt"
+    },
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED"
+  },
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1.2",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "messageId": "m-t1-5",
+    "role": "assistant",
+    "type": "TEXT_MESSAGE_START"
+  },
+  {
+    "delta": "Thanks.",
+    "messageId": "m-t1-5",
+    "type": "TEXT_MESSAGE_CONTENT"
+  },
+  {
+    "messageId": "m-t1-5",
+    "type": "TEXT_MESSAGE_END"
+  },
+  {
+    "outcome": {
+      "type": "success"
+    },
+    "runId": "t1.2",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED"
+  }
+]

@@ -125,15 +125,27 @@ pub(crate) fn forbidden() -> Coded {
 /// The value of the secret `name`: the dictating crewmate's own first, then any crewmate's (the crew's
 /// secrets are its crewmates' secrets: there is no other store).
 fn find_secret(hub: &Hub, name: &str, prefer: Option<&str>) -> Option<String> {
+    find_secret_of(hub, name, prefer).map(|(_, v)| v)
+}
+
+/// [`find_secret`] for a use of the value: hostd reads it on the owner's behalf, and says so in the crewmate's audit
+/// (`secret_read`, `declared_via: "hostd"`), as the secrets of every other path are.
+fn use_secret(hub: &Hub, name: &str, prefer: Option<&str>) -> Option<String> {
+    let (id, value) = find_secret_of(hub, name, prefer)?;
+    crate::crew::secrets::audit_hostd(hub, &id, name, "voice");
+    Some(value)
+}
+
+fn find_secret_of(hub: &Hub, name: &str, prefer: Option<&str>) -> Option<(String, String)> {
     let store = &hub.crew.store;
-    let own = prefer.and_then(|id| store.secret_env(id).remove(name));
+    let own = prefer.and_then(|id| store.secret_value(id, name).map(|v| (id.to_string(), v)));
     own.or_else(|| {
         store
             .list_crewmates()
             .iter()
-            .find_map(|c| store.secret_env(&c.id).remove(name))
+            .find_map(|c| store.secret_value(&c.id, name).map(|v| (c.id.clone(), v)))
     })
-    .filter(|v| !v.is_empty())
+    .filter(|(_, v)| !v.is_empty())
 }
 
 /// The engine this crew uses now: what it chose, else whisper.cpp with the best model installed here.
@@ -251,9 +263,6 @@ impl Transcript {
     }
 }
 
-/// One transcription at a time: the engine uses every core, and two at once would each take twice as long.
-static ENGINE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-
 /// Audio shorter than this is silence, not speech: no engine is run for it (a tap on the mic).
 const MIN_PCM: usize = audio::BYTES_PER_SECOND / 10;
 
@@ -277,7 +286,7 @@ pub(crate) async fn run(
     let label = setting.label();
     let key = match &setting {
         EngineSetting::OpenaiCompatible { key_secret, .. } => Some(
-            find_secret(hub, key_secret, Some(crewmate_id))
+            use_secret(hub, key_secret, Some(crewmate_id))
                 .ok_or_else(|| Failure::from(not_installed()))?,
         ),
         EngineSetting::WhisperCpp { .. } => None,
@@ -300,11 +309,13 @@ pub(crate) async fn run(
         return Ok(done(String::new(), None));
     }
     let _turn = if partial {
-        ENGINE
+        hub.crew
+            .voice_engine
             .try_acquire()
             .map_err(|_| Failure::from("the voice engine is busy"))?
     } else {
-        ENGINE
+        hub.crew
+            .voice_engine
             .acquire()
             .await
             .map_err(|_| Failure::from("the voice engine is stopped"))?

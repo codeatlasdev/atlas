@@ -11,7 +11,6 @@
 //! Each is a file of its own with its own writer (rule 3 of the design note): a secret write never races a
 //! rename, and the file `group_list` reads never holds a secret. A group delete removes the directory.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 
@@ -19,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::groups::{CHANGES, GroupError, valid_id};
 use super::{CrewStore, EngineConfig, Mode};
-use crate::paths::{self, Loaded};
+use crate::paths;
 
 /// Characters of a group's instructions. Not the role's 2000: the group's text is what the whole crew shares.
 pub const MAX_INSTRUCTIONS: usize = 10_000;
@@ -32,7 +31,6 @@ pub const MAX_SECRET_VALUE: usize = 16 * 1024;
 
 pub const INSTRUCTIONS: &str = "instructions.md";
 pub const DEFAULTS: &str = "defaults.json";
-pub const SECRETS: &str = "secrets.json";
 
 /// What a crewmate created in a group starts from. A key that is absent is "no default": the crew's own
 /// rule applies. Applied once, by `crewmate_create`; changing it later changes no existing member.
@@ -211,94 +209,5 @@ impl CrewStore {
         let data = serde_json::to_vec_pretty(&serde_json::json!({ "authors": authors }))
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         paths::write_private(&dir.join(DEFAULTS), &data)
-    }
-
-    // ── secrets ──────────────────────────────────────────────────────────────
-
-    fn read_group_secrets(
-        &self,
-        id: &str,
-    ) -> io::Result<Result<BTreeMap<String, String>, PathBuf>> {
-        let path = self
-            .group_file(id, SECRETS)
-            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e.to_string()))?;
-        Ok(match paths::read_json_or_aside(&path)? {
-            Loaded::Missing => Ok(Default::default()),
-            Loaded::Ok(m) => Ok(m),
-            Loaded::Corrupt(aside) => Err(aside),
-        })
-    }
-
-    /// A group's secrets as environment variables, for the agent of a member (never expose to callers). A
-    /// corrupt file is set aside and logged, and the run goes on without them.
-    pub fn group_secret_env(&self, id: &str) -> BTreeMap<String, String> {
-        match self.read_group_secrets(id) {
-            Ok(Ok(m)) => m,
-            Ok(Err(_)) => Default::default(),
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read the secrets of group {id}: {e}");
-                Default::default()
-            }
-        }
-    }
-
-    /// The names of a group's secrets, sorted. Never a value.
-    pub fn group_secret_names(&self, id: &str) -> Vec<String> {
-        self.group_secret_env(id).into_keys().collect()
-    }
-
-    /// Add or replace one secret of the group. A `secrets.json` that cannot be parsed is an error (and was set
-    /// aside by the read): it holds every other secret of the group and is never rewritten from `{}`.
-    pub fn set_group_secret(&self, id: &str, key: &str, value: &str) -> Result<(), GroupError> {
-        valid_secret_name(key)?;
-        if value.is_empty() || value.len() > MAX_SECRET_VALUE {
-            return Err(invalid(
-                "value",
-                format!("must be 1 to {MAX_SECRET_VALUE} bytes"),
-            ));
-        }
-        let _changes = CHANGES.lock();
-        self.load_group(id)?;
-        let mut secrets = self.editable_secrets(id)?;
-        if !secrets.contains_key(key) && secrets.len() >= MAX_SECRETS {
-            return Err(invalid(
-                "key",
-                format!("a group holds at most {MAX_SECRETS} secrets"),
-            ));
-        }
-        secrets.insert(key.to_string(), value.to_string());
-        let data = serde_json::to_vec(&secrets).map_err(io_invalid)?;
-        self.write_group_file(id, SECRETS, &data)
-    }
-
-    /// Remove one secret of the group; `false` when it had none of that name.
-    pub fn delete_group_secret(&self, id: &str, key: &str) -> Result<bool, GroupError> {
-        let _changes = CHANGES.lock();
-        self.load_group(id)?;
-        let mut secrets = self.editable_secrets(id)?;
-        if secrets.remove(key).is_none() {
-            return Ok(false);
-        }
-        if secrets.is_empty() {
-            self.remove_group_file(id, SECRETS)?;
-        } else {
-            let data = serde_json::to_vec(&secrets).map_err(io_invalid)?;
-            self.write_group_file(id, SECRETS, &data)?;
-        }
-        Ok(true)
-    }
-
-    fn editable_secrets(&self, id: &str) -> Result<BTreeMap<String, String>, GroupError> {
-        match self.read_group_secrets(id)? {
-            Ok(m) => Ok(m),
-            Err(aside) => Err(GroupError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "secrets.json is unreadable and was kept as {}; set the secrets again",
-                    aside.display()
-                ),
-            ))),
-        }
     }
 }

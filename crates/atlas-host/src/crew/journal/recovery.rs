@@ -40,6 +40,9 @@ pub(crate) fn check_of(action: &str) -> Check {
         super::classify::DELEGATE => Check::Look(
             "list what you delegated (the my_tasks tool, or task_status with the task id) and use the task that exists instead of delegating again",
         ),
+        super::classify::MCP => Check::Look(
+            "look at the result in the external service itself (with the server's read tools) before you call its tool again: the call may have taken effect",
+        ),
         "http_put" => Check::Repeatable("the method repeats without harm (PUT, DELETE)"),
         _ => Check::Unknown,
     }

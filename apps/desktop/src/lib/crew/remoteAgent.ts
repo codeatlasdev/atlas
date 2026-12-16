@@ -20,8 +20,11 @@ import {
 	DEFAULT_SUMMARY_MODEL,
 	OMP_PROVIDER_ENV,
 	OPENCODE_PROVIDER_ENV,
+	parseProviderConfig,
 	type ApiFormat,
+	type SavedProvider,
 } from "#lib/crew/providerConfig.ts";
+import { b64decode } from "#lib/b64.ts";
 
 /** hostd's agent-env dir on a crew server, as shell text (never quoted away, so `$HOME` expands). */
 const AGENT_ENV_DIR = "$HOME/.atlas/agent-env";
@@ -127,6 +130,22 @@ export async function saveProviderConfig(hostKey: string, agentId: string, p: Pr
 	}
 }
 
+/**
+ * The custom provider saved on a crew server for `agentId`, or null when there is none. Only the gateway URL, format
+ * and model come back: the commands drop the key's own line, so it never crosses the wire.
+ */
+export async function readProviderConfig(hostKey: string, agentId: string): Promise<SavedProvider | null> {
+	const read: Record<string, string> = {
+		omp: `cat "$HOME/.omp/agent/models.yml"`,
+		claude: `grep '^ANTHROPIC_BASE_URL=' "${AGENT_ENV_DIR}/claude.env"`,
+		codex: `cat "$HOME/.codex/config.toml"`,
+		opencode: `grep -v apiKey "$HOME/.config/opencode/opencode.json"`,
+	};
+	if (!read[agentId]) return null;
+	const r = (await runOnServer(hostKey, `${read[agentId]} 2>/dev/null; true`)) as { stdout?: string };
+	return parseProviderConfig(agentId, r.stdout ? b64decode(r.stdout) : "");
+}
+
 /** One-shot prompt per engine that proves the configured gateway answers end to end. */
 function connectionCheckCommand(agentId: string, model: string): string | null {
 	switch (agentId) {
@@ -175,4 +194,42 @@ export async function probeProvider(baseUrl: string, apiKey: string): Promise<{ 
 			? m.crew_workspace_provider_connected_models({ count: models.length })
 			: m.crew_workspace_integrations_catalog_connected(),
 	};
+}
+
+/**
+ * Whether the crew server can read the git repository at `url` (`git ls-remote`, never a prompt for a password): a typed
+ * URL is checked where the crewmate will clone it, so a private repository or a typo is found now, not on its first task.
+ */
+export async function checkGitAccess(
+	hostKey: string,
+	url: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+	const r = (await invokeHost("exec", {
+		host: hostKey,
+		cwd: "/",
+		argv: ["git", "ls-remote", "--exit-code", "--quiet", url, "HEAD"],
+		env: { GIT_TERMINAL_PROMPT: "0" },
+		timeout_ms: 20000,
+	})) as { code: number | null; stderr?: string; timed_out?: boolean };
+	if (r.code === 0) return { ok: true };
+	const err = r.stderr ? b64decode(r.stderr).trim() : "";
+	const reason = r.timed_out
+		? m.crew_recruit_error_project_git_timeout()
+		: err.split("\n").pop() || `git exited with ${r.code}`;
+	return { ok: false, reason };
+}
+
+/** The GitHub repositories the server's `gh` can see (`owner/name`, newest first); empty when `gh` is not signed in there. */
+export async function listServerRepos(hostKey: string): Promise<string[]> {
+	const r = (await invokeHost("exec", {
+		host: hostKey,
+		cwd: "/",
+		argv: ["gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner", "--jq", ".[].nameWithOwner"],
+		timeout_ms: 20000,
+	})) as { code: number | null; stdout?: string };
+	if (r.code !== 0 || !r.stdout) return [];
+	return b64decode(r.stdout)
+		.split("\n")
+		.map((l) => l.trim())
+		.filter(Boolean);
 }

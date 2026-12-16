@@ -63,7 +63,6 @@
 	"settings_agents_crew_replay": "Button that replays the Atlas Crew introduction, in Settings > Atlas Crew.",
 	"settings_agents_crew_replay_description": "Help line of the replay onboarding row in Settings > Atlas Crew. Same sentence as settings_registry_crew_crew_onboarding_description.",
 	"settings_agents_crew_replay_onboarding": "Label of the row that replays the Atlas Crew introduction, in Settings > Atlas Crew. Same wording as settings_registry_crew_crew_onboarding_label.",
-	"settings_agents_crew_status": "Label of the row that shows whether a crew server is reachable, in Settings > Atlas Crew.",
 	"settings_agents_crew_status_offline": "Status text of a crew server that Atlas cannot reach, in Settings > Atlas Crew. i18n-distinct: crew_workspace_status_offline is the state of a crewmate, not of a server.",
 	"settings_agents_crew_status_online": "Status text of a crew server that Atlas reaches, in Settings > Atlas Crew. i18n-distinct: crew_onboarding_ready_hero_online is a tooltip of an illustration.",
 	"settings_agents_crew_summary_model": "Accessible name of the field that holds the summary model of short replies for one crew server.",

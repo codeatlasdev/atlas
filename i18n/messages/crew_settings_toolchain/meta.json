@@ -1,0 +1,15 @@
+{
+	"crew_settings_toolchain_row_address_hint": "Hint under the address field. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_admin_ssh_address": "Aria label of the field for the administrator ssh address. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_description": "Description of the row. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_install": "Button that installs what a project pins. channel is 1.100.0. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_install_log": "Aria label of the install log. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_installed": "Lists the installed toolchains, names like 1.100.0-x86_64-unknown-linux-gnu. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_installing": "Button while the install runs. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_label": "Label of the row. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_lacks_channel": "A project pins a channel the server lacks. channel is 1.100.0. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_lacks_parts": "A project's pin lacks components or targets. parts is a comma list such as clippy, aarch64-apple-darwin. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_met": "A project's pin is met. channel is 1.100.0. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_none": "State when the shared Rust home has no toolchain. Settings > Atlas Crew > a server: the Rust toolchain row",
+	"crew_settings_toolchain_row_sudo_password": "Placeholder and aria label of the sudo password field. Settings > Atlas Crew > a server: the Rust toolchain row"
+}

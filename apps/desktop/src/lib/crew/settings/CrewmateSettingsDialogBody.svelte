@@ -1,40 +1,46 @@
 <script lang="ts">
 	/**
-	 * CrewmateSettingsDialog: large split-layout dialog replacing the profile drawer. The shell owns the section nav,
-	 * the pane head and the section switch; each section is its own component, state and saves live in
-	 * settings.svelte.ts (autosaved fields) and crew/providerForm.svelte.ts (explicit Save / Test).
+	 * CrewmateSettingsDialog: the deep settings of a crewmate (automations, engine, memory, usage, audit...), opened
+	 * from its profile (`crew/profile/CrewmateProfile.svelte`, which owns the name, role, project and behaviour). The
+	 * shell owns the section nav, the pane head and the section switch; each section is its own component, state and
+	 * saves live in the profile's `CrewmateSettings` (settings.svelte.ts, autosaved fields) and
+	 * crew/providerForm.svelte.ts (explicit Save / Test).
 	 * All fields autosave: selects on change, text fields on blur / Cmd+Enter.
 	 */
-	import { Dialog, toast } from "@codeatlasdev/ui";
+	import { Dialog } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
-	import { errText } from "#lib/api.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
-	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
-	import { normalizeLook, type CrewmateLook } from "#lib/crew/look.ts";
-	import { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
-	import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
+	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
+	import type { SectionId } from "#lib/crew/settings/dialogSections.ts";
 	import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 	import SettingsNav from "#lib/crew/settings/SettingsNav.svelte";
-	import GeneralSection from "#lib/crew/settings/GeneralSection.svelte";
 	import AutomationsSection from "#lib/crew/settings/AutomationsSection.svelte";
 	import EngineSection from "#lib/crew/settings/EngineSection.svelte";
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import CapabilitiesSection from "#lib/crew/settings/CapabilitiesSection.svelte";
+	import SecretsSection from "#lib/crew/settings/SecretsSection.svelte";
+	import DryRunSection from "#lib/crew/settings/DryRunSection.svelte";
+	import { hasDryRun } from "#lib/crew/dryRun.ts";
+	import { hostCall } from "#lib/host.ts";
+	import OrgSection from "#lib/crew/settings/OrgSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
-	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+	import { handleContextAction } from "#lib/crew/workspace/actions.svelte.ts";
 
 	interface Props {
 		open?: boolean;
+		/** The profile's settings state: the dialog edits the same memory, usage and automations the profile shows. */
+		settings: CrewmateSettings;
+		/** The section it opens on. */
+		section?: SectionId;
 	}
 
-	let { open = $bindable(false) }: Props = $props();
+	let { open = $bindable(false), settings, section = "automations" }: Props = $props();
 
 	const crewmate = $derived(crew.selectedCrewmate);
-	const settings = new CrewmateSettings();
-	const provider = new ProviderForm();
 
 	const agentLabel = $derived(
 		crewmate
@@ -47,19 +53,35 @@
 
 	// ─── section nav ──────────────────────────────────────────────────────────
 
-	type SectionId = "general" | "automations" | "engine" | "memory" | "usage" | "audit";
+	let dryRunCap = $state(false);
+	$effect(() => {
+		if (!open || !crew.selected) return;
+		const key = crew.selected.hostKey;
+		hostCall("info", key ? { host: key } : {})
+			.then((info) => (dryRunCap = hasDryRun(info)))
+			.catch(() => (dryRunCap = false));
+	});
 
 	const sections = $derived([
-		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },
 		{ id: "automations" as SectionId, label: m.crew_settings_crewmate_dialog_automations() },
 		...(isBuiltinAgent(crewmate?.agent)
 			? [{ id: "engine" as SectionId, label: m.crew_settings_crewmate_dialog_engine() }]
 			: []),
+		// Teams, who it reports to and its charter (#698): only on a crew server that has them.
+		...(crew.orgCapOf(crew.selected?.hostKey ?? "")
+			? [{ id: "organization" as SectionId, label: m.crew_org_settings_title() }]
+			: []),
+		...(crew.servers.find((h) => h.key === (crew.selected?.hostKey ?? ""))?.capabilitiesCap
+			? [{ id: "tools" as SectionId, label: m.crew_capabilities_nav() }]
+			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
+		{ id: "secrets" as SectionId, label: m.crew_settings_crewmate_dialog_secrets() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
 		{ id: "audit" as SectionId, label: m.crew_settings_crewmate_dialog_audit() },
+		// Only on a crew server that can rehearse a change (`crew_dry_run`).
+		...(dryRunCap ? [{ id: "preview" as SectionId, label: m.crew_dry_run_title() }] : []),
 	]);
-	let activeSection = $state<SectionId>("general");
+	let activeSection = $state<SectionId>("automations");
 	const activeLabel = $derived(
 		sections.find((s) => s.id === activeSection)?.label ?? m.crew_settings_crewmate_dialog_settings(),
 	);
@@ -73,46 +95,25 @@
 		requestAnimationFrame(() => navItemEls[i]?.focus({ focusVisible: false } as FocusOptions));
 	});
 
-	// Every open starts from the crewmate's current values on the General section.
+	// Every open starts on the section it was asked for.
 	let prevOpen = false;
 	$effect(() => {
-		if (open && !prevOpen && crewmate) {
-			activeSection = "general";
-			settings.open(crewmate);
-			provider.reset();
+		if (open && !prevOpen) {
+			activeSection = section;
 		}
 		prevOpen = open;
 	});
 
-	// ─── look + delete ────────────────────────────────────────────────────────
+	// ─── delete ───────────────────────────────────────────────────────────────
 
-	let editingLook = $state<CrewmateLook | null>(null);
-	let lookEditorOpen = $state(false);
-
-	async function saveLook(newLook: CrewmateLook) {
-		if (!crew.selected || !crewmate) return;
-		try {
-			await crew.updateCrewmate(crew.selected.hostKey, crewmate.id, { look: newLook });
-		} catch (e) {
-			toast.error(errText(e));
-		}
-	}
-
+	// The one delete path of the app: the same question (it says when a running task is cancelled first) and the same
+	// failure text as the crewmate's menu.
 	async function deleteCrewmate() {
 		if (!crew.selected || !crewmate) return;
-		if (
-			!(await confirmDialog(m.crew_settings_crewmate_dialog_delete_confirm({ name: crewmate.name }), {
-				confirmLabel: m.common_action_delete(),
-				destructive: true,
-			}))
-		)
-			return;
-		try {
-			await crew.deleteCrewmate(crew.selected.hostKey, crewmate.id);
-			open = false;
-		} catch (e) {
-			toast.error(errText(e));
-		}
+		const { hostKey } = crew.selected;
+		const id = crewmate.id;
+		await handleContextAction(hostKey, id, "delete");
+		if (!crew.servers.find((h) => h.key === hostKey)?.crewmates.some((c) => c.id === id)) open = false;
 	}
 </script>
 
@@ -136,10 +137,6 @@
 			closing={!open}
 			{agentLabel}
 			{serverName}
-			oneditlook={() => {
-				editingLook = normalizeLook(crewmate.look, crewmate.id);
-				lookEditorOpen = true;
-			}}
 			ondelete={() => void deleteCrewmate()}
 		/>
 
@@ -151,30 +148,28 @@
 				</button>
 			</header>
 			<div class="settings-pane">
-				{#if activeSection === "general"}
-					<GeneralSection {crewmate} {settings} />
-				{:else if activeSection === "automations"}
+				{#if activeSection === "automations"}
 					<AutomationsSection {crewmate} {settings} />
 				{:else if activeSection === "engine"}
-					<EngineSection {crewmate} {agentLabel} {provider} />
+					<EngineSection {crewmate} {agentLabel} />
+				{:else if activeSection === "organization"}
+					<OrgSection {crewmate} />
+				{:else if activeSection === "tools"}
+					<CapabilitiesSection {crewmate} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
+				{:else if activeSection === "secrets"}
+					<SecretsSection {crewmate} />
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
+				{:else if activeSection === "preview"}
+					<DryRunSection {crewmate} />
 				{:else}
 					<UsageSection {crewmate} {settings} />
 				{/if}
 			</div>
 		</div>
 	</Dialog>
-
-	<!-- Outside <Dialog> to avoid animation trapping (same pattern as CrewmateEditor in CrewmateView). -->
-	<CrewmateEditor
-		bind:open={lookEditorOpen}
-		look={editingLook ?? normalizeLook(crewmate.look, crewmate.id)}
-		seed={crewmate.id}
-		onsave={saveLook}
-	/>
 {/if}
 
 <style>

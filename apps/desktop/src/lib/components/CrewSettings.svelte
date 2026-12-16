@@ -1,22 +1,30 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { clock } from "#lib/clock.svelte.ts";
 	import { Button, Switch, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
 	import Row from "#lib/settings/Row.svelte";
-	import PairQr from "#lib/components/PairQr.svelte";
+	import AguiRows from "#lib/crew/settings/AguiRows.svelte";
 	import BrowsersRow from "#lib/crew/settings/BrowsersRow.svelte";
+	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
+	import ServerRow from "#lib/crew/settings/ServerRow.svelte";
+	import ToolchainRow from "#lib/crew/settings/ToolchainRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
+	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
+	import SoundRow from "#lib/crew/settings/SoundRow.svelte";
+	import ResourcesRows from "#lib/crew/settings/ResourcesRows.svelte";
 	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
 	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
+	import { crewLife } from "#lib/crew/life.svelte.ts";
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
-	import { secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
+	import CapabilityServersCard from "#lib/crew/settings/CapabilityServersCard.svelte";
+	import ProviderCard from "#lib/crew/settings/ProviderCard.svelte";
+	import KnowledgeCard from "#lib/crew/settings/KnowledgeCard.svelte";
 	import { formatBytes } from "#lib/viewers/kind.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import {
@@ -34,16 +42,11 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
-	type Device = { node_id: string; name: string; revoked: boolean };
-
 	let hostIntegrations = $state<Record<string, AgentIntegration[]>>({});
-	let pairings = $state<Record<string, { p: PairStart; at: number } | null>>({});
-	let hostDevices = $state<Record<string, Device[]>>({});
 	let crewSettings = $state<Record<string, CrewServerSettings>>({});
 	let memoryBudget = $state<Record<string, MemoryBudget | null>>({});
 	let crewSettingsSaving = $state<Record<string, boolean>>({});
 	let pausing = $state<Record<string, boolean>>({});
-	let now = $state(Date.now());
 	let addServer = $state("");
 	let addName = $state("");
 	let adding = $state(false);
@@ -51,17 +54,13 @@
 	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
 
 	async function loadHost(key: string) {
-		const [intResult, devResult, crewResult, budgetResult] = await Promise.allSettled([
+		const [intResult, crewResult, budgetResult] = await Promise.allSettled([
 			crew.getServerIntegrations(key),
-			hostCall<{ devices: Device[] }>("mobile_devices", { host: key }),
 			loadCrewSettings(key),
 			loadMemoryBudget(key),
 		]);
 		if (intResult.status === "fulfilled") {
 			hostIntegrations = { ...hostIntegrations, [key]: intResult.value };
-		}
-		if (devResult.status === "fulfilled") {
-			hostDevices = { ...hostDevices, [key]: devResult.value.devices };
 		}
 		if (crewResult.status === "fulfilled") {
 			crewSettings = { ...crewSettings, [key]: crewResult.value };
@@ -75,26 +74,7 @@
 		for (const h of remoteServers) {
 			void loadHost(h.key).catch(() => {});
 		}
-		const off = clock.every(1000, () => {
-			now = Date.now();
-			// Keep QR codes ticking; poll for new pairings while a code is live.
-			for (const [key, p] of Object.entries(pairings)) {
-				if (p && secondsLeft(p.p, p.at, now) > 0) {
-					void loadHost(key).catch(() => {});
-				}
-			}
-		});
-		return off;
 	});
-
-	async function startPair(key: string) {
-		try {
-			const p = await hostCall<PairStart>("mobile_pair_start", { host: key });
-			pairings = { ...pairings, [key]: { p, at: Date.now() } };
-		} catch (e) {
-			toast.error(errText(e));
-		}
-	}
 
 	async function doAddServer() {
 		const target = addServer.trim();
@@ -168,16 +148,9 @@
 {#each remoteServers as h (h.key)}
 	{@const online = crew.serverOk(h.key)}
 	{@const integrations = hostIntegrations[h.key] ?? []}
-	{@const devices = (hostDevices[h.key] ?? []).filter((d) => !d.revoked)}
-	{@const pairing = pairings[h.key] ?? null}
-	{@const left = pairing ? secondsLeft(pairing.p, pairing.at, now) : 0}
 
 	<Group title={h.name}>
-		<Row id="crew-status-{h.key}" label={m.settings_agents_crew_status()}>
-			<span class="status" class:online>
-				{online ? m.settings_agents_crew_status_online() : m.settings_agents_crew_status_offline()}
-			</span>
-		</Row>
+		<ServerRow hostKey={h.key} name={h.name} />
 
 		<Row
 			id="crew-paused-{h.key}"
@@ -209,28 +182,6 @@
 				</div>
 			</Row>
 		{/if}
-
-		<Row id="crew-phones-{h.key}" label={m.settings_agents_paired_phones()} stack>
-			{#if devices.length > 0}
-				<div class="devices">
-					{#each devices as d (d.node_id)}
-						<span class="device">{d.name}</span>
-					{/each}
-				</div>
-			{:else}
-				<span class="empty">{m.settings_agents_crew_phones_empty()}</span>
-			{/if}
-			{#snippet below()}
-				<div class="pair-row">
-					<Button size="sm" onclick={() => startPair(h.key)}>
-						{pairing && left > 0 ? m.mobile_pair_card_new_code() : m.mobile_pair_card_pair_another()}
-					</Button>
-				</div>
-				{#if pairing}
-					<PairQr {pairing} {now} />
-				{/if}
-			{/snippet}
-		</Row>
 
 		{@const cs = crewSettings[h.key]}
 		{#if cs}
@@ -321,8 +272,12 @@
 				/>
 			</Row>
 			<BrowsersRow hostKey={h.key} />
+			<ToolchainRow hostKey={h.key} />
 			<TelegramRow hostKey={h.key} />
+			<DigestRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
+			<ResourcesRows hostKey={h.key} />
+			<AguiRows hostKey={h.key} />
 		{/if}
 
 		<Row
@@ -336,8 +291,13 @@
 		</Row>
 	</Group>
 
+	<DevicesBlock hostKey={h.key} name={h.name} />
+
 	{#if online}
+		<CapabilityServersCard hostKey={h.key} />
 		<GithubAppCard hostKey={h.key} serverName={h.name} />
+		<ProviderCard hostKey={h.key} serverName={h.name} />
+		<KnowledgeCard hostKey={h.key} />
 	{/if}
 {/each}
 
@@ -410,6 +370,24 @@
 	</Row>
 </Group>
 
+<Group title={m.crew_settings_celebrations_title()}>
+	<Row
+		id="crew-celebrations"
+		label={m.crew_settings_celebrations_label()}
+		description={m.crew_settings_celebrations_hint()}
+	>
+		<Switch
+			aria-label={m.crew_settings_celebrations_label()}
+			checked={crewLife.celebrations}
+			onchange={(v) => crewLife.setCelebrations(v)}
+		/>
+	</Row>
+</Group>
+
+<Group title={m.crew_settings_sounds()}>
+	<SoundRow />
+</Group>
+
 <Group title={m.settings_agents_crew_onboarding()}>
 	<Row
 		id="crew-onboarding"
@@ -434,9 +412,6 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
-	.status.online {
-		color: var(--ca-semantic-success);
-	}
 	.status.over {
 		color: var(--ca-semantic-error);
 	}
@@ -451,22 +426,6 @@
 	}
 	.integration.ok {
 		color: var(--ca-text-primary);
-	}
-	.devices {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.device {
-		font-size: 12px;
-		color: var(--ca-text-primary);
-	}
-	.empty {
-		font-size: 12px;
-		color: var(--ca-text-tertiary, var(--ca-text-secondary));
-	}
-	.pair-row {
-		margin-top: 8px;
 	}
 	.add-form {
 		display: flex;

@@ -139,11 +139,12 @@ describe("role kits", () => {
 		}
 	});
 
-	it("ships the six requested roles", () => {
+	it("ships the roles, including the ones a recruit answer dresses the crewmate in", () => {
 		expect(ROLE_KITS.map((k) => k.label)).toEqual([
 			"Captain",
 			"Sales",
 			"Reviewer",
+			"Fixer",
 			"Lookout",
 			"Scribe",
 			"Lighthouse keeper",

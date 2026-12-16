@@ -27,7 +27,7 @@ use super::guard::{self, OVERRIDE, RETRY};
 use super::outcome::finish_task;
 use crate::crew::actor::Actor;
 use crate::crew::gitrun::Git;
-use crate::crew::profile::toolchain::{Missing, agent_path};
+use crate::crew::profile::toolchain::{Missing, RustGap, agent_path};
 use crate::crew::profile::{self, Profile};
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
 use crate::crew::triggers;
@@ -37,8 +37,9 @@ use crate::server::Hub;
 enum Blocked {
     /// The file is there and cannot be used.
     Invalid(String),
-    /// Programs of the `toolchain` that are not installed.
-    Tools(Vec<Missing>),
+    /// Programs of the `toolchain` that are not installed, and what the project's pinned Rust toolchain lacks in the
+    /// server's shared home. At least one of the two is not empty.
+    Tools(Vec<Missing>, Option<RustGap>),
     /// The `gate` carries its own `atlas run` wrapper, which the `gate` tool already adds.
     Gate(String),
 }
@@ -47,7 +48,7 @@ impl Blocked {
     fn code(&self) -> &'static str {
         match self {
             Blocked::Invalid(_) => "profile_invalid",
-            Blocked::Tools(_) => "toolchain_missing",
+            Blocked::Tools(..) => "toolchain_missing",
             Blocked::Gate(_) => "profile_gate_queued",
         }
     }
@@ -60,16 +61,17 @@ impl Blocked {
                 path = profile::PATH,
                 error = error.as_str()
             )],
-            Blocked::Tools(tools) => tools
+            Blocked::Tools(tools, rust) => rust
                 .iter()
-                .map(|m| {
+                .map(rust_reason)
+                .chain(tools.iter().map(|m| {
                     atlas_i18n::t!(
                         "cmd_hostd_profile_tool_missing",
                         path = profile::PATH,
                         tool = m.tool.as_str(),
                         command = m.command.as_str()
                     )
-                })
+                }))
                 .collect(),
             Blocked::Gate(gate) => vec![atlas_i18n::t!(
                 "cmd_hostd_profile_gate_queued",
@@ -82,12 +84,48 @@ impl Blocked {
     fn audit(&self) -> serde_json::Value {
         match self {
             Blocked::Invalid(error) => json!({"code": self.code(), "error": error}),
-            Blocked::Tools(tools) => json!({
-                "code": self.code(),
-                "tools": tools.iter().map(|m| json!({"tool": m.tool, "command": m.command})).collect::<Vec<_>>(),
-            }),
+            Blocked::Tools(tools, rust) => {
+                let mut fields = json!({
+                    "code": self.code(),
+                    "tools": tools.iter().map(|m| json!({"tool": m.tool, "command": m.command})).collect::<Vec<_>>(),
+                });
+                if let Some(gap) = rust {
+                    fields["rust"] = json!({
+                        "file": gap.file,
+                        "channel": gap.pin.channel,
+                        "toolchain": gap.missing.toolchain,
+                        "components": gap.missing.components,
+                        "targets": gap.missing.targets,
+                        "fix": gap.pin.sync_command(),
+                    });
+                }
+                fields
+            }
             Blocked::Gate(gate) => json!({"code": self.code(), "gate": gate}),
         }
+    }
+}
+
+/// What the owner reads for a Rust pin the server's shared toolchain does not meet: what is missing and the command that
+/// installs it.
+fn rust_reason(gap: &RustGap) -> String {
+    let (file, channel) = (gap.file, gap.pin.channel.as_str());
+    let command = gap.pin.sync_command();
+    if gap.missing.toolchain {
+        atlas_i18n::t!(
+            "cmd_hostd_profile_rust_missing",
+            file = file,
+            channel = channel,
+            command = command.as_str()
+        )
+    } else {
+        atlas_i18n::t!(
+            "cmd_hostd_profile_rust_parts_missing",
+            file = file,
+            channel = channel,
+            parts = gap.missing.names().as_str(),
+            command = command.as_str()
+        )
     }
 }
 
@@ -120,7 +158,16 @@ pub(super) async fn start(
         return Some(String::new());
     }
     let work = Path::new(work_dir);
-    let path = agent_path(hub.crew.store.isolated(&crewmate.id).is_some());
+    let isolated = hub.crew.store.isolated(&crewmate.id).is_some();
+    let path = agent_path(isolated);
+    // The shared Rust home exists only on a server whose crewmates are their own users: any other crewmate runs the
+    // crew user's own rustup, which installs what a pin needs for that one user.
+    let rustup_home = hub
+        .crew
+        .store
+        .isolation()
+        .filter(|_| isolated)
+        .map(|s| s.rustup_home.clone());
     // A task a restart brought back to the card of another step (a question the agent asked) is not asked again:
     // the agent already started. Only the rules go back in force.
     let on_other_card =
@@ -130,9 +177,14 @@ pub(super) async fn start(
         let blocked = match &read {
             Err(e) => Some(Blocked::Invalid(e.clone())),
             Ok(Some(p)) => {
-                let missing = p.missing_tools(&path);
-                if !missing.is_empty() {
-                    Some(Blocked::Tools(missing))
+                let rust = rustup_home
+                    .as_deref()
+                    .and_then(|home| p.rust_gap(work, home));
+                let missing = p.missing_tools(&path, rust.as_ref());
+                // A pin the server's shared home meets blocks nothing: it only stood in for the Rust entries.
+                let rust = rust.filter(|g| !g.missing.is_empty());
+                if !missing.is_empty() || rust.is_some() {
+                    Some(Blocked::Tools(missing, rust))
                 } else {
                     p.queued_gate().map(|g| Blocked::Gate(g.to_string()))
                 }
@@ -161,7 +213,7 @@ pub(super) async fn start(
                 // Without the toolchain check, or without the gate; the file's rules and prompt stay when the file
                 // itself is fine.
                 let profile = match blocked {
-                    Blocked::Tools(_) => read.ok().flatten(),
+                    Blocked::Tools(..) => read.ok().flatten(),
                     Blocked::Gate(_) => read.ok().flatten().map(|p| Profile { gate: None, ..p }),
                     Blocked::Invalid(_) => None,
                 };

@@ -38,3 +38,23 @@ describe("projectForServer", () => {
 		});
 	});
 });
+
+// Live check of the recruit flow: hostd lists a crewmate's project as `{kind, url}` or `{kind, path}`, never with a
+// `name`, so every client that read `project.name` showed no project: the empty thread's starters never named it and the
+// sidebar never grouped crewmates by project. The shape below is what the real hostd writes (crewmate_list.json).
+describe("projectName", () => {
+	test("names a project from what hostd lists: the repo of a git URL, the folder of a path", async () => {
+		const { projectName } = await import("./projectRef.ts");
+		const { default: list } = await import("../../../../../testdata/crew/crewmate_list.json", {
+			with: { type: "json" },
+		});
+		const listed = list.crewmates.map((c) => c.project).filter(Boolean);
+		expect(listed.length).toBeGreaterThan(0);
+		expect(listed.every((p) => p.name === undefined)).toBe(true);
+		expect(listed.map(projectName)).toEqual(["atlas"]);
+		expect(projectName({ kind: "path", path: "/srv/demo-app/" })).toBe("demo-app");
+		expect(projectName({ kind: "git", url: "git@github.com:o/my-repo.git" })).toBe("my-repo");
+		expect(projectName({ kind: "path", name: "Shown name", path: "/srv/x" })).toBe("Shown name");
+		expect(projectName(undefined)).toBeNull();
+	});
+});

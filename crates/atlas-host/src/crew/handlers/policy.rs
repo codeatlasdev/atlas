@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::crew::actor::Actor;
+use crate::crew::approval::owner_only;
 use crate::crew::budget::Limits as Budget;
 use crate::crew::notify::policy::Policy;
 use crate::crew::policy::delegation::Delegation;
@@ -14,9 +15,7 @@ use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
 
 fn refuse_crewmate(origin: &str) -> Result<(), Failure> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can read or change the policy".into());
-    }
+    owner_only(origin, "read or change the policy")?;
     Ok(())
 }
 
@@ -42,13 +41,20 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
                     format!("{id:?} is not a project key (github.com/<owner>/<repo>)"),
                 )
             }),
+        ("team", Some(id)) => {
+            // `exists`: a write for a team nobody has would leave a file nothing reads.
+            if !valid_id(id) || (exists && hub.crew.store.find_team(id).is_none()) {
+                return Err(bad("id", "not_found", format!("team {id} not found")));
+            }
+            Ok(Scope::Team(id.to_string()))
+        }
         ("crewmate", Some(id)) => {
             if !valid_id(id) || (exists && hub.crew.store.load_crewmate(id).is_err()) {
                 return Err(bad("id", "not_found", format!("crewmate {id} not found")));
             }
             Ok(Scope::Crewmate(id.to_string()))
         }
-        ("project" | "crewmate", None) => Err(bad(
+        ("project" | "team" | "crewmate", None) => Err(bad(
             "id",
             "missing",
             format!("the {scope} policy needs an id"),
@@ -56,7 +62,7 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
         _ => Err(bad(
             "scope",
             "invalid",
-            format!("scope is crew, project or crewmate, not {scope:?}"),
+            format!("scope is crew, project, team or crewmate, not {scope:?}"),
         )),
     }
 }
@@ -75,6 +81,13 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         ),
         policy::Loaded::Unreadable(e) => (vec![], None, None, None, None, Some(e)),
     };
+    // Its own file (`approvals.json`), carried by the crew scope only.
+    let approvals = serde_json::to_value(if matches!(scope, Scope::Crew) {
+        hub.crew.policy.load_approvals().unwrap_or_default()
+    } else {
+        Default::default()
+    })
+    .unwrap_or_else(|_| json!({}));
     let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let budget =
         serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({}));
@@ -104,6 +117,9 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         // Only the crew's file carries it: `{}` when it holds no section, then every delegation is held for the owner
         // (`crew::delegation`).
         "delegation": delegation,
+        // Only the crew's file carries it: `{}` when it holds no section, then a held call waits as the defaults say
+        // (`crew::runner::suspend`).
+        "approvals": approvals,
         // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
         "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     });
@@ -113,6 +129,13 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
     }
     if let Scope::Crewmate(id) = scope {
         reply["egress"] = json!(hub.crew.policy.egress_of(id).ok().flatten());
+        // The policy of the team it is in, shown with its own: what binds it besides what its own file says. A team's
+        // rules bind a hostd that has this field and no other (the docs say what a rollback does to them).
+        reply["team"] = team_summary(hub, id);
+        // Its place cannot be read: its calls wait under `policy.unreadable` until the owner repairs the file.
+        if let Err(e) = hub.crew.store.try_team_of(id) {
+            reply["team_error"] = json!(e);
+        }
         // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
         if let Ok(c) = hub.crew.store.load_crewmate(id) {
             let spec = crate::crew::egress::spec_for(hub, &c, false);
@@ -124,6 +147,34 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         }
     }
     reply
+}
+
+/// The policy of the team crewmate `id` is in, as its settings show it: `{id, name, rules, budget, error?}`, `null`
+/// when it is in none.
+fn team_summary(hub: &Hub, crewmate: &str) -> Value {
+    let team = match hub.crew.store.try_team_of(crewmate) {
+        Ok(Some(team)) => team,
+        // In none, or its place cannot be read (`reply` says so in `team_error`).
+        Ok(None) | Err(_) => return Value::Null,
+    };
+    let name = hub
+        .crew
+        .store
+        .find_team(&team)
+        .map(|(_, t)| t.name)
+        .unwrap_or_default();
+    let (rules, budget, error) = match hub.crew.policy.load(&Scope::Team(team.clone())) {
+        policy::Loaded::Missing => (vec![], None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.budget, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
+    };
+    json!({
+        "id": team,
+        "name": name,
+        "rules": rules,
+        "budget": serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({})),
+        "error": error,
+    })
 }
 
 /// `CrewPolicyGet`
@@ -155,6 +206,8 @@ pub(crate) struct Changes {
     pub egress: Option<Option<Value>>,
     /// `required` or `preferred`, the crew's file only.
     pub capture_sandbox: Option<String>,
+    /// How a held call waits (`policy::rule::Approvals`), the crew's file only; `{}` goes back to the defaults.
+    pub approvals: Option<Value>,
 }
 
 /// `CrewPolicySet`
@@ -174,9 +227,12 @@ pub(crate) fn set(
         grant_ttl_minutes,
         egress,
         capture_sandbox,
+        approvals,
     } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    // The file is read, edited and written back under one hold: another writer's change is never loaded over.
+    let _write = hub.crew.policy.write_lock();
     if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
             "grant_ttl_minutes",
@@ -197,7 +253,7 @@ pub(crate) fn set(
         return Err(invalid_argument(
             "budget",
             "unexpected",
-            "budgets are set in the crew's policy and in a crewmate's, not in a project's"
+            "budgets are set in the crew's policy, a team's and a crewmate's, not in a project's"
                 .to_string(),
         )
         .into());
@@ -215,6 +271,14 @@ pub(crate) fn set(
             "delegation",
             "unexpected",
             "only the crew's policy carries delegation".to_string(),
+        )
+        .into());
+    }
+    if approvals.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "approvals",
+            "unexpected",
+            "only the crew's policy carries approvals".to_string(),
         )
         .into());
     }
@@ -264,7 +328,8 @@ pub(crate) fn set(
             || budget.is_some()
             || delegation.is_some()
             || egress.is_some()
-            || capture_sandbox.is_some() =>
+            || capture_sandbox.is_some()
+            || approvals.is_some() =>
         {
             match hub.crew.policy.load(&scope) {
                 policy::Loaded::Ok(f) => f.rules,
@@ -306,6 +371,20 @@ pub(crate) fn set(
             // Missing, or unreadable and about to be replaced.
             _ => (vec![], false, None, None, None, None, None, None),
         };
+    // How a held call waits is a file of its own (`approvals.json`, see `PolicyStore::load_approvals`); `{}` goes back to the
+    // defaults. Checked here, written with the policy file below.
+    let was_approvals = hub.crew.policy.load_approvals().unwrap_or_default();
+    let new_approvals = match approvals {
+        None => was_approvals.clone(),
+        Some(v) => {
+            let a = serde_json::from_value::<rule::Approvals>(v).map_err(|e| {
+                Failure::from(invalid_argument("approvals", "invalid", e.to_string()))
+            })?;
+            a.check()
+                .map_err(|e| Failure::from(invalid_argument("approvals", "invalid", e)))?;
+            a
+        }
+    };
     // Left out, they stay as they were: a client that edits rules does not loosen the browser's sandbox or lift the
     // owner's network rules.
     file.capture_sandbox = capture_sandbox.or(old_sandbox);
@@ -403,6 +482,12 @@ pub(crate) fn set(
         .policy
         .save(&scope, &file)
         .map_err(|e| format!("policy: {e}"))?;
+    if new_approvals != was_approvals {
+        hub.crew
+            .policy
+            .save_approvals(&new_approvals)
+            .map_err(|e| format!("policy: approvals: {e}"))?;
+    }
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
     let (before, after) = (ids(&old), ids(&file.rules));
@@ -425,6 +510,7 @@ pub(crate) fn set(
             "notify_changed": file.notify != was_notify,
             "budget_changed": file.budget != was_budget,
             "delegation_changed": file.delegation != was_delegation,
+            "approvals_changed": new_approvals != was_approvals,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
     });
@@ -437,6 +523,10 @@ pub(crate) fn set(
     if file.delegation != was_delegation {
         details["delegation"] = json!(file.delegation);
         details["was_delegation"] = json!(was_delegation);
+    }
+    if new_approvals != was_approvals {
+        details["approvals"] = json!(new_approvals);
+        details["was_approvals"] = json!(was_approvals);
     }
     if matches!(scope, Scope::Crew) {
         details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
@@ -463,6 +553,12 @@ pub(crate) fn set(
             Scope::Crew => crate::crew::budget::policy_changed(hub, None),
             Scope::Crewmate(id) => crate::crew::budget::policy_changed(hub, Some(id)),
             Scope::Project(_) => {}
+            // Every member's limits changed with the team's.
+            Scope::Team(id) => {
+                for member in hub.crew.store.team_members(id) {
+                    crate::crew::budget::policy_changed(hub, Some(&member));
+                }
+            }
         }
     }
     let mut out = reply(hub, &scope);

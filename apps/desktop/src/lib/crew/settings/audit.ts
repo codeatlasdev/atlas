@@ -5,6 +5,7 @@
  */
 import type { PermissionMode } from "#lib/crew.ts";
 import { PERMISSION_MODES, modeLabel } from "#lib/crew/permissionMode.ts";
+import { inputOmittedText } from "#lib/crew/chat/taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export type AuditKind =
@@ -18,6 +19,11 @@ export type AuditKind =
 	| "task_finished"
 	| "config_changed"
 	| "secret_set"
+	| "secret_read"
+	| "secret_denied"
+	| "secret_revoked"
+	| "secret_restored"
+	| "secret_mode_changed"
 	| "memory_changed"
 	| "profile_changed";
 
@@ -40,6 +46,8 @@ export interface AuditEntry {
 	/** `approval_decision` names the tool in `tool` (the other kinds in `tool_name`). */
 	tool?: string;
 	tool_input?: unknown;
+	/** hostd's word that the input was too large to keep: `{bytes, sha256}`. */
+	tool_input_omitted?: unknown;
 	decision?: string;
 	/** `approval_decision`: `mode`, `grant`, `person`, `rail` or `timeout`. */
 	source?: string;
@@ -69,7 +77,7 @@ export interface AuditEntry {
 	[key: string]: unknown;
 }
 
-export type AuditGroup = "tools" | "approvals" | "tasks" | "config";
+export type AuditGroup = "tools" | "approvals" | "tasks" | "config" | "secrets";
 
 /** Every kind hostd writes for a crewmate and the filter group it sits in; its label is `auditKindLabel`. */
 export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
@@ -85,9 +93,14 @@ export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
 	{ kind: "secret_set", group: "config" },
 	{ kind: "memory_changed", group: "config" },
 	{ kind: "profile_changed", group: "config" },
+	{ kind: "secret_read", group: "secrets" },
+	{ kind: "secret_denied", group: "secrets" },
+	{ kind: "secret_revoked", group: "secrets" },
+	{ kind: "secret_restored", group: "secrets" },
+	{ kind: "secret_mode_changed", group: "secrets" },
 ];
 
-export const AUDIT_GROUPS: AuditGroup[] = ["tools", "approvals", "tasks", "config"];
+export const AUDIT_GROUPS: AuditGroup[] = ["tools", "approvals", "tasks", "config", "secrets"];
 
 export function auditGroupLabel(group: AuditGroup): string {
 	switch (group) {
@@ -99,6 +112,8 @@ export function auditGroupLabel(group: AuditGroup): string {
 			return m.crew_settings_audit_group_tasks();
 		case "config":
 			return m.crew_settings_audit_group_config();
+		case "secrets":
+			return m.crew_settings_audit_secrets_group();
 	}
 }
 
@@ -138,6 +153,16 @@ export function auditKindLabel(kind: string): string {
 			return m.crew_settings_audit_kind_config_changed();
 		case "secret_set":
 			return m.crew_settings_audit_kind_secret_set();
+		case "secret_read":
+			return m.crew_settings_audit_secrets_kind_read();
+		case "secret_denied":
+			return m.crew_settings_audit_secrets_kind_denied();
+		case "secret_revoked":
+			return m.crew_settings_audit_secrets_kind_revoked();
+		case "secret_restored":
+			return m.crew_settings_audit_secrets_kind_restored();
+		case "secret_mode_changed":
+			return m.crew_settings_audit_secrets_kind_mode_changed();
 		case "memory_changed":
 			return m.crew_settings_audit_kind_memory_changed();
 		case "profile_changed":
@@ -158,7 +183,10 @@ const LIST_MAX = 120;
 const clip = (s: string) => (s.length > LIST_MAX ? `${s.slice(0, LIST_MAX)}…` : s);
 
 /** A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON. */
-function inputText(input: unknown): string {
+function inputText(input: unknown, omitted: unknown): string {
+	// An input hostd left out has none here: only its size and digest (`tool_input_omitted`, written by hostd alone).
+	const tooLarge = inputOmittedText(omitted);
+	if (tooLarge) return tooLarge;
 	if (input == null) return "";
 	if (typeof input === "string") return input;
 	if (typeof input === "object") {
@@ -224,7 +252,7 @@ function actorText(actor: AuditActor | string | undefined): string {
 export function auditSummary(e: AuditEntry): string {
 	switch (e.kind) {
 		case "tool_call": {
-			const input = inputText(e.tool_input);
+			const input = inputText(e.tool_input, e.tool_input_omitted);
 			return clip(input ? `${e.tool_name ?? "?"}: ${input}` : `${e.tool_name ?? "?"}`);
 		}
 		case "tool_result":
@@ -233,7 +261,7 @@ export function auditSummary(e: AuditEntry): string {
 				digest: String(e.result_digest ?? "").slice(0, 12),
 			});
 		case "approval_asked": {
-			const input = inputText(e.tool_input);
+			const input = inputText(e.tool_input, e.tool_input_omitted);
 			const tool = e.tool_name ?? "?";
 			// The same call a restart interrupted: not a new question.
 			if (e.reasked_after_restart) return clip(m.crew_settings_audit_asked_again({ tool, input }));
@@ -303,6 +331,28 @@ export function auditSummary(e: AuditEntry): string {
 			);
 		case "secret_set":
 			return m.crew_settings_audit_secret_set({ name: e.name ?? "?" });
+		case "secret_read":
+			return m.crew_settings_audit_secrets_line_read({
+				name: e.name ?? "?",
+				task: String(e.task_id ?? "").slice(0, 8) || "-",
+				via: String(e.declared_via ?? "?"),
+			});
+		case "secret_denied":
+			return m.crew_settings_audit_secrets_line_denied({
+				name: e.name ?? "?",
+				task: String(e.task_id ?? "").slice(0, 8) || "-",
+				reason: String(e.reason ?? "?"),
+			});
+		case "secret_revoked":
+			return m.crew_settings_audit_secrets_line_revoked({ name: e.name ?? "?" });
+		case "secret_restored":
+			return m.crew_settings_audit_secrets_line_restored({ name: e.name ?? "?" });
+		case "secret_mode_changed":
+			return m.crew_settings_audit_secrets_line_mode_changed({
+				name: e.name ?? "?",
+				from: String(e.from ?? "?"),
+				to: String(e.to ?? "?"),
+			});
 		case "memory_changed":
 			return m.crew_settings_audit_memory_changed({ bytes: e.bytes ?? 0, who: actorText(e.actor) });
 		case "profile_changed":

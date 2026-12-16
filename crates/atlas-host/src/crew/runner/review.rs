@@ -31,6 +31,10 @@ const MAX_NEW_FILE: u64 = 512 * 1024;
 /// Put the task's review on it (`None` when there is nothing to review). Called where a run ends, before the task
 /// is recorded as finished or parked on a card.
 pub(super) async fn attach(hub: &Hub, crewmate: &Crewmate, task: &mut Task, work_dir: &str) {
+    // A dry run has no tree to review, and reads nothing through git.
+    if hub.crew.dry_run().is_some() {
+        return;
+    }
     task.review = build(hub, crewmate, task, work_dir)
         .await
         .filter(|r| !r.is_empty());

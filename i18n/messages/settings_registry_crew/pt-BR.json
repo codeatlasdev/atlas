@@ -1,4 +1,5 @@
 {
+	"settings_registry_crew_celebrations_description": "Deixe o crewmate pular e jogar o chapéu quando uma tarefa termina bem.",
 	"settings_registry_crew_crew_add_description": "Conecte um crew server em que você rodou `atlas crew install`.",
 	"settings_registry_crew_crew_github_description": "Conecte o GitHub para o seu crew clonar repositórios privados.",
 	"settings_registry_crew_description": "Crewmates rodando nos seus crew servers: agentes trabalhando 24 horas por dia.",

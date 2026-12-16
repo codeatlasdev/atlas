@@ -33,8 +33,8 @@
 			</div>
 			<div class="engine-info">
 				<span class="engine-name">{agent.label}</span>
-				{#if status.phase === "install_error"}
-					<span class="engine-auth err-text">{status.error?.slice(0, 60)}</span>
+				{#if status.phase === "install_error" || status.phase === "check_error"}
+					<span class="engine-auth err-text" title={status.error}>{status.error?.slice(0, 60)}</span>
 				{:else}
 					<span class="engine-auth">{agentKeyLabel(agent.id)}</span>
 				{/if}

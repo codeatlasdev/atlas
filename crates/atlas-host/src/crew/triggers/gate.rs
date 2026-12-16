@@ -11,12 +11,17 @@
 //!    deliveries use). The same key twice is one task. The key is taken even when a later step skips the event: an
 //!    event is decided once.
 //! 3. **repo_outside_group**: a GitHub event of a repository outside the crewmate's group.
-//! 4. **cooldown** and 5. **rate**: `cooldown_s` since the trigger's latest task, `max_per_hour` tasks in the last
+//! 4. **own_creation**: an `issue_opened`, `pr_opened`, `issue_assigned` or `pr_review_requested` for an issue or PR a
+//!    task of this same crewmate created (`crew::created`, #1058). Per creator: another crewmate still starts.
+//! 5. **cooldown** and 6. **rate**: `cooldown_s` since the trigger's latest task, `max_per_hour` tasks in the last
 //!    hour. Read from the task log (`CrewStore::trigger_fires`), so a restart does not forget them.
-//! 6. **budget**: the crewmate already used up a daily limit (`crew::budget`: tokens, cost or tasks per day). The start is
+//! 7. **already_queued**: the automation already has `max_queued` tasks waiting in the queue (#1057; one by default for
+//!    a schedule, an interval and a chain, `Gate::queued_limit`): a round that finds the last one still waiting adds
+//!    nothing, however long the wait.
+//! 8. **budget**: the crewmate already used up a daily limit (`crew::budget`: tokens, cost or tasks per day). The start is
 //!    skipped, not parked: nothing is stored or queued (an interval would stack a card a minute), the audit says
 //!    `trigger_skipped {reason: "budget", limit, used, max}` and the owner is told once per crewmate per day.
-//! 7. **cap**: the crewmate's queue already holds its cap of waiting tasks (`limits.json`, default 20). The start is
+//! 9. **cap**: the crewmate's queue already holds its cap of waiting tasks (`limits.json`, default 20). The start is
 //!    dropped (`task_dropped`) and the owner gets one card (`TaskAction::Dropped`).
 //!
 //! Then the task is stored, `last_fired` is stamped and the task is queued. Every skip is one audit line,
@@ -32,7 +37,7 @@ use serde_json::{Value, json};
 
 use crate::crew::policy::Origin;
 use crate::crew::store::{
-    GithubOrigin, Run, Taint, Task, TaskAction, TaskState, Trigger, TriggerKind,
+    GithubOrigin, GithubOriginKind, Run, Taint, Task, TaskAction, TaskState, Trigger, TriggerKind,
 };
 use crate::crew::{claims::Claims, events};
 use crate::server::Hub;
@@ -52,6 +57,8 @@ pub(crate) struct Event<'a> {
     pub whole: Option<&'a str>,
     /// The GitHub issue, PR or comment the task answers.
     pub origin: Option<GithubOrigin>,
+    /// The GitHub event was set off by the account the crew writes as (or a bot): what a person did is never this.
+    pub by_crew: bool,
     /// The repository a GitHub event is about (`owner/name`), checked against the crewmate's group.
     pub repo: Option<&'a str>,
     /// The task that led to this one (a chain trigger).
@@ -114,6 +121,7 @@ impl<'a> Event<'a> {
             trust,
             whole: None,
             origin: None,
+            by_crew: false,
             repo: None,
             parent: None,
         }
@@ -156,6 +164,12 @@ impl<'a> Event<'a> {
         }
     }
 
+    /// The GitHub event was set off by the crew's own account or a bot (`github_events::Fired::by_crew`).
+    pub(crate) fn by_crew(mut self, yes: bool) -> Self {
+        self.by_crew = yes;
+        self
+    }
+
     pub(crate) fn keyed(mut self, key: &'a str) -> Self {
         self.key = Some(key);
         self
@@ -186,6 +200,8 @@ pub(crate) enum Reason {
     Budget,
     Cap,
     RepoOutsideGroup,
+    AlreadyQueued,
+    OwnCreation,
 }
 
 impl Reason {
@@ -198,6 +214,8 @@ impl Reason {
             Reason::Budget => "budget",
             Reason::Cap => "cap",
             Reason::RepoOutsideGroup => "repo_outside_group",
+            Reason::AlreadyQueued => "already_queued",
+            Reason::OwnCreation => "own_creation",
         }
     }
 }
@@ -373,6 +391,16 @@ fn decide(
     {
         return Verdict::Skipped(Reason::RepoOutsideGroup);
     }
+    if let Some(origin) = &event.origin
+        && let Some(number) = origin.number
+        && is_own_creation(origin.kind, event.by_crew)
+        && crate::crew::created::made(store, crewmate_id, &origin.repo, number)
+    {
+        return skip(
+            Reason::OwnCreation,
+            json!({"repo": origin.repo, "number": number}),
+        );
+    }
 
     let gate = &trigger.gate;
     let hour_ago = now_s.saturating_sub(3600);
@@ -391,6 +419,16 @@ fn decide(
         return skip(Reason::Rate, json!({"max_per_hour": max}));
     }
 
+    if let Some(max) = gate.queued_limit(&trigger.kind) {
+        let queued = hub.crew.runners.queued_of_trigger(crewmate_id, trigger_id);
+        if queued >= max {
+            return skip(
+                Reason::AlreadyQueued,
+                json!({"queued": queued, "max_queued": max}),
+            );
+        }
+    }
+
     if let Some(stop) = crate::crew::budget::exhausted(hub, crewmate_id, now_s, None) {
         crate::crew::budget::announce(hub, crewmate, "", &stop, now_s);
         return skip(
@@ -407,6 +445,17 @@ fn decide(
     }
 
     start(hub, crewmate, trigger, now_s, event)
+}
+
+/// Whether a GitHub event of `kind` is the crewmate's own doing when the issue or PR was created by it. An issue or PR
+/// that was opened is its creator's act; an assignment or a review request is, unless somebody else made it: it only
+/// counts when the crew's own account (or a bot) did.
+fn is_own_creation(kind: GithubOriginKind, by_crew: bool) -> bool {
+    match kind {
+        GithubOriginKind::IssueOpened | GithubOriginKind::PrOpened => true,
+        GithubOriginKind::IssueAssigned | GithubOriginKind::PrReviewRequested => by_crew,
+        _ => false,
+    }
 }
 
 /// Build the task, store it, stamp `last_fired` and queue it.

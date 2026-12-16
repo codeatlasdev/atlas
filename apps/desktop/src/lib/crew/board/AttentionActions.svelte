@@ -1,0 +1,81 @@
+<script lang="ts">
+	/**
+	 * AttentionActions — the answers of one attention entry, given where the entry is shown (a Needs you row, a board
+	 * card): Allow / Deny, the plain values of a card, Dismiss for a failed task, and "Review" (the chat) for what only
+	 * the chat can answer. One button is busy while its call runs; a refusal is said in a toast and the entry stays.
+	 */
+	import { Button, toast } from "@codeatlasdev/ui";
+	import { errText } from "#lib/api.ts";
+	import type { AttentionEntry } from "#lib/crew/attention.ts";
+	import {
+		answerEntry,
+		INPUT_UNSEEN,
+		inPlaceValues,
+		needsReview,
+		valueLabel,
+	} from "#lib/crew/board/attentionActions.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+
+	let {
+		hostKey,
+		entry,
+		onopen,
+	}: {
+		hostKey: string;
+		entry: AttentionEntry;
+		/** Show the entry in its chat: for what the list cannot answer, and for a call hostd wants read first. */
+		onopen: () => void;
+	} = $props();
+
+	const values = $derived(inPlaceValues(entry));
+	const review = $derived(needsReview(entry));
+	let busy = $state<string | null>(null);
+
+	async function answer(value: string) {
+		if (busy) return;
+		busy = value;
+		try {
+			await answerEntry(hostKey, entry, value);
+			await crew.loadAttention(hostKey);
+		} catch (e) {
+			// A call with a large input is read in the chat before it can be allowed: go there, say so.
+			if ((e as { code?: string }).code === INPUT_UNSEEN) {
+				toast.info(m.crew_run_attention_read_first());
+				onopen();
+			} else toast.error(errText(e));
+		} finally {
+			busy = null;
+		}
+	}
+</script>
+
+{#if values.length > 0 || review}
+	<div class="actions" role="group" aria-label={m.crew_run_attention_actions({ name: entry.crewmateName })}>
+		{#each values as v, i (v)}
+			<Button
+				size="sm"
+				variant={i === 0 && v !== "deny" && v !== "dismiss" ? "filled" : "ghost"}
+				loading={busy === v}
+				disabled={busy !== null}
+				onclick={() => void answer(v)}
+			>
+				{valueLabel(v)}
+			</Button>
+		{/each}
+		{#if review}
+			<Button size="sm" variant="ghost" disabled={busy !== null} onclick={onopen}>
+				{m.crew_run_attention_review()}
+			</Button>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+</style>

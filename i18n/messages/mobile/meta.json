@@ -75,8 +75,6 @@
 	"mobile_pair_help_vpn": "Third pairing tip. The bold question is wrapped in the markup tag b; a docs link follows it.",
 	"mobile_pair_help_vpn_docs": "Link text under the VPN tip; opens the matching section of the mobile docs.",
 	"mobile_pair_help_wifi": "First pairing tip. The bold lead sentence is wrapped in the markup tag b.",
-	"mobile_pair_qr_expired": "Shown in place of the pairing QR code when the one-time code ran out.",
-	"mobile_pair_qr_expires_in": "Countdown under the pairing QR code in the crew server settings. {left} is the seconds left on the one-time code.",
 	"mobile_pair_qr_label": "Accessible name of the QR code image the phone scans to pair with this computer.",
 	"mobile_phone_activity_empty": "Empty state of the phone activity list: says which actions of the phone will be listed.",
 	"mobile_phone_activity_error": "Shown when hostd could not read the phone's audit log. {error} is the reason, in English.",

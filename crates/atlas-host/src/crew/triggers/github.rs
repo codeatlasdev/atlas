@@ -195,15 +195,15 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         let recorded = match fired {
             None => seen.take_all(&[id]).map_err(|e| e.to_string()),
             Some(mut fired) => {
-                if let Some(origin) = &mut fired.origin {
-                    origin.requester = actor_of(ev);
-                }
+                fired.stamp_actor(ev, &cfg.own_login);
                 match super::gate::gate(
                     hub,
                     &crewmate.id,
                     &trigger.id,
                     crate::crew::now_s(),
-                    super::gate::Event::github(&fired.event, repo, fired.origin).keyed(id),
+                    super::gate::Event::github(&fired.event, repo, fired.origin)
+                        .by_crew(fired.by_crew)
+                        .keyed(id),
                 ) {
                     super::gate::Verdict::Failed(e) => Err(e),
                     _ => Ok(()),

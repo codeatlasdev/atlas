@@ -216,11 +216,26 @@ exit 0"#,
     assert_eq!(task["state"], "done");
 
     let dump = std::fs::read_to_string(&env_dump).unwrap();
-    let env: BTreeMap<String, String> = dump
+    let mut env: BTreeMap<String, String> = dump
         .lines()
         .filter_map(|l| l.split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
+    // The task that dumped this environment has ended, and an ended task asks for no token: the helper's calls below are
+    // made from a task that is running.
+    let mut live = crate::crew::store::Task::new("test", "look");
+    live.state = crate::crew::store::TaskState::Running;
+    crate::crew::store::CrewStore::new(&dir)
+        .append_task(&id, &live)
+        .unwrap();
+    let hub = super::fixture::hub_of(&dir).await;
+    hub.crew.runners.test_set_running(&id, &live.id, true);
+    env.insert("ATLAS_PANE_KEY".into(), format!("crew:{id}:{}", live.id));
+    // The dumped token died with its task (`task_hooks`); the running task this stands for holds one of its own.
+    env.insert(
+        "ATLAS_HOOK_TOKEN".into(),
+        hub.crew.task_hooks.issue(&id, &live.id).unwrap(),
+    );
     assert_eq!(env["GIT_AUTHOR_NAME"], "atlas-crew-box[bot]");
     assert_eq!(env["GIT_COMMITTER_NAME"], "atlas-crew-box[bot]");
     assert_eq!(
@@ -253,7 +268,14 @@ exit 0"#,
         "no token is made to start a task"
     );
 
-    // git asks the helper: the helper asks hostd over the agent's own hook endpoint.
+    // git asks the helper: the helper asks hostd over the agent's own hook endpoint. The agent of the real task would still be
+    // running while git asks; this one finished, so the task is put back to running (a token is only for a live task, #951).
+    crate::crew::store::CrewStore::new(&dir)
+        .update_task(&id, &task_id, |t| {
+            t.state = crate::crew::store::TaskState::Running;
+            Ok(())
+        })
+        .unwrap();
     let env_for_shim = env.clone();
     let lookup = move |k: &str| env.get(k).cloned();
     let (out, err) = tokio::task::spawn_blocking(move || {

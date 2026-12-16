@@ -177,6 +177,8 @@ pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action:
     }
     task.state = TaskState::WaitingAction;
     task.action = Some(action);
+    // A card with no answer yet: the one before it (a task that asks again after an answer) is not this card's.
+    task.answer = None;
     // A parked task the log does not know would come back as "running" after a restart; say so.
     let _ = persist(hub, &crewmate.id, task);
     broadcast_task(hub, &crewmate.id, task);
@@ -322,6 +324,8 @@ pub(super) async fn resolve_action(
         TaskAction::UnattendedEngine { .. } => None,
         // Decided by `budget::admit` and `budget::before_turn`, which wait for it themselves.
         TaskAction::Budget { .. } => None,
+        // Decided by `suspend`: the task is not waiting in a runner, its watcher settles it and queues the task again.
+        TaskAction::Approval(_) => None,
         // The card of a delegation has no runner: the owner's answer queues or ends the task (`delegation::answer`).
         TaskAction::Delegation { .. } => None,
         // The owner says whether the calls a restart cut short took effect: recorded in the journal, so it is

@@ -8,9 +8,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "@codeatlasdev/ui";
 import { api, errText } from "#lib/api.ts";
+import { host } from "#lib/host.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
+import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
@@ -76,7 +78,19 @@ export class Onboarding {
 
 	// ─── connect step ─────────────────────────────────────────────────────────
 	sshTarget = $state("");
-	sshPort = $state(22);
+	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
+	portText = $state("22");
+	/** The port the form means: 22 for a blank field, NaN for one that is not a port (see `portInvalid`). */
+	get sshPort(): number {
+		const text = this.portText.trim();
+		if (text === "") return 22;
+		const n = Number(text);
+		return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : NaN;
+	}
+	set sshPort(n: number) {
+		this.portText = String(n);
+	}
+	readonly portInvalid = $derived(Number.isNaN(this.sshPort));
 	/** Opt-in: also install the capture browsers (`atlas crew install --browsers`). Off for a first install. */
 	browsers = $state(false);
 	/** The user's `~/.ssh/config` servers, for the picker above the address field. */
@@ -125,7 +139,9 @@ export class Onboarding {
 		this.launchedNow || crew.servers.find((h) => isCrewServerKey(h.key))?.key || "",
 	);
 	readonly targetValid = $derived(
-		this.sshTarget.trim() === "" ? false : parseSSHTarget(`${this.sshTarget.trim()}:${this.sshPort}`).ok,
+		this.sshTarget.trim() === "" || this.portInvalid
+			? false
+			: parseSSHTarget(`${this.sshTarget.trim()}:${this.sshPort}`).ok,
 	);
 	/** The form is complete: a valid address, ssh present, and the key or the password to sign in with. */
 	readonly canSubmit = $derived(
@@ -183,20 +199,18 @@ export class Onboarding {
 					reason: m.crew_onboarding_primary_pick_engine_reason(),
 				});
 			case "ready":
-				return go(m.crew_onboarding_primary_open_chat(), () => void this.openChat(), {
-					busy: this.creatingCrewmate,
-					disabled: this.creatingCrewmate || !this.engineReady,
-					reason:
-						this.engineReady || this.creatingCrewmate
-							? ""
-							: this.selectedEngine
-								? m.crew_onboarding_primary_engine_not_ready({
-										engine: this.selectedEngine,
-										status: this.engineStatus[this.selectedEngine]
-											? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
-											: m.crew_onboarding_primary_not_checked(),
-									})
-								: m.crew_onboarding_primary_pick_engine_back(),
+				return go(m.crew_recruit_onboarding_primary(), () => this.openChat(), {
+					disabled: !this.engineReady,
+					reason: this.engineReady
+						? ""
+						: this.selectedEngine
+							? m.crew_onboarding_primary_engine_not_ready({
+									engine: this.selectedEngine,
+									status: this.engineStatus[this.selectedEngine]
+										? engineStatusLabel(this.engineStatus[this.selectedEngine].phase).toLowerCase()
+										: m.crew_onboarding_primary_not_checked(),
+								})
+							: m.crew_onboarding_primary_pick_engine_back(),
 				});
 			default:
 				return go(m.common_action_continue(), this.advance);
@@ -209,6 +223,10 @@ export class Onboarding {
 	signinActive = $state<string | null>(null); // agent being signed in
 	signinPtyId = $state<string | null>(null);
 	signinOutput = $state(""); // accumulated PTY output (ANSI stripped)
+	/** Why the sign-in terminal could not be opened; the panel shows it with a retry. */
+	signinError = $state("");
+	/** Bumped each time a sign-in terminal is opened or ended: a pty that arrives for an older one is killed. */
+	private signinSeq = 0;
 	signinInput = $state("");
 	apiKeyValue = $state("");
 	apiKeyApplying = $state(false);
@@ -230,16 +248,29 @@ export class Onboarding {
 	readonly installingAny = $derived(Object.values(this.engineStatus).some((s) => s.phase === "installing"));
 
 	// ─── ready step ───────────────────────────────────────────────────────────
-	creatingCrewmate = $state(false);
 	readonly previewLook = randomLook();
 
 	private promoting = false;
+	/** The pause that lets a picked engine card show as selected before the step moves on. */
+	private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(private readonly ondone: () => void) {}
+	constructor(
+		private readonly ondone: () => void,
+		start: OnboardingStep = INITIAL_STEP,
+	) {
+		this.step = start;
+	}
 
 	// ─── navigation ───────────────────────────────────────────────────────────
 
+	/** Whatever moves the flow (Continue, Back, Skip, the pause after picking an engine) cancels a move still pending. */
+	private clearHold() {
+		clearTimeout(this.holdTimer);
+		this.holdTimer = undefined;
+	}
+
 	advance = () => {
+		this.clearHold();
 		this.direction = 1;
 		const next = nextStep({ step: this.step, hasHost: this.hasHost });
 		if (next === "done") this.finish();
@@ -247,12 +278,21 @@ export class Onboarding {
 	};
 
 	back = () => {
+		this.clearHold();
+		this.closeSignin();
 		this.direction = -1;
 		const prev = prevStep({ step: this.step, hasHost: this.hasHost });
 		if (prev) this.step = prev;
 	};
 
+	/** The overlay is gone (finished, skipped, replaced): nothing it started stays running. */
+	dispose() {
+		this.clearHold();
+		this.endSignin();
+	}
+
 	finish = () => {
+		this.dispose();
 		try {
 			localStorage.setItem(SEEN_KEY, "1");
 		} catch {
@@ -486,7 +526,8 @@ export class Onboarding {
 					this.engineStatus[agent.id] = { phase: phaseFromCheck(r) };
 				})
 				.catch((e) => {
-					this.engineStatus[agent.id] = { phase: "not_installed", error: errText(e) };
+					// The check itself failed (a dropped connection): "not installed" would offer a real install on a flaky link.
+					this.engineStatus[agent.id] = { phase: "check_error", error: errText(e) };
 				});
 		}
 	}
@@ -518,15 +559,21 @@ export class Onboarding {
 			case "install_error":
 				void this.installEngine(agentId);
 				break;
+			case "check_error":
+				// Check again: back to idle, then only this engine is asked.
+				this.engineStatus[agentId] = { phase: "idle" };
+				this.checkEngines();
+				break;
 			case "needs_signin":
 				// Reset all sign-in state when switching engines.
 				if (this.signinActive !== agentId) this.providerOpen = false;
+				this.endSignin();
 				this.signinActive = agentId;
-				this.signinPtyId = null;
 				this.signinOutput = "";
 				this.signinInput = "";
 				this.apiKeyValue = "";
 				this.apiKeyError = "";
+				this.signinError = "";
 				this.provider.resetFeedback();
 				if (AGENT_AUTH_TYPE[agentId] === "apikey") {
 					this.apiKeyMode = true;
@@ -547,8 +594,10 @@ export class Onboarding {
 
 	selectEngine(id: string) {
 		this.selectedEngine = id;
-		// Automatically advance to ready after a short hold so selection is visible
-		setTimeout(this.advance, 560);
+		// Advance to ready after a short hold so the selection is visible; a second click or Continue in that time
+		// restarts or replaces it, never adds a second advance (which skipped the ready step).
+		this.clearHold();
+		this.holdTimer = setTimeout(this.advance, 560);
 	}
 
 	/** Continue with the engine that is Ready (after install/sign-in), no second click on the card. */
@@ -559,10 +608,20 @@ export class Onboarding {
 
 	// ─── engine step: sign-in terminal ───────────────────────────────────────
 
+	/** Leave the sign-in panel: its terminal (an `ssh -t` process on this computer) ends with it. */
 	closeSignin() {
+		this.endSignin();
 		this.signinActive = null;
-		this.signinPtyId = null;
 		this.apiKeyMode = false;
+		this.signinError = "";
+	}
+
+	/** Kill the sign-in pty, if one is open, and make a pty still being created kill itself when it appears. */
+	private endSignin() {
+		this.signinSeq++;
+		const pty = this.signinPtyId;
+		this.signinPtyId = null;
+		if (pty) void host.ptyKill(pty).catch(() => {});
 	}
 
 	async openSignInTerminal(agentId: string) {
@@ -571,16 +630,25 @@ export class Onboarding {
 		this.apiKeyMode = false;
 		this.signinOutput = "";
 		this.signinInput = "";
+		this.signinError = "";
 		this.signinPtyId = null;
+		const mine = ++this.signinSeq;
 		try {
-			await openSigninPty(
-				this.launchedKey,
-				builtinAgent(agentId)?.bin ?? agentId,
-				(pty) => (this.signinPtyId = pty),
-			);
+			await openSigninPty(this.launchedKey, builtinAgent(agentId)?.bin ?? agentId, (pty) => {
+				if (mine === this.signinSeq) this.signinPtyId = pty;
+				else void host.ptyKill(pty).catch(() => {});
+			});
 		} catch (e) {
-			this.signinOutput = errText(e);
+			if (mine === this.signinSeq) this.signinError = errText(e);
 		}
+	}
+
+	/** Try the sign-in terminal again after it failed to open. */
+	retrySignin() {
+		const agentId = this.signinActive;
+		if (!agentId) return;
+		this.endSignin();
+		void this.openSignInTerminal(agentId);
 	}
 
 	/** Stream the sign-in pty into `signinOutput` and re-check the engine when it exits. Returns the cleanup. */
@@ -599,7 +667,7 @@ export class Onboarding {
 		const r = await this.checkAgent(agentId).catch(() => ({ installed: true, signed_in: false }));
 		if (r.signed_in) {
 			this.engineStatus[agentId] = { phase: "ready" };
-			this.signinPtyId = null;
+			this.endSignin();
 			this.signinActive = null;
 		}
 	}
@@ -661,34 +729,10 @@ export class Onboarding {
 
 	// ─── ready step ───────────────────────────────────────────────────────────
 
-	async openChat() {
-		if (this.creatingCrewmate) return;
+	/** Open the recruit conversation on the server just set up, with the engine just made ready; it creates nothing until accepted. */
+	openChat() {
 		// The crew server launched here, else the first remote crew server; hosts[0] is this Mac, never the crew's home.
-		const hostKey = this.launchedKey;
-		this.creatingCrewmate = true;
-		try {
-			if (this.selectedEngine) {
-				// Replaying the onboarding must not pile up crewmates: reuse the crew server's crewmate on this engine.
-				// A reused crewmate that never finished setup will have setup_step set; it will resume setup in CrewmateView.
-				const existing = crew.servers
-					.find((h) => h.key === hostKey)
-					?.crewmates.find((c) => c.agent === this.selectedEngine);
-				const id =
-					existing?.id ??
-					(await crew.createCrewmate(hostKey, {
-						name: "New crewmate",
-						role: "",
-						agent: this.selectedEngine,
-						look: this.previewLook,
-						setup_step: "name",
-					}));
-				await crew.select(hostKey, id);
-			}
-			this.finish();
-		} catch (e) {
-			toast.error(errText(e));
-		} finally {
-			this.creatingCrewmate = false;
-		}
+		if (this.selectedEngine) crewNav.openRecruit({ hostKey: this.launchedKey, agent: this.selectedEngine });
+		this.finish();
 	}
 }

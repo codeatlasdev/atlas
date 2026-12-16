@@ -55,6 +55,21 @@ beforeEach(() => {
 });
 afterEach(() => {});
 
+// #1186: the shared clock is made when the first file imports it and only ticks while someone subscribes, so in one
+// process a pane opened a minute later read a `now` a minute old until the first tick.
+test("the first subscriber after a quiet while reads the time it subscribed at, not the time of the last tick", () => {
+	const c = make();
+	expect(c.now).toBe(1_000_000);
+	t += 90_000;
+	const off = c.every(1000, () => {});
+	expect(c.now).toBe(1_090_000);
+	t += 500;
+	off();
+	t += 60_000;
+	c.every(1000, () => {});
+	expect(c.now).toBe(1_150_500);
+});
+
 test("no subscriber, no timer", () => {
 	make();
 	expect(live()).toHaveLength(0);

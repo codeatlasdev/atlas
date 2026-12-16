@@ -1,7 +1,8 @@
 <script lang="ts">
 	/**
 	 * Composer — the rounded message box under the thread: auto-growing textarea, send button, optional "+" (image
-	 * picker; a pasted image is taken too), the pending images and the queue hint. The chat uses the images; the
+	 * picker; a pasted image is taken too), the pending images and the queue hint. While the crewmate works and the box
+	 * is empty the send arrow is a Stop (■). The chat uses the images; the
 	 * setup conversation reuses the box without them. With a `dictation` it also has the microphone: hold the button
 	 * (or ⌘⇧M / Ctrl+Shift+M) and talk; the text lands in the box and is never sent by itself.
 	 */
@@ -29,16 +30,22 @@
 		/** Images waiting to be sent, shown above the box. */
 		images?: PendingImage[];
 		onremoveimage?: (index: number) => void;
-		/** Tasks waiting behind the running one; a hint under the pill when above zero. */
+		/** Tasks waiting behind the running one; a hint under the box when above zero. */
 		queued?: number;
 		/** Controls under the box, on the left (the chat's permission-mode picker). */
 		footer?: Snippet;
 		/** The microphone: hold to talk, the text lands in the box. Without it there is no mic button. */
 		dictation?: Dictation;
+		/** The crewmate is running a task: with an empty box the send arrow is a Stop. */
+		working?: boolean;
 		/** Nothing can be typed or sent (an archived crewmate takes no tasks); `placeholder` says why. */
 		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
 		dictationUnsupported?: boolean;
+		/** Stops the running task, with no question: the ■ that replaces the send arrow while working with an empty box, and Escape in an empty box. Without it neither is offered. */
+		onstop?: () => void;
+		/** A Stop is under way: the ■ says "Stopping…" and cannot be pressed again. */
+		stopping?: boolean;
 		onsend: () => void;
 	}
 
@@ -55,7 +62,10 @@
 		footer,
 		dictation,
 		dictationUnsupported = false,
+		working = false,
 		disabled = false,
+		onstop,
+		stopping = false,
 		onsend,
 	}: Props = $props();
 
@@ -130,7 +140,16 @@
 		dictation?.letGo();
 	}
 
+	/** The one send rule: never an empty draft, never while disabled or busy; the box keeps the focus after. */
+	function submit() {
+		if (!value.trim() || disabled || busy) return;
+		onsend();
+		box?.focus();
+	}
+
 	const shortcut = keyLabel(DICTATION_STROKE, IS_MAC);
+	/** The send arrow is a Stop: the crewmate works, there is a task to stop, and nothing is typed to send. */
+	const showStop = $derived(working && !!onstop && !value.trim());
 
 	/** Fit the box to its text on every change of `value`, typed or set by code. Growing only on `input`
 	 *  left the box two lines tall after a send cleared it, and after a pick or "edit" filled it. */
@@ -209,10 +228,10 @@
 	{/if}
 	<!-- Start, stop, auto-stop and the insertion, said once each for a screen reader. -->
 	<div class="sr-only" role="status" aria-live="polite">{dictation?.announce ?? ""}</div>
-	<div class="pill" class:focused role="group">
+	<div class="box" class:focused role="group">
 		{#if onfiles}
 			<button
-				class="pill-add"
+				class="box-add"
 				aria-label={m.crew_chat_composer_attach()}
 				disabled={disabled || images.length >= MAX_ATTACHMENTS}
 				onclick={() => picker?.click()}
@@ -236,7 +255,7 @@
 			/>
 		{/if}
 		<textarea
-			class="pill-input"
+			class="box-input"
 			bind:value
 			bind:this={box}
 			rows={1}
@@ -245,10 +264,15 @@
 			aria-label={label}
 			data-composer={hook}
 			onkeydown={(e) => {
+				// A key that belongs to an input method (the Enter that picks a candidate) is not ours.
+				if (e.isComposing || e.keyCode === 229) return;
 				if (dictationKeys(e)) return;
 				if (e.key === "Enter" && !e.shiftKey) {
 					e.preventDefault();
-					onsend();
+					submit();
+				} else if (e.key === "Escape" && onstop && !value.trim()) {
+					e.preventDefault();
+					if (!stopping) onstop();
 				}
 			}}
 			onpaste={(e) => {
@@ -264,7 +288,7 @@
 			onblur={() => (focused = false)}></textarea>
 		{#if dictation}
 			<button
-				class="pill-mic"
+				class="box-mic"
 				class:live={dictation.listening}
 				aria-label={dictationUnsupported
 					? m.crew_voice_unsupported()
@@ -285,15 +309,28 @@
 				{#if dictation.listening}<Square size={13} />{:else}<Mic size={15} />{/if}
 			</button>
 		{/if}
-		<button
-			class="pill-send"
-			class:active={!!value.trim()}
-			aria-label={m.crew_chat_composer_send()}
-			disabled={disabled || !value.trim() || busy}
-			onclick={onsend}
-		>
-			<ArrowUp size={15} />
-		</button>
+		{#if showStop}
+			<button
+				class="box-send box-stop active"
+				aria-label={stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
+				title={stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop_the_current_task()}
+				aria-busy={stopping}
+				disabled={disabled || stopping}
+				onclick={() => onstop?.()}
+			>
+				<Square size={12} fill="currentColor" />
+			</button>
+		{:else}
+			<button
+				class="box-send"
+				class:active={!!value.trim()}
+				aria-label={m.crew_chat_composer_send()}
+				disabled={disabled || !value.trim() || busy}
+				onclick={submit}
+			>
+				<ArrowUp size={15} />
+			</button>
+		{/if}
 	</div>
 	{#if footer || queued > 0}
 		<div class="foot">
@@ -308,7 +345,7 @@
 <style>
 	.composer {
 		flex: none;
-		/* Same side inset as the thread, so the pill lines up with the bubbles above it. */
+		/* Same side inset as the thread, so the box lines up with the bubbles above it. */
 		padding: 8px clamp(24px, 5%, 64px) 20px;
 	}
 	.pending {
@@ -341,10 +378,10 @@
 	.pending-x:hover {
 		color: var(--ca-text-primary);
 	}
-	.pill-add:disabled {
+	.box-add:disabled {
 		opacity: 0.4;
 	}
-	.pill {
+	.box {
 		display: flex;
 		align-items: flex-end;
 		/* Raised, like Grok's composer: a sunken (darker than the page) pill read as a hole with faded edges. */
@@ -359,10 +396,10 @@
 		transition: border-color 120ms;
 		--composer-max-h: 192;
 	}
-	.pill.focused {
+	.box.focused {
 		border-color: color-mix(in oklab, var(--crew, var(--ca-brand-main)) 60%, transparent);
 	}
-	.pill-add {
+	.box-add {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -378,11 +415,11 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-add:hover {
+	.box-add:hover {
 		background: color-mix(in oklab, var(--ca-outline-subtle) 80%, transparent);
 		color: var(--ca-text-primary);
 	}
-	.pill-input {
+	.box-input {
 		flex: 1;
 		min-width: 0;
 		background: none;
@@ -400,15 +437,15 @@
 		font-family: inherit;
 		field-sizing: content;
 	}
-	/* Without the "+" before it (the setup composer), the text starts at the pill's own edge: inset it so it clears the
+	/* Without the "+" before it (the setup composer), the text starts at the box's own edge: inset it so it clears the
 	   round end like the "+" does in the chat composer. */
-	.pill-input:first-child {
+	.box-input:first-child {
 		padding-left: 14px;
 	}
-	.pill-input::placeholder {
+	.box-input::placeholder {
 		color: var(--ca-text-secondary);
 	}
-	.pill-send {
+	.box-send {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -427,12 +464,15 @@
 		align-self: flex-end;
 		flex-shrink: 0;
 	}
-	.pill-send.active {
+	.box-send.active {
 		background: var(--crew, var(--ca-brand-main));
 		color: var(--ca-surface-base);
 	}
-	.pill-send:disabled:not(.active) {
+	.box-send:disabled:not(.active) {
 		opacity: 0.5;
+	}
+	.box-stop:disabled {
+		opacity: 0.7;
 	}
 	.foot {
 		display: flex;
@@ -456,7 +496,7 @@
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 	}
-	.pill-mic {
+	.box-mic {
 		flex: none;
 		width: 36px;
 		height: 36px;
@@ -474,15 +514,15 @@
 		user-select: none;
 		touch-action: none;
 	}
-	.pill-mic:hover:not(:disabled) {
+	.box-mic:hover:not(:disabled) {
 		color: var(--ca-text-primary);
 		background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
 	}
-	.pill-mic:disabled {
+	.box-mic:disabled {
 		opacity: 0.4;
 	}
 	/* Red and a stop square: the state is never colour alone. */
-	.pill-mic.live {
+	.box-mic.live {
 		color: var(--ca-semantic-error-contrast, #fff);
 		background: var(--ca-semantic-error);
 	}

@@ -1,0 +1,18 @@
+{
+	"cmd_crew_secrets_bad_name": "{what} {value}: só letras, dígitos, _ e -",
+	"cmd_crew_secrets_bad_reply": "O servidor respondeu: {reply}",
+	"cmd_crew_secrets_bad_var": "{value} não é VAR=NAME (letras, dígitos e sublinhados)",
+	"cmd_crew_secrets_crewmate": "Crewmate {name} ({id})",
+	"cmd_crew_secrets_failed": "Não foi possível alterar os segredos em {target}: {reason}",
+	"cmd_crew_secrets_flag_may_print": "pode imprimir",
+	"cmd_crew_secrets_flag_revoked": "revogado",
+	"cmd_crew_secrets_group": "Grupo {name} ({id})",
+	"cmd_crew_secrets_mode_env": "ambiente",
+	"cmd_crew_secrets_mode_lease": "lease",
+	"cmd_crew_secrets_moved": "Segredos movidos: {count}",
+	"cmd_crew_secrets_need_name": "Informe o segredo ou passe --all",
+	"cmd_crew_secrets_need_owner": "Informe o dono: --crewmate <id> ou --group <id>",
+	"cmd_crew_secrets_none": "Nenhum segredo",
+	"cmd_crew_secrets_restored": "{name} restaurado",
+	"cmd_crew_secrets_revoked": "{name} revogado. O valor continua válido no provedor: troque-o lá."
+}

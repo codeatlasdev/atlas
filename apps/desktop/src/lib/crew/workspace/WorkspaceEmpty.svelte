@@ -1,7 +1,14 @@
 <script lang="ts">
 	/** WorkspaceEmpty — the right panel when no crewmate is selected: a calm horizon and the recruit button. */
 	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+
+	// A crewmate lives on a crew server: with none, Recruit could only open the setup, so the panel says what is missing
+	// and its one button adds a server.
+	const hasServer = $derived(crew.servers.some((h) => isCrewServerKey(h.key)));
 </script>
 
 <div class="panel-empty">
@@ -35,11 +42,24 @@
 			<path d="M2 36 Q14 40 26 36 L24 34 L4 34 Z" fill="currentColor" opacity="0.32" />
 		</g>
 	</svg>
-	<p class="empty-calm">{m.crew_workspace_empty_no_crew_selected()}</p>
-	<p class="panel-empty-hint">{m.crew_workspace_empty_choose_a_crewmate_or_recruit()}</p>
-	<button class="btn-primary-pill" onclick={() => void recruit.start()} disabled={recruit.creating}>
-		{m.crew_workspace_empty_recruit_a_crewmate()}
-	</button>
+	{#if !crew.settled}
+		<!-- The first read of the crew servers has not answered: it is not known yet whether there is a crew to choose from. -->
+		<p class="empty-calm" role="status" aria-busy="true">{m.crew_workspace_empty_connecting()}</p>
+	{:else if !hasServer}
+		<p class="empty-calm">{m.crew_workspace_empty_no_server()}</p>
+		<button class="btn-primary-pill" onclick={() => crewOnboarding.openAt("connect")}>
+			{m.crew_workspace_sidebar_footer_add_a_crew_server()}
+		</button>
+	{:else}
+		<p class="empty-calm">
+			{crew.allCrewmates.length
+				? m.crew_workspace_empty_choose_or_recruit_another()
+				: m.crew_workspace_empty_choose_a_crewmate_or_recruit()}
+		</p>
+		<button class="btn-primary-pill" onclick={() => void recruit.start()} disabled={recruit.creating}>
+			{m.crew_workspace_empty_recruit_a_crewmate()}
+		</button>
+	{/if}
 </div>
 
 <style>
@@ -53,12 +73,6 @@
 		padding: 32px;
 		text-align: center;
 	}
-	.panel-empty-hint {
-		font-size: 13px;
-		color: var(--ca-text-secondary);
-		margin: 0;
-	}
-
 	.btn-primary-pill {
 		margin-top: 8px;
 		height: 48px;

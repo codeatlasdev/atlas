@@ -1,18 +1,21 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import { START_GATE_CAP, hasStartGate } from "./startGate.ts";
-import { taskNotification } from "./notify.ts";
+import { approvalNotification, noticeSound, taskNotification } from "./notify.ts";
 
 // A quiet run (#690) tells nobody: the desktop's own system notification included.
 describe("the notification of a finished task", () => {
 	test("a done task says its result, a failed one its error", () => {
 		expect(taskNotification("Ana", { id: "t", state: "done", result: "All  good\nnow" })).toEqual({
-			title: "Ana · done",
+			title: "Ana finished a task",
 			body: "All good now",
+			kind: "done",
 		});
 		expect(taskNotification("Ana", { id: "t", state: "failed", error: "boom" })).toEqual({
-			title: "Ana · failed",
+			title: "Ana: task failed",
 			body: "boom",
+			kind: "failed",
 		});
 	});
 
@@ -21,6 +24,43 @@ describe("the notification of a finished task", () => {
 			taskNotification("Ana", { id: "t", state: "done", result: "nothing", outcome: "quiet" }),
 		).toBeNull();
 		expect(taskNotification("Ana", { id: "t", state: "running" })).toBeNull();
+	});
+});
+
+describe("what a notification says without a reply or an error", () => {
+	test("a task with no text still says what happened, in words, never the raw state", () => {
+		expect(taskNotification("Ana", { id: "t", state: "done" })?.body).toBe("Task done");
+		expect(taskNotification("Ana", { id: "t", state: "failed" })?.body).toBe("Task failed");
+		expect(taskNotification(undefined, { id: "t", state: "failed" })?.title).toBe("Crewmate: task failed");
+	});
+
+	test("a held call names the tool, or says it is a tool", () => {
+		expect(approvalNotification("Ana", "Bash")).toEqual({
+			title: "Ana needs you",
+			body: "Wants to run Bash",
+			kind: "needs_you",
+		});
+		expect(approvalNotification("Ana", undefined).body).toBe("Wants to run a tool");
+	});
+});
+
+// One sound per event: the system sound steps aside exactly when the Crew chime of Settings plays the event.
+describe("the system sound of a notification", () => {
+	test("is off when the Settings switch is off", () => {
+		for (const k of ["done", "failed", "needs_you"] as const)
+			expect(noticeSound(false, "off", k)).toBe(false);
+	});
+	test("plays for every event when the Crew chime is off", () => {
+		for (const k of ["done", "failed", "needs_you"] as const) expect(noticeSound(true, "off", k)).toBe(true);
+	});
+	test("leaves done and needs-you to the chime 'all', and keeps failed (no chime for it)", () => {
+		expect(noticeSound(true, "all", "done")).toBe(false);
+		expect(noticeSound(true, "all", "needs_you")).toBe(false);
+		expect(noticeSound(true, "all", "failed")).toBe(true);
+	});
+	test("leaves only needs-you to the chime 'needs_you'", () => {
+		expect(noticeSound(true, "needs_you", "needs_you")).toBe(false);
+		expect(noticeSound(true, "needs_you", "done")).toBe(true);
 	});
 });
 

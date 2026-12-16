@@ -6,11 +6,23 @@ import { ws } from "#lib/stores/workspace.svelte.ts";
 
 export const SEEN_KEY = "crew:onboarding:seen";
 
-export const crewOnboarding = $state({ open: false });
+/** The steps the onboarding can be opened on: the start, or straight at "Add a crew server". */
+export type OnboardingStart = "intro" | "connect";
+
+export const crewOnboarding = $state({
+	open: false,
+	/** The step the next opening starts on; the onboarding takes it when it mounts. */
+	start: "intro" as OnboardingStart,
+	/** Show the onboarding in the Atlas Crew workspace, on `step` ("connect" is "Add a crew server": no tour first). */
+	openAt(step: OnboardingStart) {
+		this.start = step;
+		ws.appMode = "crew";
+		this.open = true;
+	},
+});
 
 /** Show the onboarding again from the first step, in the Atlas Crew workspace. */
 export function replayCrewOnboarding() {
 	localStorage.removeItem(SEEN_KEY);
-	ws.appMode = "crew";
-	crewOnboarding.open = true;
+	crewOnboarding.openAt("intro");
 }

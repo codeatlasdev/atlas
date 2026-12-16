@@ -61,20 +61,23 @@
 				? m.workbench_term_pane_gone()
 				: m.workbench_term_pane_ended({ code: ws.exited[pty] ?? "?" })}
 		</span>
-		<IconButton
-			size="sm"
-			variant="ghost"
-			aria-label={m.settings_host_action_restart()}
-			onclick={() => ws.restart(t.id)}
-		>
-			<RotateCw size={13} />
-		</IconButton>
-		<span class="hint">{m.settings_host_action_restart()}</span>
+		<!-- A watched terminal is a task's: it ends with the task, there is nothing to start again from here. -->
+		{#if !t.watch}
+			<IconButton
+				size="sm"
+				variant="ghost"
+				aria-label={m.settings_host_action_restart()}
+				onclick={() => ws.restart(t.id)}
+			>
+				<RotateCw size={13} />
+			</IconButton>
+			<span class="hint">{m.settings_host_action_restart()}</span>
+		{/if}
 	</PaneNotice>
 {/if}
 {#if ended !== "gone"}
 	{#key pty}
-		{#if useNativeTerminal(gpu, !!ws.worktree(t.worktreeId)?.hostId)}
+		{#if useNativeTerminal(gpu, !!ws.worktree(t.worktreeId)?.hostId || (!!t.watch && t.watch.host !== "local"))}
 			<GpuTerminal
 				tab={t.id}
 				{pty}

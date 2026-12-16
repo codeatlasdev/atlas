@@ -1,23 +1,74 @@
 /**
  * The "use your own provider" form (gateway URL, API format, key, model) with its connection test and save, shared by
- * the onboarding engine step and the crewmate settings Engine section. Saving writes files on the crew server and runs
- * a connection check (`remoteAgent.ts`); what happens after a save (engine Ready, a toast) is the caller's.
+ * the onboarding engine step and the server's settings (Settings → Atlas Crew), where a provider belongs: it is the
+ * config of an engine for EVERY crewmate on that server. Saving writes files on the crew server and runs a connection
+ * check (`remoteAgent.ts`); what happens after a save (engine Ready, a toast) is the caller's.
  */
 import { errText } from "#lib/api.ts";
 import type { ApiFormat } from "#lib/crew/providerConfig.ts";
-import { probeProvider, saveAndCheckProvider } from "#lib/crew/remoteAgent.ts";
+import { probeProvider, readProviderConfig, saveAndCheckProvider } from "#lib/crew/remoteAgent.ts";
 
 const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
 
 export class ProviderForm {
-	baseUrl = $state(DEFAULT_BASE_URL);
-	format = $state<ApiFormat>("openai");
-	apiKey = $state("");
+	// A test result says whether THESE coordinates answered: changing any of them makes it stale, so it goes.
+	private _baseUrl = $state(DEFAULT_BASE_URL);
+	private _format = $state<ApiFormat>("openai");
+	private _apiKey = $state("");
+	get baseUrl() {
+		return this._baseUrl;
+	}
+	set baseUrl(v: string) {
+		if (v !== this._baseUrl) this.testResult = null;
+		this._baseUrl = v;
+	}
+	get format() {
+		return this._format;
+	}
+	set format(v: ApiFormat) {
+		if (v !== this._format) this.testResult = null;
+		this._format = v;
+	}
+	get apiKey() {
+		return this._apiKey;
+	}
+	set apiKey(v: string) {
+		if (v !== this._apiKey) this.testResult = null;
+		this._apiKey = v;
+	}
 	model = $state("");
 	testing = $state(false);
 	testResult = $state<{ ok: boolean; text: string } | null>(null);
 	saving = $state(false);
 	saveError = $state("");
+	/** The saved provider is being read from the server. */
+	loading = $state(false);
+	/** The server already has a custom provider for the engine this form was loaded for. */
+	configured = $state(false);
+	private loadSeq = 0;
+
+	/**
+	 * Fill the form from what `hostKey` has saved for `agentId` (URL, format and model; the key is never read back, so
+	 * it stays blank and must be typed to save). A server with none gives the blank form. A failed read is thrown for
+	 * the caller to show: a form that looked blank would invite overwriting a provider nobody could see.
+	 */
+	async load(hostKey: string, agentId: string): Promise<void> {
+		const mine = ++this.loadSeq;
+		this.loading = true;
+		try {
+			const saved = await readProviderConfig(hostKey, agentId);
+			if (mine !== this.loadSeq) return;
+			this.reset();
+			this.configured = saved !== null;
+			if (saved) {
+				this.baseUrl = saved.baseUrl;
+				this.format = saved.apiFormat;
+				this.model = saved.model;
+			}
+		} finally {
+			if (mine === this.loadSeq) this.loading = false;
+		}
+	}
 
 	/** Test needs a URL and a key. */
 	get canTest() {
@@ -37,6 +88,7 @@ export class ProviderForm {
 
 	/** Back to a blank form (nothing is read back from the crewmate record). */
 	reset() {
+		this.configured = false;
 		this.baseUrl = DEFAULT_BASE_URL;
 		this.format = "openai";
 		this.apiKey = "";
@@ -71,6 +123,7 @@ export class ProviderForm {
 				apiKey: this.apiKey.trim(),
 			});
 			this.apiKey = "";
+			this.configured = true;
 			return true;
 		} catch (e) {
 			this.saveError = errText(e);

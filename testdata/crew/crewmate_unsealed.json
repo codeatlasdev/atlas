@@ -1,0 +1,9 @@
+{
+  "approval_supported": true,
+  "engine": {
+    "kind": "codex"
+  },
+  "engine_unsealed": true,
+  "id": "crewmate-fixture",
+  "mode": "bypass"
+}

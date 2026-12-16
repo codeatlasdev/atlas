@@ -18,7 +18,11 @@ use super::server::{self, Config, Server};
 /// The user of the fixed crewmate the rig provisions (`3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b`).
 pub const USER: &str = "atlas-cm-3f2a9c1e5b7d";
 
-fn me(_: &str) -> io::Result<Ids> {
+/// The users the helper was asked about (`Config::resolve`), newest last: what a test of hostd's use of it reads.
+pub static RESOLVED: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+fn me(user: &str) -> io::Result<Ids> {
+    RESOLVED.lock().push(user.to_string());
     Ok(Ids {
         uid: atlas_core::sys::euid(),
         gid: atlas_core::sys::egid(),
@@ -83,7 +87,8 @@ impl Host for TreeHost {
     }
     fn dir(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         std::fs::create_dir_all(path)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o777))
+        // The sticky bit is kept (codex's home is sealed by it); setgid stays off, it needs the group of a real account.
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o1777))
     }
     fn file(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         if !path.exists() {
@@ -195,6 +200,7 @@ pub struct Rig {
     pub hold_set_egress: Hold,
     root: String,
     capture: String,
+    rustup: String,
     spawn_sock: PathBuf,
     prov_sock: PathBuf,
 }
@@ -203,6 +209,11 @@ impl Rig {
     /// Where the rig's capture runtime lives (the helper lets `node` run `runner.mjs` from here only).
     pub fn capture_dir(&self) -> PathBuf {
         PathBuf::from(&self.capture)
+    }
+
+    /// Where the rig's shared `RUSTUP_HOME` is: what the helper gives every process and hostd checks a pin against.
+    pub fn rustup_home(&self) -> PathBuf {
+        PathBuf::from(&self.rustup)
     }
 
     /// The checkout of the fixed crewmate [`ID`] (exists after [`Rig::provision`]).
@@ -222,9 +233,11 @@ impl Rig {
         Setup {
             socket: self.spawn_sock.clone(),
             provision_socket: self.prov_sock.clone(),
+            containers_socket: self.spawn_sock.with_file_name("containers.sock"),
             root: self.root.clone(),
             hook_port: 0,
             capture_dir: self.capture_dir(),
+            rustup_home: self.rustup_home(),
         }
     }
 
@@ -236,8 +249,18 @@ impl Rig {
     }
 }
 
+/// The absolute path of `name` on this machine, if it is installed: a fake engine runs with a `PATH` of the rig's engine
+/// directory alone (the helper pins it), so a script names the tools it needs by path.
+#[cfg(target_os = "linux")]
+pub fn tool(name: &str) -> Option<String> {
+    ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .iter()
+        .map(|d| format!("{d}/{name}"))
+        .find(|p| std::path::Path::new(p).is_file())
+}
+
 pub fn rig() -> Rig {
-    rig_with(server::Memory::Off("tests run without a cgroup".into()))
+    rig_with(server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()))
 }
 
 /// [`rig`] whose helper reports `memory` (see [`server::Memory::Verdict`]).
@@ -248,7 +271,7 @@ pub fn rig_with(memory: server::Memory) -> Rig {
 /// [`rig`] whose helper asks `egress` whether the firewall is in place ([`server::Config::egress`]).
 pub fn rig_with_egress(egress: fn() -> io::Result<()>) -> Rig {
     rig_full(
-        server::Memory::Off("tests run without a cgroup".into()),
+        server::Memory::Off(server::TESTS_WITHOUT_CGROUP.into()),
         egress,
     )
 }
@@ -259,14 +282,18 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
     let cm = dir.path().join("cm/3f2a9c1e5b7d");
     std::fs::create_dir_all(&engines).unwrap();
     let capture = dir.path().join("capture").to_string_lossy().into_owned();
+    let rustup = dir.path().join("rustup").to_string_lossy().into_owned();
     let server = Server::new(Config {
         crew_uid: atlas_core::sys::euid(),
         cm_root: dir.path().join("cm").to_string_lossy().into(),
         capture_dir: capture.clone(),
+        rustup_home: rustup.clone(),
         engines: vec![engines.to_string_lossy().into()],
         resolve: me,
         memory: Arc::new(memory),
         egress,
+        netns: |_| Ok(None),
+        sessions_file: Some(dir.path().join("sessions.json")),
     });
     let sock = dir.path().join("spawn.sock");
     let listener = server::bind(&sock).unwrap();
@@ -314,6 +341,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         hold_set_egress,
         root,
         capture: capture.clone(),
+        rustup,
         spawn_sock: sock,
         prov_sock,
         _dir: dir,
@@ -379,9 +407,10 @@ impl Rig {
         out
     }
 
-    /// Hooks, in the crewmate's own `~/.gitconfig`, that record the environment of every git process that runs
-    /// them (clone's `post-checkout`, a fetch's `reference-transaction`, a pull's `post-merge`): what a crewmate's
-    /// code sees of the git hostd asks for. Returns the file they append to.
+    /// Hooks, in the global configuration of the git hostd runs for the crewmate (`crew-runtime/gitconfig`: its own `~/.gitconfig` is
+    /// not read, #1004), that record the environment of every git process that runs them (clone's `post-checkout`, a fetch's
+    /// `reference-transaction`, a pull's `post-merge`): what a crewmate's code sees of the git hostd asks for. Returns the file
+    /// they append to.
     pub fn env_recording_hooks(&self) -> PathBuf {
         let log = self.cm.join("env.log");
         let hooks = self.cm.join("hooks");
@@ -391,8 +420,9 @@ impl Rig {
             std::fs::write(&h, format!("#!/bin/sh\nenv >> {}\n", log.display())).unwrap();
             std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        std::fs::create_dir_all(self.cm.join("crew-runtime")).unwrap();
         std::fs::write(
-            self.cm.join("home/.gitconfig"),
+            self.cm.join("crew-runtime/gitconfig"),
             format!("[core]\n\thooksPath = {}\n", hooks.display()),
         )
         .unwrap();
@@ -407,4 +437,18 @@ impl Rig {
             .map(str::to_string)
             .collect()
     }
+}
+
+/// A test that needs a kernel feature this machine lacks (root, systemd as PID 1, Landlock) says so (`skipped: <why>`) and passes, as a
+/// developer's machine may have none of them. CI sets `ATLAS_REQUIRE_KERNEL_TESTS=1` in the jobs that must have them (the root job, and
+/// the ordinary Linux job for the Landlock tests): there a skip is a failure, so a runner that loses systemd or Landlock turns the job red
+/// instead of leaving the checks of the sandbox unrun.
+#[cfg(target_os = "linux")]
+pub(crate) fn skipped(why: std::fmt::Arguments<'_>) {
+    assert!(
+        std::env::var_os("ATLAS_REQUIRE_KERNEL_TESTS").is_none(),
+        "skipped: {why} (ATLAS_REQUIRE_KERNEL_TESTS is set: this job must run the test)"
+    );
+    // i18n-ignore: test output
+    eprintln!("skipped: {why}");
 }

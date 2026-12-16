@@ -39,6 +39,16 @@ async function seedKit() {
 	} catch {}
 }
 
+/**
+ * The kit's real exports as they were before any stub of it, or undefined when the kit cannot load under the file's
+ * stubs. A component the kit already loaded is rewritten in place into the stub by `mock.module` over the entry (its
+ * exports are re-exports of the component modules), so a real component asked for after a stub must come from here.
+ */
+export async function realKitExports() {
+	await seedKit();
+	return baseline.get(KIT);
+}
+
 const put = (specifier: string, file: string, f: () => unknown) => {
 	mock.module(specifier, f);
 	// By the resolved path too: a stub keyed by the alias is not what a relative `import("./x.ts")` of the same file gets.

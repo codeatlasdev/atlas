@@ -1,0 +1,7 @@
+{
+  "engine": "claude",
+  "model": "claude-haiku-4-5",
+  "name": "Bia",
+  "role": "Escrever os testes da API",
+  "say": "Prazer! E qual vai ser o meu nome?"
+}

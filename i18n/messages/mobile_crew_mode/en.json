@@ -13,6 +13,7 @@
 	"mobile_crew_mode_error_generic": "Couldn't change the mode: {reason}",
 	"mobile_crew_mode_error_no_access": "This phone isn't allowed to answer approvals or change modes. Allow it in this phone's access settings in Atlas on your computer.",
 	"mobile_crew_mode_error_unsupported_engine": "{engine} has no approval channel, so it always runs without asking. Only Bypass applies to it.",
+	"mobile_crew_mode_hook_unbound": "Calls this crewmate's agent makes to hostd are tied to a task only when the crewmate runs as its own Linux user (isolation). Here each task has a token that ends with it, so what a finished task left running is refused, but a task can still read a sibling task's token. Turn isolation on for the crewmate if its tasks must not act as one another.",
 	"mobile_crew_mode_label": "Permission mode",
 	"mobile_crew_mode_locked_semantics": "Permission mode: {mode}. It can't be changed.",
 	"mobile_crew_mode_mcp_not_exclusive": "This server's omp is older than 19.4.3 and cannot be told to load only the Atlas MCP server, so an atlas mcp in the user's own config could add the project tools with no profile deciding what they start. Tasks that are not yours are refused here until omp is updated.",

@@ -1,15 +1,52 @@
 //! Commands on one crewmate's definition: list, create, update, delete.
 
+use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::super::actor::Actor;
+use super::super::approval::owner_only;
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
+use super::super::spawn::validate::check_cwd;
+use super::super::store::org::OrgSnapshot;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
+
+/// `crew.project.folder_outside`: `path` is a folder project of a crewmate that runs as its own Linux user, outside the
+/// crewmate's directory, where the spawn helper starts it only (`check_cwd`).
+pub(crate) const FOLDER_OUTSIDE: &str = "crew.project.folder_outside";
+
+pub(crate) fn folder_outside(path: &str) -> Coded {
+    Coded::new(
+        FOLDER_OUTSIDE,
+        json!({"path": path}),
+        format!(
+            "{path} is a folder outside the crewmate's own directory: a crewmate that runs as its own user can only work in a git project or in a folder inside its own directory; give it a git URL"
+        ),
+    )
+}
+
+/// A folder project of crewmate `id`: on a crew server where each crewmate runs as its own user the helper starts it only
+/// inside its directory (the rule is the helper's, `check_cwd`), so a folder anywhere else would fail every task. A git
+/// project is cloned into that directory and a server without isolation has no such rule.
+pub(crate) fn check_folder(hub: &Hub, id: &str, project: Option<&ProjectRef>) -> Result<(), Coded> {
+    let (Some(ProjectRef::Path { path }), Some(iso)) = (project, hub.crew.store.isolated(id))
+    else {
+        return Ok(());
+    };
+    let inside = iso
+        .dir()
+        .to_str()
+        .is_some_and(|dir| check_cwd(path, dir).is_ok());
+    if inside {
+        Ok(())
+    } else {
+        Err(folder_outside(path))
+    }
+}
 
 // ── what both create and update check ────────────────────────────────────────
 
@@ -48,7 +85,7 @@ pub(super) fn parse_mode(
     mode: Option<&str>,
     engine_kind: Option<&str>,
 ) -> Result<Mode, String> {
-    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::can_ask(k));
+    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::decides(k));
     let mode = match mode {
         Some(m) => Mode::parse(m).map_err(|_| format!("invalid approval: {m}"))?,
         None if cannot_ask => Mode::Bypass,
@@ -101,18 +138,25 @@ pub(crate) fn crewmate_state(
 
 /// `CrewmateList`
 pub(crate) fn list(hub: &Hub) -> Result<Value, String> {
+    // The organization is read once for the whole list, not once per crewmate.
+    let org = hub.crew.store.org_snapshot();
     let list: Vec<Value> = hub
         .crew
         .store
         .list_crewmates()
         .into_iter()
-        .map(|b| crewmate_json(hub, b))
+        .map(|b| crewmate_json_in(hub, b, Some(&org)))
         .collect();
     Ok(json!({ "crewmates": list, "paused": hub.crew.is_paused() }))
 }
 
 /// One crewmate as every client reads it (`crewmate_list`, and the reply of `crewmate_set_approval`).
 pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
+    crewmate_json_in(hub, b, None)
+}
+
+/// [`crewmate_json`] with the organization already read (`list` reads it once for every crewmate).
+fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value {
     {
         let running_task = hub.crew.runners.running_task(&b.id);
         let pending_approval = hub.agents.pending_approvals().into_iter().find(|v| {
@@ -146,19 +190,31 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         let last: Option<Value> = {
             let tasks = hub.crew.store.read_tasks(&b.id, 1);
             tasks.first().map(|t| {
-                let text: String = t
-                    .result
-                    .as_deref()
+                // A crewmate blocked on its own `ask_user` question shows that question: it is what the owner has to
+                // answer, and the task has no result yet (the preview fell back to the prompt that led to the question).
+                let ask_question = t
+                    .ask
+                    .as_ref()
+                    .filter(|a| a.answered.is_none())
+                    .map(|a| a.question.as_str());
+                let text: String = ask_question
+                    .or(t.result.as_deref())
                     .or(t.error.as_deref())
                     .unwrap_or(&t.prompt)
                     .chars()
                     .take(140)
                     .collect();
-                json!({
+                // `ts` is when the task was created; `finished_at` (absent until it ends) is when its reply arrived,
+                // which is what a client compares with what its owner last read.
+                let mut last = json!({
                     "text": text,
                     "state": t.state,
                     "ts": t.ts,
-                })
+                });
+                if let Some(f) = t.finished_at {
+                    last["finished_at"] = json!(f);
+                }
+                last
             })
         };
         let mut v = json!({
@@ -210,7 +266,7 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
                 .collect();
             v["waiting_task"] = json!({
                 "id": t.id,
-                "action": t.action,
+                "action": t.action.as_ref().map(crate::crew::store::TaskAction::to_client),
                 "result": t.result,
                 "attachments": agent,
             });
@@ -219,11 +275,18 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if let Some(group) = hub.crew.store.group_of(&b.id) {
             v["group"] = json!(group);
         }
+        // Where it sits (#698): its team, its manager and its charter; absent while it has none of them.
+        let place = org.map_or_else(|| hub.crew.store.org_of(&b.id), |o| o.org(&b.id));
+        if !place.is_empty() {
+            v["org"] = json!(place);
+        }
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
         if limits.memory_max.is_some()
             || limits.concurrency.is_some()
             || limits.max_queued.is_some()
+            || limits.rates() != Default::default()
+            || limits.containers.is_some()
         {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
@@ -235,10 +298,26 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             if let Some(n) = limits.max_queued {
                 l["max_queued"] = json!(n);
             }
+            // CPU, disk and heavy-job limits of its own (cap `crew_resources`, #710).
+            if let Some(n) = limits.cpu_max_pct {
+                l["cpu_max_pct"] = json!(n);
+            }
+            if let Some(n) = limits.io_read_bps_max {
+                l["io_read_bps_max"] = json!(n);
+            }
+            if let Some(n) = limits.io_write_bps_max {
+                l["io_write_bps_max"] = json!(n);
+            }
+            if let Some(n) = limits.heavy_hold_minutes {
+                l["heavy_hold_minutes"] = json!(n);
+            }
+            if let Some(c) = limits.containers {
+                l["containers"] = json!(c);
+            }
             v["limits"] = l;
         }
         if let Some(engine) = &b.engine {
-            let approval_supported = crate::crew::engine::can_ask(&engine.kind);
+            let approval_supported = crate::crew::engine::decides(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
         }
@@ -246,6 +325,17 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         // run on it anyway (`allow_unattended_engines`, #687). Absent otherwise.
         if crate::crew::runner::unattended::warns(hub, &b) {
             v["unattended_engine"] = json!(true);
+        }
+        // A codex that does not run in a sealed home of hostd's (a server updated without the root helper that makes it):
+        // its tasks that are not the owner's wait for the A3 opt-in. Absent otherwise.
+        if crate::crew::engine::sealed_home::is_sealed(hub, &b) == Some(false) {
+            v["engine_unsealed"] = json!(true);
+        }
+        // A warning for clients: this crewmate runs as the crew user, so a hook call is tied to a task only by a token
+        // that ends with it (`task_hooks`, #1091), not by the kernel (`hook_binding`): a task can read a sibling's.
+        // Absent for a crewmate with a Linux user of its own.
+        if hub.crew.store.isolated(&b.id).is_none() {
+            v["hook_task_unbound"] = json!(true);
         }
         // What it may spend per day and per task, what it used today, and whether a daily limit is used up
         // (`over_budget`); absent for a crewmate nothing limits (`crew::budget`, #692).
@@ -311,6 +401,7 @@ pub(crate) fn create(
     project: Option<ProjectRef>,
     setup_step: Option<String>,
     group: Option<String>,
+    agui: Option<Value>,
     origin: &str,
 ) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
@@ -361,7 +452,27 @@ pub(crate) fn create(
     if let Some(l) = &look {
         l.validate()?;
     }
+    // A remote AG-UI agent's address is checked now, so one that would be refused makes no crewmate.
+    let agui = match agui {
+        None => None,
+        // Where a crewmate's prompts go is the owner's choice at a desktop or a terminal: not an agent's, and not a
+        // phone's (`crew_agui_engine_set` is not available to it either).
+        Some(_) if origin.starts_with("crewmate:") || origin.starts_with("phone:") => {
+            return Err(
+                "only the owner at a desktop or a terminal chooses where a crewmate's prompts go"
+                    .to_string()
+                    .into(),
+            );
+        }
+        Some(spec) => {
+            if engine.as_ref().map(|e| e.kind.as_str()) != Some(crate::crew::agui::engine::KIND) {
+                return Err("agui needs engine {kind: \"agui\"}".to_string().into());
+            }
+            Some(super::agui::spec_check(hub, &spec)?)
+        }
+    };
     let id = paths::new_id();
+    check_folder(hub, &id, project.as_ref())?;
     // Its own Linux user and directories come first: a crewmate that cannot be isolated is not made
     // (a definition whose every task fails is worse than a clear refusal now).
     provision(hub, &id)?;
@@ -393,6 +504,17 @@ pub(crate) fn create(
         return Err(format!("save_crewmate: {e}").into());
     }
     let _ = hub.crew.store.write_memory(&id, "");
+    // codex's and opencode's configuration directories are rendered now, so the crewmate is sealed before its first task and
+    // the list does not warn about a directory nobody has made yet.
+    crate::crew::engine::sealed_home::prepare(hub, &crewmate);
+    if let Some(a) = agui
+        && let Err(e) = super::agui::spec_apply(hub, &id, a, origin)
+    {
+        // The same as a crewmate that was never saved: no half-made one is left behind.
+        let _ = deprovision(hub, &id, true);
+        let _ = hub.crew.store.delete_crewmate_dir(&id);
+        return Err(e.into());
+    }
     if let Some(g) = &group {
         let placed = hub
             .crew
@@ -446,19 +568,23 @@ pub(crate) fn update(
     approval: Option<String>,
     look: Option<CrewmateLook>,
     engine: Option<EngineConfig>,
-    project: Option<ProjectRef>,
+    project: Option<Option<ProjectRef>>,
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
     origin: &str,
 ) -> Result<Value, Failure> {
+    // A crewmate edits its own name, role, look and replies; what it runs as, with what and where is the owner's.
+    if approval.is_some() || agent.is_some() || engine.is_some() || project.is_some() {
+        owner_only(origin, "change a crewmate's mode, agent, engine or project")?;
+    }
     let mut crewmate = hub
         .crew
         .store
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
     let before = crewmate.clone();
-    let project_given = project.is_some();
+    let project_given = matches!(project, Some(Some(_)));
     if let Some(n) = name {
         let name = valid_name(&n)?;
         if name != crewmate.name {
@@ -489,19 +615,25 @@ pub(crate) fn update(
     if let Some(e) = engine {
         crewmate.engine = Some(e);
     }
-    if let Some(p) = project {
-        // A folder must exist on this computer now, not fail every later task ("Something else" was saved as
-        // a folder by the setup once). The same check project::prepare runs before each task.
-        if let ProjectRef::Path { path } = &p {
-            project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
+    match project {
+        // `null`: unlink. The crewmate keeps working without a project, as one created without it does.
+        Some(None) => crewmate.project = None,
+        Some(Some(p)) => {
+            // A folder must exist on this computer now, not fail every later task ("Something else" was saved as
+            // a folder by the setup once). The same check project::prepare runs before each task.
+            if let ProjectRef::Path { path } = &p {
+                project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
+            }
+            check_folder(hub, &crewmate.id, Some(&p))?;
+            // A member's checkout is one of its group's repositories (#806). A folder names no repository.
+            if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
+                && let Some(outside) = g.outside(Some(&p), &[])
+            {
+                return Err(super::groups::project_outside(&g, &outside).into());
+            }
+            crewmate.project = Some(p);
         }
-        // A member's checkout is one of its group's repositories (#806). A folder names no repository.
-        if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
-            && let Some(outside) = g.outside(Some(&p), &[])
-        {
-            return Err(super::groups::project_outside(&g, &outside).into());
-        }
-        crewmate.project = Some(p);
+        None => {}
     }
     // Outer Some = caller wants to change setup_step; inner None = clear it.
     if let Some(step) = setup_step {
@@ -562,7 +694,16 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         // i18n-ignore: log
         eprintln!("atlas crew: delete {id}: a turn is still running after {DELETE_WAITS:?}");
     }
+    // What it told its team or its crew goes back to the owner while its secrets are still there to scrub with.
+    super::super::knowledge::writer_removed(hub, &id, super::super::knowledge::WRITER_DELETED);
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
+    // The last line of its audit goes into the crew-wide line that says it was deleted: an export taken before the
+    // deletion still binds to what came after, and a client that pinned the log can tell a deletion from a removal.
+    let audit_head = hub
+        .crew
+        .audit
+        .head(&hub.crew.audit.path(Some(&id)))
+        .map(|h| json!({"seq": h.seq, "hash": h.hash}));
     let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
     // (`deprovision`, purge), not out of a shared clone's worktree list.
@@ -572,6 +713,8 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         // i18n-ignore: log
         eprintln!("atlas crew: delete {id}: checkout not fully removed: {e}");
     }
+    // Its container daemon and containers end first: they are in the containers unit's cgroup tree, not the spawn helper's.
+    super::super::containers::stop(hub, &id, "deleted").await;
     // The Linux user first, while the definition still exists: a failure leaves a crewmate that can be
     // deleted again, not an orphan account nobody lists.
     // Under the crewmate's egress lock: an apply that read the crewmate before this delete finishes first, and none starts
@@ -584,8 +727,19 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
             .map_err(|e| format!("delete: {e}"))?;
         hub.crew.runners.forget(&id);
         hub.crew.egress.forget(&id);
+        // Its gateway listener and container daemon (the daemon's processes ended with the user's).
+        if let Some(user) = crate::crew::spawn::validate::user_for(&id) {
+            hub.crew.gateways.forget(&user);
+        }
+        hub.crew.containers.forget(&id);
         Ok::<(), String>(())
     })?;
+    hub.crew.secrets.end_crewmate(&id);
+    // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Crewmate(id.clone()));
+    hub.crew.knowledge.unmark(&id);
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(
@@ -600,13 +754,20 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         }
     }
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
-    hub.crew
-        .audit
-        .record(None, "crewmate_deleted", json!({"id": id, "name": name}));
+    hub.crew.audit.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": id, "name": name, "audit_head": audit_head}),
+    );
     // Its group loses a member with the directory.
     if let Some(group) = group {
         hub.broadcast(events::group_changed(&group));
     }
+    // A client that keeps a cursor (`crew_sync`) hears of the removal when it asks; no push says it (the ones that do
+    // not keep one read the list after their own delete).
+    hub.crew
+        .sync
+        .note([crate::crew::sync::Key::Crewmate(id.clone())]);
     Ok(json!({}))
 }
 
@@ -698,10 +859,11 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     };
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
-    let git = hub
-        .crew
-        .store
-        .git_for_checkout(&id, &project::task_tree(&dir, &id, None, iso.as_ref()));
+    let git = crate::crew::secrets::git_for_checkout(
+        hub,
+        &id,
+        &project::task_tree(&dir, &id, None, iso.as_ref()),
+    );
     tokio::spawn(async move {
         if let Err(e) = project::prepare(&project, &id, &dir, iso, &git).await {
             // i18n-ignore: log

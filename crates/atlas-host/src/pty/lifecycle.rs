@@ -39,6 +39,7 @@ impl Session {
                 argv: Vec::new(),
                 scope: Scope::default(),
                 created_at: 0,
+                created_ms: 0,
             });
         let (ring, file_len) = ring_tail(&data);
         Some(Session::new(
@@ -75,6 +76,7 @@ impl Session {
             argv: st.argv,
             scope: st.scope,
             created_at: st.created_at,
+            created_ms: st.created_ms,
         };
         let mut buf = Buf::new(ring, None, file_len);
         // An isolated session keeps being driven through the helper after an upgrade. When the helper
@@ -180,6 +182,7 @@ impl Session {
                 argv: self.meta.argv.clone(),
                 scope: self.meta.scope.clone(),
                 created_at: self.meta.created_at,
+                created_ms: self.meta.created_ms,
                 title: self.title.lock().clone(),
                 cols,
                 rows,

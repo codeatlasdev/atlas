@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 
 use super::*;
 use crate::config::{OnUnhealthy, ProjectConfig, ReadyProbe, ServiceDef};
+use crate::runtime::health::listen_ipv6_only;
 use crate::runtime::service::ServiceState;
 
 /// 0 = accept and never answer (hung event loop), holding the connection until the client drops
@@ -25,6 +26,8 @@ struct Server {
     /// Requests for `/ready` only.
     ready_hits: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
+    /// An unlistened IPv4 socket on the same port number ([`Server::start_ipv6_only`]).
+    _v4_reservation: Option<tokio::net::TcpSocket>,
 }
 
 impl Server {
@@ -34,9 +37,16 @@ impl Server {
             .unwrap()
     }
 
-    /// Bound to `addr` (`[::1]:0` for an IPv6-only server), or the bind error.
+    /// Bound to `addr`, or the bind error.
     async fn start_on(addr: &str, status: u16, ready_status: u16) -> std::io::Result<Self> {
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        Ok(Self::serve(
+            tokio::net::TcpListener::bind(addr).await?,
+            status,
+            ready_status,
+        ))
+    }
+
+    fn serve(listener: tokio::net::TcpListener, status: u16, ready_status: u16) -> Self {
         let port = listener.local_addr().unwrap().port();
         let ready_hits = Arc::new(AtomicUsize::new(0));
         let rh = ready_hits.clone();
@@ -76,14 +86,23 @@ impl Server {
                 });
             }
         });
-        Ok(Self {
+        Self {
             port,
             status,
             ready_status,
             hits,
             ready_hits,
             task,
-        })
+            _v4_reservation: None,
+        }
+    }
+
+    /// A server on `[::1]` only (see [`listen_ipv6_only`]); `None` on a host without IPv6 loopback.
+    async fn start_ipv6_only(status: u16, ready_status: u16) -> Option<Self> {
+        let (listener, reservation) = listen_ipv6_only().await?;
+        let mut srv = Self::serve(listener, status, ready_status);
+        srv._v4_reservation = Some(reservation);
+        Some(srv)
     }
 }
 
@@ -398,8 +417,7 @@ async fn a_liveness_miss_or_a_restart_puts_ready_back_on_every_tick() {
 // `ready.http` must follow the service onto that family.
 #[tokio::test]
 async fn a_service_on_ipv6_loopback_only_goes_running_and_ready() {
-    let Ok(srv) = Server::start_on("[::1]:0", 200, 200).await else {
-        eprintln!("skipped: this host has no IPv6 loopback");
+    let Some(srv) = Server::start_ipv6_only(200, 200).await else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();

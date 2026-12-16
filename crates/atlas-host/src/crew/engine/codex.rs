@@ -8,7 +8,9 @@ use crate::crew::store::{CrewmateSession, UsageRecord};
 use crate::paths;
 
 use super::launch::McpServer;
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
+use super::{
+    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text,
+};
 use crate::crew::spawn::layout;
 
 /// The most of the reply file hostd reads from a crewmate's tree.
@@ -19,11 +21,13 @@ const MAX_REPLY: u64 = 4 << 20;
 /// `session_id` is the prior `thread_id`; `None` for first turn.
 /// `result_file` receives the final assistant message text.
 /// `mcp` is the atlas MCP server, given to this run only as `-c mcp_servers.atlas.*` overrides.
+/// `gate` is hostd's decision in front of every tool call (`engine::gate::codex_overrides`).
 pub(crate) fn exec_args(
     session_id: Option<&str>,
     result_file: &Path,
     prompt: &str,
     mcp: &McpServer,
+    gate: &[String],
 ) -> Vec<String> {
     let mut v = vec!["exec".to_string()];
     if let Some(id) = session_id {
@@ -36,6 +40,7 @@ pub(crate) fn exec_args(
     v.push("--dangerously-bypass-hook-trust".to_string());
     v.push("--skip-git-repo-check".to_string());
     v.extend(mcp.codex_overrides());
+    v.extend(gate.iter().cloned());
     v.push(prompt.to_string());
     v
 }
@@ -58,24 +63,68 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     };
 
     let mut cmd = ctx.command(&program("codex"));
+    // An isolated crewmate runs in a CODEX_HOME hostd owns everything codex reads as configuration of (`codex_home`): its own
+    // `~/.codex` cannot give codex a hook or trust a project. A home hostd cannot render (the crewmate filled the disk,
+    // the root helper is older than the directory) is no reason to run in the crewmate's own: the turn fails and says why.
+    if isolated {
+        let home = super::codex_home::dir(ctx.crewmate_dir);
+        if !super::codex_home::ensure(&home, ctx.engine) {
+            return Err(format!(
+                "codex: hostd could not make the sealed codex home {} (the root helper may be older than hostd: run atlas crew update); the turn did not start",
+                home.display()
+            ));
+        }
+        cmd.env("CODEX_HOME", home.to_string_lossy());
+        for (k, v) in super::gate::CODEX_SHELL_ENV {
+            cmd.env(k, v);
+        }
+    }
     cmd.args(exec_args(
         ctx.session.session_id.as_deref(),
         &result_file,
         ctx.prompt,
         &ctx.mcp_server(),
+        &super::gate::codex_overrides(&ctx.engine.kind),
     ));
 
     // Prefix every item id with a turn-unique token so ids like `item_0`, `item_1` do not collide
     // across turns. Codex starts a new process per turn, so the ids reset each time.
     let turn_id = paths::new_id();
     let turn_id = &turn_id[..8]; // 8 hex chars is plenty to distinguish turns
+    // The thread, as soon as codex prints it (its first event): a turn hostd cuts at a held call never prints its end.
+    let mut printed: Option<String> = None;
     let mut on_line = |line: &str| {
+        if printed.is_none() && line.contains("thread.started") {
+            printed = thread_started(line);
+        }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink, turn_id);
         }
+        // Codex has no partial messages: a message arrives whole, when it is complete (earlier than the end of the turn).
+        if let Some(sink) = ctx.text
+            && let Some(text) = agent_message(line)
+        {
+            sink(TextEvent::Delta(&text));
+            sink(TextEvent::End);
+        }
+        true
     };
-    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await?;
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await;
     let (engine, session) = (ctx.engine, ctx.session);
+    let out = match out {
+        Ok(out) => out,
+        // A held call suspended the run (`runner::suspend`): codex cannot end its turn itself, so hostd killed it. Its thread
+        // is in codex's store with the call and no result, and `exec resume` continues it.
+        Err(e) => {
+            let Some(cut) = super::cut_at_hold(ctx.cancel, printed, &session) else {
+                return Err(e);
+            };
+            // tree-access: ctx.crewmate_dir and the result file are hostd's own (crew-runtime under isolation); an isolated
+            // crewmate's name in its work tree is removed as the end of any turn does (unlink never follows the last link)
+            let _ = std::fs::remove_file(&result_file);
+            return Ok(cut);
+        }
+    };
 
     if !out.success() {
         return Err(launch::exit_error("codex", &out));
@@ -144,6 +193,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage,
     })
+}
+
+/// The thread id of a `thread.started` line.
+fn thread_started(line: &str) -> Option<String> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    (v["type"] == "thread.started")
+        .then(|| v["thread_id"].as_str().map(str::to_string))
+        .flatten()
 }
 
 /// Tell `sink` of the tool call an `item.started` (a shell command, an MCP call) or a finished `item.completed` event
@@ -255,24 +312,72 @@ fn mcp_name(item: &Value) -> String {
     )
 }
 
-/// The command a model wrote, from the `<shell> -lc '<command>'` line codex reports it as, so the step and
-/// the audit read like a terminal agent's hook (`Bash ls -1`) and the guards match the command itself.
-/// Anything else is returned as it is.
-fn unwrap_shell(line: &str) -> &str {
-    let Some((shell, rest)) = line.split_once(" -lc ") else {
-        return line;
+/// The command a model wrote, from the `<shell> -c <command>` line codex reports it as (`-lc` when a login shell is allowed, which
+/// hostd turns off: `allow_login_shell=false`, P4 of the re-review) (the command is one shell word, quoted
+/// the way a shell would), so the step and the audit read like a terminal agent's hook (`Bash ls -1`), the guards match the
+/// command itself, and the tripwire can tell the call the hook saw from the call the stream shows (M1 of the review of
+/// #962). Anything that is not one such word is returned as it is.
+pub(crate) fn unwrap_shell(line: &str) -> String {
+    // The earliest of the two wrappers: a quoted word may hold the other one.
+    let Some((shell, rest)) = [" -c ", " -lc "]
+        .iter()
+        .filter_map(|w| line.find(w).map(|i| (i, w.len())))
+        .min()
+        .map(|(i, n)| (&line[..i], &line[i + n..]))
+    else {
+        return line.to_string();
     };
     let shell = shell.rsplit('/').next().unwrap_or(shell);
-    let inner = ['\'', '"'].iter().find_map(|q| {
-        rest.strip_prefix(*q)
-            .and_then(|r| r.strip_suffix(*q))
-            // A quote inside would end it early: the wrapper is not one command line then.
-            .filter(|r| !r.contains(*q))
-    });
-    match inner {
+    match unquote_word(rest) {
         Some(cmd) if shell.ends_with("sh") => cmd,
-        _ => line,
+        _ => line.to_string(),
     }
+}
+
+/// The text of a finished `agent_message` item of a codex event line.
+fn agent_message(line: &str) -> Option<String> {
+    if !line.contains("agent_message") {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    (ev["type"] == "item.completed" && ev["item"]["type"] == "agent_message")
+        .then(|| ev["item"]["text"].as_str().map(str::to_string))?
+}
+
+/// `s` as a POSIX shell reads it when it is exactly one word: single quotes, double quotes (with a backslash before `$`, a
+/// backtick, `"`, a backslash and a newline), a backslash, and plain characters. `None` when it is more than one word or a
+/// quote is open.
+fn unquote_word(s: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => return None,
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    c => out.push(c),
+                }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' => match chars.next()? {
+                        e @ ('$' | '`' | '"' | '\\') => out.push(e),
+                        '\n' => {}
+                        other => {
+                            out.push('\\');
+                            out.push(other);
+                        }
+                    },
+                    c => out.push(c),
+                }
+            },
+            '\\' => out.push(chars.next()?),
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -282,13 +387,28 @@ mod tests {
     #[test]
     fn the_shell_wrapper_codex_reports_is_taken_off() {
         assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -1'"), "ls -1");
-        assert_eq!(unwrap_shell("bash -lc \"cargo test\""), "cargo test");
-        // Not a wrapper, or not one command line: as reported.
-        assert_eq!(unwrap_shell("ls -1"), "ls -1");
+        // Without a login shell (`allow_login_shell=false`) codex reports `-c`, which reads the same.
+        assert_eq!(unwrap_shell("/bin/zsh -c 'ls -1'"), "ls -1");
         assert_eq!(
-            unwrap_shell("sh -lc 'echo '\\''x'\\'''"),
-            "sh -lc 'echo '\\''x'\\'''"
+            unwrap_shell("bash -c 'sh -lc '\\''echo ok'\\'''"),
+            "sh -lc 'echo ok'"
         );
+        assert_eq!(unwrap_shell("python -c 'x'"), "python -c 'x'");
+        assert_eq!(unwrap_shell("bash -lc \"cargo test\""), "cargo test");
+        // A command with quotes of its own is quoted the way a shell would: it comes back as the model wrote it.
+        assert_eq!(unwrap_shell("sh -lc 'echo '\\''x'\\'''"), "echo 'x'");
+        assert_eq!(
+            unwrap_shell("/bin/zsh -lc 'bash -c '\\''echo ok'\\'''"),
+            "bash -c 'echo ok'"
+        );
+        assert_eq!(
+            unwrap_shell("bash -lc \"echo \\\"$HOME\\\"\""),
+            "echo \"$HOME\""
+        );
+        // Not a wrapper, or not one word: as reported.
+        assert_eq!(unwrap_shell("ls -1"), "ls -1");
+        assert_eq!(unwrap_shell("sh -lc 'echo ' x"), "sh -lc 'echo ' x");
+        assert_eq!(unwrap_shell("sh -lc 'unterminated"), "sh -lc 'unterminated");
         assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
     }
 }

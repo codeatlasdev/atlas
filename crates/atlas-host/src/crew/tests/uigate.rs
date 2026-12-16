@@ -42,7 +42,7 @@ async fn the_ui_gate_round_trip_plans_captures_hits_the_cache_and_replays_a_regr
 
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "Gate").await;
-    let pane = crate::crew::pane::key(&id, &super::fixture::log_task(&dir, &id, "task9"));
+    let pane = crate::crew::pane::key(&id, &super::fixture::log_live_task(&dir, &id, "task9"));
     let work = crate::crew::project::work_dir(&dir, &id);
     std::fs::create_dir_all(work.join("src")).unwrap();
     std::fs::write(work.join("src/docs.svelte"), "v1").unwrap();
@@ -162,7 +162,7 @@ async fn a_detector_error_fails_the_scenario_through_hostd_and_a_fixed_page_pass
 
     let client = super::fixture::daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "GateDet").await;
-    let pane = crate::crew::pane::key(&id, &super::fixture::log_task(&dir, &id, "task10"));
+    let pane = crate::crew::pane::key(&id, &super::fixture::log_live_task(&dir, &id, "task10"));
     let work = crate::crew::project::work_dir(&dir, &id);
     std::fs::create_dir_all(work.join("src")).unwrap();
     std::fs::write(work.join("src/docs.svelte"), "v1").unwrap();

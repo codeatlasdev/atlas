@@ -99,11 +99,19 @@ async fn wait_tasks(client: &HostClient, id: &str, n: usize) -> Vec<Value> {
         if ts.len() >= n {
             return ts;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "expected {n} tasks of f1, got {}",
-            ts.len()
-        );
+        if std::time::Instant::now() >= deadline {
+            // A gate that skipped the fire (cooldown, hold, duplicate) names itself in the audit: a failure of this
+            // wait is read from it, not guessed.
+            let audit = client
+                .call("crewmate_audit", json!({"id": id, "limit": 50}))
+                .await
+                .map(|v| v["entries"].clone());
+            panic!(
+                "expected {n} tasks of f1, got {}; watchers (started, alive) {:?}; audit {audit:?}",
+                ts.len(),
+                watching(id)
+            );
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
@@ -127,6 +135,15 @@ fn naming(tasks: &[Value], file: &str) -> usize {
         .iter()
         .filter(|t| t["prompt"].as_str().unwrap().contains(file))
         .count()
+}
+
+/// Wait until a task names `file`.
+async fn wait_naming(client: &HostClient, id: &str, file: &str) {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while naming(&fired(client, id).await, file) == 0 {
+        assert!(std::time::Instant::now() < deadline, "{file} never fired");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// A quiet window in which nothing may fire: a slow machine only makes it quieter.
@@ -341,6 +358,36 @@ async fn a_change_the_backend_never_delivered_before_an_edit_still_becomes_a_tas
     client.call("shutdown", json!({})).await.ok();
 }
 
+// #1052: under file-system load a macOS stream does not report a write per file: it reports one `rescan: user dropped`
+// event that names the watched folder, and no event for the file at all (measured: 6 of 300 writes in a loaded
+// folder). The trigger must look for what changed, and fire for the file, not for the folder and not never.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_the_backend_only_reports_as_a_rescan_fires_for_the_file() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "RescanMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "saw: {{event}}").await;
+    crate::crew::triggers::TEST_FILE_COALESCE.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ts = touch_once_until_fired(&client, &id, &watched, "only.txt", 1).await;
+    crate::crew::triggers::TEST_FILE_COALESCE.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        naming(&ts, "only.txt") == 1 && !ts[0]["prompt"].as_str().unwrap().ends_with("watched"),
+        "the write fires for the file, not for the folder: {ts:?}"
+    );
+    quiet(1).await;
+    assert_eq!(fired(&client, &id).await.len(), 1, "once");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // What was already fired is not fired again by the restart that an edit causes.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_does_not_fire_a_change_that_already_fired() {
@@ -500,13 +547,14 @@ async fn a_write_around_a_watcher_restart_starts_at_most_one_task() {
             started > before && alive == 1
         })
         .await;
+        // The race write has its own debounce window, and it ends with its task. A probe written inside that window is
+        // the same burst: one task, naming whichever of the two the backend reported last (macOS reports a write in
+        // batches, and a late one of the race write lands after the probe's), so the probe is no proof that the new
+        // watcher fires. Written once the race write fired, it is a change of its own.
+        wait_naming(&client, &id, &race).await;
         let probe = format!("probe{i}.txt");
         touch(&watched, &probe);
-        let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-        while naming(&fired(&client, &id).await, &probe) == 0 {
-            assert!(std::time::Instant::now() < deadline, "{probe} never fired");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        wait_naming(&client, &id, &probe).await;
         quiet(1).await;
         let ts = fired(&client, &id).await;
         assert!(

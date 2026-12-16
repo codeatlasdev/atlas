@@ -668,12 +668,11 @@ async fn a_service_that_never_finishes_starting_gets_a_502_naming_the_wait() {
 }
 
 /// A starter that plays the run: counts the asks, and after `delay` listens on `port`, marks the service `running`
-/// and answers `woke`. `fail`: the run is gone.
+/// and answers `woke`.
 fn starter(
     root: std::path::PathBuf,
     port: u16,
     delay: Duration,
-    fail: bool,
 ) -> (Starter, Arc<std::sync::atomic::AtomicUsize>) {
     let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = asks.clone();
@@ -682,9 +681,6 @@ fn starter(
         let root = root.clone();
         Box::pin(async move {
             assert_eq!((r.as_path(), service.as_str()), (root.as_path(), "api"));
-            if fail {
-                return Err("atlas dev is not running".to_string());
-            }
             // The run's status file lags: it still says `stopped` until the process listens, so only the proxy's own
             // record of the ask keeps the request waiting.
             tokio::spawn(async move {
@@ -717,12 +713,7 @@ async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_
     write_state(root.path(), "stopped", None);
     let service = Reserved::new();
     let port = service.port;
-    let (start, asks) = starter(
-        root.path().to_path_buf(),
-        port,
-        Duration::from_millis(1500),
-        false,
-    );
+    let (start, asks) = starter(root.path().to_path_buf(), port, Duration::from_millis(1500));
     let p = proxy_with(
         root.path(),
         port,
@@ -764,7 +755,7 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
         write_state(root.path(), state, None);
         let service = Reserved::new();
         let port = service.port;
-        let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, false);
+        let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO);
         let p = proxy_with(
             root.path(),
             port,
@@ -791,7 +782,63 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
     write_state(root.path(), "stopped", None);
     let service = Reserved::new();
     let port = service.port;
-    let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, true);
+    // The run is gone: every ask fails, and the test notes when.
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let failed_at = Arc::new(Mutex::new(None::<Instant>));
+    let start: Starter = {
+        let (asks, failed_at) = (asks.clone(), failed_at.clone());
+        Arc::new(move |_, _| {
+            asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *failed_at.lock().unwrap() = Some(Instant::now());
+            Box::pin(async { Err("atlas dev is not running".to_string()) })
+        })
+    };
+    let p = proxy_with(
+        root.path(),
+        port,
+        Settings {
+            idle: None,
+            hold: Duration::from_secs(20),
+            start: Some(start),
+            tls: None,
+            lan: false,
+        },
+        true,
+    )
+    .await;
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    let answered = Instant::now();
+    assert_eq!(s, 502);
+    assert!(body.contains("atlas dev is not running"), "{body}");
+    // No hold for a start that never began: the answer follows the failed ask at once, far inside the 20 s hold. The
+    // wait before the ask (a refused connect, seconds on Windows) is the OS's, not the proxy's, so it is not timed.
+    let waited = answered.duration_since(failed_at.lock().unwrap().unwrap());
+    assert!(
+        waited < Duration::from_secs(5),
+        "held {waited:?} after a failed ask"
+    );
+    let _ = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+// #1170: a refused loopback connect takes ~2 s per address on Windows (the TCP stack retries the SYN on RST), and
+// the proxy tries IPv4 and IPv6. The ask to start a stopped service must not wait for either: the starter fails
+// at once, so the whole request takes as long as the proxy needed to get to the ask.
+#[tokio::test]
+async fn a_stopped_on_request_service_is_asked_to_start_within_half_a_second() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "stopped", None);
+    let service = Reserved::new();
+    let port = service.port;
+    // The run is gone: every ask fails at once.
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let start: Starter = {
+        let asks = asks.clone();
+        Arc::new(move |_, _| {
+            asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Err("atlas dev is not running".to_string()) })
+        })
+    };
     let p = proxy_with(
         root.path(),
         port,
@@ -807,14 +854,13 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
     .await;
     let begun = Instant::now();
     let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
-    assert_eq!(s, 502);
-    assert!(body.contains("atlas dev is not running"), "{body}");
+    let took = begun.elapsed();
+    assert_eq!(s, 502, "{body}");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(
-        begun.elapsed() < Duration::from_secs(5),
-        "no hold for a start that never began"
+        took < Duration::from_millis(500),
+        "the start was asked after {took:?}"
     );
-    let _ = get(&p, "api.shop.localhost", "/", "").await;
-    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
 
 fn access_lines(root: &std::path::Path) -> Vec<String> {

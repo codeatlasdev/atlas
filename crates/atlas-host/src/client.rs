@@ -123,6 +123,7 @@ const LONG_CALL_DEADLINE: Duration = Duration::from_secs(3600);
 /// the list exists so the test can tell "decided" from "forgotten").
 #[cfg(test)]
 const QUICK: &[&str] = &[
+    "agent_approval_input",
     "agent_approve",
     "agent_approve_voice",
     "agent_bind",
@@ -130,24 +131,51 @@ const QUICK: &[&str] = &[
     "agent_pane_exited",
     "agent_send",
     "agent_status_all",
+    "capability_list",
+    "capability_server_delete",
+    "capability_server_set",
+    "capability_set",
     "crew_attention",
+    "crew_agui_engine_get",
+    "crew_agui_engine_set",
+    "crew_agui_get",
+    "crew_agui_set",
+    "crew_agui_token_create",
+    "crew_agui_token_revoke",
     "crew_audit",
+    "crew_audit_accept",
+    "crew_audit_head",
+    "crew_audit_key",
+    "crew_digest_get",
+    "crew_digest_list",
+    "crew_digest_set",
+    "crew_replays",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
     "crew_pause",
     "crew_policy_get",
     "crew_policy_set",
+    "crew_resources_get",
+    "crew_resources_set",
     "crew_resume",
+    "crew_secret_mode_set",
+    "crew_secret_restore",
+    "crew_secret_revoke",
     "crew_run_since",
     "crew_servers",
     "crew_settings_get",
     "crew_settings_set",
+    "crew_sync",
     "crew_telegram_link",
     "crew_telegram_set",
     "crew_telegram_status",
+    "crew_text_since",
+    "crew_toolchain_record",
+    "crew_toolchain_status",
     "crew_voice_set",
     "crew_voice_status",
     "crewmate_action_answer",
+    "crewmate_recording_set",
     "crewmate_action_answer_voice",
     "crewmate_answer",
     "crewmate_archive",
@@ -155,16 +183,22 @@ const QUICK: &[&str] = &[
     "crewmate_attachment",
     "crewmate_attachment_put",
     "crewmate_audit",
+    "crew_attention_dismiss",
     "crewmate_cancel",
+    "crewmate_capability_set",
     "crewmate_create",
     "crewmate_limits_set",
     "crewmate_list",
     "crewmate_memory",
     "crewmate_memory_set",
+    "crewmate_org_allow_delegation",
+    "crewmate_org_set",
     "crewmate_pause",
+    "crewmate_resources",
     "crewmate_resume",
     "crewmate_routine_set",
     "crewmate_secret_set",
+    "crewmate_secrets",
     "crewmate_set_approval",
     "crewmate_set_group",
     "crewmate_task",
@@ -194,6 +228,11 @@ const QUICK: &[&str] = &[
     "group_secrets",
     "group_update",
     "info",
+    "knowledge_add",
+    "knowledge_decide",
+    "knowledge_list",
+    "knowledge_policy_set",
+    "knowledge_update",
     "lsp_apply_edit_result",
     "lsp_cancel",
     "lsp_change",
@@ -226,6 +265,9 @@ const QUICK: &[&str] = &[
     "push_unregister",
     "push_wants",
     "shutdown",
+    "team_create",
+    "team_delete",
+    "team_update",
 ];
 
 /// Everything not provably quick: its handler spawns a process, reads or writes files of unbounded size, waits for
@@ -237,6 +279,8 @@ const LONG: &[&str] = &[
     "agent_tree",
     "agent_integrations",
     "agent_launch",
+    // Reads every file of the audit logs (and their archives) to check the hash chain.
+    "crew_audit_verify",
     // Talk to GitHub (a conversion, the installations of the app, revoking its tokens), and read or write the key file.
     "crew_github_app_convert",
     "crew_github_app_status",
@@ -244,10 +288,17 @@ const LONG: &[&str] = &[
     "crew_github_status",
     "crew_github_login_start",
     "crew_github_login_poll",
+    "crew_github_login_cancel",
     "crew_github_logout",
     "crew_engine_status",
     "crew_engine_login",
+    // One model call on the server's engine (up to 45 s, a cold start included).
+    "crew_recruit_turn",
+    // Reads every task log of the scope, and asks GitHub about the pull requests the tasks opened.
+    "crew_value",
     "crewmate_delete",
+    // A rehearsal plays a recorded task through the real runner: a hostd, a task and its files, in a scratch directory.
+    "crew_dry_run",
     // Runs the speech engine over up to five minutes of audio, or waits for a hosted endpoint.
     "crewmate_transcribe",
     "fs_read",
@@ -669,7 +720,11 @@ impl HostClient {
         Self::connect_dir_within(dir, client, HANDSHAKE_DEADLINE).await
     }
 
-    async fn connect_dir_within(dir: &Path, client: &str, handshake: Duration) -> Result<Self> {
+    pub(crate) async fn connect_dir_within(
+        dir: &Path,
+        client: &str,
+        handshake: Duration,
+    ) -> Result<Self> {
         let token = paths::read_token(dir).map_err(|e| Unusable(format!("hostd token: {e}")))?;
         let log: Arc<Path> = paths::log(dir).into();
         Self::connect_within(&paths::socket(dir), &token, client, handshake, Some(log)).await

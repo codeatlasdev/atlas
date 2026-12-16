@@ -1,225 +1,165 @@
 <script lang="ts">
-	import type { Crewmate } from "#lib/stores/crew.svelte.ts";
-	import { normalizeLook } from "#lib/crew/look.ts";
+	/**
+	 * CrewmateListRow: one crewmate in the sidebar. The face with its presence dot, the name, what it is doing (the
+	 * live step while it works) and the unread dot. Its menu is the crewmate's one menu (`CrewmateMenuItems`): the "…"
+	 * button (a real button, visible on hover and on focus) and a right-click or Shift+F10 on the row.
+	 */
+	import { crew, type Crewmate } from "#lib/stores/crew.svelte.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import { roleTag, previewIcon } from "#lib/crew/crewLogic.ts";
+	import { plainText } from "#lib/plainText.ts";
 	import { rowIn } from "#lib/crew/motion.ts";
-	import { crossfade } from "svelte/transition";
-	import { cubicOut } from "svelte/easing";
-	import { Check, CircleX, Ellipsis, TriangleAlert } from "@lucide/svelte";
+	import { Check, CircleX, TriangleAlert } from "@lucide/svelte";
+	import { ContextMenu } from "@codeatlasdev/ui";
 	import ModeBadge from "#lib/crew/chat/ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
-	import type { CrewmateStatus } from "#lib/crew.ts";
-	import type { StatusAction } from "#lib/crew/status.ts";
-	import type { ContextAction } from "#lib/crew/workspace/actions.svelte.ts";
-	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { crewFace } from "#lib/crew/status/crewFace.ts";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
+	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
+	import { useNow } from "#lib/clock.svelte.ts";
+	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
+		hostKey = "",
 		crewmate,
 		active = false,
 		unread = false,
 		onclick,
-		status = "active",
-		statusActions = [],
-		onContextAction,
-		isFavorite,
-		onFavorite,
 	}: {
+		/** The crew server it lives on: a crewmate id is only unique per server. */
+		hostKey?: string;
 		crewmate: Crewmate;
 		active?: boolean;
 		unread?: boolean;
 		onclick?: () => void;
-		/** Standing of the crewmate (already gated on the server's capability): paused and archived show a tag. */
-		status?: CrewmateStatus;
-		/** What the menu offers on top of Profile and Delete. */
-		statusActions?: StatusAction[];
-		onContextAction?: (action: ContextAction) => void;
-		isFavorite?: boolean;
-		onFavorite?: () => void;
 	} = $props();
 
-	const faceState = $derived<FaceState>(
-		crewmate.state === "needs_you" ? "needs_you" : crewmate.state === "working" ? "working" : "idle",
-	);
+	// The clock that lets a crewmate that went quiet turn stale without any event arriving.
+	useNow(30_000);
+	const live = $derived(crewPresence(hostKey, crewmate));
+	const presence = $derived(live.presence);
+
+	const face = $derived(crewFace(hostKey, crewmate, presence));
 
 	const tag = $derived(roleTag(crewmate.role));
 	const icon = $derived(previewIcon(crewmate.last, crewmate.state));
 	const isWorking = $derived(crewmate.state === "working");
-	const crewmateColor = $derived(normalizeLook(crewmate.look, crewmate.id).color);
+	const isOffline = $derived(presence.kind === "offline");
+	/** Last-seen relative time for offline crewmates, e.g. "2h ago". */
+	const lastSeenText = $derived(
+		isOffline && crewmate.last?.ts
+			? m.crew_workspace_row_last_task({ time: relativeTime(crewmate.last.ts) })
+			: null,
+	);
+	/** Kinds the row says in words; working and needs you are the face and the dot. */
+	const tagged = $derived(
+		["paused", "archived", "failed", "stale", "offline", "queued", "unknown"].includes(presence.kind),
+	);
 
-	const [send, receive] = crossfade({
-		duration: 200,
-		easing: cubicOut,
-		fallback(node) {
-			return { duration: 150, css: (t) => `opacity: ${t}` };
-		},
-	});
-
-	let menuOpen = $state(false);
-
+	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
 	function fmtTime(ts?: number): string {
 		if (!ts) return "";
-		const d = new Date(ts * 1000);
+		const d = new Date(ts);
 		const now = new Date();
 		if (d.toDateString() === now.toDateString()) {
 			return dateTime(d, { hour: "2-digit", minute: "2-digit" });
 		}
 		return dateTime(d, { month: "short", day: "numeric" });
 	}
-
-	function handleContextAction(action: ContextAction) {
-		menuOpen = false;
-		onContextAction?.(action);
-	}
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-	class="row-wrap"
-	class:active
-	class:unread
-	class:archived={status === "archived"}
-	onmouseleave={() => (menuOpen = false)}
-	in:rowIn
->
-	<button class="row" class:active class:unread {onclick} aria-current={active ? "page" : undefined}>
-		<!-- Avatar with presence badge -->
-		<div class="avatar-wrap">
-			{#if isWorking}
-				<div
-					class="avatar-dots"
-					style:background={crewmateColor}
-					in:receive={{ key: crewmate.id }}
-					out:send={{ key: crewmate.id }}
-				>
-					<span class="dot"></span>
-					<span class="dot"></span>
-					<span class="dot"></span>
-				</div>
-			{:else}
-				<div in:receive={{ key: crewmate.id }} out:send={{ key: crewmate.id }}>
-					<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={32} />
-				</div>
-			{/if}
-			<span
-				class="presence"
-				class:green={faceState === "working"}
-				class:amber={faceState === "needs_you"}
-				aria-hidden="true"
-			></span>
-		</div>
-
-		<div class="row-body">
-			<div class="row-top">
-				<span class="name" class:bold={unread}>{crewmate.name}</span>
-				{#if tag}
-					<span class="role-tag">{tag}</span>
-				{/if}
-				{#if crewmate.over_budget}
-					<span class="status-tag" data-status="over-budget">{m.crew_budget_over()}</span>
-				{/if}
-				{#if status === "paused" || status === "archived"}
-					<span class="status-tag" data-status={status}>
-						{status === "paused" ? m.crew_status_paused() : m.crew_status_archived()}
-					</span>
-				{/if}
-				<span class="time">{fmtTime(crewmate.last?.ts)}</span>
+<ContextMenu focusable={false}>
+	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
+	<div
+		class="row-wrap"
+		class:active
+		class:unread
+		class:archived={presence.kind === "archived"}
+		class:offline={isOffline}
+		in:rowIn
+	>
+		<!-- The pointer on a row reads its conversation ahead, so opening it shows the chat at once. -->
+		<button
+			class="row"
+			class:active
+			class:unread
+			{onclick}
+			onpointerenter={() => void crew.prefetchTasks(hostKey, crewmate.id)}
+			onfocus={() => void crew.prefetchTasks(hostKey, crewmate.id)}
+			aria-current={active ? "page" : undefined}
+		>
+			<!-- Avatar with presence dot -->
+			<div class="avatar-wrap">
+				<!-- The crewmate works in plain sight: its face scans while working, hops when it needs you, dozes offline. -->
+				<CrewmateFace
+					seed={crewmate.id}
+					look={crewmate.look}
+					state={face.state}
+					size={32}
+					ack={face.ack}
+					cheer={face.cheer}
+				/>
+				<span class="presence"><PresenceChip variant="dot" {presence} step={live.step} /></span>
 			</div>
-			<div class="row-bottom">
-				{#if isWorking}
-					<span class="preview crew-shimmer">{m.crew_workspace_status_working()}</span>
-				{:else}
-					{#if icon}
-						<span class="preview-icon" aria-hidden="true">
-							{#if icon === "needs_you"}
-								<TriangleAlert size={11} />
-							{:else if icon === "done"}
-								<Check size={11} />
-							{:else if icon === "failed"}
-								<CircleX size={11} />
-							{/if}
+
+			<div class="row-body">
+				<div class="row-top">
+					<span class="name" class:bold={unread}>{crewmate.name}</span>
+					{#if tag}
+						<span class="role-tag">{tag}</span>
+					{/if}
+					{#if crewmate.over_budget}
+						<span class="status-tag" data-status="over-budget">{m.crew_budget_over()}</span>
+					{/if}
+					{#if tagged}
+						<PresenceChip {presence} step={live.step} />
+					{/if}
+					<span class="time">{fmtTime(crewmate.last?.ts)}</span>
+				</div>
+				<div class="row-bottom">
+					{#if isWorking}
+						<span class="preview crew-shimmer">{live.step ?? m.crew_workspace_status_working()}</span>
+					{:else if lastSeenText}
+						<span class="preview">{lastSeenText}</span>
+					{:else}
+						{#if icon}
+							<span class="preview-icon" aria-hidden="true">
+								{#if icon === "needs_you"}
+									<TriangleAlert size={11} />
+								{:else if icon === "done"}
+									<Check size={11} />
+								{:else if icon === "failed"}
+									<CircleX size={11} />
+								{/if}
+							</span>
+						{/if}
+						<span class="preview" class:bold={unread}>
+							{(crewmate.last?.text && plainText(crewmate.last.text)) ??
+								(crewmate.role
+									? (tag && crewmate.role.startsWith(tag + ":")
+											? crewmate.role.slice(tag.length + 1).trimStart()
+											: crewmate.role
+										).slice(0, 80)
+									: "")}
 						</span>
 					{/if}
-					<span class="preview" class:bold={unread}>
-						{crewmate.last?.text ??
-							(crewmate.role
-								? (tag && crewmate.role.startsWith(tag + ":")
-										? crewmate.role.slice(tag.length + 1).trimStart()
-										: crewmate.role
-									).slice(0, 80)
-								: "")}
-					</span>
-				{/if}
-				<ModeBadge mode={modeOf(crewmate)} showLabel={false} size={11} />
-				{#if unread}
-					<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}></span>
-				{:else if crewmate.state === "needs_you"}
-					<span
-						class="crew-badge needs-badge"
-						aria-label={m.crew_workspace_crewmate_list_row_needs_your_attention()}
-					>
-						!
-					</span>
-				{/if}
-			</div>
-		</div>
-	</button>
-
-	<!-- context menu, shown on row hover -->
-	{#if onContextAction}
-		<div class="menu-wrap">
-			<button
-				class="menu-btn"
-				aria-label={m.crew_workspace_crewmate_list_row_more_options_for_name({ name: crewmate.name })}
-				aria-expanded={menuOpen}
-				onclick={(e) => {
-					e.stopPropagation();
-					menuOpen = !menuOpen;
-				}}
-			>
-				<Ellipsis size={14} />
-			</button>
-			{#if menuOpen}
-				<div class="menu-dropdown" role="menu">
-					{#if onFavorite}
-						<button
-							role="menuitem"
-							class="menu-item"
-							onclick={() => {
-								menuOpen = false;
-								onFavorite?.();
-							}}
-						>
-							{isFavorite ? "★" : "☆"}
-							{isFavorite
-								? m.crew_workspace_crewmate_list_row_first_mate()
-								: m.crew_workspace_crewmate_list_row_make_first_mate()}
-						</button>
+					<ModeBadge mode={modeOf(crewmate)} showLabel={false} size={11} />
+					{#if unread}
+						<span class="unread-badge" aria-label={m.crew_workspace_crewmate_list_row_unread_messages()}
+						></span>
 					{/if}
-					<button role="menuitem" class="menu-item" onclick={() => handleContextAction("profile")}>
-						{m.crew_workspace_crewmate_list_row_profile()}
-					</button>
-					{#each statusActions as act (act)}
-						<button role="menuitem" class="menu-item" onclick={() => handleContextAction(act)}>
-							{act === "pause"
-								? m.crew_status_action_pause()
-								: act === "resume"
-									? m.crew_status_action_resume()
-									: act === "restore"
-										? m.crew_status_action_restore()
-										: m.crew_status_action_archive()}
-						</button>
-					{/each}
-					<button role="menuitem" class="menu-item danger" onclick={() => handleContextAction("delete")}>
-						{m.common_action_delete()}
-					</button>
 				</div>
-			{/if}
+			</div>
+		</button>
+
+		<div class="menu-wrap">
+			<CrewmateMore {hostKey} {crewmate} shortcut={active} />
 		</div>
-	{/if}
-</div>
+	</div>
+</ContextMenu>
 
 <style>
 	.row-wrap {
@@ -227,7 +167,7 @@
 		display: flex;
 		align-items: center;
 		border-radius: 10px;
-		margin: 0 4px 1px;
+		margin: 0 var(--side-hit) 1px;
 		transition: background 80ms;
 	}
 	.row-wrap:hover {
@@ -243,7 +183,7 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 10px 8px;
+		padding: 10px calc(var(--side-gutter) - var(--side-hit));
 		text-align: left;
 		background: none;
 		border: none;
@@ -251,74 +191,22 @@
 		cursor: default;
 	}
 
-	/* Avatar wrapper with presence badge */
+	/* Avatar wrapper with presence badge. The globe is drawn inset in its box: pull the box out so the drawing, not
+	   the box, sits on the sidebar's gutter. */
 	.avatar-wrap {
 		position: relative;
 		flex: none;
 		width: 32px;
 		height: 32px;
+		margin-left: calc(-32px * var(--face-pad));
 	}
 
 	/* Presence dot: bottom-right of avatar, ring cut in sidebar color */
 	.presence {
 		position: absolute;
-		bottom: -1px;
-		right: -1px;
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		background: var(--ca-text-disabled, #888);
-		border: 2px solid var(--ca-surface-sunken);
-		pointer-events: none;
-	}
-	.presence.green {
-		background: var(--ca-semantic-success, #2f9e44);
-	}
-	.presence.amber {
-		background: var(--ca-semantic-warning, #e67700);
-	}
-
-	/* Dots shown while working (crossfade with face) */
-	.avatar-dots {
-		width: 32px;
-		height: 32px;
+		bottom: -2px;
+		right: -2px;
 		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 4px;
-		border-radius: 50%;
-		background: color-mix(in oklab, var(--ca-outline-subtle) 40%, transparent);
-	}
-	.dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--ca-text-secondary);
-		animation: dot-bounce 1.2s ease-in-out infinite;
-	}
-	.dot:nth-child(2) {
-		animation-delay: 0.15s;
-	}
-	.dot:nth-child(3) {
-		animation-delay: 0.3s;
-	}
-	@keyframes dot-bounce {
-		0%,
-		80%,
-		100% {
-			transform: scale(0.8);
-			opacity: 0.5;
-		}
-		40% {
-			transform: scale(1.1);
-			opacity: 1;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.dot {
-			animation: none;
-			opacity: 0.8;
-		}
 	}
 
 	.row-body {
@@ -365,6 +253,10 @@
 	.row-wrap.archived .row {
 		opacity: 0.55;
 	}
+	/* An offline crewmate is shown at 60% opacity. */
+	.row-wrap.offline .row {
+		opacity: 0.6;
+	}
 	.status-tag {
 		font-size: 10px;
 		font-weight: 500;
@@ -374,10 +266,6 @@
 		padding: 1px 6px;
 		white-space: nowrap;
 		flex: none;
-	}
-	.status-tag[data-status="archived"] {
-		color: var(--ca-text-secondary);
-		background: color-mix(in oklab, var(--ca-outline-subtle) 60%, transparent);
 	}
 
 	.time {
@@ -423,68 +311,33 @@
 		background: var(--ca-brand-main, #228be6);
 	}
 
-	.needs-badge {
-		flex: none;
-	}
-
-	/* context menu */
+	/* The "…" is always in the tab order; it only shows on hover, on keyboard focus (not after a click) and while its
+	   menu is open. It floats over the time (which steps aside) so the row keeps one right edge, the gutter, instead of reserving a
+	   column for a button that is mostly hidden. */
 	.menu-wrap {
-		position: relative;
-		display: none;
-		flex: none;
-		margin-right: 4px;
-	}
-	.row-wrap:hover .menu-wrap {
-		display: flex;
-	}
-
-	.menu-btn {
-		width: 24px;
-		height: 24px;
-		border-radius: 6px;
-		border: none;
-		background: none;
-		color: var(--ca-text-secondary);
-		cursor: default;
-		font-size: 14px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-	.menu-btn:hover {
-		background: var(--ca-outline-subtle);
-		color: var(--ca-text-primary);
-	}
-
-	.menu-dropdown {
 		position: absolute;
-		right: 0;
-		top: 100%;
-		z-index: 50;
-		background: var(--ca-surface-overlay, #2a2a2a);
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-radius: 8px;
-		padding: 4px;
-		min-width: 140px;
-		box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+		top: 8px;
+		/* Its dots end on the right gutter (the button is 24px wide, the dots 14px). */
+		right: calc(var(--side-gutter) - var(--side-hit) - 5px);
+		display: flex;
+		opacity: 0;
 	}
-
-	.menu-item {
-		display: block;
-		width: 100%;
-		padding: 6px 10px;
-		text-align: left;
-		border: none;
-		background: none;
-		border-radius: 5px;
-		font-size: 12.5px;
-		color: var(--ca-text-primary);
-		cursor: default;
+	.row-wrap:hover .menu-wrap,
+	.row-wrap:has(:focus-visible) .menu-wrap,
+	.menu-wrap:has(:global([aria-expanded="true"])) {
+		opacity: 1;
 	}
-	.menu-item:hover {
-		background: var(--ca-vibrancy-fill);
+	.row-wrap:hover .time,
+	.row-wrap:has(:focus-visible) .time,
+	.row-wrap:has(.menu-wrap :global([aria-expanded="true"])) .time {
+		visibility: hidden;
 	}
-	.menu-item.danger {
-		color: var(--ca-semantic-error, #e03131);
+	@media (hover: none) {
+		.menu-wrap {
+			opacity: 1;
+		}
+		.time {
+			visibility: hidden;
+		}
 	}
 </style>

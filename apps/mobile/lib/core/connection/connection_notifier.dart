@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
+import 'package:atlas_mobile/core/protocol/crew_sync.dart' show syncCap;
+import 'package:atlas_mobile/core/protocol/crew_text.dart' show streamCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
@@ -171,14 +173,15 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
     if (resp['ok'] != true) return null;
     final data = resp['data'] as Map<String, dynamic>?;
     final mismatch = checkHostProto(data, _device);
-    // A computer that can choose its pushes is asked for the run events and the attention list (#696): an older one
+    // A computer that can choose its pushes is asked for the run events and the attention list (#696), the reply as it is
+    // written and the numbered pushes with their cursor (#709): an older one
     // never sends them, and a client that does not ask is pushed what it always was.
     if (mismatch == null &&
         ((data?['caps'] as List?) ?? const []).contains('push_wants')) {
       unawaited(
         mux
             .call('push_wants', {
-              'caps': [runEventsCap],
+              'caps': [runEventsCap, streamCap, syncCap],
             })
             .then<void>((_) {}, onError: (Object _) {}),
       );

@@ -5,6 +5,7 @@
  */
 
 import { formatNumber } from "#lib/i18n/fmt.ts";
+import { plainText } from "#lib/plainText.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -522,20 +523,6 @@ export function badgeLabel(tag: ReleaseTag): string {
 
 /** DOM id of a version's block (`1.2.1` → `v-1-2-1`), for the sticky index. */
 export const versionAnchor = (version: string): string => `v-${version.replace(/[^0-9a-z]+/gi, "-")}`;
-
-/**
- * Inline markdown as the text a reader would see: links keep their label, code spans their content, bold/italic lose
- * their markers. For surfaces that cannot render HTML (the "Updated to X" card, a notification).
- */
-export function plainText(markdown: string): string {
-	return markdown
-		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/`([^`]*)`/g, "$1")
-		.replace(/(\*\*|__)(.+?)\1/g, "$2")
-		.replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s).,;:!?])/g, "$1$2")
-		.replace(/\s+/g, " ")
-		.trim();
-}
 
 /**
  * One line about a release for the "Updated to X" card: the changelog's own summary, else the

@@ -1,0 +1,30 @@
+{
+  "pt-BR": {
+    "mobile_crew_digest_capped": "a659a4f613c7",
+    "mobile_crew_digest_error": "f6915c109841",
+    "mobile_crew_digest_figure_approvals": "bb171e32ff4d",
+    "mobile_crew_digest_figure_cancelled": "18f20aa5a8a3",
+    "mobile_crew_digest_figure_cost": "43ec242605de",
+    "mobile_crew_digest_figure_counts": "c0a255145287",
+    "mobile_crew_digest_figure_elapsed": "ce1bec298d04",
+    "mobile_crew_digest_figure_failed": "32191a165792",
+    "mobile_crew_digest_figure_gate": "775bc9964f5e",
+    "mobile_crew_digest_figure_needs": "83ea7edadb6e",
+    "mobile_crew_digest_figure_prs": "9589155fcbd5",
+    "mobile_crew_digest_figure_skipped": "c5c5c604b609",
+    "mobile_crew_digest_figure_tokens": "ad6481fa4784",
+    "mobile_crew_digest_figure_waits": "81c8fdb7b3b4",
+    "mobile_crew_digest_history": "c9c264399709",
+    "mobile_crew_digest_history_empty": "1e59e8040b6d",
+    "mobile_crew_digest_history_unsent": "840b933b5949",
+    "mobile_crew_digest_menu": "d9a463ebc615",
+    "mobile_crew_digest_not_measured": "d629a815abd9",
+    "mobile_crew_digest_partial": "a1f304a1a281",
+    "mobile_crew_digest_preview_day": "50cddc9fed16",
+    "mobile_crew_digest_preview_week": "31092ac681eb",
+    "mobile_crew_digest_read_only": "02e4fb7fe6fb",
+    "mobile_crew_digest_title": "d286665892d4",
+    "mobile_crew_digest_unsupported": "0c1378940437",
+    "mobile_crew_digest_window": "69df18ad1e95"
+  }
+}

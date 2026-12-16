@@ -44,3 +44,10 @@ export function usageTotals(records: CrewmateUsageRecord[], now: number): UsageT
 export function fmtTokens(n: number): string {
 	return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
+
+/** What the last 7 days cost, in USD (records without a cost count nothing). */
+export function weekCost(records: CrewmateUsageRecord[], now: number): number {
+	return records
+		.filter((r) => r.ts * 1000 >= now - 7 * DAY_MS)
+		.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0);
+}

@@ -624,9 +624,7 @@ pub(crate) async fn gate(
         return None;
     }
     #[cfg(test)]
-    if TEST_GATE.get().is_none() {
-        return None;
-    }
+    TEST_GATE.get()?;
     if brings_credentials(hub, crewmate, engine, agent_env) {
         return None;
     }

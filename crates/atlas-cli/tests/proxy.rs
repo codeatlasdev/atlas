@@ -160,9 +160,19 @@ fn get_via(port: u16, host: &str) -> String {
         "GET / HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
-    let mut resp = String::new();
-    s.read_to_string(&mut resp).unwrap();
-    resp
+    // Read to the end the request asked for (`Connection: close`). A timeout says what had arrived by then (#1284): a
+    // whole response with no end means the proxy kept the connection open; nothing means no answer at all.
+    let asked = std::time::Instant::now();
+    let mut resp = Vec::new();
+    if let Err(e) = s.read_to_end(&mut resp) {
+        panic!(
+            "no end of the answer for {host} after {:?} ({e}); received {} bytes: {:?}",
+            asked.elapsed(),
+            resp.len(),
+            String::from_utf8_lossy(&resp)
+        );
+    }
+    String::from_utf8_lossy(&resp).into_owned()
 }
 
 fn api_state(root: &Path) -> Option<String> {

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::binary::{Freshness, freshness};
 use super::layout::{INSTALL_DIR, WHICH_USER};
+use super::units::{self, Found, UnitState};
 
 /// `(key in the report, systemd unit)` of each helper. The containers helper is in the report only on a server installed
 /// with `--containers` (its entry is `null` elsewhere and is not listed).
@@ -42,6 +43,10 @@ pub struct Helper {
     pub version: Option<String>,
     /// What it says it can do (`peer_task`: it can tell which task holds a hook connection, #951).
     pub caps: Vec<String>,
+    /// Whether its systemd unit files are the ones this atlas writes ([`with_units`]). The binary can be current and the unit
+    /// not: `atlas crew update` used to swap only the binary, and a unit older than its binary can lack a capability the new
+    /// helper fails closed without.
+    pub unit_file: UnitState,
 }
 
 /// Where a helper stands against hostd.
@@ -86,9 +91,18 @@ pub fn parse(text: &str) -> Vec<Helper> {
                             .collect()
                     })
                     .unwrap_or_default(),
+                unit_file: UnitState::Unknown,
             })
         })
         .collect()
+}
+
+/// Say, for each helper, whether its unit files are the ones this atlas writes (`found` is what the server holds,
+/// [`units::probe_script`]; `None` when it was not asked).
+pub fn with_units(helpers: &mut [Helper], found: Option<&Found>) {
+    for h in helpers {
+        h.unit_file = units::state(found, h.unit);
+    }
 }
 
 /// Whether the crewmates run as Linux users of their own: the spawn helper answers. `Some(false)` when it is listed and
@@ -130,9 +144,20 @@ pub fn fix_command(target: &str, port: u16) -> String {
     }
 }
 
-/// The lines `status` prints for a person: one per helper that is behind, with the command; one line when every helper
-/// is current; none when nothing can be said.
-pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> {
+/// The command that brings the binary and the units of the helpers level with this atlas: `atlas crew update` (it swaps the
+/// binary, rewrites the units that differ and restarts the helpers; the agents they started keep running).
+pub fn update_command(target: &str, port: u16) -> String {
+    if port == 22 {
+        format!("atlas crew update {target}")
+    } else {
+        format!("atlas crew update {target} --port {port}")
+    }
+}
+
+/// The lines `status` prints for a person: one per helper that is behind, with the command; one per helper whose unit
+/// differs from this atlas's (`update`: the command that rewrites it); one line when every helper is current and no unit
+/// is stale; none when nothing can be said.
+pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str, update: &str) -> Vec<String> {
     let mut out = vec![];
     for h in helpers {
         if state(h, hostd) != State::Behind {
@@ -154,6 +179,13 @@ pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> 
                 command = fix
             ),
         });
+    }
+    for h in helpers.iter().filter(|h| h.unit_file == UnitState::Stale) {
+        out.push(t!(
+            "cmd_crew_units_stale",
+            helper = h.unit,
+            command = update
+        ));
     }
     if out.is_empty()
         && let (Some(hostd), true) = (
@@ -262,6 +294,7 @@ pub fn json(helpers: &[Helper], hostd: Option<&str>) -> Value {
                     "version": h.version,
                     "caps": h.caps,
                     "state": state(h, hostd).name(),
+                    "unit_file": h.unit_file.name(),
                 })
             })
             .collect(),
@@ -280,6 +313,7 @@ mod tests {
             reachable,
             version: version.map(str::to_owned),
             caps: vec![],
+            unit_file: UnitState::Unknown,
         }
     }
 
@@ -431,7 +465,12 @@ mod tests {
             helper("spawn", true, Some("1.5.0-alpha.28")),
             helper("provision", true, None),
         ];
-        let lines = lines(&helpers, Some("1.5.0-alpha.29"), &fix);
+        let lines = lines(
+            &helpers,
+            Some("1.5.0-alpha.29"),
+            &fix,
+            "atlas crew update x",
+        );
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(
             lines[0].contains("atlas-crew-spawn")
@@ -455,12 +494,50 @@ mod tests {
             helper("provision", true, Some("1.5.0")),
         ];
         assert_eq!(
-            lines(&current, Some("1.5.0"), "x"),
+            lines(&current, Some("1.5.0"), "x", "y"),
             ["spawn helper and provisioning service 1.5.0 (up to date)"]
         );
-        assert!(lines(&[helper("spawn", false, None)], Some("1.5.0"), "x").is_empty());
-        assert!(lines(&current, None, "x").is_empty());
-        assert!(lines(&[], Some("1.5.0"), "x").is_empty());
+        assert!(lines(&[helper("spawn", false, None)], Some("1.5.0"), "x", "y").is_empty());
+        assert!(lines(&current, None, "x", "y").is_empty());
+        assert!(lines(&[], Some("1.5.0"), "x", "y").is_empty());
+    }
+
+    // Incident (1.5.0-alpha.29): every helper binary was current and `status` said "(up to date)" while the spawn helper's unit
+    // was the one of the older install. A stale unit is named, with the command that rewrites it, and the "up to date" line
+    // is not printed over it; the JSON says it per helper.
+    #[test]
+    fn a_stale_unit_is_named_and_never_called_up_to_date() {
+        let mut helpers = vec![
+            helper("spawn", true, Some("1.5.0")),
+            helper("provision", true, Some("1.5.0")),
+        ];
+        helpers[0].unit_file = UnitState::Stale;
+        helpers[1].unit_file = UnitState::Current;
+        let fix = update_command("me@box", 22);
+        assert_eq!(fix, "atlas crew update me@box");
+        assert_eq!(
+            update_command("me@box", 2222),
+            "atlas crew update me@box --port 2222"
+        );
+        let out = lines(&helpers, Some("1.5.0"), "atlas crew install me@box", &fix);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].contains("atlas-crew-spawn")
+                && out[0].contains("`atlas crew update me@box`")
+                && !out[0].contains("up to date"),
+            "{}",
+            out[0]
+        );
+        assert!(!out.iter().any(|l| l.contains("(up to date)")));
+        let j = json(&helpers, Some("1.5.0"));
+        assert_eq!(j[0]["unit_file"], "stale");
+        assert_eq!(j[1]["unit_file"], "current");
+        // With every unit current the line is back.
+        helpers[0].unit_file = UnitState::Current;
+        assert_eq!(
+            lines(&helpers, Some("1.5.0"), "x", "y"),
+            ["spawn helper and provisioning service 1.5.0 (up to date)"]
+        );
     }
 
     #[test]
@@ -474,7 +551,7 @@ mod tests {
         );
         assert_eq!(
             v[0],
-            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "caps": [], "state": "behind"})
+            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "caps": [], "state": "behind", "unit_file": "unknown"})
         );
         assert_eq!(v[1]["state"], "unknown");
     }

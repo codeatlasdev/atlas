@@ -382,9 +382,9 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
             }
             if let Identity::To(ids) = identity {
                 // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
-                // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
-                // `EPERM` only (a unit from before the capability was added): `no_new_privs` and the uid change still hold.
-                // Not for the container daemon (`Becoming::daemon`).
+                // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Fails closed: a
+                // refusal (`EPERM` from a unit older than the capability, which `atlas crew update` rewrites) stops the spawn
+                // before anything runs, and [`step_error`] says so. Not for the container daemon (`Becoming::daemon`).
                 #[cfg(target_os = "linux")]
                 if daemon.is_none()
                     && !empty_bounding_set(|cap| {
@@ -437,9 +437,26 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
         });
     }
     cmd.spawn().map_err(|e| match step_failed(&step_rd) {
-        Some(step) => io::Error::new(e.kind(), format!("{step}: {e}")),
+        Some(step) => step_error(step, e),
         None => e,
     })
+}
+
+/// What a spawn that died at `step` says (the words of [`step_name`] and the OS error), and for the one refusal a person can
+/// fix, the fix: the bounding set could not be emptied because the helper's unit has no `CAP_SETPCAP`, which is what a server
+/// installed before the capability was added still has after `atlas crew update` (the update swapped only the binary).
+/// The text reaches the task's error through `git error: ...` / `project prepare: ...`, so it names the cause and the command.
+fn step_error(step: u8, e: io::Error) -> io::Error {
+    let name = step_name(step);
+    if step == STEP_CAPBSET && e.kind() == io::ErrorKind::PermissionDenied {
+        return io::Error::new(
+            e.kind(),
+            format!(
+                "{name}: {e}: the spawn helper's systemd unit is older than its atlas (its CapabilityBoundingSet lacks CAP_SETPCAP): run `atlas crew update <server>` (or `atlas crew install <server>`) from the computer you manage this crew server with, then run the task again"
+            ),
+        );
+    }
+    io::Error::new(e.kind(), format!("{name}: {e}"))
 }
 
 const STEP_CGROUP: u8 = 1;
@@ -458,7 +475,6 @@ const STEP_NOFILE: u8 = 10;
 const CAP_SETPCAP: libc::c_ulong = 8;
 #[cfg(target_os = "linux")]
 const STEP_NETNS: u8 = 11;
-#[cfg(target_os = "linux")]
 const STEP_CAPBSET: u8 = 12;
 #[cfg(target_os = "linux")]
 const STEP_SANDBOX: u8 = 13;
@@ -498,15 +514,17 @@ fn step_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok((r, w))
 }
 
-/// The step a failed child reported, in words.
-fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
+/// The step a failed child reported on `rd`.
+fn step_failed(rd: &OwnedFd) -> Option<u8> {
     let mut b = 0u8;
     // SAFETY: reads one byte into a live local from a descriptor we own.
     let n = unsafe { libc::read(rd.as_raw_fd(), (&raw mut b).cast(), 1) };
-    if n != 1 {
-        return None;
-    }
-    Some(match b {
+    (n == 1).then_some(b)
+}
+
+/// A step in words.
+fn step_name(step: u8) -> &'static str {
+    match step {
         STEP_CGROUP => "joining the memory cgroup",
         STEP_SETSID => "setsid",
         STEP_TTY => "taking the terminal",
@@ -518,14 +536,13 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_NOFILE => "setting the open files limit",
         #[cfg(target_os = "linux")]
         STEP_NETNS => "joining the network namespace",
-        #[cfg(target_os = "linux")]
         STEP_CAPBSET => "emptying the bounding set",
         #[cfg(target_os = "linux")]
         STEP_SANDBOX => "applying the write sandbox",
         #[cfg(target_os = "linux")]
         STEP_NO_NEW_PRIVS => "no_new_privs",
         _ => "an unknown step",
-    })
+    }
 }
 
 /// pty with the slave owned by the crewmate. Returns the master and the slave (the child's stdio),
@@ -696,6 +713,33 @@ pub fn group_gid(name: &str) -> io::Result<u32> {
 
 #[cfg(test)]
 mod tests {
+    // Incident (1.5.0-alpha.29): every task of a server installed before network namespaces failed with "git error: git: emptying
+    // the bounding set: Operation not permitted (os error 1)": its helper's unit had no CAP_SETPCAP and `atlas crew update` had
+    // swapped only the binary. The error a person reads names the cause and the command; no other step or errno gets that advice.
+    #[test]
+    fn a_refused_bounding_set_says_the_unit_is_older_and_which_command_fixes_it() {
+        let eperm = || io::Error::from_raw_os_error(libc::EPERM);
+        let e = step_error(STEP_CAPBSET, eperm());
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        let said = e.to_string();
+        assert!(
+            said.starts_with("emptying the bounding set: Operation not permitted (os error 1)")
+                && said.contains("unit is older than its atlas")
+                && said.contains("CAP_SETPCAP")
+                && said.contains("`atlas crew update <server>`"),
+            "{said}"
+        );
+        // The same errno anywhere else is that step's own failure, in its own words.
+        assert_eq!(
+            step_error(STEP_SETUID, eperm()).to_string(),
+            "setuid: Operation not permitted (os error 1)"
+        );
+        // Another reason at the bounding-set step (the kernel had no such capability, out of memory) is not the unit's.
+        let other = step_error(STEP_CAPBSET, io::Error::from_raw_os_error(libc::EIO)).to_string();
+        assert!(!other.contains("atlas crew update"), "{other}");
+        assert!(other.starts_with("emptying the bounding set: "), "{other}");
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_bounding_set_is_dropped_up_to_the_kernels_last_capability_and_setpcap_last() {

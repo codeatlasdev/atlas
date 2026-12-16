@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- **Desktop: the Crew views' switcher stays put and shows where you are.** The Chat, Board, Needs you and Organization switcher sits at the same spot in every view and the current view is a raised, highlighted pill; on macOS the Crew sidebar's buttons no longer sit under the window's red, yellow and green buttons.
 - **Desktop: a crewmate's Terminal opens inside the Crew.** The Terminal button in a crewmate's chat shows the task's terminal in the crewmate's own view, naming the crewmate, the task and the crew server, with Back to chat, instead of opening it as a tab of whatever project the IDE had open; the button says when the task has no terminal yet, and an ended task's terminal says so over its last output.
 - **Crew: after `atlas crew update` to 1.5.0-alpha.29, every task of a crew server installed before network namespaces failed with "emptying the bounding set: Operation not permitted".** The update swapped only the binary and kept the older systemd units of the root helpers, which the new spawn helper cannot run under. `atlas crew update` now rewrites the helpers' unit files that differ from the release's and restarts them (a server without isolation is left alone), `atlas crew status` reports a stale unit with the command that fixes it instead of "up to date", and the task error names the cause and the command. If you are on 1.5.0-alpha.29 already, run `atlas crew update <server>` again once from this version.
 

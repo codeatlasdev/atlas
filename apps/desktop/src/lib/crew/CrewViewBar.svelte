@@ -4,7 +4,8 @@
 	 * (the view headers and the sidebar). Pattern mirrors WorkspaceRail: a thin hot-zone at the top edge reveals the
 	 * segmented control after SHOW_DELAY_MS.
 	 *
-	 * Positioned to the right of col-left (270 px) so it never covers the
+	 * Centred on the pane beside col-left (270 px), at the height of the other views' header (`--crew-head-centre`,
+	 * ViewHeader): the switcher is at the same spot in Chat as in Board, Needs you and Organization, and never over the
 	 * macOS traffic-light area or the left column's drag region.
 	 */
 	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
@@ -102,13 +103,12 @@
 
 <style>
 	/* Always-visible horizontal pill at the top center — makes the switcher findable. Below the resize edge. */
-	/* Centred on the content beside the crewmate list (270px) in Chat, on the window in Board (the list is hidden there):
-	   centred on the window, it sat off the chat's centre, worst in full screen. */
+	/* ONE centre for the view switcher on every view: the middle of the pane beside the crewmate list. The Board hides
+	   the list but keeps this x (ViewHeader pads its left by the list's width), so the switcher never moves between
+	   views. --crew-sidebar-w is the list's width (CrewSidebar) and ViewHeader's offset. */
 	:global(:root) {
-		--crew-center: calc(50% + 135px);
-	}
-	:global(:root:has(.col-left[hidden])) {
-		--crew-center: 50%;
+		--crew-sidebar-w: 270px;
+		--crew-center: calc(50% + var(--crew-sidebar-w) / 2);
 	}
 	.edge-handle {
 		left: var(--crew-center);
@@ -143,26 +143,23 @@
 		padding: 4px 10px;
 	}
 
-	/* Segmented control: slides down from hidden above the top edge. */
+	/* Segmented control: slides down from above the top edge onto the header's centre line, where ViewHeader holds the
+	   same switcher in the other views. The pill has no padding of its own, so the switcher lands exactly there. */
 	.bar {
 		position: fixed;
 		left: var(--crew-center);
-		top: 0;
-		translate: -50% -100%;
+		top: var(--crew-head-centre);
+		translate: -50% calc(-50% - var(--crew-head-centre) - 48px);
 		z-index: 1701;
 		display: flex;
-		gap: 2px;
-		padding: 5px;
+		border-radius: 8px;
 		background: var(--ca-surface-overlay, var(--ca-surface-base));
-		border: 0.5px solid var(--ca-outline-subtle);
-		border-top: none;
-		border-radius: 0 0 10px 10px;
-		box-shadow: var(--ca-shadow-sm);
+		box-shadow: var(--ca-shadow-md, var(--ca-shadow-sm));
 		transition: translate 180ms ease-out;
 	}
 
 	.bar.visible {
-		translate: -50% 0;
+		translate: -50% -50%;
 	}
 
 	.bar.reduced {

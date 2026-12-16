@@ -215,7 +215,7 @@ describe("what is a task", () => {
 		);
 	const where = (cols) => cols.flatMap((c) => c.cards.map((k) => [c.id, k.title ?? k.task.prompt]));
 
-	test("a message the agent never named as work is not a card, even if it ran steps", () => {
+	test("a message the agent never named as work is not a card, even if it read its own memory", () => {
 		expect(
 			where(
 				board({ source: "desktop", prompt: "oi", state: "done", steps: [step], finished_at: NOW - 1000 }),
@@ -278,6 +278,29 @@ describe("what is a task", () => {
 				),
 			),
 		).toEqual([["done", "tira o código morto"]]);
+	});
+
+	// Regression (dogfood N5): the shape hostd stores for a finished omp task (Beto, "Explain how shop is laid out"): no
+	// `title`, no `review` (it only read), `reply` and `steps` set. The board listed Claude tasks (they had a `review`)
+	// and none of omp's, and the crewmate got no chip.
+	test("an unnamed chat task that read the project is work, whichever engine ran it", () => {
+		const memory = { ts: 1, text: "read /var/lib/atlas-cm/85314deed949/memory.md" };
+		const omp = {
+			id: "f07ab17d",
+			ts: NOW - 200_000,
+			source: "desktop",
+			prompt: "Explain how shop is laid out in two sentences.",
+			state: "done",
+			reply: "O shop é um projeto TypeScript minúsculo.",
+			started_at: (NOW - 200_000) / 1000,
+			finished_at: NOW - 30_000,
+			steps: [memory, { ts: 2, text: "read ." }, { ts: 3, text: "read src/app.ts" }],
+		};
+		const hello = { ...omp, id: "a1", prompt: "oi", steps: [memory] };
+		const beto = { id: "beto", name: "Beto", agent: "omp" };
+		const cols = boardColumns([entry(makeTask(omp), beto), entry(makeTask(hello), beto)], NOW);
+		expect(where(cols)).toEqual([["done", "Explain how shop is laid out in two sentences."]]);
+		expect(cols[3].cards[0].crewmate.name).toBe("Beto");
 	});
 
 	test("an unnamed chat task the attention list holds stays under Needs you, finished or not", () => {

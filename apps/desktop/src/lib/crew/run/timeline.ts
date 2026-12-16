@@ -5,7 +5,7 @@
  */
 import { toolName } from "#lib/crew/stepPhrase.ts";
 import type { ApprovalEntry, RunState, ToolRow, ToolStatus } from "#lib/crew/runEvents.ts";
-import type { TaskText } from "#lib/crew/streamText.ts";
+import { heardMessages, type TaskText } from "#lib/crew/streamText.ts";
 
 export type TimelineItem =
 	| { kind: "text"; id: string; text: string; /** Still being written. */ open: boolean }
@@ -38,7 +38,7 @@ export function buildTimeline(
 		if (entry.decision === undefined) continue;
 		placed.push({ at: entry.seq, order: order++, item: { kind: "approval", entry } });
 	}
-	const heard = text?.messages.filter((m) => m.text !== "") ?? [];
+	const heard = heardMessages(text);
 	heard.forEach((m, i) => {
 		const open = !settled && !m.ended && i === heard.length - 1;
 		placed.push({

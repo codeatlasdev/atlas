@@ -193,6 +193,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateMemorySet { .. }
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
+        | C::CrewmateTriggerRun { .. }
         | C::CrewmateSecretSet { .. }
         | C::CrewmateSecrets { .. }
         | C::CrewSecretRevoke { .. }

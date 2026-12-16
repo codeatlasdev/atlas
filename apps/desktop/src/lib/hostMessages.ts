@@ -280,6 +280,28 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const engine = s("engine");
 			return engine === undefined ? undefined : m.hostd_wire_recruit_unsupported_engine({ engine });
 		}
+		case "crew.trigger.not_found":
+			return m.hostd_wire_trigger_not_found();
+		case "crew.trigger.disabled":
+			return m.hostd_wire_trigger_disabled();
+		case "crew.trigger.held":
+			return m.hostd_wire_trigger_held();
+		case "crew.trigger.skipped":
+			// The reasons a manual start can meet; another one keeps the server's English text.
+			switch (s("reason")) {
+				case "cooldown":
+					return m.hostd_wire_trigger_skipped_cooldown();
+				case "rate":
+					return m.hostd_wire_trigger_skipped_rate();
+				case "already_queued":
+					return m.hostd_wire_trigger_skipped_already_queued();
+				case "budget":
+					return m.hostd_wire_trigger_skipped_budget();
+				case "cap":
+					return m.hostd_wire_trigger_skipped_cap();
+				default:
+					return undefined;
+			}
 		default:
 			return undefined;
 	}

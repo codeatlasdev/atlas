@@ -123,10 +123,19 @@ pub(crate) fn is_auth_error(engine: &str, text: &str) -> bool {
 
 /// Whether `screen` (the text of an engine's terminal) is `engine` waiting for its sign-in: its first-run wizard or its
 /// login picker. Only that engine's own screens count.
+///
+/// Compared without whitespace on both sides: a TUI draws its words with cursor moves instead of spaces, so the text read off
+/// the pty can be "choosethetextstyle…".
 pub(crate) fn on_login_screen(engine: &str, screen: &str) -> bool {
     let Some(e) = find(engine) else { return false };
-    let low = screen.to_lowercase();
-    e.prompts.iter().any(|p| low.contains(p))
+    let squash = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let low = squash(screen);
+    e.prompts.iter().any(|p| low.contains(&squash(p)))
 }
 
 /// `Task::error_code` of a task that did not start because its engine is not signed in on this server.

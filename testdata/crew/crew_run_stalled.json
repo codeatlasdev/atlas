@@ -1,0 +1,13 @@
+[
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "secs": 130,
+      "type": "stalled"
+    },
+    "seq": 2,
+    "task_id": "task-1",
+    "ts": 1700000000
+  }
+]

@@ -38,7 +38,6 @@
 	"crew_run_attention_review": "Revisar",
 	"crew_run_attention_unsupported": "Este crew server é mais antigo e não lista o que precisa de você. Atualize-o para ver aqui.",
 	"crew_run_attention_waiting": "Esperando há {age}",
-	"crew_run_board_empty_give_task": "Dar uma tarefa para {name}",
 	"crew_run_board_empty_no_tasks": "Nenhuma tarefa ainda.",
 	"crew_run_board_empty_nobody": "Sua crew ainda não tem crewmates.",
 	"crew_run_board_retry_sent": "Tarefa enviada de novo para {name}.",

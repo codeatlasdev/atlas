@@ -360,3 +360,32 @@ describe("the agent's plan", () => {
 		]);
 	});
 });
+
+describe("the engine's silence (`stalled`)", () => {
+	// The line hostd's watchdog wrote (`crew::tests::engine_signin_gate`).
+	const stalled = fixture("crew_run_stalled.json")[0];
+	const at = (seq, event) => ({ ...stalled, seq, event });
+
+	test("hostd's own line is read, and kept while it lasts", () => {
+		const s = applyRun(undefined, parseRunLine({ ...stalled, seq: 1 })).state;
+		expect(s.stalledSecs).toBe(130);
+	});
+
+	test("is gone with the next thing the task does, whichever it is", () => {
+		const s = applyRun(undefined, parseRunLine({ ...stalled, seq: 1 })).state;
+		for (const event of [
+			{ type: "tool_started", call_id: "c1", tool: "Bash", summary: null },
+			{ type: "phase", phase: "running" },
+			{ type: "text", text: "hi" },
+		]) {
+			const next = applyRun(s, parseRunLine(at(2, event))).state;
+			expect(next.stalledSecs, event.type).toBeUndefined();
+		}
+	});
+
+	test("a line this build does not know is not a sign of life", () => {
+		let s = applyRun(undefined, parseRunLine({ ...stalled, seq: 1 })).state;
+		s = applyRun(s, parseRunLine(at(2, { type: "from_the_future" }))).state;
+		expect(s.stalledSecs).toBe(130);
+	});
+});

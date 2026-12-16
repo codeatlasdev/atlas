@@ -694,6 +694,7 @@ export class RecruitFlow {
 	setName(raw: string): boolean {
 		if (this.nameProblem(raw)) return false;
 		this.draft.name = validName(raw)!;
+		this.error = "";
 		return true;
 	}
 
@@ -701,6 +702,7 @@ export class RecruitFlow {
 		const role = raw.trim();
 		if (charCount(role) > ROLE_MAX || (!role && this.kind === "new")) return false;
 		this.draft.role = role;
+		this.error = "";
 		return true;
 	}
 
@@ -708,6 +710,7 @@ export class RecruitFlow {
 	async setProject(raw: string): Promise<string> {
 		if (!raw.trim()) {
 			if (this.kind === "new") this.draft.project = null;
+			this.error = "";
 			return "";
 		}
 		this.busy = true;
@@ -716,6 +719,7 @@ export class RecruitFlow {
 			if (!r.ok) return r.error;
 			this.draft.project = r.project;
 			this.projectDirty = true;
+			this.error = "";
 			return "";
 		} finally {
 			this.busy = false;
@@ -764,12 +768,20 @@ export class RecruitFlow {
 		}
 	}
 
+	/** A refusal of the last Recruit (`error`) is about the offer as it was: any change to the offer takes it away. */
+	setMode(mode: RecruitDraft["mode"]) {
+		this.draft.mode = mode;
+		this.error = "";
+	}
+
 	setEngine(id: string) {
+		this.error = "";
 		this.draft.agent = id;
 		if (!this.canAsk) this.draft.mode = "bypass";
 	}
 
 	setLook(look: CrewmateLook) {
+		this.error = "";
 		this.draft.look = look;
 		this.react = { n: this.react.n + 1, part: "kit" };
 	}

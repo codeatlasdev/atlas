@@ -235,6 +235,8 @@
 							dictationUnsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)}
 							images={chat.images}
 							onremoveimage={(i) => chat.removeImage(i)}
+							following={chat.followUp?.label}
+							onunfollow={() => (chat.followUp = null)}
 							queued={queuedCount}
 							onsend={() => void chat.send()}
 						>

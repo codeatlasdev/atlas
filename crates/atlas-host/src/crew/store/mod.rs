@@ -656,6 +656,11 @@ pub struct Task {
     /// and are fetched with `crewmate_attachment`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<super::attachments::Attachment>,
+    /// The finished task of this crewmate this one follows up (the desktop's "Follow up"): the work starts from what that task left in
+    /// its work tree (`runner::follow_up`), and the agent is told its request and its reply. Set by hostd from `crewmate_task`,
+    /// never from the prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_up_of: Option<String>,
     /// The task changes what people see: it only ends `done` with at least `PROOF_IMAGES` images the agent
     /// attached (captures), else it parks on `TaskAction::ProveUi`. Set by the sender (`crewmate_task`, the
     /// `/ui` prefix on Telegram) or by the agent (`set_ui`).
@@ -782,6 +787,7 @@ impl Task {
             restarts: 0,
             resumed: false,
             attachments: vec![],
+            follow_up_of: None,
             ui: false,
             dictated: false,
             chain: vec![],

@@ -12,7 +12,9 @@
 //!    root unless the root already tracks that kind of file, and under any `tmp`/`scratch`/`probe`
 //!    directory or with a scratch name (`probe*`, `scratch*`, `tmp*`, `debug*`, `*.orig`, `*.rej`,
 //!    `*.bak`, `*.log`). An absolute `/tmp/…` path the agent wrote with a tool is outside the work
-//!    tree, so git cannot see it: the audit's tool calls are scanned for it.
+//!    tree, so git cannot see it: the audit's tool calls are scanned for it. A file the person
+//!    approved (an allowed call of this task) or named in the request is never a stray one: the
+//!    rule guesses where a file belongs, and the person has said.
 //! 3. **Invented references.** Every `#N` in the commit messages of the task, the PR body and the
 //!    reply must exist (`GithubApi::issue`; a PR is an issue there).
 //! 4. **Unproven claims.** A sentence of the result that says something was verified, tested or
@@ -46,6 +48,8 @@ pub(crate) struct Input<'a> {
     pub result: &'a str,
     /// What the agent ran in this task (`tape`).
     pub commands: &'a [Ran],
+    /// Files (relative to `work_dir`) the person approved in this task or named in its request: never stray ([`named_in`]).
+    pub allowed: &'a [String],
 }
 
 /// A command the agent ran in this task, with what it printed when the hook reported it.
@@ -95,7 +99,8 @@ pub(crate) async fn review(input: &Input<'_>, api: &dyn GithubApi) -> Verdict {
         match untracked_of(tree).await {
             Ok(files) => {
                 let tracked = tracked_of(tree).await.unwrap_or_default();
-                v.reasons.extend(stray_files(&files, &tracked));
+                v.reasons
+                    .extend(stray_files(&files, &tracked, input.allowed));
             }
             Err(e) => v
                 .reasons
@@ -482,8 +487,37 @@ fn scratch_name(name: &str) -> bool {
             .any(|e| n.ends_with(e))
 }
 
-/// The refusals for `untracked` files (paths relative to the work tree), given the tracked ones.
-pub(crate) fn stray_files(untracked: &[String], tracked: &[String]) -> Vec<String> {
+/// Where a retry's reasons start in a task's prompt (`retry_prompt`, the `ui` retry of `runner::gate`): what follows is the
+/// guard's own text, not the person's.
+pub(crate) const RETRY_MARK: &str = "\n\nYour previous attempt ";
+
+/// The file names the person's request gives: its words (split where a shell would, and at the quotes and the punctuation
+/// that surround a name in a sentence), the way a path would be typed, without a leading `./`. The retry text the guard
+/// appended to the prompt is not the request: a file the guard listed is not named by listing it.
+pub(crate) fn named_in(prompt: &str) -> Vec<String> {
+    let request = prompt.split(RETRY_MARK).next().unwrap_or(prompt);
+    request
+        .split(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '[' | ']' | '<' | '>'
+                )
+        })
+        .map(|w| w.trim_end_matches(['.', ':', '!', '?']))
+        .map(|w| w.strip_prefix("./").unwrap_or(w))
+        .filter(|w| !w.is_empty() && !w.starts_with('/'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The refusals for `untracked` files (paths relative to the work tree), given the tracked ones. `allowed` are the files the
+/// person approved or named: they are not the agent's own idea, so no guess about where a file belongs applies to them.
+pub(crate) fn stray_files(
+    untracked: &[String],
+    tracked: &[String],
+    allowed: &[String],
+) -> Vec<String> {
     let tracked_dirs: std::collections::HashSet<&str> = tracked
         .iter()
         .map(|p| p.rsplit_once('/').map_or("", |(d, _)| d))
@@ -491,7 +525,7 @@ pub(crate) fn stray_files(untracked: &[String], tracked: &[String]) -> Vec<Strin
     let mut out = vec![];
     for p in untracked {
         // Atlas's own files in the work tree (task attachments live under `.atlas/`) are not the agent's.
-        if p.starts_with(".atlas/") {
+        if p.starts_with(".atlas/") || allowed.contains(p) {
             continue;
         }
         let (dir, name) = p.rsplit_once('/').unwrap_or(("", p.as_str()));

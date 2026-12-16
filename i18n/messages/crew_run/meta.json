@@ -38,7 +38,6 @@
 	"crew_run_attention_review": "Button on a Needs you row or board card whose answer needs the chat: opens it",
 	"crew_run_attention_unsupported": "Message of the attention list when no crew server reports the capability.",
 	"crew_run_attention_waiting": "How long an entry of the attention list has waited; {age} is a short duration such as 5m.",
-	"crew_run_board_empty_give_task": "Board empty state button: opens the chat of the first crewmate",
 	"crew_run_board_empty_no_tasks": "Board empty state when there are crewmates but no task",
 	"crew_run_board_empty_nobody": "Board empty state when there is no crewmate on any server",
 	"crew_run_board_retry_sent": "Toast after Retry on a board card",

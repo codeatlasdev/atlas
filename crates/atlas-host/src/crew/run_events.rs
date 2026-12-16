@@ -15,6 +15,7 @@
 //! | `phase`             | `phase`: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`; `on` (only with `waiting`): `card`, `call`, `question`, `child` | the task's phase changed |
 //! | `text`              | `text`                                                       | the final reply, once, as it settles |
 //! | `plan`              | `items`: `[{text, status}]`, `status` `pending`, `active` or `done` | the agent's checklist changed |
+//! | `retrying`          | `why` (`rate_limit`, `overloaded`, `usage_limit`, …), `attempt`, `max`, `delay_ms`, `resets_at` (unix seconds, only for a usage limit whose reset the engine says) | the engine's provider refused and the engine waits to try again; the next event of the task says it moved on. Claude only |
 //!
 //! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
 //!   agent's hooks and a headless engine's stream both pass, and so reads the same for every engine: `call_id` is the
@@ -110,6 +111,16 @@ pub(crate) enum RunEvent {
     /// The agent's checklist as it stands (a whole snapshot, see [`run_plan`](super::run_plan)).
     Plan {
         items: Vec<PlanItem>,
+    },
+    /// The engine is waiting out a provider error before trying again (Claude's `system/api_retry`): a client says "rate
+    /// limited, retrying in 40 s" or "plan limit, resets 14:00" instead of a spinner.
+    Retrying {
+        why: String,
+        attempt: u64,
+        max: u64,
+        delay_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resets_at: Option<u64>,
     },
 }
 

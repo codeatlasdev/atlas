@@ -941,33 +941,6 @@ async fn the_pin_is_the_turns_own_session_not_the_crewmates_file() {
     rig.finish().await;
 }
 
-// Review F2: a suspension empties `session.json` only while it still names the suspended task's session; another task's session
-// saved meanwhile is not ours to wipe.
-#[test]
-fn a_suspension_does_not_wipe_the_session_another_task_saved() {
-    use crate::crew::store::{CrewStore, CrewmateSession, SessionPin};
-    let tmp = tempfile::tempdir().unwrap();
-    let store = CrewStore::new(tmp.path());
-    let id = "00000000-0000-4000-8000-000000000002";
-    std::fs::create_dir_all(store.crewmate_dir(id)).unwrap();
-    let session = |s: &str| CrewmateSession {
-        session_id: Some(s.into()),
-        session_file: None,
-        created_at: 1,
-    };
-    let pin = SessionPin {
-        engine: "claude".into(),
-        id: Some("sess-a".into()),
-        file: None,
-    };
-    store.save_session(id, &session("sess-b")).unwrap();
-    crate::crew::runner::suspend::release_session(&store, id, &pin);
-    assert_eq!(store.load_session(id).session_id.as_deref(), Some("sess-b"));
-    store.save_session(id, &session("sess-a")).unwrap();
-    crate::crew::runner::suspend::release_session(&store, id, &pin);
-    assert_eq!(store.load_session(id).session_id, None);
-}
-
 // Review low: a crewmate's own process never answers a call (its other tasks run while one is suspended, and a command of one
 // task could otherwise answer the card of another).
 #[tokio::test(flavor = "multi_thread")]
@@ -1063,8 +1036,8 @@ async fn an_allow_does_not_stand_when_the_work_tree_changed_while_it_waited() {
     rig.finish().await;
 }
 
-// Review F2, through the runner with two tasks at once: B saves its own session over the crewmate's `session.json` after A's
-// turn saved its and before the runner parks A. A's card pins A's own session, and the release of A's session does not wipe B's.
+// Review F2, through the runner with two tasks at once: B saves its own session after A's turn saved its and before the runner
+// parks A. A's card pins A's own session, and B's is its own file, untouched by A's suspension.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wiped() {
     let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
@@ -1079,7 +1052,7 @@ async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wi
         // Blocks this worker for as long as B takes: its queue moves to another one (`block_in_place`), or B could starve.
         tokio::task::block_in_place(|| {
             let end = std::time::Instant::now() + atlas_core::scaling::HANG;
-            while store.load_session(&id).session_id.as_deref() != Some("sess-b") {
+            while !store.session_stored_by_other(&id, "none", "sess-b") {
                 assert!(
                     std::time::Instant::now() < end,
                     "B never saved its session; the tasks: {:?}",
@@ -1114,11 +1087,22 @@ async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wi
     )
     .await;
     assert_eq!(rig.stored(&a)["action"]["session"]["id"], "sess-a");
-    let kept = crate::crew::store::CrewStore::new(&rig.dir).load_session(&rig.crewmate);
+    let store = crate::crew::store::CrewStore::new(&rig.dir);
     assert_eq!(
-        kept.session_id.as_deref(),
+        store
+            .load_task_session(&rig.crewmate, &b, false)
+            .session_id
+            .as_deref(),
         Some("sess-b"),
         "B's session survives A's suspension"
+    );
+    assert_eq!(
+        store
+            .load_task_session(&rig.crewmate, &a, false)
+            .session_id
+            .as_deref(),
+        Some("sess-a"),
+        "and A's is its own"
     );
     rig.finish().await;
 }
@@ -1387,7 +1371,7 @@ async fn a_sibling_task_cannot_speak_for_a_running_turn() {
     let a = rig.send("HOLD-A TASK-A").await;
     rig.inject(&format!("crew:{}:{a}\n", rig.crewmate));
     // A's engine has started (and took the session it starts from) before B ends and saves a session of its own: the
-    // crewmate's tasks share `session.json`, so a turn that started after B's save would resume B's session.
+    // sessions are per task, so a turn that started after B's save still resumes only its own.
     let start = std::time::Instant::now();
     while !rig.runs().iter().any(|r| r[0] == "a") {
         assert!(

@@ -20,7 +20,151 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{TurnCtx, TurnResult, launch, omp_mcp, program, tool_result_text, turn_timeout};
+use super::{
+    TurnCtx, TurnResult, classify_failure, coded, codes, launch, omp_mcp, program,
+    tool_result_text, turn_timeout,
+};
+
+/// hostd's answer to one tool call omp itself asks about (`true`: allow): the same decision (`crew::approval`) the approval
+/// extension asks for every call.
+type Decision<'a> = std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+pub(super) type Approver<'a> = dyn Fn(String, Value) -> Decision<'a> + Send + Sync + 'a;
+
+/// Ask hostd's decision route for `tool` with `input`, as the approval extension does, and fail closed: only an explicit
+/// `allow` is a yes.
+async fn hostd_allows(
+    client: &reqwest::Client,
+    ep: (u16, &str, &str, &str),
+    tool: String,
+    input: Value,
+) -> bool {
+    let (port, token, pane, turn) = ep;
+    let sent = client
+        .post(format!("http://127.0.0.1:{port}/hook/omp/decision"))
+        .header("x-atlas-hook-token", token)
+        .json(&json!({"pane_key": pane, "turn": turn, "payload": {"tool_name": tool, "tool_input": input}}))
+        .timeout(EXTENSION_WAIT)
+        .send()
+        .await;
+    match sent {
+        Ok(r) if r.status().is_success() => r
+            .json::<Value>()
+            .await
+            .is_ok_and(|v| v["decision"] == "allow"),
+        _ => false,
+    }
+}
+
+/// The answer to an `extension_ui_request` omp sent, and the note for the owner when hostd had to refuse a dialog.
+/// `None` for the requests that are only presentation (`notify`, `setStatus`, `setWidget`, `setTitle`, `open_url`, a
+/// `cancel` of an earlier dialog): they take no answer. Every dialog is answered, because omp waits for it for ever:
+/// - a tool-approval `select` (`approval: true`) takes the `allow` hostd decided: the "Approve" choice, else "Deny";
+/// - a `confirm` is answered no, and any other `select`, an `input`, an `editor`, an `ask` or a `form` is cancelled:
+///   a crew task has no dialog to show (the owner's questions are the `ask_user` tool's cards).
+fn ui_answer(req: &Value, allow: Option<bool>) -> Option<(Value, Option<String>)> {
+    let method = req["method"].as_str()?;
+    let id = &req["id"];
+    let reply = |body: Value| {
+        let mut r = json!({"type": "extension_ui_response", "id": id});
+        r.as_object_mut()?.extend(body.as_object()?.clone());
+        Some(r)
+    };
+    let title: String = req["title"]
+        .as_str()
+        .or_else(|| req["message"].as_str())
+        .unwrap_or_default()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(80)
+        .collect();
+    let refused = |what: &str| {
+        Some(format!(
+            "omp opened a {what} ({title}) that a crew task cannot show, and it was cancelled; a question for the owner goes through the ask_user tool"
+        ))
+    };
+    match method {
+        "select" if req["approval"] == true => {
+            let options: Vec<&str> = req["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let pick = if allow == Some(true) {
+                options
+                    .iter()
+                    .find(|o| o.eq_ignore_ascii_case("approve"))
+                    .copied()
+            } else {
+                options
+                    .iter()
+                    .find(|o| o.eq_ignore_ascii_case("deny"))
+                    .copied()
+            };
+            Some((
+                reply(match pick {
+                    Some(label) => json!({"value": label}),
+                    None => json!({"cancelled": true}),
+                })?,
+                None,
+            ))
+        }
+        "select" => Some((
+            reply(json!({"cancelled": true}))?,
+            refused("choice")?.into(),
+        )),
+        "confirm" => Some((
+            reply(json!({"confirmed": false}))?,
+            refused("question")?.into(),
+        )),
+        "input" | "editor" | "ask" | "form" => Some((
+            reply(json!({"cancelled": true}))?,
+            refused(if method == "form" || method == "ask" {
+                "form"
+            } else {
+                "prompt"
+            })?
+            .into(),
+        )),
+        _ => None,
+    }
+}
+
+/// The text of a tool-approval prompt's title (`Allow tool: bash\nCommand: ...`): the tool it asks about.
+fn approval_tool(title: &str) -> Option<&str> {
+    title
+        .lines()
+        .next()?
+        .strip_prefix("Allow tool: ")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+}
+
+/// What an error of omp's provider (`prompt_result.error`, or an assistant message that ended with `stopReason: "error"`)
+/// is as a coded task error.
+fn provider_error(error: &Value) -> String {
+    let message = error["message"]
+        .as_str()
+        .unwrap_or("the provider answered with an error");
+    let status = error["httpStatus"].as_u64();
+    let who = match (error["provider"].as_str(), error["model"].as_str()) {
+        (Some(p), Some(m)) => format!(" ({p}/{m}"),
+        (Some(p), None) => format!(" ({p}"),
+        _ => String::new(),
+    };
+    let tail = match (who.is_empty(), status) {
+        (true, Some(s)) => format!(" (HTTP {s})"),
+        (false, Some(s)) => format!("{who}, HTTP {s})"),
+        (false, None) => format!("{who})"),
+        (true, None) => String::new(),
+    };
+    coded(
+        classify_failure(status, message),
+        format!("omp: {message}{tail}"),
+    )
+}
 
 /// How long the approval extension waits for hostd's answer, and the limit omp puts on the extension's handler: each
 /// one outlives the one inside it (hostd's own wait, then this, then omp's), so a prompt nobody answers ends where
@@ -82,6 +226,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("omp"));
     cmd.arg("--mode")
         .arg("rpc")
+        // No extension discovery: a dialog of one found in the user's or the project's folders would wait for an answer no one gives
+        // (`extension_ui_request`). hostd's own package below is explicit (`--extension`), which loads under this flag.
+        .arg("--no-extensions")
         .args(overlay_args(ctx.crewmate_dir));
 
     // Always the approval extension, never `--auto-approve`: hostd decides every call (`crew::approval`) from the
@@ -124,8 +271,17 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         launch::rpc(ctx.exec, cmd, "omp").await?
     };
 
+    // rustls is built without a provider: one is installed before the first client (as the MCP server does).
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::new();
+    let turn_secret = ctx.cancel.secret().unwrap_or_default();
+    let approver = |tool: String, input: Value| -> Decision<'_> {
+        let client = &client;
+        let ep = (ctx.hook_port, ctx.hook_token, ctx.pane_key, turn_secret);
+        Box::pin(async move { hostd_allows(client, ep, tool, input).await })
+    };
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel, Some(&approver)) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -176,6 +332,7 @@ pub(super) async fn drive_rpc_for_test(
         None,
         Some(text),
         &super::TurnCancel::new(),
+        None,
     )
     .await
 }
@@ -188,6 +345,7 @@ async fn drive_rpc(
     tools: Option<&super::ToolSink<'_>>,
     text: Option<&super::TextSink<'_>>,
     cancel: &super::TurnCancel,
+    approver: Option<&Approver<'_>>,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
@@ -219,6 +377,16 @@ async fn drive_rpc(
         duration_ms: None,
     };
     let mut prompt_done = false;
+    // omp printed its `ready` frame: it started. The first lines it printed that are not events say why when it did not.
+    let mut ready = false;
+    let mut stray: Vec<String> = vec![];
+    // The call omp started last: the tool-approval prompt that follows is about it.
+    let mut last_started: Option<(String, Value)> = None;
+    // The text of the last assistant message, for a turn whose `agent_end` carried none; and the error of the last one that
+    // ended with `stopReason: "error"`.
+    let mut last_text = String::new();
+    let mut last_error: Option<Value> = None;
+    let mut steered = false;
     // The turn was asked to stop (a held call suspends the run, `runner::suspend`): omp is told to abort, and the session is
     // read once it has ended what it was doing, so the file holds the call.
     let mut aborted = false;
@@ -236,10 +404,62 @@ async fn drive_rpc(
         };
         let Some(line) = next else { break };
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
+            // The first lines say it (an error, then how to mend it); a stack trace's tail is only noise.
+            if !line.trim().is_empty() && stray.len() < 4 {
+                stray.push(line.chars().take(300).collect());
+            }
             continue;
         };
 
         match val.get("type").and_then(|t| t.as_str()) {
+            Some("ready") => ready = true,
+            // omp says why it cannot go on (a saved session whose model is gone, a session file it cannot write): the turn is over.
+            Some("notice") if val["level"] == "error" => {
+                let message = val["message"].as_str().unwrap_or("omp reported an error");
+                return Err(if val["source"] == "session-model-restore" {
+                    coded(
+                        codes::SESSION_LOST,
+                        format!("omp: {message} (the saved conversation cannot be continued)"),
+                    )
+                } else {
+                    coded(codes::PROVIDER_ERROR, format!("omp: {message}"))
+                });
+            }
+            // omp asks the host for an answer and waits for ever without one (`extension_ui_request`): its own tool-approval prompt,
+            // the `ask` tool's form, a dialog of an extension. Every one is answered.
+            Some("extension_ui_request") => {
+                let allow = if val["method"] == "select" && val["approval"] == true {
+                    let tool = approval_tool(val["title"].as_str().unwrap_or_default());
+                    match (approver, tool) {
+                        (Some(ask), Some(tool)) => {
+                            let input = last_started
+                                .as_ref()
+                                .filter(|(n, _)| n == tool)
+                                .map_or(Value::Null, |(_, a)| a.clone());
+                            Some(ask(tool.to_string(), input).await)
+                        }
+                        _ => Some(false),
+                    }
+                } else {
+                    None
+                };
+                if let Some((answer, note)) = ui_answer(&val, allow) {
+                    let _ = stdin.write_all(format!("{answer}\n").as_bytes()).await;
+                    if let Some(note) = note {
+                        if let Some(sink) = tools {
+                            sink(super::ToolEvent::Note(&note));
+                        }
+                        // omp's tool gets "cancelled"; the agent is also told what to do instead, once.
+                        if !steered {
+                            steered = true;
+                            let steer = json!({"id": "s1", "type": "steer", "message":
+                                "Atlas cannot show you dialogs, so yours was cancelled. To ask the owner something, call the atlas ask_user tool."});
+                            let _ = stdin.write_all(format!("{steer}\n").as_bytes()).await;
+                        }
+                    }
+                    let _ = stdin.flush().await;
+                }
+            }
             Some("tool_execution_start") => {
                 let id = val["toolCallId"].as_str().unwrap_or_default().to_string();
                 let name = val["toolName"].as_str().unwrap_or_default().to_string();
@@ -251,6 +471,7 @@ async fn drive_rpc(
                         input: &args,
                     });
                 }
+                last_started = Some((name.clone(), args.clone()));
                 started.insert(id, (name, args));
             }
             Some("tool_execution_end") => {
@@ -302,8 +523,26 @@ async fn drive_rpc(
                     sink(super::TextEvent::End);
                 }
                 add_usage(&mut usage, &val["message"]);
+                if val["message"]["stopReason"] == "error" {
+                    last_error = Some(json!({
+                        "message": val["message"]["errorMessage"],
+                        "httpStatus": val["message"]["errorStatus"],
+                        "provider": val["message"]["provider"],
+                        "model": val["message"]["model"],
+                    }));
+                } else if let Some(t) = extract_text(&val["message"]) {
+                    last_text = t;
+                }
             }
             Some("prompt_result") if val.get("id").and_then(|v| v.as_str()) == Some("r1") => {
+                // A failed provider turn is not a failed command: `agent_end` comes as usual and the failure is here.
+                match val["status"].as_str() {
+                    Some("error") => return Err(provider_error(&val["error"])),
+                    Some("aborted") if !aborted => {
+                        return Err(coded(codes::PROVIDER_ERROR, "omp: the turn was aborted"));
+                    }
+                    _ => {}
+                }
                 prompt_done = true;
                 // Ask for session state so we can resume next turn.
                 let get_state = serde_json::json!({"id": "g", "type": "get_state"}).to_string();
@@ -329,6 +568,36 @@ async fn drive_rpc(
             // We can't peek, so we just continue reading; the loop exits naturally
             // when next_line returns Ok(None).
         }
+    }
+
+    // The stream ended before the prompt was answered: omp never started (it prints `ready` first), or it died mid-turn.
+    if !prompt_done && !aborted {
+        return Err(if ready {
+            coded(codes::PROVIDER_ERROR, "omp ended before the turn did")
+        } else if stray.is_empty() {
+            coded(
+                codes::NOT_STARTED,
+                "omp did not start: it exited before it was ready",
+            )
+        } else {
+            // What it printed says why: no model or no sign-in is the sign-in's code, anything else is "did not start".
+            let said = stray.join(" | ");
+            let code = match classify_failure(None, &said) {
+                codes::PROVIDER_ERROR => codes::NOT_STARTED,
+                other => other,
+            };
+            coded(code, format!("omp did not start: {said}"))
+        });
+    }
+    if reply.trim().is_empty() {
+        reply = last_text;
+    }
+    // A turn that was not cut short by hostd ends with words, or with an error that says why not.
+    if !aborted && reply.trim().is_empty() {
+        return Err(match last_error {
+            Some(e) => provider_error(&e),
+            None => coded(codes::NO_REPLY, "omp ended the turn without a reply"),
+        });
     }
 
     let usage = (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage);
@@ -700,6 +969,7 @@ mod tests {
             Some(&sink),
             None,
             &crate::crew::engine::TurnCancel::new(),
+            None,
         )
         .await
         .unwrap();
@@ -725,7 +995,9 @@ mod tests {
                        {"name": "Fix", "tasks": [{"content": "Patch", "status": "in_progress"}]}]}}})
             .to_string()
         };
-        let stream = [end("start", false), end("view", false), end("done", true)].join("\n") + "\n";
+        // The turn ends with words, as every completed turn does.
+        let stream = [end("start", false), end("view", false), end("done", true)].join("\n")
+            + "\n{\"type\":\"agent_end\",\"messages\":[{\"role\":\"assistant\",\"content\":\"ok\"}]}\n{\"type\":\"prompt_result\",\"id\":\"r1\"}\n";
         let seen: Mutex<Vec<Value>> = Mutex::new(vec![]);
         let sink = |ev: super::super::ToolEvent<'_>| {
             if let super::super::ToolEvent::Todos(phases) = ev {
@@ -740,6 +1012,7 @@ mod tests {
             Some(&sink),
             None,
             &crate::crew::engine::TurnCancel::new(),
+            None,
         )
         .await
         .unwrap();
@@ -773,6 +1046,7 @@ mod tests {
             Some(&sink),
             None,
             &crate::crew::engine::TurnCancel::new(),
+            None,
         )
         .await
         .unwrap();
@@ -897,5 +1171,240 @@ mod kill_tests {
             gone(tool),
             "the tool process {tool} outlived the cancelled omp turn"
         );
+    }
+}
+
+/// How a turn ends when omp reports a failure, and how its dialogs are answered. `testdata/omp-error-auth.jsonl`,
+/// `omp-approval-prompt.jsonl` and `omp-notice-restore.jsonl` are RECORDED from omp 19.6.1 `--mode rpc`: the first against a
+/// stand-in Anthropic API that answers 401, the second with `tools.approvalMode: always-ask` (omp's own approval prompt for
+/// a `bash` call, `testdata/fake_anthropic.mjs` as the model; the stream is cut at the prompt), the third by resuming a
+/// session file whose model no longer exists (omp prints the notice and exits 1 with no `ready`). Bulky `message_update`,
+/// `available_commands_update` and status widgets removed. The others are written by hand and say so.
+#[cfg(all(test, unix))]
+mod failure_tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::crew::engine::{TurnCancel, split_code};
+
+    const AUTH_ERROR: &str = include_str!("testdata/omp-error-auth.jsonl");
+    const APPROVAL: &str = include_str!("testdata/omp-approval-prompt.jsonl");
+    const RESTORE: &str = include_str!("testdata/omp-notice-restore.jsonl");
+
+    async fn drive(
+        stream: &str,
+        approver: Option<&Approver<'_>>,
+    ) -> (Result<RpcOut, String>, String, Vec<String>) {
+        let notes = Mutex::new(vec![]);
+        let sink = |ev: crate::crew::engine::ToolEvent<'_>| {
+            if let crate::crew::engine::ToolEvent::Note(n) = ev {
+                notes.lock().unwrap().push(n.to_string());
+            }
+        };
+        let mut stdin: Vec<u8> = vec![];
+        let r = drive_rpc(
+            &mut stdin,
+            stream.as_bytes(),
+            "go",
+            Some(&sink),
+            None,
+            &TurnCancel::new(),
+            approver,
+        )
+        .await;
+        (
+            r,
+            String::from_utf8(stdin).unwrap(),
+            notes.into_inner().unwrap(),
+        )
+    }
+
+    fn err(r: &Result<RpcOut, String>) -> (Option<&'static str>, &str) {
+        split_code(
+            r.as_ref()
+                .err()
+                .unwrap_or_else(|| panic!("the turn must fail: {r:?}")),
+        )
+    }
+
+    // Before: `prompt_result.status: "error"` fell into `_ => {}`, the reply was "" and the task ended `done` with no text.
+    #[tokio::test]
+    async fn a_provider_error_fails_the_turn_with_the_providers_message_and_a_code() {
+        let (r, ..) = drive(AUTH_ERROR, None).await;
+        let (code, msg) = err(&r);
+        assert_eq!(code, Some(codes::NEEDS_SIGNIN));
+        assert!(msg.contains("invalid x-api-key"), "{msg}");
+        assert!(
+            msg.contains("HTTP 401") && msg.contains("anthropic/claude-haiku-4-5"),
+            "{msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_model_call_that_ended_in_error_is_the_error_when_the_prompt_result_does_not_say() {
+        // [hand-written] an older omp's `prompt_result` has no status; the assistant message says it.
+        let stream = concat!(
+            r#"{"type":"message_end","message":{"role":"assistant","content":[],"provider":"openai","model":"gpt-x","stopReason":"error","errorStatus":429,"errorMessage":"Rate limit reached"}}"#,
+            "\n",
+            r#"{"type":"agent_end","messages":[{"role":"assistant","content":[]}]}"#,
+            "\n",
+            r#"{"type":"prompt_result","id":"r1"}"#,
+            "\n",
+            r#"{"type":"response","id":"g","data":{"sessionFile":"/s.jsonl"}}"#,
+            "\n",
+        );
+        let (r, ..) = drive(stream, None).await;
+        let (code, msg) = err(&r);
+        assert_eq!(code, Some(codes::RATE_LIMITED));
+        assert!(msg.contains("Rate limit reached"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn an_error_notice_before_ready_is_the_error_and_a_lost_session_is_said_so() {
+        let (r, ..) = drive(RESTORE, None).await;
+        let (code, msg) = err(&r);
+        assert_eq!(code, Some(codes::SESSION_LOST));
+        assert!(
+            msg.contains("Could not restore model nopeprov/no-such-model-9"),
+            "{msg}"
+        );
+        // [hand-written] any other error notice is a provider error.
+        let other = r#"{"type":"notice","level":"error","message":"cannot write the session","source":"session-persistence"}"#;
+        let (r, ..) = drive(&format!("{other}\n"), None).await;
+        assert_eq!(err(&r).0, Some(codes::PROVIDER_ERROR));
+    }
+
+    #[tokio::test]
+    async fn an_omp_that_exits_before_ready_did_not_start_and_says_what_it_printed() {
+        let (r, ..) = drive("", None).await;
+        assert_eq!(err(&r).0, Some(codes::NOT_STARTED));
+        let (r, ..) = drive("error: unknown option '--nope'\n", None).await;
+        let (code, msg) = err(&r);
+        assert_eq!(code, Some(codes::NOT_STARTED));
+        assert!(msg.contains("unknown option '--nope'"), "{msg}");
+        // RECORDED (omp 19.6.1, an agent dir with no credentials, no key in the environment): omp says it has no model and exits
+        // before `ready`. Dogfood B4: the task ended `done` with an empty reply. It is the sign-in's code, and says what omp said.
+        let (r, ..) = drive(include_str!("testdata/omp-no-model.txt"), None).await;
+        let (code, msg) = err(&r);
+        assert_eq!(code, Some(codes::NEEDS_SIGNIN));
+        assert!(msg.contains("No default model selected"), "{msg}");
+        // After `ready` the same end is a death mid-turn, not "did not start".
+        let (r, ..) = drive("{\"type\":\"ready\"}\n", None).await;
+        assert_eq!(err(&r).0, Some(codes::PROVIDER_ERROR));
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_ends_with_no_text_fails_instead_of_finishing_done() {
+        // [hand-written] a completed prompt whose assistant message has no text.
+        let stream = concat!(
+            r#"{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"toolCall","id":"c"}]}]}"#,
+            "\n",
+            r#"{"type":"prompt_result","id":"r1","status":"completed"}"#,
+            "\n",
+            r#"{"type":"response","id":"g","data":{"sessionFile":"/s.jsonl"}}"#,
+            "\n",
+        );
+        let (r, ..) = drive(stream, None).await;
+        assert_eq!(err(&r).0, Some(codes::NO_REPLY));
+    }
+
+    #[tokio::test]
+    async fn a_prompt_that_was_aborted_by_nobody_here_fails() {
+        let stream = "{\"type\":\"prompt_result\",\"id\":\"r1\",\"status\":\"aborted\"}\n";
+        let (r, ..) = drive(stream, None).await;
+        assert_eq!(err(&r).0, Some(codes::PROVIDER_ERROR));
+    }
+
+    fn approver<'a>(
+        seen: &'a Mutex<Vec<(String, Value)>>,
+        allow: bool,
+    ) -> impl Fn(String, Value) -> Decision<'a> + Send + Sync + 'a {
+        move |tool, input| {
+            seen.lock().unwrap().push((tool, input));
+            Box::pin(async move { allow })
+        }
+    }
+
+    // Before: omp's own approval prompt was never answered, and the tool call waited for the 2 h cap.
+    #[tokio::test]
+    async fn omps_own_approval_prompt_gets_hostds_decision_about_the_call_it_names() {
+        for (allow, label) in [(true, "Approve"), (false, "Deny")] {
+            let seen = Mutex::new(vec![]);
+            let ask = approver(&seen, allow);
+            let (_, stdin, notes) = drive(APPROVAL, Some(&ask)).await;
+            let answer = stdin
+                .lines()
+                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                .find(|v| v["type"] == "extension_ui_response")
+                .unwrap_or_else(|| panic!("no answer in {stdin}"));
+            assert_eq!(answer["id"], "15f6abe13b9fc036");
+            assert_eq!(answer["value"], label, "allow={allow}");
+            // hostd is asked about the call omp named, with the arguments omp started it with.
+            assert_eq!(
+                *seen.lock().unwrap(),
+                [("bash".to_string(), json!({"command": "echo hi"}))]
+            );
+            assert!(
+                notes.is_empty(),
+                "an approval is no refused dialog: {notes:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_approval_prompt_with_nobody_to_decide_is_denied() {
+        let (_, stdin, _) = drive(APPROVAL, None).await;
+        assert!(stdin.contains(r#""value":"Deny""#), "{stdin}");
+    }
+
+    #[tokio::test]
+    async fn every_other_dialog_is_answered_and_the_task_says_what_was_cancelled() {
+        // [hand-written] shapes of docs `rpc.md` "Extension UI Sub-Protocol"; presentation requests take no answer.
+        let req = |id: &str, extra: Value| {
+            let mut v = json!({"type": "extension_ui_request", "id": id});
+            v.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            format!("{v}\n")
+        };
+        let stream = [
+            req("n1", json!({"method": "notify", "message": "hi"})),
+            req(
+                "s1",
+                json!({"method": "select", "title": "Pick one", "options": ["a", "b"]}),
+            ),
+            req(
+                "c1",
+                json!({"method": "confirm", "title": "Sure?", "message": "Really?"}),
+            ),
+            req("i1", json!({"method": "input", "title": "Name?"})),
+            req("e1", json!({"method": "editor", "title": "Edit"})),
+            req("f1", json!({"method": "form", "html": "<form></form>"})),
+            req("a1", json!({"method": "ask", "questions": []})),
+        ]
+        .concat();
+        let (_, stdin, notes) = drive(&stream, None).await;
+        let answers: Vec<Value> = stdin
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["type"] == "extension_ui_response")
+            .collect();
+        let ids: Vec<&str> = answers.iter().filter_map(|a| a["id"].as_str()).collect();
+        assert_eq!(ids, ["s1", "c1", "i1", "e1", "f1", "a1"], "{stdin}");
+        for a in &answers {
+            if a["id"] == "c1" {
+                assert_eq!(a["confirmed"], false);
+            } else {
+                assert_eq!(a["cancelled"], true, "{a}");
+            }
+        }
+        assert_eq!(notes.len(), 6, "one note per refused dialog: {notes:?}");
+        assert!(
+            notes[0].contains("Pick one") && notes[0].contains("cancelled"),
+            "{notes:?}"
+        );
+        // The agent is told once what to do instead.
+        assert_eq!(stdin.matches(r#""type":"steer""#).count(), 1, "{stdin}");
+        assert!(stdin.contains("ask_user"), "{stdin}");
     }
 }

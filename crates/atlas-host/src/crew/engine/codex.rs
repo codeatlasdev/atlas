@@ -9,7 +9,8 @@ use crate::paths;
 
 use super::launch::McpServer;
 use super::{
-    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text,
+    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, classify_failure, coded, codes, launch,
+    program, tool_result_text,
 };
 use crate::crew::spawn::layout;
 
@@ -127,7 +128,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     };
 
     if !out.success() {
-        return Err(launch::exit_error("codex", &out));
+        return Err(failure(&out, session.session_id.is_some()));
     }
 
     // Parse JSONL stdout for session id and usage.
@@ -193,6 +194,62 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage,
     })
+}
+
+/// The coded error of a codex that exited non-zero: what its stream says (the last `turn.failed`, or the `error` event
+/// before it) instead of the exit code and the whole stream. A codex that printed no failure event keeps the exit text; a
+/// resume of a thread codex no longer has (`no rollout found for thread id`, printed on stderr, no event) is
+/// [`codes::SESSION_LOST`].
+fn failure(out: &launch::Output, resumed: bool) -> String {
+    let mut message: Option<String> = None;
+    let mut info: Option<&'static str> = None;
+    for line in out.stdout.lines() {
+        let Ok(ev) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match ev["type"].as_str() {
+            Some("turn.failed") => {
+                message = ev["error"]["message"]
+                    .as_str()
+                    .map(str::to_string)
+                    .or(message);
+                info = error_info(&ev["error"]).or(info);
+            }
+            Some("error") => {
+                message = ev["message"].as_str().map(str::to_string).or(message);
+            }
+            _ => {}
+        }
+    }
+    let Some(message) = message else {
+        let text = format!("{}\n{}", out.stdout, out.stderr);
+        if resumed && text.contains("no rollout found for thread id") {
+            return coded(codes::SESSION_LOST, launch::exit_error("codex", out));
+        }
+        return launch::exit_error("codex", out);
+    };
+    let code = info.unwrap_or_else(|| classify_failure(None, &message));
+    coded(code, format!("codex: {message}"))
+}
+
+/// The code of a `codexErrorInfo` (the app-server protocol's name for why a turn failed: `unauthorized`,
+/// `usageLimitExceeded`, `httpConnectionFailed {httpStatusCode}`), when an error event carries one. [INFERENCE] `codex exec
+/// --json` 0.177.1 printed none in the recorded failures (`testdata/codex-error-*.jsonl`): the message alone is classified.
+fn error_info(error: &Value) -> Option<&'static str> {
+    let info = error
+        .get("codex_error_info")
+        .or(error.get("codexErrorInfo"))?;
+    let name = info
+        .as_str()
+        .or_else(|| info.as_object()?.keys().next().map(String::as_str))?;
+    match name {
+        "unauthorized" => Some(codes::NEEDS_SIGNIN),
+        "usageLimitExceeded" | "usage_limit_exceeded" => Some(codes::USAGE_LIMIT),
+        "httpConnectionFailed" | "responseStreamConnectionFailed" => {
+            Some(classify_failure(info[name]["httpStatusCode"].as_u64(), ""))
+        }
+        _ => None,
+    }
 }
 
 /// The thread id of a `thread.started` line.

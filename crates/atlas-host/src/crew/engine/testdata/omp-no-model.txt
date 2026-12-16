@@ -1,0 +1,6 @@
+No default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model.
+
+Set an API key environment variable:
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, etc.
+
+Or create /home/crew/.omp/agent/models.yml

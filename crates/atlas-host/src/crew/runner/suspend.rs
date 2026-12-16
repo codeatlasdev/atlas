@@ -267,10 +267,7 @@ pub(crate) fn gate_named_session(
     let stored = hub
         .crew
         .store
-        .load_session(crewmate_id)
-        .session_id
-        .as_deref()
-        == Some(id.as_str());
+        .session_stored_by_other(crewmate_id, task_id, &id);
     let finished_elsewhere = hub
         .crew
         .approvals
@@ -379,9 +376,7 @@ pub(super) async fn after_turn(
         );
         return After::Ended;
     }
-    // The task owns that session now: the next task of this crewmate starts its own instead of continuing a half-done one.
-    // Only while the file still names it: another task may have saved its own meanwhile, which is not ours to wipe.
-    release_session(&hub.crew.store, &crewmate.id, &pin);
+    // The session is the task's own (`sessions/<task>.json`): the next task of this crewmate starts its own, not a half-done one.
     let holds_queue = !matches!(crewmate.project, Some(ProjectRef::Git { .. }));
     let tree = tree_state(hub, crewmate, &task.id, &call.payload["tool_input"]).await;
     let action = TaskAction::Approval(Box::new(ApprovalCard {
@@ -684,17 +679,6 @@ pub(crate) fn file_digest(dir: &std::path::Path, rel: &str, left: &mut u64) -> O
         }
     }
     Some(h.finalize().into())
-}
-
-/// Empty the crewmate's `session.json` if it still holds `pin`'s session.
-pub(crate) fn release_session(
-    store: &crate::crew::store::CrewStore,
-    crewmate_id: &str,
-    pin: &SessionPin,
-) {
-    if pin.is(&store.load_session(crewmate_id)) {
-        let _ = store.save_session(crewmate_id, &CrewmateSession::default());
-    }
 }
 
 fn spawn_watch(hub: Arc<Hub>, crewmate_id: String, task_id: String, prompt: Prompt) {
@@ -1427,7 +1411,11 @@ pub(super) async fn resume_from_card(
                "source": d.source, "waited_ms": d.at.saturating_sub(created_at) * 1000,
                "engine": session.engine}),
     );
-    let at = hub.crew.store.load_session(&crewmate.id).created_at;
+    let at = hub
+        .crew
+        .store
+        .load_task_session(&crewmate.id, &task.id, true)
+        .created_at;
     Some(Resume {
         prompt,
         session: session.as_session(if at == 0 { now_s() } else { at }),

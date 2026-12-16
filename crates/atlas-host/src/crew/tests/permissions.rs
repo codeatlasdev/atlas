@@ -204,6 +204,36 @@ pub(super) fn code_of(e: &anyhow::Error) -> String {
         .unwrap_or_else(|| format!("not coded: {e:#}"))
 }
 
+/// What claude 2.1.340 called the `approve` tool with for a `Bash` call (recorded against a stub MCP server named `atlas`):
+/// `{tool_name, input, tool_use_id}`. The call's input is `input`, not `tool_input`.
+const CLAUDE_PERMISSION_REQUEST: &str =
+    include_str!("../engine/testdata/claude-permission-request.json");
+
+// Dogfood B2: the approval card of a claude crewmate was empty ("Wants to run Bash" and nothing else) and no rule that reads a
+// command or a path matched, because hostd read `tool_input` and claude sends `input`. The request as claude sent it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_request_as_claude_sends_it_shows_its_command_on_the_card() {
+    let rig = rig("claude", "ask").await;
+    let args: Value = serde_json::from_str(CLAUDE_PERMISSION_REQUEST).unwrap();
+    assert!(
+        args.get("tool_input").is_none(),
+        "claude's own name for it is `input`"
+    );
+    let want = args["input"]["command"].clone();
+    let (dir, id, pane) = (rig.dir.clone(), rig.id.clone(), rig.pane("t1"));
+    let call = tokio::spawn(async move {
+        crate::crew::mcp::call_for_test(&dir, &id, &pane, "approve", args).await
+    });
+    let ev = rig.wait_pending().await;
+    assert_eq!(ev["tool_name"], "Bash");
+    assert_eq!(ev["tool_input"]["command"], want, "{ev}");
+    assert!(ev.get("tool_input_omitted").is_none(), "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    let r = call.await.unwrap().unwrap();
+    let r: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(r["behavior"], "deny");
+}
+
 // ── the three modes, on claude ───────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]

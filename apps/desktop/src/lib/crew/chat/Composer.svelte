@@ -30,6 +30,9 @@
 		/** Images waiting to be sent, shown above the box. */
 		images?: PendingImage[];
 		onremoveimage?: (index: number) => void;
+		/** The finished task the next message continues, named above the box (the "Follow up" of its card); the ✕ drops it. */
+		following?: string;
+		onunfollow?: () => void;
 		/** Tasks waiting behind the running one; a hint under the box when above zero. */
 		queued?: number;
 		/** Controls under the box, on the left (the chat's permission-mode picker). */
@@ -58,6 +61,8 @@
 		onfiles,
 		images = [],
 		onremoveimage,
+		following,
+		onunfollow,
 		queued = 0,
 		footer,
 		dictation,
@@ -179,6 +184,18 @@
 				</li>
 			{/each}
 		</ul>
+	{/if}
+	{#if following}
+		<div class="following" data-following>
+			<span class="following-text">{m.crew_chat_composer_following_up({ task: following })}</span>
+			<button
+				class="following-x"
+				aria-label={m.crew_chat_composer_stop_following_up()}
+				onclick={() => onunfollow?.()}
+			>
+				<X size={12} />
+			</button>
+		</div>
 	{/if}
 	{#if dictation && (dictation.busy || dictation.error)}
 		<div class="dictation">
@@ -358,6 +375,39 @@
 	}
 	.pending-item {
 		position: relative;
+	}
+	.following {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 0 0 8px;
+		padding: 0 6px;
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.following-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.following-x {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.following-x:hover {
+		color: var(--ca-text-primary);
+		background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
 	}
 	.pending-x {
 		position: absolute;

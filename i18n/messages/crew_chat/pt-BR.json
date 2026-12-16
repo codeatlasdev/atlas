@@ -29,6 +29,7 @@
 	"crew_chat_composer_attach": "Anexar",
 	"crew_chat_composer_attach_images": "Anexar imagens",
 	"crew_chat_composer_attached_images": "Imagens anexadas",
+	"crew_chat_composer_following_up": "Dando seguimento a: {task}",
 	"crew_chat_composer_queued_tasks": [
 		{
 			"declarations": [
@@ -49,6 +50,7 @@
 	],
 	"crew_chat_composer_remove_image": "Remover {name}",
 	"crew_chat_composer_send": "Enviar",
+	"crew_chat_composer_stop_following_up": "Parar de dar seguimento",
 	"crew_chat_composer_ui_usage": "Adicione uma mensagem depois de /ui, por exemplo: /ui ajuste o estilo do cabeçalho",
 	"crew_chat_engine_connect": "Conectar {engine}",
 	"crew_chat_engine_connected": "O {engine} está conectado. Envie a tarefa de novo.",

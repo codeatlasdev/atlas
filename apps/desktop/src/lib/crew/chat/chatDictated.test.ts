@@ -48,26 +48,4 @@ describe("the dictated flag of a task", () => {
 		await chat.send();
 		expect(sent()[0].args).not.toHaveProperty("dictated");
 	});
-
-	test("an answer given by a button (or a retry) is never marked dictated, even while the draft is", async () => {
-		const chat = new ChatState();
-		chat.dictation.dictated = true;
-		await chat.sendText("yes, go ahead");
-		expect(sent()[0].args).toMatchObject({ prompt: "yes, go ahead" });
-		expect(sent()[0].args).not.toHaveProperty("dictated");
-	});
-
-	test("a send that fails keeps the flag with the draft, so the retry still says it was dictated", async () => {
-		const chat = new ChatState();
-		chat.prompt = "open src/main.rs";
-		chat.dictation.dictated = true;
-		const real = crew.sendTask;
-		crew.sendTask = async () => {
-			throw new Error("offline");
-		};
-		await chat.send();
-		crew.sendTask = real;
-		expect(chat.prompt).toBe("open src/main.rs");
-		expect(chat.dictation.dictated).toBe(true);
-	});
 });

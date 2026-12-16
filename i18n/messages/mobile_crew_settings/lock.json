@@ -1,5 +1,21 @@
 {
   "pt-BR": {
+    "mobile_crew_settings_agui_agent_failed": "03cf6ad61ba0",
+    "mobile_crew_settings_agui_agent_idle": "7d5ee77f785c",
+    "mobile_crew_settings_agui_agent_label": "6250435e7a46",
+    "mobile_crew_settings_agui_agent_ok": "7385d38c51b6",
+    "mobile_crew_settings_agui_agent_unset": "77b3935a8e50",
+    "mobile_crew_settings_agui_detail": "3ef1174842b7",
+    "mobile_crew_settings_agui_listening": "814fdec613c3",
+    "mobile_crew_settings_agui_never_used": "93fcce0f1bd5",
+    "mobile_crew_settings_agui_no_tokens": "a3ab698f056c",
+    "mobile_crew_settings_agui_off": "50accd740fa2",
+    "mobile_crew_settings_agui_revoke": "4a2d097339f1",
+    "mobile_crew_settings_agui_revoke_confirm": "00b2b09124e8",
+    "mobile_crew_settings_agui_revoked": "106a4b97dd39",
+    "mobile_crew_settings_agui_scope_act": "7f120f78abb2",
+    "mobile_crew_settings_agui_scope_read": "5c63b785abb6",
+    "mobile_crew_settings_agui_title": "d46ba56a7af9",
     "mobile_crew_settings_allow_bypass_detail": "1ac15414442a",
     "mobile_crew_settings_allow_bypass_title": "8ad6e611e276",
     "mobile_crew_settings_allow_bypass_unattended": "14ef06faaff0",
@@ -10,6 +26,12 @@
     "mobile_crew_settings_memory_sum": "4be8b97961ff",
     "mobile_crew_settings_memory_sum_only": "550335f41970",
     "mobile_crew_settings_memory_title": "8a6ffcdb4639",
-    "mobile_crew_settings_permissions_title": "7eccb908f0f8"
+    "mobile_crew_settings_permissions_title": "7eccb908f0f8",
+    "mobile_crew_settings_toolchain_detail": "691756509405",
+    "mobile_crew_settings_toolchain_lacks_channel": "db4e4c94b480",
+    "mobile_crew_settings_toolchain_lacks_parts": "b506ce38da48",
+    "mobile_crew_settings_toolchain_met": "8a226913c457",
+    "mobile_crew_settings_toolchain_none": "94521d8ff3bc",
+    "mobile_crew_settings_toolchain_title": "4ccd80f787c3"
   }
 }

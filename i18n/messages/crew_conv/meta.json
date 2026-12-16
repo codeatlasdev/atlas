@@ -1,0 +1,23 @@
+{
+	"crew_conv_announce_failed": "Screen reader announcement of a task that just failed",
+	"crew_conv_announce_replied": "Screen reader announcement of a reply that just settled",
+	"crew_conv_hello": "Greeting in an empty chat, in the crewmate's own voice",
+	"crew_conv_images": "Count of images on a message that is not sent yet. i18n-allow pt-zero: only rendered when the count is above zero (ChatThread, pending message)",
+	"crew_conv_intro": "Second line of the empty chat greeting when the crewmate has no role",
+	"crew_conv_load_failed": "Row in a crewmate's chat when reading its tasks failed; a Retry button follows",
+	"crew_conv_my_job": "Empty crew chat: under the crewmate's hello, its role as stored (English or the person's own words)",
+	"crew_conv_not_sent": "Under a message that did not reach the crewmate, next to Retry and Edit",
+	"crew_conv_sending": "Quiet state under a message on its way to the crewmate",
+	"crew_conv_starter_about": "Starter suggestion chip for a crewmate with no project",
+	"crew_conv_starter_can_do": "Starter suggestion chip for a crewmate with no project",
+	"crew_conv_starter_changelog": "Empty crew chat: starter chip for a changelog crewmate; fills the message box. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_explain": "Starter suggestion chip: fills the message box, does not send. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_failing_ci": "Starter suggestion chip: fills the message box, does not send. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_flaky": "Empty crew chat: starter chip for a CI crewmate; fills the message box. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_need": "Starter suggestion chip for a crewmate with no project",
+	"crew_conv_starter_release_notes": "Empty crew chat: starter chip for a changelog crewmate; fills the message box. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_review_open": "Empty crew chat: starter chip for a reviewer crewmate; fills the message box. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starter_review_pr": "Starter suggestion chip: fills the message box, does not send. {project} is the name of the crewmate's project, not the word. i18n-allow glossary:project",
+	"crew_conv_starters_label": "Accessible name of the starter suggestions in an empty chat",
+	"crew_conv_thread_loading": "Accessible name of the skeleton shown while a chat loads"
+}

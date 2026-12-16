@@ -153,6 +153,9 @@ async fn pause_cancels_the_running_task_holds_the_queue_and_resume_starts_it() {
     for t in [&queued, &later] {
         assert_eq!(task_state(&client, &id, t).await["state"], "queued", "{t}");
     }
+    // The task reads `cancelled` the moment the pause records it; the runner is idle once the killed agent has been
+    // reaped, which a loaded machine does late (the 2 s above are no promise of it).
+    until_idle(&client, &id).await;
     let list = client.call("crewmate_list", json!({})).await.unwrap();
     let me = list["crewmates"]
         .as_array()

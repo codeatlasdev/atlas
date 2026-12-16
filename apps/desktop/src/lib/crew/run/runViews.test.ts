@@ -110,45 +110,84 @@ beforeEach(async () => {
 afterEach(() => {
 	done?.();
 	done = undefined;
+	// Opening an attention entry focuses its task in the shared store; left set, it stops every later chat test's
+	// thread from following the bottom (chatThread.test.ts in the reversed one-process run).
+	crew.focusTask = null;
 });
 
 describe("tool rows", () => {
-	test("a headless claude task shows a row per call with its tool, command, status and duration", () => {
+	test("a headless claude task shows a row per call in plain words, with its status and duration; the raw tool and command are one click away", () => {
 		const t = show(ToolRows, { rows: rowsOf(headless) });
 		const items = [...t.querySelectorAll("li")];
 		expect(items.map((li) => li.dataset.status)).toEqual(["failed", "ok"]);
-		expect(items[0].textContent).toContain("Bash");
-		expect(items[0].textContent).toContain("ls missing-dir");
+		expect(items[0].textContent).toContain("Running ls");
+		expect(items[0].textContent).not.toContain("missing-dir");
 		expect(items[0].textContent).toContain("Failed");
 		expect(items[1].textContent).toContain("Done");
 		expect(items[0].textContent).toContain(fmtDuration(1250));
 		expect(t.querySelector("section").getAttribute("aria-label")).toBe("Tool calls");
+		const head = items[0].querySelector("button.head");
+		expect(head.getAttribute("aria-expanded")).toBe("false");
+		head.click();
+		flushSync();
+		expect(head.getAttribute("aria-expanded")).toBe("true");
+		expect(items[0].querySelector(".raw code.tool").textContent).toBe("Bash");
+		expect(items[0].querySelector(".raw .summary").textContent).toBe("ls missing-dir");
+		head.click();
+		flushSync();
+		expect(items[0].querySelector(".raw")).toBeNull();
 	});
 
 	test("a terminal task shows the same rows: a call the hook did not report a result for is done, not failed", () => {
 		const t = show(ToolRows, { rows: rowsOf(terminal) });
 		const items = [...t.querySelectorAll("li")];
-		expect(items.map((li) => [li.dataset.status, li.textContent.includes("src/lib.rs")])).toEqual([
+		expect(items.map((li) => [li.dataset.status, li.textContent.includes("lib.rs")])).toEqual([
 			["ok", false],
 			["failed", true],
 		]);
-		expect(items[0].textContent).toContain("cargo test -p atlas-host");
+		expect(items[0].textContent).toContain("Running the tests");
 	});
 
-	test("a call that has not ended says it is running", () => {
-		const t = show(ToolRows, { rows: rowsOf(headless.slice(0, 2)) });
+	test("a call that has not ended says it is running, and its time ticks with the clock", () => {
+		const rows = rowsOf(headless.slice(0, 2));
+		const t = show(ToolRows, { rows, now: rows[0].startedAt + 7000 });
 		const li = t.querySelector("li");
 		expect(li.dataset.status).toBe("running");
 		expect(li.textContent).toContain("Running");
+		expect(li.querySelector(".time").textContent).toBe(fmtDuration(7000));
+	});
+
+	test("consecutive reads are one row with a count, and open to every file", () => {
+		const read = (i) => ({
+			seq: i,
+			callId: `r${i}`,
+			tool: "Read",
+			summary: `src/f${i}.ts`,
+			status: "ok",
+			startedAt: i,
+		});
+		const t = show(ToolRows, {
+			rows: [read(1), read(2), read(3), { ...read(4), tool: "Edit", summary: "src/a.ts" }],
+		});
+		const items = [...t.querySelectorAll("li")];
+		expect(items).toHaveLength(2);
+		expect(items[0].querySelector(".what").textContent).toBe("Read 3 files");
+		items[0].querySelector("button.head").click();
+		flushSync();
+		expect([...items[0].querySelectorAll(".raw .summary")].map((e) => e.textContent)).toEqual([
+			"src/f1.ts",
+			"src/f2.ts",
+			"src/f3.ts",
+		]);
 	});
 
 	test("a long list folds the finished calls but never a failed one, and unfolds on click", () => {
 		const row = (i, status) => ({ callId: `c${i}`, tool: "Bash", summary: `cmd ${i}`, status, startedAt: i });
 		const rows = Array.from({ length: 20 }, (_, i) => row(i, i === 1 ? "failed" : "ok"));
 		const t = show(ToolRows, { rows });
-		const texts = [...t.querySelectorAll("li")].map((li) => li.textContent);
-		expect(texts).toHaveLength(9);
-		expect(texts.some((x) => x.includes("cmd 1 "))).toBe(true);
+		const items = [...t.querySelectorAll("li")];
+		expect(items).toHaveLength(9);
+		expect(items.some((li) => li.dataset.status === "failed")).toBe(true);
 		const fold = t.querySelector("button.fold");
 		expect(fold.textContent).toContain("11 earlier calls");
 		fold.click();
@@ -257,7 +296,7 @@ describe("the attention view", () => {
 		crew.servers[0].crewmates = [{ ...working(), id: "crewmate-2", name: "Gerente" }, working()];
 		const t = show(AttentionView);
 		await settle();
-		const buttons = [...t.querySelectorAll("li > button.entry")];
+		const buttons = [...t.querySelectorAll("li button.entry")];
 		expect(buttons).toHaveLength(2);
 		for (const b of buttons) {
 			expect(b.tagName).toBe("BUTTON");
@@ -275,6 +314,42 @@ describe("the attention view", () => {
 		await settle();
 		expect(crew.selected.crewmateId).toBe("crewmate-2");
 		expect(crew.focusTask).toBe("task-2");
+	});
+
+	const btn = (root, label) =>
+		[...root.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
+
+	test("a held call is denied from its row, without opening the chat", async () => {
+		const t = show(AttentionView);
+		await settle();
+		const row = t.querySelector('li[data-kind="approval"]');
+		btn(row, "Deny").click();
+		await settle();
+		const sent = calls.find((c) => c.cmd === "agent_approve");
+		expect(sent.args).toMatchObject({ pane: "crew:crewmate-1:task-1", allow: false, scope: "once" });
+		expect(sent.args.req).toBe(mixed.entries[0].answer.req);
+		expect(crewView.value).toBe("chat");
+		expect(crew.focusTask).toBeNull();
+	});
+
+	test("a card whose answers are the agent's own options is reviewed in the chat, not answered blindly", async () => {
+		const t = show(AttentionView);
+		await settle();
+		const row = t.querySelector('li[data-kind="card"]');
+		expect(btn(row, "Review")).toBeDefined();
+		expect(btn(row, "staging")).toBeUndefined();
+	});
+
+	test("a failed task is dismissed from its row with crew_attention_dismiss", async () => {
+		attentionReply = fixture("crew_attention_failed.json");
+		const t = show(AttentionView);
+		await settle();
+		btn(t.querySelector('li[data-kind="failed"]'), "Dismiss").click();
+		await settle();
+		expect(calls.find((c) => c.cmd === "crew_attention_dismiss").args).toMatchObject({
+			id: "crewmate-1",
+			task: "task-1",
+		});
 	});
 
 	test("an entry that was answered is gone when hostd pushes the change", async () => {

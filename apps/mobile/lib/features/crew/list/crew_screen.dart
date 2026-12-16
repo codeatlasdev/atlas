@@ -30,11 +30,13 @@ import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
 import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
 import 'package:atlas_mobile/features/crew/list/crew_group_header.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
+import 'package:atlas_mobile/features/crew/digest/digests_screen.dart';
 import 'package:atlas_mobile/features/crew/list/needs_you_card.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_strip.dart';
 import 'package:atlas_mobile/features/crew/list/pause_card.dart';
 import 'package:atlas_mobile/features/crew/new_crewmate_sheet.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
+import 'package:atlas_mobile/features/crew/ops/crew_knowledge_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 
@@ -401,6 +403,8 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                             for (final e in needsYou)
                               NeedsYouCard(
                                 entry: e,
+                                loadInput: (pane, req) =>
+                                    loadApprovalInput(ref, e.device, pane, req),
                                 voiceAnswer:
                                     e.crewmate.pendingApproval == null ||
                                         !(ref
@@ -664,15 +668,31 @@ class _CrewOpsMenu extends StatelessWidget {
       key: const Key('crew-ops-menu'),
       tooltip: showServer ? 'Crew options · $serverName' : 'Crew options',
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
-      onSelected: (v) => pushScreen<void>(
-        context,
-        v == 'settings'
-            ? CrewSettingsScreen(device: device)
-            : CrewAuditScreen(device: device, title: serverName),
-      ),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'settings', child: Text('Crew settings')),
-        PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+      onSelected: (v) => switch (v) {
+        // Groups, teams and who reports to whom (#698).
+        'org' => context.push('/crew/org'),
+        _ => pushScreen<void>(context, switch (v) {
+          'settings' => CrewSettingsScreen(device: device),
+          'memory' => CrewKnowledgeScreen(device: device),
+          'digests' => DigestsScreen(device: device),
+          _ => CrewAuditScreen(device: device, title: serverName),
+        }),
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
+        PopupMenuItem(
+          value: 'memory',
+          child: Text(context.l10n.mobile_crew_knowledge_title),
+        ),
+        const PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+        PopupMenuItem(
+          value: 'org',
+          child: Text(context.l10n.mobile_crew_org_title),
+        ),
+        PopupMenuItem(
+          value: 'digests',
+          child: Text(context.l10n.mobile_crew_digest_menu),
+        ),
       ],
     );
   }

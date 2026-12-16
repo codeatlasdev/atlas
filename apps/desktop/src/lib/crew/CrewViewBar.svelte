@@ -1,15 +1,14 @@
 <script lang="ts">
 	/**
-	 * CrewViewBar — top-edge hover switcher for the Crew workspace.
-	 * Pattern mirrors WorkspaceRail: a thin hot-zone at the top edge reveals
-	 * a segmented Chat / Board control after SHOW_DELAY_MS.
+	 * CrewViewBar — top-edge hover switcher for the Crew workspace, a shortcut to the always-visible `ViewSwitcher`
+	 * (the view headers and the sidebar). Pattern mirrors WorkspaceRail: a thin hot-zone at the top edge reveals the
+	 * segmented control after SHOW_DELAY_MS.
 	 *
 	 * Positioned to the right of col-left (270 px) so it never covers the
 	 * macOS traffic-light area or the left column's drag region.
 	 */
-	import { MessageSquare, Columns3, BellRing } from "@lucide/svelte";
+	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
 	import { SHOW_DELAY_MS, HIDE_DELAY_MS } from "#lib/shell/workspaceRail.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { expireHint, hintPending, markHintSeen } from "#lib/shell/edgeHint.ts";
@@ -64,11 +63,6 @@
 		clearTimeout(hideTimer);
 	}
 
-	function pick(v: "chat" | "board" | "attention") {
-		crewView.value = v;
-		visible = false;
-	}
-
 	$effect(() => {
 		if (!hint) return;
 		if (visible) {
@@ -91,46 +85,19 @@
 	</button>
 {/if}
 
-<!-- Segmented control: slides down from the top on hover -->
+<!-- Segmented control: slides down from the top on hover. Out of sight it is inert, so Tab never lands on it. -->
 <div
 	class="bar"
 	class:visible
 	class:reduced={reducedMotion}
 	role="toolbar"
 	tabindex="-1"
+	inert={!visible}
 	aria-label={m.crew_workspace_view_bar_crew_view_switcher()}
 	onmouseenter={onBarEnter}
 	onmouseleave={onBarLeave}
 >
-	<button
-		class="seg"
-		class:active={crewView.value === "chat"}
-		onclick={() => pick("chat")}
-		aria-label={m.crew_workspace_view_bar_chat_view()}
-		aria-pressed={crewView.value === "chat"}
-	>
-		<MessageSquare size={13} />
-		{m.crew_workspace_view_bar_chat()}
-	</button>
-	<button
-		class="seg"
-		class:active={crewView.value === "board"}
-		onclick={() => pick("board")}
-		aria-label={m.crew_workspace_view_bar_board_view()}
-		aria-pressed={crewView.value === "board"}
-	>
-		<Columns3 size={13} />
-		{m.crew_workspace_view_bar_board()}
-	</button>
-	<button
-		class="seg"
-		class:active={crewView.value === "attention"}
-		onclick={() => pick("attention")}
-		aria-pressed={crewView.value === "attention"}
-	>
-		<BellRing size={13} />
-		{m.crew_chat_header_needs_you()}
-	</button>
+	<ViewSwitcher onpick={() => (visible = false)} />
 </div>
 
 <style>
@@ -200,38 +167,5 @@
 
 	.bar.reduced {
 		transition: none;
-	}
-
-	.seg {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		padding: 4px 10px;
-		border: none;
-		border-radius: 6px;
-		background: none;
-		color: var(--ca-text-secondary);
-		font-size: 12px;
-		font-weight: 500;
-		cursor: default;
-		transition:
-			background 120ms ease,
-			color 120ms ease;
-	}
-
-	.seg:hover {
-		background: var(--ca-vibrancy-fill);
-		color: var(--ca-text-primary);
-	}
-
-	.seg.active {
-		background: var(--ca-brand-main);
-		color: var(--ca-surface-base);
-	}
-
-	.seg.active:hover {
-		background: var(--ca-brand-main);
-		color: var(--ca-surface-base);
-		opacity: 0.9;
 	}
 </style>

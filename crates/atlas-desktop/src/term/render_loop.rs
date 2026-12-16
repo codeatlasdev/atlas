@@ -629,7 +629,7 @@ mod tests {
                 .placement
                 .lock()
                 .request((0.0, 0.0, 160.0, 64.0), false);
-            self.sh.wake.notify_one();
+            self.sh.wake_for_placement();
         }
 
         /// The page shows it again at `size` physical pixels (`term_bounds` with `visible: true`).
@@ -1187,5 +1187,45 @@ mod tests {
             "the preedit is not program output"
         );
         rig.stop();
+    }
+
+    // A hide that lands while the render thread is between its "is the view shown?" check and its wait must still
+    // start the release delay: the page's `term_bounds` is not synchronised with that thread, and a hide it missed
+    // left the renderer alive for good (#1200). Many terminals, the hide at every offset after a redraw.
+    #[test]
+    fn a_hide_that_races_the_render_thread_is_never_missed() {
+        let stuck = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for t in 0..8u64 {
+                let stuck = &stuck;
+                scope.spawn(move || {
+                    for i in 0..60u64 {
+                        let rig = Rig::start_releasing(Mode::Draw, Some(SHORT));
+                        rig.show();
+                        rig.sh.vt.feed(b"x");
+                        rig.sh.redraw();
+                        // 0..~400 us after the redraw, whichever step the render thread is on.
+                        let spin = Instant::now() + Duration::from_micros((i * 7 + t * 13) % 400);
+                        while Instant::now() < spin {
+                            std::hint::spin_loop();
+                        }
+                        rig.hide();
+                        let end = Instant::now() + Duration::from_secs(2);
+                        while rig.log.alive.load(Ordering::SeqCst) != 0 && Instant::now() < end {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        if rig.log.alive.load(Ordering::SeqCst) != 0 {
+                            stuck.fetch_add(1, Ordering::SeqCst);
+                        }
+                        rig.stop();
+                    }
+                });
+            }
+        });
+        assert_eq!(
+            stuck.load(Ordering::SeqCst),
+            0,
+            "hides the render thread never saw"
+        );
     }
 }

@@ -3,18 +3,24 @@
 //! across a helper restart, and every caller is already on a blocking thread or can use one.
 
 use std::io;
+use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cgroup::Oom;
-use super::protocol::{GitReq, Request, Response, SpawnReq};
+use super::protocol::{GitReq, READ_MAX, ReadReq, Request, Response, SpawnReq, TaskRef};
 use super::wire;
 
 /// A reply is not expected to take long (the helper only forks); a helper that does not answer in
 /// this time is as good as down.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long hostd waits for the answer to `EndTask`: the helper spends up to [`super::cgroup::END_TASK_BUDGET`] on it (each gate's
+/// leaf and the task's cgroup share that), so a slow end that succeeds is not given up on, which would leave the tree of a task whose
+/// processes are gone.
+const END_TASK_REPLY: Duration = Duration::from_secs(60);
 
 /// How a git run ended, with what it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +31,22 @@ pub struct GitOut {
     /// The end of stderr.
     pub stderr: String,
     pub timed_out: bool,
+}
+
+/// What the helper says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    pub version: String,
+    pub caps: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// What the helper found out about the process on the other end of a hook connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerTask {
+    pub user: Option<String>,
+    pub holders: usize,
+    pub tasks: Vec<TaskRef>,
 }
 
 /// What the helper reported about a spawned process.
@@ -108,17 +130,66 @@ impl Client {
         }
     }
 
+    /// The file at `path` as the crewmate `user` reads it, at most [`READ_MAX`] bytes: an error when it is not a regular file, the
+    /// crewmate cannot read it, or it is longer.
+    pub fn read_file(&self, user: &str, path: &str) -> io::Result<Vec<u8>> {
+        use std::io::Read;
+        let req = Request::ReadFile(ReadReq {
+            user: user.into(),
+            path: path.into(),
+        });
+        match self.call_within(&req, Duration::from_secs(30))? {
+            (Response::File { code, timed_out }, mut fds) if fds.len() == 1 => {
+                if timed_out || code != Some(0) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "not a regular file this crewmate can read",
+                    ));
+                }
+                let mut bytes = Vec::new();
+                std::fs::File::from(fds.remove(0))
+                    .take(READ_MAX + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > READ_MAX {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "file over the size cap",
+                    ));
+                }
+                Ok(bytes)
+            }
+            (Response::File { .. }, fds) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "the helper sent {} fds with a read reply, expected 1",
+                    fds.len()
+                ),
+            )),
+            (other, _) => Err(unexpected(other)),
+        }
+    }
+
     /// Start `req` as its crewmate. The fd is the pty master (`Mode::Pty`) or hostd's end of the
     /// socketpair (`Mode::Pipe`).
     pub fn spawn(&self, req: &SpawnReq) -> io::Result<(Spawned, OwnedFd)> {
-        match self.call(&Request::Spawn(req.clone()))? {
+        let answer = self.call(&Request::Spawn(req.clone()))?;
+        self.spawned(answer)
+    }
+
+    /// The helper's answer to a spawn, as the caller's handle on it.
+    fn spawned(&self, answer: (Response, Vec<OwnedFd>)) -> io::Result<(Spawned, OwnedFd)> {
+        match answer {
             (Response::Spawned { session, pid }, mut fds) if fds.len() == 1 => {
                 Ok((Spawned { session, pid }, fds.remove(0)))
             }
-            (Response::Spawned { .. }, fds) => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("the helper sent {} fds with a spawn, expected 1", fds.len()),
-            )),
+            (Response::Spawned { session, .. }, fds) => {
+                // The process exists and nobody will hold its session: end it here, or nothing does.
+                let _ = self.signal(session, atlas_core::sys::SIGKILL);
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("the helper sent {} fds with a spawn, expected 1", fds.len()),
+                ))
+            }
             (other, _) => Err(unexpected(other)),
         }
     }
@@ -145,12 +216,14 @@ impl Client {
                 code,
                 oom_cap,
                 oom_source,
+                oom_shared,
             } => Ok((
                 exited,
                 code,
                 oom_cap.map(|cap| Oom {
                     cap,
                     source: oom_source.unwrap_or_default(),
+                    shared: oom_shared,
                 }),
             )),
             other => Err(unexpected(other)),
@@ -167,8 +240,46 @@ impl Client {
 
     /// The version of the running helper (an older one answers an error: it does not know the question).
     pub fn version(&self) -> io::Result<String> {
+        self.about().map(|a| a.version)
+    }
+
+    /// The helper's version, what it can do and what it wants hostd to audit.
+    pub fn about(&self) -> io::Result<About> {
         match self.call(&Request::Version)?.0 {
-            Response::Version { version } => Ok(version),
+            Response::Version {
+                version,
+                caps,
+                warnings,
+            } => Ok(About {
+                version,
+                caps,
+                warnings,
+            }),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Which tasks hold the loopback connection `peer` made to `local` (#951). Only for a helper whose
+    /// [`About::caps`] has `peer_task`: an older one closes the connection on a request it does not know.
+    pub fn peer_task(
+        &self,
+        user: &str,
+        peer: SocketAddr,
+        local: SocketAddr,
+    ) -> io::Result<PeerTask> {
+        let user = user.to_string();
+        match self.call(&Request::PeerTask { user, peer, local })?.0 {
+            Response::PeerTask {
+                user,
+                holders,
+                tasks,
+            } => Ok(PeerTask {
+                user,
+                holders,
+                tasks,
+            }),
+            Response::Busy => Err(io::Error::other(HelperBusy)),
+            Response::Slow => Err(io::Error::other(HelperSlow)),
             other => Err(unexpected(other)),
         }
     }
@@ -176,6 +287,15 @@ impl Client {
     /// Set the cap of every agent, in bytes.
     pub fn set_memory_cap(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
         match self.call(&Request::SetMemoryCap { bytes })?.0 {
+            Response::MemoryCap(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Set the memory budget of every heavy job together, in bytes (an older helper answers an error: it has no heavy
+    /// node and runs a gate in the crewmate's own leaf).
+    pub fn set_heavy_memory(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
+        match self.call(&Request::SetHeavyMemory { bytes })?.0 {
             Response::MemoryCap(s) => Ok(s),
             other => Err(unexpected(other)),
         }
@@ -202,10 +322,109 @@ impl Client {
         }
     }
 
+    /// Give `user`'s leaf its CPU and disk caps (`Limits::default()` takes them all off) and learn what this machine can
+    /// apply (#710). An older helper answers an error: it does not know the request.
+    pub fn set_user_limits(
+        &self,
+        user: &str,
+        limits: super::limits::Limits,
+    ) -> io::Result<super::limits::Controllers> {
+        match self
+            .call(&Request::SetUserLimits {
+                user: user.to_string(),
+                limits,
+            })?
+            .0
+        {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What CPU and disk limits the helper can apply on this machine.
+    pub fn controllers(&self) -> io::Result<super::limits::Controllers> {
+        match self.call(&Request::Controllers)?.0 {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What `user`'s leaf has used: CPU, memory, disk.
+    pub fn leaf_stats(&self, user: &str) -> io::Result<super::limits::LeafStats> {
+        match self
+            .call(&Request::LeafStats {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::LeafStats(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Ask the helper to end `pid`, a process of `user` that holds slot `slot` of the heavy queue past its limit. The
+    /// helper proves it; a pid it cannot prove is an error and nothing is signalled.
+    pub fn end_heavy(&self, user: &str, pid: u32, slot: u32) -> io::Result<()> {
+        match self
+            .call(&Request::EndHeavy {
+                user: user.to_string(),
+                pid,
+                slot,
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// The working directory of a session's process.
     pub fn cwd(&self, session: u64) -> io::Result<String> {
         match self.call(&Request::Cwd { session })?.0 {
             Response::Cwd { path } => Ok(path),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Start `user`'s container daemon (see [`Request::ContainersUp`]); returns when its socket is there.
+    pub fn containers_up(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersUp {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// End `user`'s container daemon and its containers.
+    pub fn containers_down(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersDown {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// End every process of one task of the crewmate `user` (`Request::EndTask`) and wait until none is left.
+    pub fn end_task(&self, user: &str, task: &str) -> io::Result<()> {
+        match self
+            .call_within(
+                &Request::EndTask {
+                    user: user.to_string(),
+                    task: task.to_string(),
+                },
+                END_TASK_REPLY,
+            )?
+            .0
+        {
+            Response::Done => Ok(()),
             other => Err(unexpected(other)),
         }
     }
@@ -255,6 +474,41 @@ pub fn is_unknown_session(e: &io::Error) -> bool {
     e.to_string().starts_with("unknown session")
 }
 
+/// The helper's typed answer that it runs as many hook lookups as it allows. Its own error type, matched by [`is_busy`]: an
+/// error kind would not do, because a read that times out (a helper that hangs) is `WouldBlock` too.
+#[derive(Debug)]
+pub struct HelperBusy;
+
+impl std::fmt::Display for HelperBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spawn helper is running as many hook lookups as it allows")
+    }
+}
+
+impl std::error::Error for HelperBusy {}
+
+/// The helper's typed answer that a lookup ran out of its time budget by a little (load). Matched by [`is_slow`].
+#[derive(Debug)]
+pub struct HelperSlow;
+
+impl std::fmt::Display for HelperSlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spawn helper's lookup ran out of time")
+    }
+}
+
+impl std::error::Error for HelperSlow {}
+
+/// Whether `e` is the helper's `Slow` answer, and nothing else.
+pub fn is_slow(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<HelperSlow>())
+}
+
+/// Whether `e` is the helper's `Busy` answer, and nothing else.
+pub fn is_busy(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<HelperBusy>())
+}
+
 fn unexpected(r: Response) -> io::Error {
     match r {
         Response::Error { reason } => io::Error::other(reason),
@@ -262,5 +516,47 @@ fn unexpected(r: Response) -> io::Error {
             io::ErrorKind::InvalidData,
             format!("unexpected reply from the spawn helper: {other:?}"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crew::spawn::protocol::Mode;
+
+    // The helper starts the process before it answers, so an answer the client cannot use (here: no fd) must not leave
+    // that process running with nobody holding its session: the answer names the session, and the client ends it.
+    #[test]
+    fn an_answer_with_the_wrong_number_of_fds_ends_the_process_it_announced() {
+        let r = crate::crew::spawn::testing::rig();
+        r.engine("claude", "/bin/sleep 600");
+        let req = SpawnReq {
+            user: crate::crew::spawn::testing::USER.into(),
+            argv: vec!["claude".into()],
+            env: Default::default(),
+            cwd: r.work().to_string_lossy().into_owned(),
+            mode: Mode::Pipe,
+            cols: 80,
+            rows: 24,
+            task: None,
+        };
+        let (answer, fds) = r.client.call(&Request::Spawn(req)).unwrap();
+        let Response::Spawned { session, .. } = answer else {
+            panic!("{answer:?}")
+        };
+        drop(fds);
+        let e = r
+            .client
+            .spawned((Response::Spawned { session, pid: 0 }, vec![]))
+            .unwrap_err();
+        assert!(e.to_string().contains("0 fds"), "{e}");
+        let start = std::time::Instant::now();
+        while !r.client.wait(session).unwrap().0 {
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the announced process is still running"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }

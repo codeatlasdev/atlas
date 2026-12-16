@@ -32,6 +32,18 @@ pub const DEFAULT_MAX_BYTES: u64 = 2 << 30;
 /// How long a mutation waits for the lock before giving up (the run itself is never failed by it).
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 
+/// Whether `p` is a relative path that stays below the directory it is joined to: no root, no prefix, no `..`.
+fn stays_below(p: &str) -> bool {
+    !p.is_empty()
+        && !p.contains('\0')
+        && Path::new(p).components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
+
 /// One file a run produced, as the entry names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutFile {
@@ -241,6 +253,55 @@ impl Cache {
     /// is what the command left, not a merge), each file is a copy-on-write clone of its blob
     /// where the file system can, else a copy. All or an error; nothing is half-written in place.
     pub fn restore(&self, entry: &Entry, spec: &Spec) -> io::Result<Restored> {
+        // The store is not trusted (another process of the user could have written it): every path stays below the project and every
+        // blob is the sha256 that names it, checked before anything is emptied or written.
+        let bad = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
+        for p in entry
+            .output_roots
+            .iter()
+            .chain(entry.outputs.iter().map(|o| &o.path))
+        {
+            if !stays_below(p) {
+                return Err(bad(format!(
+                    "the entry names a path outside the project: {p}"
+                )));
+            }
+        }
+        // A root is emptied before the outputs are written: the project itself (`.`) is not one.
+        if let Some(r) = entry.output_roots.iter().find(|r| {
+            !Path::new(r)
+                .components()
+                .any(|c| matches!(c, std::path::Component::Normal(_)))
+        }) {
+            return Err(bad(format!(
+                "the entry names the project as an output root: {r}"
+            )));
+        }
+        for o in &entry.outputs {
+            if o.blob.len() != 64 || !o.blob.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(bad(format!(
+                    "the entry names a blob that is no sha256: {}",
+                    o.blob
+                )));
+            }
+            // Streamed: a blob can be gigabytes, and the check must not hold it in memory.
+            let mut hasher = Sha256::new();
+            let mut blob = fs::File::open(self.blob_path(&o.blob))?;
+            let mut buf = vec![0u8; 1 << 16];
+            loop {
+                let n = io::Read::read(&mut blob, &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
+            if hex::encode(hasher.finalize()) != o.blob {
+                return Err(bad(format!(
+                    "the blob {} is not what its name says",
+                    o.blob
+                )));
+            }
+        }
         for root in &entry.output_roots {
             let p = spec.cwd.join(root);
             match fs::symlink_metadata(&p) {

@@ -14,6 +14,11 @@ export interface Tab {
 	/** Custom label set by Rename; wins over the terminal title. */
 	customLabel?: boolean;
 	pty?: string;
+	/**
+	 * The pty is someone else's (a crewmate's task), only watched from this tab: closing the tab leaves it running,
+	 * it is never restarted or reopened, and a crew server's (`host` is not "local") shows in xterm, not the native terminal.
+	 */
+	watch?: { host: string };
 	/** argv/cwd the pty was created with (Restart after the process ended). */
 	argv?: string[];
 	cwd?: string;

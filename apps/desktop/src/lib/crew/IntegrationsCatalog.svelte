@@ -8,12 +8,14 @@
 	 *
 	 * Only GitHub is a real integration today; every other entry shows "Coming soon".
 	 */
+	import { untrack } from "svelte";
 	import { Dialog } from "@codeatlasdev/ui";
 	import BrandIcon from "#lib/crew/BrandIcon.svelte";
 	import CloseButton from "#lib/crew/integrations/CloseButton.svelte";
 	import IntegrationDetail from "#lib/crew/integrations/IntegrationDetail.svelte";
 	import { Check, ChevronRight } from "@lucide/svelte";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import {
 		CATALOG,
 		CATEGORIES,
@@ -45,14 +47,24 @@
 	const connectedCount = $derived(connectedIds.size);
 	const filtered = $derived(filterCatalog(CATALOG, query, activeCategory));
 
+	// The connected count and the "Connect"/"Manage" pills come from what each crew server says about GitHub.
+	$effect(() => {
+		if (!open) return;
+		const keys = crew.servers.filter((h) => h.key.startsWith("ssh:")).map((h) => h.key);
+		untrack(() => void githubCrew.loadServers(keys));
+	});
+
 	// In default (All, no query) mode: recommended section = GitHub first, rest by category.
 	const isDefaultView = $derived(activeCategory === "All" && !query.trim());
 	const recommended = $derived(isDefaultView ? filtered.filter((i) => i.id === "github") : []);
 	const rest = $derived(isDefaultView ? filtered.filter((i) => i.id !== "github") : filtered);
+	// What cannot be connected yet is listed once, below everything that can, never between the real ones.
+	const soon = $derived(rest.filter((i) => !canConnect(i)));
 
 	const byCategory = $derived.by(() => {
 		const map = new Map<string, Integration[]>();
 		for (const i of rest) {
+			if (!canConnect(i)) continue;
 			const existing = map.get(i.category) ?? [];
 			existing.push(i);
 			map.set(i.category, existing);
@@ -106,7 +118,11 @@
 			</div>
 
 			{#if connectedCount > 0}
-				<div class="connected-chip">
+				<button
+					class="connected-chip"
+					onclick={() => openDetail(connectedIntegrations[0].id)}
+					aria-label={m.crew_workspace_integrations_catalog_manage({ name: connectedIntegrations[0].name })}
+				>
 					{#each connectedIntegrations as integ (integ.id)}
 						<span class="connected-chip-icon" aria-hidden="true">
 							{@render integIcon(integ.id, 14)}
@@ -114,7 +130,7 @@
 					{/each}
 					<span>{m.crew_workspace_integrations_connected_count({ count: connectedCount })}</span>
 					<ChevronRight size={11} aria-hidden="true" />
-				</div>
+				</button>
 			{/if}
 
 			<div class="search-row">
@@ -133,7 +149,7 @@
 					<input
 						class="search-input"
 						type="search"
-						placeholder={m.crew_workspace_integrations_catalog_search_apps_and_skills()}
+						placeholder={m.crew_workspace_integrations_catalog_search_integrations()}
 						bind:value={query}
 						aria-label={m.crew_workspace_integrations_catalog_search_integrations()}
 					/>
@@ -190,6 +206,19 @@
 					{/each}
 				{/if}
 
+				{#if soon.length > 0}
+					<section class="catalog-section" aria-label={m.crew_workspace_integrations_catalog_coming_soon()}>
+						<div class="section-head">
+							<span class="section-label">{m.crew_workspace_integrations_catalog_coming_soon()}</span>
+						</div>
+						<div class="items-grid">
+							{#each soon as integ (integ.id)}
+								{@render integRow(integ)}
+							{/each}
+						</div>
+					</section>
+				{/if}
+
 				{#if filtered.length === 0}
 					<p class="empty-state">{m.crew_workspace_integrations_catalog_empty()}</p>
 				{/if}
@@ -217,7 +246,9 @@
 				class="integ-pill"
 				class:integ-pill--connected={connected}
 				onclick={() => openDetail(integ.id)}
-				aria-label="{connected ? 'Manage' : 'Connect'} {integ.name}"
+				aria-label={connected
+					? m.crew_workspace_integrations_catalog_manage({ name: integ.name })
+					: m.crew_workspace_integrations_catalog_connect({ name: integ.name })}
 			>
 				{#if connected}
 					<Check size={11} aria-hidden="true" />
@@ -284,6 +315,16 @@
 		color: var(--ca-text-secondary);
 		background: color-mix(in oklab, var(--ca-semantic-success) 8%, transparent);
 		align-self: flex-start;
+		cursor: pointer;
+		font: inherit;
+		font-size: 11.5px;
+	}
+	.connected-chip:hover {
+		color: var(--ca-text-primary);
+	}
+	.connected-chip:focus-visible {
+		outline: 2px solid var(--ca-brand-main);
+		outline-offset: 1px;
 	}
 	.connected-chip-icon {
 		display: flex;

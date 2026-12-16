@@ -216,11 +216,26 @@ exit 0"#,
     assert_eq!(task["state"], "done");
 
     let dump = std::fs::read_to_string(&env_dump).unwrap();
-    let env: BTreeMap<String, String> = dump
+    let mut env: BTreeMap<String, String> = dump
         .lines()
         .filter_map(|l| l.split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
+    // The task that dumped this environment has ended, and an ended task asks for no token: the helper's calls below are
+    // made from a task that is running.
+    let mut live = crate::crew::store::Task::new("test", "look");
+    live.state = crate::crew::store::TaskState::Running;
+    crate::crew::store::CrewStore::new(&dir)
+        .append_task(&id, &live)
+        .unwrap();
+    let hub = super::fixture::hub_of(&dir).await;
+    hub.crew.runners.test_set_running(&id, &live.id, true);
+    env.insert("ATLAS_PANE_KEY".into(), format!("crew:{id}:{}", live.id));
+    // The dumped token died with its task (`task_hooks`); the running task this stands for holds one of its own.
+    env.insert(
+        "ATLAS_HOOK_TOKEN".into(),
+        hub.crew.task_hooks.issue(&id, &live.id).unwrap(),
+    );
     assert_eq!(env["GIT_AUTHOR_NAME"], "atlas-crew-box[bot]");
     assert_eq!(env["GIT_COMMITTER_NAME"], "atlas-crew-box[bot]");
     assert_eq!(
@@ -253,7 +268,14 @@ exit 0"#,
         "no token is made to start a task"
     );
 
-    // git asks the helper: the helper asks hostd over the agent's own hook endpoint.
+    // git asks the helper: the helper asks hostd over the agent's own hook endpoint. The agent of the real task would still be
+    // running while git asks; this one finished, so the task is put back to running (a token is only for a live task, #951).
+    crate::crew::store::CrewStore::new(&dir)
+        .update_task(&id, &task_id, |t| {
+            t.state = crate::crew::store::TaskState::Running;
+            Ok(())
+        })
+        .unwrap();
     let env_for_shim = env.clone();
     let lookup = move |k: &str| env.get(k).cloned();
     let (out, err) = tokio::task::spawn_blocking(move || {
@@ -418,4 +440,35 @@ exit 0"#,
         "{audit}"
     );
     assert!(!audit.contains("ghs_"));
+}
+
+// Contract with both apps (`testdata/crew/crew_github_status.json`): what `crew_github_status` answers over the wire for a
+// server with no `gh`, a `gh` that is logged out and one logged in as `alice`. The desktop (`githubCrew`) and the phone
+// (`CrewGithubStatus`) read the same file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_github_status_over_the_wire_and_its_fixture() {
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let gh = |script: &str| fake_agent(tmp.path(), "gh", script).display().to_string();
+    let status = || async { client.call("crew_github_status", json!({})).await.unwrap() };
+
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() =
+        Some(tmp.path().join("no-gh").display().to_string());
+    let not_installed = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh("[ \"$1\" = auth ] && exit 1\nexit 0"));
+    let logged_out = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh(
+        "[ \"$1\" = auth ] && echo '  ✓ Logged in to github.com account alice (keyring)'\nexit 0",
+    ));
+    let logged_in = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
+
+    assert_eq!(not_installed, json!({"installed": false, "login": null}));
+    assert_eq!(logged_out, json!({"installed": true, "login": null}));
+    assert_eq!(logged_in, json!({"installed": true, "login": "alice"}));
+    super::contract::check(
+        "crew_github_status.json",
+        &json!({"logged_in": logged_in, "logged_out": logged_out, "not_installed": not_installed}),
+    );
 }

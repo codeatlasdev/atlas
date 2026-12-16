@@ -418,7 +418,7 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
     client.call("shutdown", json!({})).await.ok();
 }
 
-// An engine that cannot ask (opencode is always `--auto`) must not run a stranger's text at all:
+// An engine hostd does not stand behind (an unknown kind: it always runs unattended) must not run a stranger's text at all:
 // the task is recorded failed with a clear error and the engine is never started.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
@@ -432,7 +432,7 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
     let marker = tmp.path().join("engine-ran");
     let fake = fake_agent(
         tmp.path(),
-        "opencode",
+        "legacy-engine",
         &format!("printf '%s\\n' \"$*\" >> {}\necho ran", marker.display()),
     );
     let ran = |text: &str| std::fs::read_to_string(&marker).is_ok_and(|s| s.contains(text));
@@ -443,8 +443,8 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
     let c = client
         .call(
             "crewmate_create",
-            json!({"name": "Oc", "role": "r", "agent": "opencode", "approval": "auto",
-                   "engine": {"kind": "opencode"}}),
+            json!({"name": "Oc", "role": "r", "agent": "codex", "approval": "auto",
+                   "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap();

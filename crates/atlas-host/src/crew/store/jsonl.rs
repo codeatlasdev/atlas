@@ -64,6 +64,19 @@ pub(crate) fn append_line(path: &Path, line: &str, durable: bool) -> io::Result<
 /// [`append_line`] for several lines: one open, one write, one flush (the file is created even for none). A
 /// poll that records a hundred ids must not open the file a hundred times.
 pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Result<u64> {
+    let (f, len) = append_lines_unsynced(path, lines)?;
+    if durable && !lines.is_empty() {
+        f.sync_data()?;
+    }
+    Ok(len)
+}
+
+/// [`append_lines`] without the flush, returning the file the lines went to: the caller flushes it (`sync_data`) when
+/// it chooses, after releasing a lock, and it is the very file that was written even if the path is renamed meanwhile.
+pub(crate) fn append_lines_unsynced(
+    path: &Path,
+    lines: &[&str],
+) -> io::Result<(std::fs::File, u64)> {
     let mut f = atlas_core::sys::owner_only(
         std::fs::OpenOptions::new()
             .create(true)
@@ -73,7 +86,7 @@ pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Re
     .open(path)?;
     let len = f.metadata()?.len();
     if lines.is_empty() {
-        return Ok(len);
+        return Ok((f, len));
     }
     let mut buf = String::with_capacity(lines.iter().map(|l| l.len() + 1).sum::<usize>() + 1);
     if len > 0 {
@@ -90,10 +103,7 @@ pub(crate) fn append_lines(path: &Path, lines: &[&str], durable: bool) -> io::Re
     }
     // One write: with O_APPEND it lands at the end whatever the seek above did.
     f.write_all(buf.as_bytes())?;
-    if durable {
-        f.sync_data()?;
-    }
-    Ok(len + buf.len() as u64)
+    Ok((f, len + buf.len() as u64))
 }
 
 /// The last `max_bytes` of the file at `path`, decoded lossily (all of it when it is shorter).
@@ -108,8 +118,14 @@ pub(crate) fn read_tail(path: &Path, max_bytes: u64) -> io::Result<String> {
 
 /// Cut the file at `path` back to its newest whole lines (about `keep_bytes`) once it is longer than
 /// `max_bytes`. Atomic (`paths::write_private`): a reader sees the old file or the new one. `Ok(true)`
-/// when it was cut.
-pub(crate) fn trim_to_tail(path: &Path, max_bytes: u64, keep_bytes: u64) -> io::Result<bool> {
+/// when it was cut. `mark`: a line to put first in the cut file, which says that older lines were dropped (and when), so
+/// a reader can tell a file that never lost a line from one that did.
+pub(crate) fn trim_to_tail(
+    path: &Path,
+    max_bytes: u64,
+    keep_bytes: u64,
+    mark: Option<&str>,
+) -> io::Result<bool> {
     if std::fs::metadata(path)?.len() <= max_bytes {
         return Ok(false);
     }
@@ -127,6 +143,12 @@ pub(crate) fn trim_to_tail(path: &Path, max_bytes: u64, keep_bytes: u64) -> io::
     } else {
         0
     };
-    paths::write_private(path, &buf[from..])?;
+    let mut out = Vec::with_capacity(buf.len() - from + mark.map_or(0, |m| m.len() + 1));
+    if let Some(m) = mark {
+        out.extend_from_slice(m.as_bytes());
+        out.push(b'\n');
+    }
+    out.extend_from_slice(&buf[from..]);
+    paths::write_private(path, &out)?;
     Ok(true)
 }

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "1dd8dc503bfc61cecf8ca4f242507ea0c4b022ec"
+source_sha: "4180fd67c84bd68f8376f38be235610b7340e05f"
 translation: machine
 ---
 
@@ -119,7 +119,7 @@ Os testes escutam só no loopback (`127.0.0.1`, `[::1]`), nunca em `0.0.0.0` ou 
 
 ### Testes que precisam de root (somente Linux)
 
-Os testes do limite de memória (`crew/spawn/cgroup.rs`: uma folha recebe os seus limites dentro das configurações de cgroup da própria unidade do helper, e um agente acima do limite é morto por OOM sozinho) rodam o binário de teste de novo em uma unidade transitória do `systemd-run` com `Delegate=memory pids`, `ProtectControlGroups=yes` e o único caminho de cgroup gravável. Eles precisam de root e de systemd como PID 1 (um runner do GitHub tem os dois); em outros ambientes eles imprimem o motivo e passam. Dois outros testes criam um usuário de sistema: `crates/atlas-host/src/crew/spawn/exec.rs` (`a_real_spawn_runs_as_the_crewmates_user_and_hostd_cannot_touch_it`: o processo filho roda com aquele uid e outro usuário não consegue ler o diretório dele) e `crew/spawn/provision.rs` (`a_real_provision_creates_the_user_and_modes_and_a_real_deprovision_removes_them`: `useradd`, `chown`, modos e `userdel` de verdade). Ambos têm `#[ignore]` com o motivo, então o `bun run check` e os jobs normais do CI os pulam. O job do CI **Rust (Linux, root tests)** os roda em um runner descartável (parte do agregado `CI`):
+Os testes do limite de memória (`crew/spawn/cgroup.rs`: uma folha recebe os seus limites dentro das configurações de cgroup da própria unidade do helper, e um agente acima do limite é morto por OOM sozinho) rodam o binário de teste de novo em uma unidade transitória do `systemd-run` com `Delegate=memory pids`, `ProtectControlGroups=yes` e o único caminho de cgroup gravável. Eles precisam de root e de systemd como PID 1 (um runner do GitHub tem os dois); em outros ambientes eles imprimem o motivo e passam. O CI define `ATLAS_REQUIRE_KERNEL_TESTS=1`, que transforma esse pulo em falha: no job de root, e nos testes de Landlock do sandbox de escrita no job Linux comum (eles não precisam de root). Dois outros testes criam um usuário de sistema: `crates/atlas-host/src/crew/spawn/exec.rs` (`a_real_spawn_runs_as_the_crewmates_user_and_hostd_cannot_touch_it`: o processo filho roda com aquele uid e outro usuário não consegue ler o diretório dele) e `crew/spawn/provision.rs` (`a_real_provision_creates_the_user_and_modes_and_a_real_deprovision_removes_them`: `useradd`, `chown`, modos e `userdel` de verdade). Ambos têm `#[ignore]` com o motivo, então o `bun run check` e os jobs normais do CI os pulam. O job do CI **Rust (Linux, root tests)** os roda em um runner descartável (parte do agregado `CI`):
 
 ```sh
 sudo -E env "PATH=$PATH" cargo test -p atlas-host --lib crew::spawn -- --ignored

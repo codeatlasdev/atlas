@@ -69,6 +69,16 @@ describe("normalizeCrewmate", () => {
 		expect(out.last.text).toBe("done");
 	});
 
+	test("last.finished_at converts to milliseconds and stays absent while the task runs", () => {
+		const out = normalizeCrewmate({
+			...base,
+			last: { text: "done", state: "done", ts: 1761213000, finished_at: 1761213600 },
+		});
+		expect(out.last.finished_at).toBe(1761213600 * 1000);
+		const running = normalizeCrewmate({ ...base, last: { text: "go", state: "running", ts: 1761213000 } });
+		expect("finished_at" in running.last).toBe(false);
+	});
+
 	test("a crewmate that never answered has no last and comes back with the same fields", () => {
 		const c = { ...base };
 		expect(normalizeCrewmate(c)).toEqual(c);

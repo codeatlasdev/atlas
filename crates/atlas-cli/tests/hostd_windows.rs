@@ -86,9 +86,10 @@ async fn ptys_exec_fs_auth_and_cold_restore_over_the_named_pipe() {
             "agents",
             "push",
             "update",
-            "push_wants"
+            "push_wants",
+            "approval_input_proof"
         ]),
-        "no `upgrade` on Windows (no live handoff), `update` and `push_wants` on every OS"
+        "no `upgrade` on Windows (no live handoff), `update`, `push_wants` and `approval_input_proof` on every OS"
     );
 
     // ConPTY: output, exit code, input refused once exited.

@@ -4,44 +4,42 @@
 	 * Opened by the Search button or ⌘K while the workspace is focused.
 	 * Closed by Esc or click-outside (Dialog handles both).
 	 */
+	import type { Component } from "svelte";
 	import { Dialog, Kbd } from "@codeatlasdev/ui";
-	import { Search, Plus, Plug, Settings, Keyboard } from "@lucide/svelte";
+	import { Search } from "@lucide/svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import { crewFace } from "#lib/crew/status/crewFace.ts";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import type { Crewmate } from "#lib/crew.ts";
+	import { useNow } from "#lib/clock.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { filterRows, cmdKeyIndex, keycapLabel } from "#lib/crew/crewPalette.ts";
 	import type { PaletteRow } from "#lib/crew/crewPalette.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	interface Props {
-		open: boolean;
-		crewmates: Array<{
-			id: string;
-			hostKey: string;
-			name: string;
-			role: string;
-			look?: unknown;
-			state: string;
-		}>;
-		hasShortcuts?: boolean;
-		onclose: () => void;
-		onSelectCrewmate: (hostKey: string, crewmateId: string) => void;
-		onNewCrewmate: () => void;
-		onIntegrations: () => void;
-		onServerSettings: () => void;
-		onHelp?: () => void;
+	/** One command of the palette: what it is called, an icon, and what it does. The caller decides which exist. */
+	export interface PaletteCommand {
+		id: string;
+		name: string;
+		subtitle?: string;
+		icon: Component<{ size?: number }>;
+		run: () => void;
 	}
 
-	let {
-		open = $bindable(),
-		crewmates,
-		hasShortcuts = false,
-		onclose,
-		onSelectCrewmate,
-		onNewCrewmate,
-		onIntegrations,
-		onServerSettings,
-		onHelp,
-	}: Props = $props();
+	interface Props {
+		open: boolean;
+		/** In the order the sidebar shows them (the order of ⌘1…⌘9 outside the palette). */
+		crewmates: Array<{ hostKey: string; crewmate: Crewmate }>;
+		commands: PaletteCommand[];
+		onclose: () => void;
+		onSelectCrewmate: (hostKey: string, crewmateId: string) => void;
+	}
+
+	let { open = $bindable(), crewmates, commands, onclose, onSelectCrewmate }: Props = $props();
+
+	// A crewmate that went quiet turns stale without any event arriving.
+	useNow(30_000);
 
 	let query = $state("");
 	let selectedIndex = $state(0);
@@ -49,32 +47,20 @@
 
 	// Build the full ordered row list: crewmates first, then commands.
 	const crewmateRows = $derived(
-		crewmates.map((b): PaletteRow => ({
+		crewmates.map(({ hostKey, crewmate: b }): PaletteRow => ({
 			kind: "crewmate",
 			id: b.id,
-			hostKey: b.hostKey,
+			hostKey,
 			name: b.name,
 			subtitle: b.role ? b.role.slice(0, 80) : "",
 		})),
 	);
 
-	const commandRows = $derived((): PaletteRow[] => {
-		const rows: PaletteRow[] = [
-			{ kind: "command", id: "new", name: m.crew_workspace_sidebar_header_new_crewmate() },
-			{ kind: "command", id: "integrations", name: m.crew_workspace_integrations_catalog_integrations() },
-			{ kind: "command", id: "settings", name: m.crew_workspace_sidebar_footer_crew_server_settings() },
-		];
-		if (onHelp)
-			rows.push({
-				kind: "command",
-				id: "help",
-				name: m.crew_workspace_palette_keyboard_shortcuts(),
-				subtitle: m.crew_workspace_sidebar_footer_help(),
-			});
-		return rows;
-	});
+	const commandRows = $derived(
+		commands.map((c): PaletteRow => ({ kind: "command", id: c.id, name: c.name, subtitle: c.subtitle })),
+	);
 
-	const allRows = $derived([...crewmateRows, ...commandRows()]);
+	const allRows = $derived([...crewmateRows, ...commandRows]);
 	const visible = $derived(filterRows(allRows, query));
 
 	// Clamp selection when list shrinks.
@@ -98,20 +84,7 @@
 		if (row.kind === "crewmate") {
 			onSelectCrewmate(row.hostKey, row.id);
 		} else {
-			switch (row.id) {
-				case "new":
-					onNewCrewmate();
-					break;
-				case "integrations":
-					onIntegrations();
-					break;
-				case "settings":
-					onServerSettings();
-					break;
-				case "help":
-					onHelp?.();
-					break;
-			}
+			commands.find((c) => c.id === row.id)?.run();
 		}
 	}
 
@@ -136,18 +109,10 @@
 	}
 
 	function getCrewmateEntry(row: CrewmateRow) {
-		return crewmates.find((b) => b.id === row.id && b.hostKey === row.hostKey);
+		return crewmates.find((b) => b.crewmate.id === row.id && b.hostKey === row.hostKey);
 	}
 
 	type CrewmateRow = Extract<PaletteRow, { kind: "crewmate" }>;
-	type CommandRow = Extract<PaletteRow, { kind: "command" }>;
-
-	const commandIcons: Record<string, typeof Plus> = {
-		new: Plus,
-		integrations: Plug,
-		settings: Settings,
-		help: Keyboard,
-	};
 </script>
 
 <Dialog bind:open title={m.crew_workspace_palette_crew_search()} chromeless size="md">
@@ -192,24 +157,37 @@
 					{#if row.kind === "crewmate"}
 						{@const entry = getCrewmateEntry(row)}
 						{#if entry}
+							{@const live = crewPresence(entry.hostKey, entry.crewmate)}
+							{@const face = crewFace(entry.hostKey, entry.crewmate, live.presence)}
 							<CrewmateFace
-								seed={entry.id}
-								look={entry.look}
-								state={entry.state === "needs_you" ? "needs_you" : "idle"}
+								seed={entry.crewmate.id}
+								look={entry.crewmate.look}
+								state={face.state}
+								ack={face.ack}
+								cheer={face.cheer}
 								size={36}
 							/>
 						{/if}
 					{:else}
-						{@const Icon = commandIcons[row.id] ?? Settings}
+						{@const Icon = commands.find((c) => c.id === row.id)?.icon}
 						<div class="pal-cmd-tile">
-							<Icon size={16} />
+							{#if Icon}<Icon size={16} />{/if}
 						</div>
 					{/if}
 				</div>
 
 				<!-- Text -->
 				<div class="pal-text">
-					<span class="pal-title">{row.name}</span>
+					<span class="pal-title">
+						{row.name}
+						{#if row.kind === "crewmate"}
+							{@const entry = getCrewmateEntry(row)}
+							{#if entry}
+								{@const live = crewPresence(entry.hostKey, entry.crewmate)}
+								<PresenceChip presence={live.presence} step={live.step} />
+							{/if}
+						{/if}
+					</span>
 					{#if row.kind === "crewmate" && row.subtitle}
 						<span class="pal-sub">{row.subtitle}</span>
 					{:else if row.kind === "command" && row.subtitle}

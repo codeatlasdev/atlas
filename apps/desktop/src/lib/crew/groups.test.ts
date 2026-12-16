@@ -61,8 +61,17 @@ describe("the real group_list reply", () => {
 				members: [A, B],
 				status: "active",
 				defaults: { mode: "edits", engine: { kind: "claude", model: "opus-9" }, authors: ["owner"] },
+				teams: [],
 			},
-			{ id: "group-fixture-b", name: "Beta", projects: [], members: [], status: "active", defaults: {} },
+			{
+				id: "group-fixture-b",
+				name: "Beta",
+				projects: [],
+				members: [],
+				status: "active",
+				defaults: {},
+				teams: [],
+			},
 		]);
 	});
 

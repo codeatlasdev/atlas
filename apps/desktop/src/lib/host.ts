@@ -53,6 +53,8 @@ export interface PtySummary {
 	created_at: number;
 	exited: { code: number | null } | null;
 	pid: number | null;
+	/** The host that runs it (`host_pty_list` adds it: "local", or a crew server's key). */
+	host?: string;
 }
 
 interface ExecResult {

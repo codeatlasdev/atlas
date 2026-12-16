@@ -67,10 +67,13 @@ pub(super) fn rotated_names(dir: &Path) -> Vec<String> {
 }
 
 /// The lines of the rotated files, then of the live file. A rotated file that cannot be read costs its own
-/// records (up to where it breaks), not the others.
-pub(super) fn read_lines(dir: &Path) -> Vec<String> {
+/// records (up to where it breaks), not the others. A rotated file is named by the UTC day of its newest record, so one
+/// named for a day before the day of `since` (unix seconds) holds nothing from `since` on and is not opened; its lines
+/// are never read for a window that starts later.
+pub(super) fn read_lines(dir: &Path, since: u64) -> Vec<String> {
     let mut out = Vec::new();
-    for name in rotated_names(dir) {
+    let first = rotated_name(since);
+    for name in rotated_names(dir).into_iter().filter(|n| *n >= first) {
         let Ok(f) = std::fs::File::open(dir.join(&name)) else {
             continue;
         };

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // Incident (#498): a horizontal scroll over an editor with a long line paged the tab group. The engine decides who owns
@@ -17,7 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // Dynamic: `mock.module` must be in place before nativeSwipe.ts loads (static imports hoist above it).
-const { initNativeSwipe, scrollerRects } = await import("./nativeSwipe.ts");
+const { initNativeSwipe, nativeActive, scrollerRects, stopNativeSwipe } = await import("./nativeSwipe.ts");
 const { edgesOf, scrollsHorizontally } = await import("./scrollable.ts");
 
 interface Edges {
@@ -55,8 +55,14 @@ beforeEach(() => {
 });
 afterEach(() => {
 	document.body.innerHTML = "";
+	// The window store and the shared clock listen to blur: a test that blurs must say it came back, or the next file that
+	// draws only while the window is focused finds it blurred for good (#1190: panelRows.test.ts, no timeline bands).
+	window.dispatchEvent(new Event("focus"));
 	jest.useRealTimers();
 });
+// Native tracking lives on the window for the rest of the process: another file's `input` event would push into that
+// file's `invoke` mock 100 ms later (githubApp.flow.test.ts, before its `calls` existed).
+afterAll(stopNativeSwipe);
 
 test("an editor scroller says which way it can still go: from the left edge only right, mid-line both, at the end only left", () => {
 	const at = (scrollLeft) => {
@@ -160,4 +166,40 @@ test("losing focus tells the engine to settle a gesture it still counts as down"
 	await ready();
 	window.dispatchEvent(new Event("blur"));
 	expect(calls.filter((c) => c.cmd === "swipe_abandon").length).toBe(1);
+});
+
+test("once stopped, no edit, scroll, wheel, blur or pending re-measure reaches the shell, and a new init starts over", async () => {
+	const ed = scroller("cm-scroller", { scrollLeft: 0 });
+	document.body.append(ed);
+	await ready();
+	window.dispatchEvent(new Event("input")); // a re-measure pending when the page stops
+	stopNativeSwipe();
+	expect(nativeActive()).toBe(false);
+	const before = calls.length;
+	window.dispatchEvent(new Event("input"));
+	window.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 1 }));
+	ed.scrollLeft = 800;
+	ed.dispatchEvent(new Event("scroll"));
+	window.dispatchEvent(new Event("blur"));
+	document.dispatchEvent(new Event("visibilitychange"));
+	await run(500);
+	expect(calls.slice(before)).toEqual([]);
+	await initNativeSwipe();
+	expect(nativeActive()).toBe(true);
+	// What the page told the engine before is forgotten: a new init tells it the scrollers again, unchanged or not.
+	expect(calls.slice(before).filter((c) => c.cmd === "swipe_zones").length).toBe(1);
+});
+
+test("a stop while the init still waits for the shell wins: the init ends without turning tracking on", async () => {
+	stopNativeSwipe();
+	document.body.append(scroller("cm-scroller", { scrollLeft: 300 }));
+	const before = calls.length;
+	const init = initNativeSwipe(); // waiting for `swipe_native`
+	stopNativeSwipe();
+	await init;
+	expect(nativeActive()).toBe(false);
+	window.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, deltaY: 1 }));
+	window.dispatchEvent(new Event("blur"));
+	await run(500);
+	expect(calls.slice(before)).toEqual([]);
 });

@@ -315,6 +315,8 @@ pub fn keep(app: &AppHandle, alias: String) {
         let mut backoff = Duration::from_secs(2);
         while configured().contains(&alias) {
             set_status(&app, &alias, &SshStatus::Connecting);
+            app.state::<Arc<crate::host::HostHub>>()
+                .remote_connecting(&host_id(&alias));
             match connect_once(&app, &alias).await {
                 Ok(c) => {
                     backoff = Duration::from_secs(2);

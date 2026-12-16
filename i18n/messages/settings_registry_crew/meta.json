@@ -1,4 +1,5 @@
 {
+	"settings_registry_crew_celebrations_description": "Description of the crewmate celebrations setting in the settings search (Atlas Crew)",
 	"settings_registry_crew_crew_add_description": "Help line under the \"Add crew server\" row in Settings > Atlas Crew, also shown in search results.",
 	"settings_registry_crew_crew_github_description": "Help line under the \"GitHub\" row in Settings > Atlas Crew, also shown in search results.",
 	"settings_registry_crew_description": "One line under the Atlas Crew page title in Settings, and the tooltip of its sidebar entry.",

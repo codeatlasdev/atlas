@@ -16,7 +16,8 @@
 //!   when hostd ended the task for a reason a client words itself).
 //! * `answer` says what answering means: the command (`via`) and the `values` it takes, or `input` (`text`, `secret`)
 //!   for a free answer. A failed task is answered by sending the crewmate another task (`via: crewmate_task`): it is
-//!   listed until the crewmate has a newer task, for seven days at most.
+//!   listed until the crewmate has a newer task or the owner dismisses it (`crew_attention_dismiss`), for seven days
+//!   at most.
 //! * `since` and `age_s` (unix seconds, and seconds so far by hostd's own clock): a held call has waited since it was
 //!   held, a failure since it ended, anything else since hostd first listed it (a restart starts that count again).
 //!   The list is oldest first.
@@ -106,6 +107,14 @@ fn card(action: &TaskAction) -> (&'static str, Value) {
         TaskAction::Budget { .. } => ("budget", act(&["raise", "stop"])),
         // Another crewmate asked this one to work (#694): `allow` queues the task, `deny` cancels it.
         TaskAction::Delegation { .. } => ("delegation", act(&["allow", "deny"])),
+        // A suspended call is listed once, as the held call it is (`held_calls`), and answered with `agent_approve`.
+        TaskAction::Approval(c) => (
+            "approval",
+            answer_via(
+                "agent_approve",
+                json!({ "req": c.req, "values": ["allow", "deny"] }),
+            ),
+        ),
     }
 }
 
@@ -204,9 +213,11 @@ fn held_calls(c: &Crewmate, pending: &[Value], items: &mut Vec<Item>) {
             ),
         );
         // It waits until `expires_at`, 30 minutes after it was held: that is when it was held.
-        let began_ms = ev["expires_at"]
-            .as_u64()
-            .map(|e| e.saturating_sub(CREWMATE_DECISION_WAIT.as_secs()) * 1000);
+        let began_ms = ev["created_at"].as_u64().map(|c| c * 1000).or_else(|| {
+            ev["expires_at"]
+                .as_u64()
+                .map(|e| e.saturating_sub(CREWMATE_DECISION_WAIT.as_secs()) * 1000)
+        });
         items.push(Item {
             id: format!("approval:{req}"),
             began_ms,
@@ -228,6 +239,8 @@ fn base(kind: &str, c: &Crewmate, task_id: &str) -> Map<String, Value> {
 fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
     for (i, t) in hub.crew.store.read_tasks(&c.id, SCAN).iter().enumerate() {
         match (&t.state, &t.action) {
+            // Listed with the held calls, once.
+            (TaskState::WaitingAction, Some(TaskAction::Approval(_))) => {}
             (TaskState::WaitingAction, Some(action)) => {
                 let (action_kind, answer) = card(action);
                 let kind = if matches!(action, TaskAction::Budget { .. }) {
@@ -244,7 +257,7 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                     body,
                 });
             }
-            (TaskState::Failed, _) if i == 0 => {
+            (TaskState::Failed, _) if i == 0 && !t.acknowledged => {
                 // A newer task of the crewmate is the owner moving on; an old failure is no longer news.
                 let ended = t.finished_at.unwrap_or(t.ts);
                 if now_s.saturating_sub(ended) <= FAILED_FOR_S {

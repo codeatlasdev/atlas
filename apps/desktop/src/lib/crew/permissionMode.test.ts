@@ -46,8 +46,8 @@ describe("modeOf: the mode of a real crewmate", () => {
 	});
 });
 
-describe("an engine that cannot ask", () => {
-	test("the real codex crewmate is fixed in bypass", () => {
+describe("an engine hostd does not stand behind", () => {
+	test("such a crewmate is fixed in bypass", () => {
 		expect(modeLocked(fx.crewmate_unsupported)).toBe(true);
 		expect(modeOf(fx.crewmate_unsupported)).toBe("bypass");
 	});
@@ -132,6 +132,15 @@ describe("answers", () => {
 		expect(hasApprovalRecordsCap(["crew", "approval_records"])).toBe(true);
 		expect(hasApprovalRecordsCap(["crew", "crew_policy"])).toBe(false);
 		expect(hasApprovalRecordsCap(undefined)).toBe(false);
+	});
+
+	test("an Allow carries the digest of the input that was shown, a Deny never does", () => {
+		const sha = "ab".repeat(32);
+		expect(approveArgs("p", "r", makeAnswer(true, "once", "", undefined, sha), true)).toMatchObject({
+			input_sha256: sha,
+		});
+		expect(makeAnswer(false, "once", "", undefined, sha)).not.toHaveProperty("inputSha256");
+		expect(approveArgs("p", "r", makeAnswer(true, "once", ""), true)).not.toHaveProperty("input_sha256");
 	});
 
 	test("Allow for this task keeps the scope and the trimmed note", () => {

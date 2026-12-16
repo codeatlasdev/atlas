@@ -35,13 +35,14 @@ const { ChatState } = await import("./chat/chat.svelte.ts");
 const { normalizeTask } = await import("./wire.ts");
 const { taskError, usdEngineLabels, usdEnginesText, budgetTitle } = await import("./budget.ts");
 
-let done: (() => void) | undefined;
+// Every render of a test is cleaned up after it, not only the last one: a test that renders twice left the first card
+// (a role=alert) in the page for the tests of other files.
+const cleanups: (() => void)[] = [];
 beforeEach(() => {
 	calls.length = 0;
 });
 afterEach(() => {
-	done?.();
-	done = undefined;
+	for (const c of cleanups.splice(0)) c();
 });
 
 const settle = async () => {
@@ -56,7 +57,7 @@ function render(component, props) {
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() => mount(component, { target, props }));
-	done = () => (unmount(app), target.remove());
+	cleanups.push(() => (unmount(app), target.remove()));
 	return target;
 }
 

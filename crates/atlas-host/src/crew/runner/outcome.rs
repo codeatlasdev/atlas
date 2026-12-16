@@ -15,7 +15,7 @@ use crate::server::Hub;
 /// The agent's own title for what it is doing, fit for the live card. omp first titles a session with the start of
 /// our instructions ("You are carlos. …") and decorates real titles with an emoji ("🏪 STORE: …"); neither belongs on
 /// the card.
-fn clean_title(raw: &str) -> Option<String> {
+pub(super) fn clean_title(raw: &str) -> Option<String> {
     let t = raw
         .trim_start_matches(|c: char| !c.is_alphanumeric())
         .trim();
@@ -25,18 +25,33 @@ fn clean_title(raw: &str) -> Option<String> {
 /// Steps kept on one task: the first ones; the audit keeps every call.
 pub(super) const MAX_STEPS: usize = 50;
 
+/// The first string of a tool's input: what a step names. An input too large for an event is not in it (`null`): no target.
+fn step_target(tool_input: &serde_json::Value) -> Option<&str> {
+    tool_input
+        .as_object()
+        .and_then(|m| m.values().find_map(|v| v.as_str()))
+}
+
 /// A tool call as the task's step list shows it: the tool and the first string of its input (a command, a
 /// path), cut at 80 characters, under the task's title. A terminal agent's hook and a headless engine's own
 /// output both become steps through this, so the two read the same.
 pub(super) fn tool_step(
+    hub: &Hub,
+    crewmate_id: &str,
     tool_name: &str,
     tool_input: &serde_json::Value,
     group: Option<String>,
 ) -> Step {
-    let target = tool_input
-        .as_object()
-        .and_then(|m| m.values().find_map(|v| v.as_str()))
-        .map(|s| s.chars().take(80).collect::<String>());
+    // What the chat, the phone and Telegram show: a leased value the command carried never reaches them. Scrubbed whole,
+    // then cut: a value that crossed the cut would no longer match, and its first characters would be shown.
+    let target = step_target(tool_input).map(|s| {
+        hub.crew
+            .audit
+            .scrubbed_full(crewmate_id, s)
+            .chars()
+            .take(80)
+            .collect::<String>()
+    });
     let text = match target {
         Some(t) => format!("{tool_name} {t}"),
         None => tool_name.to_string(),
@@ -114,6 +129,8 @@ pub(super) async fn wait_for_outcome(
                     {
                         if steps.len() < MAX_STEPS {
                             let step = tool_step(
+                                hub,
+                                crewmate_id,
                                 v["tool_name"].as_str().unwrap_or("?"),
                                 &v["tool_input"],
                                 task.title.clone(),
@@ -177,6 +194,11 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
     hub.crew.audit.record(Some(crewmate_id), kind, f);
+    // A task a stranger's text led to marks its crewmate's writes. The end is not handled here: this is called inside the
+    // task log's lock on a cancel (`runner::cancel_with`), and clearing the mark reads that log (`taint::task_ended`).
+    if kind == "task_started" {
+        crate::crew::knowledge::taint::task_started(hub, crewmate_id, task);
+    }
     // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
     match kind {
         "task_started" => hub.crew.audit.memory_baseline(crewmate_id),
@@ -189,17 +211,31 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
     }
 }
 
-pub(super) fn finish_task(
+pub(crate) fn finish_task(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &mut Task,
     outcome: Result<String, String>,
     steps: Vec<Step>,
 ) {
+    // A hostd that handed over ends no task, whatever the outcome (an `Ok` that was in its gate or its summary when the successor
+    // took over included): nothing is written and nothing is announced (no comment, notification, audit line or chained task), the
+    // successor resumes the task and its run is the only completion (`handoff`).
+    if hub.crew.handoff.is_over() {
+        return;
+    }
     task.finished_at = Some(now_s());
-    // Every ending lands here: the commands of this run are no evidence for any other.
+    // Every ending lands here: the commands of this run are no evidence for any other. What they created on GitHub
+    // is kept first (`crew::created`): the tape is the only place that says so.
+    crate::crew::created::note(hub, &crewmate.id, &task.id);
     hub.crew.tape.forget(&task.id);
     hub.crew.journal.forget(&task.id);
+    // Its leases end with it (`crew::secrets`): a read after this is a new one, decided and audited again.
+    hub.crew.secrets.end_task(&task.id);
+    // Its hook token ends with it (`crew::task_hooks`): what it left running is refused from here on.
+    hub.crew
+        .task_hooks
+        .revoke(&hub.crew.store, &crewmate.id, &task.id);
     // Its grants end with it: the next task asks again.
     hub.crew
         .approvals
@@ -223,7 +259,9 @@ pub(super) fn finish_task(
         match outcome {
             Ok(result) => {
                 task.state = TaskState::Done;
-                // Every path ends here, so the machine line never reaches what people read (desktop, phone, Telegram).
+                // Every path ends here, so the machine line never reaches what people read (desktop, phone, Telegram),
+                // and neither does a secret the agent printed (exact values: `Audit::scrubbed_full`).
+                let result = hub.crew.audit.scrubbed_full(&crewmate.id, &result);
                 task.result = Some(visible_reply(&result));
                 // Without a `spoken:` line of the agent's own, a client reads the first sentences.
                 if task.spoken.is_empty() {
@@ -241,8 +279,27 @@ pub(super) fn finish_task(
                             task.error_code = Some(crate::crew::budget::CODE_WALL_TIME.to_string());
                             crate::crew::budget::wall::message(hub, minutes)
                         }
-                        None => e,
+                        None => {
+                            // A kernel kill of a crewmate that runs several tasks at once is not known to be this
+                            // task's: the report says so and names the others (`cgroup::oom_reason`).
+                            let others: Vec<String> = hub
+                                .crew
+                                .runners
+                                .0
+                                .lock()
+                                .get(&crewmate.id)
+                                .map(|r| {
+                                    r.running
+                                        .iter()
+                                        .filter(|t| **t != task.id)
+                                        .cloned()
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            crate::crew::spawn::cgroup::with_concurrent_tasks(e, &others)
+                        }
                     };
+                    let e = hub.crew.audit.scrubbed_full(&crewmate.id, &e);
                     // The engine saying its sign-in is gone flips it to needs_signin (`engine_login`), so the
                     // phone's settings row and the action card offer "Sign in here" before the next task.
                     let engine = crewmate
@@ -263,6 +320,7 @@ pub(super) fn finish_task(
         task.outcome = None;
     }
     audit_task(hub, &crewmate.id, "task_finished", task);
+    crate::crew::knowledge::taint::task_ended(hub, &crewmate.id, &task.id);
     // The result is announced even when it cannot be stored: the clients and Telegram still hear it,
     // and `persist` logged why the log lacks it.
     let _ = persist(hub, &crewmate.id, task);
@@ -306,7 +364,11 @@ pub(super) fn persist(hub: &Hub, crewmate_id: &str, task: &Task) -> Result<(), S
                 task.id, task.state
             );
             msg
-        })
+        })?;
+    // The review was built while a gate still ran, and that run may have ended before this record: its own update found no
+    // review to fill. The result goes on the record now.
+    crate::crew::devenv::gate::reconcile(hub, crewmate_id, task);
+    Ok(())
 }
 
 /// Record that `task` is now running. When that cannot be stored the task fails with the error
@@ -319,6 +381,7 @@ pub(super) fn persist_running(hub: &Hub, crewmate_id: &str, task: &mut Task) -> 
         task.error = Some(msg.clone());
         task.finished_at = Some(now_s());
         audit_task(hub, crewmate_id, "task_finished", task);
+        crate::crew::knowledge::taint::task_ended(hub, crewmate_id, &task.id);
     } else {
         audit_task(hub, crewmate_id, "task_started", task);
     }
@@ -340,7 +403,9 @@ fn cancelled_in_store(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<Tas
 }
 
 pub(super) fn broadcast_task(hub: &Hub, crewmate_id: &str, task: &Task) {
-    hub.broadcast_task(crewmate_id, task);
+    // The review of a task that ended while its gate ran says so; a gate that ended since is what clients hear.
+    let fixed = crate::crew::devenv::gate::reconciled(hub, task);
+    hub.broadcast_task(crewmate_id, fixed.as_ref().unwrap_or(task));
 }
 
 pub(super) fn update_task(

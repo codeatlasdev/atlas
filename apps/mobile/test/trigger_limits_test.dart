@@ -11,8 +11,10 @@ import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.da
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/start_gate.rs, UPDATE_FIXTURES=1):
 // a crewmate's automations as `crewmate_list` sends them, with the limits each one can carry.
 List<Map<String, dynamic>> _fixture() =>
-    ((jsonDecode(File('../../testdata/crew/trigger_limits.json').readAsStringSync())
-                as Map)['triggers']
+    ((jsonDecode(
+              File('../../testdata/crew/trigger_limits.json')
+                  .readAsStringSync(),
+            ) as Map)['triggers']
             as List)
         .cast<Map<String, dynamic>>();
 
@@ -22,7 +24,12 @@ void main() {
   test('every limit survives parse and save', () {
     for (final j in _fixture()) {
       final out = Trigger.fromJson(j).toJson();
-      for (final key in ['cooldown_s', 'max_per_hour', 'missed']) {
+      for (final key in [
+        'cooldown_s',
+        'max_per_hour',
+        'max_queued',
+        'missed',
+      ]) {
         expect(out[key], j[key], reason: '${j['id']} $key');
       }
       expect(out['quiet_ok'], j['quiet_ok'] ?? false, reason: '${j['id']}');
@@ -36,7 +43,7 @@ void main() {
       _fixture().firstWhere((j) => j['id'] == 'plain'),
     );
     final out = plain.toJson();
-    for (final key in ['cooldown_s', 'max_per_hour', 'missed']) {
+    for (final key in ['cooldown_s', 'max_per_hour', 'max_queued', 'missed']) {
       expect(out.containsKey(key), isTrue, reason: key);
       expect(out[key], isNull, reason: key);
     }
@@ -104,6 +111,64 @@ void main() {
     draft.kind = AutomationKind.github;
     expect(draft.buildLimits().missed, MissedPolicy.runOnce);
   });
+
+  test(
+    'the queued-runs limit is set, shown and cleared through the editor',
+    () {
+      final watch = Trigger.fromJson(
+        _fixture().firstWhere((j) => j['id'] == 'watch'),
+      );
+      expect(watch.limits.maxQueued, 2);
+      final draft = AutomationDraft(watch);
+      addTearDown(draft.dispose);
+      expect(draft.maxQueued.text, '2');
+      expect(draft.buildLimits().maxQueued, 2);
+      draft.maxQueued.text = '5';
+      expect(draft.toTrigger().toJson()['max_queued'], 5);
+      // Emptied it is sent as null: that is how hostd goes back to the default of the kind.
+      draft.maxQueued.clear();
+      final out = draft.toTrigger().toJson();
+      expect(out.containsKey('max_queued'), isTrue);
+      expect(out['max_queued'], isNull);
+      // An automation with none shows an empty field.
+      final plain = AutomationDraft(
+        Trigger.fromJson(_fixture().firstWhere((j) => j['id'] == 'plain')),
+      );
+      addTearDown(plain.dispose);
+      expect(plain.maxQueued.text, '');
+      for (final bad in ['0', '-1', '1.5', 'x']) {
+        plain.prompt.text = 'p';
+        plain.maxQueued.text = bad;
+        expect(plain.valid, isFalse, reason: bad);
+      }
+    },
+  );
+
+  test(
+    'the default hostd applies is the one the editor shows for the kind',
+    () {
+      final draft = AutomationDraft(null);
+      addTearDown(draft.dispose);
+      final defaults = <AutomationKind, int?>{};
+      for (final k in AutomationKind.values) {
+        draft.kind = k;
+        defaults[k] = draft.defaultQueued;
+      }
+      expect(defaults, {
+        AutomationKind.schedule: 1,
+        AutomationKind.interval: 1,
+        AutomationKind.crewmate: 1,
+        AutomationKind.github: null,
+        AutomationKind.file: null,
+        AutomationKind.service: null,
+      });
+      draft.kind = AutomationKind.interval;
+      draft.missed = MissedPolicy.catchUp;
+      expect(draft.defaultQueued, isNull);
+      draft.kind = AutomationKind.crewmate;
+      expect(draft.defaultQueued, 1);
+    },
+  );
 
   test('a policy this build does not know reads as the default', () {
     expect(MissedPolicy.of('later'), MissedPolicy.runOnce);

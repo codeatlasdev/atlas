@@ -1,0 +1,37 @@
+{
+	"crew_conv_announce_failed": "{name} não conseguiu concluir a task",
+	"crew_conv_announce_replied": "{name} respondeu: {reply}",
+	"crew_conv_hello": "Oi, eu sou {name}.",
+	"crew_conv_images": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} imagem",
+				"countPlural=*": "{count} imagens"
+			}
+		}
+	],
+	"crew_conv_intro": "Por onde começamos?",
+	"crew_conv_load_failed": "Não foi possível carregar a conversa: {reason}",
+	"crew_conv_my_job": "Meu trabalho: {role}",
+	"crew_conv_not_sent": "Não enviada",
+	"crew_conv_sending": "Enviando",
+	"crew_conv_starter_about": "Fale sobre você",
+	"crew_conv_starter_can_do": "O que você pode fazer por mim?",
+	"crew_conv_starter_changelog": "Escrever o changelog dos commits mais recentes em {project}",
+	"crew_conv_starter_explain": "Explicar como {project} está organizado",
+	"crew_conv_starter_failing_ci": "Olhar a última execução de CI com falha em {project}",
+	"crew_conv_starter_flaky": "Encontrar testes instáveis em {project}",
+	"crew_conv_starter_need": "O que você precisa de mim para começar?",
+	"crew_conv_starter_release_notes": "Rascunhar as notas da próxima versão de {project}",
+	"crew_conv_starter_review_open": "Listar os pull requests abertos em {project} que precisam de revisão",
+	"crew_conv_starter_review_pr": "Revisar o pull request mais recente em {project}",
+	"crew_conv_starters_label": "Formas de começar",
+	"crew_conv_thread_loading": "Carregando a conversa"
+}

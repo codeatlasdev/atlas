@@ -34,6 +34,14 @@ pub(crate) enum CrewEvent {
     CrewRun,
     /// What needs a person changed (`crew::attention`); pushed only to a connection that asked.
     CrewAttention,
+    /// The registry of MCP servers or a grants file changed (`crew::capability`): clients read `capability_list` again.
+    CapabilityChanged,
+    /// More of the reply of a running task (`crew::stream`); pushed only to a connection that asked (`crew_stream`).
+    CrewText,
+    /// A client that asked for `crew_sync` missed pushes: it reads again (`crew::sync`).
+    CrewResync,
+    /// A knowledge record or the knowledge policy changed (`crew::knowledge`).
+    KnowledgeChanged,
 }
 
 impl CrewEvent {
@@ -48,6 +56,10 @@ impl CrewEvent {
             Self::CrewEngineAuth => "crew_engine_auth",
             Self::CrewRun => "crew_run",
             Self::CrewAttention => "crew_attention",
+            Self::CapabilityChanged => "capability_changed",
+            Self::CrewText => "crew_text",
+            Self::CrewResync => "crew_resync",
+            Self::KnowledgeChanged => "knowledge_changed",
         }
     }
 
@@ -62,6 +74,10 @@ impl CrewEvent {
             "crew_engine_auth" => Self::CrewEngineAuth,
             "crew_run" => Self::CrewRun,
             "crew_attention" => Self::CrewAttention,
+            "capability_changed" => Self::CapabilityChanged,
+            "crew_text" => Self::CrewText,
+            "crew_resync" => Self::CrewResync,
+            "knowledge_changed" => Self::KnowledgeChanged,
             _ => return None,
         })
     }
@@ -88,6 +104,15 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewRun => Some(Scope::Read),
         // A count: the list itself is read with `crew_attention`, which never carries a held call's content either.
         CrewEvent::CrewAttention => Some(Scope::Read),
+        // Which file changed, never what it says.
+        CrewEvent::CapabilityChanged => Some(Scope::Read),
+        // The words of the reply, which the settled `text` event and `crewmate_task` carry at `read`: never thinking,
+        // never the input of a call, scrubbed of the crewmate's secrets before they are written.
+        CrewEvent::CrewText => Some(Scope::Read),
+        // A reason and a server name: nothing of a task.
+        CrewEvent::CrewResync => Some(Scope::Read),
+        // Which scope and record changed, never their text: the phone lists the records again.
+        CrewEvent::KnowledgeChanged => Some(Scope::Read),
     }
 }
 
@@ -98,7 +123,7 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
 pub(crate) fn task(crewmate_id: &str, task: Option<&Task>) -> String {
     let ev = CrewEvent::CrewmateTask.name();
     match task {
-        Some(t) => json!({"ev": ev, "crewmate_id": crewmate_id, "task": t}),
+        Some(t) => json!({"ev": ev, "crewmate_id": crewmate_id, "task": t.to_client()}),
         None => json!({"ev": ev, "crewmate_id": crewmate_id}),
     }
     .to_string()
@@ -113,6 +138,19 @@ pub(crate) fn crewmate_updated(crewmate_id: &str) -> String {
 /// Clients list the groups again.
 pub(crate) fn group_changed(group_id: &str) -> String {
     json!({"ev": CrewEvent::GroupChanged.name(), "group_id": group_id}).to_string()
+}
+
+/// `{"ev":"knowledge_changed","scope":…,"id":…}`: a knowledge record was added, changed, decided or deleted (`scope` and `id`
+/// name it), or the policy changed (both left out). Clients list the records again.
+pub(crate) fn knowledge_changed(scope: &str, id: &str) -> String {
+    let mut v = json!({"ev": CrewEvent::KnowledgeChanged.name()});
+    if !scope.is_empty() {
+        v["scope"] = json!(scope);
+    }
+    if !id.is_empty() {
+        v["id"] = json!(id);
+    }
+    v.to_string()
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
@@ -150,12 +188,16 @@ pub(crate) fn engine_auth_needs_signin(engine: &str, crewmate: Option<&str>) -> 
 pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
     match ev {
         CrewEvent::CrewRun | CrewEvent::CrewAttention => Some(crate::protocol::PUSH_RUN_EVENTS),
+        CrewEvent::CrewText => Some(crate::protocol::PUSH_STREAM),
+        CrewEvent::CrewResync => Some(crate::protocol::PUSH_SYNC),
         CrewEvent::CrewmateTask
         | CrewEvent::CrewmateUpdated
         | CrewEvent::GroupChanged
         | CrewEvent::CrewPaused
         | CrewEvent::CrewmateApprovalUnanswered
-        | CrewEvent::CrewEngineAuth => None,
+        | CrewEvent::CapabilityChanged
+        | CrewEvent::CrewEngineAuth
+        | CrewEvent::KnowledgeChanged => None,
     }
 }
 
@@ -191,10 +233,88 @@ pub(crate) fn run(
     line
 }
 
+/// `{"ev":"crew_text","crewmate_id":…,"task_id":…,"message_id":…,"offset":n,"text":…,"after_seq":n}`: more of the reply
+/// of a running task (`crew::stream`). `offset` counts the characters of the message already sent; `after_seq` is the
+/// newest `crew_run` number when the chunk was written; `end` and `truncated` are there only when true. Pushed only to a
+/// connection that asked for `crew_stream`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn text(
+    crewmate_id: &str,
+    task_id: &str,
+    message_id: &str,
+    offset: usize,
+    text: &str,
+    after_seq: u64,
+    end: bool,
+    truncated: bool,
+) -> Value {
+    let mut line = json!({
+        "ev": CrewEvent::CrewText.name(),
+        "crewmate_id": crewmate_id,
+        "task_id": task_id,
+        "message_id": message_id,
+        "offset": offset,
+        "text": text,
+        "after_seq": after_seq,
+    });
+    if end {
+        line["end"] = true.into();
+    }
+    if truncated {
+        line["truncated"] = true.into();
+    }
+    line
+}
+
+/// `{"ev":"crewmate_task","crewmate_id":…,"rev":n,"slim":true,"task":{"id":…,"state":…}}`: the push a client that asked
+/// for `crew_sync` gets in place of [`task`]: what a notification and a refresh decision need (`result`, `error` and
+/// `error_code` and `outcome` only when the task has them), and the number of the change. The rest is `crew_sync` or `crewmate_tasks`.
+pub(crate) fn task_slim(crewmate_id: &str, task: &Task, rev: u64) -> String {
+    let mut t = json!({ "id": task.id, "state": task.state });
+    for (key, value) in [
+        ("result", &task.result),
+        ("error", &task.error),
+        ("error_code", &task.error_code),
+    ] {
+        if let Some(v) = value {
+            t[key] = json!(v);
+        }
+    }
+    // A quiet run notifies nobody: the notification reads it.
+    if let Some(outcome) = task.outcome {
+        t["outcome"] = json!(outcome);
+    }
+    json!({
+        "ev": CrewEvent::CrewmateTask.name(),
+        "crewmate_id": crewmate_id,
+        "rev": rev,
+        "slim": true,
+        "task": t,
+    })
+    .to_string()
+}
+
+/// `{"ev":"crew_resync","reason":…}`: the client was cut off (its queue was full, or the Mac's link to `server` was
+/// down) and reads again what it holds: `crew_sync` with its cursor. Pushed only to a connection that asked for
+/// `crew_sync`.
+pub(crate) fn resync(reason: &str, server: Option<&str>) -> String {
+    let mut line = json!({ "ev": CrewEvent::CrewResync.name(), "reason": reason });
+    if let Some(s) = server {
+        line["server"] = json!(s);
+    }
+    line.to_string()
+}
+
 /// `{"ev":"crew_attention","count":n}`: what needs a person changed, and `n` things do now. Clients read
 /// `crew_attention`. Pushed only to a connection that asked for `crew_run_events`.
 pub(crate) fn attention(count: usize) -> String {
     json!({"ev": CrewEvent::CrewAttention.name(), "count": count}).to_string()
+}
+
+/// `{"ev":"capability_changed","scope":…,"id":…}`: a server definition (`scope: "server"`, `id` its name) or a grants file
+/// (`crew`, `project`, `team`, `crewmate`) changed (`crew::capability`). Clients read `capability_list` again.
+pub(crate) fn capability_changed(scope: &str, id: Option<&str>) -> String {
+    json!({"ev": CrewEvent::CapabilityChanged.name(), "scope": scope, "id": id}).to_string()
 }
 
 /// What a push line must say for the attention list to be worth reading again: a task changed (a card parked or
@@ -259,6 +379,8 @@ mod tests {
             CrewEvent::CrewEngineAuth,
             CrewEvent::CrewRun,
             CrewEvent::CrewAttention,
+            CrewEvent::CapabilityChanged,
+            CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(CrewEvent::from_name(ev.name()), Some(ev), "{ev:?}");
         }
@@ -287,6 +409,8 @@ mod tests {
             CrewEvent::CrewPaused,
             CrewEvent::CrewmateApprovalUnanswered,
             CrewEvent::CrewEngineAuth,
+            CrewEvent::CapabilityChanged,
+            CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(crew_event_cap(ev), None, "{ev:?}");
         }
@@ -298,10 +422,32 @@ mod tests {
             0,
             1,
             0,
-            &crate::crew::run_events::RunEvent::Phase { phase: "running" },
+            &crate::crew::run_events::RunEvent::Phase {
+                phase: "running",
+                on: None,
+            },
         )
         .to_string();
         assert_eq!(crate::mobile::line_scope(&line), Some(Scope::Read));
+        // The reply as it is written, the order to read again and the numbered slim task (R12): reads, and the first
+        // two only for a connection that asked.
+        let text = super::text("c1", "t1", "m1", 0, "hello", 1, false, false).to_string();
+        assert_eq!(crate::mobile::line_scope(&text), Some(Scope::Read));
+        assert_eq!(
+            super::push_cap("crew_text"),
+            Some(crate::protocol::PUSH_STREAM)
+        );
+        let resync = super::resync("slow_client", None);
+        assert_eq!(crate::mobile::line_scope(&resync), Some(Scope::Read));
+        assert_eq!(
+            super::push_cap("crew_resync"),
+            Some(crate::protocol::PUSH_SYNC)
+        );
+        let t = crate::crew::Task::new("t", "p");
+        assert_eq!(
+            crate::mobile::line_scope(&super::task_slim("c1", &t, 3)),
+            Some(Scope::Read)
+        );
         // A phone's relay wraps a crew server's push: the scope of the push inside decides.
         let wrapped = serde_json::json!({"ev": "crew_event", "server": "h", "event": serde_json::from_str::<Value>(&super::attention(2)).unwrap()});
         assert_eq!(

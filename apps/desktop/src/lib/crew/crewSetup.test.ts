@@ -1,283 +1,235 @@
-// @ts-nocheck
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
 /**
- * Tests for the crewSetup state machine.
- * Guards step order, option mapping, summary text, and resume logic.
+ * The pure half of recruiting: what each role stores and wears, which names are suggested, how a typed project is
+ * read, and which steps a conversation skips.
  */
+import "../../../test/setup.ts";
 import { describe, expect, it } from "bun:test";
-import { m } from "#lib/i18n/m.ts";
 import { inLocale } from "../../../test/locale.ts";
+import { defaultLook } from "./look.ts";
 import {
-	CREW_NAMES,
-	STEPS,
+	NAME_MAX,
+	canAskFirst,
+	dressedFor,
 	getQuestion,
-	normalizeStep,
-	optionAnswer,
+	lookChoices,
+	nameSuggestions,
 	nextStep,
-	RESTART_STEP,
-	roleKeyToText,
-	summaryText,
-	typingDelay,
-	type SetupStep,
+	pickEngine,
+	projectLabel,
+	reaction,
+	readProject,
+	roleText,
+	validName,
 } from "./crewSetup.ts";
 
-// ─── step ordering ────────────────────────────────────────────────────────────
+const ctx = {
+	role: null,
+	taken: [],
+	ideProjects: [],
+};
 
-describe("step ordering", () => {
-	it("STEPS has the four expected steps in order", () => {
-		expect(STEPS).toEqual(["name", "role", "project", "summary"]);
-	});
-
-	it("nextStep advances through all steps then returns done", () => {
-		const visited: string[] = [];
-		let step: SetupStep | "done" = "name";
-		while (step !== "done") {
-			visited.push(step);
-			step = nextStep(step as SetupStep);
-		}
-		expect(visited).toEqual(STEPS);
-	});
-
-	it("nextStep from summary returns done", () => {
-		expect(nextStep("summary")).toBe("done");
-	});
-
-	it("RESTART_STEP is name", () => {
-		expect(RESTART_STEP).toBe("name");
+describe("the stored role never depends on the language", () => {
+	it("is the English text of the button, whatever language the person reads", async () => {
+		const pt = await inLocale("pt-BR", () => ({
+			review: roleText("review"),
+			ci: roleText("ci"),
+			changelog: roleText("changelog"),
+			shown: getQuestion("role", ctx).options[0].title,
+		}));
+		expect(pt.review).toBe("Review every PR");
+		expect(pt.ci).toBe("Fix failing CI");
+		expect(pt.changelog).toBe("Write the changelog");
+		// ...while the button itself reads in the person's language.
+		expect(pt.shown).not.toBe("Review every PR");
 	});
 });
 
-// ─── name step ────────────────────────────────────────────────────────────────
-
-describe("name step", () => {
-	it("uses fallback CREW_NAMES when no IDE projects supplied", () => {
-		const q = getQuestion("name");
-		expect(q.nameChips).toEqual([...CREW_NAMES]);
-		expect(q.allowText).toBe(true);
-		expect(q.options).toBeUndefined();
-	});
-
-	it("uses first 3 IDE project names as chips when available", () => {
-		const q = getQuestion("name", { ideProjects: ["atlas", "portal", "infra", "legacy"] });
-		expect(q.nameChips).toEqual(["atlas", "portal", "infra"]);
-	});
-
-	it("question text is set", () => {
-		expect(getQuestion("name").text).toBeTruthy();
-	});
-});
-
-// ─── role step ────────────────────────────────────────────────────────────────
-
-describe("role step", () => {
-	it("has four lettered options A-D", () => {
-		const q = getQuestion("role");
-		const keys = q.options?.map((o) => o.key);
-		expect(keys).toEqual(["A", "B", "C", "D"]);
-	});
-
-	it("allows free text for D (something else)", () => {
-		expect(getQuestion("role").allowText).toBe(true);
-	});
-
-	it("roleKeyToText maps A/B/C to role strings", () => {
-		expect(roleKeyToText("A")).toBe("Review every PR");
-		expect(roleKeyToText("B")).toBe("Fix failing CI");
-		expect(roleKeyToText("C")).toBe("Write the changelog");
-	});
-
-	it("roleKeyToText returns empty string for D (free text)", () => {
-		expect(roleKeyToText("D")).toBe("");
-	});
-});
-
-// ─── project step ─────────────────────────────────────────────────────────────
-
-describe("project step", () => {
-	it("falls back to free text only when no IDE projects", () => {
-		const q = getQuestion("project");
-		expect(q.options).toBeUndefined();
-		expect(q.allowText).toBe(true);
-	});
-
-	it("shows IDE projects as options with a trailing 'Something else'", () => {
-		const q = getQuestion("project", { ideProjects: ["web", "api"] });
-		expect(q.options?.length).toBe(3); // 2 projects + 1 "Something else"
-		expect(q.options?.[0].title).toBe("web");
-		expect(q.options?.[1].title).toBe("api");
-		expect(q.options?.[2].title).toBe("Something else");
-	});
-
-	it("caps project options at 3 + trailing 'Something else'", () => {
-		const q = getQuestion("project", { ideProjects: ["a", "b", "c", "d"] });
-		expect(q.options?.length).toBe(4); // 3 capped + 1 "Something else"
-	});
-});
-
-// Incident: picking "Something else" (meant to let you type) was taken as the answer itself: a new crewmate got the
-// project folder "Something else" ("project prepare: path error: No such file or directory") and carlos the role
-// "Something else". Such an option asks for text; only a real option or typed text answers.
-describe("options that ask you to type", () => {
-	it("'Something else' on the project and role questions waits for text instead of answering", () => {
-		const project = getQuestion("project", { ideProjects: ["web"] });
-		const role = getQuestion("role");
-		expect(optionAnswer(project.options.at(-1))).toEqual({ write: true });
-		expect(optionAnswer(role.options.at(-1))).toEqual({ write: true });
-	});
-
-	it("a real option answers with its title", () => {
-		const project = getQuestion("project", { ideProjects: ["web"] });
-		expect(optionAnswer(project.options[0])).toEqual({ answer: "web" });
-		expect(optionAnswer(getQuestion("role").options[0])).toEqual({ answer: "Review every PR" });
-	});
-});
-
-// ─── no approval step ─────────────────────────────────────────────────────────
-
-// #642: the mode a crewmate starts in is the crew's default, set in Settings and switched from the message box; the
-// setup conversation no longer asks "how careful should I be" (it forced Ask or Bypass, ignoring the crew default).
-describe("no approval step", () => {
-	it("a crewmate saved at the old approval step resumes at the summary", () => {
-		expect(normalizeStep("approval")).toBe("summary");
-	});
-
-	it("the other persisted steps read as themselves; an unknown or missing one is no step", () => {
-		for (const s of STEPS) expect(normalizeStep(s)).toBe(s);
-		expect(normalizeStep("bogus")).toBeUndefined();
-		expect(normalizeStep(undefined)).toBeUndefined();
-	});
-});
-
-// ─── summary step ─────────────────────────────────────────────────────────────
-
-describe("summary step", () => {
-	it("has exactly two options: Looks good and Change something", () => {
-		const q = getQuestion("summary");
-		expect(q.options?.length).toBe(2);
-		expect(q.options?.[0].key).toBe("A");
-		expect(q.options?.[1].key).toBe("B");
-	});
-
-	it("does not allow free text", () => {
-		expect(getQuestion("summary").allowText).toBe(false);
-	});
-
-	// Incident: the summary bubble showed "I'm **Jorge**. I'll review every pr on **https://github.com/…/promptin**":
-	// the markdown stars were printed, "PR" lost its case and the project was a full URL. The summary is now parts the
-	// chat renders (bold where it matters), never markdown.
-	const plain = (parts) => parts.map((p) => p.text).join("");
-	const bold = (parts) => parts.filter((p) => p.bold).map((p) => p.text);
-
-	it("names the crewmate, keeps the role's own case and says the mode it starts in, without markdown", () => {
-		const parts = summaryText({ name: "Jorge", roleText: "Review every PR", mode: "ask" });
-		expect(plain(parts)).toBe("I'm Jorge. I'll review every PR, and I'll start in Ask mode.");
-		expect(bold(parts)).toEqual(["Jorge", "Ask"]);
-		expect(plain(parts)).not.toContain("*");
-	});
-
-	it("shows a GitHub project as owner/repo, in bold", () => {
-		const parts = summaryText({
-			name: "Jorge",
-			roleText: "Review every PR",
-			project: "https://github.com/codeatlasdev/promptin.git",
-			mode: "edits",
+describe("a role dresses the crewmate", () => {
+	it("puts the role's kit on and keeps its colour and eyes", () => {
+		const look = { ...defaultLook("x"), color: "#ec4899", eyes: "dots" };
+		const reviewer = dressedFor(look, "review");
+		expect(reviewer).toMatchObject({
+			color: "#ec4899",
+			eyes: "dots",
+			tool: "magnifier",
+			face: "round-glasses",
 		});
-		expect(plain(parts)).toContain(
-			"review every PR on codeatlasdev/promptin, and I'll start in Accept edits mode",
+		expect(dressedFor(look, "ci")).toMatchObject({ tool: "wrench", outfit: "apron" });
+		expect(dressedFor(look, "changelog")).toMatchObject({ tool: "quill" });
+	});
+
+	it("keeps the look for 'something else' (the person's own words) and before a role is picked", () => {
+		const look = defaultLook("x");
+		expect(dressedFor(look, "other")).toBe(look);
+		expect(dressedFor(look, null)).toBe(look);
+	});
+});
+
+describe("name suggestions", () => {
+	it("are crew names, never project names, and the ones that fit the job come first", () => {
+		const review = nameSuggestions("review");
+		expect(review).toEqual(["Zoro", "Robin", "Nami"]);
+		expect(nameSuggestions("ci")[0]).toBe("Chopper");
+		const q = getQuestion("name", { ...ctx, role: "ci", ideProjects: ["atlas-wt-crew-ui", "portal"] });
+		expect(q.chips).not.toContain("atlas-wt-crew-ui");
+		expect(q.chips[0]).toBe("Chopper");
+	});
+
+	it("skip a name a crewmate on the server already has, ignoring case, and fill up from the crew", () => {
+		const s = nameSuggestions("review", ["zoro", " Robin "]);
+		expect(s).toEqual(["Nami", "Usopp", "Sanji"]);
+	});
+});
+
+// The name question is answered with sentences too ("Você é o Carlos e vai revisar os PRs do atlas"): a box cut at the
+// 40 characters of a name sent "…os PRs do" and lost the rest. The limit is the name's, checked on the name read from it.
+describe("the name question's box", () => {
+	it("takes a sentence longer than a name", () => {
+		const q = getQuestion("name", { ...ctx, role: "review" });
+		expect(q.input.max).toBeGreaterThan(80);
+	});
+});
+
+describe("a name hostd accepts", () => {
+	it("is trimmed and takes 1 to 40 characters, counted as characters, not UTF-16 units", () => {
+		expect(validName("  Nami ")).toBe("Nami");
+		expect(validName("   ")).toBeNull();
+		expect(validName("x".repeat(NAME_MAX))).not.toBeNull();
+		expect(validName("x".repeat(NAME_MAX + 1))).toBeNull();
+		expect(validName("\u{1F600}".repeat(NAME_MAX))).not.toBeNull();
+	});
+});
+
+describe("reading a typed project", () => {
+	it("takes git URLs of every common shape and names them by their repository", () => {
+		for (const url of [
+			"https://github.com/codeatlasdev/atlas",
+			"https://github.com/codeatlasdev/atlas.git",
+			"ssh://git@host/team/atlas.git",
+			"git@github.com:codeatlasdev/atlas.git",
+		]) {
+			const r = readProject(` ${url} `);
+			expect(r.ok).toBe(true);
+			expect(r.project).toMatchObject({ kind: "git", name: "atlas", url });
+		}
+		expect(projectLabel(readProject("https://github.com/codeatlasdev/atlas.git").project)).toBe(
+			"codeatlasdev/atlas",
 		);
-		expect(bold(parts)).toEqual(["Jorge", "codeatlasdev/promptin", "Accept edits"]);
 	});
 
-	it("keeps a project name or path as given, and omits the clause without one", () => {
-		expect(
-			bold(summaryText({ name: "Z", roleText: "Fix failing CI", project: "atlas", mode: "bypass" })),
-		).toEqual(["Z", "atlas", "Bypass"]);
-		expect(plain(summaryText({ name: "N", roleText: "Write the changelog", mode: "ask" }))).not.toContain(
-			" on ",
+	it("takes an absolute folder, and refuses a relative or ~ path the crew server would never resolve", () => {
+		expect(readProject("/srv/work/atlas/").project).toMatchObject({
+			kind: "path",
+			path: "/srv/work/atlas/",
+			name: "atlas",
+		});
+		expect(readProject("atlas")).toEqual({ ok: false, reason: "relative" });
+		expect(readProject("~/atlas")).toEqual({ ok: false, reason: "relative" });
+		expect(readProject("   ")).toEqual({ ok: false, reason: "empty" });
+	});
+});
+
+describe("which steps a conversation skips", () => {
+	const have = { project: false };
+
+	// The engine and the mode are never asked: they start on the server's defaults and stay editable on the offer.
+	it("asks role, project, name and look, and then offers", () => {
+		const seen = [];
+		let step = "role";
+		while (step !== "offer") {
+			seen.push(step);
+			step = nextStep(step, have);
+		}
+		expect(seen).toEqual(["role", "project", "name", "look"]);
+	});
+
+	it("skips a project the click brought and a name an earlier answer gave, but never the look", () => {
+		expect(nextStep("role", { project: true })).toBe("name");
+		expect(nextStep("role", { project: true, name: true })).toBe("look");
+		expect(nextStep("project", { project: false, name: true })).toBe("look");
+		expect(nextStep("look", { project: false })).toBe("offer");
+	});
+});
+
+describe("the look step", () => {
+	it("deals four looks in four colours, dressed for the job, the same ones for the same recruit", () => {
+		const looks = lookChoices("recruit-1", "review");
+		expect(looks).toHaveLength(4);
+		expect(new Set(looks.map((l) => l.color)).size).toBe(4);
+		for (const l of looks) expect(l).toMatchObject({ tool: "magnifier", face: "round-glasses" });
+		expect(lookChoices("recruit-1", "review")).toEqual(looks);
+		expect(lookChoices("recruit-2", "review").map((l) => l.color)).not.toEqual(looks.map((l) => l.color));
+	});
+
+	it("leaves the pieces to the seed for a job in the person's own words, still four colours", () => {
+		const looks = lookChoices("recruit-1", "other");
+		expect(new Set(looks.map((l) => l.color)).size).toBe(4);
+		expect(new Set(looks.map((l) => JSON.stringify([l.hat, l.tool, l.outfit, l.face]))).size).toBeGreaterThan(
+			1,
 		);
 	});
-});
 
-// ─── restart from summary ─────────────────────────────────────────────────────
-
-describe("restart from summary (B answer)", () => {
-	it("RESTART_STEP is name so restarting goes back to the beginning", () => {
-		// Simulate: user is on summary, picks B → restart at RESTART_STEP
-		expect(RESTART_STEP).toBe("name");
-		// After restart, nextStep from name follows normal order
-		expect(nextStep(RESTART_STEP)).toBe("role");
-	});
-});
-
-// ─── resume from persisted step ───────────────────────────────────────────────
-
-describe("resume from persisted step", () => {
-	it("each step name in STEPS is a valid SetupStep string", () => {
-		for (const s of STEPS) {
-			// getQuestion must not throw for any persisted step value
-			expect(() => getQuestion(s)).not.toThrow();
+	it("Shuffle changes every one of the four, round after round", () => {
+		let before = lookChoices("recruit-1", "ci", 0);
+		for (let round = 1; round < 20; round++) {
+			const after = lookChoices("recruit-1", "ci", round);
+			after.forEach((l, i) => {
+				expect(l.color, `round ${round}, look ${i}`).not.toBe(before[i].color);
+				expect(l.eyes, `round ${round}, look ${i}`).not.toBe(before[i].eyes);
+			});
+			before = after;
 		}
 	});
 
-	it("resuming mid-flow: nextStep from role reaches summary in 2 advances", () => {
-		let step: SetupStep | "done" = "role";
-		let advances = 0;
-		while (step !== "done" && step !== "summary") {
-			step = nextStep(step as SetupStep);
-			advances++;
-		}
-		expect(advances).toBe(2); // role→project→summary
-		expect(step).toBe("summary");
+	it("is a question with four named options and no text box", () => {
+		const q = getQuestion("look", { ...ctx, looks: lookChoices("recruit-1", "ci") });
+		expect(q.options.map((o) => o.id)).toEqual(["look:0", "look:1", "look:2", "look:3"]);
+		expect(q.looks).toHaveLength(4);
+		expect(q.input).toBeUndefined();
 	});
 });
 
-// ─── typing delay ─────────────────────────────────────────────────────────────
-
-describe("typingDelay", () => {
-	it("returns a value in [800, 1200] ms", () => {
-		for (let i = 0; i < 20; i++) {
-			const d = typingDelay(Math.random());
-			expect(d).toBeGreaterThanOrEqual(800);
-			expect(d).toBeLessThanOrEqual(1200);
-		}
-	});
-
-	it("is deterministic given the same seed", () => {
-		expect(typingDelay(0.5)).toBe(typingDelay(0.5));
-	});
-});
-
-// The summary is one catalog sentence per case: word order belongs to the language, and the bold runs are still the
-// name and the project wherever the sentence puts them.
-describe("summary in another language", () => {
-	it("follows the catalog sentence and still bolds the name and the project", async () => {
-		await inLocale("pt-BR", () => {
-			const role = roleKeyToText("A");
-			const parts = summaryText({ name: "Jorge", roleText: role, project: "atlas", mode: "ask" });
-			expect(parts.filter((p) => p.bold).map((p) => p.text)).toEqual(["Jorge", "atlas", "Perguntar"]);
-			const plain = parts.map((p) => p.text).join("");
-			expect(plain).not.toContain("\u2063");
-			expect(plain).toBe(
-				m.crew_workspace_setup_summary_project({
-					name: "Jorge",
-					role: role.charAt(0).toLowerCase() + role.slice(1),
-					project: "atlas",
-					mode: "Perguntar",
-				}),
+describe("the crewmate answers in its own voice", () => {
+	it("says the same line for the same seed and has several lines to rotate through", () => {
+		expect(reaction("name", "s1", { name: "Carlos" })).toBe(reaction("name", "s1", { name: "Carlos" }));
+		for (const kind of ["role", "name", "project", "look"]) {
+			const lines = new Set(
+				Array.from({ length: 40 }, (_, i) =>
+					reaction(kind, `seed${i}`, { name: "Carlos", project: "me/atlas" }),
+				),
 			);
-		});
+			expect(lines.size, kind).toBeGreaterThan(1);
+		}
+		expect(reaction("name", "s1", { name: "Carlos" })).toContain("Carlos");
+		expect(reaction("project", "s1", { project: "me/atlas" })).toContain("me/atlas");
 	});
 
-	it("builds the questions and options in the language of the moment", async () => {
-		const english = getQuestion("role").options.map((o) => o.title);
-		const other = await inLocale("pt-BR", () => getQuestion("role").options.map((o) => o.title));
-		expect(other).not.toEqual(english);
-		expect(other).toEqual(
-			await inLocale("pt-BR", () => [
-				m.crew_workspace_setup_role_review_title(),
-				m.crew_workspace_setup_role_ci_title(),
-				m.crew_workspace_setup_role_changelog_title(),
-				m.crew_workspace_setup_something_else(),
-			]),
-		);
+	it("speaks first person, in the person's language", async () => {
+		const pt = await inLocale("pt-BR", () => ({
+			role: getQuestion("role", ctx).text,
+			name: getQuestion("name", ctx).text,
+			look: getQuestion("look", { ...ctx, looks: [] }).text,
+			project: getQuestion("project", ctx).text,
+		}));
+		expect(pt).toEqual({
+			role: "Oi! Vou entrar na sua crew. O que eu vou fazer?",
+			name: "E como você quer me chamar?",
+			look: "Que tal eu ser assim? Escolhe um visual.",
+			project: "Em qual projeto eu trabalho?",
+		});
+	});
+});
+
+describe("engines", () => {
+	it("starts on the engine the click named, else the server's usual one, else the first ready, only if ready", () => {
+		expect(pickEngine(["omp", "claude"], "claude", "omp")).toBe("claude");
+		expect(pickEngine(["omp", "claude"], "codex", "claude")).toBe("claude");
+		expect(pickEngine(["omp", "claude"], undefined, undefined)).toBe("omp");
+		expect(pickEngine([])).toBe("");
+	});
+
+	it("lets every built-in engine ask first (a gated one asks through hostd's hook), so its mode is the person's", () => {
+		for (const id of ["omp", "claude", "codex", "opencode"]) expect(canAskFirst(id)).toBe(true);
 	});
 });

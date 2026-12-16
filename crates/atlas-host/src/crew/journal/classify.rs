@@ -46,6 +46,9 @@ pub(crate) const MAX_SUMMARY: usize = 200;
 /// The action of a `delegate` call (`crew::delegation`): it makes a task for another crewmate, which repeating makes twice.
 pub(crate) const DELEGATE: &str = "delegate";
 
+/// The action of a call of a tool of an external MCP server that the owner did not mark `read` (`crew::capability`).
+pub(crate) const MCP: &str = "mcp";
+
 /// `delegate to <crewmate>: <objective>` for a call of the atlas MCP server's `delegate` tool (the tool's name, whatever
 /// prefix its engine gives it, and its `to` and `objective`), else `None`.
 fn delegation_summary(call: &Call) -> Option<String> {

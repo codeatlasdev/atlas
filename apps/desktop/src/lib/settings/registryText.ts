@@ -151,7 +151,8 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"crew#0#1": () => m.settings_registry_crew_group_github(),
 	"crew#0#2": () => m.crew_settings_behaviour_card_short_replies(),
 	"crew#0#3": () => m.crew_voice_settings_title(),
-	"crew#0#4": () => m.settings_agents_crew_onboarding(),
+	"crew#0#4": () => m.crew_settings_celebrations_title(),
+	"crew#0#5": () => m.settings_agents_crew_onboarding(),
 };
 
 /** Row text by row id. */
@@ -866,6 +867,12 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		description: m.settings_registry_crew_dictation_key_description,
 		keywords:
 			"voice dictate dictation microphone mic speech talk hold tap shortcut ditar ditado microfone voz fala segurar atalho",
+	},
+	"crew-celebrations": {
+		label: m.crew_settings_celebrations_label,
+		description: m.settings_registry_crew_celebrations_description,
+		keywords:
+			"celebrate celebration confetti hat hop animation face done comemorar comemoração confete chapéu animação rosto",
 	},
 	"crew-onboarding": {
 		label: m.settings_agents_crew_replay_onboarding,

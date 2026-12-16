@@ -2,6 +2,7 @@
   "crewmate_in_default_group": {
     "agent": "claude",
     "approval": "auto",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-c",
     "mode": "bypass",
     "name": "Cy",
@@ -17,6 +18,7 @@
     "agent": "claude",
     "approval": "auto",
     "group": "group-fixture-a",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-a",
     "mode": "bypass",
     "name": "Aria",
@@ -53,7 +55,8 @@
     "projects": [
       "https://github.com/acme/alpha"
     ],
-    "status": "active"
+    "status": "active",
+    "teams": []
   },
   "group_instructions": {
     "id": "group-fixture-a",
@@ -82,7 +85,8 @@
         "projects": [
           "https://github.com/acme/alpha"
         ],
-        "status": "active"
+        "status": "active",
+        "teams": []
       },
       {
         "created_at": 1700000000,
@@ -91,7 +95,8 @@
         "members": [],
         "name": "Beta",
         "projects": [],
-        "status": "active"
+        "status": "active",
+        "teams": []
       }
     ]
   },
@@ -116,11 +121,23 @@
     "projects": [
       "https://github.com/acme/alpha"
     ],
-    "status": "paused"
+    "status": "paused",
+    "teams": []
   },
   "group_secrets": {
     "names": [
       "GITHUB_TOKEN"
+    ],
+    "secrets": [
+      {
+        "allow_print": false,
+        "created_at": 1700000000,
+        "leases": 0,
+        "mode": "lease",
+        "name": "GITHUB_TOKEN",
+        "revoked": false,
+        "scope": "group"
+      }
     ]
   },
   "refusal_not_empty": {
@@ -135,6 +152,7 @@
     "agent": "claude",
     "approval": "auto",
     "group": "group-fixture-a",
+    "hook_task_unbound": true,
     "id": "crewmate-fixture-b",
     "mode": "bypass",
     "name": "Bo",

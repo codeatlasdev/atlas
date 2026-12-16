@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
@@ -23,17 +24,23 @@ import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
+import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/features/crew/ops/crew_resources_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crewmate_usage_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/routines_section.dart';
 import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 import 'package:atlas_mobile/features/crew/profile/automations_section.dart';
 import 'package:atlas_mobile/features/crew/profile/github_card.dart';
+import 'package:atlas_mobile/features/crew/org/org_calls.dart';
+import 'package:atlas_mobile/features/crew/org/org_edit_sheet.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_dialogs.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_header.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
+import 'package:atlas_mobile/features/crew/profile/tools_section.dart';
+import 'package:atlas_mobile/features/crew/profile/secrets_section.dart';
 import 'package:atlas_mobile/features/crew/widgets/github_device_login.dart';
 
 class CrewmateProfileScreen extends ConsumerStatefulWidget {
@@ -409,6 +416,33 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       ],
                     ),
 
+                    if (ref
+                            .watch(hostInfoProvider(widget.device))
+                            .value
+                            ?.hasCapabilities ??
+                        false)
+                      ToolsSection(
+                        device: widget.device,
+                        crewmateId: widget.crewmateId,
+                        crewmateName: crewmate.name,
+                      ),
+
+                    // Team, manager and charter (#698): only on a crew server that has them.
+                    if (ref.watch(orgSupportedProvider(widget.device)))
+                      ProfileGroup(
+                        children: [
+                          ProfileRow(
+                            icon: Icons.account_tree_outlined,
+                            label: context.l10n.mobile_crew_org_edit_row,
+                            onTap: () => showOrgEditSheet(
+                              context,
+                              device: widget.device,
+                              crewmateId: widget.crewmateId,
+                            ),
+                          ),
+                        ],
+                      ),
+
                     ProfileGroup(
                       title: 'How it works',
                       children: [
@@ -438,6 +472,13 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             ],
                           ),
                         ),
+                        if (crewmate.engineKind == 'agui')
+                          ProfileRow(
+                            child: AguiAgentRow(
+                              device: widget.device,
+                              crewmateId: widget.crewmateId,
+                            ),
+                          ),
                         ProfileRow(
                           label: 'Short replies',
                           child: ShortRepliesRow(
@@ -450,6 +491,27 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                                 'short_replies': val,
                               });
                               ref.invalidate(crewProvider(widget.device));
+                            },
+                          ),
+                        ),
+                        ProfileRow(
+                          label: 'Containers',
+                          child: Switch(
+                            value: crewmate.containers,
+                            onChanged: (on) async {
+                              try {
+                                await setCrewmateContainers(
+                                  ref,
+                                  widget.device,
+                                  widget.crewmateId,
+                                  on,
+                                );
+                              } on HostRefusal catch (e) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showSnackBar(SnackBar(content: Text(e.text)));
+                              }
                             },
                           ),
                         ),
@@ -493,6 +555,16 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       const SizedBox(height: Space.lg),
                     ],
 
+                    if (ref
+                            .watch(hostInfoProvider(widget.device))
+                            .value
+                            ?.hasSecrets ??
+                        false)
+                      SecretsSection(
+                        device: widget.device,
+                        crewmateId: widget.crewmateId,
+                      ),
+
                     ProfileGroup(
                       title: 'Activity',
                       children: [
@@ -518,6 +590,22 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             ),
                           ),
                         ),
+                        if (ref
+                                .watch(hostInfoProvider(widget.device))
+                                .value
+                                ?.hasResources ??
+                            false)
+                          ProfileRow(
+                            icon: Icons.speed_rounded,
+                            label: context.l10n.mobile_crew_resources_title,
+                            onTap: () => _open(
+                              CrewResourcesScreen(
+                                device: widget.device,
+                                crewmateId: widget.crewmateId,
+                                name: crewmate.name,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
 

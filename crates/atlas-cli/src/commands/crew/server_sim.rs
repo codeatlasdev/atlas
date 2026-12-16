@@ -83,7 +83,7 @@ impl Sim {
     }
 
     /// Link the real `name` of this machine into the closed PATH (no-op when this machine has none).
-    fn link_real(&self, name: &str) {
+    pub fn link_real(&self, name: &str) {
         for dir in ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"] {
             let src = Path::new(dir).join(name);
             if src.exists() {

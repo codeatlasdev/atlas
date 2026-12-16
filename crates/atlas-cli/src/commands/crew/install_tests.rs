@@ -154,6 +154,92 @@ fn a_retry_with_a_staged_binary_left_over_still_keeps_the_first_prev() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// #1049: after a rollback the inode a still-running helper executes is named `atlas.prev`; the next update copied
+// over it and failed with "Text file busy". The backup must go to a new name and be renamed into place.
+// ---------------------------------------------------------------------------------------------
+
+/// Kills the process it holds when the test ends, pass or fail.
+struct Reaper(Option<std::process::Child>);
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.0 {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+#[test]
+fn a_swap_replaces_an_atlas_prev_that_is_still_executing_without_writing_into_it() {
+    let sim = Sim::new();
+    sim.install_atlas("lib/atlas-crew/atlas", OLD, true);
+    sim.install_atlas("lib/atlas-crew/atlas.new", NEW, true);
+    sim.write("var/lib/atlas-crew/.keep", b"");
+    // A real executable that stays alive, like a helper started from the binary now named atlas.prev.
+    let sleep = ["/bin/sleep", "/usr/bin/sleep"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists())
+        .expect("a sleep binary");
+    let prev = sim.path("lib/atlas-crew/atlas.prev");
+    std::fs::copy(sleep, &prev).unwrap();
+    // A second name for the same inode: what the running process holds, and what must stay as it was.
+    let held = sim.path("lib/atlas-crew/held");
+    std::fs::hard_link(&prev, &held).unwrap();
+    let before = std::fs::read(&held).unwrap();
+    let child = std::process::Command::new(&held).arg("60").spawn();
+    // Linux is where the kernel refuses a write into a running binary: there the process must really be running.
+    assert!(
+        child.is_ok() || !cfg!(target_os = "linux"),
+        "{:?}",
+        child.as_ref().err()
+    );
+    let running = Reaper(child.ok());
+
+    let r = sim.run(&binary::swap_script(1), b"");
+    drop(running);
+    assert_eq!(r.code, Some(0), "{}\n{}", r.stdout, r.stderr);
+    assert_eq!(version_of(&sim, "lib/atlas-crew/atlas.prev"), OLD);
+    assert_eq!(
+        std::fs::read(&held).unwrap(),
+        before,
+        "the executing file was written into instead of replaced"
+    );
+}
+
+// The helpers hold the binary they started from: after a rollback (which flips the files) they restart too, like
+// after an update, so the next swap never meets an executing atlas.prev.
+#[test]
+fn a_rollback_restarts_the_helpers_before_hostd() {
+    let sim = Sim::new();
+    sim.install_atlas("lib/atlas-crew/atlas", NEW, true);
+    sim.install_atlas("lib/atlas-crew/atlas.prev", OLD, true);
+    sim.write("var/lib/atlas-crew/.keep", b"");
+    let r = sim.run(&binary::rollback_script(1), b"");
+    assert_eq!(r.code, Some(0), "{}\n{}", r.stdout, r.stderr);
+    let log = sim.read("log/systemctl");
+    let helpers = log
+        .find("try-restart atlas-crew-spawn.service atlas-crew-provision.service")
+        .unwrap_or_else(|| panic!("helpers not restarted: {log}"));
+    assert!(
+        helpers < log.find("systemctl restart atlas-crew\n").unwrap(),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_failed_update_restarts_the_helpers_again_after_restoring_the_binary() {
+    let sim = Sim::new();
+    sim.install_atlas("lib/atlas-crew/atlas", OLD, true);
+    sim.install_atlas("lib/atlas-crew/atlas.new", NEW, false);
+    sim.write("var/lib/atlas-crew/.keep", b"");
+    let r = sim.run(&binary::swap_script(1), b"");
+    assert_eq!(r.code, Some(3), "{}\n{}", r.stdout, r.stderr);
+    let log = sim.read("log/systemctl");
+    let needle = "try-restart atlas-crew-spawn.service atlas-crew-provision.service";
+    assert_eq!(log.matches(needle).count(), 2, "{log}");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Gap 7: one preflight probe listing EVERY missing tool with a package hint, and a real systemd check.
 // ---------------------------------------------------------------------------------------------
 
@@ -490,8 +576,8 @@ fn every_unit_atlas_owns_is_unmasked_by_the_install_actions() {
         .collect();
     assert_eq!(
         units.len(),
-        5,
-        "the spawn and provision sockets and services, and the egress oneshot"
+        7,
+        "the spawn and provision sockets and services, and the egress, net and net-docker oneshots"
     );
     for (file, contents) in &units {
         let name = file.rsplit('/').next().unwrap();

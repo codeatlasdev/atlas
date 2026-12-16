@@ -4,8 +4,9 @@
 	 * question, pick an option, sign in to the engine, approve an automation, or decide on work Atlas's guards refused. One card, one header and one
 	 * Cancel path for every kind; the free-text kinds share ActionTextAnswer.
 	 */
-	import { Button } from "@codeatlasdev/ui";
+	import { Button, Spinner } from "@codeatlasdev/ui";
 	import type { TaskAction } from "#lib/crew.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { describeTrigger } from "#lib/crew/automations.ts";
 	import { budgetDetail, budgetTitle } from "#lib/crew/budget.ts";
@@ -19,6 +20,7 @@
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import TaskImages from "./TaskImages.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import { dateTime } from "#lib/i18n/fmt.ts";
 
 	interface Props {
 		/** The task's images (`Task.attachments`); the card shows the agent's. */
@@ -44,6 +46,10 @@
 	const polling = $derived(githubCrew.isPolling(hostKey));
 	const status = $derived(githubCrew.statuses.get(hostKey));
 	const submitting = $derived(chat.actionSubmitting.has(taskId));
+
+	/** An after-crewmate automation holds the crewmate's id: the name people know. */
+	const crewmateNameOf = (id: string) =>
+		crew.servers.find((s) => s.key === hostKey)?.crewmates.find((c) => c.id === id)?.name;
 
 	const answer = (value: string) => void chat.answerAction(taskId, crewmateId, value);
 	const cancel = () => void chat.cancelAction(taskId, crewmateId);
@@ -81,13 +87,24 @@
 			<GithubDeviceFlow {flow} {polling} oncancel={() => githubCrew.stopPolling(hostKey)} />
 		{:else}
 			<div class="action-btns">
-				<Button size="sm" onclick={() => void githubCrew.startLogin(hostKey)}>
-					{m.crew_chat_task_action_card_connect()}
+				<Button
+					size="sm"
+					disabled={githubCrew.isStarting(hostKey)}
+					onclick={() => void githubCrew.startLogin(hostKey)}
+				>
+					{#if githubCrew.isStarting(hostKey)}
+						<Spinner size={12} />{m.crew_workspace_github_accounts_connecting()}
+					{:else}
+						{m.crew_chat_task_action_card_connect()}
+					{/if}
 				</Button>
 				<Button variant="ghost" size="sm" onclick={cancel}>
 					{m.crew_chat_task_action_card_cancel_task()}
 				</Button>
 			</div>
+			{#if githubCrew.errors.get(hostKey)}
+				<div class="action-reason" role="status">{githubCrew.errors.get(hostKey)}</div>
+			{/if}
 		{/if}
 	{:else if action.kind === "provide_secret"}
 		<div class="action-title">{action.label}</div>
@@ -151,7 +168,7 @@
 	{:else if action.kind === "add_trigger"}
 		<div class="action-title">{m.crew_chat_task_action_card_wants_to_add_automation({ crewmateName })}</div>
 		<div class="action-reason">{action.reason}</div>
-		<div class="action-detail">{describeTrigger(action.trigger)}</div>
+		<div class="action-detail">{describeTrigger(action.trigger, undefined, crewmateNameOf)}</div>
 		{#if action.prompt}
 			<div class="action-reason">{action.prompt}</div>
 		{/if}
@@ -165,6 +182,14 @@
 		<div class="action-title">{m.crew_unknown_update()}</div>
 		<div class="action-btns">
 			<Button variant="ghost" size="sm" onclick={cancel}>{m.common_action_cancel()}</Button>
+		</div>
+	{:else if action.kind === "approval"}
+		<div class="action-title">{m.crew_chat_task_action_card_approval_title({ tool: action.tool })}</div>
+		<div class="action-reason">
+			{m.crew_chat_task_action_card_approval_body({ time: dateTime(action.expires_at * 1000) })}
+		</div>
+		<div class="action-btns">
+			<Button variant="ghost" size="sm" onclick={cancel}>{m.crew_chat_task_action_card_cancel_task()}</Button>
 		</div>
 	{:else if action.kind === "unattended_engine"}
 		<div class="action-title">{m.crew_chat_task_action_card_unattended_title({ engine: action.engine })}</div>

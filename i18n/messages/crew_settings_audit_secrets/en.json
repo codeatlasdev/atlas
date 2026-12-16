@@ -1,0 +1,13 @@
+{
+	"crew_settings_audit_secrets_group": "Secrets",
+	"crew_settings_audit_secrets_kind_denied": "Secret refused",
+	"crew_settings_audit_secrets_kind_mode_changed": "Secret delivery changed",
+	"crew_settings_audit_secrets_kind_read": "Secret read",
+	"crew_settings_audit_secrets_kind_restored": "Secret restored",
+	"crew_settings_audit_secrets_kind_revoked": "Secret revoked",
+	"crew_settings_audit_secrets_line_denied": "Refused {name} for task {task}: {reason}",
+	"crew_settings_audit_secrets_line_mode_changed": "Moved {name} from {from} to {to}",
+	"crew_settings_audit_secrets_line_read": "Read {name} for task {task} ({via})",
+	"crew_settings_audit_secrets_line_restored": "Restored secret {name}",
+	"crew_settings_audit_secrets_line_revoked": "Revoked secret {name}"
+}

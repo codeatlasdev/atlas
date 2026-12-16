@@ -33,6 +33,10 @@ updates:
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "gdkwayland-sys"
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # rustls 0.23.48 deprecates `ring::default_provider()` and offers no other ring provider; the aws-lc-rs one needs a
+      # C toolchain on the Windows, musl, iOS and Android builds. Stay on 0.23.46 until ring has a supported path.
+      - dependency-name: "rustls"
+        versions: [">=0.23.48"]
   # Every bun project (bun.lock): the root, the desktop frontend, the website, the film studio, the i18n tooling.
   - package-ecosystem: bun
     directories: ["/", "/apps/desktop", "/site", "/studio", "/scripts/i18n"]

@@ -4,6 +4,7 @@
 library;
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -12,8 +13,14 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 class CrewmatePendingApproval {
   final String req;
   final String? toolName;
+
+  /// Null when the event left the input out because it was too large ([inputOmitted] says so, and `agent_approval_input` reads
+  /// it).
   final dynamic toolInput;
   final String paneKey;
+
+  /// hostd's own word that the input was left out (never the shape of [toolInput]): its size and digest.
+  final ApprovalInputOmitted? inputOmitted;
 
   /// Set when a rail forced the question (protected path, a task that never auto-runs): no mode removes it, and
   /// "Allow for this task" does not apply to it.
@@ -26,15 +33,23 @@ class CrewmatePendingApproval {
   final String? ruleId;
   final bool reaskedAfterRestart;
 
+  /// The run ended at this call and nothing runs while it waits: the task continues when it is answered. `expiresAt` is
+  /// when an unanswered call ends the task (unix seconds), null from a server before durable approvals.
+  final bool suspended;
+  final int? expiresAt;
+
   const CrewmatePendingApproval({
     required this.req,
     this.toolName,
     this.toolInput,
     required this.paneKey,
+    this.inputOmitted,
     this.rail,
     this.actionHash,
     this.ruleId,
     this.reaskedAfterRestart = false,
+    this.suspended = false,
+    this.expiresAt,
   });
 
   /// The task the question belongs to: the last part of `crew:<crewmate>:<task>`, null for another shape.
@@ -49,10 +64,13 @@ class CrewmatePendingApproval {
         toolName: j['tool_name'] as String?,
         toolInput: j['tool_input'],
         paneKey: j['pane_key'] as String? ?? '',
+        inputOmitted: ApprovalInputOmitted.tryParse(j['tool_input_omitted']),
         rail: ApprovalRail.tryParse(j['rail']),
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
         reaskedAfterRestart: j['reasked_after_restart'] == true,
+        suspended: j['suspended'] == true,
+        expiresAt: (j['expires_at'] as num?)?.toInt(),
       );
 }
 
@@ -156,6 +174,12 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The `info.caps` entry of a crew server with CPU, disk and heavy-job limits (`crew_resources`, #710).
+const resourcesCap = 'crew_resources';
+
+/// The server has secrets as leases (`crewmate_secrets`, `crew_secret_revoke`, #705).
+const secretsCap = 'crew_secrets';
+
 /// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
 /// `budget` card, `crewmate_budget_raise`, #692).
 const crewBudgetCap = 'crew_budget';
@@ -219,7 +243,10 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
+    this.hookTaskUnbound = false,
+    this.engineKind,
     this.overBudget = false,
     this.budget,
     this.runningTask,
@@ -233,10 +260,15 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.containers = false,
+    this.org,
   });
   final String id;
   final String name;
   final String role;
+
+  /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
+  final bool containers;
 
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
@@ -244,6 +276,9 @@ class CrewmateEntry {
 
   /// The crew group it is in (#804); null for the default group and on a crew server before groups.
   final String? group;
+
+  /// Its team, manager and charter (#698); null while it has none, and on a crew server before teams.
+  final CrewmateOrg? org;
   final String agent;
 
   /// What it may run without asking. Changes with `crewmate_set_approval`; every client sees it live.
@@ -287,8 +322,18 @@ class CrewmateEntry {
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
 
+  /// Its engine does not run in a configuration directory hostd owns (the root helper is older than hostd): tasks that are not the owner's
+  /// wait for the opt-in. A warning is shown.
+  final bool engineUnsealed;
+
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
+
+  /// Its hook calls are tied to a task only by a token that ends with the task (it does not run as its own Linux user).
+  final bool hookTaskUnbound;
+
+  /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
+  final String? engineKind;
 
   /// A daily limit of its budget is used up: new tasks wait on a card (#692).
   final bool overBudget;
@@ -320,8 +365,12 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
+    hookTaskUnbound: j['hook_task_unbound'] as bool? ?? false,
+    engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
+    containers: (j['limits'] as Map?)?['containers'] == true,
     budget: j['budget'] == null
         ? null
         : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),
@@ -352,6 +401,7 @@ class CrewmateEntry {
     spokenReplies: j['spoken_replies'] == true,
     look: (j['look'] as Map?)?.cast<String, dynamic>(),
     group: j['group'] as String?,
+    org: CrewmateOrg.tryParse(j['org']),
   );
 }
 

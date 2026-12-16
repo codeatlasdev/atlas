@@ -18,7 +18,11 @@ class LimitsFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final c = AtlasColors.of(context);
-    Widget number(TextEditingController controller, String label) => Expanded(
+    Widget number(
+      TextEditingController controller,
+      String label, {
+      String? hint,
+    }) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -28,7 +32,7 @@ class LimitsFields extends StatelessWidget {
             controller: controller,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
-              hintText: l.mobile_crew_limits_none,
+              hintText: hint ?? l.mobile_crew_limits_none,
               hintStyle: TextStyle(color: c.faint),
               isDense: true,
             ),
@@ -55,6 +59,28 @@ class LimitsFields extends StatelessWidget {
             const SizedBox(width: Space.md),
             number(draft.maxPerHour, l.mobile_crew_limits_per_hour),
           ],
+        ),
+        const SizedBox(height: Space.md),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            number(
+              draft.maxQueued,
+              l.mobile_crew_limits_queued,
+              hint: draft.defaultQueued == null
+                  ? l.mobile_crew_limits_queued_default_none
+                  : l.mobile_crew_limits_queued_default_one,
+            ),
+            const SizedBox(width: Space.md),
+            // Keeps the field above the width of the two fields over it.
+            const Spacer(),
+          ],
+        ),
+        const SizedBox(height: Space.sm),
+        Text(
+          l.mobile_crew_limits_queued_hint,
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: c.faint),
         ),
         if (draft.hasMissedPolicy) ...[
           const SizedBox(height: Space.md),

@@ -237,6 +237,27 @@ fn install_argv(
     a
 }
 
+/// argv of `atlas crew update <target> [--rollback] [--sudo-password-stdin] [--port N] [--identity KEY]`. No
+/// `--version`: the update brings the server to this app's own `atlas`, which is the version the row compares with.
+fn update_argv(
+    target: &str,
+    port: Option<u16>,
+    with_password: bool,
+    rollback: bool,
+    identity: Option<&str>,
+) -> Vec<String> {
+    let mut a: Vec<String> = ["crew", "update", target].map(String::from).into();
+    if rollback {
+        a.push("--rollback".into());
+    }
+    if with_password {
+        a.push("--sudo-password-stdin".into());
+    }
+    push_port(&mut a, port);
+    push_identity(&mut a, identity);
+    a
+}
+
 /// argv of `atlas crew browsers <verb> <target> [--sudo-password-stdin] [--port N] [--identity KEY]`.
 fn browsers_argv(
     verb: &str,
@@ -246,6 +267,34 @@ fn browsers_argv(
     identity: Option<&str>,
 ) -> Vec<String> {
     let mut a: Vec<String> = ["crew", "browsers", verb, target].map(String::from).into();
+    if with_password {
+        a.push("--sudo-password-stdin".into());
+    }
+    push_port(&mut a, port);
+    push_identity(&mut a, identity);
+    a
+}
+
+/// argv of `atlas crew toolchain sync <target> --channel C [--component X]… [--target T]… [--sudo-password-stdin] [--port N]
+/// [--identity KEY]`: the names are hostd's (`crew_toolchain_status`), and the CLI checks them again.
+fn toolchain_sync_argv(
+    target: &str,
+    port: Option<u16>,
+    with_password: bool,
+    identity: Option<&str>,
+    channel: &str,
+    components: &[String],
+    targets: &[String],
+) -> Vec<String> {
+    let mut a: Vec<String> = ["crew", "toolchain", "sync", target, "--channel", channel]
+        .map(String::from)
+        .into();
+    for c in components {
+        a.extend(["--component".into(), c.clone()]);
+    }
+    for t in targets {
+        a.extend(["--target".into(), t.clone()]);
+    }
     if with_password {
         a.push("--sudo-password-stdin".into());
     }
@@ -363,6 +412,28 @@ pub async fn crew_server_install(
     run_streamed(app, argv, sudo_password, "atlas crew install").await
 }
 
+/// `atlas crew update <target>`, streaming each line as `crew://install-line` like the install. `rollback` restores
+/// the binary the last update kept. `target` is the admin address (the account that can `sudo`); the password goes
+/// to the CLI's stdin, never argv.
+#[tauri::command]
+pub async fn crew_server_update(
+    app: AppHandle,
+    target: String,
+    port: Option<u16>,
+    sudo_password: Option<String>,
+    identity: Option<String>,
+    rollback: Option<bool>,
+) -> Result<(), ConnectError> {
+    let argv = update_argv(
+        &target,
+        port,
+        sudo_password.is_some(),
+        rollback.unwrap_or(false),
+        identity.as_deref(),
+    );
+    run_streamed(app, argv, sudo_password, "atlas crew update").await
+}
+
 /// What `atlas crew browsers status` found: `ready` when nothing is missing, else one `problems` line per
 /// missing piece, as the CLI wrote them (`node: Node 18.19.1 found, need >= 20 …`).
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -472,6 +543,33 @@ pub async fn crew_browsers_install(
         identity.as_deref(),
     );
     run_streamed(app, argv, sudo_password, "atlas crew browsers install")
+        .await
+        .map_err(|e| e.detail)
+}
+
+/// `atlas crew toolchain sync <target> --channel …`, streaming each line as `crew://install-line` like the browsers' install.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn crew_toolchain_sync(
+    app: AppHandle,
+    target: String,
+    port: Option<u16>,
+    sudo_password: Option<String>,
+    identity: Option<String>,
+    channel: String,
+    components: Vec<String>,
+    targets: Vec<String>,
+) -> Result<(), String> {
+    let argv = toolchain_sync_argv(
+        &target,
+        port,
+        sudo_password.is_some(),
+        identity.as_deref(),
+        &channel,
+        &components,
+        &targets,
+    );
+    run_streamed(app, argv, sudo_password, "atlas crew toolchain sync")
         .await
         .map_err(|e| e.detail)
 }
@@ -1031,6 +1129,79 @@ mod tests {
                 "2222",
                 "--browsers"
             ])
+        );
+    }
+
+    // The desktop's update is the CLI's own `crew update`: the password flag only when one was typed, rollback only
+    // when asked, the key by path, port 22 left out.
+    #[test]
+    fn update_sends_the_flags_the_cli_parses_and_never_a_password() {
+        assert_eq!(
+            update_argv("ubuntu@srv", None, false, false, None),
+            argv(&["crew", "update", "ubuntu@srv"])
+        );
+        let a = update_argv("ubuntu@srv", Some(2222), true, true, Some("/k/id work"));
+        assert_eq!(
+            a,
+            argv(&[
+                "crew",
+                "update",
+                "ubuntu@srv",
+                "--rollback",
+                "--sudo-password-stdin",
+                "--port",
+                "2222",
+                "--identity",
+                "/k/id work"
+            ])
+        );
+        assert!(
+            !update_argv("ubuntu@srv", Some(22), false, false, Some(""))
+                .contains(&"--identity".into())
+        );
+        assert!(
+            !update_argv("ubuntu@srv", Some(22), false, false, None).contains(&"--port".into())
+        );
+    }
+
+    // What the toolchain row sends is a command the CLI parses: every name of the pin is its own flag, the password
+    // goes through stdin, never argv.
+    #[test]
+    fn toolchain_sync_names_every_part_of_the_pin_and_keeps_the_password_off_argv() {
+        let a = toolchain_sync_argv(
+            "ubuntu@srv",
+            Some(2222),
+            true,
+            Some("/k/id"),
+            "1.100.0",
+            &["rustfmt".into(), "clippy".into()],
+            &["aarch64-apple-darwin".into()],
+        );
+        assert_eq!(
+            a,
+            argv(&[
+                "crew",
+                "toolchain",
+                "sync",
+                "ubuntu@srv",
+                "--channel",
+                "1.100.0",
+                "--component",
+                "rustfmt",
+                "--component",
+                "clippy",
+                "--target",
+                "aarch64-apple-darwin",
+                "--sudo-password-stdin",
+                "--port",
+                "2222",
+                "--identity",
+                "/k/id",
+            ])
+        );
+        assert_eq!(
+            toolchain_sync_argv("u@h", None, false, None, "stable", &[], &[]),
+            argv(&["crew", "toolchain", "sync", "u@h", "--channel", "stable"])
         );
     }
 

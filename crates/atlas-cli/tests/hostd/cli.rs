@@ -90,7 +90,7 @@ async fn real_daemon_pid(dir: &Path) -> Pid {
             && let Ok(i) = c.call("info", json!({})).await
             && i["version"] == env!("CARGO_PKG_VERSION")
         {
-            return Pid(i["pid"].as_u64().unwrap() as u32);
+            return Pid::of(i["pid"].as_u64().unwrap(), dir);
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

@@ -2,6 +2,7 @@
 //! and reports through the hook endpoint; the runner watches its status and its exit.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::action::{
     answer_accepted, continuation_prompt, finish_unanswered, park_task, parse_atlas_action_for,
@@ -12,6 +13,8 @@ use super::outcome::{audit_task, broadcast_task, finish_task, persist, wait_for_
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::recovered_wait;
 use super::summary::maybe_summarize;
+#[cfg(all(test, unix))]
+use super::testing::TEST_PAUSE_BEFORE_REGISTER;
 #[cfg(test)]
 use super::testing::{TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN};
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
@@ -48,13 +51,29 @@ fn stopped_by_shutdown(outcome: &Result<String, String>) -> bool {
     matches!(outcome, Err(e) if e == SHUTTING_DOWN)
 }
 
-pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
+/// `adopted`: the agent a live upgrade left running for this task (`handoff`). The run takes it up where it is: it is not
+/// started again and the task is not prepared as a fresh start (its work tree is what the agent is working in).
+pub(super) async fn run_one_pty(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    mut task: Task,
+    adopted: Option<Arc<Session>>,
+) {
     let pane_key = pane::key(&crewmate.id, &task.id);
+    // A tree that is there is the agent's work in progress: prepared as a resumed task, which never resets it, and still
+    // recorded as the run it is.
+    let was_resumed = task.resumed;
+    task.resumed |= adopted.is_some();
+    let prepared = prepare_task(hub, crewmate, &mut task).await;
+    task.resumed = was_resumed;
     let Some(Prepared {
         work_dir,
         prompt: full_prompt,
-    }) = prepare_task(hub, crewmate, &mut task).await
+    }) = prepared
     else {
+        if let Some(agent) = adopted {
+            agent.kill().await;
+        }
         return;
     };
 
@@ -62,7 +81,8 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
     let agent_env = load_agent_env(&hub.dir, &crewmate.agent);
 
     // A refusal parked when hostd stopped is decided by the owner's answer, not by running again.
-    if let Some(hub_arc) = hub.crew.hub_arc()
+    if adopted.is_none()
+        && let Some(hub_arc) = hub.crew.hub_arc()
         && super::gate::resume_refusal(&hub_arc, crewmate, &mut task).await
     {
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
@@ -71,7 +91,18 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
 
     // A task parked on an action when hostd stopped keeps waiting: the agent's last reply is the
     // `result` stored with the card, and the answer starts the next run as it would have before.
-    let (outcome, steps) = if recovered_wait(&task) {
+    let (outcome, steps) = if adopted.is_some() {
+        run_pty_inner(
+            hub,
+            crewmate,
+            &mut task,
+            &full_prompt,
+            &pane_key,
+            &work_dir,
+            adopted,
+        )
+        .await
+    } else if recovered_wait(&task) {
         (Ok(task.result.clone().unwrap_or_default()), vec![])
     } else if super::uncertain::before_run(hub, crewmate, &mut task)
         .await
@@ -81,7 +112,16 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     } else {
-        run_pty_inner(hub, crewmate, &mut task, &full_prompt, &pane_key, &work_dir).await
+        run_pty_inner(
+            hub,
+            crewmate,
+            &mut task,
+            &full_prompt,
+            &pane_key,
+            &work_dir,
+            None,
+        )
+        .await
     };
     if stopped_by_shutdown(&outcome) {
         return;
@@ -96,14 +136,16 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
         // Show what the agent said above the card while it waits (the card replaces the machine line).
-        task.result = Some(visible_reply(result_text)).filter(|s| !s.is_empty());
+        let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
+        task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
         park_task(hub, crewmate, &mut task, action.clone());
         match resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await {
             Some(answer) => {
                 answer_accepted(hub, crewmate, &mut task, &action, &answer);
                 let next = continuation_prompt(&full_prompt, result_text, &answer);
                 let (outcome2, steps2) =
-                    run_pty_inner(hub, crewmate, &mut task, &next, &pane_key, &work_dir).await;
+                    run_pty_inner(hub, crewmate, &mut task, &next, &pane_key, &work_dir, None)
+                        .await;
                 if stopped_by_shutdown(&outcome2) {
                     return;
                 }
@@ -134,6 +176,10 @@ async fn finish_summarized(
     agent_env: &BTreeMap<String, String>,
     work_dir: &str,
 ) {
+    // Whatever the agent printed, a leased value in it is `[secret:NAME]` before the guards, the summarizer, the spoken line
+    // and the stored reply see it (`conversation::settle_reply` does the same for a headless turn).
+    let scrub = |s: String| hub.crew.audit.scrubbed_full(&crewmate.id, &s);
+    let outcome = outcome.map(scrub).map_err(scrub);
     // A run that failed or was cancelled still leaves a tree, a branch and maybe a pull request to look at (a run that
     // succeeded gets its review in the gate, before the guards).
     if outcome.is_err() {
@@ -166,8 +212,48 @@ async fn finish_summarized(
     finish_task(hub, crewmate, task, final_outcome, steps);
 }
 
+/// Wait for the agent a live upgrade left running for `task` (`handoff`): the same wait as a fresh run's, with nothing to start.
+/// Its token and endpoint file came with it, so what it reports next is served as before.
+async fn wait_adopted(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &mut Task,
+    pane_key: &str,
+    session: Arc<Session>,
+) -> (Result<String, String>, Vec<Step>) {
+    // The agent runs, so it holds a slot like any other; it cannot wait for one (the task would show `queued`, and its hook calls
+    // are refused then), so it takes one over the limit if need be.
+    let _slot = super::slots::take_adopted(hub, &crewmate.id);
+    let agent_rx = hub.agents.subscribe();
+    let wall = crate::crew::budget::wall::guard(
+        hub,
+        &crewmate.id,
+        &task.id,
+        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+    );
+    // A `done` the agent posted while nobody listened (between the handoff and now) is in its stored status.
+    // Only one the agent posted after it started: the pane's status can be the `done` of an earlier run of the same task (a card
+    // answered, a second run on the same pane) that nothing has replaced yet.
+    let finished = hub.agents.status_of(pane_key).filter(|st| {
+        st.state == crate::agents::State::Done && st.updated_at > session.meta.started_ms()
+    });
+    let (outcome, steps) = match finished {
+        Some(st) => {
+            session.kill().await;
+            (Ok(st.last_message.unwrap_or_default()), task.steps.clone())
+        }
+        None => wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await,
+    };
+    drop(wall);
+    hub.sessions.lock().remove(&session.id);
+    if outcome.is_err() && hub.is_closing() {
+        return (Err(SHUTTING_DOWN.into()), vec![]);
+    }
+    (outcome, steps)
+}
+
 /// Spawn a PTY for the agent and wait for completion; returns (outcome, steps).
-/// Sets task state to Running, stores and broadcasts the update.
+/// Sets task state to Running, stores and broadcasts the update. `adopted`: the agent is already running, it is only waited for.
 async fn run_pty_inner(
     hub: &Hub,
     crewmate: &Crewmate,
@@ -175,13 +261,20 @@ async fn run_pty_inner(
     full_prompt: &str,
     pane_key: &str,
     work_dir: &str,
+    adopted: Option<Arc<Session>>,
 ) -> (Result<String, String>, Vec<Step>) {
+    if let Some(session) = adopted {
+        return wait_adopted(hub, crewmate, task, pane_key, session).await;
+    }
     let ctx = super::isolation::Ctx::of(hub, &crewmate.id);
     if let Err(e) = ctx.prepare(hub, &crewmate.id) {
         return (
             Err(format!("cannot prepare the crewmate's runtime files: {e}")),
             vec![],
         );
+    }
+    if let Err(e) = crate::crew::containers::ensure(hub, &crewmate.id).await {
+        return (Err(e), vec![]);
     }
     // Resolve the agent definition.
     let Some(agent_def) = atlas_core::agents::get(&crewmate.agent) else {
@@ -249,11 +342,18 @@ async fn run_pty_inner(
     // Per-agent env overrides from <dir>/agent-env/<agent>.env.
     req.env.extend(load_agent_env(&hub.dir, &crewmate.agent));
 
-    // An isolated agent reports to its own endpoint (a token that opens only its routes); the
-    // request's values win over `hook_env`'s defaults, which name the crew user's global endpoint.
-    req.env.extend(ctx.agent_env(hub, &crewmate.id));
+    // The agent reports to an endpoint of its own (a token that opens only its routes: the crewmate's, or this task's
+    // when the crewmate is not isolated); the request's values win over `hook_env`'s defaults, which name the global one.
+    req.env.extend(ctx.agent_env(hub, &crewmate.id, &task.id));
     // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
     req.env.extend(hub.crew.devenv.env(&task.id));
+    // What bounds a heavy-queue job of this agent (`atlas run --heavy`, #710).
+    req.env.extend(crate::crew::resources::heavy_env(
+        hub,
+        &crewmate.id,
+        &task.id,
+        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+    ));
     // Git through the GitHub App (helper and bot identity, never a token).
     req.env
         .extend(crate::crew::github::app::agent_env(hub, &crewmate.id, pane_key).await);
@@ -290,7 +390,7 @@ async fn run_pty_inner(
     }
 
     // The daemon is stopping: start nothing. The task stays `running` as stored and the next daemon resumes it.
-    if hub.is_closing() {
+    if hub.is_closing() || hub.crew.handoff.is_over() {
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }
     // The agent runs from here, under the task's wall-time limit (`budget::wall`: it ends the agent through the session).
@@ -301,7 +401,10 @@ async fn run_pty_inner(
         &task.id,
         task.run.budget.as_ref().and_then(|b| b.wall_minutes),
     );
-    // Spawn the pty.
+    // Spawn the pty and register its session as one step towards a live upgrade: the agent runs from the spawn on, and
+    // its first hook call can be served before the registration; a handover that took the sessions in between left it out
+    // (`handed_off: 0`, the pty closed with the old hostd, #1202). Never held across an await.
+    let spawning = hub.spawning.read();
     let scroll = paths::scrollback_dir(&hub.dir);
     #[cfg(unix)]
     let spawned = Session::spawn_as(req, &scroll, ctx.as_user());
@@ -313,9 +416,15 @@ async fn run_pty_inner(
     };
 
     let pty_id = session.id.clone();
+    #[cfg(all(test, unix))]
+    if let Some(pause) = TEST_PAUSE_BEFORE_REGISTER.get() {
+        std::thread::sleep(pause);
+    }
     // Registered unless the daemon began stopping while the agent was starting: nothing would kill it then (`kill_all`
     // already took the sessions it knows), so it is ended here and the task is left `running` for the next daemon.
-    if !hub.register_session(pty_id.clone(), session.clone()) {
+    let registered = hub.register_session(pty_id.clone(), session.clone());
+    drop(spawning);
+    if !registered || hub.crew.handoff.is_over() {
         session.kill().await;
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }

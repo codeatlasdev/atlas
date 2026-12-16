@@ -4,6 +4,7 @@
  */
 import type { Crewmate } from "#lib/crew.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+import { projectName as nameOfProject } from "#lib/crew/projectRef.ts";
 import { upperFirst } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -44,6 +45,9 @@ export function saveFavorites(
 	}
 }
 
+/** The marker a removed first mate leaves in the saved map: nobody is the hero until one is chosen again. */
+export const NO_FIRST_MATE = "*none*";
+
 /** A copy of `favs` with `crewmateId` the favorite of `hostKey`, moved last so it wins the hero slot. */
 export function withFavorite(
 	favs: Map<string, string>,
@@ -51,12 +55,19 @@ export function withFavorite(
 	crewmateId: string,
 ): Map<string, string> {
 	const m = new Map(favs);
+	m.delete(NO_FIRST_MATE);
 	m.delete(hostKey);
 	m.set(hostKey, crewmateId);
 	return m;
 }
 
-/** The hero: the first stored favorite that still exists, otherwise the first crewmate; null when there is none. */
+/** A map with no first mate: without a stored pick the hero falls back to the first crewmate, so removing needs a marker. */
+export const withoutFavorite = (): Map<string, string> => new Map([[NO_FIRST_MATE, ""]]);
+
+/**
+ * The hero: the first stored favorite that still exists, otherwise the first crewmate (unless the first mate was
+ * removed on purpose: then none); null when there is none.
+ */
 export function favoriteOf<T extends { hostKey: string; crewmate: { id: string } }>(
 	favs: Map<string, string>,
 	all: T[],
@@ -65,7 +76,7 @@ export function favoriteOf<T extends { hostKey: string; crewmate: { id: string }
 		const e = all.find((x) => x.hostKey === hk && x.crewmate.id === id);
 		if (e) return e;
 	}
-	return all[0] ?? null;
+	return favs.has(NO_FIRST_MATE) ? null : (all[0] ?? null);
 }
 
 /** Group the flat crew list by crew server, then by project (unassigned crewmates form the `null` project). */
@@ -81,7 +92,7 @@ export function groupSections(all: Entry[], servers: { key: string; name: string
 			});
 		}
 		const section = map.get(entry.hostKey)!;
-		const projectName = entry.crewmate.project?.name ?? null;
+		const projectName = nameOfProject(entry.crewmate.project);
 		let pg = section.projects.find((p) => p.projectName === projectName);
 		if (!pg) {
 			pg = { projectName, crewmates: [] };

@@ -4,6 +4,7 @@
  * the right crew server (e.g. `{ host: "ssh:atlas-crew@server" }`).
  */
 
+import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
 
 /**
@@ -114,6 +115,22 @@ export type TaskAction =
 			code: string;
 			reason: string;
 	  }
+	/**
+	 * A tool call is held for the owner and nothing runs while it waits (#712): the run ended, the task continues when the call
+	 * is answered (with `agent_approve`, as a live one) and ends at `expires_at` (unix seconds) if nobody does. `decision` is set
+	 * once it was answered and the task waits in the queue to continue.
+	 */
+	| {
+			kind: "approval";
+			req: string;
+			tool: string;
+			created_at: number;
+			suspended_at: number;
+			expires_at: number;
+			decision?: { allow: boolean };
+			code: string;
+			reason: string;
+	  }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -158,6 +175,8 @@ export interface Trigger {
 	cooldown_s?: number | null;
 	/** The most runs it starts in any hour. Absent: no cap. */
 	max_per_hour?: number | null;
+	/** The most runs of this automation waiting in the queue. Absent: 1 for a schedule, interval or after-crewmate automation, none for the event kinds. */
+	max_queued?: number | null;
 	/** What a schedule or interval does about runs that came due while the server was off. Absent: `run_once`. */
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
@@ -177,7 +196,8 @@ export type ServiceTrigger = Trigger & { kind: { type: "service" } };
 // ─── Project linking ──────────────────────────────────────────────────────────
 
 export interface CrewmateProject {
-	name: string;
+	/** Only on a project this client built: hostd lists `{kind, url}` / `{kind, path}`. Read it with `projectName`. */
+	name?: string;
 	kind: "git" | "path";
 	/** Git remote URL (when kind === 'git'). */
 	url?: string;
@@ -215,7 +235,10 @@ export interface CrewmateEngine {
 export interface PendingApproval {
 	req: string;
 	tool_name: string;
+	/** `null` when the event left the input out because it was too large: `tool_input_omitted` says so, and `agent_approval_input` reads it. */
 	tool_input: unknown;
+	/** hostd's own word that the input was left out (never the shape of `tool_input`): its size and SHA-256. */
+	tool_input_omitted?: { bytes: number; sha256: string };
 	pane_key: string;
 	/** Set when a rail forced the question (no mode would have allowed it). */
 	rail?: ApprovalRail;
@@ -225,6 +248,10 @@ export interface PendingApproval {
 	rule?: { id: string; label?: string; reason?: string; scope?: string };
 	/** When the wait ends by itself (unix seconds). */
 	expires_at?: number;
+	/** The run ended at this call and nothing runs while it waits (#712): the task continues when it is answered. */
+	suspended?: boolean;
+	/** The run may end if this waits long (the crew server has durable approvals for this crewmate). */
+	suspendable?: boolean;
 	/** The same call a restart interrupted, asked again. */
 	reasked_after_restart?: boolean;
 }
@@ -239,7 +266,10 @@ export interface CrewmateStep {
 export interface CrewmateLast {
 	text: string;
 	state: TaskState;
+	/** When the task was created (ms). */
 	ts: number;
+	/** When it ended (ms); absent while it runs, and on a crew server that predates it. */
+	finished_at?: number;
 }
 
 export interface Crewmate {
@@ -249,6 +279,8 @@ export interface Crewmate {
 	agent: string;
 	/** Legacy two-value form, kept by hostd: `auto` exactly when `mode` is `bypass`. Read `mode`. */
 	approval: "ask" | "auto";
+	/** What it may use on its own (`limits.json`, cap `crew_limits`); `containers` is its own rootless Docker (cap `crew_containers`). */
+	limits?: { memory_max?: number; concurrency?: number; max_queued?: number; containers?: boolean };
 	/** The permission mode. Absent on a crew server whose hostd predates permission modes (read it with `modeOf`). */
 	mode?: PermissionMode;
 	state: CrewmateState;
@@ -262,6 +294,8 @@ export interface Crewmate {
 	waiting_task?: { id: string; action: TaskAction; result?: string };
 	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */
 	group?: string;
+	/** Its team, manager and charter (#698); absent while it has none, and on a crew server that predates them. */
+	org?: Org;
 	/** Unvalidated wire value; render through `normalizeLook`. */
 	look?: unknown;
 	/** Engine config (set by the onboarding conversation). */
@@ -278,8 +312,12 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
+	/** the engine does not run in a configuration directory hostd owns on this server (the root helper is older than hostd): tasks that are not the owner's wait for the opt-in. Absent otherwise. */
+	engine_unsealed?: boolean;
 	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
 	engine_mcp_not_exclusive?: boolean;
+	/** Its hook calls are tied to a task only by a token that ends with the task, because it does not run as its own Linux user (isolation): a task can read a sibling's. Absent when isolated (#1091). */
+	hook_task_unbound?: boolean;
 	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
 	over_budget?: boolean;
 	/** Its budget and what it used today; absent while nothing limits it (#692). */
@@ -348,8 +386,16 @@ export interface TaskReview {
 	files_total: number;
 	additions: number;
 	deletions: number;
-	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. */
-	gate?: { ran: boolean; command: string; exit_code?: number | null; ran_at?: number; heavy?: boolean };
+	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. `running`: the task ended while the run went on, the server updates it when it ends. `error`: why a run has no verdict of its own (it ran out of memory, it was cancelled). */
+	gate?: {
+		ran: boolean;
+		command: string;
+		exit_code?: number | null;
+		ran_at?: number;
+		heavy?: boolean;
+		running?: boolean;
+		error?: string;
+	};
 	captures?: { name: string; path: string; mime: string }[];
 	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
 	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };

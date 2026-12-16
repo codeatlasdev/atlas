@@ -373,6 +373,14 @@ async fn keep(crew: Weak<CrewRelay>, host: String, server: Arc<Server>) {
                     let host = host.clone();
                     tokio::spawn(async move { c.settle(&host).await });
                 }
+                // What the phones that asked for `crew_sync` hold of this server may have missed pushes while the link was
+                // down: they read again from their cursor (`crew_sync` through `crew_call`).
+                if let Some(hub) = hub.as_ref().and_then(Weak::upgrade) {
+                    hub.broadcast_cap(
+                        crate::protocol::PUSH_SYNC,
+                        crate::crew::events::resync("relay_reconnected", Some(&host)),
+                    );
+                }
                 let relay = {
                     let host = host.clone();
                     tokio::spawn(async move {
@@ -490,7 +498,12 @@ async fn ssh_link(registry_file: PathBuf, dir: PathBuf, host: String) -> Result<
             Ok(client) => {
                 // The run events and the attention list this Mac relays to the phones that ask (a crew server from
                 // before them refuses, and sends none).
-                let _ = client.want(&[crate::protocol::PUSH_RUN_EVENTS]).await;
+                let _ = client
+                    .want(&[
+                        crate::protocol::PUSH_RUN_EVENTS,
+                        crate::protocol::PUSH_STREAM,
+                    ])
+                    .await;
                 return Ok(Link {
                     client,
                     keep: Some(Box::new(Mutex::new(tunnel))),

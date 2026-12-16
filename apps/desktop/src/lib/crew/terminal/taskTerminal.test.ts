@@ -44,12 +44,12 @@ Element.prototype.animate = () => ({
 
 const { default: NamedStub } = await import("../../../../test/NamedStub.svelte");
 const stub = (anchor, props) => NamedStub(anchor, { name: `terminal:${props.pty}` });
-await mockModule(resolve(import.meta.dir, "../../components/Terminal.svelte"), () => ({ default: stub }), {
-	real: false,
-});
-await mockModule(resolve(import.meta.dir, "../../components/GpuTerminal.svelte"), () => ({ default: stub }), {
-	real: false,
-});
+// The theme store is Vite-only (`import.meta.glob`): stubbed so the real terminal modules can be read for the restore below.
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
+// The real components come back when this file ends (mockModule's default): later files of the same process (the terminal's
+// own tests) must get the real Terminal, not this stub.
+await mockModule(resolve(import.meta.dir, "../../components/Terminal.svelte"), () => ({ default: stub }));
+await mockModule(resolve(import.meta.dir, "../../components/GpuTerminal.svelte"), () => ({ default: stub }));
 
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: CrewmateView } = await import("../../../routes/(app)/CrewmateView.svelte");

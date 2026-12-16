@@ -1,7 +1,7 @@
 /**
  * Owns: what the thread says when a task ends: the one human sentence for a failure (hostd's stable error codes worded
  * here, in the app's language), how much of the work finished before it, the usage of a finished task, and the terminal
- * tab of a task that runs in one. No Svelte.
+ * view of a task that runs in one. No Svelte.
  */
 import { errText } from "#lib/api.ts";
 import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
@@ -9,7 +9,7 @@ import { taskError } from "#lib/crew/budget.ts";
 import type { RunState } from "#lib/crew/runEvents.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
-import { ws } from "#lib/stores/workspace.svelte.ts";
+import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
 
 /** hostd's names for a held call nobody answered, and for a session it could not find again after the answer. */
@@ -54,13 +54,14 @@ export function taskHasTerminal(
 }
 
 /**
- * Open the terminal of a running task as a tab (its history replayed, then live). The pty is found by the pane key
- * hostd labelled it with; one that ended meanwhile is said, never a dead tab. A failure is said, never swallowed.
+ * Show the terminal of a running task in the crewmate's own view (its history replayed, then live): the chat gives way
+ * to it, the IDE workspace is never touched. The pty is found by the pane key hostd labelled it with; one that ended
+ * meanwhile is said, never an empty pane. A failure is said, never swallowed.
  */
 export async function openTaskTerminal(
 	hostKey: string,
-	crewmate: Pick<Crewmate, "name" | "engine">,
-	task: Pick<CrewmateTask, "state" | "pane">,
+	crewmate: Pick<Crewmate, "id" | "name" | "engine">,
+	task: Pick<CrewmateTask, "state" | "pane"> & { id?: string },
 ): Promise<void> {
 	if (!task.pane || !taskHasTerminal(crewmate, task)) {
 		toast.error(m.crew_chat_task_terminal_gone({ name: crewmate.name }));
@@ -75,7 +76,7 @@ export async function openTaskTerminal(
 			toast.error(m.crew_chat_task_terminal_gone({ name: crewmate.name }));
 			return;
 		}
-		if (!ws.watchPty(found, crewmate.name)) toast.error(m.crew_chat_task_terminal_no_workspace());
+		taskTerminal.open = { hostKey, crewmateId: crewmate.id, taskId: task.id, pty: found };
 	} catch (e) {
 		toast.error(errText(e));
 	}

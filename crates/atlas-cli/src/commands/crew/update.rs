@@ -1,9 +1,20 @@
 //! `atlas crew update <ssh-target> [--version X] [--rollback]` — bring a crew server's `atlas` to a release
 //! (the CLI's own by default), keeping the previous binary as `atlas.prev` and rolling back by itself when
 //! hostd does not come back. Only the binary dir changes: the crew home (crewmates, memory, secrets, the paused
-//! flag) is never touched, so a paused crew stays paused. The one other thing it writes is the capture runner
-//! (`runner.mjs` and `detectors.mjs`), and only on a server that already has the browsers: the new hostd asks
-//! that runner for things an old one does not do.
+//! flag) is never touched, so a paused crew stays paused. Two other things it writes, each only where the server
+//! already has them: the capture runner (`runner.mjs` and `detectors.mjs`, on a server with the browsers: the new
+//! hostd asks that runner for things an old one does not do) and the unit files of the root helpers that differ from
+//! this release's ([`units`]: a helper binary can need a capability its unit must grant, and the units were only ever
+//! written by `atlas crew install`).
+//!
+//! The units are refreshed **after** the swap, once hostd answers with the new binary, and only for an install of this
+//! CLI's own release (or an uploaded binary): this CLI writes the units of its own release, so installing another version
+//! with it would pair that binary with units that are not its own. A swap that fails never touched a unit, so its
+//! rollback restores a binary the units still suit. `--rollback` leaves the units as they are: nothing records which
+//! units the previous binary ran under, and the direction that matters is safe, because a unit written for a newer
+//! helper grants a superset of what an older one asks for (a capability an older helper never calls is one it never
+//! uses; a crewmate's process gets none of it, the bounding set is emptied or `setuid` and `no_new_privs` apply), while
+//! putting older units back would restore exactly the pair a newer binary fails closed under.
 
 use anyhow::{Result, bail};
 use atlas_i18n::t;
@@ -17,6 +28,7 @@ use super::browsers;
 use super::install::{self, host_from_target};
 use super::layout::SERVICE;
 use super::privileged::Priv;
+use super::units;
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
@@ -77,10 +89,57 @@ pub fn plan(args: &UpdateArgs, cli: &str) -> Result<Plan> {
     })
 }
 
+/// Whether this run rewrites the root helpers' units: an install of this CLI's own release or of an uploaded binary
+/// (built with this CLI, as `atlas crew install --binary` assumes). Never a rollback, and never another release: the
+/// templates are this CLI's.
+fn refreshes_units(plan: &Plan, cli: &str) -> bool {
+    match plan {
+        Plan::Rollback => false,
+        Plan::Install { version: None } => true,
+        Plan::Install { version: Some(v) } => v == cli,
+    }
+}
+
+/// After the swap: rewrite the helpers' unit files that differ from this release's and restart the helpers, with the
+/// same actions `atlas crew install` runs (`units::refresh_actions`). Nothing on a server without isolation or with
+/// every unit current. A failure is said with the command that finishes it: the binary is already the new one.
+async fn refresh_units(r: &Remote, p: &Priv<'_>, host: &str, target: &str) -> Result<()> {
+    let Some(found) = units::parse(&r.exec(&units::probe_script()).await?.stdout) else {
+        return Ok(());
+    };
+    let actions = units::refresh_actions(&found);
+    if actions.is_empty() {
+        return Ok(());
+    }
+    step_marker("units");
+    eprintln!(
+        "\x1b[36m▸\x1b[0m {}",
+        t!(
+            "cmd_crew_units_update_step",
+            host = host,
+            files = units::written(&actions).join(", ")
+        )
+    );
+    for action in &actions {
+        install::run_action(p, action).await.map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                t!(
+                    "cmd_crew_units_update_failed",
+                    target = target,
+                    reason = format!("{e:#}")
+                )
+            )
+        })?;
+    }
+    Ok(())
+}
+
 /// The `step: <key>` lines Atlas Desktop reads to draw the stages (the sentences next to them are translated, so
 /// it never reads those), the same format as `atlas crew install`: `download` (the server fetches the release) or
 /// `upload` (this computer sends a binary), `restore` (the rollback), then `swap`, which installs the binary,
-/// restarts the unit and waits for hostd to answer in one remote call.
+/// restarts the unit and waits for hostd to answer in one remote call, and `units` (only when a helper's unit file
+/// differs and is rewritten).
 fn step_marker(key: &str) {
     println!("step: {key}");
 }
@@ -208,6 +267,25 @@ impl AtlasCommand for UpdateArgs {
         };
         if let Some(warning) = binary::report(&o.stdout, expected) {
             eprintln!("\x1b[33m◆\x1b[0m {warning}");
+        }
+        // The helpers run the new binary now; their units are made level with it (never before: a failed swap rolled
+        // back to a binary the old units still suit).
+        if refreshes_units(&plan, env!("CARGO_PKG_VERSION")) {
+            refresh_units(&r, &p, host, &self.ssh_target).await?;
+        } else if let Plan::Install {
+            version: Some(version),
+        } = &plan
+        {
+            eprintln!(
+                "\x1b[33m◆\x1b[0m {}",
+                t!(
+                    "cmd_crew_units_update_skipped",
+                    host = host,
+                    cli = env!("CARGO_PKG_VERSION"),
+                    version = version.as_str(),
+                    target = self.ssh_target.as_str()
+                )
+            );
         }
         // A new hostd asks the runner for the UI detectors; an old runner writes no findings and
         // would fail every scenario of the UI gate. A rollback keeps the runner it has.
@@ -340,6 +418,30 @@ mod tests {
             plan(&args(None, true, false), "1.6.0").unwrap(),
             Plan::Rollback
         );
+    }
+
+    // Incident (1.5.0-alpha.29): the update swapped the binary and left the unit of the older install, under which the new helper
+    // fails closed. The units are the CLI's own release's, so they follow an install of that release (or an upload), never
+    // another version (the binary would get units that are not its own) and never a rollback (nothing says which units the
+    // previous binary ran under; the newer unit grants a superset).
+    #[test]
+    fn units_follow_an_install_of_this_clis_release_or_an_upload_never_a_rollback_or_another_version()
+     {
+        let cli = "1.5.0-alpha.29";
+        let plan_of = |a: &UpdateArgs| plan(a, cli).unwrap();
+        assert!(refreshes_units(&plan_of(&args(None, false, false)), cli));
+        assert!(refreshes_units(
+            &plan_of(&args(Some("v1.5.0-alpha.29"), false, false)),
+            cli
+        ));
+        assert!(refreshes_units(&plan_of(&args(None, false, true)), cli));
+        assert!(!refreshes_units(&plan_of(&args(None, true, false)), cli));
+        for other in ["1.5.0-alpha.28", "1.6.0"] {
+            assert!(
+                !refreshes_units(&plan_of(&args(Some(other), false, false)), cli),
+                "{other}"
+            );
+        }
     }
 
     // An uploaded binary has no known version: the health check accepts any answering hostd.

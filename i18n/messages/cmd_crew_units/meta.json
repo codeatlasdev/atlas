@@ -1,0 +1,6 @@
+{
+	"cmd_crew_units_stale": "Line of `atlas crew status` when the unit files of a root helper differ from the text this atlas writes. {helper} is the systemd unit, {command} the shell command that rewrites it.",
+	"cmd_crew_units_update_failed": "Error of `atlas crew update` when the binary was swapped but a helper unit file could not be written or the helpers restarted. {target} is the SSH target, {reason} the server's message.",
+	"cmd_crew_units_update_skipped": "Warning of `atlas crew update --version` when the release installed is not the one of this CLI, so its unit templates are not used. {host} is the host name, {cli} this CLI's version, {version} the installed one, {target} the SSH target.",
+	"cmd_crew_units_update_step": "Progress line of `atlas crew update` before the unit files of the root helpers that differ from this release's are rewritten and the helpers restarted. {host} is the host name, {files} the file names."
+}

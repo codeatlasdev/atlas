@@ -235,6 +235,14 @@ pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
 /// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.
 pub const CAPTURE_DIR: &str = "/usr/local/lib/atlas-crew/capture";
 
+/// The Node.js the capture runtime runs on, inside the capture runtime `capture`: the official binary release of one
+/// pinned version (`capture::NODE_VERSION`) that `atlas crew browsers install` unpacks there. The runner is started as
+/// exactly `<this> <capture>/runner.mjs`: never the server's `node` (the distro's is 12 to 22 depending on the release, a
+/// `PATH` differs between root, the crew user and a crewmate, and Bun leaves a `node` shim that is not Node).
+pub fn capture_node(capture: &str) -> String {
+    format!("{capture}/node/bin/node")
+}
+
 /// The Rust toolchains of a crew server, shared by every crewmate: one `rustup` home, installed by `atlas crew toolchain
 /// sync` as the crew user and left world-readable and not writable, so a crewmate (its own Linux user, in no shared group)
 /// runs the repository's pinned toolchain and can neither change it nor download a copy of its own into its home.

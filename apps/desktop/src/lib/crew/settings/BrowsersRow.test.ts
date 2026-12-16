@@ -100,23 +100,21 @@ describe("the capture browsers row on a crew server's settings", () => {
 		await settle();
 		expect(t.textContent).toContain("Screenshots for UI work");
 		expect(t.textContent).toContain("capture, UI gate and locate");
-		expect(t.textContent).toContain("Node.js 20+");
-		expect(t.textContent).toContain("500 MB");
+		expect(t.textContent).toContain("its own Node.js");
+		expect(t.textContent).toContain("2 GB");
 		expect(calls).toEqual([]);
 		expect(button(t, "Check").disabled).toBe(true);
 	});
 
-	test("Node 18 on the server: the requirement is stated plainly and Install is not offered", async () => {
+	test("a server without the pinned Node.js lists it first, and Install is offered: Atlas brings its own", async () => {
 		const t = render();
 		await check(t);
 		expect(calls[0]).toEqual({ cmd: "crew_browsers_status", args: { target: "ubuntu@srv", port: null } });
-		const alert = t.querySelector(".node");
-		expect(alert.textContent).toContain("Node.js 20 or newer is required.");
-		expect(alert.textContent).toContain("Node 18.19.1 found, need >= 20");
-		expect(button(t, "Install").disabled).toBe(true);
-		// The other missing pieces are listed without the CLI's "run atlas crew browsers install" tail.
+		expect(button(t, "Install").disabled).toBe(false);
+		// The missing pieces are listed without the CLI's "run atlas crew browsers install" tail.
 		const items = [...t.querySelectorAll(".problems li")].map((li) => li.textContent);
 		expect(items).toEqual([
+			"node: Node.js v24.24.0 is not installed in the capture runtime",
 			"runner: missing",
 			"detectors: missing (the runner imports it)",
 			"playwright: package missing",
@@ -312,6 +310,6 @@ describe("the admin address the row starts from and keeps", () => {
 		await check(t, "ubuntu@srv");
 		expect(t.querySelector('[role="status"]')).toBeNull(); // status is the missing one: the check ran
 		expect(t.textContent).toContain("Could not save the address: disk full");
-		expect(t.querySelector(".node")).not.toBeNull();
+		expect(t.querySelector(".problems")).not.toBeNull();
 	});
 });

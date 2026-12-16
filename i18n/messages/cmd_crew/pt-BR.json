@@ -12,32 +12,6 @@
 	"cmd_crew_asset_no_binary": "{asset} não contém um binário `atlas`",
 	"cmd_crew_bad_crewmate_id": "\"{id}\" não é um id de crewmate (veja `atlas crew status`: 36 caracteres em minúsculas) ou \"{agent}\" não é um agente",
 	"cmd_crew_bad_version": "`{version}` não é uma versão. Use X.Y.Z, por exemplo {example}.",
-	"cmd_crew_browsers_capture_ready": "captura pronta em {target} (playwright {version}: chromium, webkit).",
-	"cmd_crew_browsers_ready": "Navegadores prontos em {target}: os crewmates já podem usar a ferramenta de captura.",
-	"cmd_crew_browsers_step_apt": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Nenhuma biblioteca do sistema para instalar com o apt-get",
-				"countExact=*, countPlural=one": "Instalando {count} biblioteca do sistema com o apt-get (sudo; o único passo que roda como root)",
-				"countExact=*, countPlural=*": "Instalando {count} bibliotecas do sistema com o apt-get (sudo; o único passo que roda como root)"
-			}
-		}
-	],
-	"cmd_crew_browsers_step_deps": "Verificando as bibliotecas do sistema de que os navegadores precisam (como o usuário do crew, nada é instalado)",
-	"cmd_crew_browsers_step_deps_ready": "Bibliotecas do sistema já instaladas",
-	"cmd_crew_browsers_step_dir": "Preparando a pasta de captura (como o usuário do crew)",
-	"cmd_crew_browsers_step_download": "Baixando chromium e webkit (como o usuário do crew, alguns minutos)",
-	"cmd_crew_browsers_step_node": "Verificando node e npm",
-	"cmd_crew_browsers_step_npm": "Instalando o playwright {version} a partir do lockfile (npm ci, como o usuário do crew)",
 	"cmd_crew_cannot_reach": "Não foi possível conectar a {target}: {reason}",
 	"cmd_crew_cannot_reach_bare": "Não foi possível conectar a {target}",
 	"cmd_crew_check_failed": "Não foi possível verificar {target}",
@@ -75,11 +49,6 @@
 		}
 	],
 	"cmd_crew_fail_apt_install": "O `apt-get install` em {target} falhou: {reason}",
-	"cmd_crew_fail_capture_dir": "Não foi possível criar a pasta de captura em {target}: {reason}",
-	"cmd_crew_fail_install_deps": "O `playwright install-deps --dry-run` em {target} falhou: {reason}",
-	"cmd_crew_fail_npm_ci": "O `npm ci` em {target} falhou: {reason}",
-	"cmd_crew_fail_playwright_install": "O `playwright install` em {target} falhou: {reason}",
-	"cmd_crew_fail_write_file": "Não foi possível gravar {file} em {target}: {reason}",
 	"cmd_crew_get_binary_failed": "Não foi possível enviar o atlas {version} ao host.\n  No host: {on_host}\n  Nesta máquina: {here}\n  Também não há binário em cache em {path}.\n  Verifique o acesso desta máquina à internet (ela respeita https_proxy) ou informe um binário Linux com `--binary`.",
 	"cmd_crew_gone": [
 		{
@@ -145,6 +114,7 @@
 	],
 	"cmd_crew_imported": "Importado para {target}. Entre nos agentes com `atlas crew login` se este servidor não tiver nenhum.",
 	"cmd_crew_install_binary_failed": "Não foi possível instalar o binário em {target}: {reason}",
+	"cmd_crew_install_browsers_failed": "O crew está instalado e rodando em {target}. Só os navegadores da ferramenta de captura falharam: {reason}",
 	"cmd_crew_install_containers_missing": "`--containers` precisa do que este servidor ainda não tem (nada foi alterado):\n{reason}",
 	"cmd_crew_install_ready": "Crew server pronto: {account}. Adicione-o no Atlas Desktop → Crew e entre nos agentes (`atlas crew login <agent>`).",
 	"cmd_crew_installer_failed": "o instalador falhou",
@@ -288,7 +258,9 @@
 	"cmd_crew_update_done": "O atlas em {host} foi atualizado; o binário anterior foi mantido (`atlas crew update {target} --rollback`).",
 	"cmd_crew_update_down": "O hostd está parado em {target}: a atualização falhou e o rollback também não o trouxe de volta. Veja os logs: `atlas crew logs {target}`",
 	"cmd_crew_update_failed": "Não foi possível atualizar {target}: {reason}",
+	"cmd_crew_update_node_failed": "{host} foi atualizado, mas o runtime de captura dele ainda não tem um Node.js próprio, então a ferramenta de captura não funciona lá até ter: {reason}",
 	"cmd_crew_update_rolled_back": "O novo binário não colocou o hostd no ar dentro de {secs} s, então o Atlas voltou ao anterior, que está rodando. Veja os logs: `atlas crew logs {target}`",
+	"cmd_crew_update_step_node": "Node.js usado pelo runner de captura instalado em {host}",
 	"cmd_crew_update_step_restart": "Reiniciando o {service} e esperando o hostd",
 	"cmd_crew_update_step_restore": "Restaurando o binário anterior em {host}",
 	"cmd_crew_update_step_runner": "Runner de captura atualizado em {host}",

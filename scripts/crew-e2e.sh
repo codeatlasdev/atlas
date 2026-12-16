@@ -648,8 +648,10 @@ echo "firewall: a restart and a reload of nftables reloaded the table"
 # /etc/hosts).
 BUSER=atlas-cm-$SLUGB
 # The capture runtime's stand-in runner (below, step 12 and the egress checks of the proxy): the runtime directory is the crew
-# user's and readable by all, where the helper runs `node <dir>/runner.mjs` as a crewmate.
-srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture
+# user's and readable by all, where the helper runs `<dir>/node/bin/node <dir>/runner.mjs` as a crewmate. The stand-in needs a
+# Node at that path (the product downloads its own pinned one there, step 12b): the image's node is linked in until then.
+srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture /usr/local/lib/atlas-crew/capture/node /usr/local/lib/atlas-crew/capture/node/bin
+srv ln -sf "$(srv sh -c 'command -v node')" /usr/local/lib/atlas-crew/capture/node/bin/node
 docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/capture/runner.mjs && chown atlas-crew:atlas-crew /usr/local/lib/atlas-crew/capture/runner.mjs && chmod 0644 /usr/local/lib/atlas-crew/capture/runner.mjs' <scripts/crew-e2e/fake-runner.mjs
 srv ip netns add pub
 srv ip link add vpub0 type veth peer name vpub1

@@ -15,11 +15,8 @@ export interface BrowsersStatus {
 	problems: string[];
 }
 
-/** The oldest Node the pinned Playwright runs on; the CLI refuses anything older. */
-export const MIN_NODE = 20;
-
 /** What the browsers cost, shown next to the opt-in. */
-export const browsersCost = (): string => m.crew_workspace_browsers_cost({ node: MIN_NODE });
+export const browsersCost = (): string => m.crew_workspace_browsers_cost();
 
 /** The kind of a missing piece, from the prefix the CLI's status script gives each line. */
 export type ProblemKind =
@@ -41,36 +38,27 @@ export function parseProblem(line: string): Problem {
 	return { kind, text: line.replace(RUN_TAIL, "").trim() };
 }
 
-/** Node (or npm) is what the install cannot fix: the user installs Node first, then the button works. */
-export function needsNode(problems: Problem[]): boolean {
-	return problems.some((p) => p.kind === "node" || p.kind === "npm");
-}
-
-/** The first node problem, worded as the requirement ("Node 18.19.1 found, need >= 20 …"), or null. */
-export function nodeProblem(problems: Problem[]): string | null {
-	const p = problems.find((p) => p.kind === "node" || p.kind === "npm");
-	return p ? p.text.replace(/^(node|npm):\s*/, "") : null;
-}
-
 export type BrowsersView =
 	| { phase: "checking" }
 	| { phase: "ready" }
-	| { phase: "missing"; problems: Problem[]; needsNode: boolean }
+	| { phase: "missing"; problems: Problem[] }
 	| { phase: "error"; error: string };
 
 export const checkingView: BrowsersView = { phase: "checking" };
 
 export function viewOf(status: BrowsersStatus): BrowsersView {
 	if (status.ready) return { phase: "ready" };
-	const problems = status.problems.map(parseProblem);
-	return { phase: "missing", problems, needsNode: needsNode(problems) };
+	return { phase: "missing", problems: status.problems.map(parseProblem) };
 }
 
 export const errorView = (error: string): BrowsersView => ({ phase: "error", error });
 
-/** The Install button is only useful when the install can succeed: not while Node is missing or too old. */
+/**
+ * What is missing is always something the install brings, Node.js included: the server runs Atlas's own copy of it
+ * (downloaded with the browsers), never the one the server has.
+ */
 export function canInstall(v: BrowsersView): boolean {
-	return v.phase === "missing" && !v.needsNode;
+	return v.phase === "missing";
 }
 
 /** The text field of an admin address: `user@host`, or `user@host:2222` for another port (what `parseSSHTarget` reads back). */

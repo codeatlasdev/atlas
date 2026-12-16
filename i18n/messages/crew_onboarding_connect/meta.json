@@ -54,6 +54,8 @@
 	},
 	"crew_onboarding_connect_step_action_use_key": "Button under a connect failure: switches the form to the SSH key.",
 	"crew_onboarding_connect_step_action_use_password": "Button under a connect failure: switches the form to the account password.",
+	"crew_onboarding_connect_step_browsers_failed_body": "Body of the notice when only the capture browsers failed during the crew server install",
+	"crew_onboarding_connect_step_browsers_failed_title": "Title of the notice when only the capture browsers failed during the crew server install",
 	"crew_onboarding_connect_step_browsers_option": "Label of the checkbox that also installs the screenshot browsers on the server.",
 	"crew_onboarding_connect_step_choose_a_file": "Link of the connect form when no key is found: opens the file picker.",
 	"crew_onboarding_connect_step_choose_another": "Link next to the key in use: opens the file picker to choose another private key.",
@@ -62,6 +64,7 @@
 	"crew_onboarding_connect_step_create_one": "Link that creates an SSH key; one refers to the key named in the line before it.",
 	"crew_onboarding_connect_step_creating": "Link label while Atlas creates an SSH key.",
 	"crew_onboarding_connect_step_how_to_fix": "Link of a failure: opens the troubleshooting section of the docs.",
+	"crew_onboarding_connect_step_installed_browsers_pending": "Success line of the connect step when the crew installed but the capture browsers failed",
 	"crew_onboarding_connect_step_installed_connecting": "Line shown when the install finished and Atlas connects to the server.",
 	"crew_onboarding_connect_step_key_file_missing": {
 		"description": "Line shown when the picked key file does not exist.",

@@ -146,6 +146,38 @@ fn step_marker(key: &str) {
     }
 }
 
+/// `text` on one line: the desktop's marker is a line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What the install says when only the browsers failed: a warning for the person, and the marker Atlas Desktop reads
+/// (`browsers: failed: <why>` as a text line, the `crew.browsers_failed` event with `--progress json`), so the checklist can
+/// say "installed, browsers pending" and keep the retry (`atlas crew browsers install`) one click away.
+fn browsers_failed(target: &str, e: &anyhow::Error) {
+    let reason = format!("{e:#}");
+    let message = t!(
+        "cmd_crew_install_browsers_failed",
+        target = target,
+        reason = reason.as_str()
+    );
+    eprintln!("\x1b[33m◆\x1b[0m {message}");
+    let flat = one_line(&reason);
+    if JSON_EVENTS.load(Ordering::Relaxed) {
+        let line = progress::event_line(
+            progress::Kind::Info,
+            "crew.browsers_failed",
+            json!({ "target": target, "reason": flat }),
+            &format!("the browsers could not be installed: {flat}"),
+        );
+        println!("{line}");
+    } else {
+        // Read by Atlas Desktop (`parseBrowsersFailure`).
+        // i18n-ignore: read by the desktop
+        println!("browsers: failed: {flat}");
+    }
+}
+
 /// Ask the host which of the pre-rename and current names exist (one ssh round trip).
 async fn probe_host(r: &Remote) -> Result<Probe> {
     let out = r
@@ -451,7 +483,12 @@ async fn run_install(args: InstallArgs) -> Result<()> {
 
     if args.browsers {
         step_marker("browsers");
-        super::browsers::install(&p, &args.ssh_target).await?;
+        // The crew is installed and running by now: the browsers are an extra, and a failure of theirs (no route to
+        // nodejs.org, a full disk, an apt lock) must not turn the whole install into a failed one. It is reported on its
+        // own, with the command that retries only the browsers, and the install goes on to its end.
+        if let Err(e) = super::browsers::install(&p, &args.ssh_target).await {
+            browsers_failed(&args.ssh_target, &e);
+        }
     }
 
     if args.voice {
@@ -775,6 +812,18 @@ mod tests {
         // A short or garbled answer reads as "not there", never as an existing user.
         assert_eq!(parse_probe(""), Probe::default());
         assert_eq!(parse_probe("x"), Probe::default());
+    }
+
+    // The marker Atlas Desktop reads when only the browsers failed (`parseBrowsersFailure` in installSteps.ts): one stdout line,
+    // `browsers: failed: <reason on one line>`.
+    #[test]
+    fn the_browsers_failure_marker_is_one_line_the_desktop_can_read() {
+        let e = anyhow::anyhow!("downloading failed\n  the server must reach nodejs.org")
+            .context("step");
+        assert_eq!(
+            one_line(&format!("{e:#}")),
+            "step: downloading failed the server must reach nodejs.org"
+        );
     }
 
     #[test]

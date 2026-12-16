@@ -45,6 +45,22 @@ pub use spec::{Combo, Reach, Spec};
 /// `atlas crew browsers install`.
 pub const PLAYWRIGHT_VERSION: &str = "1.65.1";
 
+/// The one Node.js the capture runtime runs on (an LTS release, official binaries from nodejs.org), pinned like Playwright:
+/// `atlas crew browsers install` downloads exactly this version into `<capture dir>/node/` and checks the tarball against
+/// the digests below, which are written here and not fetched, so a changed or hijacked download is refused. hostd starts
+/// the runner as `<capture dir>/node/bin/node` and nothing else (`layout::capture_node`): the server's own `node` is never
+/// used. Playwright 1.65 needs Node >= 20; the binaries need glibc >= 2.28 (Debian 10, Ubuntu 20.04 and newer).
+pub const NODE_VERSION: &str = "24.24.0";
+
+/// `sha256` of `node-v{NODE_VERSION}-linux-x64.tar.gz`, from `https://nodejs.org/dist/v{NODE_VERSION}/SHASUMS256.txt` and
+/// checked against the downloaded file.
+pub const NODE_SHA256_X64: &str =
+    "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937";
+
+/// `sha256` of `node-v{NODE_VERSION}-linux-arm64.tar.gz`.
+pub const NODE_SHA256_ARM64: &str =
+    "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8";
+
 /// The runner script, written next to the package at install.
 pub const RUNNER_MJS: &str = include_str!("runner.mjs");
 
@@ -92,8 +108,16 @@ fn runner_command(dir: &Path) -> Result<(tokio::process::Command, Duration), Str
     if !script.is_file() {
         return Err(not_installed(&script));
     }
+    // The runtime's own Node when it has one (a server), else the developer's `node`.
+    let own = dir.join("node/bin/node");
+    // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
+    let own_exists = own.is_file();
     // tree-access: the capture runner (node, hostd's own script); no tree input
-    let mut c = tokio::process::Command::new("node");
+    let mut c = tokio::process::Command::new(if own_exists {
+        own
+    } else {
+        PathBuf::from("node")
+    });
     c.arg(script);
     Ok((c, TIMEOUT))
 }

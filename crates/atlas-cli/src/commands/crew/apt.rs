@@ -27,6 +27,10 @@ pub enum Deps {
     Missing(Vec<String>),
 }
 
+/// How long `apt-get` waits for another apt or dpkg (unattended-upgrades runs one on a fresh server for minutes) to give up
+/// its lock, instead of failing at once with "Could not get lock".
+const LOCK_WAIT: &str = "-o DPkg::Lock::Timeout=600";
+
 /// A Debian package name as `^[a-z0-9][a-z0-9.+-]*$`.
 fn is_package_name(s: &str) -> bool {
     let mut c = s.bytes();
@@ -99,6 +103,13 @@ pub fn parse_dry_run(stdout: &str) -> Result<Deps> {
     Ok(Deps::Missing(names))
 }
 
+/// The root command that refreshes the package index, run before the dry run: Playwright asks `apt-get install -s` which
+/// libraries are missing, and a server whose index is empty (a fresh image, `apt-get clean`) answers "Unable to locate
+/// package" for every one, which reads as a failure of the whole install. Fixed text, nothing from npm in it.
+pub fn update_script() -> String {
+    format!("sudo apt-get {LOCK_WAIT} update")
+}
+
 /// The one root command: refresh the package index, then install exactly `names`.
 /// The names went through [`parse_dry_run`] and match `^[a-z0-9][a-z0-9.+-]*$`, so they need no
 /// quoting; they are checked again here because this is the line that runs as root.
@@ -113,7 +124,7 @@ pub fn root_script(names: &[String]) -> Result<String> {
         );
     }
     Ok(format!(
-        "sudo apt-get update && sudo apt-get install -y --no-install-recommends {}",
+        "sudo apt-get {LOCK_WAIT} update && sudo apt-get {LOCK_WAIT} install -y --no-install-recommends {}",
         names.join(" ")
     ))
 }
@@ -160,24 +171,26 @@ mod tests {
         };
         let s = root_script(&names).unwrap();
         assert!(s.starts_with(
-            "sudo apt-get update && sudo apt-get install -y --no-install-recommends adwaita-icon-theme at-spi2-common "
+            "sudo apt-get -o DPkg::Lock::Timeout=600 update && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends adwaita-icon-theme at-spi2-common "
         ));
         let (update, install) = s.split_once(" && ").unwrap();
-        assert_eq!(update, "sudo apt-get update");
+        assert_eq!(update, "sudo apt-get -o DPkg::Lock::Timeout=600 update");
         let words: Vec<&str> = install.split(' ').collect();
         assert_eq!(
-            &words[..5],
+            &words[..7],
             [
                 "sudo",
                 "apt-get",
+                "-o",
+                "DPkg::Lock::Timeout=600",
                 "install",
                 "-y",
                 "--no-install-recommends"
             ]
         );
-        assert_eq!(words.len() - 5, names.len(), "one word per package");
+        assert_eq!(words.len() - 7, names.len(), "one word per package");
         assert!(
-            words[5..].iter().all(|w| is_package_name(w)),
+            words[7..].iter().all(|w| is_package_name(w)),
             "after the options, only names"
         );
         for bad in [
@@ -289,7 +302,7 @@ mod tests {
         assert!(root_script(&vec!["a".to_string(); MAX_PACKAGES + 1]).is_err());
         assert_eq!(
             root_script(&["libfoo1".into(), "xvfb".into()]).unwrap(),
-            "sudo apt-get update && sudo apt-get install -y --no-install-recommends libfoo1 xvfb"
+            "sudo apt-get -o DPkg::Lock::Timeout=600 update && sudo apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends libfoo1 xvfb"
         );
     }
 }

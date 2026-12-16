@@ -27,6 +27,15 @@ export function parseInstallUser(line: string): string | null {
 	return hit ? hit[1] : null;
 }
 
+/**
+ * The `browsers: failed: <why>` marker of `atlas crew install --browsers`: the crew is installed, only the capture browsers
+ * failed (no route to nodejs.org, a full disk, an apt lock). Returns the reason, or null for any other line.
+ */
+export function parseBrowsersFailure(line: string): string | null {
+	const hit = line.match(/^browsers: failed: (.+)$/);
+	return hit ? hit[1] : null;
+}
+
 export type InstallStep = {
 	phase: InstallPhase;
 	label: string;

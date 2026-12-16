@@ -97,8 +97,6 @@
 	"crew_settings_browsers_row_installed_chromium_and_webkit_are": "Text in a <span> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_browsers_row_installing": "Label of the Install button while the install runs.",
 	"crew_settings_browsers_row_missing_pieces": "Accessible name (aria-label, read by screen readers) of a <ul> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
-	"crew_settings_browsers_row_node_install": "Second sentence of the Node.js warning of the browsers row. {problem} is the sentence naming the Node.js version found, from crew/browsers.ts.",
-	"crew_settings_browsers_row_node_required": "Bold first sentence of the Node.js warning of the capture browsers row.",
 	"crew_settings_browsers_row_screenshots_for_ui_work": "label prop of a <Row> component, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_browsers_row_sudo_password": "Placeholder of the field of a <input> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_browsers_row_why": "First sentence of the description of the capture browsers row: why the browsers are offered. Shown with the cost sentence after it (the onboarding step shows the same text from crew/browsers.ts). i18n-allow dnt:build",

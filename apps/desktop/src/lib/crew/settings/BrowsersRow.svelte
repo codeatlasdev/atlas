@@ -2,7 +2,6 @@
 <script lang="ts">
 	import { Button, Spinner } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
-	import { nodeProblem } from "#lib/crew/browsers.ts";
 	import { CrewBrowsers } from "#lib/crew/browsers.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -21,7 +20,6 @@
 		});
 
 	const view = $derived(cb.view);
-	const nodeLine = $derived(view?.phase === "missing" && view.needsNode ? nodeProblem(view.problems) : null);
 </script>
 
 <Row
@@ -65,14 +63,8 @@
 				{m.crew_settings_browsers_row_installed_chromium_and_webkit_are()}
 			</span>
 		{:else if view?.phase === "missing"}
-			{#if nodeLine}
-				<p class="node" role="alert">
-					<b>{m.crew_settings_browsers_row_node_required()}</b>
-					{m.crew_settings_browsers_row_node_install({ problem: nodeLine })}
-				</p>
-			{/if}
 			<ul class="problems" aria-label={m.crew_settings_browsers_row_missing_pieces()}>
-				{#each view.problems.filter((p) => p.kind !== "node" && p.kind !== "npm") as p (p.text)}
+				{#each view.problems as p (p.text)}
 					<li>{p.text}</li>
 				{/each}
 			</ul>
@@ -153,12 +145,6 @@
 	}
 	.state.ok {
 		color: var(--ca-semantic-success);
-	}
-	.node {
-		font-size: 12.5px;
-		margin: 0;
-		line-height: 1.5;
-		color: var(--ca-text-primary);
 	}
 	.problems {
 		padding-left: 16px;

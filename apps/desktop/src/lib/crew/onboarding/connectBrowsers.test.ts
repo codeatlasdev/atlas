@@ -17,9 +17,15 @@ tauriMock("@tauri-apps/api/window", () => ({
 }));
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let lineHandler: ((e: { payload: { line: string; is_err: boolean } }) => void) | undefined;
+/** What `crew_server_install` prints (to the `crew://install-line` listener) before it returns. */
+let installLines: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push({ cmd, args });
+		if (cmd === "crew_server_install") {
+			for (const line of installLines) lineHandler?.({ payload: { line, is_err: false } });
+			return {};
+		}
 		if (cmd === "crew_servers_list") return [];
 		if (cmd === "ssh_key_resolve") return keyFixture.found;
 		if (cmd === "ssh_hosts_list") return [];
@@ -47,6 +53,7 @@ let done: (() => void) | undefined;
 beforeEach(() => {
 	calls.length = 0;
 	lineHandler = undefined;
+	installLines = [];
 });
 afterEach(() => {
 	done?.();
@@ -98,8 +105,8 @@ describe("the browsers opt-in on the connect step", () => {
 		expect(ob.browsers).toBe(false);
 		const text = t.textContent;
 		expect(text).toContain("Screenshots for UI work (Chromium + WebKit)");
-		expect(text).toContain("Node.js 20+");
-		expect(text).toContain("500 MB");
+		expect(text).toContain("its own Node.js");
+		expect(text).toContain("2 GB");
 	});
 
 	// The primary button keeps its place and size while busy; only its label says what is happening.
@@ -150,6 +157,55 @@ describe("the browsers opt-in on the connect step", () => {
 		ob.installRunning = true;
 		await settle();
 		expect(t.querySelector('input[type="checkbox"]').disabled).toBe(true);
+	});
+});
+
+// The crew is installed before the browsers step runs: a failure of the browsers alone (no route to nodejs.org, a full
+// disk) must not look like a failed install. The CLI says so with `browsers: failed: <why>` and exits 0; the checklist
+// ticks everything but the browsers, the server is added, and the flow waits for the person (no 900 ms auto-advance) with
+// the reason and where to retry on screen.
+describe("a browsers failure after a good crew install", () => {
+	const browsersFailed = "browsers: failed: Downloading Node.js 24.24.0 from nodejs.org on ubuntu@srv failed";
+	const all = ["step: check", "step: install", "step: user", "step: service", "step: ssh", "step: browsers"];
+
+	test("the server is added, the install is done, and only the browsers step is marked as failed", async () => {
+		const { ob, t } = await connectStep();
+		ob.browsers = true;
+		installLines = [...all, browsersFailed, "step: done"];
+		await ob.launchServer();
+		await settle();
+		expect(ob.installDone).toBe(true);
+		expect(ob.failure).toBeNull();
+		expect(calls.some((c) => c.cmd === "crew_servers_add")).toBe(true);
+		expect(ob.failedPhase).toBe("browsers");
+		expect(ob.install.done.has("browsers")).toBe(false);
+		expect(ob.install.done.has("ssh")).toBe(true);
+		expect(ob.browsersFailure).toContain(
+			"Downloading Node.js 24.24.0 from nodesource".replace("nodesource", "nodejs.org"),
+		);
+		const notice = t.querySelector('[data-testid="browsers-failure"]');
+		expect(notice.textContent).toContain("The browsers for screenshots could not be installed");
+		expect(notice.textContent).toContain("Settings");
+		// The person reads it: nothing moves on by itself, Continue does.
+		await new Promise((r) => setTimeout(r, 1000));
+		expect(ob.step).toBe("connect");
+		expect(ob.primary.label).toBe("Continue");
+		expect(ob.primary.disabled).toBe(false);
+		ob.primary.run();
+		expect(ob.step).not.toBe("connect");
+	});
+
+	test("a clean install still moves on by itself and shows no notice", async () => {
+		const { ob, t } = await connectStep();
+		ob.browsers = true;
+		installLines = [...all, "step: done"];
+		await ob.launchServer();
+		await settle();
+		expect(ob.browsersFailure).toBeNull();
+		expect(ob.failedPhase).toBeNull();
+		expect(t.querySelector('[data-testid="browsers-failure"]')).toBeNull();
+		await new Promise((r) => setTimeout(r, 1000));
+		expect(ob.step).not.toBe("connect");
 	});
 });
 

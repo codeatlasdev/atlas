@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { expect, test } from "bun:test";
-import { queueWith, workers, WORKER_MB } from "../../scripts/test.ts";
+import { queueWith, workers, WORKER_MB } from "../../scripts/testWorkers.ts";
 
 const GB = 1024;
 

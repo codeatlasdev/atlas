@@ -80,6 +80,9 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         }
         if let Some(sink) = ctx.tools {
             tool_calls(line, &mut started, sink);
+            if let Some(id) = init_session(line) {
+                sink(ToolEvent::Session(&id));
+            }
         }
         if let Some(health) = ctx.health {
             unconnected_servers(line, health);
@@ -311,6 +314,17 @@ fn write_mcp_config(ctx: &TurnCtx<'_>) -> Result<std::path::PathBuf, String> {
     // tree-access: ctx.crewmate_dir is hostd's own (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::write(&path, json).map_err(|e| format!("claude: write {}: {e}", path.display()))?;
     Ok(path)
+}
+
+/// The session id the `system/init` event of the stream names.
+fn init_session(line: &str) -> Option<String> {
+    if !line.contains(r#""subtype":"init""#) {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    (ev["type"] == "system" && ev["subtype"] == "init")
+        .then(|| ev["session_id"].as_str().map(str::to_string))
+        .flatten()
 }
 
 /// Tell `health` of each MCP server the `system/init` event of the stream says is not connected (Claude Code 2.1.332:

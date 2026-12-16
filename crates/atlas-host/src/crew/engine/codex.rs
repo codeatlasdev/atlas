@@ -97,6 +97,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut on_line = |line: &str| {
         if printed.is_none() && line.contains("thread.started") {
             printed = thread_started(line);
+            if let (Some(id), Some(sink)) = (&printed, ctx.tools) {
+                sink(super::ToolEvent::Session(id));
+            }
         }
         if let Some(sink) = ctx.tools {
             tool_call(line, sink, turn_id);

@@ -23,7 +23,8 @@ const RATE_LIMIT: &str = include_str!("../engine/testdata/claude-error-ratelimit
 /// A claude that numbers its invocations (`<d>/count`) and writes each one's argv to `<d>/args<n>.txt`, answers `done <n>` as
 /// session `sess-<n>`, parks the task on a card when its prompt says `PARKME`, and fails like the real one when told to:
 /// `<d>/dead` makes a `--resume` fail the way a session that is gone does, `<d>/dead_all` makes every call fail so, and
-/// `<d>/stream` is printed verbatim (exit 1) when it exists.
+/// `<d>/stream` is printed verbatim (exit 1) when it exists. While `<d>/hold` exists a call that got past those prints its
+/// `system/init` event (the session it runs in) and waits.
 fn fake_claude(dir: &Path) -> PathBuf {
     std::fs::write(dir.join("bad_resume"), BAD_RESUME).unwrap();
     let script = r#"d='@D@'
@@ -33,6 +34,10 @@ resume=""; prev=""; for a in "$@"; do [ "$prev" = --resume ] && resume="$a"; pre
 for last in "$@"; do :; done
 if [ -f "$d/stream" ]; then cat "$d/stream"; exit 1; fi
 if [ -f "$d/dead_all" ] || { [ -n "$resume" ] && [ -f "$d/dead" ]; }; then cat "$d/bad_resume"; exit 1; fi
+if [ -f "$d/hold" ]; then
+  printf '{"type":"system","subtype":"init","session_id":"sess-%s"}\n' "$n"
+  while [ -f "$d/hold" ]; do sleep 0.05; done
+fi
 case "$last" in
   *PARKME*) printf '%s\n' '{"type":"result","session_id":"sess-N","result":"Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"A\",\"B\"]}","is_error":false}' | sed "s/sess-N/sess-$n/" ;;
   *) printf '{"type":"result","session_id":"sess-%s","result":"done %s","is_error":false}\n' "$n" "$n" ;;
@@ -245,12 +250,61 @@ async fn a_resume_that_fails_starts_one_new_session_says_so_and_tells_the_agent(
         .iter()
         .filter_map(|s| s["text"].as_str())
         .collect();
-    assert!(
-        steps
-            .iter()
-            .any(|s| s.contains("could not be continued") && s.contains("starting a new one")),
+    // Worded for the person who reads the chat: not the engine's own text, which names the engine and the dead id.
+    let said: Vec<&&str> = steps
+        .iter()
+        .filter(|s| s.contains("could not be continued"))
+        .collect();
+    assert_eq!(
+        said,
+        [&"The earlier conversation of this task could not be continued, so I started a new one"],
         "{steps:?}"
     );
+    assert!(
+        !steps
+            .iter()
+            .any(|s| s.contains("claude") || s.contains("sess-1")),
+        "{steps:?}"
+    );
+    assert_eq!(rig.session_of(&a)["session_id"], "sess-3");
+}
+
+// The task's file holds the new conversation as soon as the engine names it, not only when the turn ends: a hostd that goes
+// down meanwhile resumes the new one. Before: the dead id stayed in `sessions/<task>.json` for the whole run.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_new_session_of_a_restarted_task_is_stored_while_it_still_runs() {
+    let rig = rig().await;
+    let a = rig.send("PARKME").await;
+    rig.wait(&a, "waiting_action").await;
+    assert_eq!(rig.session_of(&a)["session_id"], "sess-1");
+    rig.switch("dead", "");
+    rig.switch("hold", "");
+    rig.answer(&a, "A").await;
+
+    let start = std::time::Instant::now();
+    loop {
+        let stored = rig.session_of(&a);
+        if stored["session_id"] == "sess-3" {
+            break;
+        }
+        assert!(start.elapsed() < HANG, "the file still says {stored}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let listed = rig
+        .client
+        .call("crewmate_tasks", json!({"id": rig.id, "limit": 20}))
+        .await
+        .unwrap();
+    let state = listed["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == a.as_str())
+        .map(|t| t["state"].clone());
+    assert_eq!(state, Some(json!("running")), "{listed}");
+
+    std::fs::remove_file(rig.fake.join("hold")).unwrap();
+    rig.wait(&a, "done").await;
     assert_eq!(rig.session_of(&a)["session_id"], "sess-3");
 }
 

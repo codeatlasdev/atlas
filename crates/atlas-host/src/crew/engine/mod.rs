@@ -423,8 +423,10 @@ fn engine_error_codes_fixture_is_every_code() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/crew/engine_error_codes.json");
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        // tree-access: writes a file of this repository (the fixture the clients read), never a crewmate's tree
         std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
     }
+    // tree-access: reads a file of this repository (the fixture the clients read), never a crewmate's tree
     let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
         "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host engine_error_codes_fixture",
     ))
@@ -587,6 +589,9 @@ pub(crate) enum ToolEvent<'a> {
     /// Something the owner should read in the task that is not a tool call: a dialog the engine asked and hostd could not
     /// show (cancelled), a session that could not be continued. One line, added to the task's steps.
     Note(&'a str),
+    /// The engine printed the id of the conversation this turn runs in (claude's `system/init`, codex's `thread.started`,
+    /// opencode's first event), before the turn is over: the runner stores it at once for a turn that starts a new one.
+    Session(&'a str),
     /// The engine is waiting out an error of the provider before it tries again (Claude's `system/api_retry`): why
     /// (`rate_limit`, `overloaded`, `usage_limit`), which attempt of how many, the wait, and when a usage limit resets
     /// (unix seconds) when the engine says. The task's `retrying` run event.

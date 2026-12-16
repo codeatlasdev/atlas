@@ -151,9 +151,12 @@ exit 0"#
     let r = c.call("upgrade", json!({"exe": BIN})).await.unwrap();
     assert!(r["handed_off"].as_u64().unwrap() >= 1, "{r}");
     let c2 = connect_retry(&dir, old_pid).await;
-    let _kill_new = Pid(c2.call("info", json!({})).await.unwrap()["pid"]
-        .as_u64()
-        .unwrap() as u32);
+    let _kill_new = Pid::of(
+        c2.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+        &dir,
+    );
 
     // Past the successor's recovery: nothing ended the agent and the task was not put back in the queue.
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -247,9 +250,12 @@ exit 0"#
         "a tool the turn started outlived the old hostd"
     );
     let c2 = connect_retry(&dir, old_pid).await;
-    let _kill_new = Pid(c2.call("info", json!({})).await.unwrap()["pid"]
-        .as_u64()
-        .unwrap() as u32);
+    let _kill_new = Pid::of(
+        c2.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+        &dir,
+    );
 
     let t = wait_state(&c2, &id, &task, "done").await;
     assert_eq!(t["result"], "resumed once", "{t}");
@@ -314,7 +320,7 @@ async fn after_an_upgrade_the_successor_serves_the_fixed_hook_port_an_isolated_c
     let new_pid = c2.call("info", json!({})).await.unwrap()["pid"]
         .as_u64()
         .unwrap() as u32;
-    let _kill_new = Pid(new_pid);
+    let _kill_new = Pid::of(u64::from(new_pid), &dir);
 
     // The old hostd is gone a moment after the handoff; the successor takes the port over within a few seconds.
     wait_for("the successor to serve the fixed port", || {

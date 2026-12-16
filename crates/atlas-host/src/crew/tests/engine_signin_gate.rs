@@ -282,6 +282,32 @@ fn only_the_engines_own_sign_in_screen_counts() {
     ));
 }
 
+// Claude's first-run screen and omp's wizard are drawn by a TUI that moves the cursor between words (`ESC[1C`) instead of
+// printing spaces: the text hostd reads off the pty (`strip_ansi`) is "Choosethetextstyle…", and a phrase with spaces never
+// matched, so a task sat on that screen until the stall notice instead of failing with the Connect card (dogfood round 3).
+#[test]
+fn a_sign_in_screen_drawn_with_cursor_moves_is_still_recognised() {
+    let drawn = |words: &[&str]| crate::strip_ansi(&words.join("\x1b[1C"));
+    let claude = drawn(&["Choose", "the", "text", "style", "that", "looks", "best"]);
+    assert_eq!(
+        claude, "Choosethetextstylethatlooksbest",
+        "what hostd reads"
+    );
+    assert!(engine_login::on_login_screen("claude", &claude));
+    let omp = format!(
+        "{}\n{}",
+        drawn(&["Sign", "in", "to", "your", "providers"]),
+        drawn(&["Select", "provider", "to", "login"])
+    );
+    assert!(engine_login::on_login_screen("omp", &omp));
+    // Still only the engine's own screens, and an ordinary run's text is not one.
+    assert!(!engine_login::on_login_screen("claude", &omp));
+    assert!(!engine_login::on_login_screen(
+        "omp",
+        &drawn(&["Reading", "src/main.rs"])
+    ));
+}
+
 // A client that cares about one engine (the sign-in card) asks for that row alone: it never waits for the slowest of the
 // four probes, and a name that is no engine is refused, not answered with nothing.
 #[tokio::test(flavor = "multi_thread")]

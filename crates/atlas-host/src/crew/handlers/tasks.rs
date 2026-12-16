@@ -501,6 +501,7 @@ fn answer_action_card(
                     last_fired: Some(now_s()), // baseline: next fire at real schedule time
                     tz: task.tz.clone(),       // stamp tz from task
                     next_fire: None,
+                    session: None,
                     gate: Default::default(),
                 };
                 triggers::validate_trigger(&new_trigger)?;

@@ -527,6 +527,7 @@ pub(crate) async fn handle_coded(
             setup_step,
             short_replies,
             spoken_replies,
+            session,
         } => c::update(
             hub,
             id,
@@ -540,6 +541,7 @@ pub(crate) async fn handle_coded(
             setup_step,
             short_replies,
             spoken_replies,
+            session,
             origin,
         ),
         HostCmd::CrewmateTriggersSet { id, triggers } => {

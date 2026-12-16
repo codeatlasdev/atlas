@@ -345,6 +345,7 @@ pub(super) async fn resolve_action(
                 last_fired: None,
                 tz: None,
                 next_fire: None,
+                session: None,
                 gate: Default::default(),
             }) {
                 hub.crew.cancel_action(task_id);

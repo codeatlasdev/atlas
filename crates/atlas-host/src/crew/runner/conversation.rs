@@ -183,7 +183,7 @@ pub(super) async fn run_one_conversational(
     }
     let continues_session = resume.is_some()
         || (task.resumed && {
-            let s = stored_session(hub, &crewmate.id, &task);
+            let s = stored_session(hub, crewmate, &task);
             s.session_id.is_some() || s.session_file.is_some()
         });
     // What the journal says about the external calls of earlier runs: after the prompt (never before the task text).
@@ -240,15 +240,19 @@ const SESSION_RESTARTED_STEP: &str =
 const FRESH_SESSION_NOTE: &str = "Your earlier conversation for this task could not be continued, so you are starting it again with no memory of it. \
 Read the task again and check what is already done (files, git status) before you go on.\n\n";
 
-/// The engine session of `task`: its own, or, for a task that already ran before sessions were kept per task, the crewmate's old one.
+/// The engine session of `task`: its own, or, for a task that already ran before sessions were kept per task, the crewmate's old
+/// one. A task with no file yet whose mode is `continue` starts from a copy of an earlier task's (`session::seed`), saved as its own.
 fn stored_session(
     hub: &Hub,
-    crewmate_id: &str,
+    crewmate: &Crewmate,
     task: &Task,
 ) -> crate::crew::store::CrewmateSession {
-    hub.crew
-        .store
-        .load_task_session(crewmate_id, &task.id, task.resumed || task.action.is_some())
+    let store = &hub.crew.store;
+    let legacy = task.resumed || task.action.is_some();
+    if legacy || store.has_task_session(&crewmate.id, &task.id) {
+        return store.load_task_session(&crewmate.id, &task.id, legacy);
+    }
+    super::session::seed(hub, crewmate, task).unwrap_or_default()
 }
 
 /// What one engine turn of this task needs, so the first turn and the one after an answered action
@@ -298,7 +302,7 @@ impl Turn<'_> {
                 .pinned
                 .lock()
                 .clone()
-                .unwrap_or_else(|| stored_session(self.hub, &self.crewmate.id, task));
+                .unwrap_or_else(|| stored_session(self.hub, self.crewmate, task));
             s.session_id.is_some() || s.session_file.is_some()
         };
         let mut ran = self.run_once(task, prompt, false).await;
@@ -355,7 +359,7 @@ impl Turn<'_> {
         let session = if fresh {
             crate::crew::store::CrewmateSession::default()
         } else {
-            pinned.unwrap_or_else(|| stored_session(hub, &crewmate.id, task))
+            pinned.unwrap_or_else(|| stored_session(hub, crewmate, task))
         };
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
         // where the provider setup puts a custom provider key, so every engine can reach it without a
@@ -464,6 +468,7 @@ impl Turn<'_> {
                             session_id: Some(id.to_string()),
                             session_file: None,
                             created_at: now_s(),
+                            fork: false,
                         },
                     );
                 }

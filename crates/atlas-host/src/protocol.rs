@@ -208,6 +208,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_knowledge");
         // `crew_recruit_turn`: the crewmate being recruited answers in its own words, through the server's engine.
         v.push("crew_recruit_turn");
+        // `session: fresh | continue` on `crewmate_update` and on a trigger, `session` on a listed crewmate: a new task carries on
+        // the conversation of the crewmate's (or the automation's) last task, in a session file of its own (#1063).
+        v.push("crew_session");
     }
     v
 }
@@ -836,6 +839,10 @@ pub enum HostCmd {
         /// `Some(true)`: the agent ends each reply with a `spoken:` line for listening (#648).
         #[serde(default)]
         spoken_replies: Option<bool>,
+        /// `fresh` (the default): every task starts a conversation of its own. `continue`: a new task carries on the last
+        /// one's, in a session file of its own (#1063). Owner only; an automation can say it for itself (`session` of a trigger).
+        #[serde(default)]
+        session: Option<crate::crew::store::SessionMode>,
     },
     CrewmateDelete {
         id: String,

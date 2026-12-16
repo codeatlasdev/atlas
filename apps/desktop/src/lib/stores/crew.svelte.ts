@@ -87,6 +87,7 @@ import type {
 	CrewmateUsageRecord,
 	PermissionMode,
 	Routine,
+	SessionMode,
 	Trigger,
 } from "#lib/crew.ts";
 
@@ -132,6 +133,8 @@ export interface ServerEntry {
 	recruitTurnCap?: boolean;
 	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
 	auditChainCap?: boolean;
+	/** The server has `session: fresh | continue` on a crewmate and its automations (`crew_session`, #1063). */
+	sessionCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -375,6 +378,8 @@ class CrewStore {
 			project: CrewmateProject | null;
 			/** The agent writes a `spoken:` line for the chat's "Read replies aloud". */
 			spoken_replies: boolean;
+			/** Whether its tasks start a conversation of their own or carry on the last one. */
+			session: SessionMode;
 			/** Pass `null` to clear the setup step (mark setup complete). */
 			setup_step: string | null;
 		}>,
@@ -1349,6 +1354,7 @@ class CrewStore {
 				syncCap: undefined,
 				recruitTurnCap: undefined,
 				auditChainCap: undefined,
+				sessionCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1404,6 +1410,7 @@ class CrewStore {
 		let syncCap: boolean;
 		let recruitTurnCap: boolean;
 		let auditChainCap: boolean;
+		let sessionCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
@@ -1415,6 +1422,7 @@ class CrewStore {
 			syncCap = hasSync(caps);
 			recruitTurnCap = hasRecruitTurn(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
+			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
 		} catch {
 			return;
 		}
@@ -1431,6 +1439,7 @@ class CrewStore {
 			syncCap,
 			recruitTurnCap,
 			auditChainCap,
+			sessionCap,
 		};
 		if (runCap) void this.loadAttention(key);
 		// Back after a restart or a failure with a cursor: ask what changed. The first time: take one, then read.

@@ -96,6 +96,7 @@ pub(crate) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         session_id: Some(thread.thread_id.clone()),
         session_file: None,
         created_at: ctx.session.created_at,
+        fork: false,
     };
     Ok(result)
 }

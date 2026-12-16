@@ -202,6 +202,10 @@ pub struct Trigger {
     /// Unix seconds of the next scheduled fire; computed on list, never persisted.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub next_fire: Option<u64>,
+    /// `continue`: a task of this automation resumes the conversation of the automation's last task. `fresh`: it starts a new
+    /// one. Absent: as its crewmate's `session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionMode>,
     /// The optional limits (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok`): fields of the trigger on the wire,
     /// kept in a file of their own on disk (`trigger_gate`).
     #[serde(flatten)]
@@ -229,6 +233,25 @@ fn is_file_name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// Whether a new task of a crewmate (or of one automation) starts its own engine conversation or carries on the last one
+/// (#1063). Absent on an automation: it follows its crewmate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionMode {
+    /// Every task starts a new conversation: unrelated tasks do not pile into one context.
+    #[default]
+    Fresh,
+    /// A new task resumes the conversation of the most recent task that has one (of the same automation, when the automation
+    /// says `continue`), in a session file of its own.
+    Continue,
+}
+
+impl SessionMode {
+    pub fn is_fresh(&self) -> bool {
+        *self == Self::Fresh
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CrewmateSession {
     /// claude UUID, codex thread_id, opencode ses_...
@@ -238,6 +261,11 @@ pub struct CrewmateSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_file: Option<String>,
     pub created_at: u64,
+    /// The next turn carries the conversation on in a session of its own, leaving the one it was taken from as it is: a
+    /// `continue` task that starts while another task still uses that conversation (claude `--fork-session`, opencode
+    /// `--fork`). Gone with the turn: the session it prints replaces this one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fork: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -389,6 +417,9 @@ pub struct Crewmate {
     /// may delegate by (`crew::delegation`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_changed_at: Option<u64>,
+    /// Whether its tasks start a conversation of their own or carry on the last one (`SessionMode`). Default `fresh`.
+    #[serde(default, skip_serializing_if = "SessionMode::is_fresh")]
+    pub session: SessionMode,
 }
 
 /// Structured action a crewmate task is waiting for before it can continue.
@@ -551,6 +582,7 @@ impl SessionPin {
             session_id: self.id.clone(),
             session_file: self.file.clone(),
             created_at,
+            fork: false,
         }
     }
 }
@@ -1482,6 +1514,12 @@ impl CrewStore {
         } else {
             CrewmateSession::default()
         }
+    }
+
+    /// Whether `task` has a session file of its own (a task that never ran a turn has none; an empty one, written when a
+    /// conversation could not be continued, counts: the task decided).
+    pub fn has_task_session(&self, id: &str, task: &str) -> bool {
+        is_file_name(task) && self.task_session_path(id, task).is_file()
     }
 
     pub fn save_task_session(

@@ -89,6 +89,7 @@ class AutomationDraft {
     maxQueued.text = limits.maxQueued == null ? '' : '${limits.maxQueued}';
     missed = limits.missed;
     quietOk = limits.quietOk;
+    session = ex?.session;
   }
 
   final Trigger? existing;
@@ -130,6 +131,10 @@ class AutomationDraft {
   final maxQueued = TextEditingController();
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
+
+  /// `fresh`, `continue` or null (as the crewmate), and whether the server takes it (`crew_session`).
+  String? session;
+  bool sessionEnabled = false;
   int? _initialCooldownS;
   String _initialCooldownText = '';
 
@@ -254,6 +259,8 @@ class AutomationDraft {
       prompt: prompt.text.trim(),
       tz: tz.isNotEmpty ? tz : null,
       limits: buildLimits(),
+      session: session,
+      sendSession: sessionEnabled,
     );
   }
 }

@@ -10,6 +10,7 @@
 	import { hostCall } from "#lib/host.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
+	import { continues } from "#lib/crew/profile/engine.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 
 	let { crewmate, settings }: { crewmate: Crewmate; settings: CrewmateSettings } = $props();
@@ -19,6 +20,8 @@
 	const server = $derived(crew.servers.find((h) => h.key === hostKey));
 	/** The crew server has the limits of an automation (`start_gate`, #690). */
 	const limits = $derived(server?.startGateCap === true);
+	/** The server has `session` on an automation (`crew_session`, #1063) and the crewmate's engine keeps a conversation. */
+	const session = $derived(server?.sessionCap === true && continues(crewmate));
 	/** The other crewmates of the server: an after-crewmate automation follows one of them, by id. */
 	const others = $derived(
 		(server?.crewmates ?? []).filter((c) => c.id !== crewmate.id).map((c) => ({ id: c.id, name: c.name })),
@@ -161,6 +164,7 @@
 		{publicUrl}
 		tz={Intl.DateTimeFormat().resolvedOptions().timeZone}
 		{limits}
+		{session}
 		onsave={save}
 		ondelete={remove}
 	/>

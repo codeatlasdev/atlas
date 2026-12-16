@@ -16,6 +16,7 @@
 		trigger,
 		tz,
 		limits = false,
+		session = false,
 		crewmates = [],
 		crewmateId = "",
 		publicUrl,
@@ -24,6 +25,8 @@
 		trigger: Trigger | null;
 		tz?: string;
 		limits?: boolean;
+		/** The server and the crewmate's engine can carry a conversation on (`crew_session`): the select shows. */
+		session?: boolean;
 		/** The other crewmates of the server: what an after-crewmate automation can follow. */
 		crewmates?: Array<{ id: string; name: string }>;
 		/** This crewmate's id and its server's public address: the webhook URL is built from them. */
@@ -339,6 +342,17 @@
 	{/if}
 
 	<!-- Limits (every kind), on a server that has them -->
+	{#if session}
+		<div class="field-row">
+			<label class="field-label wide" for="automation-session">{m.crew_profile_session_label()}</label>
+			<select id="automation-session" class="unit-select wide-select" bind:value={form.session}>
+				<option value="">{m.crew_profile_session_inherit()}</option>
+				<option value="fresh">{m.crew_profile_session_fresh()}</option>
+				<option value="continue">{m.crew_profile_session_continue()}</option>
+			</select>
+		</div>
+		<p class="hint">{m.crew_profile_session_automation_hint()}</p>
+	{/if}
 	{#if limits}
 		<div class="limits">
 			<span class="limits-title">{m.crew_automation_limits_title()}</span>

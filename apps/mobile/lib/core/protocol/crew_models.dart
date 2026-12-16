@@ -232,6 +232,9 @@ class CrewmateBudget {
 /// schedule automations (#690).
 const startGateCap = 'start_gate';
 
+/// The capability a crew server reports when a crewmate and its automations take `session: fresh | continue` (#1063).
+const crewSessionCap = 'crew_session';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,

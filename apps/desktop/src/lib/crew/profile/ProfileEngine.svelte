@@ -3,9 +3,10 @@
 	import { Skeleton } from "@codeatlasdev/ui";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
-	import type { Crewmate } from "#lib/crew.ts";
+	import type { Crewmate, SessionMode } from "#lib/crew.ts";
 	import InlineField from "#lib/crew/profile/InlineField.svelte";
 	import {
+		continues,
 		engineKindOf,
 		modelEditable,
 		effectiveThinking,
@@ -17,6 +18,7 @@
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 
 	let {
 		crewmate,
@@ -31,6 +33,7 @@
 	// not one of them: it is set up in the crewmate's settings.
 	const switchable = $derived(builtinAgent(kind) !== undefined);
 	const levels = $derived(thinkingLevels(crewmate));
+	const sessionCap = $derived(crew.servers.find((h) => h.key === hostKey)?.sessionCap === true);
 
 	/** null while the server is asked; an unreachable server leaves only the current engine. */
 	let ready = $state<string[] | null>(null);
@@ -176,6 +179,32 @@
 			>
 				<option value="">{m.crew_profile_thinking_default()}</option>
 				{#each levels as level (level)}<option value={level}>{level}</option>{/each}
+			</select>
+		</div>
+	{/if}
+	{#if sessionCap && continues(crewmate)}
+		<div class="row">
+			<div class="row-text">
+				<span class="row-label">
+					{m.crew_profile_session_label()}
+					<SaveStatus field={settings.sessionField} />
+				</span>
+				<span class="row-hint">{m.crew_profile_session_hint()}</span>
+			</div>
+			<select
+				class="field-select"
+				aria-label={m.crew_profile_session_label()}
+				value={crewmate.session ?? "fresh"}
+				disabled={settings.sessionField.status === "saving"}
+				onchange={(e) => {
+					const el = e.currentTarget;
+					void settings.saveSession(crewmate, el.value as SessionMode).then((ok) => {
+						if (!ok) el.value = crewmate.session ?? "fresh";
+					});
+				}}
+			>
+				<option value="fresh">{m.crew_profile_session_fresh()}</option>
+				<option value="continue">{m.crew_profile_session_continue()}</option>
 			</select>
 		</div>
 	{/if}

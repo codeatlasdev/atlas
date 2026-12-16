@@ -197,6 +197,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             session_id: thread_id,
             session_file: None,
             created_at: session.created_at,
+            fork: false,
         },
         usage,
         observed: None,

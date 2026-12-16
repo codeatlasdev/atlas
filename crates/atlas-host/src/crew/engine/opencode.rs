@@ -16,6 +16,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     if let Some(ses_id) = &ctx.session.session_id {
         cmd.arg("--session").arg(ses_id);
+        // As claude's `--fork-session`: the conversation another running task uses is carried on in a copy.
+        if ctx.session.fork {
+            cmd.arg("--fork");
+        }
     }
 
     // No `--auto`: every call is decided by hostd's plugin (`engine::gate`), and a call nobody decided is rejected by the
@@ -186,6 +190,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             session_id: session_id.or(session.session_id),
             session_file: None,
             created_at: session.created_at,
+            fork: false,
         },
         usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
         observed: None,

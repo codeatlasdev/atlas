@@ -881,6 +881,7 @@ fn crewmate_setup_step_serializes_as_snake_case() {
         spoken_replies: false,
         created_at: 0,
         name_changed_at: None,
+        session: Default::default(),
     };
     let v = serde_json::to_value(&crewmate_with_step).unwrap();
     assert_eq!(

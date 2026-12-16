@@ -63,6 +63,19 @@ pub(super) fn program(kind: &str) -> String {
     kind.to_string()
 }
 
+/// Whether the engine of `kind` keeps a conversation a later task can resume (`session: continue`, #1063): the four CLIs do;
+/// the AG-UI engine's thread is the remote agent's, and a terminal crewmate has no conversation of hostd's at all.
+pub(crate) fn continues(kind: &str) -> bool {
+    matches!(kind, "claude" | "omp" | "codex" | "opencode")
+}
+
+/// Whether the engine can carry a conversation another running task uses on in a copy of its own: claude `--fork-session`
+/// and opencode `--fork`. omp does it by itself when a session is open in another process (measured, `docs/crew.md`); codex
+/// cannot, so a `continue` task whose conversation a running task holds starts a new one instead of writing the same thread.
+pub(crate) fn forks(kind: &str) -> bool {
+    matches!(kind, "claude" | "opencode")
+}
+
 /// Whether a crewmate's engine can pause for the user's approval of a tool call (`can_ask` in
 /// `data/agents.json`). `claude` asks through its permission-prompt tool and `omp` through the approval
 /// extension; `codex exec` and `opencode run --auto` have no approval channel here, so they only ever run
@@ -105,6 +118,7 @@ pub(super) fn cut_at_hold(
             session_id: Some(printed.or_else(|| session.session_id.clone())?),
             session_file: None,
             created_at: session.created_at,
+            fork: false,
         },
         usage: None,
         observed: None,

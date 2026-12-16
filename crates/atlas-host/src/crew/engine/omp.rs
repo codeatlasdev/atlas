@@ -357,6 +357,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             session_id: None,
             session_file: new_session_file.or(ctx.session.session_file),
             created_at: ctx.session.created_at,
+            fork: false,
         },
         usage,
         observed: Some(observed),

@@ -164,6 +164,21 @@ Proposed in [architect.md](architect.md) (#703). Unanswered: each row has the de
 | Q145 | Is one blueprint one group, or can it span several? | One group (R1 decision 1; Q2): a plan that creates two groups is two blueprints. | R1 |
 | Q146 | Do the goals section (R2) and a role-labels section (R5) wait for their items in the format, or ship as empty reserved sections? | Wait: a section is added by the release that writes it, as a later format version; an older validator refuses an unknown key, which is the closed-format rule. | R2, R5 |
 
+## Goals (R2)
+
+Proposed in [goals.md](goals.md) (#700). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q129 | May an agent's reported number count as a goal's current value, or only a number the owner or hostd entered? | Counted when the task is untrusted-free, always labelled "reported by", never for `owner` and `hostd` metrics; tainted values shown, not counted. | R2 |
+| Q130 | Where do goals live: a server-level `goals/` (this note) or inside the group's directory like R1's teams? | Server-level, so the default group, server-wide goals and a deleted group's history all work; `scope` says what a goal is about. | R2 |
+| Q131 | Should a goal review be a schedule trigger on the owner, as #700 and `digests.md:166` word it, or run by the goal ticker through `gate_goal`? | The goal ticker: a trigger lives in `crewmate.json`, which a rolled-back hostd rewrites and then runs as a plain schedule with no goal, budget or evidence (Alternatives). The review still passes through the one gate and the one ticker. | R2 |
+| Q132 | Should R2 write a hostd `system` knowledge record per review (R3 reserves that source kind for hostd-written records and names R2's evidence)? | No: reviews call `knowledge_add` as any agent (provenance, policy and owner review of R3); evidence references records by id. | R2, R3 |
+| Q133 | Default budget for a goal with none set: none (bounded by cadence, `wall_minutes_per_review` 30, the crewmate's budget and the queue cap), or a default of one review per period? | None, with the create reply saying "no budget set" and `wall_minutes_per_review` always on. | R2 |
+| Q134 | Does a review skipped because its owner was over the crewmate's daily budget run later in the day, or is the occurrence lost? | Lost and recorded (`review_skipped {budget}`), like W1's skipped schedule; `goal_review_now` is the manual make-up. | R2 |
+| Q135 | May the phone delete a goal or loosen a goal's budget? | No to both: delete is desktop and CLI only; from a phone `goal_set` may only tighten a budget (matching `mobile/mod.rs:612-613`, where limits are the owner's on the computer and only the card's raise is on the phone). | R2 |
+| Q136 | Notify the owner when a target is reached, or only mark it in the view? | One message per goal (category `done`, key per goal), through N1, so quiet hours hold it. | R2, N1 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

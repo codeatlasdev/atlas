@@ -190,7 +190,11 @@ export interface Trigger {
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
 	quiet_ok?: boolean;
+	/** `continue`: a task of this automation resumes the conversation of the automation's last task; `fresh`: a new one each time. Absent: as its crewmate. */
+	session?: SessionMode | null;
 }
+/** Whether a crewmate's tasks start a conversation of their own (`fresh`) or carry on the last one (`continue`). */
+export type SessionMode = "fresh" | "continue";
 /** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
 export type MissedPolicy = "skip" | "run_once" | "catch_up";
 /** Convenience alias — kind discriminant for UI switch statements. */
@@ -356,6 +360,8 @@ export interface Crewmate {
 	short_replies?: boolean;
 	/** The agent ends each reply with a `spoken:` line for listening (the chat's "Read replies aloud" turned it on). */
 	spoken_replies?: boolean;
+	/** Whether its tasks start a conversation of their own or carry on the last one; `fresh` when the server does not say. */
+	session?: SessionMode;
 }
 
 /** Where a task from GitHub came from and where its reply goes (hostd's `GithubOrigin`). */

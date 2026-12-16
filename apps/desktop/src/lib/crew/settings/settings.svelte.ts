@@ -6,7 +6,7 @@
 import { toast } from "@codeatlasdev/ui";
 import { m } from "#lib/i18n/m.ts";
 import { errText } from "#lib/api.ts";
-import type { Crewmate, CrewmateEngine, PermissionMode, Trigger } from "#lib/crew.ts";
+import type { Crewmate, CrewmateEngine, PermissionMode, SessionMode, Trigger } from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
 import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 import { modeOf, needsRiskConfirmation } from "#lib/crew/permissionMode.ts";
@@ -43,6 +43,7 @@ export class CrewmateSettings {
 
 	readonly engineField = new AutosaveField();
 	readonly thinkingField = new AutosaveField();
+	readonly sessionField = new AutosaveField();
 
 	role = $state("");
 	roleSaved = $state("");
@@ -93,6 +94,7 @@ export class CrewmateSettings {
 			this.modelField,
 			this.engineField,
 			this.thinkingField,
+			this.sessionField,
 			this.roleField,
 			this.modeField,
 			this.shortRepliesField,
@@ -214,6 +216,12 @@ export class CrewmateSettings {
 		return this.thinkingField.run(() =>
 			this.update(crewmate, { engine: engineWith(crewmate, { thinking: level }) }),
 		);
+	}
+
+	/** Whether the crewmate's tasks carry on the last conversation or each start their own (`crewmate_update {session}`). */
+	saveSession(crewmate: Crewmate, mode: SessionMode) {
+		if (this.sessionField.status === "saving") return Promise.resolve(false);
+		return this.sessionField.run(() => this.update(crewmate, { session: mode }));
 	}
 
 	revertModel() {

@@ -61,6 +61,11 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     if let Some(sid) = &ctx.session.session_id {
         cmd.arg("--resume").arg(sid);
+        // A `continue` task that starts while another task still uses this conversation: claude appends to the session it
+        // resumes, so two turns on one id would write one transcript; the fork gets an id of its own.
+        if ctx.session.fork {
+            cmd.arg("--fork-session");
+        }
     }
 
     cmd.arg(ctx.prompt);
@@ -179,6 +184,7 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             session_id: new_session_id,
             session_file: None,
             created_at: session.created_at,
+            fork: false,
         },
         usage,
         observed: None,

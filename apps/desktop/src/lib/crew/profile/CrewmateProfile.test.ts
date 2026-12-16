@@ -406,3 +406,32 @@ describe("forgetting what it learned", () => {
 		expect(t.textContent).toContain("disk full");
 	});
 });
+
+describe("the conversation of its tasks (#1063)", () => {
+	const withCap = async (over = {}) => {
+		const t = await open(over);
+		crew.servers = [{ ...crew.servers[0], sessionCap: true }];
+		await settle();
+		return t;
+	};
+
+	test("a server that has the setting shows it and saves it with crewmate_update", async () => {
+		const t = await withCap({ agent: "claude", engine: { kind: "claude" }, session: "fresh" });
+		const select = field(t, "Conversation");
+		expect([...select.options].map((o) => o.value)).toEqual(["fresh", "continue"]);
+		expect(select.value).toBe("fresh");
+		select.value = "continue";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await settle();
+		expect(updates()).toEqual([
+			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", session: "continue" } },
+		]);
+	});
+
+	test("an older server, or an engine with no conversation to continue, shows nothing", async () => {
+		const old = await open({ agent: "claude", engine: { kind: "claude" } });
+		expect(field(old, "Conversation")).toBeNull();
+		const remote = await withCap({ agent: "x", engine: { kind: "agui" } });
+		expect(field(remote, "Conversation")).toBeNull();
+	});
+});

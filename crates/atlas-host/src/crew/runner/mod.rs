@@ -48,6 +48,8 @@ mod pty;
 mod recover;
 mod reporting;
 mod review;
+mod session;
+pub(crate) use session::check as session_check;
 mod slots;
 pub(crate) mod spoken;
 pub(crate) use reporting::Live as ReportingLive;

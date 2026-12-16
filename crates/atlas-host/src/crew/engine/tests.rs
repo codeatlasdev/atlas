@@ -1585,6 +1585,7 @@ fn a_resumed_turn_cut_before_its_first_event_keeps_the_session_it_resumed() {
         session_id: Some("ses_old".into()),
         session_file: None,
         created_at: 1,
+        fork: false,
     };
     let cut = super::cut_at_hold(&cancel, None, &resumed).unwrap();
     assert_eq!(cut.session.session_id.as_deref(), Some("ses_old"));

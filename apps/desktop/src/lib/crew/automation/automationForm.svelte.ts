@@ -2,7 +2,7 @@
  * Form state of the add / edit automation dialog: the fields of every trigger kind, loading them from an existing
  * trigger, and building the wire `Trigger` back. The dialog and its field components only bind to this.
  */
-import type { GithubFilter, MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
+import type { GithubFilter, MissedPolicy, SessionMode, Trigger, TriggerKind } from "#lib/crew.ts";
 import {
 	cronFromSchedule,
 	describeTrigger,
@@ -99,6 +99,8 @@ export class AutomationForm {
 	maxQueued = $state<number | null>(null);
 	missed = $state<MissedPolicy>("run_once");
 	quietOk = $state(false);
+	/** `""`: as its crewmate. `continue`: resume the automation's last task's conversation; `fresh`: a new one each time (#1063). */
+	session = $state<"" | SessionMode>("");
 
 	/** The token of the webhook kind: the one it was loaded with, else a fresh one made when the kind is chosen. */
 	ensureWebhookToken() {
@@ -252,6 +254,7 @@ export class AutomationForm {
 		this.maxQueued = trigger.max_queued ?? null;
 		this.missed = trigger.missed ?? "run_once";
 		this.quietOk = trigger.quiet_ok ?? false;
+		this.session = trigger.session ?? "";
 		const k = trigger.kind;
 		if (k.type === "schedule") {
 			const spec = scheduleFromCron(k.cron);
@@ -326,6 +329,7 @@ export class AutomationForm {
 		this.maxQueued = null;
 		this.missed = "run_once";
 		this.quietOk = false;
+		this.session = "";
 	}
 
 	/**
@@ -346,6 +350,11 @@ export class AutomationForm {
 			missed: this.hasMissedPolicy && this.missed !== "run_once" ? this.missed : null,
 			quiet_ok: this.quietOk,
 		};
+	}
+
+	/** The session rule as the wire carries it: `null` (follow the crewmate) is sent too, so an edit can take a stored rule away. */
+	toSession(): SessionMode | null {
+		return this.session || null;
 	}
 
 	/** The wire trigger kind for the chosen kind (a webhook without a token gets a fresh one). */

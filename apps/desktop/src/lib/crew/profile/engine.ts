@@ -55,3 +55,7 @@ export const thinkingClamped = (c: Pick<Crewmate, "engine">): boolean =>
 	c.engine.observed?.thinking !== undefined &&
 	c.engine.observed.thinking !== c.engine.thinking &&
 	c.engine.thinking !== "auto";
+
+/** The engines whose conversation a later task can resume (`session: continue`): the four CLIs. A terminal crewmate or a remote AG-UI agent keeps none of hostd's. */
+export const continues = (c: Pick<Crewmate, "engine">): boolean =>
+	["claude", "omp", "codex", "opencode"].includes(c.engine?.kind ?? "");

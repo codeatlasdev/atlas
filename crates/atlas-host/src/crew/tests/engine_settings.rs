@@ -381,6 +381,7 @@ async fn claude_gets_the_model_and_effort_of_the_crewmate_on_every_turn_a_resume
         session_id: Some("s1".into()),
         session_file: None,
         created_at: 1,
+        fork: false,
     };
     fake_turn("claude", &body, &engine, resumed).await.unwrap();
     let argv: Vec<String> = std::fs::read_to_string(&argv_file)
@@ -415,6 +416,7 @@ async fn codex_gets_the_reasoning_effort_of_the_crewmate_when_it_resumes_a_threa
         session_id: Some("th1".into()),
         session_file: None,
         created_at: 1,
+        fork: false,
     };
     fake_turn("codex", &body, &engine, resumed).await.unwrap();
     let argv: Vec<String> = std::fs::read_to_string(&argv_file)

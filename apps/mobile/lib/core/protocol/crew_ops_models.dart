@@ -59,8 +59,43 @@ const _listMax = 120;
 String _clip(String s) =>
     s.length > _listMax ? '${s.substring(0, _listMax)}…' : s;
 
-/// A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON.
-String _inputText(Object? input) {
+/// What hostd says it left out of an event: a tool input too large to keep in it (`tool_input_omitted`, `{bytes, sha256}`).
+/// A field only hostd writes: an input an agent shaped like it is an input, and `tool_input` itself is never looked into
+/// for it.
+class ApprovalInputOmitted {
+  const ApprovalInputOmitted(this.bytes, this.sha256);
+  final int bytes;
+  final String sha256;
+
+  /// The start of the digest, what a person can compare with the audit.
+  String get digest => sha256.length > 12 ? sha256.substring(0, 12) : sha256;
+
+  /// Null when [json] is not what hostd writes (absent, or of another shape).
+  static ApprovalInputOmitted? tryParse(Object? json) {
+    if (json is Map && json['bytes'] is int && json['sha256'] is String) {
+      return ApprovalInputOmitted(
+        json['bytes'] as int,
+        json['sha256'] as String,
+      );
+    }
+    return null;
+  }
+}
+
+/// The sentence for an input hostd did not keep (an audit line): its size and the start of its digest. Null when
+/// [omitted] is not hostd's field.
+String? approvalOmittedText(Object? omitted, AppLocalizations l) {
+  final o = ApprovalInputOmitted.tryParse(omitted);
+  return o == null
+      ? null
+      : l.mobile_crew_approval_input_too_large(o.bytes, o.digest);
+}
+
+/// A tool's input as one line: a lone string argument as is (a command, a path), else compact JSON. An input hostd left
+/// out is named by its size and digest.
+String _inputText(Object? input, Object? omitted, AppLocalizations l) {
+  final tooLarge = approvalOmittedText(omitted, l);
+  if (tooLarge != null) return tooLarge;
   if (input == null) return '';
   if (input is String) return input;
   if (input is Map && input.length == 1 && input.values.first is String) {
@@ -174,7 +209,11 @@ class AuditEntry {
     String s(String k) => raw[k] as String? ?? '';
     switch (kind) {
       case 'tool_call':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(
+          raw['tool_input'],
+          raw['tool_input_omitted'],
+          l,
+        );
         final name = raw['tool_name'] as String? ?? '?';
         return _clip(input.isEmpty ? name : '$name: $input');
       case 'tool_result':
@@ -184,7 +223,11 @@ class AuditEntry {
           digest.length > 12 ? digest.substring(0, 12) : digest,
         );
       case 'approval_asked':
-        final input = _inputText(raw['tool_input']);
+        final input = _inputText(
+          raw['tool_input'],
+          raw['tool_input_omitted'],
+          l,
+        );
         final name = raw['tool_name'] as String? ?? '?';
         if (raw['reasked_after_restart'] == true) {
           return _clip(l.mobile_crew_audit_asked_again(name, input));
@@ -565,6 +608,78 @@ class EngineLogin {
 
   factory EngineLogin.fromJson(Map<String, dynamic> j) =>
       EngineLogin(engine: j['engine'] as String, pty: j['pty'] as String);
+}
+
+// ─── AG-UI ────────────────────────────────────────────────────────────────────
+
+/// One token of the AG-UI endpoint, as a list shows it: never its secret.
+class AguiToken {
+  const AguiToken({
+    required this.id,
+    required this.name,
+    required this.prefix,
+    required this.canAct,
+    required this.trusted,
+    this.lastUsed,
+  });
+  final String id;
+  final String name;
+  final String prefix;
+
+  /// The `act` scope (start runs, answer cards); else it only watches.
+  final bool canAct;
+  final bool trusted;
+
+  /// Seconds since the epoch; null while no client used it.
+  final int? lastUsed;
+
+  factory AguiToken.fromJson(Map<String, dynamic> j) => AguiToken(
+    id: j['id'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    prefix: j['prefix'] as String? ?? '',
+    canAct: (j['scopes'] as List?)?.contains('act') ?? false,
+    trusted: j['trusted'] == true,
+    lastUsed: (j['last_used'] as num?)?.toInt(),
+  );
+}
+
+/// The `crew_agui_get` reply: where the endpoint listens (null `addr` while it does not) and its live tokens.
+class AguiEndpoint {
+  const AguiEndpoint({this.addr, this.tokens = const []});
+  final String? addr;
+  final List<AguiToken> tokens;
+
+  factory AguiEndpoint.fromJson(Map<String, dynamic> j) {
+    final l = (j['listener'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return AguiEndpoint(
+      addr: l['running'] == true ? l['addr'] as String? : null,
+      tokens: [
+        for (final t in (j['tokens'] as List? ?? const []))
+          if (t is Map && t['revoked'] != true)
+            AguiToken.fromJson(t.cast<String, dynamic>()),
+      ],
+    );
+  }
+}
+
+/// The `crew_agui_engine_get` reply: the host of a crewmate's remote agent and how its last run went. Never the
+/// credential, never the full address (a path can carry a secret).
+class AguiEngine {
+  const AguiEngine({this.host, this.ok, this.code});
+  final String? host;
+
+  /// Null while it never ran.
+  final bool? ok;
+  final String? code;
+
+  factory AguiEngine.fromJson(Map<String, dynamic> j) {
+    final s = (j['status'] as Map?)?.cast<String, dynamic>();
+    return AguiEngine(
+      host: j['configured'] == true ? j['host'] as String? : null,
+      ok: s?['ok'] as bool?,
+      code: s?['code'] as String?,
+    );
+  }
 }
 
 // ─── routines ─────────────────────────────────────────────────────────────────

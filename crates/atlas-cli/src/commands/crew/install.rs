@@ -62,6 +62,26 @@ pub struct InstallArgs {
     /// The model `--voice` fetches: `small` (about 470 MB, the default) or `base` (about 140 MB, faster).
     #[arg(long, default_value = atlas_host::crew::voice::DEFAULT_MODEL, value_parser = super::voice::model_name)]
     pub voice_model: String,
+    /// The block of addresses the crewmates' network namespaces use (a /30 each): `198.18.0.0/15` unless named. The install
+    /// refuses one that overlaps a route of the server. Not changeable while crewmates have addresses.
+    #[arg(long, value_name = "CIDR")]
+    pub net_prefix: Option<String>,
+    /// Keep crewmates on the server's own loopback (the way before network namespaces): their servers on `localhost` are then
+    /// out of their reach, and two crewmates share one port space.
+    #[arg(long)]
+    pub no_namespaces: bool,
+    /// Install the containers helper (`atlas-crew-containers`), so the owner can give a crewmate its own rootless Docker
+    /// (`atlas crew containers`). It runs the daemons in a unit of its own: the spawn helper keeps every protection it has. Needs
+    /// `uidmap`, `docker-ce-rootless-extras`, the docker CLI with compose, `kernel.yama.ptrace_scope` of 1 or more, and user
+    /// namespaces allowed for an unprivileged user (a setting of the whole server); the install says what is missing.
+    #[arg(long, conflicts_with = "no_namespaces")]
+    pub containers: bool,
+    /// With `--containers`: the first id of the block the crewmates' subuid ranges come from (decimal or `0x` hex, a multiple of
+    /// 65536 below 2^31). Required where accounts come from a directory service (SSSD, winbind, LDAP in `nsswitch.conf`): choose
+    /// a block outside the ids it maps. Cannot change once a crewmate has a range. Default `0x70000000`, given only on a server
+    /// whose accounts are all local.
+    #[arg(long, value_name = "ID", requires = "containers", value_parser = isolation::parse_subid_base)]
+    pub subid_base: Option<u32>,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
     #[arg(long, value_enum, default_value_t = Progress::Text)]
@@ -186,6 +206,48 @@ pub(super) fn swap_outcome(code: i32, stderr: &str, target: &str) -> Result<()> 
     }
 }
 
+/// What this install does about the containers helper: `--containers` after its checks pass, a refresh of the unit a server
+/// already has, or nothing ([`isolation::ContainersMode`]). A check that fails is the install's error, with every missing piece.
+async fn containers_mode(p: &Priv<'_>, args: &InstallArgs) -> Result<isolation::ContainersMode> {
+    use isolation::ContainersMode::{Install, Off, Refresh};
+    if args.containers {
+        let o = p
+            .exec(&isolation::containers_check_script(args.subid_base))
+            .await?;
+        if o.code != 0 {
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_install_containers_missing",
+                    reason = o.stderr.trim()
+                )
+            );
+        }
+        return Ok(Install);
+    }
+    let have = p
+        .exec(&format!(
+            "test -e /etc/systemd/system/{}.socket",
+            isolation::CONTAINERS_UNIT
+        ))
+        .await?;
+    if have.code != 0 {
+        return Ok(Off);
+    }
+    // A refresh runs the group step again: what it would refuse is asked first, so a refused refresh has changed nothing.
+    let o = p.exec(&isolation::containers_group_check_script()).await?;
+    if o.code != 0 {
+        bail!(
+            "{}",
+            t!(
+                "cmd_crew_install_containers_missing",
+                reason = o.stderr.trim()
+            )
+        );
+    }
+    Ok(Refresh)
+}
+
 async fn run_install(args: InstallArgs) -> Result<()> {
     let host = host_from_target(&args.ssh_target).to_owned();
     let r = Remote::crew(&args.ssh_target, args.port).with_identity(args.identity.clone());
@@ -208,6 +270,10 @@ async fn run_install(args: InstallArgs) -> Result<()> {
         &format!("atlas crew install {}", args.ssh_target),
     )
     .await?;
+
+    // `--containers`: everything the server must already have is checked, and said all at once, before anything is changed. A
+    // server that has the containers unit keeps and refreshes it on every install, with or without the flag.
+    let containers = containers_mode(&p, &args).await?;
 
     // What an earlier install left (pre-rename "Atlas Bot" servers keep their user and data).
     let probe = probe_host(&r).await?;
@@ -333,13 +399,20 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     let ids = list_crewmates(&p, &account).await?;
     step(&t!("cmd_crew_step_isolation", count = ids.len()));
     let engines = isolation_engines();
-    for action in isolation::install_actions(
+    let net_opts = isolation::NetOpts {
+        prefix: args.net_prefix.clone(),
+        off: args.no_namespaces,
+        containers,
+        subid_base: args.subid_base,
+    };
+    for action in isolation::install_actions_with(
         &account,
         &ids,
         &engines
             .iter()
             .map(|(a, c)| (*a, c.as_str()))
             .collect::<Vec<_>>(),
+        &net_opts,
     ) {
         run_action(&p, &action).await?;
     }
@@ -752,6 +825,10 @@ mod tests {
             browsers: false,
             voice: false,
             voice_model: "small".into(),
+            net_prefix: None,
+            no_namespaces: false,
+            containers: false,
+            subid_base: None,
             progress: Progress::Text,
         };
     }

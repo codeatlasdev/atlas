@@ -526,6 +526,44 @@ async fn outside_every_installation_and_without_gh_the_call_fails_with_the_reaso
     assert!(e.contains("404"), "{e}");
 }
 
+// The digest asks what became of a pull request through the app's token and nothing else (#701): a covered repo is read
+// with an installation token, and one the app does not cover fails instead of being read with the `gh` login.
+#[tokio::test(flavor = "multi_thread")]
+async fn app_get_reads_with_the_installation_token_and_never_falls_back_to_gh() {
+    let rig = rig().await;
+    install(&rig);
+    let cli = Arc::new(FakeGithub::new("the-gh-user"));
+    cli.stage("other/repo/pulls/1", json!({"state": "open"}));
+    let api = routed(&rig, cli.clone());
+
+    assert_eq!(
+        api.app_get("acme/web", "issues/5").await.unwrap()["title"],
+        "hi"
+    );
+    let read = rig
+        .fake
+        .seen()
+        .into_iter()
+        .find(|r| r.path == "/repos/acme/web/issues/5")
+        .unwrap();
+    assert_eq!(
+        read.bearer.as_deref(),
+        Some("ghs_token_1"),
+        "an installation token, not the JWT"
+    );
+
+    let e = api.app_get("other/repo", "pulls/1").await.unwrap_err();
+    assert!(e.contains("not installed"), "{e}");
+    assert!(cli.reads().is_empty(), "gh was never asked");
+    // And a server with no app has no token to read with.
+    let bare = self::rig().await;
+    let e = routed(&bare, Arc::new(FakeGithub::new("x")))
+        .app_get("acme/web", "issues/5")
+        .await
+        .unwrap_err();
+    assert!(e.contains("no GitHub App"), "{e}");
+}
+
 // A server without an app behaves as it did before the app existed.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_an_app_everything_is_gh() {

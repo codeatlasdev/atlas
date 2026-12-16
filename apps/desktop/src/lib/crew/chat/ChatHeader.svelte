@@ -1,15 +1,30 @@
 <script lang="ts">
 	/**
-	 * ChatHeader — who you are talking to and what it is doing (clicking opens its settings), plus the Terminal /
-	 * Stop buttons while a task runs, and the offline banner of its crew server.
+	 * ChatHeader — who you are talking to and what it is doing, in the same presence vocabulary as the sidebar and the
+	 * board. The pill opens the crewmate's profile; its "…" is the crewmate's one menu (also on right-click). From the
+	 * moment a message is sent the face nods and the header says "Starting…" until the task exists, then the work;
+	 * with no sign of the run for 10 seconds it says it is still starting, never silent. Terminal / Stop show while a
+	 * task runs, and the offline banner of its crew server.
 	 */
-	import { ChevronDown, Terminal, TriangleAlert, X } from "@lucide/svelte";
+	import { untrack } from "svelte";
+	import { Terminal, TriangleAlert, X } from "@lucide/svelte";
+	import { ContextMenu } from "@codeatlasdev/ui";
 	import type { Crewmate, CrewmateStatus } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
-	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import ModeBadge from "./ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
+	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+	import { crewLife } from "#lib/crew/life.svelte.ts";
+	import { crewFace } from "#lib/crew/status/crewFace.ts";
+	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
+	import { STILL_STARTING_MS } from "#lib/crew/status/presence.ts";
+	import PresenceChip from "#lib/crew/status/PresenceChip.svelte";
+	import CrewmateMenuItems from "#lib/crew/workspace/CrewmateMenuItems.svelte";
+	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "./taskView.ts";
+	import { taskHasTerminal } from "./taskOutcome.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -24,7 +39,10 @@
 		serverName: string;
 		/** Standing of the crewmate (already gated on the server's capability). */
 		status?: CrewmateStatus;
-		onsettings: () => void;
+		/** True from the moment the person sends until the task exists. */
+		sending?: boolean;
+		/** A Stop is under way: the button says so and cannot be pressed again. */
+		stopping?: boolean;
 		onterminal: () => void;
 		onstop: () => void;
 	}
@@ -37,72 +55,99 @@
 		hostOnline,
 		serverName,
 		status = "active",
-		onsettings,
+		sending = false,
+		stopping = false,
 		onterminal,
 		onstop,
 	}: Props = $props();
 
-	const faceState = $derived<FaceState>(
-		crewmate.state === "needs_you" ? "needs_you" : crewmate.state === "working" ? "working" : "idle",
+	const hostKey = $derived(crew.selected?.hostKey ?? "");
+
+	// The face answers the send within a moment: the crewmate's send signal goes up (its sidebar row nods too), and when
+	// it began is kept to tell a slow start.
+	let sentAt = $state(0);
+	$effect(() => {
+		if (!sending) return;
+		untrack(() => crewLife.ack(crewmateKey(hostKey, crewmate.id)));
+		sentAt = Date.now();
+	});
+
+	/** The run of the running task has said nothing yet, on a server that sends run events. */
+	const runSilent = $derived(
+		crewmate.state === "working" &&
+			crew.servers.find((h) => h.key === hostKey)?.runCap === true &&
+			crew.runs[crewmate.running_task?.id ?? ""] === undefined &&
+			runningStart !== undefined &&
+			now - runningStart > STILL_STARTING_MS,
 	);
+	const starting = $derived<false | "starting" | "slow">(
+		sending ? (now - sentAt > STILL_STARTING_MS ? "slow" : "starting") : runSilent ? "slow" : false,
+	);
+	const live = $derived(crewPresence(hostKey, crewmate, { now, starting }));
+	const presence = $derived(live.presence);
+
+	const face = $derived(crewFace(hostKey, crewmate, presence, { sending }));
+	/** Time on the running task, only with a real start: a task waiting for the user has none, and `now - 0` showed the minutes since 1970. */
+	const elapsed = $derived(runningStart ? fmtElapsed(now - runningStart) : undefined);
 </script>
 
-<div class="header">
-	<button
-		class="header-pill"
-		onclick={onsettings}
-		aria-label={m.crew_chat_header_crewmate_settings_name({ name: crewmate.name })}
-	>
-		<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={30} />
-		<span class="pill-text">
-			<span class="pill-name">
-				{crewmate.name}
-				{#if status !== "active"}
-					<span class="status-tag" data-status={status}>
-						{status === "paused"
-							? m.crew_status_paused()
-							: status === "archived"
-								? m.crew_status_archived()
-								: m.crew_unknown_update()}
-					</span>
-				{/if}
+<ContextMenu focusable={false}>
+	{#snippet menu()}<CrewmateMenuItems {hostKey} {crewmate} />{/snippet}
+	<div class="header">
+		<button
+			class="header-pill"
+			onclick={() => crewNav.openProfile(hostKey, crewmate.id)}
+			aria-label={m.crew_nav_header_open_profile({ name: crewmate.name })}
+		>
+			<CrewmateFace
+				seed={crewmate.id}
+				look={crewmate.look}
+				state={face.state}
+				size={30}
+				ack={face.ack}
+				cheer={face.cheer}
+			/>
+			<span class="pill-text">
+				<span class="pill-name">
+					{crewmate.name}
+					{#if status === "unknown"}
+						<span class="status-tag">{m.crew_unknown_update()}</span>
+					{/if}
+				</span>
+				<span class="pill-status">
+					{#if presence.kind === "idle"}
+						<span class="pill-engine">{agentLabel}</span>
+					{:else}
+						<PresenceChip {presence} step={live.step} {elapsed} quietIdle={false} />
+					{/if}
+					<ModeBadge mode={modeOf(crewmate)} size={11} />
+				</span>
 			</span>
-			<span class="pill-status" data-state={crewmate.state}>
-				<span class="pill-dot" aria-hidden="true"></span>
-				{#if crewmate.state === "working"}
-					<!-- Only with a real start: a task waiting for the user has none, and `now - 0` showed the minutes
-					     since 1970 ("29886587m"). -->
-					{runningStart
-						? m.crew_chat_header_working_elapsed({ elapsed: fmtElapsed(now - runningStart) })
-						: m.crew_chat_header_working()}
-				{:else if crewmate.state === "needs_you"}
-					{m.crew_chat_header_needs_you()}
-				{:else if crewmate.state === "unknown"}
-					{m.crew_unknown_update()}
-				{:else}
-					{agentLabel}
-				{/if}
-				<ModeBadge mode={modeOf(crewmate)} size={11} />
-			</span>
-		</span>
-		<ChevronDown size={14} class="pill-chevron" aria-hidden="true" />
-	</button>
-	<!-- Shown only while there is a task to watch or stop. -->
-	{#if crewmate.running_task}
+		</button>
 		<div class="header-right">
-			{#if crewmate.running_task.pane}
-				<button class="head-btn" onclick={onterminal} title={m.crew_chat_header_watch_in_a_terminal()}>
-					<Terminal size={14} aria-hidden="true" />
-					{m.crew_chat_header_terminal()}
+			<!-- Shown only while there is a task to watch or stop. -->
+			{#if crewmate.running_task}
+				{#if taskHasTerminal(crewmate, { state: "running", pane: crewmate.running_task.pane })}
+					<button class="head-btn" onclick={onterminal} title={m.crew_chat_header_watch_in_a_terminal()}>
+						<Terminal size={14} aria-hidden="true" />
+						{m.crew_chat_header_terminal()}
+					</button>
+				{/if}
+				<button
+					class="head-btn danger"
+					disabled={stopping}
+					aria-busy={stopping}
+					onclick={onstop}
+					title={m.crew_chat_header_stop_the_current_task()}
+				>
+					<X size={14} aria-hidden="true" />
+					{stopping ? m.crew_chat_header_stopping() : m.crew_chat_header_stop()}
 				</button>
 			{/if}
-			<button class="head-btn danger" onclick={onstop} title={m.crew_chat_header_stop_the_current_task()}>
-				<X size={14} aria-hidden="true" />
-				{m.crew_chat_header_stop()}
-			</button>
+			<CrewmateMore {hostKey} {crewmate} />
 		</div>
-	{/if}
-</div>
+	</div>
+</ContextMenu>
 
 {#if !hostOnline}
 	<div class="offline-banner" role="alert">
@@ -157,13 +202,6 @@
 		margin-left: 6px;
 		font-size: 10.5px;
 		font-weight: 500;
-		color: var(--ca-semantic-warning);
-		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
-		border-radius: 10px;
-		padding: 1px 6px;
-	}
-	.status-tag[data-status="archived"],
-	.status-tag[data-status="unknown"] {
 		color: var(--ca-text-secondary);
 		background: color-mix(in oklab, var(--ca-outline-subtle) 60%, transparent);
 	}
@@ -174,48 +212,13 @@
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
 	}
+	.pill-engine {
+		line-height: 1.4;
+	}
 	.pill-status :global(.mode-badge) {
 		margin-left: 6px;
 		padding-left: 8px;
 		border-left: 0.5px solid var(--ca-outline-subtle);
-	}
-	.pill-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--ca-text-tertiary, var(--ca-text-secondary));
-		opacity: 0.6;
-	}
-	.pill-status[data-state="working"] .pill-dot {
-		background: var(--ca-semantic-success);
-		opacity: 1;
-		animation: pill-pulse 1.6s ease-in-out infinite;
-	}
-	.pill-status[data-state="needs_you"] {
-		color: var(--ca-semantic-warning);
-	}
-	.pill-status[data-state="needs_you"] .pill-dot {
-		background: var(--ca-semantic-warning);
-		opacity: 1;
-	}
-	@keyframes pill-pulse {
-		50% {
-			opacity: 0.35;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.pill-status[data-state="working"] .pill-dot {
-			animation: none;
-		}
-	}
-	.header-pill :global(.pill-chevron) {
-		color: var(--ca-text-secondary);
-		opacity: 0;
-		transition: opacity 120ms;
-	}
-	.header-pill:hover :global(.pill-chevron),
-	.header-pill:focus-visible :global(.pill-chevron) {
-		opacity: 1;
 	}
 	.header-right {
 		position: absolute;
@@ -223,6 +226,7 @@
 		top: 50%;
 		transform: translateY(-50%);
 		display: flex;
+		align-items: center;
 		gap: 6px;
 	}
 	.head-btn {
@@ -238,11 +242,14 @@
 		color: var(--ca-text-secondary);
 		cursor: default;
 	}
-	.head-btn:hover {
+	.head-btn:disabled {
+		opacity: 0.6;
+	}
+	.head-btn:hover:not(:disabled) {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-primary);
 	}
-	.head-btn.danger:hover {
+	.head-btn.danger:hover:not(:disabled) {
 		color: var(--ca-semantic-error);
 		border-color: color-mix(in oklab, var(--ca-semantic-error) 40%, transparent);
 	}

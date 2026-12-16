@@ -53,16 +53,13 @@
 		min-height: 2.1em;
 	}
 
-	/* ── mark: dots and mini face share the same grid cell ────── */
+	/* ── mark: the mini face is a layer over the dots, centred on them ── */
 	.mark {
 		position: relative;
 		display: inline-grid;
 		place-items: center;
 		width: 2.4em;
 		height: 1.6em;
-	}
-	.mark > * {
-		grid-area: 1 / 1;
 	}
 
 	/* ── dots: bounce then gather into one point ──────────────── */
@@ -119,8 +116,12 @@
 	}
 
 	/* ── mini face: pops out of the gathered point, hops, shrinks back ── */
+	/* Positioned, not a shared grid cell: deliberate stacking (the UI audit's sibling-overlap flags in-flow overlap). */
 	.mark .mini {
-		display: inline-flex;
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
 		transform: scale(0);
 		animation: crew-hop 2.6s cubic-bezier(0.45, 0, 0.2, 1) infinite;
 	}

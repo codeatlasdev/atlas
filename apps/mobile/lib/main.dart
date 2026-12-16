@@ -19,6 +19,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/crew/org/org_screen.dart';
 import 'package:atlas_mobile/features/crew/run/attention_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/home/onboarding.dart';
@@ -124,6 +125,12 @@ GoRouter buildRouter() {
         path: '/crew/attention',
         pageBuilder: (context, state) =>
             routePage(context, state, const AttentionScreen()),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/crew/org',
+        pageBuilder: (context, state) =>
+            routePage(context, state, const OrgScreen()),
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,

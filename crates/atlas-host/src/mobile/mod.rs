@@ -28,7 +28,6 @@ pub(crate) mod tests;
 mod update_tests;
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -120,6 +119,9 @@ pub struct Mobile {
     hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     /// Pending mobile invites (url, name, created_at); pruned on expiry.
     invites: Mutex<Vec<Invite>>,
+    /// Writes `audit.log` (what a phone commanded) through the audit writer: numbered, hash-chained and bounded like
+    /// the crew logs (R14).
+    audit_log: std::sync::OnceLock<Arc<crate::crew::audit::Audit>>,
 }
 
 fn now_s() -> u64 {
@@ -185,6 +187,7 @@ impl Mobile {
             loopback: false,
             hub: std::sync::OnceLock::new(),
             invites: Mutex::new(invites),
+            audit_log: std::sync::OnceLock::new(),
         })
     }
 
@@ -337,13 +340,14 @@ impl Mobile {
     pub fn audit(&self, node_id: &str, cmd: &str, args: &Value) {
         let mut args = args.clone();
         redact(&mut args);
-        let line = json!({"ts": now_s(), "node_id": node_id, "cmd": cmd, "args": args});
-        if let Ok(mut f) =
-            atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true))
-                .open(mobile_dir(&self.dir).join("audit.log"))
-        {
-            let _ = writeln!(f, "{line}");
-        }
+        self.audit_log
+            .get_or_init(|| Arc::new(crate::crew::audit::Audit::new(&self.dir)))
+            .record_phone(node_id, cmd, args);
+    }
+
+    /// Write the phone log through the crew's own `Audit` (one lock for the log, so a reader and a rotation never race).
+    pub(crate) fn share_audit(&self, audit: Arc<crate::crew::audit::Audit>) {
+        let _ = self.audit_log.set(audit);
     }
 
     /// Rename a phone (the name it sent when pairing is the same for every Atlas Mobile).
@@ -536,7 +540,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GitPush { .. }
         | C::GitPrCreate { .. } => Scope::Act,
         // Answering by voice is answering: the same grant, and hostd still refuses what needs a tap.
-        C::AgentApprove { .. } | C::AgentApproveVoice { .. } => Scope::Approve,
+        C::AgentApprove { .. } | C::AgentApproveVoice { .. } | C::AgentApprovalInput { .. } => {
+            Scope::Approve
+        }
         // pty_read returns the scrollback text: reading a terminal, not listing it.
         C::PtyAttach { .. } | C::PtyDetach { .. } | C::PtyRead { .. } => Scope::TermRead,
         C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,
@@ -546,19 +552,52 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewTextSince { .. }
+        | C::CrewSync { .. }
+        // Where a crewmate's AG-UI agent is, and how its last run went; never the credential.
+        | C::CrewAguiEngineGet { .. }
+        // The endpoint's address and its tokens by name and prefix: never a secret or a hash.
+        | C::CrewAguiGet {}
         | C::PushWants { .. }
         | C::CrewmateMemory { .. }
         // The bytes of an image sent with a task: reading what the thread shows.
         | C::CrewmateAttachment { .. } => Scope::Read,
         // Uploading the pieces of an image only ever feeds the `crewmate_task` that names it.
-        C::CrewmateTask { .. } | C::CrewmateAttachmentPut { .. } | C::CrewmateCancel { .. } => {
-            Scope::Act
-        }
+        C::CrewmateTask { .. }
+        | C::CrewmateAttachmentPut { .. }
+        | C::CrewmateCancel { .. }
+        | C::CrewAttentionDismiss { .. } => Scope::Act,
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
+        // Organization memory (#699): the records are what crewmates are told, so changing them is `act`; reading them
+        // (their text, who wrote them, the policy) is `read`, like a crewmate's own memory.
+        C::KnowledgeList { .. } => Scope::Read,
+        C::KnowledgeAdd { .. }
+        | C::KnowledgeUpdate { .. }
+        | C::KnowledgeDecide { .. }
+        | C::KnowledgePolicySet { .. } => Scope::Act,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
-        C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
+        C::GroupList {}
+        | C::GroupInstructions { .. }
+        | C::GroupSecrets { .. }
+        | C::CrewmateSecrets { .. } => Scope::Read,
+        // Revoking is the safe direction, from a pocket when a repository leaks; restoring and moving a secret to the
+        // environment are the owner's, at the computer.
+        C::CrewSecretRevoke { .. } => Scope::Act,
+        C::CrewSecretRestore { .. } | C::CrewSecretModeSet { .. } => {
+            return Err("not available on mobile");
+        }
+        // The phone may tighten, never loosen: a secret moved into every member's environment, or one an agent may print,
+        // is the owner's choice at the computer.
+        C::GroupSecretSet {
+            mode, allow_print, ..
+        } => {
+            if mode.as_deref() == Some("env") || *allow_print == Some(true) {
+                return Err("not available on mobile");
+            }
+            Scope::Act
+        }
         C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
@@ -568,10 +607,17 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // A group secret is typed on the phone after Face ID like the secret a card asks for; its value never
         // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
         | C::GroupInstructionsSet { .. }
-        | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
-        | C::CrewmateLimitsSet { .. } => Scope::Act,
+        | C::CrewmateLimitsSet { .. }
+        | C::CrewResourcesSet { .. }
+        // Teams and a crewmate's place (#698): the same grant as the groups they live in.
+        | C::TeamCreate { .. }
+        | C::TeamUpdate { .. }
+        | C::TeamDelete { .. }
+        | C::CrewmateOrgSet { .. } => Scope::Act,
+        // A policy write: the owner's, from the computer.
+        C::CrewmateOrgAllowDelegation { .. } => return Err("not available on mobile"),
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }
@@ -590,9 +636,17 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewVoiceSet { .. } | C::CrewmateVoicePut { .. } | C::CrewmateTranscribe { .. } => {
             return Err("not available on mobile");
         }
+        // What the shared toolchain holds and lacks is read on a phone; installing it is the owner's, from a computer
+        // (`atlas crew toolchain sync`, which also records it).
+        C::CrewToolchainStatus {} => Scope::Read,
+        C::CrewToolchainRecord { .. } => return Err("not available on mobile"),
         C::CrewmateTriggersSet { .. } => Scope::Act,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,
+        // The chain, its signed heads and the server's public audit key: read-only, no value of any secret is in them.
+        C::CrewAuditVerify { .. } | C::CrewAuditHead { .. } | C::CrewAuditKey {} => Scope::Read,
+        // Accepting a changed history writes one audit line saying who did: `act`, never `read`.
+        C::CrewAuditAccept { .. } => Scope::Act,
         C::EngineLimits {} => Scope::Read,
         C::CrewmateSecretSet { .. } => return Err("not available on mobile"),
         C::MobileInvite { .. } => return Err("not available on mobile"),
@@ -605,7 +659,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewGithubAppStatus {}
         | C::CrewGithubAppRemove {} => return Err("not available on mobile"),
         C::CrewGithubStatus {} | C::CrewGithubLoginPoll {} => Scope::Read,
-        C::CrewGithubLoginStart {} | C::CrewGithubLogout {} => Scope::Act,
+        C::CrewGithubLoginStart {} | C::CrewGithubLoginCancel {} | C::CrewGithubLogout {} => Scope::Act,
         C::CrewmateActionAnswer { .. }
         | C::CrewmateActionAnswerVoice { .. }
         | C::CrewGithubConnectResume {} => Scope::Act,
@@ -613,17 +667,43 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // limits is the owner's, on the computer (`crew_policy_set`).
         C::CrewmateBudgetRaise { .. } => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
-        C::CrewSettingsGet {} => Scope::Read,
+        C::CrewSettingsGet {} | C::CrewResourcesGet {} | C::CrewmateResources { .. } => Scope::Read,
+        // Where a crewmate's prompts go is the owner's to choose, on the computer: a phone could send a task's text and
+        // a thread's history to any address (#706).
+        C::CrewAguiEngineSet { .. } | C::CrewAguiSet { .. } | C::CrewAguiTokenCreate { .. } => {
+            return Err("not available on mobile");
+        }
+        // A phone that lost its owner's trust in a client can cut the client off: revoking only ever narrows.
+        C::CrewAguiTokenRevoke { .. } => Scope::Act,
         // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift
         // what the owner put on a crewmate (#681).
         C::CrewPolicyGet { .. } => Scope::Read,
+        // The result of a rehearsal and the list of recordings: nothing a `crewmate_audit` read does not show. Recording itself
+        // is the owner's choice at their own computer.
+        C::CrewDryRun { .. } | C::CrewReplays { .. } => Scope::Read,
+        C::CrewmateRecordingSet { .. } => return Err("not available on mobile"),
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
+        // The registry of external MCP servers (#704): a phone reads it, and grants or revokes at one crewmate's scope.
+        // A server definition names a command that runs as a crewmate with the owner's secrets, and a grant at the crew,
+        // a project or a team reaches every crewmate under it: both are the owner's, on the computer.
+        C::CapabilityList { .. } => Scope::Read,
+        C::CrewmateCapabilitySet { .. } => Scope::Act,
+        C::CapabilitySet { .. } | C::CapabilityServerSet { .. } | C::CapabilityServerDelete { .. } => {
+            return Err("not available on mobile");
+        }
+        // Counts, names and URLs of what the crew did; no tool input, prompt or reply (#701). Changing where a digest goes
+        // is the owner's, at the computer.
+        C::CrewValue { .. } | C::CrewDigestGet {} | C::CrewDigestList { .. } => Scope::Read,
+        C::CrewDigestSet { .. } => return Err("not available on mobile"),
         C::CrewSettingsSet { .. } => Scope::Act,
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal
         // cannot be attached (`CrewCall` below), so the phone pairs with the crew server for this.
         C::CrewEngineStatus { .. } => Scope::Read,
         C::CrewEngineLogin { .. } => Scope::Act,
+        // A model call on the crew server's engine, spoken as the crewmate being recruited: it changes nothing, but it
+        // spends the owner's subscription.
+        C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.

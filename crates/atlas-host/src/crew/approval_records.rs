@@ -50,6 +50,8 @@ use super::hub::CrewHub;
 use super::store::{CrewStore, jsonl, now_s};
 
 pub(crate) const FILE: &str = "approvals.jsonl";
+/// The `event` of the first line of a file that was cut back: older lines were dropped at `at` (unix seconds).
+pub(crate) const CUT: &str = "cut";
 /// How long "allow for this task" lasts when the policy file does not say: 30 minutes, the length of a wait.
 pub(crate) const TTL_DEFAULT_MIN: u32 = 30;
 /// A file over this is cut back to its newest half: the record of old approvals is the audit's job.
@@ -205,7 +207,10 @@ fn append_capped(store: &CrewStore, crewmate: &str, line: Map<String, Value>, ma
         .and_then(|()| jsonl::append_line(&path, &text, true))
         .and_then(|len| {
             if len > max_bytes {
-                jsonl::trim_to_tail(&path, max_bytes, max_bytes / 2)?;
+                // The cut file says it was cut (`CUT`): a reader counting approvals over a window can tell "no lines before
+                // X" from "lines before X were dropped" (`crew::digest`).
+                let mark = json!({"event": CUT, "at": now_s()}).to_string();
+                jsonl::trim_to_tail(&path, max_bytes, max_bytes / 2, Some(&mark))?;
             }
             Ok(())
         });
@@ -271,6 +276,14 @@ pub(crate) fn expired(store: &CrewStore, crewmate: &str, held: &Held, reason: &s
     append(store, crewmate, m);
 }
 
+/// The run ended and the call waits with nothing running (`crew::suspend`): `engine` is the engine kind whose session
+/// is pinned.
+pub(crate) fn suspended(store: &CrewStore, crewmate: &str, held: &Held, engine: &str) {
+    let mut m = held.line("suspended");
+    m.insert("engine".into(), engine.into());
+    m.insert("suspended_at".into(), now_s().into());
+    append(store, crewmate, m);
+}
 /// Calls a restart interrupted, by (crewmate, task, tool, action hash): the id of their record.
 pub(crate) type Interrupted = HashMap<(String, String, String, String), String>;
 
@@ -299,6 +312,15 @@ pub(crate) fn sweep_at_start(crew: &CrewHub) -> Interrupted {
             let end = lines.iter().rev().find(|e| {
                 e["id"] == id && matches!(e["event"].as_str(), Some("decided" | "expired"))
             });
+            // A wait that was suspended is not interrupted by a restart: its task is a card, which hostd announces again
+            // (`crew::suspend::reopen_all`). It ends with an answer or an expiry, as any other.
+            if end.is_none()
+                && lines
+                    .iter()
+                    .any(|e| e["id"] == id && e["event"] == "suspended")
+            {
+                continue;
+            }
             let interrupted = match end {
                 None => false,
                 Some(e) if e["event"] == "expired" && e["reason"] == "restart" => true,
@@ -329,12 +351,32 @@ pub(crate) fn sweep_at_start(crew: &CrewHub) -> Interrupted {
     found
 }
 
+/// What the `agent_approval` event of a crewmate's pane says about the wait (`AgentHub::open`).
+pub(crate) struct EventFields<'a> {
+    pub action_hash: &'a str,
+    /// When the wait ends by itself.
+    pub expires_at: u64,
+    /// When the call was held.
+    pub created_at: u64,
+    pub reasked_of: Option<&'a str>,
+    /// The run may end while the call waits (`crew::suspend`): the agent will not be running during a long wait.
+    pub suspendable: bool,
+    /// It already ended: the task is a card and nothing runs.
+    pub suspended: bool,
+}
+
 /// The event fields every `agent_approval` of a crewmate's pane carries (`AgentHub::open`).
-pub(crate) fn event_fields(action_hash: &str, expires_at: u64, reasked_of: Option<&str>) -> Value {
-    let mut v = json!({"action_hash": action_hash, "expires_at": expires_at});
-    if let Some(old) = reasked_of {
+pub(crate) fn event_fields(f: &EventFields) -> Value {
+    let mut v = json!({"action_hash": f.action_hash, "expires_at": f.expires_at, "created_at": f.created_at});
+    if let Some(old) = f.reasked_of {
         v["reasked_after_restart"] = true.into();
         v["reasked_of"] = old.into();
+    }
+    if f.suspendable {
+        v["suspendable"] = true.into();
+    }
+    if f.suspended {
+        v["suspended"] = true.into();
     }
     v
 }
@@ -482,7 +524,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = std::sync::Arc::new(CrewStore::new(tmp.path()));
         let writers = 8;
-        let lines = 400;
+        // 8 writers × 100 lines of ~8 KB: the same 6.4 MB through the 512 KiB cap as 400 lines of 2 KB, so as many cuts
+        // land among the writers, with a quarter of the fsynced appends. Each append flushes to disk under the file's lock,
+        // and on the Windows runner a flush costs ~37 ms: 3200 of them took 119 s there and once passed the 180 s limit
+        // (#1217), against 13 s on macOS.
+        let lines = 100;
         let threads: Vec<_> = (0..writers)
             .map(|w| {
                 let store = store.clone();
@@ -491,7 +537,7 @@ mod tests {
                         let mut m = Map::new();
                         m.insert("w".into(), w.into());
                         m.insert("n".into(), n.into());
-                        m.insert("pad".into(), "p".repeat(2000).into());
+                        m.insert("pad".into(), "p".repeat(8000).into());
                         // Past 512 KiB the file is cut back to its newest 256 KiB: a cut reads and rewrites
                         // hundreds of KiB, a window other writers land in.
                         append_capped(&store, "c1", m, 512 * 1024);
@@ -521,5 +567,39 @@ mod tests {
                 "writer {w}: a line in the middle was lost: {mine:?}"
             );
         }
+    }
+
+    // The file is cut by size and a reader counting approvals over a window must be able to tell it lost lines: the cut
+    // file starts with a mark, a file that never reached its size has none.
+    #[test]
+    fn a_cut_file_starts_with_a_mark_and_an_uncut_one_has_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CrewStore::new(tmp.path());
+        let line = |n: u64| {
+            let mut m = Map::new();
+            m.insert("event".into(), "asked".into());
+            m.insert("n".into(), n.into());
+            m.insert("pad".into(), "p".repeat(500).into());
+            m
+        };
+        let read = || -> Vec<Value> {
+            jsonl::read_lines(&store.crewmate_dir("c1").join(FILE))
+                .iter()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        };
+        append_capped(&store, "c1", line(0), 4096);
+        assert!(
+            read().iter().all(|l| l["event"] != CUT),
+            "nothing was cut yet"
+        );
+        for n in 1..40 {
+            append_capped(&store, "c1", line(n), 4096);
+        }
+        let kept = read();
+        assert_eq!(kept[0]["event"], CUT, "{:?}", kept[0]);
+        assert!(kept[0]["at"].as_u64().is_some_and(|t| t > 0));
+        assert!(kept[1..].iter().all(|l| l["event"] == "asked"));
+        assert_eq!(kept.iter().filter(|l| l["event"] == CUT).count(), 1);
     }
 }

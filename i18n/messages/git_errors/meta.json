@@ -2,7 +2,6 @@
 	"git_errors_config_failed": "Commit identity form error when `git config` fails without printing anything. {key} is user.name or user.email.",
 	"git_errors_config_failed_output": "Commit identity form error when `git config` fails. {key} is user.name or user.email, {output} is git's own words.",
 	"git_errors_conflict": "Git error sentence: a merge, pull or rebase hit conflicts (kind conflict).",
-	"git_errors_details": "Action of a git error toast: opens a dialog with git's own output.",
 	"git_errors_identity_email": "Validation message under the commit identity form when the e-mail has no valid shape.",
 	"git_errors_identity_name": "Validation message under the commit identity form when the name is empty.",
 	"git_errors_local_changes": "Git error sentence: the command would overwrite uncommitted work (kind local-changes).",

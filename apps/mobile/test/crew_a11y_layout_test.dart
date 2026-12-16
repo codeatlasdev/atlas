@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
+import 'package:atlas_mobile/features/crew/org/org_screen.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/features/inbox/inbox.dart';
 
@@ -115,6 +116,11 @@ void main() {
         computerFor: (d) => d == _studio ? _Forbidden() : demoTransport(),
       );
     });
+  });
+
+  // The organization page (#698): the demo crew's crewmates in the lane of no group, at every size and text scale.
+  testWidgets('organization page', (t) async {
+    await _check(t, 'organization', (_) => const OrgScreen());
   });
 
   testWidgets('crewmate profile', (t) async {

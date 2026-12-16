@@ -124,10 +124,10 @@
     pt-BR: m
   note: '"o backoff" of restarts and reconnects'
 - term: first mate
-  dnt: true
+  pt-BR: imediato
   gender:
     pt-BR: m
-  note: a crewmate role in the Crew ("o first mate"); stays English in pt-BR
+  note: the crewmate pinned at the top of the Crew sidebar ("o imediato"), the sailing rank under the captain; translated since 1.5.0-alpha.29 because "first mate" read as unexplained English in the menu
 - term: hover
   dnt: true
   note: the LSP hover action; developers say it in English in IDE contexts ("hover e ir para a definição")
@@ -162,6 +162,16 @@
   gender:
     pt-BR: m
   note: 'a crew group, the project-sized unit inside one crew server (docs/crew.md, #804); in the UI just "group", never "organization" or "crew" for it. "o grupo"'
+- term: team
+  pt-BR: equipe
+  gender:
+    pt-BR: f
+  note: 'a subset of one crew group with its own policy (docs/crew.md, #698); "a equipe". A crewmate is in at most one'
+- term: charter
+  pt-BR: carta
+  gender:
+    pt-BR: f
+  note: 'what one crewmate is for: its mission, the paths it owns and when to escalate (docs/crew.md, #698); text the owner writes, never a permission. "a carta"'
 - term: project
   pt-BR: projeto
 - term: service

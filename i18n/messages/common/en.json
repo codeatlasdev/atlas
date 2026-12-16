@@ -15,6 +15,7 @@
 	"common_action_save": "Save",
 	"common_action_search": "Search",
 	"common_action_undo": "Undo",
+	"common_details": "Details",
 	"common_state_empty": "Nothing here",
 	"common_state_loading": "Loading…",
 	"common_state_saving": "Saving…"

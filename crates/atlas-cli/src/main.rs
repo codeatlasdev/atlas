@@ -100,7 +100,7 @@ enum Commands {
 
     /// Execution daemon behind Atlas Desktop (terminals, exec, fs); started by the app
     #[command(hide = true)]
-    Hostd(commands::hostd::HostdArgs),
+    Hostd(Box<commands::hostd::HostdArgs>),
 
     /// The root services behind one Linux user per crewmate (spawn helper, provisioning); run by systemd
     #[command(hide = true, name = "crew-spawn")]
@@ -165,6 +165,11 @@ async fn main() {
     // reads like an `atlas` command line.
     if atlas_host::crew::gh_shim::invoked_as(std::env::args_os().next().as_deref()) {
         std::process::exit(atlas_host::crew::gh_shim::run());
+    }
+
+    // The same for `docker`: a crewmate with no containers gets a clear error, one with them gets the real `docker`.
+    if atlas_host::crew::docker_shim::invoked_as(std::env::args_os().next().as_deref()) {
+        std::process::exit(atlas_host::crew::docker_shim::run());
     }
 
     if let Err(e) = run().await {
@@ -262,6 +267,11 @@ async fn run() -> Result<()> {
     if !matches!(
         command,
         Commands::Dev(_) | Commands::Hostd(_) | Commands::CrewSpawn(_)
+    ) && !matches!(
+        &command,
+        // The gate in front of a crewmate's MCP server forwards to a child that may end first: a write to it is an error it
+        // reports as the child's exit code, never a death by SIGPIPE.
+        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::McpGate(_))
     ) {
         // SAFETY: before any thread is spawned or anything is written.
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
@@ -272,7 +282,13 @@ async fn run() -> Result<()> {
     // by the agent): no update check, no notices.
     let is_mcp = matches!(
         &command,
-        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::GitCredential(_))
+        Commands::Crew(a) if matches!(
+            a.command,
+            commands::crew::CrewCommands::GitCredential(_)
+                | commands::crew::CrewCommands::Secret(_)
+                | commands::crew::CrewCommands::McpExec(_)
+                | commands::crew::CrewCommands::McpGate(_)
+        )
     ) || matches!(
         command,
         Commands::Mcp(_)
@@ -316,7 +332,7 @@ async fn run() -> Result<()> {
         Commands::Setup(args) => args.run().await?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,
-        Commands::Hostd(args) => args.run().await?,
+        Commands::Hostd(args) => (*args).run().await?,
         Commands::CrewSpawn(args) => args.run().await?,
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,

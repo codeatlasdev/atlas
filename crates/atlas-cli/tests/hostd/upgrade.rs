@@ -46,9 +46,12 @@ async fn agent_state_survives_an_upgrade() {
 
     c.call("upgrade", json!({"exe": BIN})).await.unwrap();
     let c2 = connect_retry(dir, old_pid).await;
-    let _kill_new = Pid(c2.call("info", json!({})).await.unwrap()["pid"]
-        .as_u64()
-        .unwrap() as u32);
+    let _kill_new = Pid::of(
+        c2.call("info", json!({})).await.unwrap()["pid"]
+            .as_u64()
+            .unwrap(),
+        dir,
+    );
     let after = c2.call("agent_status_all", json!({})).await.unwrap();
     assert_eq!(after["panes"]["p1"], before["panes"]["p1"], "{after}");
     // The cwd binding moves too: a hook without a pane key still finds p1.
@@ -94,7 +97,7 @@ async fn upgrade_with_no_terminal_hands_the_daemon_over_with_its_lock_and_agents
     let new_pid = c2.call("info", json!({})).await.unwrap()["pid"]
         .as_u64()
         .unwrap();
-    let _kill_new = Pid(new_pid as u32);
+    let _kill_new = Pid::of(new_pid, dir);
     assert_eq!(
         std::fs::read_to_string(paths::pid(dir)).unwrap().trim(),
         new_pid.to_string(),
@@ -155,7 +158,7 @@ async fn upgrade_hands_live_ptys_to_a_new_hostd_without_killing_the_program() {
     let new_pid = c2.call("info", json!({})).await.unwrap()["pid"]
         .as_u64()
         .unwrap();
-    let _kill_new = Pid(new_pid as u32);
+    let _kill_new = Pid::of(new_pid, dir);
     assert_ne!(new_pid, old_pid);
     // The old process is gone; the program is the very same process.
     // The old daemon is our child: reaping it proves it exited (a zombie would pass `kill -0`).
@@ -292,7 +295,7 @@ async fn concurrent_upgrades_of_one_daemon_hand_over_once() {
     let new_pid = c2.call("info", json!({})).await.unwrap()["pid"]
         .as_u64()
         .unwrap();
-    let _kill_new = Pid(new_pid as u32);
+    let _kill_new = Pid::of(new_pid, dir);
     // Let any second (wrong) successor finish its takeover before counting.
     tokio::time::sleep(Duration::from_secs(2)).await;
     let log = std::fs::read_to_string(paths::log(dir)).unwrap();

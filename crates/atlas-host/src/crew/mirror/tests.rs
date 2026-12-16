@@ -595,10 +595,13 @@ fn a_crewmate_uid_clones_the_mirror_of_another_uid_and_cannot_write_it() {
         crew_uid: 0,
         cm_root: root.to_string_lossy().into_owned(),
         capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+        rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
         engines: vec![],
         resolve: crate::crew::spawn::exec::lookup,
         memory: Arc::new(Memory::Off("test".into())),
         egress: || Ok(()),
+        netns: |_| Ok(None),
+        sessions_file: None,
     };
     let run = |args: &[&str], cwd: &Path| {
         let (resp, fd) = crate::crew::spawn::git::run(

@@ -1,15 +1,18 @@
 <script lang="ts">
 	/**
 	 * CrewBoard — Kanban view of all crewmates' tasks across every reachable host.
-	 * Four columns: Queued · Working · Needs you · Done (today only).
-	 * Replaces the right panel (CrewmateView) when crewView === 'board'.
+	 * Four columns: Queued · Working · Needs you · Done (today only). "Needs you" is what the attention list holds, the
+	 * same as the strip and the Needs you view. Replaces the right panel (CrewmateView) when crewView === 'board'.
 	 */
 	import { onMount } from "svelte";
+	import { Button, Skeleton } from "@codeatlasdev/ui";
 	import { clock } from "#lib/clock.svelte.ts";
 	import { flip } from "svelte/animate";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
-	import { boardColumns } from "#lib/crew/board.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { attentionOf, boardColumns, entryFor } from "#lib/crew/board.ts";
+	import ViewSwitcher from "#lib/crew/ViewSwitcher.svelte";
+	import { recruit } from "#lib/crew/workspace/actions.svelte.ts";
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import { BoardFilters } from "#lib/crew/board/boardFilters.svelte.ts";
 	import BoardToolbar from "#lib/crew/board/BoardToolbar.svelte";
@@ -25,9 +28,12 @@
 
 	// ─── board data ───────────────────────────────────────────────────────────
 
+	// Every visit reads the tasks again (the cards it holds show meanwhile): what finished while the board was closed
+	// is not under Working, and a server that connected late has its cards.
 	onMount(() => {
 		crew.boardOpen = true;
-		if (crew.boardEntries.length === 0) void crew.loadBoardTasks();
+		void crew.loadBoardTasks();
+		void crew.loadAttention();
 		return () => {
 			crew.boardOpen = false;
 		};
@@ -36,7 +42,17 @@
 	const filters = new BoardFilters(() => boardColumns(crew.boardEntries, now));
 	$effect(() => filters.save());
 
-	const allCols = $derived(boardColumns(crew.boardEntries, now, filters.options));
+	const allCols = $derived(
+		boardColumns(crew.boardEntries, now, { ...filters.options, attention: attentionOf(crew.attention) }),
+	);
+	const serverName = (key: string) => crew.servers.find((s) => s.key === key)?.name ?? key;
+	/** The first load, before any card is known: columns show skeletons, never "Nothing here". */
+	const loading = $derived(crew.boardLoading && crew.boardEntries.length === 0);
+	const nobody = $derived(crew.allCrewmates.length === 0 && !crew.boardLoading);
+	const noTasks = $derived(
+		!nobody && !loading && !filters.hasActive && allCols.every((c) => c.cards.length === 0),
+	);
+	const first = $derived(crew.allCrewmates[0]);
 	/** The crewmates and tasks a delegated card names (its parent, what it waits for). */
 	const lookup = $derived(lookupOf(crew.boardEntries));
 	const columns = $derived(filters.showDone ? allCols : allCols.filter((c) => c.id !== "done"));
@@ -44,20 +60,48 @@
 
 	/** Open the chat at this task, not just the crewmate: the conversation scrolls to it and flashes it. */
 	function openCard(card: Card) {
-		crew.focusTask = card.task.id;
-		void crew.select(card.hostKey, card.crewmate.id);
-		crewView.value = "chat";
+		void crewNav.openChat(card.hostKey, card.crewmate.id, card.task.id);
 	}
 
 	const FLIP_MS = reducedMotion ? 0 : 200;
 </script>
 
-<!-- Full window now (no crewmate list beside it): a drag strip on top keeps the window movable and clear of the traffic
-     lights, which sat over the first column. -->
+<!-- Full window now (no crewmate list beside it): the header keeps the window movable and clear of the traffic lights,
+     which sat over the first column, and holds the view switcher: the way back to the chat. -->
 <div class="board-wrap">
-	<div class="board-drag" data-tauri-drag-region aria-hidden="true"></div>
+	<div class="board-head" data-tauri-drag-region>
+		<ViewSwitcher />
+	</div>
 
 	<BoardToolbar {filters} />
+
+	{#each crew.boardErrors as { hostKey, error } (hostKey)}
+		<div class="board-banner" role="alert">
+			{m.crew_run_board_tasks_error({ server: serverName(hostKey) })}
+			<span class="why">{error}</span>
+			<Button size="sm" variant="ghost" onclick={() => void crew.loadBoardTasks()}>
+				{m.common_action_retry()}
+			</Button>
+		</div>
+	{/each}
+
+	{#if nobody}
+		<div class="board-empty board-empty--big">
+			{m.crew_run_board_empty_nobody()}
+			<Button size="sm" onclick={() => void recruit.start()}>
+				{m.crew_workspace_empty_recruit_a_crewmate()}
+			</Button>
+		</div>
+	{:else if noTasks}
+		<div class="board-empty">
+			{m.crew_run_board_empty_no_tasks()}
+			{#if first}
+				<Button size="sm" onclick={() => void crewNav.openChat(first.hostKey, first.crewmate.id)}>
+					{m.crew_run_board_empty_give_task({ name: first.crewmate.name })}
+				</Button>
+			{/if}
+		</div>
+	{/if}
 
 	<!-- The columns always stay (each says "Nothing here"); replacing the whole board with this line looked broken,
 	     e.g. after turning off Show done. -->
@@ -89,13 +133,25 @@
 					role="list"
 					aria-label={m.crew_workspace_board_column_tasks({ label: col.label })}
 				>
-					{#if col.cards.length === 0}
+					{#if loading}
+						<div class="col-skeleton" aria-busy="true">
+							<Skeleton variant="rounded" height={74} />
+							<Skeleton variant="rounded" height={74} />
+						</div>
+					{:else if col.cards.length === 0 && !nobody && !noTasks}
 						<p class="col-empty" aria-live="polite">{m.common_state_empty()}</p>
 					{/if}
 
 					{#each col.cards as card (card.task.id)}
 						<div animate:flip={{ duration: FLIP_MS }}>
-							<BoardCard {card} column={col.id} {now} {lookup} onopen={() => openCard(card)} />
+							<BoardCard
+								{card}
+								column={col.id}
+								{now}
+								{lookup}
+								entry={entryFor(crew.attention, card.hostKey, card.crewmate.id, card.task.id)}
+								onopen={() => openCard(card)}
+							/>
 						</div>
 					{/each}
 				</div>
@@ -112,9 +168,41 @@
 		flex-direction: column;
 		background: var(--ca-surface-base);
 	}
-	.board-drag {
+	.board-head {
 		flex: none;
-		height: 38px;
+		min-height: 38px;
+		display: flex;
+		align-items: center;
+		/* Clear of the traffic lights, which sit over the left of the window now that the list is hidden. */
+		padding: 4px 12px 4px 84px;
+	}
+	.board-banner {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 12px;
+		font-size: 12.5px;
+		color: var(--ca-semantic-warning);
+		border-bottom: 0.5px solid var(--ca-outline-subtle);
+	}
+	.board-banner .why {
+		color: var(--ca-text-secondary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		min-width: 0;
+		flex: 1;
+	}
+	.col-skeleton {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.board-empty--big {
+		padding: 28px 8px;
+		font-size: 14px;
+		flex-direction: column;
 	}
 	.board {
 		display: flex;
@@ -191,10 +279,10 @@
 		padding: 0 4px;
 	}
 
-	/* Needs you column: accent the count */
+	/* Needs you column: accent the count in the cards' own colour; error is for what failed. */
 	.column[data-col="needs_you"] .col-count {
-		background: color-mix(in oklab, var(--ca-semantic-error) 15%, transparent);
-		color: var(--ca-semantic-error);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 15%, transparent);
+		color: var(--ca-semantic-warning);
 	}
 
 	.col-cards {

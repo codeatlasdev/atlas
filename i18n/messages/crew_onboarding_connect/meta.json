@@ -61,7 +61,6 @@
 	"crew_onboarding_connect_step_copy_install_command": "Accessible name of the copy button of the install command shown under Prefer the terminal.",
 	"crew_onboarding_connect_step_create_one": "Link that creates an SSH key; one refers to the key named in the line before it.",
 	"crew_onboarding_connect_step_creating": "Link label while Atlas creates an SSH key.",
-	"crew_onboarding_connect_step_details": "Summary of the disclosure that holds the raw last line of a failure.",
 	"crew_onboarding_connect_step_how_to_fix": "Link of a failure: opens the troubleshooting section of the docs.",
 	"crew_onboarding_connect_step_installed_connecting": "Line shown when the install finished and Atlas connects to the server.",
 	"crew_onboarding_connect_step_key_file_missing": {
@@ -81,6 +80,7 @@
 	},
 	"crew_onboarding_connect_step_password_used_once": "Hint under the password field: the password adds the key once and is never saved.",
 	"crew_onboarding_connect_step_port": "Label of the SSH port field.",
+	"crew_onboarding_connect_step_port_invalid": "Inline error under the SSH port field of the connect step when it is not a valid port",
 	"crew_onboarding_connect_step_prefer_the_terminal": "Small link that opens the same install as a command to run in a terminal.",
 	"crew_onboarding_connect_step_sign_in_with": "Label and accessible name of the control that picks the key or the password.",
 	"crew_onboarding_connect_step_ssh_address": "Label of the SSH address field (user@host).",

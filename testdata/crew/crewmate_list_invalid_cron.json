@@ -3,6 +3,7 @@
     {
       "agent": "claude",
       "approval": "auto",
+      "hook_task_unbound": true,
       "id": "crewmate-oldcrons",
       "mode": "bypass",
       "name": "OldCrons",

@@ -43,6 +43,7 @@ jiff = { workspace = true }
 sha1_smol = "1"
 url = "2"
 semver = { workspace = true }
+toml_edit = { version = "0.25.20", default-features = false, features = ["parse"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

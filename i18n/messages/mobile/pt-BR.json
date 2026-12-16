@@ -123,8 +123,6 @@
 	"mobile_pair_help_vpn": "{#b}VPN ou Cloudflare WARP ligado?{/b} Pause-o ou deixe a rede Wi-Fi de fora dele e gere um novo código.",
 	"mobile_pair_help_vpn_docs": "O pareamento falha com VPN ou WARP ligado",
 	"mobile_pair_help_wifi": "{#b}O celular não precisa estar neste Wi-Fi.{/b} Ele se conecta por um relay criptografado ou direto a este computador, quando os dois estão na mesma rede.",
-	"mobile_pair_qr_expired": "O código expirou. Gere um novo.",
-	"mobile_pair_qr_expires_in": "Expira em {left} s",
 	"mobile_pair_qr_label": "QR code de pareamento",
 	"mobile_phone_activity_empty": "Nenhuma atividade ainda. Reinícios, prompts e aprovações feitos pelo celular aparecem aqui; apenas navegar não aparece.",
 	"mobile_phone_activity_error": "Não foi possível ler a atividade: {error}",

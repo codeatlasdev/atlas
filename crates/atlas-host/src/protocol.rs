@@ -78,6 +78,13 @@ pub const PROTO: u32 = 2;
 /// The capability a client asks for with `push_wants` to be pushed `crew_run` and `crew_attention` (#696), and the one
 /// `info.caps` lists on a crew server that has them.
 pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
+/// The capability a client asks for with `push_wants` to be pushed `crew_text` chunks of a reply as it is written
+/// (R12, #709), and the one `info.caps` lists on a crew server that has `crew_text_since`.
+pub const PUSH_STREAM: &str = "crew_stream";
+/// The capability a client asks for with `push_wants` to be pushed the revision of every change (`rev`, and a slimmer
+/// `crewmate_task`) and `crew_resync` when it was cut off (R12, #709), and the one `info.caps` lists on a crew server that
+/// has `crew_sync`.
+pub const PUSH_SYNC: &str = "crew_sync";
 /// Capabilities reported by `info`; the desktop gates features on these. `push`: the daemon takes a
 /// phone's `push_register` and pushes about its plain agents (the phone registers only where it is).
 /// `update`: `atlas_update_check` and `atlas_update` exist, and `info` may carry `update` (see below).
@@ -93,6 +100,11 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         "push",
         "update",
         "push_wants",
+        // `input_sha256` on `agent_approve`, on every hostd (a terminal agent's prompt as much as a crewmate's): an Allow of a
+        // call whose input was left out of its `agent_approval` (`tool_input_omitted`) must carry the digest of the input the
+        // client showed, or it is refused with `crew.approval.input_unseen` (#1186). A client sends it only after it has read
+        // the input.
+        "approval_input_proof",
     ];
     #[cfg(unix)]
     v.push("upgrade");
@@ -108,8 +120,26 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
         // `crew_settings_get`, `waiting_for: "group busy"`.
         v.push("crew_limits");
+        // CPU, disk and heavy-job limits (#710): `cpu_max_pct`, `io_read_bps_max`, `io_write_bps_max` and
+        // `heavy_hold_minutes` on `crewmate_limits_set`, their `agent_` forms on `group_update`, the same keys in
+        // `limits` of a listed crewmate, `crew_resources_get`, `crew_resources_set` and `crewmate_resources`.
+        v.push("crew_resources");
+        // `containers` on `crewmate_limits_set` and in `limits` of a listed crewmate, `containers_*` in the audit, the
+        // `containers_needed` event: a crewmate's own rootless Docker (#969).
+        v.push("crew_containers");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
+        // Secrets as leases (#705): `mode`, `description` and `allow_print` on `crewmate_secret_set` and
+        // `group_secret_set`, `crewmate_secrets`, `crew_secret_revoke`, `crew_secret_restore`, `crew_secret_mode_set`,
+        // `secrets` on `group_secrets`.
+        v.push("crew_secrets");
+        // Teams, a crewmate's team, `reports_to` and charter, a group's `mission` (#698): `team_*`, `crewmate_org_set`,
+        // `crewmate_org_allow_delegation`, `teams` and `mission` on a listed group, `org` on a listed crewmate, the `team`
+        // scope of `crew_policy_get` and `crew_policy_set`, `team` in `crew_policy_get` of a crewmate.
+        v.push("crew_org");
+        // `crew_audit_verify`, `crew_audit_head`, `crew_audit_key`: every audit line carries `prev_hash`, the chain is
+        // verified and its heads are signed and pinned by clients (R14, #711).
+        v.push("crew_audit_chain");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
         // `egress` on `crew_policy_set` and its reply, and on `crew_policy_get` (crewmate scope): what a crewmate may
@@ -130,6 +160,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
         v.push("approval_records");
+
+        // A held call of a headless claude or omp crewmate ends the run and continues the session after the answer
+        // (`approvals` of the crew policy, the `approval` card, `suspended` and `suspendable` on `agent_approval`, #712).
+        v.push("durable_approvals");
         // The limits of an automation (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok` on a trigger), `max_queued` on
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
@@ -151,6 +185,29 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`,
+        // `capability_server_delete` and the `capability_changed` push (#704).
+        v.push("crew_capabilities");
+        // `crew_text {crewmate_id, task_id, message_id, offset, text, after_seq, end?, truncated?}` pushes to a client that
+        // asked for them with `push_wants {caps: ["crew_stream"]}`, and the `crew_text_since` command (#709).
+        v.push(PUSH_STREAM);
+        // `crew_sync {since?, watch?, limit?}`: what changed after a cursor, `rev` on the pushes and `crew_resync` to a
+        // client that asked for them with `push_wants {caps: ["crew_sync"]}` (#709).
+        v.push(PUSH_SYNC);
+        // A crewmate whose engine is `agui` (a remote AG-UI agent): `crew_agui_engine_get` and `crew_agui_engine_set`
+        // (#706).
+        v.push("agui");
+        // `crew_dry_run`, `crew_replays` and `crewmate_recording_set` (R11, #708): what hostd would decide for a recorded task or
+        // a timeline of events, rehearsed in a scratch hub that starts no process and reaches nothing.
+        v.push("crew_dry_run");
+        // `crew_value`, `crew_digest_get`, `crew_digest_set`, `crew_digest_list` (#701): digests and value reports.
+        v.push("crew_value");
+        // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
+        // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
+        // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
+        v.push("crew_knowledge");
+        // `crew_recruit_turn`: the crewmate being recruited answers in its own words, through the server's engine.
+        v.push("crew_recruit_turn");
     }
     v
 }
@@ -230,11 +287,70 @@ fn default_exec_timeout() -> u64 {
 fn default_lines() -> u32 {
     200
 }
+/// The value of a secret in a command: the string itself on the wire, and `[redacted]` in any `Debug` (a log line, a panic
+/// message, a failed assertion), so a future `{cmd:?}` cannot leak it.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+impl std::ops::Deref for SecretText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for SecretText {
+    fn from(s: &str) -> Self {
+        Self(s.to_string())
+    }
+}
+
 fn default_log_lines() -> usize {
     80
 }
 fn default_history_limit() -> usize {
     200
+}
+
+/// The most `crewmate_deleted` lines one `crew_audit_accept` takes (`reason: "contradicted"`).
+pub const MAX_ACCEPTED_LINES: usize = 100;
+
+/// A `crewmate_deleted` line of the crew log (`line_seq`, `line_hash`) the owner accepts for the crewmate of `log`
+/// (`crewmate:<id>`), with the pin (`seq`, `hash`) their machine holds of that log: the pin is both the old and the
+/// new head, so nothing of the log's history is replaced, and the server checks the line and, when it has the log,
+/// the pin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcceptedLine {
+    pub log: String,
+    pub seq: u64,
+    pub hash: String,
+    pub line_seq: u64,
+    pub line_hash: String,
+}
+
+/// What the person has settled so far while recruiting a crewmate (`crew_recruit_turn`). Every field is optional.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RecruitDraft {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+/// One line of the recruiting conversation: `from` is `crewmate` or `person`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RecruitLine {
+    pub from: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -473,6 +589,21 @@ pub enum HostCmd {
         /// (a client from before the hash).
         #[serde(default)]
         action_hash: Option<String>,
+        /// The `sha256` of the input the client showed, for a call whose `agent_approval` left its input out
+        /// (`tool_input_omitted: {bytes, sha256}`): the client read it with `agent_approval_input` and put it on screen.
+        /// An `allow` of such a call without it, or with another digest, is refused with `crew.approval.input_unseen` and
+        /// the call keeps waiting; a deny never needs it, nor does a call whose event holds its input (cap
+        /// `approval_input_proof`).
+        #[serde(default)]
+        input_sha256: Option<String>,
+    },
+    /// The whole input of the call a pending permission prompt waits on: `{tool_input}`. The `agent_approval` event leaves an
+    /// input too large for its ring out (`tool_input: null`, `tool_input_omitted: {bytes, sha256}`); a client that is to
+    /// answer reads it here before it enables Allow. Read-only, for whoever may answer the prompt; once the prompt is answered
+    /// or gone it is refused (`no such pending request`).
+    AgentApprovalInput {
+        pane: String,
+        req: String,
     },
     /// Answer a pending permission prompt with what was heard (#648). hostd decides what the words mean
     /// (`crew::voice_card`): `{verdict: allow|deny|comment|needs_tap|unclear, comment?, reason?}`. An allow is
@@ -671,6 +802,11 @@ pub enum HostCmd {
         /// (permission mode, engine and model, automation authors) comes from the group's defaults (#805).
         #[serde(default)]
         group: Option<String>,
+        /// Where its remote AG-UI agent is, for `engine {kind: "agui"}` (cap `agui`, #706): `{url, auth?: {header,
+        /// scheme?, secret}, tools?}`, the same as `crew_agui_engine_set`, checked before the crewmate is made.
+        /// Refused without that engine kind and from a crewmate's own agent.
+        #[serde(default)]
+        agui: Option<Value>,
     },
     CrewmateUpdate {
         id: String,
@@ -686,8 +822,9 @@ pub enum HostCmd {
         look: Option<crate::crew::store::CrewmateLook>,
         #[serde(default)]
         engine: Option<crate::crew::store::EngineConfig>,
-        #[serde(default)]
-        project: Option<crate::crew::store::ProjectRef>,
+        /// `None` = don't touch; `Some(None)` (`null`) = unlink the project; `Some(Some(p))` = set it.
+        #[serde(default, deserialize_with = "present")]
+        project: Option<Option<crate::crew::store::ProjectRef>>,
         /// `None` = don't touch; `Some(None)` = clear (setup done); `Some(Some(s))` = set step.
         /// serde's default maps `null` to `None` like a missing key, so "Looks good" (which sends `null`) never
         /// ended the setup: `present` keeps `null` as `Some(None)`.
@@ -752,6 +889,20 @@ pub enum HostCmd {
         /// Bytes one agent of the group may use (at least 64 MiB; `0` takes it off, the server's cap applies).
         #[serde(default)]
         agent_memory_max: Option<u64>,
+        /// Percent of one core a member's agents may use (cap `crew_resources`, #710; at least 10, `0` takes it off).
+        #[serde(default)]
+        agent_cpu_max_pct: Option<u32>,
+        /// Bytes per second a member may read and write on the crew's disk (at least 1 MiB/s, `0` takes it off).
+        #[serde(default)]
+        agent_io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_io_write_bps_max: Option<u64>,
+        /// Minutes a member's heavy-queue job may hold a slot: 1 to 1440, `0` is no limit, `-1` takes the setting off.
+        #[serde(default)]
+        agent_heavy_hold_minutes: Option<i64>,
+        /// What the group is for (cap `crew_org`): at most 500 characters; `""` takes it off.
+        #[serde(default)]
+        mission: Option<String>,
     },
     /// Delete a group that has no members (`crew.group.not_empty` otherwise).
     GroupDelete {
@@ -784,6 +935,22 @@ pub enum HostCmd {
         /// takes it off (back to 20).
         #[serde(default)]
         max_queued: Option<usize>,
+        /// Percent of one core its agents may use together (cap `crew_resources`, #710): at least 10, `0` takes it off
+        /// (its group's, then the server's, applies).
+        #[serde(default)]
+        cpu_max_pct: Option<u32>,
+        /// Bytes per second it may read and write on the crew's disk: at least 1 MiB/s, `0` takes it off.
+        #[serde(default)]
+        io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        io_write_bps_max: Option<u64>,
+        /// Minutes one of its heavy-queue jobs may hold a slot: 1 to 1440, `0` is no limit, `-1` takes the setting off.
+        #[serde(default)]
+        heavy_hold_minutes: Option<i64>,
+        /// Whether this crewmate has containers: its own rootless Docker inside its own network namespace, started when a
+        /// task needs it and stopped when it has been idle (cap `crew_containers`). `false` stops the daemon.
+        #[serde(default)]
+        containers: Option<bool>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.
@@ -791,6 +958,46 @@ pub enum HostCmd {
         id: String,
         #[serde(default)]
         group: Option<String>,
+    },
+    /// A new team in a group (cap `crew_org`, #698): `name` is 1 to 40 characters, unique in the group without regard to
+    /// case; at most 20 teams per group. Replies with the team `{id, group, name, mission?, created_at, members, policy}`.
+    TeamCreate {
+        group: String,
+        name: String,
+        #[serde(default)]
+        mission: Option<String>,
+    },
+    /// Rename a team and/or change its mission (`null` takes it off); what is absent stays. Replies with the team.
+    TeamUpdate {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        mission: Option<Option<String>>,
+    },
+    /// Delete a team that has no members (`crew.team.not_empty` otherwise), with its policy file.
+    TeamDelete {
+        id: String,
+    },
+    /// Change where a crewmate sits (cap `crew_org`): `team` (a team of the crewmate's group), `reports_to` (a crewmate of
+    /// the same group) and `charter` (`{mission?, owns?, escalation?}`); what is absent stays, `null` takes it off.
+    /// Replies with the crewmate as `crewmate_list` shows it. Owner clients only (`crew.org.forbidden`).
+    CrewmateOrgSet {
+        id: String,
+        #[serde(default, deserialize_with = "present")]
+        team: Option<Option<String>>,
+        #[serde(default, deserialize_with = "present")]
+        reports_to: Option<Option<String>>,
+        #[serde(default, deserialize_with = "present")]
+        charter: Option<Option<crate::crew::store::org::Charter>>,
+    },
+    /// Write the delegation pairs `reports_to` does not imply (cap `crew_org`): `to` is `reports` (this crewmate may hand
+    /// work to each of its reports) or `manager` (this crewmate may hand work to its manager). The pairs go into the crew's
+    /// `delegation` section as `allow` rules, none where a rule of the pair exists; audited with who asked. Replies
+    /// `{rules: [the ids written]}`. Not available from a phone: it is a policy write.
+    CrewmateOrgAllowDelegation {
+        id: String,
+        to: String,
     },
     /// A group's instructions (cap `group_config`, #805): `{id, text}`, `""` when it has none. The text every
     /// member's prompt starts with, before its role.
@@ -803,16 +1010,26 @@ pub enum HostCmd {
         id: String,
         text: String,
     },
-    /// The names of a group's secrets, sorted: `{names: [...]}`. Never a value.
+    /// The names of a group's secrets, sorted: `{names: [...], secrets: [{name, scope, mode, revoked, allow_print,
+    /// description?, created_at?, leases}]}`. Never a value.
     GroupSecrets {
         id: String,
     },
-    /// Add or replace one secret of a group (`key` is an environment variable name). Every member's agent gets
-    /// it in its environment unless the member has a secret of the same name. Never returned in any reply.
+    /// Add or replace one secret of a group (`key` is an environment variable name). A new one is `lease` (its
+    /// members' agents read it one operation at a time, `crew::secrets`) unless `mode` says `env` (every member's
+    /// agent gets it in its environment, unless the member has a secret of the same name); one that exists keeps its
+    /// mode. `allow_print` lets an agent print the value (`atlas crew secret get`); by default it can only hand it to
+    /// a process. Never returned in any reply.
     GroupSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        allow_print: Option<bool>,
     },
     /// Remove one secret of a group (a name it does not hold is not an error).
     GroupSecretDelete {
@@ -826,6 +1043,56 @@ pub enum HostCmd {
     GroupDefaultsSet {
         id: String,
         defaults: crate::crew::store::group_config::GroupDefaults,
+    },
+    /// The organization-memory records (cap `crew_knowledge`, #699): `{records, counts: {pending, active, retracted},
+    /// policy, scopes}`. Records of every scope, or of `scope` only (`crew`, `team:<id>`, `project:<url>`,
+    /// `crewmate:<id>`), only those in `status` (`active`, `pending`, `retracted`) when given; what needs a decision
+    /// first, then the newest. At most `limit` (default 100, 500). `scopes` lists every scope the owner can write to,
+    /// with a label. A connection of a crewmate's own is refused (`crew.knowledge.forbidden`).
+    KnowledgeList {
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        status: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// The owner writes a record, active at once, with no author but the owner (at most 1500 bytes of text, 200 live records
+    /// in a scope: `crew.knowledge.full`). `expires`: unix seconds in the future. Replies with the record.
+    KnowledgeAdd {
+        scope: String,
+        text: String,
+        #[serde(default)]
+        confidence: Option<String>,
+        #[serde(default)]
+        expires: Option<u64>,
+    },
+    /// Rewrite a record: a new `text` makes the owner its author and clears its taint; `confidence`; `expires` (`0`
+    /// clears it). Replies with the record at its new `rev`.
+    KnowledgeUpdate {
+        id: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        confidence: Option<String>,
+        #[serde(default)]
+        expires: Option<u64>,
+    },
+    /// Decide a record: `approve` (a pending one becomes active; its taint stays), `retract` (hidden from every agent at
+    /// once), `restore` (back to what it was before), `delete` (gone, text included). Replies with the record, `{}` for
+    /// `delete`; `crew.knowledge.not_found` for an unknown id.
+    KnowledgeDecide {
+        id: String,
+        action: String,
+    },
+    /// What an agent's record becomes per scope kind: `write` is `{crew?, team?, project?, crewmate?}` each `allow`,
+    /// `review` or `deny`; `ttl_days` (1 to 365) is how long an agent's record lives. What is absent stays. Replies with
+    /// the policy as `knowledge_list` shows it.
+    KnowledgePolicySet {
+        #[serde(default)]
+        write: Option<Value>,
+        #[serde(default)]
+        ttl_days: Option<u64>,
     },
     CrewmateTask {
         id: String,
@@ -880,6 +1147,12 @@ pub enum HostCmd {
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
         command_id: Option<String>,
+    },
+    /// Stop listing a failed task in the attention list (`crew_attention`): the owner has seen it and moves on without
+    /// sending the crewmate another task. Replies `{}`; a task that is not a failed one is refused.
+    CrewAttentionDismiss {
+        id: String,
+        task: String,
     },
     CrewmateMemory {
         id: String,
@@ -965,10 +1238,52 @@ pub enum HostCmd {
         id: String,
         triggers: Vec<serde_json::Value>,
     },
+    /// Add or replace one secret of a crewmate: `mode`, `description` and `allow_print` as `group_secret_set`.
     CrewmateSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        allow_print: Option<bool>,
+    },
+    /// A crewmate's own secrets and the ones it also gets from its group: `{secrets: [...], inherited: [...]}`, each as
+    /// `group_secrets` lists them. Never a value.
+    CrewmateSecrets {
+        id: String,
+    },
+    /// Refuse every later read of a secret (`crewmate` or `group`, one of the two) and end the leases made from it. The
+    /// value stays for the owner to restore or delete. `crew.secret.unknown` for a name the owner does not hold.
+    CrewSecretRevoke {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        name: String,
+    },
+    /// Undo `crew_secret_revoke`.
+    CrewSecretRestore {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        name: String,
+    },
+    /// Move a secret between `lease` and `env` (`all: true` moves every secret of the owner, the migration of the
+    /// secrets that were set before leases; `name` is then ignored).
+    CrewSecretModeSet {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        name: String,
+        mode: String,
+        #[serde(default)]
+        all: bool,
     },
     CrewmateAnswer {
         id: String,
@@ -990,6 +1305,45 @@ pub enum HostCmd {
         id: String,
         #[serde(default)]
         command_id: Option<String>,
+    },
+    /// A dry run (cap `crew_dry_run`, R11): what hostd would decide for a recorded task or a timeline of events, in a scratch
+    /// hub on a read-only copy of this server's configuration, with the change under test applied to the copy. It starts no
+    /// process, opens no connection and writes nothing outside the scratch directory (`crew::dry_run`). `replay` is the
+    /// replay file's text, or `replay_ref` (`task:<id>[:<turn>]`) names a recording of the crewmate's; `policy` is a list
+    /// of `crew_policy_set` arguments (`scope`, `id`, `rules`, `budget`, ...) and `triggers` the crewmate's triggers as a
+    /// whole, both applied to the copy only; `events` is `[{at, kind?, trigger?, text?, key?, repo?}]` (left out, one task
+    /// starts now as `origin` says: `owner`, `automatic`, `stranger` or `delegated`). Replies with the report: its `steps`
+    /// say, per event and per tool call, what the gate and the approval path decide and why. Not for a `crewmate:<id>`
+    /// connection. Audited as `dry_run`.
+    CrewDryRun {
+        crewmate: String,
+        #[serde(default)]
+        replay: Option<String>,
+        #[serde(default)]
+        replay_ref: Option<String>,
+        #[serde(default)]
+        policy: Vec<serde_json::Value>,
+        #[serde(default)]
+        triggers: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        events: Vec<serde_json::Value>,
+        #[serde(default)]
+        origin: Option<String>,
+        #[serde(default)]
+        prompt: Option<String>,
+    },
+    /// The recordings of a crewmate (cap `crew_dry_run`): `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`,
+    /// newest first. Names and sizes only.
+    CrewReplays {
+        crewmate: String,
+    },
+    /// Turn the recording of a crewmate's headless turns on or off (cap `crew_dry_run`, `recording.json`; `keep` is how many
+    /// files stay, 1 to 200, default 20). Owner only, and not from a phone. Audited as `config_changed {field: "recording"}`.
+    CrewmateRecordingSet {
+        id: String,
+        enabled: bool,
+        #[serde(default)]
+        keep: Option<usize>,
     },
     CrewmateUsage {
         #[serde(default)]
@@ -1018,6 +1372,56 @@ pub enum HostCmd {
         #[serde(default)]
         kind: Option<String>,
     },
+    /// The hash chain of the audit logs, checked (cap `crew_audit_chain`, R14): `{logs: [{log, name, report}], isolated,
+    /// keys_exposed}`. `id` names one crewmate; none checks the crew-wide log, the phones' and every crewmate's.
+    /// `archives` reads the compressed files too.
+    CrewAuditVerify {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        archives: bool,
+    },
+    /// The heads of the named logs (`crew`, `mobile`, `crewmate:<id>`; none means `crew`) signed by the server, and the
+    /// status of each `pins` entry a client remembered (`{log, seq, hash}`): `{heads: [{log, seq, hash, ts, key_id,
+    /// sig}], pins: [{log, seq, status, proof: null | {lines, truncated}}]}`: `proof` is the raw lines from the pinned `seq` to
+    /// the head, for the client to check by itself.
+    CrewAuditHead {
+        #[serde(default)]
+        logs: Vec<String>,
+        #[serde(default)]
+        pins: Vec<atlas_core::audit_chain::Pin>,
+        /// Every log's head, in one call.
+        #[serde(default)]
+        all: bool,
+    },
+    /// The owner accepted a history that no longer matched a pin they held (`log`, the pinned `seq` and `hash`, and the
+    /// head they accepted): one durable `audit_history_accepted` line in the crew-wide audit; with `key_id`, an
+    /// `audit_key_accepted` line for the key the owner accepted. Owner connections only.
+    CrewAuditAccept {
+        #[serde(default)]
+        log: String,
+        #[serde(default)]
+        seq: u64,
+        #[serde(default)]
+        hash: String,
+        #[serde(default)]
+        new_seq: u64,
+        #[serde(default)]
+        new_hash: String,
+        /// The signing key the owner accepted instead of a history (`audit_key_accepted`): the other fields are not used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_id: Option<String>,
+        /// `contradicted`: the owner accepts that the crew log carries `crewmate_deleted` lines (`lines`) for crewmates
+        /// whose logs are still there; the other fields are not used. One call takes the whole list a person confirmed
+        /// (at most [`MAX_ACCEPTED_LINES`]) and counts once against the accepts a minute: it answers `{refused:
+        /// [{index, error}]}` for the lines it did not record.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<AcceptedLine>,
+    },
+    /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
+    CrewAuditKey {},
     EngineLimits {},
     /// `gh auth status` without secrets. snake_case of `GitHub` would be wrong.
     #[serde(rename = "crew_github_status")]
@@ -1028,6 +1432,9 @@ pub enum HostCmd {
     /// Poll running login: pending/done/error. On done configures git.
     #[serde(rename = "crew_github_login_poll")]
     CrewGithubLoginPoll {},
+    /// Stop the login `crew_github_login_start` began: its `gh` child is killed. Nothing in progress is not an error.
+    #[serde(rename = "crew_github_login_cancel")]
+    CrewGithubLoginCancel {},
     /// `gh auth logout` and remove setup-git/insteadOf config.
     #[serde(rename = "crew_github_logout")]
     CrewGithubLogout {},
@@ -1092,15 +1499,102 @@ pub enum HostCmd {
     /// Undo `crew_pause`: queues start again.
     #[serde(rename = "crew_resume")]
     CrewResume {},
+    /// The shared Rust toolchains of this crew server and what its projects pin that they lack (`crew::toolchain`):
+    /// `{isolated, rustup_home, proxies, toolchains: [{name, components}], projects: [{file, channel, components, targets,
+    /// missing, met, fix}]}`. Read-only.
+    #[serde(rename = "crew_toolchain_status")]
+    CrewToolchainStatus {},
+    /// `atlas crew toolchain sync` tells hostd what it installed, for the audit line `toolchain_synced`. Owner only.
+    #[serde(rename = "crew_toolchain_record")]
+    CrewToolchainRecord {
+        channel: String,
+        #[serde(default)]
+        components: Vec<String>,
+        #[serde(default)]
+        targets: Vec<String>,
+    },
     /// Read crew-level reply-summary settings.
     #[serde(rename = "crew_settings_get")]
     CrewSettingsGet {},
+    /// The server's CPU, disk and heavy-job defaults and what this machine can apply (cap `crew_resources`, #710):
+    /// `{defaults, applies: {cpu, io, heavy}, heavy_hold_minutes}`.
+    #[serde(rename = "crew_resources_get")]
+    CrewResourcesGet {},
+    /// Change the server's defaults (same values as `crewmate_limits_set`, with the `agent_` names); replies like
+    /// `crew_resources_get`. Not for a `crewmate:<id>` connection.
+    #[serde(rename = "crew_resources_set")]
+    CrewResourcesSet {
+        #[serde(default)]
+        agent_cpu_max_pct: Option<u32>,
+        #[serde(default)]
+        agent_io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_io_write_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_heavy_hold_minutes: Option<i64>,
+    },
+    /// What one crewmate may use and has used (cap `crew_resources`, #710): `{limits, now, applies}`.
+    #[serde(rename = "crewmate_resources")]
+    CrewmateResources {
+        id: String,
+    },
     /// What needs a person across every crewmate (cap `crew_run_events`, #696): `{entries: [{id, kind, crewmate_id,
     /// crewmate_name, task_id, since, age_s, answer, ...}]}`, oldest first (`kind`: `approval`, `question`, `card`,
     /// `budget`, `failed`). An entry never carries what a held call is for. Read-only: an entry is gone once its
     /// answer was given, and a `crew_attention {count}` push says when the list changed.
     #[serde(rename = "crew_attention")]
     CrewAttention {},
+    /// What a crewmate may use (cap `crew_capabilities`, #704): `{builtin, servers, grants, errors, effective?}`.
+    /// `builtin` is every tool of hostd's own MCP server, `servers` the registered external servers' definitions (never a
+    /// secret: a definition holds none), `grants` every grants file by scope, `errors` the files that cannot be used, and,
+    /// with `crewmate`, `effective`: what that crewmate has and which scope decided. Phone scope `read`.
+    #[serde(rename = "capability_list")]
+    CapabilityList {
+        #[serde(default)]
+        crewmate: Option<String>,
+    },
+    /// Merge entries into one grants file by entry `id` and drop the ids in `remove` (`scope` is `crew`, `project` with
+    /// `id` = the project key, or `team` with `id` = the team id). Owner clients on a computer only: refused for
+    /// `crewmate:<id>` and for a phone. Audited as `capability_changed`; replies `{scope, id?, file}`.
+    #[serde(rename = "capability_set")]
+    CapabilitySet {
+        scope: String,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+        /// Replace a grants file that cannot be read (after a rollback or a bad edit) with what `set` carries: its old
+        /// text is kept beside it. Without it such a file is refused, so one entry never drops every deny it held.
+        /// Computers only (refused for a phone).
+        #[serde(default)]
+        replace: Option<bool>,
+    },
+    /// [`HostCmd::CapabilitySet`] for crewmate `id`'s own file; the one grant a phone may change (`act`). Replies with
+    /// the crewmate's file and its `effective` view.
+    #[serde(rename = "crewmate_capability_set")]
+    CrewmateCapabilitySet {
+        id: String,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+        /// As [`HostCmd::CapabilitySet`]'s `replace`; refused for a phone.
+        #[serde(default)]
+        replace: Option<bool>,
+    },
+    /// Add or replace one external MCP server's definition (`crew::capability::server`). Owner clients on a computer
+    /// only. Replies with the definition as stored and its `warnings`.
+    #[serde(rename = "capability_server_set")]
+    CapabilityServerSet {
+        definition: serde_json::Value,
+    },
+    /// Delete a server's definition; grants that name it stay and read as absent. Owner clients on a computer only.
+    #[serde(rename = "capability_server_delete")]
+    CapabilityServerDelete {
+        name: String,
+    },
     /// The `crew_run` events of a task after `seq`, as they were pushed (cap `crew_run_events`, #696): `{events,
     /// last_seq, more}`. At most `limit` (default 200, never more than 500); `more` says there are others after them.
     /// A task the crewmate does not have is an error.
@@ -1112,6 +1606,144 @@ pub enum HostCmd {
         seq: u64,
         #[serde(default)]
         limit: Option<usize>,
+    },
+    /// What a crew did in `[since, until)` (unix seconds; `until` defaults to now; at most 400 days), from what hostd
+    /// recorded and nothing else (cap `crew_value`, #701, `crew::digest`): the value report as JSON. `scope` is `crew`
+    /// (default), `group` or `crewmate` with `id` (`team` once teams exist: `hostd.invalid_argument` with `field: "scope"`
+    /// and `reason: "unsupported"`). A figure the records do not hold is left out of the reply, never `0`; the reply
+    /// names what it never claims in `not_measured`. `lookup` (default: the digest configuration's) asks GitHub, through
+    /// the crew's GitHub App token, what became of the pull requests the tasks opened. Refused for `crewmate:<id>`.
+    #[serde(rename = "crew_value")]
+    CrewValue {
+        since: u64,
+        #[serde(default)]
+        until: Option<u64>,
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        lookup: Option<bool>,
+    },
+    /// The digests configured (cap `crew_value`): `{digests: [{id, name?, cron, tz?, scope, enabled, next_fire?,
+    /// last_period_end?}], lookup, error?}`. `error` says why `digests/config.json` cannot be used (nothing is sent then).
+    #[serde(rename = "crew_digest_get")]
+    CrewDigestGet {},
+    /// Replace the digests and/or the lookup switch (cap `crew_value`); checked as a whole, `hostd.invalid_argument`
+    /// with `field: "digests"` when it does not check. A digest begins at the moment it is enabled. Owner clients only:
+    /// refused for `crewmate:<id>` and for a phone. Replies as `crew_digest_get`.
+    #[serde(rename = "crew_digest_set")]
+    CrewDigestSet {
+        #[serde(default)]
+        digests: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        lookup: Option<bool>,
+    },
+    /// The digests that were made (cap `crew_value`), newest first: `{entries: [{id, until, sent, reason?, report}]}`.
+    /// `before` is a period end (unix seconds) to page from.
+    #[serde(rename = "crew_digest_list")]
+    CrewDigestList {
+        #[serde(default)]
+        limit: Option<usize>,
+        #[serde(default)]
+        before: Option<u64>,
+    },
+    /// What hostd holds of a running task's reply as it is written, from a message and the characters of it the client
+    /// has (cap `crew_stream`, #709): `{messages: [{message_id, start, text, ended, truncated}], settled, more}`. At most
+    /// 64 KiB; `more` says to ask again from the end of the last message. `settled`: the task is over, read the task. A
+    /// `from` that names a message hostd no longer holds returns everything it holds. A task the crewmate does not have
+    /// is an error.
+    #[serde(rename = "crew_text_since")]
+    CrewTextSince {
+        id: String,
+        task: String,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        offset: usize,
+    },
+    /// What changed on a crew server after a cursor (cap `crew_sync`, #709): `{state, cursor, ...}`. `state` is
+    /// `unchanged` (nothing), `delta` (`crewmates`: the changed rows as `crewmate_list` makes them, `removed`: ids gone,
+    /// `tasks`: the changed tasks of the `watch`ed crewmates, whole, `tasks_changed`: crewmates whose other tasks changed,
+    /// `groups`: ids, `crew`: `{paused}` when the kill switch or policy changed, `more`: ask again from `cursor`) or
+    /// `snapshot` (read `crewmate_list` and `crewmate_tasks` as before and keep `cursor`; `reason`: `first`, `epoch` after
+    /// a restart, `floor` when the cursor is older than what hostd keeps). `since` is the `cursor` of an earlier answer;
+    /// `watch` at most 8 crewmates; `limit` the changed objects a page names (default 200, at most 500).
+    #[serde(rename = "crew_sync")]
+    CrewSync {
+        #[serde(default)]
+        since: Option<String>,
+        #[serde(default)]
+        watch: Vec<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// The remote AG-UI agent of a crewmate whose engine is `agui` (cap `agui`, #706): `{configured, url?, host?, auth?,
+    /// tools?, max_history_bytes?, state_bytes?, idle_secs?, status?: {at, ok, code, message?}, error?}`. Never the
+    /// credential: `auth` names the crewmate secret it is read from.
+    #[serde(rename = "crew_agui_engine_get")]
+    CrewAguiEngineGet {
+        id: String,
+    },
+    /// Set where a crewmate's AG-UI agent is (cap `agui`, #706): `url` (https, or http for a loopback host), `auth`
+    /// (`{header, scheme?, secret}`: the name of a crewmate secret, never its value; `null` takes it off), `tools`
+    /// (`atlas` or `none`) and the bounds. Left out, a field stays as it is. The owner's computer only: a phone
+    /// cannot choose where a crewmate's prompts go.
+    #[serde(rename = "crew_agui_engine_set")]
+    CrewAguiEngineSet {
+        id: String,
+        url: String,
+        #[serde(default)]
+        auth: Option<Value>,
+        #[serde(default)]
+        tools: Option<String>,
+        #[serde(default)]
+        max_history_bytes: Option<usize>,
+        #[serde(default)]
+        state_bytes: Option<usize>,
+        #[serde(default)]
+        idle_secs: Option<u64>,
+    },
+    /// The outbound AG-UI endpoint (cap `agui`, #707): `{listener: {enabled, bind, port, cors_origins, running, addr?,
+    /// error?}, tokens: [{id, name, prefix, scopes, crewmates, trusted, created_at, expires_at?, last_used?, revoked}]}`.
+    /// Never a token's secret or its hash.
+    #[serde(rename = "crew_agui_get")]
+    CrewAguiGet {},
+    /// Turn the endpoint on or off and say where it listens (cap `agui`, #707): `enabled`, `bind` (an IP address, default
+    /// `127.0.0.1`), `port` (default 4780), `cors_origins`. Left out, a field stays. The owner's computer only. Replies
+    /// as `crew_agui_get`.
+    #[serde(rename = "crew_agui_set")]
+    CrewAguiSet {
+        #[serde(default)]
+        enabled: Option<bool>,
+        #[serde(default)]
+        bind: Option<String>,
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default)]
+        cors_origins: Option<Vec<String>>,
+        /// Say that the endpoint may listen on an address that is not this computer: it speaks plain HTTP, so every
+        /// token crosses the network in the clear unless an HTTPS proxy is in front of it. Off by default.
+        #[serde(default)]
+        allow_remote: Option<bool>,
+    },
+    /// Mint a token for the endpoint (cap `agui`, #707): `{token: {...}, secret}`. The secret is shown once and never
+    /// stored. `scopes`: `read`, `act`; `crewmates`: ids or `["*"]`; `trusted`: its runs are the owner's own automation
+    /// (else every call of a run it starts is held). The owner's computer only.
+    #[serde(rename = "crew_agui_token_create")]
+    CrewAguiTokenCreate {
+        name: String,
+        scopes: Vec<String>,
+        crewmates: Vec<String>,
+        #[serde(default)]
+        trusted: bool,
+        #[serde(default)]
+        expires_in_days: Option<u64>,
+    },
+    /// Revoke a token (cap `agui`, #707): its open streams end at once. `{revoked: bool}`.
+    #[serde(rename = "crew_agui_token_revoke")]
+    CrewAguiTokenRevoke {
+        id: String,
     },
     /// The pushes this connection wants besides what every client gets (cap `crew_run_events`, #696): `caps` lists
     /// them (`crew_run_events`); a name this hostd does not know is left out of the reply `{caps}`.
@@ -1188,6 +1820,14 @@ pub enum HostCmd {
         /// `capture_sandbox`. Left out, it stays as it is; `crew_policy_get` replies with it for the crew scope.
         #[serde(default)]
         capture_sandbox: Option<String>,
+        /// How a held call waits (cap `durable_approvals`; stored in `policy/approvals.json`; the crew scope only, `hostd.invalid_argument` for another):
+        /// `{hold?: "suspend" | "live", suspend_after_s?: 0 to 1800, expires_hours?: 1 to 336}`. `suspend` (the default) ends
+        /// the run of a headless engine at a held call after `suspend_after_s` seconds (120; at once when nobody can answer)
+        /// and continues its session after the answer, until `expires_hours` (72) pass; `live` keeps the old wait of 30
+        /// minutes with the agent running. Left out, it stays as it is, `{}` goes back to the defaults.
+        /// `crew_policy_get` replies with it as `approvals` (`{}` when the file has none).
+        #[serde(default)]
+        approvals: Option<serde_json::Value>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]
@@ -1205,6 +1845,10 @@ pub enum HostCmd {
         /// is, `0` goes back to the computed default.
         #[serde(default)]
         agent_memory_max: Option<u64>,
+        /// Bytes every heavy job (the `gate` tool's runs) may use together before the kernel kills the gate (at least
+        /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
+        #[serde(default)]
+        heavy_memory_max: Option<u64>,
         /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,
@@ -1237,6 +1881,20 @@ pub enum HostCmd {
         refresh: bool,
         #[serde(default)]
         crewmate: Option<String>,
+    },
+    /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
+    /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled
+    /// (`draft`) and what the screen asks now (`asking`: `role`, `name`, `look`, `project` or `free`), and answers
+    /// `{say, name?, role?, engine, model}` in `locale`. `look` is the screen showing looks to pick: the crewmate may
+    /// comment on them, never asks for one. The client validates every field it takes.
+    #[serde(rename = "crew_recruit_turn")]
+    CrewRecruitTurn {
+        agent: String,
+        locale: String,
+        asking: String,
+        #[serde(default)]
+        draft: RecruitDraft,
+        history: Vec<RecruitLine>,
     },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which
     /// Atlas Mobile reaches through this hostd (`crate::crew`).
@@ -1323,7 +1981,7 @@ impl From<Failure> for String {
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
-/// | `crew.approval.forbidden` | none | `only the owner can change a permission mode` |
+/// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
 /// | `crew.github_app.exists` | none | an app is already set up |
 /// | `crew.github_app.code_expired` | none | the manifest code is used or past its hour |
@@ -1341,7 +1999,34 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.capability.forbidden` | none | a phone asked for a server definition or a grant wider than one crewmate's (a crewmate's own connection gets `crew.approval.forbidden`) |
+/// | `crew.capability.not_found` | `id` | a crewmate or a server the command names does not exist |
+/// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
+/// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
+/// | `crew.capability.limit` | `max` | more grants in a file, or more servers, than hostd keeps |
+/// | `crew.capability.secret` | `server`, `name` | a server that needs a secret was granted to a crewmate that cannot lease it (none of that name, or revoked) |
+/// | `crew.secret.unknown` | `name` | `crew_secret_revoke`, `crew_secret_restore` or `crew_secret_mode_set` named a secret the owner does not hold |
+/// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
+/// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
+/// | `crew.knowledge.not_found` | `id` | no knowledge record with this id |
+/// | `crew.knowledge.full` | `scope` | the scope holds 200 live records: retract or delete some first |
+/// | `crew.knowledge.forbidden` | none | a crewmate's own connection used a knowledge command |
+/// | `crew.team.not_found` | `id` | no team with this id on this server |
+/// | `crew.team.name_taken` | `name` | another team of the group has this name (compared without case) |
+/// | `crew.team.not_empty` | `id`, `members` (how many) | a team with members is not deleted: move them out first |
+/// | `crew.org.forbidden` | none | a crewmate's own connection used a team or organization command |
+/// | `crew.org.no_group` | `id` | the crewmate is in no group, so it has no team to join: create a group, move it in |
+/// | `crew.org.cross_group` | `field` (`reports_to`), `id` | the crewmate named is not in this crewmate's group |
+/// | `crew.org.self` | none | a crewmate cannot report to itself |
+/// | `crew.org.cycle` | `chain` (crewmate ids) | the manager chosen reports, through others, to this crewmate |
+/// | `crew.org.too_deep` | `max` | the change would make a chain of managers longer than `max` (8) |
+/// | `crew.org.policy_bound` | `team` | a phone asked to take a crewmate out of a team, or to delete a team, that has policy rules or a budget: the owner does that from the desktop |
+/// | `crew.project.folder_outside` | `path` | `crewmate_create` or `crewmate_update` gave a crewmate that runs as its own Linux user a folder project (`{kind: "path"}`) outside its own directory, the only place the spawn helper starts it: use a git project, or a folder inside the crewmate's directory |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
+/// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
+/// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
+/// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
+/// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -1354,6 +2039,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
+    APPROVAL_INPUT_UNSEEN,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -1372,6 +2058,33 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::handlers::crewmates::FOLDER_OUTSIDE,
+    crate::crew::handlers::capability::FORBIDDEN,
+    crate::crew::handlers::capability::NOT_FOUND,
+    crate::crew::handlers::capability::INVALID,
+    crate::crew::handlers::capability::CORE_TOOL,
+    crate::crew::handlers::capability::LIMIT,
+    crate::crew::handlers::capability::SECRET,
+    crate::crew::secrets::UNKNOWN,
+    crate::crew::dry_run::INVALID,
+    crate::crew::dry_run::script::NEWER,
+    crate::crew::knowledge::NOT_FOUND,
+    crate::crew::knowledge::FULL,
+    crate::crew::knowledge::FORBIDDEN,
+    crate::crew::org::TEAM_NOT_FOUND,
+    crate::crew::org::TEAM_NAME_TAKEN,
+    crate::crew::org::TEAM_NOT_EMPTY,
+    crate::crew::org::FORBIDDEN,
+    crate::crew::org::NO_GROUP,
+    crate::crew::org::CROSS_GROUP,
+    crate::crew::org::SELF_REPORT,
+    crate::crew::org::CYCLE,
+    crate::crew::org::TOO_DEEP,
+    crate::crew::org::POLICY_BOUND,
+    crate::crew::audit_chain::FORBIDDEN,
+    crate::crew::audit_chain::KEY_UNAVAILABLE,
+    crate::crew::recruit::ENGINE_FAILED,
+    crate::crew::recruit::UNSUPPORTED_ENGINE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1381,6 +2094,9 @@ pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
 pub const APPROVAL_STALE: &str = "crew.approval.stale";
+/// `crew.approval.input_unseen` (`args: {}`): `agent_approve {allow: true}` of a call whose event left its input out
+/// (`tool_input_omitted`) did not carry the `input_sha256` of that input: the client did not show it.
+pub const APPROVAL_INPUT_UNSEEN: &str = "crew.approval.input_unseen";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
 
 /// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
@@ -1618,8 +2334,9 @@ mod tests {
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
-            crate::crew::approval::forbidden(),
+            crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
+            crate::crew::approval::input_unseen(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),
             crate::crew::github::app::code_expired(),
@@ -1641,6 +2358,42 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::handlers::crewmates::folder_outside("/srv/demo-app"),
+            crate::crew::handlers::capability::forbidden_coded(),
+            crate::crew::handlers::capability::not_found_coded("linear"),
+            crate::crew::handlers::capability::invalid_coded(
+                "definition",
+                "name is not a server name",
+            ),
+            crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
+            crate::crew::handlers::capability::limit_coded(64),
+            crate::crew::handlers::capability::secret_coded("linear", "LINEAR_API_KEY"),
+            crate::crew::secrets::unknown("NPM_TOKEN"),
+            crate::crew::dry_run::invalid(
+                "events",
+                "event 2: the crewmate has no enabled trigger of kind webhook to give it to",
+            ),
+            crate::crew::dry_run::script::newer(2),
+            crate::crew::knowledge::not_found("k-1a2b"),
+            crate::crew::knowledge::full("team:g-1a2b"),
+            crate::crew::knowledge::forbidden(),
+            crate::crew::org::team_not_found("t-9f"),
+            crate::crew::org::team_name_taken("Builders"),
+            crate::crew::org::team_not_empty("t-9f", 2),
+            crate::crew::org::forbidden(),
+            crate::crew::org::no_group("crewmate-1"),
+            crate::crew::org::cross_group("reports_to", "crewmate-2"),
+            crate::crew::org::self_report(),
+            crate::crew::org::cycle(&["b".to_string(), "a".to_string(), "boss".to_string()]),
+            crate::crew::org::too_deep(),
+            crate::crew::org::policy_bound("t-9f"),
+            crate::crew::audit_chain::forbidden(),
+            crate::crew::audit_chain::key_unavailable(&os(
+                K::PermissionDenied,
+                "Permission denied (os error 13)",
+            )),
+            crate::crew::recruit::engine_failed("claude", "claude took over 45s"),
+            crate::crew::recruit::unsupported_engine("codex"),
         ];
         let errors: Vec<Value> = samples
             .iter()

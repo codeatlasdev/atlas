@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/protocol/timeline_blocks.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
+import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/agents/agent_hub_screen.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_switcher.dart';
@@ -331,6 +332,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
         'pane': widget.paneKey,
         'req': a.req,
         'allow': allow,
+        // An Allow of a call whose input the event left out names the digest of the input that was shown first.
+        if (allow && a.inputOmitted != null)
+          'input_sha256': a.inputOmitted!.sha256,
         'command_id': commandId,
       }),
     );
@@ -512,6 +516,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
               error: _error,
               maxHeight: body.maxHeight * .25,
               onAnswer: _approve,
+              loadInput: (pane, req) =>
+                  loadApprovalInput(ref, widget.device, pane, req),
             ),
             // Rigid when there is room, scrolls when there is not (large text with the
             // keyboard up on a short phone): the field is always reachable.

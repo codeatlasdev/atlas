@@ -14,6 +14,7 @@
 //!   work/                          crewmate user, crew group, 2770 (setgid): the checkout; hostd writes it
 //!                                  through the group (attachments), and never runs git in it
 //!   crew-runtime/                  crew user, group crewmate, 0750: what the agent reads, never writes
+//!     codex-home/                  crew user, group crewmate, 1770 (sticky): codex's CODEX_HOME; hostd's files in it are the crewmate's to read only
 //!   memory.md                      crewmate user, crew group, 0660: the agent appends, hostd edits
 //! ```
 //!
@@ -27,10 +28,61 @@ use super::validate::{CM_ROOT, dir_in, slug_of, user_for};
 pub const SOCKET_PATH: &str = "/run/atlas-crew/spawn.sock";
 /// Where the provisioning service listens: the second root service, which alone may create users.
 pub const PROVISION_SOCKET_PATH: &str = "/run/atlas-crew/provision.sock";
+/// Where the containers helper listens (`atlas-crew-containers.socket`, installed with `atlas crew install --containers`): the
+/// unit that runs the crewmates' rootless Docker daemons, apart from the spawn helper so that one keeps its hardening.
+pub const CONTAINERS_SOCKET_PATH: &str = "/run/atlas-crew/containers.sock";
+/// What the spawn helper answers a container request with: they are served by the containers helper, on its own socket.
+pub const NOT_IN_THIS_HELPER: &str = "the spawn helper never starts container daemons: they run in atlas-crew-containers.service (`atlas crew install <server> --containers` adds it)";
+/// First uid of the ranges rootless containers map (`/etc/subuid`): `0x7000_0000`. Above everything that hands out ids from below:
+/// `SUB_UID_MAX` of `/etc/login.defs` (600 100 000 by default, a person's range is cut from the bottom of it) and systemd's
+/// container range (ends at `0x6FFF_FFFF`); below 2^31, because some tools read a `uid_t` as signed (systemd's own uid
+/// documentation says to avoid ids from there up). One 65 536-wide block per crewmate that has containers, never given to
+/// another, `netns::SUBID_RANGES` blocks in all.
+pub const SUBID_BASE: u32 = 0x7000_0000;
+/// Whether `base` can start the block of subuid ranges (`atlas crew install --subid-base`): a multiple of the range width (65536)
+/// that leaves room for at least one range below 2^31. Here, not in `netns`, because the CLI checks it on every OS.
+pub fn check_subid_base(base: u32) -> Result<(), String> {
+    const WIDTH: u32 = 65_536;
+    if !base.is_multiple_of(WIDTH) || !(0x0100_0000..=0x8000_0000 - WIDTH).contains(&base) {
+        return Err(format!(
+            "{base:#x} cannot be a subid base: a multiple of {WIDTH} from 0x01000000 to {:#x}",
+            0x8000_0000 - WIDTH
+        ));
+    }
+    Ok(())
+}
+/// The sources of `passwd` and `group` in `nsswitch.conf` whose accounts a file lists (`/etc/passwd`, `/etc/group`,
+/// `/var/lib/extrausers/*`) or whose ids lie below every subid base (`systemd`: dynamic users, homed). Any other source can
+/// hold accounts no file shows, so the default subuid base is not given on a server that names one.
+///
+/// Two of them are local only while nothing else is added to them: `compat` reads `/etc/passwd` and `/etc/group` like `files`,
+/// but a line starting with `+` in either one pulls in NIS accounts no file lists ([`COMPAT_SOURCE`]), and `systemd` serves the
+/// JSON records of [`USERDB_DIRS`], which carry any uid or gid ([`USERDB_SUFFIXES`]).
+pub const LOCAL_ACCOUNT_SOURCES: [&str; 4] = ["files", "compat", "systemd", "extrausers"];
+/// The source of [`LOCAL_ACCOUNT_SOURCES`] that treats a `+` line of `/etc/passwd` or `/etc/group` as an include of NIS accounts.
+pub const COMPAT_SOURCE: &str = "compat";
+/// The directories where systemd's userdb (`nss-systemd`, `userdbctl`) looks for JSON user and group records of any id.
+pub const USERDB_DIRS: [&str; 4] = [
+    "/etc/userdb",
+    "/run/userdb",
+    "/run/host/userdb",
+    "/usr/lib/userdb",
+];
+/// What a file of [`USERDB_DIRS`] ends with to be a record: `<name>.user` or `<uid>.user`, `<name>.group` or `<gid>.group`.
+/// A server with one needs the admin's subuid base: the ids are not read out of the JSON, in the provisioning service or in
+/// the install's pre-flight (a shell, with no JSON parser), so both ask the same question and give the same answer.
+pub const USERDB_SUFFIXES: [&str; 2] = [".user", ".group"];
+/// The group that alone may run `/usr/bin/rootlesskit` (`dpkg-statoverride root:<group> 0750`): the containers helper gives it
+/// as the one supplementary group of a daemon's tree, and every other process of a crewmate has none.
+pub const CONTAINERS_GROUP: &str = "atlas-crew-ctr";
+/// The `caps` entry of the containers helper's `Version` answer.
+pub const CAP_CONTAINERS: &str = "containers";
 /// Overrides [`SOCKET_PATH`] (tests, and an operator running a helper by hand).
 pub const SOCKET_ENV: &str = "ATLAS_CREW_SPAWN_SOCK";
 /// Overrides [`PROVISION_SOCKET_PATH`].
 pub const PROVISION_SOCKET_ENV: &str = "ATLAS_CREW_PROVISION_SOCK";
+/// Overrides [`CONTAINERS_SOCKET_PATH`].
+pub const CONTAINERS_SOCKET_ENV: &str = "ATLAS_CREW_CONTAINERS_SOCK";
 /// Overrides [`CM_ROOT`]: tests keep crewmate directories in a temp dir.
 pub const ROOT_ENV: &str = atlas_core::heavy::CREW_CM_ROOT_ENV;
 
@@ -78,6 +130,12 @@ impl Isolated {
         self.dir().join("crew-runtime")
     }
 
+    /// codex's `CODEX_HOME` for this crewmate: group-writable and sticky, so codex keeps its state here and the
+    /// crewmate still cannot touch the `config.toml` and `hooks.json` hostd renders in it (`engine::codex_home`).
+    pub fn codex_home(&self) -> PathBuf {
+        self.runtime().join("codex-home")
+    }
+
     /// The memory file the prompt names: the agent appends to it, so it cannot live in the crew
     /// home the agent cannot enter.
     pub fn memory(&self) -> PathBuf {
@@ -110,6 +168,13 @@ pub fn provision_socket_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(PROVISION_SOCKET_PATH))
 }
 
+/// The containers helper's socket path.
+pub fn containers_socket_path() -> PathBuf {
+    std::env::var_os(CONTAINERS_SOCKET_ENV)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONTAINERS_SOCKET_PATH))
+}
+
 /// Is there a helper to ask? Its socket exists and is a socket (not a stale file, not a directory).
 #[cfg(unix)]
 pub fn active_at(sock: &Path) -> bool {
@@ -127,6 +192,35 @@ pub fn active_at(_sock: &Path) -> bool {
 /// there and nowhere else on the machine. Fixed (not random) because the firewall names it. Lives
 /// here, not in the Unix-only `provision`, so every platform's build can name it.
 pub const HOOK_PORT: u16 = 47631;
+/// The port hostd's hook server wants, instead of [`HOOK_PORT`], when hostd runs against a stand-in helper (a test's, named by
+/// [`SOCKET_ENV`], where the machine's own hostd may hold 47631). The installed firewall (`netns`, `provision`) is written for
+/// [`HOOK_PORT`] alone: on a server with the installed helper this variable is ignored.
+pub const HOOK_PORT_ENV: &str = "ATLAS_CREW_HOOK_PORT";
+
+/// The hook port of a hostd whose helper is `socket`: [`HOOK_PORT`], or `want` (the text of [`HOOK_PORT_ENV`]) when it is 1 to 65535
+/// and the helper is a stand-in. Anything else is ignored with a line in the log, never a port the firewall would drop.
+fn hook_port(want: Option<&str>, stand_in: bool) -> u16 {
+    let Some(want) = want else {
+        return HOOK_PORT;
+    };
+    match want.trim().parse::<u16>() {
+        Ok(p) if p != 0 && stand_in => p,
+        Ok(p) if p != 0 => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas hostd: {HOOK_PORT_ENV}={p} ignored: the installed firewall allows port {HOOK_PORT} only (it is read only with {SOCKET_ENV})"
+            );
+            HOOK_PORT
+        }
+        _ => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas hostd: {HOOK_PORT_ENV}={want:?} ignored: not a port from 1 to 65535; using {HOOK_PORT}"
+            );
+            HOOK_PORT
+        }
+    }
+}
 
 /// The loopback ports a crewmate's capture proxy (`capture::guard`) may listen on, which every crewmate's firewall chain
 /// lets it reach: a capture's browser runs as the crewmate, inside its chain, and loads pages only through that proxy.
@@ -140,6 +234,19 @@ pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
 /// it must read these. Owned by the crew user (`atlas crew browsers install` writes it), readable by everyone, so a
 /// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.
 pub const CAPTURE_DIR: &str = "/usr/local/lib/atlas-crew/capture";
+
+/// The Rust toolchains of a crew server, shared by every crewmate: one `rustup` home, installed by `atlas crew toolchain
+/// sync` as the crew user and left world-readable and not writable, so a crewmate (its own Linux user, in no shared group)
+/// runs the repository's pinned toolchain and can neither change it nor download a copy of its own into its home.
+pub const RUST_DIR: &str = "/usr/local/lib/atlas-crew/rust";
+
+/// `RUSTUP_HOME` of every crewmate process the helper starts: the toolchains, their components and targets.
+pub const RUSTUP_HOME: &str = "/usr/local/lib/atlas-crew/rust/rustup";
+
+/// The rustup proxies (`cargo`, `rustc`, `cargo-fmt`, `cargo-clippy`, `rustfmt`, ...) of the shared home: on the helper's
+/// pinned `PATH` ([`super::exec::ENGINE_DIRS`]). Not in `/usr/local/bin`: the proxies are the operator's to link by hand
+/// only on servers that never ran `atlas crew toolchain sync`.
+pub const RUST_BIN: &str = "/usr/local/lib/atlas-crew/rust/cargo/bin";
 
 /// The `atlas` of a crew server: where `atlas crew install` puts it and what hostd (and the helper) run as. The one
 /// thing the helper starts as a crewmate by absolute path, and only as the `gate` tool's `run --heavy --` form
@@ -170,6 +277,8 @@ pub struct Setup {
     pub socket: PathBuf,
     /// The provisioning service's socket.
     pub provision_socket: PathBuf,
+    /// The containers helper's socket (it exists only on a server installed with `--containers`).
+    pub containers_socket: PathBuf,
     /// Parent of the crewmates' directories.
     pub root: String,
     /// The loopback port hostd's hook server listens on, which the firewall lets crewmates reach
@@ -177,6 +286,8 @@ pub struct Setup {
     pub hook_port: u16,
     /// Where the capture runtime is installed ([`CAPTURE_DIR`]); a test gives its own.
     pub capture_dir: PathBuf,
+    /// The shared `RUSTUP_HOME` ([`RUSTUP_HOME`]): the toolchains a task's pinned `rust-toolchain.toml` is checked against.
+    pub rustup_home: PathBuf,
 }
 
 /// What this machine says about isolation.
@@ -206,9 +317,14 @@ impl Setup {
             return Detected::On(Self {
                 socket: socket.to_path_buf(),
                 provision_socket: provision_socket_path(),
+                containers_socket: containers_socket_path(),
                 root: root.to_string(),
-                hook_port: HOOK_PORT,
+                hook_port: hook_port(
+                    std::env::var(HOOK_PORT_ENV).ok().as_deref(),
+                    std::env::var_os(SOCKET_ENV).is_some(),
+                ),
                 capture_dir: PathBuf::from(CAPTURE_DIR),
+                rustup_home: PathBuf::from(RUSTUP_HOME),
             });
         }
         let has_users = passwd
@@ -777,8 +893,41 @@ mod beneath_tests {
     }
 }
 
+/// `atlas-crew-net.service` replays this file at boot: the forward and input chains of every crewmate's veth, and the NAT.
+pub const NET_RULES_FILE: &str = "/etc/atlas-crew/netns.nft";
+/// Which crewmates have which address, and whether the server runs in namespace mode at all.
+pub const NET_STATE_FILE: &str = "/etc/atlas-crew/netns.json";
+/// The table of the forward and input chains. A table of its own, never `inet atlas_crew`: an older provisioning service
+/// that rewrites that table (a rollback) must not delete these.
+pub const NET_TABLE: &str = "atlas_crew_net";
+/// The table that translates the crewmates' addresses on their way out.
+pub const NAT_TABLE: &str = "atlas_crew_nat";
+/// Where the install makes new interfaces forward packets (`net.ipv4.conf.default.forwarding`): a crewmate's veth is made later by
+/// the provisioning service, which cannot write `/proc/sys` (`ProtectKernelTunables`), and takes the value from `default` when
+/// it is created. Only new interfaces: the server's global `ip_forward` is left as it was.
+pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
+/// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
+pub const HOST_IF_PREFIX: &str = "vh-";
+/// The connection mark the crewmates' forward chains put on every flow they accept (`ct mark set`). Docker's `DOCKER-USER` accepts
+/// exactly this mark on a crewmate's interface: when our table is missing (a flushed ruleset) nothing carries the mark, and
+/// Docker's own drop applies, so the extension fails closed.
+pub const NET_MARK: &str = "0xa71a";
+
 #[cfg(test)]
 mod tests {
+    // #1143. The installed firewall names port 47631 alone: a different port is taken only from a hostd run against a stand-in
+    // helper, and a value that is not a port is never taken.
+    #[test]
+    fn the_hook_port_variable_moves_only_a_stand_in_helpers_port_and_only_to_a_real_port() {
+        assert_eq!(hook_port(None, true), HOOK_PORT);
+        assert_eq!(hook_port(Some("50123"), true), 50123);
+        assert_eq!(hook_port(Some(" 65535 "), true), 65535);
+        assert_eq!(hook_port(Some("50123"), false), HOOK_PORT);
+        for bad in ["0", "65536", "-1", "", "http", "47631.5"] {
+            assert_eq!(hook_port(Some(bad), true), HOOK_PORT, "{bad:?}");
+        }
+    }
+
     use super::*;
 
     const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
@@ -833,9 +982,11 @@ mod tests {
         let s = Setup {
             socket: "/s".into(),
             provision_socket: "/p".into(),
+            containers_socket: "/c".into(),
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         assert_eq!(s.of(ID).unwrap().dir(), PathBuf::from("/r/3f2a9c1e5b7d"));
         assert!(s.of("../x").is_none());
@@ -913,9 +1064,11 @@ mod tests {
         let s = Setup {
             socket: "/s".into(),
             provision_socket: "/p".into(),
+            containers_socket: "/c".into(),
             root: "/r".into(),
             hook_port: 0,
             capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+            rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
         };
         let want = s.of(ID).unwrap();
         for inside in [

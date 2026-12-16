@@ -28,7 +28,7 @@
 			</Button>
 		{:else}
 			<Button size="sm" variant="glass" onclick={() => errors.show(t.report, t.id)}>
-				{m.errors_panel_details()}
+				{m.common_details()}
 			</Button>
 		{/if}
 	{/snippet}

@@ -1,29 +1,32 @@
 <script lang="ts">
 	/**
-	 * AskCard — the card a crewmate answers a task with when it needs a choice: the question with a dismiss
-	 * button, lettered options and, always, "Other…" for a typed answer (whatever `allow_text` says). Picking or
-	 * typing calls `onanswer`.
+	 * AskCard — the card of a question the crewmate is blocked on (`task.ask`, hostd's `ask_user`): the question, lettered
+	 * options and "Other…" for a typed answer, only when the caller says so (`freeText`, from `allow_text`). An option calls
+	 * `onpick` with its key, which is what hostd's `crewmate_answer` takes; typing calls `onanswer`; `disabled` while the
+	 * answer is on its way.
 	 */
-	import type { AskPayload } from "./parseAsk.ts";
-	import { m } from "#lib/i18n/m.ts";
+	import type { AskCard as Ask } from "#lib/crew.ts";
 	import ChoiceOther from "./ChoiceOther.svelte";
 
 	interface Props {
-		ask: AskPayload;
+		ask: Ask;
 		onanswer: (text: string) => void;
-		ondismiss: () => void;
+		/** The answer is an option's key, not its title; without it a pick calls `onanswer` with the title. */
+		onpick?: (key: string) => void;
+		disabled?: boolean;
+		/** Whether "Other…" is offered. */
+		freeText?: boolean;
 	}
 
-	let { ask, onanswer, ondismiss }: Props = $props();
+	let { ask, onanswer, onpick, disabled = false, freeText = true }: Props = $props();
 </script>
 
 <div class="ask-card">
 	<div class="ask-question">
 		<span>{ask.question}</span>
-		<button class="ask-dismiss" aria-label={m.crew_chat_ask_card_dismiss()} onclick={ondismiss}>×</button>
 	</div>
 	{#each ask.options as opt, oi (opt.key)}
-		<button class="ask-option" onclick={() => onanswer(opt.title)}>
+		<button class="ask-option" {disabled} onclick={() => (onpick ? onpick(opt.key) : onanswer(opt.title))}>
 			<span class="ask-key">{String.fromCharCode(65 + oi)}</span>
 			<div class="ask-opt-body">
 				<span class="ask-opt-title">{opt.title}</span>
@@ -31,31 +34,17 @@
 			</div>
 		</button>
 	{/each}
-	<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} onsubmit={onanswer} />
+	{#if freeText}
+		<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} {disabled} onsubmit={onanswer} />
+	{/if}
 </div>
 
 <style>
 	.ask-question {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		padding: 14px 18px 12px;
 		font-size: 15px;
 		font-weight: 500;
 		color: var(--ca-text-primary);
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
-	}
-	.ask-dismiss {
-		background: none;
-		border: none;
-		color: var(--ca-text-secondary);
-		cursor: default;
-		font-size: 16px;
-		line-height: 1;
-		padding: 0 2px;
-		flex: none;
-	}
-	.ask-dismiss:hover {
-		color: var(--ca-text-primary);
 	}
 </style>

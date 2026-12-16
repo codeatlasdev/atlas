@@ -74,11 +74,18 @@ pub(crate) struct CrewHub {
     pub(crate) journal: super::journal::Journal,
     /// The typed events of every task's run: their numbers, their files, the push (`run_events`).
     pub(crate) runs: super::run_events::RunLog,
+    /// The cursor over what clients are told, and the numbers of it (`sync`).
+    pub(crate) sync: super::sync::SyncLog,
+    /// The reply of each running task as it is written (`stream`).
+    pub(crate) streams: super::stream::Streams,
     /// What needs a person across every crewmate, and what was last pushed about it (`attention`).
     pub(crate) attention: super::attention::Attention,
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
+    /// The runs of every task's gate (`devenv::gate`): hostd's, so a run goes on and is recorded after its task's turn
+    /// ended; `kill_running` ends the runs of a task that is cancelled, paused or out of time.
+    pub(crate) gates: super::devenv::gate::Runs,
     /// The kill switch, mirrored from `crew.json` (`paused`): no task runs, no automation fires.
     paused: std::sync::atomic::AtomicBool,
     /// How many agents run at once (`max_agents` in `crew.json`); a task past that waits "server busy".
@@ -93,16 +100,47 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// Where hostd listens for each crewmate that runs in its own network namespace (`gateway`).
+    pub(crate) gateways: super::gateway::Gateways,
+    /// The container daemons hostd keeps up (`containers`).
+    pub(crate) containers: super::containers::Containers,
+    /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
+    /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
+    pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
+    /// One transcription at a time on this daemon: the engine uses every core, and two at once would each take twice as
+    /// long (`voice`). Per daemon, not per process: a test runs many daemons in one process, and one that is
+    /// transcribing must not make another's preview "busy".
+    pub(crate) voice_engine: tokio::sync::Semaphore,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
     pub(crate) devenv: super::devenv::Devenv,
+    /// Whether the spawn helper can say which task a hook connection belongs to (`hook_binding`, #951).
+    pub(crate) hook_binding: super::hook_binding::Binder,
+    /// The hook token of each running task of a crewmate that is not its own Linux user (`task_hooks`, #1091).
+    pub(crate) task_hooks: super::task_hooks::TaskHooks,
+    /// What a live upgrade does to the tasks in flight (`runner::handoff`).
+    pub(crate) handoff: runner::handoff::Handoff,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
+    /// The live secret leases (`secrets`): memory only.
+    pub(crate) secrets: super::secrets::Broker,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The registry of external MCP servers and the grants that say who may use what (`capability`): files under
+    /// `<hostd dir>/capabilities/`.
+    pub(crate) capabilities: super::capability::CapabilityStore,
+    /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
+    pub(crate) agui: Arc<super::agui::serve::Agui>,
+    /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
+    /// steps it reports.
+    dry: std::sync::OnceLock<Arc<super::dry_run::Session>>,
+    /// Organization memory: the records of every scope and their write policy (`knowledge`).
+    pub(crate) knowledge: super::knowledge::Knowledge,
+    /// What the last reply summary of each engine came to (`runner::summary`), for `crew_settings_get`.
+    pub(crate) summaries: runner::SummaryHealth,
 }
 
 impl CrewHub {
@@ -139,8 +177,11 @@ impl CrewHub {
             tape: runner::Tape::default(),
             journal: Default::default(),
             runs: Default::default(),
+            streams: Default::default(),
+            sync: Default::default(),
             attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
+            gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
@@ -148,12 +189,40 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            gateways: super::gateway::Gateways::default(),
+            containers: super::containers::Containers::default(),
+            unsealed: Default::default(),
+            voice_engine: tokio::sync::Semaphore::new(1),
             notifier: Default::default(),
             devenv: Default::default(),
+            hook_binding: Default::default(),
+            task_hooks: Default::default(),
+            handoff: Default::default(),
             budget: Default::default(),
+            secrets: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            capabilities: super::capability::CapabilityStore::new(dir),
+            agui: Arc::new(super::agui::serve::Agui::new(dir)),
+            dry: std::sync::OnceLock::new(),
+            knowledge: super::knowledge::Knowledge::new(dir),
+            summaries: Default::default(),
         })
+    }
+
+    /// Give a hub that was never started (the scratch hub of a dry run) its back reference, which the runner needs to
+    /// run a task. `start` does the same for a live one, and then goes on to start everything else.
+    pub(crate) fn attach(&self, hub: std::sync::Weak<Hub>) {
+        let _ = self.hub_ref.set(hub);
+    }
+
+    /// The dry run this hub is, if it is one.
+    pub(crate) fn dry_run(&self) -> Option<&Arc<super::dry_run::Session>> {
+        self.dry.get()
+    }
+
+    pub(crate) fn set_dry_run(&self, session: Arc<super::dry_run::Session>) {
+        let _ = self.dry.set(session);
     }
 
     /// Whether the kill switch is on. Every path that would start a task or fire an automation asks.
@@ -216,8 +285,18 @@ impl CrewHub {
         Ok(())
     }
 
+    /// hostd's hook server is on `port` now (it moved to the fixed one): every endpoint file hostd wrote for its agents names it.
+    #[cfg(unix)]
+    pub(crate) fn hook_port_moved(&self, port: u16) {
+        self.task_hooks.republish(&self.store, port);
+        runner::isolation::move_hook_port(&self.store, port);
+    }
+
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // A crewmate left with containers on by a build that offered them before the containers unit, on a server that has no unit,
+        // has them off, with a line, so none of its tasks fails on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
@@ -242,6 +321,9 @@ impl CrewHub {
         // one behind the test's back (an extra `egress_applied`, rules nobody set), so tests call `egress::tick` themselves.
         #[cfg(not(test))]
         super::egress::start(hub.clone());
+        // No crewmate holds a slot of the machine's heavy queue past its limit (#710).
+        #[cfg(all(unix, not(test)))]
+        super::heavy_guard::start(hub.clone());
         // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
         // (tests run many hostds in one machine and bind on demand instead).
         #[cfg(all(unix, not(test)))]
@@ -252,20 +334,33 @@ impl CrewHub {
                     .map(|s| super::spawn::client::Client::at(&s.socket)),
             );
             super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
+            // Crewmates in their own network namespace report to hostd on their gateway address.
+            self.gateways.restore(&self.store, &self.audit);
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        super::digest::job::start(hub.clone());
+        self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.
+            super::devenv::gate::recover(&hub_arc);
+            // A codex home the last version never made is made now (the root helper provisions it again), before any
+            // task asks whether codex may run unattended.
+            let for_codex = hub_arc.clone();
+            tokio::task::spawn_blocking(move || super::engine::sealed_home::repair(&for_codex));
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.
             if super::devenv::has_leftovers(&hub_arc) {
                 tokio::spawn(async move {
                     super::devenv::sweep(&hub_arc).await;
-                    runner::recover(&hub_arc);
+                    // The holds of suspended tasks first: a recovered task of a crewmate with one tree must not start before them.
+                    runner::suspend::reopen_all(&hub_arc);
+                    runner::handoff::recover_when_free(&hub_arc);
                 });
             } else {
-                runner::recover(&hub_arc);
+                runner::suspend::reopen_all(&hub_arc);
+                runner::handoff::recover_when_free(&hub_arc);
             }
         }
     }
@@ -448,8 +543,8 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                     &super::notify::Approval {
                         tool: ev["tool_name"].as_str().unwrap_or("?"),
                         input: &ev["tool_input"],
+                        omitted: crate::agents::omitted(&ev, "tool_input_omitted"),
                         req,
-                        pane: &pane,
                         action_hash: ev["action_hash"].as_str().unwrap_or_default(),
                     },
                 ),

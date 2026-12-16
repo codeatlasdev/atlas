@@ -14,10 +14,18 @@ import {
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
+/** A GitHub login as hostd takes it (`github_events::valid_handle`): letters, digits and hyphens, 1 to 39 characters. */
+const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+
+/** The field of the chosen kind that is missing or wrong: the dialog says so under it. */
+export type FormProblem =
+	"schedule" | "interval" | "repo" | "events" | "assignee" | "path" | "crewmate" | "service";
+
 /** The optional limits of an automation (#690): the fields of the wire `Trigger` that are not its kind. */
 export type Limits = {
 	cooldown_s: number | null;
 	max_per_hour: number | null;
+	max_queued: number | null;
 	missed: MissedPolicy | null;
 	quiet_ok: boolean;
 };
@@ -37,13 +45,18 @@ export class AutomationForm {
 
 	githubRepo = $state("");
 	githubEvents = $state<Set<string>>(new Set());
+	/** The login `issue_assigned` waits for (hostd refuses that event without it). */
+	githubAssignee = $state("");
 	/** The loaded GitHub automation's other fields, handed back untouched by `toKind`. */
 	githubExtra: Record<string, unknown> = {};
 
 	filePath = $state("");
 	fileGlob = $state("");
 
+	/** The id of the crewmate the chain follows (hostd matches ids only). */
 	crewmateChainFrom = $state("");
+	/** The ids of the crewmates of the server that can be followed (the dialog sets them). */
+	crewmateIds = $state<string[]>([]);
 	crewmateChainOn = $state<"done" | "failed">("done");
 
 	serviceProjectDir = $state("");
@@ -59,8 +72,16 @@ export class AutomationForm {
 	private cooldownLoaded: { secs: number; value: number | null; unit: IntervalUnit } | null = null;
 	/** The hourly cap, as typed (`null`: empty, no cap). */
 	maxPerHour = $state<number | null>(null);
+	/** The most runs of this automation that wait in the queue, as typed (`null`: empty, the default of its kind). */
+	maxQueued = $state<number | null>(null);
 	missed = $state<MissedPolicy>("run_once");
 	quietOk = $state(false);
+
+	/** The token of the webhook kind: the one it was loaded with, else a fresh one made when the kind is chosen. */
+	ensureWebhookToken() {
+		if (!this.webhookToken) this.webhookToken = crypto.randomUUID().replace(/-/g, "").slice(0, 24);
+		return this.webhookToken;
+	}
 
 	/** Cron of the schedule kind: the typed one in custom mode, else built from days + time. */
 	readonly scheduleCron = $derived(
@@ -79,7 +100,18 @@ export class AutomationForm {
 	/** A limit that is typed is a whole number of at least 1 (empty: none). */
 	get limitsValid(): boolean {
 		const ok = (n: number | null) => n === null || (Number.isInteger(n) && n >= 1);
-		return (this.cooldownUntouched || ok(this.cooldownValue)) && ok(this.maxPerHour);
+		return (this.cooldownUntouched || ok(this.cooldownValue)) && ok(this.maxPerHour) && ok(this.maxQueued);
+	}
+
+	/**
+	 * How many runs of this automation hostd lets wait when `maxQueued` is empty: one for a schedule, an interval and an
+	 * after-crewmate chain (a round that finds the last one still waiting adds nothing), none (`null`) for the kinds whose
+	 * every event is its own, and for a schedule or interval that runs `catch_up`, which asks for every occurrence.
+	 */
+	get defaultQueued(): number | null {
+		if (this.kind === "crewmate") return 1;
+		if (this.hasMissedPolicy) return this.missed === "catch_up" ? null : 1;
+		return null;
 	}
 
 	/** The cooldown still shows what it was loaded with (so it goes back as it was, whatever the fields can say). */
@@ -93,25 +125,53 @@ export class AutomationForm {
 		return this.kind === "schedule" || this.kind === "interval";
 	}
 
-	/** True when the fields of the chosen kind (plus the prompt) are enough to save. */
-	get valid(): boolean {
-		if (!this.prompt.trim() || !this.limitsValid) return false;
+	/** The assignee as hostd will get it: no `@`, no spaces around. */
+	private get assignee(): string {
+		return this.githubAssignee.trim().replace(/^@/, "");
+	}
+
+	/**
+	 * The field of the chosen kind that hostd would refuse (`validate` in crates/atlas-host/src/crew/triggers/mod.rs): a
+	 * file automation needs its path, a GitHub one a repository, an event and, for `issue_assigned`, an assignee, a chain
+	 * the id of a crewmate. `null` when the kind's fields are fine.
+	 */
+	get problem(): FormProblem | null {
 		switch (this.kind) {
 			case "schedule":
-				return !!this.scheduleCron;
+				return this.scheduleCron ? null : "schedule";
 			case "interval":
-				return this.intervalValue >= 1;
+				return this.intervalValue >= 1 ? null : "interval";
 			case "github":
-				return !!this.githubRepo.trim();
+				if (!this.githubRepo.trim()) return "repo";
+				if (this.githubEvents.size === 0) return "events";
+				if (this.githubEvents.has("issue_assigned") && !LOGIN.test(this.assignee)) return "assignee";
+				return null;
 			case "file":
-				return !!(this.filePath.trim() || this.fileGlob.trim());
+				return this.filePath.trim() ? null : "path";
 			case "crewmate":
-				return !!this.crewmateChainFrom.trim();
+				return this.crewmateIds.includes(this.crewmateChainFrom) ? null : "crewmate";
 			case "service":
-				return !!this.serviceName.trim();
+				return this.serviceName.trim() ? null : "service";
 			case "webhook":
-				return true;
+				return null;
 		}
+	}
+
+	/** True when the fields of the chosen kind (plus the prompt) are enough to save. */
+	get valid(): boolean {
+		return !!this.prompt.trim() && this.limitsValid && this.problem === null;
+	}
+
+	/**
+	 * The crewmates a chain can follow. An automation saved by name before (hostd only ever matched ids, so it never
+	 * fired) is turned into the id of the crewmate of that name.
+	 */
+	useCrewmates(list: Array<{ id: string; name: string }>) {
+		this.crewmateIds = list.map((c) => c.id);
+		const from = this.crewmateChainFrom.trim();
+		if (!from || this.crewmateIds.includes(from)) return;
+		const byName = list.find((c) => c.name.toLowerCase() === from.toLowerCase());
+		if (byName) this.crewmateChainFrom = byName.id;
 	}
 
 	toggleDay(d: number) {
@@ -142,6 +202,7 @@ export class AutomationForm {
 			this.cooldownLoaded = { secs: trigger.cooldown_s, value, unit };
 		}
 		this.maxPerHour = trigger.max_per_hour ?? null;
+		this.maxQueued = trigger.max_queued ?? null;
 		this.missed = trigger.missed ?? "run_once";
 		this.quietOk = trigger.quiet_ok ?? false;
 		const k = trigger.kind;
@@ -162,9 +223,10 @@ export class AutomationForm {
 		} else if (k.type === "github") {
 			this.githubRepo = k.repo;
 			this.githubEvents = new Set(k.events);
-			// Fields the form has no control for (authors, allow_auto, handle, assignee, ...): saving the edit
+			this.githubAssignee = typeof k.assignee === "string" ? k.assignee : "";
+			// Fields the form has no control for (authors, allow_auto, handle, ...): saving the edit
 			// replaces the whole automation, so dropping them here would reset them on the server.
-			const { type: _t, repo: _r, events: _e, ...extra } = k;
+			const { type: _t, repo: _r, events: _e, assignee: _a, ...extra } = k;
 			this.githubExtra = extra;
 		} else if (k.type === "file") {
 			this.filePath = k.path;
@@ -193,10 +255,12 @@ export class AutomationForm {
 		this.intervalUnit = "minutes";
 		this.githubRepo = "";
 		this.githubEvents = new Set();
+		this.githubAssignee = "";
 		this.githubExtra = {};
 		this.filePath = "";
 		this.fileGlob = "";
 		this.crewmateChainFrom = "";
+		this.crewmateIds = [];
 		this.crewmateChainOn = "done";
 		this.serviceProjectDir = "";
 		this.serviceName = "";
@@ -206,12 +270,13 @@ export class AutomationForm {
 		this.cooldownUnit = "minutes";
 		this.cooldownLoaded = null;
 		this.maxPerHour = null;
+		this.maxQueued = null;
 		this.missed = "run_once";
 		this.quietOk = false;
 	}
 
 	/**
-	 * The limits as the wire carries them, always all four: hostd keeps the stored limits of an automation that mentions
+	 * The limits as the wire carries them, always all five: hostd keeps the stored limits of an automation that mentions
 	 * none of them (a client from before them drops what it does not know), so a limit that is empty is sent as `null`.
 	 * The missed-run policy is only for a schedule or an interval, and `run_once` is what absent means. A cooldown the
 	 * fields cannot show exactly (90 s, 20 s) goes back as it was while it is not edited.
@@ -224,6 +289,7 @@ export class AutomationForm {
 					? intervalToSecs(this.cooldownValue, this.cooldownUnit)
 					: null,
 			max_per_hour: this.maxPerHour || null,
+			max_queued: this.maxQueued || null,
 			missed: this.hasMissedPolicy && this.missed !== "run_once" ? this.missed : null,
 			quiet_ok: this.quietOk,
 		};
@@ -242,6 +308,8 @@ export class AutomationForm {
 					type: "github",
 					repo: this.githubRepo.trim(),
 					events: [...this.githubEvents],
+					// Kept while there is one (an edit hands back what it loaded); required only by `issue_assigned`.
+					...(this.assignee ? { assignee: this.assignee } : {}),
 				};
 			case "file":
 				return { type: "file", path: this.filePath.trim(), glob: this.fileGlob.trim() || undefined };
@@ -257,7 +325,7 @@ export class AutomationForm {
 			case "webhook":
 				return {
 					type: "webhook",
-					token: this.webhookToken || crypto.randomUUID().replace(/-/g, "").slice(0, 24),
+					token: this.ensureWebhookToken(),
 				};
 		}
 	}

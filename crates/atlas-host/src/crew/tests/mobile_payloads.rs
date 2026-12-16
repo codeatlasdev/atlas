@@ -19,6 +19,11 @@ fn pin_machine(settings: &mut Value) {
     assert!(b["caps_sum"].is_u64(), "{b}");
     assert!(b["over"].is_boolean(), "{b}");
     *b = json!({"caps_sum": 3u64 << 30, "mem_total": 16u64 << 30, "over": false});
+    // The heavy budget follows the machine's memory too: what it computes on 16 GiB with 4 agents.
+    let h = &mut settings["heavy_memory"];
+    assert!(h["bytes"].is_u64() && h["applied"].is_boolean(), "{h}");
+    h["bytes"] = json!(13u64 << 30);
+    h["mem_total"] = json!(16u64 << 30);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -36,7 +41,7 @@ async fn audit_fixtures_are_real_payloads() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
+            json!({"mode": "env", "id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
         )
         .await
         .unwrap();
@@ -154,8 +159,12 @@ async fn audit_fixtures_are_real_payloads() {
             if e["task_id"].is_string() {
                 e["task_id"] = json!("task-fixture");
             }
+            if e["key_id"].is_string() {
+                e["key_id"] = json!("SHA256:fixture"); // a fresh random key per run
+            }
             e["ts"] = json!(0);
             e["seq"] = json!(0);
+            e["prev_hash"] = json!("0".repeat(64)); // varies with the clock and the ids
         }
         entries.sort_by_cached_key(canon);
         let n = entries.len() as u64;
@@ -250,6 +259,12 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     let dir = tmp.path().join("hostd");
     use_agent_bin(&fake_agent(tmp.path(), "claude", "sleep 600"));
     let client = daemon(&dir).await;
+    // The run events of the wait too: the desktop reads what the task waits on (`phase waiting on=question`) from them.
+    client
+        .call("push_wants", json!({"caps": ["crew_run_events"]}))
+        .await
+        .expect("push_wants");
+    let mut run = client.events();
     let id = create_crewmate(&client, "Asker").await;
     let task = send(&client, &id, "pick a deploy target", false).await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
@@ -288,6 +303,9 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     waiting["tasks"][0]["started_at"] = json!(1700000005);
     waiting["tasks"][0]["pane"] = json!("crew:crewmate-fixture:task-asking");
     waiting["tasks"][0]["steps"] = json!([]);
+    // The moment the wait began is the clock of the run; the shape (a wait that has begun) is what the clients read.
+    assert!(waiting["tasks"][0]["waiting_since"].is_u64(), "{waiting}");
+    waiting["tasks"][0]["waiting_since"] = json!(1700000010);
     waiting["tasks"][0]["tz"] = Value::Null;
     if let Some(o) = waiting["tasks"][0].as_object_mut() {
         o.remove("tz");
@@ -315,6 +333,31 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     );
 
     super::contract::check("crewmate_task_ask.json", &waiting);
+
+    // The run of that wait as the desktop is pushed it: the task waits on a question, then runs again once answered.
+    let mut lines: Vec<Value> = vec![];
+    let drained = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        loop {
+            let ev = run.recv().await.expect("events");
+            if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
+                lines.push((*ev).clone());
+                let waited = lines.iter().any(|l| l["event"]["on"] == "question");
+                if waited && ev["event"]["phase"] == "running" {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(
+        drained.is_ok(),
+        "the wait never ended in the run events: {lines:#?}"
+    );
+    super::run_events::fixture(
+        "crew_run_question.json",
+        &json!(lines),
+        &[(&id, "crewmate-fixture"), (&task, "task-asking")],
+    );
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
 }

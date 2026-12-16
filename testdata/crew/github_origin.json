@@ -15,7 +15,8 @@
     "state": "queued",
     "summarized": false,
     "trigger_id": "gh",
-    "ts": 1700000100
+    "ts": 1700000100,
+    "waited_s": 0
   },
   "task": {
     "id": "task-gh-1",
@@ -34,7 +35,8 @@
     "state": "running",
     "summarized": false,
     "trigger_id": "gh",
-    "ts": 1700000000
+    "ts": 1700000000,
+    "waited_s": 0
   },
   "trigger": {
     "enabled": true,

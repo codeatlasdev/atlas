@@ -32,6 +32,12 @@ pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
 pub(crate) static TEST_FILE_BLIND: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Test-only: while set, the notify callback delivers what a loaded macOS stream delivers for a write it could not
+/// report per file: one rescan event (`user dropped`) that names the watched folder, and nothing else (#1052).
+#[cfg(test)]
+pub(crate) static TEST_FILE_COALESCE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Test-only: the most entries a replay reads instead of [`REPLAY_MAX_ENTRIES`].
 #[cfg(test)]
 pub(crate) static TEST_FILE_REPLAY_CAP: parking_lot::Mutex<Option<usize>> =
@@ -93,12 +99,15 @@ fn rescan_every() -> Duration {
     Duration::from_secs(120)
 }
 
+/// The debounce window the product runs.
+const DEBOUNCE: Duration = Duration::from_secs(5);
+
 fn debounce() -> Duration {
     #[cfg(test)]
     if let Some(d) = *TEST_FILE_DEBOUNCE.lock() {
         return d;
     }
-    Duration::from_secs(5)
+    DEBOUNCE
 }
 
 /// What a running watcher was started from. A trigger whose fingerprint differs from its watcher's
@@ -171,9 +180,13 @@ struct Pending {
     /// What fired lately and when: a file's change time can lie within `SLACK` before the sync its own fire made, and
     /// a replay must not fire it a second time.
     fired: parking_lot::Mutex<std::collections::HashMap<String, SystemTime>>,
+    /// How long a fire is remembered: a backend's late report of a fired write comes within a few windows.
+    remember: Duration,
     /// When the latest change came in: a window does not end while changes are still arriving (a backend reports one
     /// write in two batches a moment apart, and a handed-over change starts a window earlier than its writer expects).
     last: parking_lot::Mutex<Option<std::time::Instant>>,
+    /// The backend said it dropped events (a rescan): something under the path changed, and which file is unknown.
+    rescan: std::sync::atomic::AtomicBool,
     wake: tokio::sync::Notify,
 }
 
@@ -183,7 +196,11 @@ impl Default for Pending {
             events: Default::default(),
             synced: parking_lot::Mutex::new(SystemTime::now()),
             fired: Default::default(),
+            // The product's window, never `debounce()`: a test's shorter window is a process-wide setting, and a late
+            // report of a fired write comes later under load, not sooner because the window is short (#1080).
+            remember: (DEBOUNCE * 4).max(SLACK * 4),
             last: Default::default(),
+            rescan: Default::default(),
             wake: Default::default(),
         }
     }
@@ -215,8 +232,7 @@ impl Pending {
         *self.synced.lock() = now;
         let mut taken = std::mem::take(&mut *self.events.lock());
         let mut fired = self.fired.lock();
-        let keep = (debounce() * 4).max(SLACK * 4);
-        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < keep));
+        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < self.remember));
         taken.retain(|p| {
             !fired.get(p).is_some_and(|at| {
                 // tree-access: a path under the one the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
@@ -244,14 +260,28 @@ impl Pending {
         scan.truncated
     }
 
+    /// The backend dropped events: a look under the path is due before the window fires.
+    fn request_rescan(&self) {
+        *self.last.lock() = Some(std::time::Instant::now());
+        self.rescan.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.wake.notify_one();
+    }
+
+    /// Whether a look under the path is due; asking clears it.
+    fn take_rescan(&self) -> bool {
+        self.rescan.swap(false, std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// How long since the latest change came in.
     fn quiet_for(&self) -> Duration {
         self.last.lock().map_or(Duration::MAX, |t| t.elapsed())
     }
 
-    /// Wait until there is a change.
+    /// Wait until there is a change, or the backend says it dropped some.
     async fn any(&self) {
-        while self.events.lock().is_empty() {
+        while self.events.lock().is_empty()
+            && !self.rescan.load(std::sync::atomic::Ordering::SeqCst)
+        {
             self.wake.notified().await;
         }
     }
@@ -436,13 +466,20 @@ impl Filter {
         self.own = own;
     }
 
-    /// The last of `changes` that counts, against the trees as set now.
+    /// The last of `changes` that counts, against the trees as set now. A change of the watched folder itself counts
+    /// only when nothing more specific does: a batch of `[only.txt, watched]` is the change of `only.txt` (#1052).
     pub(super) fn last_that_counts(&self, changes: &[String]) -> Option<String> {
-        changes
-            .iter()
-            .rev()
-            .find(|p| self.accepts(Path::new(p)))
-            .cloned()
+        let mut counting = changes.iter().rev().filter(|p| self.accepts(Path::new(p)));
+        let last = counting.next()?;
+        if Path::new(last) != self.root {
+            return Some(last.clone());
+        }
+        Some(
+            counting
+                .find(|p| Path::new(p) != self.root)
+                .unwrap_or(last)
+                .clone(),
+        )
     }
 
     /// Whether `changed` matches the trigger's glob; the trees are for [`Self::accepts`].
@@ -496,6 +533,20 @@ fn changes(kind: &notify::EventKind) -> bool {
     !matches!(kind, notify::EventKind::Access(_))
 }
 
+/// What the backend delivers goes into `pending`. A rescan event (the backend dropped events, which a loaded macOS
+/// stream does, #1052) names the watched folder but says nothing of what changed in it: it is no change of the folder,
+/// it makes the window look under the folder for what changed (`Pending::replay`).
+fn deliver(pending: &Pending, res: notify::Result<notify::Event>) {
+    let Ok(ev) = res else { return };
+    if ev.need_rescan() {
+        pending.request_rescan();
+    } else if changes(&ev.kind) {
+        for p in ev.paths {
+            pending.push(p.to_string_lossy().to_string());
+        }
+    }
+}
+
 fn spawn_watcher(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
@@ -507,18 +558,22 @@ fn spawn_watcher(
 ) -> JoinHandle<()> {
     let watch_path = PathBuf::from(&path);
     let seen = pending.clone();
+    #[cfg(test)]
+    let coalesced_root = watch_path.clone();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         #[cfg(test)]
         if TEST_FILE_BLIND.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        if let Ok(ev) = res
-            && changes(&ev.kind)
-        {
-            for p in ev.paths {
-                seen.push(p.to_string_lossy().to_string());
-            }
-        }
+        #[cfg(test)]
+        let res = if TEST_FILE_COALESCE.load(std::sync::atomic::Ordering::SeqCst) {
+            Ok(notify::Event::new(notify::EventKind::Other)
+                .set_flag(notify::event::Flag::Rescan)
+                .add_path(coalesced_root.clone()))
+        } else {
+            res
+        };
+        deliver(&seen, res);
     });
 
     tokio::spawn(async move {
@@ -537,23 +592,19 @@ fn spawn_watcher(
                 // A restart for an edit: what changed since the old watcher was last caught up may have been
                 // delivered late to it, or in the gap before this stream started, and would be lost.
                 if replay {
-                    let (seen, root) = (pending.clone(), watch_path.clone());
-                    let cut = tokio::task::spawn_blocking(move || seen.replay(&root))
-                        .await
-                        .ok()
-                        .flatten();
-                    // A look that stopped at its cap missed what lies beyond it: the owner is told, once.
-                    if let (Some(scanned), Some(hub)) = (cut, hub_weak.upgrade()) {
-                        hub.crew.audit.record(
-                            Some(&crewmate_id),
-                            "file_watch_replay_truncated",
-                            serde_json::json!({"trigger_id": trigger_id, "path": path, "scanned": scanned}),
-                        );
-                    }
+                    replay_under(&hub_weak, &crewmate_id, &trigger_id, &pending, &watch_path).await;
                 }
                 #[cfg(all(test, unix))]
                 let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
-                notify_loop(hub_weak, crewmate_id, trigger_id, pending, filter).await;
+                notify_loop(
+                    hub_weak,
+                    crewmate_id,
+                    trigger_id,
+                    pending,
+                    filter,
+                    watch_path,
+                )
+                .await;
             }
             Err(e) => {
                 // i18n-ignore: log
@@ -562,6 +613,29 @@ fn spawn_watcher(
             }
         }
     })
+}
+
+/// Look under `root` for what changed since the last sync and add it to `pending`. A look that stopped at its cap
+/// missed what lies beyond it: the owner is told, once.
+async fn replay_under(
+    hub_weak: &Weak<Hub>,
+    crewmate_id: &str,
+    trigger_id: &str,
+    pending: &Arc<Pending>,
+    root: &Path,
+) {
+    let (seen, dir) = (pending.clone(), root.to_path_buf());
+    let cut = tokio::task::spawn_blocking(move || seen.replay(&dir))
+        .await
+        .ok()
+        .flatten();
+    if let (Some(scanned), Some(hub)) = (cut, hub_weak.upgrade()) {
+        hub.crew.audit.record(
+            Some(crewmate_id),
+            "file_watch_replay_truncated",
+            serde_json::json!({"trigger_id": trigger_id, "path": root, "scanned": scanned}),
+        );
+    }
 }
 
 /// Wait for changes, debounce 5 s, then fire. The changes wait in `pending` (shared with a restarted watcher), judged
@@ -573,6 +647,7 @@ async fn notify_loop(
     trigger_id: String,
     pending: Arc<Pending>,
     mut filter: Filter,
+    root: PathBuf,
 ) {
     loop {
         pending.any().await;
@@ -584,6 +659,10 @@ async fn notify_loop(
         let end = std::time::Instant::now() + window;
         while pending.quiet_for() < window && std::time::Instant::now() < end {
             tokio::time::sleep(window / 8).await;
+        }
+        // The backend dropped events during the window: which files changed is read from the folder.
+        if pending.take_rescan() {
+            replay_under(&hub_weak, &crewmate_id, &trigger_id, &pending, &root).await;
         }
         let seen = pending.take();
         let Some(hub) = hub_weak.upgrade() else {
@@ -693,6 +772,37 @@ mod tests {
         assert!(
             pending.take().is_empty(),
             "the live report of the same write"
+        );
+    }
+
+    // #1080: the integration tests run a 200 ms window, process-wide, and a loaded machine reports a write late by a
+    // second and more (measured: a write fired twice, 1 s apart). The memory of a fire is the product's whatever window
+    // a test runs, so that report is still the same write.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_late_report_is_remembered_whatever_window_a_test_runs() {
+        // Every test that sets the window holds this lock for its whole run.
+        let _lock = crate::crew::runner::TEST_BIN_LOCK
+            .get_or_init(|| tokio::sync::Mutex::new(()))
+            .lock()
+            .await;
+        let before = TEST_FILE_DEBOUNCE
+            .lock()
+            .replace(Duration::from_millis(200));
+        let pending = Pending::default();
+        *TEST_FILE_DEBOUNCE.lock() = before;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("late.txt");
+        std::fs::write(&file, "x").unwrap();
+        let p = file.display().to_string();
+        pending.push(p.clone());
+        assert_eq!(pending.take(), vec![p.clone()]);
+        // Past 4 windows of 200 ms.
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        pending.push(p);
+        assert!(
+            pending.take().is_empty(),
+            "the same write, reported a second late"
         );
     }
 
@@ -815,6 +925,38 @@ mod tests {
             Some("/watched/a.md".to_string())
         );
         assert_eq!(f.last_that_counts(&seen[1..2]), None);
+    }
+
+    // #1052: one batch held the file and the watched folder (`[only.txt, watched]`); the trigger named the folder.
+    #[test]
+    fn a_change_of_the_watched_folder_counts_only_when_nothing_more_specific_changed() {
+        let f = Filter::new(None, "/watched", vec![]);
+        let seen = ["/watched/only.txt", "/watched"].map(String::from);
+        assert_eq!(
+            f.last_that_counts(&seen),
+            Some("/watched/only.txt".to_string())
+        );
+        assert_eq!(
+            f.last_that_counts(&seen[1..]),
+            Some("/watched".to_string()),
+            "alone, the folder is the change"
+        );
+        // A more specific change the glob refuses does not hide the folder's own.
+        let md = Filter::new(Some("*.md"), "/watched", vec![]);
+        assert_eq!(md.last_that_counts(&seen), None);
+    }
+
+    // #1052: a rescan event (the backend dropped events) names the watched folder but is no change of the folder.
+    #[test]
+    fn a_rescan_event_is_not_a_change_of_the_folder_it_names() {
+        let pending = Pending::default();
+        let ev = notify::Event::new(notify::EventKind::Other)
+            .set_flag(notify::event::Flag::Rescan)
+            .add_path(PathBuf::from("/watched"));
+        deliver(&pending, Ok(ev));
+        assert!(pending.take().is_empty());
+        assert!(pending.take_rescan(), "but a look under the folder is due");
+        assert!(!pending.take_rescan(), "once");
     }
 
     #[test]

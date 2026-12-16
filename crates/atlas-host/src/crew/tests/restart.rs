@@ -537,3 +537,330 @@ async fn finished_tasks_are_not_resumed() {
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #1004 (review of #1161, finding 5): a task that a restart interrupted and that had no worktree of its own finishes in the
+// crewmate's own tree, which is the clone: the helper's write sandbox cannot confine it (that tree holds `.git/config` and
+// the hooks every other task reads). So it never runs beside another task of the crewmate, which would otherwise run what it
+// plants: its sibling starts when it has ended.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_resumed_in_the_crewmates_own_tree_runs_alone_and_its_sibling_waits() {
+    let _bin_lock = lock_agent_bin().await;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("order");
+    // Each task logs when it starts and ends (one line each, in one file), holds for a moment, and reports done.
+    let script = format!(
+        "CURL=/usr/bin/curl; echo \"start ${{ATLAS_PANE_KEY##*:}}\" >> {log}; /bin/sleep 1; echo \"end ${{ATLAS_PANE_KEY##*:}}\" >> {log}; {done}",
+        log = log.display(),
+        done = Hooks::new().done("ok").script()
+    );
+    r.engine("claude", &script);
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let client = super::fixture::daemon_with(&hostd, Some(setup.clone())).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    // Both tasks exist and the daemon dies while they run, with no worktree left for either.
+    r.engine("claude", "/bin/sleep 600");
+    let (a, b) = (
+        send(&client, &id, "one").await,
+        send(&client, &id, "two").await,
+    );
+    wait_task_state(&client, &id, &a, "running", atlas_core::scaling::HANG).await;
+    wait_task_state(&client, &id, &b, "running", atlas_core::scaling::HANG).await;
+    stop_daemon(client, &hostd).await;
+    for t in [&a, &b] {
+        strand(&hostd, &id, t, |t| {
+            running(t);
+            t.restarts = 1;
+            t.resumed = true;
+        });
+    }
+    r.engine("claude", &script);
+    let client = super::fixture::daemon_with(&hostd, Some(setup)).await;
+    let mut finished = vec![];
+    for t in [&a, &b] {
+        finished.push(wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await);
+    }
+    let lines: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    for pair in lines.chunks(2) {
+        let (start, end) = (pair[0].strip_prefix("start "), pair[1].strip_prefix("end "));
+        assert!(
+            start.is_some() && start == end,
+            "a task started beside another that was in the crewmate's own tree: {lines:?}"
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #1004 (round 3, N4): a process a task leaves behind with `setsid` outlives its session. hostd's git at the end of the task, and the
+// removal of its tree, ran while it could still write there. The helper is now asked to end every process of the task first (its
+// cgroup), and a task that cannot be ended keeps its tree (and says so in the audit) instead of being cleaned up under a process.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confined_task_is_ended_before_hostds_git_touches_its_tree_and_one_that_cannot_be_ended_keeps_its_tree()
+ {
+    let _bin_lock = lock_agent_bin().await;
+    for ends in [true, false] {
+        let r = crate::crew::spawn::testing::rig();
+        let tmp = tempfile::tempdir().unwrap();
+        // The task leaves a file, so the end of the task has work to do in its tree.
+        r.engine(
+            "claude",
+            &format!(
+                "CURL=/usr/bin/curl; echo left >> README.md; {}",
+                Hooks::new().done("ok").script()
+            ),
+        );
+        let hostd = tmp.path().join("hostd");
+        let setup = r.setup();
+        let client = super::fixture::daemon_with(&hostd, Some(setup.clone())).await;
+        let url = super::clean_tree::remote(tmp.path());
+        let v = client
+            .call(
+                "crewmate_create",
+                json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                       "project": {"kind": "git", "url": url, "branch": "main"}}),
+            )
+            .await
+            .unwrap();
+        let id = v["id"].as_str().unwrap().to_string();
+        client
+            .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+            .await
+            .unwrap();
+        let asked = std::sync::Arc::new(parking_lot::Mutex::new(Vec::<(String, bool)>::new()));
+        let tasks_dir = setup.of(&id).unwrap().tasks();
+        let tasks = tasks_dir.clone();
+        let seen = asked.clone();
+        crate::crew::runner::tree::set_test_end_task(Some(ends), move |task| {
+            // Whether the tree is still there when the helper is asked: it is ended first.
+            seen.lock()
+                .push((task.to_string(), tasks.join(task).is_dir()));
+        });
+        let task = send(&client, &id, "one").await;
+        wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+        let start = std::time::Instant::now();
+        loop {
+            let audit = client
+                .call("crewmate_audit", json!({"id": id}))
+                .await
+                .unwrap();
+            let kinds: Vec<&str> = audit["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|e| e["kind"].as_str())
+                .collect();
+            let settled = if ends {
+                kinds.contains(&"leftover_saved") && !tasks_dir.join(&task).exists()
+            } else {
+                kinds.contains(&"task_end_failed")
+            };
+            if settled {
+                break;
+            }
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "ends={ends}: {kinds:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(
+            *asked.lock(),
+            vec![(task.clone(), true)],
+            "the helper is asked once, with the tree still there"
+        );
+        if !ends {
+            assert!(
+                tasks_dir.join(&task).join("README.md").is_file(),
+                "a task that could not be ended lost its tree"
+            );
+        }
+        client.call("shutdown", json!({})).await.ok();
+    }
+}
+
+// #1004 (round 3, N4): the crewmate's own tree is not confined, so a process its task leaves running (a `setsid` loop) could write in the
+// trees of the confined tasks that come after it. Before the first confined task starts, the crewmate's processes are ended. A
+// crewmate that only ever runs one task at a time (every task in its own tree) is not touched.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_crewmates_processes_are_ended_before_the_first_confined_task_that_follows_an_unconfined_one()
+ {
+    let _bin_lock = lock_agent_bin().await;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let client = super::fixture::daemon_with(&hostd, Some(setup.clone())).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    // Where a confined task may write: the crewmate's own state in its home (the rig's directory is under /tmp, which the helper
+    // does not grant).
+    let log = setup.of(&id).unwrap().home().join(".atlas/ports/order");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let script = format!(
+        "CURL=/usr/bin/curl; echo \"start ${{ATLAS_PANE_KEY##*:}}\" >> {log}; /bin/sleep 1; echo \"end ${{ATLAS_PANE_KEY##*:}}\" >> {log}; {done}",
+        log = log.display(),
+        done = Hooks::new().done("ok").script()
+    );
+    // The first task was started in the crewmate's own tree and is resumed there after a restart; the second is a fresh one.
+    r.engine("claude", "/bin/sleep 600");
+    let a = send(&client, &id, "one").await;
+    wait_task_state(&client, &id, &a, "running", atlas_core::scaling::HANG).await;
+    stop_daemon(client, &hostd).await;
+    strand(&hostd, &id, &a, |t| {
+        running(t);
+        t.restarts = 1;
+        t.resumed = true;
+    });
+    r.engine("claude", &script);
+    let reaped = log.clone();
+    crate::crew::knowledge::taint::set_test_reap_during(move || {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&reaped)
+            .unwrap();
+        writeln!(f, "reap").unwrap();
+    });
+    let client = super::fixture::daemon_with(&hostd, Some(setup)).await;
+    let b = send(&client, &id, "two").await;
+    let mut finished = vec![];
+    for t in [&a, &b] {
+        finished.push(wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await);
+    }
+    let lines: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let kinds: Vec<&str> = lines.iter().map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        ["start", "end", "reap", "start", "end"],
+        "the unconfined task ends, the crewmate's processes are ended, then the confined task starts: {lines:?} {finished:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #1004 (round 3, N6): whether a task works in the crewmate's own tree (unconfined, alone) or in a worktree of its own (confined) is
+// decided where the worker takes it from the queue. The owner lowering `concurrency` from 2 to 1 between that and the checkout
+// made the tree be decided again with the new value: the second task then ran in the crewmate's own tree beside the first,
+// unconfined, with a task running that could be planted in.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn lowering_concurrency_while_a_task_starts_does_not_move_it_to_the_crewmates_own_tree() {
+    let _bin_lock = lock_agent_bin().await;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let setup = r.setup();
+    let client = super::fixture::daemon_with(&hostd, Some(setup.clone())).await;
+    let url = super::clean_tree::remote(tmp.path());
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "A", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "git", "url": url, "branch": "main"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_limits_set", json!({"id": id, "concurrency": 2}))
+        .await
+        .unwrap();
+    // Each task says where it works (a place a confined task may write) and stays a while, so the two overlap.
+    let log = setup.of(&id).unwrap().home().join(".atlas/ports/where");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    r.engine(
+        "claude",
+        &format!(
+            "CURL=/usr/bin/curl; echo \"${{ATLAS_PANE_KEY##*:}} $(pwd)\" >> {log}; /bin/sleep 3; {done}",
+            log = log.display(),
+            done = Hooks::new().done("ok").script()
+        ),
+    );
+    // The owner lowers the limit as the second task is taken from the queue (after the decision, before its tree is made).
+    let (dir, crewmate) = (hostd.clone(), id.clone());
+    let popped = std::sync::atomic::AtomicUsize::new(0);
+    crate::crew::runner::set_test_popped(move |_task| {
+        if popped.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            CrewStore::new(&dir)
+                .update_crewmate_limits(&crewmate, |l| l.concurrency = Some(1))
+                .unwrap();
+        }
+    });
+    let a = send(&client, &id, "one").await;
+    wait_task_state(&client, &id, &a, "running", atlas_core::scaling::HANG).await;
+    let b = send(&client, &id, "two").await;
+    for t in [&a, &b] {
+        wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await;
+    }
+    let lines: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    for t in [&a, &b] {
+        let line = lines
+            .iter()
+            .find(|l| l.starts_with(&format!("{t} ")))
+            .unwrap();
+        assert!(
+            line.ends_with(&format!("/tasks/{t}")),
+            "task {t} did not work in a worktree of its own: {line}"
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A restart is `shutdown` and the next daemon at once: the old one is still ending (its socket goes, then its pid
+// file, and only then is its lock free), and a daemon started in that window finds "another hostd is running", ends,
+// and leaves nobody to connect to. Eight restarts in a row, none with a pause for the old daemon to finish.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_started_right_after_a_shutdown_comes_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let mut client = daemon(&dir).await;
+    for _ in 0..8 {
+        client.call("shutdown", json!({})).await.ok();
+        client = daemon(&dir).await;
+        assert!(client.call("info", json!({})).await.is_ok());
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

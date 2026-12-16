@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
 use base64::Engine;
@@ -16,6 +16,16 @@ use super::AtlasCommand;
 use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
+
+/// The commands `--crew-call` runs: reading and changing the limits of a crew server (`atlas crew resources`).
+pub const CREW_CALLS: [&str; 6] = [
+    "crew_resources_get",
+    "crew_resources_set",
+    "crewmate_resources",
+    "crewmate_limits_set",
+    "group_update",
+    "group_list",
+];
 
 #[derive(Debug, Args)]
 pub struct HostdArgs {
@@ -30,7 +40,7 @@ pub struct HostdArgs {
     pub status: bool,
     /// Start as the successor of the running daemon, receiving its terminals from this
     /// handoff socket (used by `upgrade`; not meant to be run by hand)
-    #[arg(long, value_name = "SOCK", hide = true, conflicts_with_all = ["stop", "status", "upgrade"])]
+    #[arg(long, value_name = "SOCK", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade"])]
     pub takeover: Option<PathBuf>,
     /// Replace the running daemon with this binary, keeping every terminal alive
     #[arg(long, conflicts_with_all = ["stop", "status"])]
@@ -78,6 +88,44 @@ pub struct HostdArgs {
     /// With `--crew-import`: give crewmates whose id exists new ids instead of refusing
     #[arg(long, requires = "crew_import")]
     pub rename: bool,
+    /// Print the registry of MCP servers and tool grants as JSON, reading the files directly (no daemon needed): what
+    /// `atlas crew capabilities` runs on the server. With `--capabilities-of`, what that crewmate has
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
+    pub crew_capabilities: bool,
+    /// With `--crew-capabilities`: the crewmate's id
+    #[arg(long, value_name = "ID", hide = true, requires = "crew_capabilities")]
+    pub capabilities_of: Option<String>,
+    /// Print what the crew did in a window as one JSON object (the value report: tasks, what needs you, work, spend,
+    /// elapsed; a figure the records do not hold is left out, never 0). Asks the running daemon, else reads the files
+    /// (`atlas crew value` runs this on a crew server)
+    #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "audit_tool"])]
+    pub crew_value: bool,
+    /// With `--crew-value`: how far back the window starts: `90m`, `24h`, `7d`, or a unix time
+    #[arg(
+        long,
+        value_name = "SPAN",
+        default_value = "24h",
+        requires = "crew_value"
+    )]
+    pub since: String,
+    /// With `--crew-value`: when the window ends, a unix time (default now)
+    #[arg(long, value_name = "UNIX", requires = "crew_value")]
+    pub until: Option<u64>,
+    /// With `--crew-value`: `crew` (default), `group:<id>` or `crewmate:<id>`
+    #[arg(
+        long,
+        value_name = "SCOPE",
+        default_value = "crew",
+        requires = "crew_value"
+    )]
+    pub scope: String,
+    /// With `--crew-value`: do not ask GitHub what became of the pull requests the tasks opened
+    #[arg(long, requires = "crew_value")]
+    pub no_lookup: bool,
+    /// Run one audit request (JSON on stdin) over the files of this dir and print the answer: `atlas crew audit verify|export|key`
+    /// run this on a crew server as the crew user (the daemon need not run)
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
+    pub audit_tool: bool,
     /// Sign this engine in as a crewmate, through the running hostd's helper (`atlas crew login --crewmate` runs this on
     /// a crew server over `ssh -t`): the same request the phone sends, the terminal carried to this one
     #[arg(long, value_name = "ENGINE", hide = true, requires = "login_as", conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
@@ -85,6 +133,37 @@ pub struct HostdArgs {
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// Run one of the crew's limit commands on the running daemon and print its reply as JSON (`atlas crew resources`
+    /// runs this on a crew server); only the commands of [`CREW_CALLS`]
+    #[arg(long, value_name = "CMD", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    pub crew_call: Option<String>,
+    /// With `--crew-call`: the command's arguments, one JSON object
+    #[arg(long, value_name = "JSON", hide = true, requires = "crew_call")]
+    pub crew_args: Option<String>,
+    /// List, revoke, restore or move the secrets of a crew and print the reply as JSON (`atlas crew secrets` runs this
+    /// on a crew server)
+    #[arg(long, value_name = "ACTION", hide = true, value_parser = ["list", "revoke", "restore", "mode"], conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_toolchain_record", "crew_containers"])]
+    pub crew_secrets: Option<String>,
+    /// With `--crew-secrets`: whose secrets, `crewmate:<id>` or `group:<id>` (`list` without it lists every owner's)
+    #[arg(long, value_name = "OWNER", hide = true, requires = "crew_secrets")]
+    pub secret_owner: Option<String>,
+    /// With `--crew-secrets`: the secret's name
+    #[arg(long, value_name = "NAME", hide = true, requires = "crew_secrets")]
+    pub secret_name: Option<String>,
+    /// With `--crew-secrets mode`: `lease` or `env`
+    #[arg(long, value_name = "MODE", hide = true, requires = "crew_secrets", value_parser = ["lease", "env"])]
+    pub secret_mode: Option<String>,
+    /// With `--crew-secrets mode`: every secret of the owner
+    #[arg(long, hide = true, requires = "crew_secrets")]
+    pub secret_all: bool,
+    /// Turn a crewmate's containers on or off through the running hostd and print the crewmate's `limits` as one JSON line
+    /// (`atlas crew containers` runs this on a crew server): `--crew-containers <CREWMATE> <on|off>`, the crewmate by id or name
+    #[arg(long, num_args = 2, value_names = ["CREWMATE", "STATE"], hide = true)]
+    pub crew_containers: Option<Vec<String>>,
+    /// Tell the running daemon what `atlas crew toolchain sync` installed (`{"channel","components","targets"}`), for its
+    /// audit: `atlas crew toolchain sync` runs this on a server after it installs
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_secrets"])]
+    pub crew_toolchain_record: Option<String>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
     /// files live in `<main dir>/lab` (override with --dir); combine with --stop/--status to manage it
@@ -198,6 +277,35 @@ impl AtlasCommand for HostdArgs {
             restart_host(&dir, bundled).await?;
             return Ok(());
         }
+        if self.crew_capabilities {
+            let v = atlas_host::crew::capabilities_json(&dir, self.capabilities_of)?;
+            println!("{}", serde_json::to_string_pretty(&v)?);
+            return Ok(());
+        }
+        if self.crew_value {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let since = atlas_host::crew::since_from(&self.since, now).map_err(|e| anyhow!(e))?;
+            let until = self.until.unwrap_or(now);
+            let report = match HostClient::connect_dir(&dir, "cli").await {
+                Ok(c) => {
+                    let (kind, id) = match self.scope.split_once(':') {
+                        Some((k, i)) => (k, Some(i)),
+                        None => (self.scope.as_str(), None),
+                    };
+                    c.call(
+                        "crew_value",
+                        json!({"since": since, "until": until, "scope": kind, "id": id, "lookup": !self.no_lookup}),
+                    )
+                    .await?
+                }
+                Err(_) => atlas_host::crew::value_from_files(&dir, since, until, &self.scope)
+                    .map_err(|e| anyhow!(e))?,
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
         if self.crew_export {
             let mut out = std::io::stdout().lock();
             let m = atlas_host::crew::export_archive(
@@ -209,6 +317,12 @@ impl AtlasCommand for HostdArgs {
             )?;
             // Stdout is the archive: the summary goes to stderr.
             eprintln!("{}", t!("cmd_hostd_exported", count = m.crewmates.len()));
+            return Ok(());
+        }
+        if self.audit_tool {
+            let mut request = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut request)?;
+            print!("{}", atlas_host::crew::audit_tool::run(&dir, &request)?);
             return Ok(());
         }
         if self.crew_import {
@@ -250,6 +364,16 @@ impl AtlasCommand for HostdArgs {
                 };
                 println!("{line}");
             }
+            for team in r.teams.iter().filter(|t| t.had_policy) {
+                println!(
+                    "{}",
+                    t!(
+                        "cmd_hostd_imported_team_policy",
+                        name = &team.name,
+                        new_id = &team.new_id
+                    )
+                );
+            }
             return Ok(());
         }
         if let Some(engine) = &self.crew_login {
@@ -259,11 +383,85 @@ impl AtlasCommand for HostdArgs {
             }
             return Ok(());
         }
+        if let Some(cmd) = &self.crew_call {
+            if !CREW_CALLS.contains(&cmd.as_str()) {
+                // i18n-ignore: a hidden flag that `atlas crew resources` fills, never typed by a person
+                return Err(anyhow!("--crew-call: {cmd} is not a command this runs"));
+            }
+            let args: Value = match &self.crew_args {
+                Some(a) => serde_json::from_str(a)?,
+                None => json!({}),
+            };
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            println!("{}", c.call(cmd, args).await?);
+            return Ok(());
+        }
+        if let Some(action) = &self.crew_secrets {
+            return super::hostd_secrets::run(
+                &dir,
+                action,
+                self.secret_owner.as_deref(),
+                self.secret_name.as_deref(),
+                self.secret_mode.as_deref(),
+                self.secret_all,
+            )
+            .await;
+        }
+        if let Some(args) = &self.crew_containers {
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            let on = match args[1].as_str() {
+                "on" => true,
+                "off" => false,
+                // i18n-ignore: hidden machine interface, read by `atlas crew containers`
+                other => bail!("containers: {other:?} is not on or off"),
+            };
+            let list = c.call("crewmate_list", json!({})).await?;
+            let all = list["crewmates"].as_array().or_else(|| list.as_array());
+            let found: Vec<&Value> = all
+                .into_iter()
+                .flatten()
+                .filter(|m| {
+                    m["id"] == args[0]
+                        || m["name"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(&args[0]))
+                })
+                .collect();
+            let [one] = found.as_slice() else {
+                // i18n-ignore: hidden machine interface, read by `atlas crew containers`
+                bail!(
+                    "containers: {} crewmates match {:?} (use the id)",
+                    found.len(),
+                    args[0]
+                );
+            };
+            let id = one["id"].as_str().unwrap_or_default().to_string();
+            let reply = c
+                .call("crewmate_limits_set", json!({"id": id, "containers": on}))
+                .await?;
+            println!(
+                "{}",
+                json!({"id": id, "name": one["name"], "containers": on, "limits": reply["limits"]})
+            );
+            return Ok(());
+        }
         if self.mobile_pair {
             let c = HostClient::connect_dir(&dir, "cli")
                 .await
                 .map_err(|_| not_running(&dir))?;
             println!("{}", pair_invite(&c).await?);
+            return Ok(());
+        }
+        if let Some(record) = &self.crew_toolchain_record {
+            let args: Value = serde_json::from_str(record)?;
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            c.call("crew_toolchain_record", args).await?;
             return Ok(());
         }
         if self.crew_pause || self.crew_resume {

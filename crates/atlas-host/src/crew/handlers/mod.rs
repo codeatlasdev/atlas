@@ -3,11 +3,19 @@
 //! routines, triggers, secrets, Telegram, push tokens, crew-wide settings), `audit` (reading the audit
 //! logs). GitHub has its own module.
 
+pub(crate) mod agui;
 pub(super) mod audit;
-pub(super) mod crewmates;
+pub(crate) mod audit_chain;
+pub(crate) mod capability;
+pub(crate) mod crewmates;
+pub(super) mod dry_run;
 pub(super) mod group_config;
 pub(crate) mod groups;
+pub(crate) mod org;
 pub(crate) mod policy;
+pub(super) mod resources;
+pub(crate) mod secrets;
 pub(super) mod settings;
 pub(crate) mod status;
 pub(super) mod tasks;
+pub(super) mod toolchain;

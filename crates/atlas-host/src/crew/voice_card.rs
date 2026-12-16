@@ -74,17 +74,25 @@ fn tap_reason(hub: &Hub, event: &Value) -> Option<&'static str> {
     let in_bypass = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
         .is_some_and(|c| c.mode == Mode::Bypass);
+    tap_reason_of(event, in_bypass)
+}
+
+fn tap_reason_of(event: &Value, in_bypass: bool) -> Option<&'static str> {
     if in_bypass {
         Some("bypass")
     } else if event["rail"].is_string() || event["rule"].is_object() {
         // A policy rule that holds a call is a rail the owner wrote: a tap, like the others.
         Some("rail")
-    } else if approval::destructive(&approval::Call {
-        tool: event["tool_name"].as_str().unwrap_or_default(),
-        input: &event["tool_input"],
-        work_dir: None,
-        no_auto: false,
-    }) {
+    } else if crate::agents::omitted(event, "tool_input_omitted").is_some()
+        || approval::destructive(&approval::Call {
+            tool: event["tool_name"].as_str().unwrap_or_default(),
+            input: &event["tool_input"],
+            work_dir: None,
+            no_auto: false,
+        })
+    {
+        // An input too large for the event is not in it (`tool_input_omitted`): it cannot be called harmless by what was said,
+        // so it is a tap on the screen that shows the call (the app fetches it), like a destructive one.
         Some("destructive")
     } else {
         None
@@ -241,6 +249,24 @@ pub(crate) fn waiting(hub: &Hub, crewmate_id: &str) -> Waiting {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Q1 of the review of #1153: a spoken allow of a call whose input was left out of the event (too large) is a tap, not a
+    // word: there is no `rm -rf` in it for the destructive check to find.
+    #[test]
+    fn a_spoken_allow_of_an_input_too_large_to_judge_needs_a_tap() {
+        let ev = |input: Value| json!({"tool_name": "Bash", "tool_input": input});
+        let omitted = json!({"tool_name": "Bash", "tool_input": null,
+            "tool_input_omitted": {"bytes": 5_000_000, "sha256": "ab".repeat(32)}});
+        assert_eq!(tap_reason_of(&omitted, false), Some("destructive"));
+        // An agent's input that looks like an omission is an input: a harmless one stays a word.
+        let forged = json!({"command": "ls", "truncated": true, "bytes": 5_000_000, "sha256": "ab".repeat(32)});
+        assert_eq!(tap_reason_of(&ev(forged), false), None);
+        assert_eq!(tap_reason_of(&ev(json!({"command": "ls"})), false), None);
+        assert_eq!(
+            tap_reason_of(&ev(json!({"command": "rm -rf /"})), false),
+            Some("destructive")
+        );
+    }
 
     // #648: only the owner's own clients answer by voice. A crewmate's own connection, a chat that is not linked
     // and any other name never do, whatever they said.

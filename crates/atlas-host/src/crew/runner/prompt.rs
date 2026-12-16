@@ -33,7 +33,9 @@ pub(super) async fn prepare_task(
     super::profile::template(hub, crewmate);
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
-    if !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
+    // A dry run reaches no GitHub: there is no login to wait for.
+    if hub.crew.dry_run().is_none()
+        && !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
@@ -70,6 +72,18 @@ pub(super) async fn prepare_task(
     // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
     let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     let memory = hub.crew.store.memory_path(&crewmate.id);
+    // What the crew knows (organization memory): chosen now, quoted, cut to a budget. A retraction applies from the next
+    // task's start; the audit says what this one was shown.
+    let knowledge = crate::crew::knowledge::prompt::block(hub, crewmate, task, now_s());
+    if !knowledge.ids.is_empty() || knowledge.dropped > 0 {
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "knowledge_injected",
+            serde_json::json!({
+                "task_id": task.id, "ids": knowledge.ids, "bytes": knowledge.bytes, "dropped": knowledge.dropped,
+            }),
+        );
+    }
     // The images sent with the task, copied where the agent works. Rewritten at every start, so a task
     // resumed after a restart or run on a fresh checkout still has them.
     let staged = attachments::stage(
@@ -91,37 +105,56 @@ pub(super) async fn prepare_task(
     } else {
         String::new()
     };
+    // The secrets it may use and how to ask for one (`crew::secrets`): nothing for a crewmate with no leased secret.
+    let secrets = crate::crew::secrets::prompt_note(hub, &crewmate.id);
     // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
     let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
         &hub.crew.dir,
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
     )) {
-        // A repository whose profile lists services gives the task ports of its own (`crew::devenv`).
+        // A repository whose profile lists services gives the task ports of its own (`crate::crew::devenv`).
+        // Branches: the work tree lets a task move only its own (`spawn::sandbox`), so a new one is made under its namespace.
+        let branches = format!(
+            "Git: make your own branches only as {}/<name>, and push with `git push origin HEAD:<branch>`; the work tree allows no other local branch names.\n",
+            project::task_branch(&crewmate.id, &task.id)
+        );
         if hub.crew.devenv.env(&task.id).is_empty() {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Do not start services (atlas dev) for this task: another task may need the same ports.\n{branches}"
+            )
         } else {
-            "Other tasks of this crewmate run at the same time, each in its own work tree. \
-             Your task has ports of its own: start the services it needs only with atlas_start_service, \
-             never with atlas dev or a dev server of your own.\n"
+            format!(
+                "Other tasks of this crewmate run at the same time, each in its own work tree. \
+                 Your task has ports of its own: start the services it needs only with atlas_start_service, \
+                 never with atlas dev or a dev server of your own.\n{branches}"
+            )
         }
     } else {
-        ""
+        String::new()
     };
     let prompt = task_prompt(
         crewmate,
         &work_dir,
         &memory,
+        &knowledge.text,
         &format!(
-            "{beside}{profile}{}{commits}{}{}{}",
+            "{beside}{profile}{}{commits}{secrets}{}{}{}{}",
             attachments::prompt_block(&staged),
+            crate::crew::resources::prompt_note(
+                hub,
+                &crewmate.id,
+                &task.id,
+                task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+            ),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),
             with_branch_instruction(task)
         ),
         task.tz.as_deref(),
         hub.crew.store.instructions_of(&crewmate.id).as_deref(),
+        super::org_block::block(&hub.crew.store, crewmate).as_deref(),
     );
     Some(Prepared { work_dir, prompt })
 }
@@ -145,10 +178,27 @@ async fn prepare_work_dir(
     crewmate: &Crewmate,
     task: &mut Task,
 ) -> Result<String, String> {
+    // A dry run checks nothing out: its crewmate works in an empty folder of the scratch hub's own.
+    if hub.crew.dry_run().is_some() {
+        let dir = hub.crew.store.crewmate_dir(&crewmate.id).join("work");
+        // tree-access: the scratch hub's own directory, never a crewmate's tree
+        let _ = std::fs::create_dir_all(&dir);
+        return Ok(dir.to_string_lossy().into_owned());
+    }
+    // A folder an older hostd accepted for a crewmate that runs as its own user: the helper would refuse to start the agent
+    // there ("cwd outside the crewmate directory"). End the task with the rule and its code, which a client renders and
+    // offers a new project for, before anything is spawned.
+    if let Err(c) =
+        crate::crew::handlers::crewmates::check_folder(hub, &crewmate.id, crewmate.project.as_ref())
+    {
+        task.error_code = Some(c.code.to_string());
+        return Err(c.message);
+    }
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let resume = task.resumed || super::recover::recovered_wait(task);
+        let resume =
+            task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
         // The crewmate's own tree, and the task's: the same, unless the crewmate runs several tasks at once (#802), when
         // each works in a worktree of its own. A task that already has one keeps it (a restart); a resumed task that
         // has none was started in the crewmate's tree and finishes there.
@@ -156,10 +206,10 @@ async fn prepare_work_dir(
         let mut work =
             project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
         let own_existed = work != main;
-        let own_tree = own_existed
-            || (matches!(proj, ProjectRef::Git { .. })
-                && !resume
-                && super::tree::tasks_at_once(hub, &crewmate.id) > 1);
+        // Decided once, where the worker took the task from its queue: the owner changing `concurrency` since then does not move it
+        // from a worktree of its own (confined) to the crewmate's own tree (#1004, N6).
+        let own_tree = super::tree::decided(hub, &crewmate.id, &task.id)
+            .unwrap_or_else(|| super::tree::gets_own_tree(hub, crewmate, task));
         // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
         let resume = resume || own_existed;
         if own_tree {
@@ -193,7 +243,7 @@ async fn prepare_work_dir(
         }
         // Inside the task's own life: a cancel (the store says `cancelled`) ends the checkout at once, and the dropped
         // git calls take their process trees with them (`proc::run_bounded`); each call also has its own deadline.
-        let git = hub.crew.store.git_for_checkout(&crewmate.id, &work);
+        let git = crate::crew::secrets::git_for_checkout(hub, &crewmate.id, &work);
         let git = crate::crew::github::app::with_project_token(hub, &crewmate.id, git).await;
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
         let task_id = task.id.clone();
@@ -222,6 +272,12 @@ async fn prepare_work_dir(
                     };
                     // `p` is the crewmate's clone; the task works in its own worktree of it.
                     let started = if own_tree {
+                        // Its `origin` is what hostd knows before the confined tasks read the clone's configuration (#1004, N5).
+                        if git.is_crewmate()
+                            && let ProjectRef::Git { url, .. } = proj
+                        {
+                            project::pin_origin(&p, &git, mirror.as_ref(), url).await?;
+                        }
                         project::start_task_tree(&p, &work, &git, mirror.as_ref(), &start).await?
                     } else {
                         project::start_task(&p, &git, mirror.as_ref(), &start).await?
@@ -276,7 +332,14 @@ async fn prepare_work_dir(
         let Some(p) = p else {
             return Err("cancelled while the project was being checked out".into());
         };
-        let p = p.map_err(|e| format!("project prepare: {e}"))?;
+        let p = p.map_err(|e| {
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "project_prepare_failed",
+                serde_json::json!({"task_id": task.id, "error": e}),
+            );
+            format!("project prepare: {e}")
+        })?;
 
         p.to_string_lossy().to_string()
     } else {
@@ -327,13 +390,16 @@ fn tz_line(tz: Option<&str>, now_s: i64) -> String {
 
 /// The instructions every agent gets. It says where it runs: the crewmate lives on its own server, so the user's computer
 /// (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
+#[allow(clippy::too_many_arguments)]
 fn task_prompt(
     crewmate: &Crewmate,
     work_dir: &str,
     memory: &Path,
+    knowledge: &str,
     prompt: &str,
     tz: Option<&str>,
     group_instructions: Option<&str>,
+    org: Option<&str>,
 ) -> String {
     let project = match &crewmate.project {
         Some(ProjectRef::Git { url, branch }) => format!(
@@ -349,11 +415,17 @@ fn task_prompt(
         None => format!("Your working directory is {work_dir}.\n"),
     };
     let tz_line = tz_line(tz, now_s() as i64);
-    // The group's instructions come before the role, whole: they are not part of the role's 2000 characters.
-    let role = match group_instructions {
-        Some(g) => format!("{}\n\n{}", g.trim_end(), crewmate.role),
-        None => crewmate.role.clone(),
-    };
+    // The group's instructions come before the role, whole: they are not part of the role's 2000 characters. After them,
+    // where the crewmate sits in the organization (#698).
+    let role = [
+        group_instructions.map(str::trim_end),
+        org,
+        Some(crewmate.role.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n\n");
     format!(
         "You are {name}. {role}\n\
          You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
@@ -361,6 +433,7 @@ fn task_prompt(
          {project}\
          Your memory file is {mem}. Read it first. When you learn something durable \
          about this work or this user, append it there.\n\
+         {knowledge}\
          {tz_line}\
          Never use emojis in replies.\n\
          If you need the user to do something (connect to GitHub, provide a secret, answer a \

@@ -462,7 +462,7 @@
 				<span class="ca-selectable">{problem.message}</span>
 				{#if problem.details}
 					<details>
-						<summary>{m.git_source_control_details()}</summary>
+						<summary>{m.common_details()}</summary>
 						<pre class="ca-selectable">{problem.details}</pre>
 					</details>
 				{/if}

@@ -155,3 +155,144 @@
 	font-size: 12px;
 	color: var(--ca-text-secondary);
 }
+
+/* ─── the crewmate's face at the start of its message group, and the time on hover ─── */
+.chat-col .msg-in .avatar {
+	flex: none;
+	width: 22px;
+	min-height: 22px;
+	margin-top: 4px;
+}
+.chat-col .msg-row .msg-time {
+	position: absolute;
+	bottom: 2px;
+	right: 20px;
+	font-size: 10.5px;
+	color: var(--ca-text-secondary);
+	opacity: 0;
+	transition: opacity 120ms;
+	pointer-events: none;
+}
+.chat-col .msg-row:hover .msg-time,
+.chat-col .msg-row:focus-within .msg-time {
+	opacity: 1;
+}
+/* While it works, the typing mark takes the place of the face: the same column, so the text does not step sideways when it ends. */
+.chat-col .msg-in.working .msg-in-body > :first-child {
+	margin-left: -34px;
+}
+
+/* ─── markdown replies and the message being written (TaskReply, StreamMarkdown) ─── */
+/* The crewmate's reply sits in the same bubble as every other message (loose text on the page read as a document,
+   not a conversation). One size throughout: the markdown renderer's paragraphs came out smaller than lists. */
+.chat-col .md-result {
+	font-size: 15px;
+	line-height: 1.55;
+	color: var(--ca-text-primary);
+	word-break: break-word;
+	max-width: 72%;
+	width: fit-content;
+	padding: 12px 16px;
+	border-radius: 18px;
+	border-bottom-left-radius: 4px;
+	background: var(--ca-surface-sunken);
+}
+.chat-col .md-result :first-child {
+	margin-top: 0;
+}
+.chat-col .md-result :last-child {
+	margin-bottom: 0;
+}
+.chat-col .md-result p,
+.chat-col .md-result li {
+	font-size: inherit;
+}
+.chat-col .md-result h1,
+.chat-col .md-result h2,
+.chat-col .md-result h3 {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0.8em 0 0.4em;
+}
+.chat-col .md-result p {
+	margin: 0.4em 0;
+}
+.chat-col .md-result ul,
+.chat-col .md-result ol {
+	padding-left: 1.4em;
+	margin: 0.4em 0;
+}
+.chat-col .md-result li {
+	margin: 0.2em 0;
+}
+.chat-col .md-result pre.code {
+	position: relative;
+	background: color-mix(in oklab, var(--ca-surface-sunken) 80%, transparent);
+	border-radius: 6px;
+	padding: 10px 12px;
+	overflow-x: auto;
+	font-size: 12px;
+	margin: 0.6em 0;
+}
+.chat-col .md-result code {
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	background: color-mix(in oklab, var(--ca-outline-subtle) 50%, transparent);
+	border-radius: 3px;
+	padding: 1px 4px;
+}
+.chat-col .md-result pre.code code {
+	background: none;
+	padding: 0;
+}
+.chat-col .md-result table {
+	border-collapse: collapse;
+	width: 100%;
+	font-size: 12px;
+	margin: 0.6em 0;
+}
+.chat-col .md-result th,
+.chat-col .md-result td {
+	border: 0.5px solid var(--ca-outline-subtle);
+	padding: 4px 8px;
+	text-align: left;
+}
+.chat-col .md-result th {
+	background: color-mix(in oklab, var(--ca-surface-sunken) 60%, transparent);
+	font-weight: 600;
+}
+
+/* A code block's copy button (renderReply): in the corner, shown while the block is hovered or has focus (transparent, not removed: a keyboard reaches it). */
+.chat-col .md-result pre.code .code-copy {
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	display: flex;
+	opacity: 0;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0.5px solid var(--ca-outline-subtle);
+	border-radius: 6px;
+	background: var(--ca-surface-overlay, var(--ca-surface-base));
+	color: var(--ca-text-secondary);
+	cursor: default;
+}
+.chat-col .md-result pre.code:hover .code-copy,
+.chat-col .md-result pre.code:focus-within .code-copy {
+	opacity: 1;
+}
+.chat-col .md-result pre.code .code-copy:hover {
+	color: var(--ca-text-primary);
+}
+.chat-col .md-result pre.code .code-copy:focus-visible {
+	outline: 2px solid var(--ca-brand-main);
+	outline-offset: 1px;
+}
+
+/* What a crewmate wrote before it was stopped or failed: its last message, quiet, under the outcome. */
+.chat-col .partial {
+	opacity: 0.7;
+}

@@ -13,7 +13,7 @@ export function errorToast(message: string, details: string): void {
 	if (!details) return void toast.error(message);
 	toast.error(message, {
 		action: {
-			label: m.git_errors_details(),
+			label: m.common_details(),
 			onClick: () =>
 				void confirmDialog(message, {
 					description: details.slice(0, DETAILS_MAX),

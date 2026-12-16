@@ -16,6 +16,7 @@ import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
+import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
@@ -45,6 +46,7 @@ class CrewmateTaskPair extends StatelessWidget {
     this.pendingApproval,
     this.onAnswer,
     this.voiceAnswer,
+    this.loadInput,
     this.crewmateName = '',
     this.recent = false,
     this.crewmates = const [],
@@ -71,6 +73,9 @@ class CrewmateTaskPair extends StatelessWidget {
 
   /// Voice answer to [pendingApproval], null when the crew has voice off.
   final VoiceAnswerer? voiceAnswer;
+
+  /// Reads the whole input of a call whose event left it out for being large (`agent_approval_input`).
+  final ApprovalInputLoader? loadInput;
   final String crewmateName;
 
   /// The crewmates of this server, to name who delegated the task and who it waits for (#694).
@@ -135,6 +140,7 @@ class CrewmateTaskPair extends StatelessWidget {
             crewmateName: crewmateName,
             onAnswer: onAnswer ?? (_) async {},
             voiceAnswer: voiceAnswer,
+            loadInput: loadInput,
           ),
         ],
 
@@ -262,6 +268,14 @@ class _CrewmateBubble extends StatelessWidget {
             expanded: expanded,
             onToggle: onToggle,
           ),
+        );
+        // The reply as the crewmate writes it, under what it is doing; the settled reply replaces it.
+        content = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            content,
+            LiveReply(device: device, crewmateId: crewmateId, taskId: task.id),
+          ],
         );
         // A task that delegated with `wait` says who it waits for, under its steps.
         final waiting = waitingForText(context.l10n, task, crewmates);

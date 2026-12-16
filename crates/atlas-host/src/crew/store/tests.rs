@@ -475,9 +475,11 @@ fn hostds_memory_read_and_write_never_follow_a_link_the_crewmate_planted() {
     let setup = super::super::spawn::layout::Setup {
         socket: t.path().join("s.sock"),
         provision_socket: t.path().join("p.sock"),
+        containers_socket: t.path().join("c.sock"),
         root: t.path().join("cm").to_string_lossy().into_owned(),
         hook_port: 0,
         capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
+        rustup_home: std::path::PathBuf::from("/nonexistent/rustup"),
     };
     let store = CrewStore::new(&t.path().join("hostd")).with_isolation(Some(setup));
     let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";

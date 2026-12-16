@@ -91,6 +91,9 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
         'name': name,
         'role': _roleCtrl.text.trim(),
         'agent': _agent,
+        // Headless, as on the desktop: hostd runs the engine's turns, so the reply and its steps stream into the chat,
+        // approvals outlast a closed app and usage is counted (docs/crew.md, "Durable approvals").
+        'engine': {'kind': _agent},
         'mode': mode.wire,
       });
       if (resp['ok'] != true) {

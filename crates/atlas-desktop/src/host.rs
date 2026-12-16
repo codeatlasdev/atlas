@@ -207,6 +207,9 @@ pub struct HostHub {
     /// Why each remote host is not connected (last reconnect error), so a call to it says what is wrong instead of
     /// pointing at Settings ("not connected" showed even when the ship was simply powered off).
     remote_errors: Mutex<HashMap<String, String>>,
+    /// Remote hosts with a connection attempt under way (`remote::keep`): a call to one waits for the attempt's outcome
+    /// instead of failing with "still connecting" (every first read of a crew server did, on every launch).
+    connecting: Mutex<std::collections::HashSet<String>>,
     /// Debug only: `ATLAS_DEBUG_FAKE_HOST` is on and restarts only clear the fake state.
     #[cfg(debug_assertions)]
     fake: Mutex<Option<Fake>>,
@@ -327,6 +330,10 @@ fn unreachable(why: Option<&str>) -> HostFail {
     HostFail::coded(UNREACHABLE, args, m)
 }
 
+/// How long a call waits for a remote host whose connection is under way: an SSH tunnel and its hostd come up in a few
+/// seconds; past this the call says "still connecting" and the client tries again.
+const REMOTE_WAIT: Duration = Duration::from_secs(20);
+
 /// Host of the registry entry whose root contains `path` (longest match).
 pub fn host_for_path(path: &str) -> String {
     crate::registry::load()
@@ -348,21 +355,32 @@ impl HostHub {
     /// [`client`](Self::client) with the failure's code, for the commands whose rejection the webview renders.
     pub async fn client_coded(&self, host: &str) -> Result<HostClient, HostFail> {
         if host != LOCAL {
-            if let Some(c) = self.clients.read().await.get(host).cloned() {
-                return Ok(c);
+            // A host being connected is waited for (up to REMOTE_WAIT): the call goes through the moment the tunnel is
+            // up, or fails with the attempt's own reason. A host nobody is connecting is answered at once.
+            let deadline = tokio::time::Instant::now() + REMOTE_WAIT;
+            loop {
+                let woken = self.connected.notified();
+                tokio::pin!(woken);
+                woken.as_mut().enable();
+                if let Some(c) = self.clients.read().await.get(host).cloned() {
+                    return Ok(c);
+                }
+                if let Some(why) = self.remote_errors.lock().get(host) {
+                    return Err(HostFail::coded(
+                        REMOTE_UNREACHABLE,
+                        json!({"host": host, "why": why}),
+                        format!("{host} is not reachable: {why}"),
+                    ));
+                }
+                let pending = self.connecting.lock().contains(host);
+                if !pending || tokio::time::timeout_at(deadline, woken).await.is_err() {
+                    return Err(HostFail::coded(
+                        REMOTE_CONNECTING,
+                        json!({"host": host}),
+                        format!("{host} is still connecting; try again in a few seconds"),
+                    ));
+                }
             }
-            return Err(match self.remote_errors.lock().get(host) {
-                Some(why) => HostFail::coded(
-                    REMOTE_UNREACHABLE,
-                    json!({"host": host, "why": why}),
-                    format!("{host} is not reachable: {why}"),
-                ),
-                None => HostFail::coded(
-                    REMOTE_CONNECTING,
-                    json!({"host": host}),
-                    format!("{host} is still connecting; try again in a few seconds"),
-                ),
-            });
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
@@ -385,6 +403,7 @@ impl HostHub {
         let mut m = self.clients.write().await;
         if c.is_some() {
             self.remote_errors.lock().remove(host);
+            self.connecting.lock().remove(host);
         }
         match c {
             Some(c) => m.insert(host.to_string(), c),
@@ -399,6 +418,17 @@ impl HostHub {
         self.remote_errors
             .lock()
             .insert(host.to_string(), why.to_string());
+        self.connecting.lock().remove(host);
+        // A call waiting for this host's connection learns at once that it failed, and why.
+        self.connected.notify_waiters();
+    }
+
+    /// A connection attempt to `host` starts (`remote::keep`): calls to it wait for the outcome, which `set` (connected)
+    /// or `set_remote_error` (failed) ends.
+    pub fn remote_connecting(&self, host: &str) {
+        // The previous attempt's failure is not this one's: a call now waits for the new outcome.
+        self.remote_errors.lock().remove(host);
+        self.connecting.lock().insert(host.to_string());
     }
 
     pub(crate) fn route(&self, args: &Value) -> String {
@@ -734,7 +764,14 @@ pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
     let mut rx = c.events();
     // The typed run events and the attention list of a crew server (`crew_run`, `crew_attention`): subscribed first,
     // so none is missed. A hostd that has none refuses, and the Crew screens keep reading what they always read.
-    let _ = c.want(&[atlas_host::protocol::PUSH_RUN_EVENTS]).await;
+    // And the reply as it is written, with the cursor that says what changed (`crew_text`, `crew_sync`, #709).
+    let _ = c
+        .want(&[
+            atlas_host::protocol::PUSH_RUN_EVENTS,
+            atlas_host::protocol::PUSH_STREAM,
+            atlas_host::protocol::PUSH_SYNC,
+        ])
+        .await;
     hub.set(host, Some(c.clone())).await;
     if !resync(app, &hub, host, &c, true).await {
         hub.set(host, None).await;
@@ -1500,6 +1537,88 @@ mod tests {
         });
         let c = HostClient::connect(&sock, "t", "test").await.unwrap();
         (tmp, c)
+    }
+
+    // Opening the Crew while a crew server's tunnel was still coming up failed every first read with "still connecting;
+    // try again", and the sidebar showed it with a Retry button on every launch. A call to a host that is connecting now
+    // waits for that connection's outcome: served once it connects, or told the real reason when it fails.
+    #[tokio::test]
+    async fn a_call_to_a_connecting_remote_waits_for_it_and_is_served() {
+        let hub = std::sync::Arc::new(HostHub::default());
+        hub.remote_connecting("ssh:box");
+        let waiting = tokio::spawn({
+            let hub = hub.clone();
+            async move { hub.client_coded("ssh:box").await.map(|_| ()) }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !waiting.is_finished(),
+            "the call gave up while the host was connecting"
+        );
+        let (_tmp, c) = hostd_that_floods(0).await;
+        hub.set("ssh:box", Some(c)).await;
+        let got = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("the waiting call was not woken by the connection")
+            .unwrap();
+        assert!(got.is_ok(), "{:?}", got.err());
+    }
+
+    #[tokio::test]
+    async fn a_call_to_a_connecting_remote_that_fails_says_why() {
+        let hub = std::sync::Arc::new(HostHub::default());
+        hub.remote_connecting("ssh:box");
+        let waiting = tokio::spawn({
+            let hub = hub.clone();
+            async move { hub.client_coded("ssh:box").await.err() }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        hub.set_remote_error("ssh:box", "connection refused");
+        let err = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("the waiting call was not woken by the failure")
+            .unwrap()
+            .expect("a failed connection must fail the call");
+        let v = serde_json::to_value(err).unwrap();
+        assert_eq!(v["code"], REMOTE_UNREACHABLE, "{v}");
+        assert_eq!(v["args"]["why"], "connection refused", "{v}");
+    }
+
+    #[tokio::test]
+    async fn a_call_during_a_new_attempt_waits_instead_of_repeating_the_last_failure() {
+        let hub = std::sync::Arc::new(HostHub::default());
+        hub.remote_connecting("ssh:box");
+        hub.set_remote_error("ssh:box", "connection refused");
+        // The keep loop tries again after its backoff.
+        hub.remote_connecting("ssh:box");
+        let waiting = tokio::spawn({
+            let hub = hub.clone();
+            async move { hub.client_coded("ssh:box").await.map(|_| ()) }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !waiting.is_finished(),
+            "the call was answered with the previous attempt's failure"
+        );
+        let (_tmp, c) = hostd_that_floods(0).await;
+        hub.set("ssh:box", Some(c)).await;
+        let got = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(got.is_ok(), "{:?}", got.err());
+    }
+
+    #[tokio::test]
+    async fn a_call_to_a_remote_nobody_is_connecting_is_refused_at_once() {
+        let hub = HostHub::default();
+        let started = std::time::Instant::now();
+        let v = serde_json::to_value(hub.client_coded("ssh:other").await.err().unwrap()).unwrap();
+        assert_eq!(v["code"], REMOTE_CONNECTING, "{v}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "an unknown host must not be waited for"
+        );
     }
 
     // Regression: #299. `serve_client` answered `RecvError::Lagged` with an `eprintln!` and went on: a

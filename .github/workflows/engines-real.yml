@@ -1,0 +1,177 @@
+name: Engines real
+
+# crates/atlas-host/src/crew/tests/engine_gate_real.rs runs the REAL `codex` and `opencode` binaries against hostd's gate
+# (R16, #713) and, through a real hostd, their durable approvals (R15, #1093: a held call ends the run and the engine's own
+# `exec resume` / `run --session` continues it after the answer) with a scripted fake model: a hook or plugin interface that moves between engine releases fails there
+# before it fails in a crewmate's task. The tests skip when a binary is absent, so the gate (`CI`) does not run them; they
+# run here instead: weekly, by hand, and on pull requests that touch the gate, its tests or this file. Not part of the
+# required `CI` check: an engine release or a download outage must not block a merge. The versions are the ones the design
+# note measured (docs/architecture/crew-autonomous-organizations/engine-wrapper.md); moving them is a deliberate change.
+#
+# The second job (`secret`, #1101) runs the REAL claude and omp with the real `atlas` binary against a real hostd and a granted
+# external MCP server that needs a secret (crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs): the server receives the
+# value, and neither the engine's config files nor its environment hold it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - "crates/atlas-host/src/crew/engine/**"
+      - "crates/atlas-host/src/crew/approval.rs"
+      - "crates/atlas-host/src/crew/policy/**"
+      - "crates/atlas-host/src/crew/runner/conversation.rs"
+      - "crates/atlas-host/src/crew/runner/suspend.rs"
+      - "crates/atlas-host/src/agents/hook_*.rs"
+      - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
+      - "crates/atlas-host/src/crew/tests/engine_mcp_secret_real.rs"
+      - "crates/atlas-host/src/crew/tests/engine_usage_real.rs"
+      - "crates/atlas-host/src/crew/runner/summary.rs"
+      - "crates/atlas-host/src/crew/engine/testdata/fake_anthropic.mjs"
+      - "crates/atlas-host/src/crew/engine/testdata/env_dump_mcp.mjs"
+      - "crates/atlas-host/src/crew/mcp_exec.rs"
+      - "crates/atlas-host/src/crew/mcp_gate.rs"
+      - "crates/atlas-host/src/crew/secrets/**"
+      - "crates/atlas-host/src/crew/capability/**"
+      - ".github/workflows/engines-real.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines-real-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  OPENCODE_VERSION: "2.0.16"
+  CLAUDE_VERSION: "2.1.340"
+  OMP_VERSION: "19.5.1"
+
+jobs:
+  real:
+    name: codex ${{ matrix.codex }} and opencode against the gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Two codex releases run side by side: 0.172.0, whose MCP tools a scripted model calls directly, and 0.177.1, which defers them
+    # behind `tool_search` (#1130). Each carries the sha256 of its own tarball.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - codex: "0.172.0"
+            codex_sha256: 48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
+          - codex: "0.177.1"
+            codex_sha256: 26b4b7fdce1219ec28debee321fa1472d18272c08a2ca1c8d041f81dd9c23eb1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # `@opencode/cli-linux-x64` is published by the same maintainer as `opencode-ai` (thdxr; repository github.com/anomalyco/opencode), checked
+      # on the registry. Both engines come from the pinned release artifacts of the vendors' own npm registry (the platform tarballs their installers
+      # fetch), checked against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
+      - name: Install codex and opencode (pinned, hash-checked)
+        env:
+          CODEX_VERSION: ${{ matrix.codex }}
+          CODEX_SHA256: ${{ matrix.codex_sha256 }}
+          OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/codex.tgz "https://registry.npmjs.org/@openai/codex/-/codex-${CODEX_VERSION}-linux-x64.tgz"
+          echo "${CODEX_SHA256}  /tmp/codex.tgz" | sha256sum --check -
+          mkdir -p "$HOME/engines/codex"
+          tar -xzf /tmp/codex.tgz -C "$HOME/engines/codex" --strip-components=1
+          vendor="$HOME/engines/codex/vendor/x86_64-unknown-linux-musl"
+          echo "$vendor/bin" >> "$GITHUB_PATH"
+          echo "$vendor/codex-path" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${OPENCODE_VERSION}.tgz"
+          echo "${OPENCODE_SHA256}  /tmp/opencode.tgz" | sha256sum --check -
+          mkdir -p "$HOME/.opencode/bin"
+          tar -xzf /tmp/opencode.tgz -C /tmp package/bin/opencode
+          install -m 0755 /tmp/package/bin/opencode "$HOME/.opencode/bin/opencode"
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      # The tests skip a missing binary with a message; here a missing binary is a failure.
+      - name: The engines are there
+        env:
+          CODEX_VERSION: ${{ matrix.codex }}
+        run: |
+          codex --version
+          test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"
+          opencode --version
+          node --version
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cargo cache on purpose: the job runs third-party binaries, and a restored build directory is what zizmor's
+      # cache-poisoning audit warns about.
+      - name: Run the tests against the real engines
+        run: cargo test -p atlas-host --lib --locked crew::tests::engine_gate_real -- --nocapture
+
+  secret:
+    name: claude and omp, an MCP server that needs a secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # claude comes from the vendor's npm registry (the platform tarball `@anthropic-ai/claude-code`'s installer fetches) and omp from
+      # the GitHub release of its repository (github.com/can1357/oh-my-pi, the maintainer of `@oh-my-pi/pi-coding-agent`), each checked
+      # against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
+      - name: Install claude and omp (pinned, hash-checked)
+        env:
+          CLAUDE_SHA256: b5af19ef0af81a2dda69525fcb759aed71163d8190d863c94e1fd6238889ae19
+          OMP_SHA256: c87d455208e2bb0787f5ede29384272aff0b1be833fe303cc53c0d494a893148
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/claude.tgz "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-${CLAUDE_VERSION}.tgz"
+          echo "${CLAUDE_SHA256}  /tmp/claude.tgz" | sha256sum --check -
+          mkdir -p "$HOME/engines/claude"
+          tar -xzf /tmp/claude.tgz -C "$HOME/engines/claude" --strip-components=1
+          echo "$HOME/engines/claude" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-x64"
+          echo "${OMP_SHA256}  /tmp/omp" | sha256sum --check -
+          mkdir -p "$HOME/engines/omp"
+          install -m 0755 /tmp/omp "$HOME/engines/omp/omp"
+          echo "$HOME/engines/omp" >> "$GITHUB_PATH"
+
+      - name: The engines are there
+        run: |
+          claude --version
+          omp --version
+          node --version
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cargo cache on purpose (see the first job).
+      - name: Build the atlas binary
+        run: cargo build -p atlas-cli --bin atlas --locked
+
+      # The tests skip a missing engine or binary with a message; here a skip is a failure.
+      - name: Run the tests against the real engines
+        env:
+          ATLAS_REAL_BIN: ${{ github.workspace }}/target/debug/atlas
+          DISABLE_AUTOUPDATER: "1"
+        run: |
+          set -euo pipefail
+          cargo test -p atlas-host --lib --locked crew::tests::engine_mcp_secret_real -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/secret.log"
+          if grep -n "SKIP" "$RUNNER_TEMP/secret.log"; then
+            echo "a test skipped: an engine or the binary is missing" >&2
+            exit 1
+          fi
+
+      # The usage of an omp turn (#1059) and the reply summary of omp with a stdin that never ends (#1060), on the pinned omp.
+      - name: Run the omp usage and summary tests against the real omp
+        run: |
+          set -euo pipefail
+          cargo test -p atlas-host --lib --locked -- crew::tests::engine_usage_real crew::runner::summary::tests::the_real_omp --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/omp.log"
+          if grep -n "SKIP" "$RUNNER_TEMP/omp.log"; then
+            echo "a test skipped: omp or node is missing" >&2
+            exit 1
+          fi

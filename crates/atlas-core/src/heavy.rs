@@ -38,6 +38,14 @@ pub const ENV_LOAD_WAIT: &str = "ATLAS_HEAVY_WAIT";
 /// Memory gate override: a job starts only while at least this percent of memory is free
 /// (default 20). `0` turns the gate off. Also `heavy.min_mem_pct` in `~/.atlas/config.json`.
 pub const ENV_MINMEM: &str = "ATLAS_HEAVY_MINMEM";
+/// Unix seconds after which a job must not run: the end of what the task of a crewmate that started it may still use
+/// (crew `wall_minutes_per_task`). hostd sets it for crewmates' agents; a person's own runs have none.
+pub const ENV_DEADLINE: &str = "ATLAS_HEAVY_DEADLINE";
+/// Seconds one job may hold a slot once it has one (crew `heavy_hold_minutes`). Set by hostd like [`ENV_DEADLINE`].
+pub const ENV_MAX_RUN: &str = "ATLAS_HEAVY_MAX_RUN";
+/// Exit code of `atlas run --heavy` for a job that was stopped, or never started, because of [`ENV_MAX_RUN`] or
+/// [`ENV_DEADLINE`] (`timeout(1)`'s convention). hostd reads it to tell a gate that hit its limit from one that failed.
+pub const EXIT_LIMIT: i32 = 124;
 
 /// Default of the load gate, as a fraction of the cores.
 const LOAD_PER_CORE: f64 = 0.75;

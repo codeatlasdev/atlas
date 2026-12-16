@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
 import { crewmateKey } from "./crewmateKey.ts";
-import { isUnread, loadSeen, saveSeen } from "./unread.ts";
+import { isUnread, lastActivity, loadSeen, saveSeen } from "./unread.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
 	const m = new Map(Object.entries(initial));
@@ -68,5 +68,17 @@ describe("isUnread", () => {
 	test("no reply yet is never unread", () => {
 		expect(isUnread(undefined, undefined)).toBe(false);
 		expect(isUnread(0, undefined)).toBe(false);
+	});
+});
+
+describe("lastActivity", () => {
+	test("is when the reply arrived, else when the task began, else nothing", () => {
+		expect(lastActivity({ ts: 100, finished_at: 400 })).toBe(400);
+		expect(lastActivity({ ts: 100 })).toBe(100);
+		expect(lastActivity(undefined)).toBeUndefined();
+	});
+
+	test("a task answered after the last visit is unread though it began before it", () => {
+		expect(isUnread(lastActivity({ ts: 100, finished_at: 400 }), 300)).toBe(true);
 	});
 });

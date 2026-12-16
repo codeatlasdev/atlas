@@ -2,7 +2,6 @@
 	"git_errors_config_failed": "Não foi possível salvar {key} na sua configuração do git.",
 	"git_errors_config_failed_output": "Não foi possível salvar {key} na sua configuração do git: {output}",
 	"git_errors_conflict": "O Git parou em um conflito de merge. Resolva os arquivos em conflito, faça stage deles e continue.",
-	"git_errors_details": "Detalhes",
 	"git_errors_identity_email": "Informe um e-mail como voce@exemplo.com.",
 	"git_errors_identity_name": "Informe seu nome.",
 	"git_errors_local_changes": "Alterações locais seriam sobrescritas. Faça commit ou stash delas e tente novamente.",

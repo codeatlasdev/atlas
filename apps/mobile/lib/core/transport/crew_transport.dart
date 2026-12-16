@@ -12,10 +12,15 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 ///
 /// A request `{id, cmd, args}` becomes `crew_call {server, cmd, args}` on the Mac, and its
 /// answer comes back under the original id; the Mac's `crew_event` pushes for [server] come
-/// out unwrapped. A [Multiplexer] on top behaves exactly as if the phone talked to [server].
+/// out unwrapped (and its `crew_resync`, which the Mac sends on its own, as it is). A [Multiplexer] on top behaves exactly as if the phone talked to [server].
 class CrewTransport implements Transport {
   CrewTransport(this.parent, this.server) {
     _events = parent.pushEvents.listen((e) {
+      // The Mac lost its link to this server and has it back: pushes in between are gone, read again (`crew_sync`).
+      if (e['ev'] == 'crew_resync' && e['server'] == server) {
+        _lines.add(jsonEncode(e));
+        return;
+      }
       if (e['ev'] != 'crew_event' || e['server'] != server) return;
       final inner = e['event'];
       if (inner is Map) _lines.add(jsonEncode(inner));

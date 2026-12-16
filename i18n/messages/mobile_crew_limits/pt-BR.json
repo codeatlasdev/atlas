@@ -6,6 +6,10 @@
 	"mobile_crew_limits_missed_skip": "Pular perdidas",
 	"mobile_crew_limits_none": "Sem limite",
 	"mobile_crew_limits_per_hour": "Execuções por hora",
+	"mobile_crew_limits_queued": "Execuções que podem esperar",
+	"mobile_crew_limits_queued_default_none": "Padrão: sem limite",
+	"mobile_crew_limits_queued_default_one": "Padrão: 1",
+	"mobile_crew_limits_queued_hint": "Uma execução é descartada enquanto essa quantidade das suas execuções ainda espera pelo crewmate.",
 	"mobile_crew_limits_quiet": "Pode terminar em silêncio",
 	"mobile_crew_limits_quiet_hint": "Quando uma execução não tem nada a relatar, ninguém é notificado.",
 	"mobile_crew_limits_title": "Limites"

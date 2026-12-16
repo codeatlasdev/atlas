@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "cmd_crew_toolchain_bad_pin": "80c901cc40d7",
+    "cmd_crew_toolchain_dry_run": "ba6fc31ad479",
+    "cmd_crew_toolchain_fail_checksum": "6ca8bd2ccc46",
+    "cmd_crew_toolchain_fail_dir": "d351006e05e6",
+    "cmd_crew_toolchain_fail_install": "8f4fd3cbfb32",
+    "cmd_crew_toolchain_fail_lock": "de40871a70de",
+    "cmd_crew_toolchain_fail_rustup": "4f15d0db3689",
+    "cmd_crew_toolchain_fix": "744f8615942d",
+    "cmd_crew_toolchain_lacks_channel": "75cb3f763a2c",
+    "cmd_crew_toolchain_lacks_parts": "330ac11feb5c",
+    "cmd_crew_toolchain_no_pin": "08a0f6526f6b",
+    "cmd_crew_toolchain_no_rustup": "a89fedc66829",
+    "cmd_crew_toolchain_not_met": "cb666cef6ecf",
+    "cmd_crew_toolchain_not_recorded": "40cae8f09c09",
+    "cmd_crew_toolchain_ready": "07e2233e6d48",
+    "cmd_crew_toolchain_step_dir": "a84486a91183",
+    "cmd_crew_toolchain_step_install": "000e560bd39f",
+    "cmd_crew_toolchain_step_lock": "31078f540278",
+    "cmd_crew_toolchain_step_record": "f435fb2cc127",
+    "cmd_crew_toolchain_step_rustup": "9b634eef2c60",
+    "cmd_crew_toolchain_would_rustup": "6f2e44f956df",
+    "cmd_crew_toolchain_writable": "f8f2f3e0ce3a"
+  }
+}

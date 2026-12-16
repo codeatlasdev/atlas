@@ -1,0 +1,13 @@
+{
+	"crew_settings_project_card_no_projects_open_in_atlas": "Nenhum projeto aberto no Atlas ainda.",
+	"crew_settings_project_card_not_linked_pick_one_of": "Sem vínculo. Escolha um dos seus projetos:",
+	"crew_settings_project_card_project": "Projeto",
+	"crew_settings_project_card_unlink": "Desvincular",
+	"crew_settings_project_change": "Mudar projeto",
+	"crew_settings_project_link": "Vincular",
+	"crew_settings_project_linked": "Projeto vinculado: {project}",
+	"crew_settings_project_linking": "Vinculando…",
+	"crew_settings_project_typed": "Ou digite uma pasta no crew server ou uma URL git",
+	"crew_settings_project_unlinked": "Projeto desvinculado",
+	"crew_settings_project_unlinking": "Desvinculando…"
+}

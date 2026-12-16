@@ -15,6 +15,7 @@
 	"common_action_save": "Button that saves the current form, file or settings.",
 	"common_action_search": "Label of a search field or button that runs a search.",
 	"common_action_undo": "Button or menu item that reverts the last change.",
+	"common_details": "Summary of the disclosure that holds the raw last line of a failure.",
 	"common_state_empty": "Text of an empty list or panel that has no items yet.",
 	"common_state_loading": "Status shown while content is loading. The ellipsis means the wait is not over.",
 	"common_state_saving": "Status shown while a change is being saved."

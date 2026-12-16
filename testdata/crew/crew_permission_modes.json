@@ -11,6 +11,7 @@
     "device": "desktop",
     "hash_bound": false,
     "kind": "approval_decision",
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "rail": "protected_path",
     "req": "req-fixture",
     "seq": 1,
@@ -33,6 +34,7 @@
     "device": "desktop",
     "from": "edits",
     "kind": "approval_mode_changed",
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "seq": 1,
     "to": "bypass",
     "ts": 1700000000
@@ -44,6 +46,7 @@
     "engine": {
       "kind": "claude"
     },
+    "hook_task_unbound": true,
     "id": "crewmate-fixture",
     "mode": "bypass",
     "name": "Pat",
@@ -62,6 +65,7 @@
     "engine": {
       "kind": "claude"
     },
+    "hook_task_unbound": true,
     "id": "crewmate-fixture",
     "mode": "edits",
     "name": "Pat",
@@ -78,8 +82,9 @@
     "approval": "auto",
     "approval_supported": false,
     "engine": {
-      "kind": "codex"
+      "kind": "legacy-engine"
     },
+    "hook_task_unbound": true,
     "id": "crewmate-fixture",
     "mode": "bypass",
     "name": "Cx",
@@ -94,6 +99,7 @@
   "pending_approval": {
     "action_hash": "0123456789abcdef0123456789abcdef",
     "agent": "claude",
+    "created_at": 1700000000,
     "ev": "agent_approval",
     "expires_at": 1700001800,
     "pane_key": "crew:crewmate-fixture:task-fixture",
@@ -116,6 +122,7 @@
     "engine": {
       "kind": "claude"
     },
+    "hook_task_unbound": true,
     "id": "crewmate-fixture",
     "mode": "edits",
     "name": "Pat",

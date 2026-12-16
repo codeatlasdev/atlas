@@ -3,8 +3,9 @@
 	 * ApprovalPrompt — the inline "Wants to run <tool>" bubble under the running task while the crewmate waits for the
 	 * user's permission: Allow once (primary), Allow for this task, Deny, and an optional note that reaches the agent.
 	 * A call a rail held (a protected path, a task from GitHub or a webhook) says so and offers no task grant. Once
-	 * answered it leaves one line saying what was answered. Keys, while focus is in the prompt: Esc denies,
-	 * Cmd/Ctrl+Enter allows once (also from the note field).
+	 * answered it leaves one line saying what was answered (and the thread keeps it as a row of its own). Keys, while
+	 * focus is in the prompt: Esc denies, except in the note, where it only leaves the field (a person who presses it to
+	 * stop typing has not decided anything); Cmd/Ctrl+Enter allows once (also from the note field).
 	 */
 	import { Check, X } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
@@ -18,7 +19,10 @@
 		type ApprovalAnswer,
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import { fmtTime, formatApprovalInput } from "./taskView.ts";
+	import { fmtTime, formatApprovalInput, inputOmitted, moreBelow } from "./taskView.ts";
+	import { approvalHeadline } from "./approvalHeadline.ts";
+	import { errText } from "#lib/api.ts";
+	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
@@ -40,6 +44,54 @@
 
 	let note = $state("");
 	/**
+	 * A call whose input did not fit in the event (`tool_input_omitted`, hostd's own field) has its whole input read from hostd
+	 * here, and Allow stays off until it is on screen: nobody allows what they have not been shown. Deny never waits.
+	 */
+	const omitted = $derived(inputOmitted(pa.tool_input_omitted));
+	let loaded = $state<{ req: string; input: unknown } | undefined>();
+	let loadError = $state<{ req: string; text: string } | undefined>();
+	let attempt = $state(0);
+	$effect(() => {
+		const req = pa.req;
+		void attempt;
+		if (!omitted || !chat) return;
+		let stale = false;
+		chat
+			.approvalInput(pa.pane_key, req)
+			.then((input) => {
+				if (!stale) loaded = { req, input };
+			})
+			.catch((e) => {
+				if (!stale) loadError = { req, text: errText(e) };
+			});
+		return () => {
+			stale = true;
+		};
+	});
+	const full = $derived(loaded?.req === pa.req ? loaded : undefined);
+	/** What the box shows: every argument of the input, whole when it was read from hostd, else the one the event carries. */
+	const shown = $derived(formatApprovalInput(pa.tool_name ?? "", omitted ? full?.input : pa.tool_input));
+	/** The scrolling box of the input, and whether more of it is below what is visible: the cue says to scroll. */
+	let box = $state<HTMLElement | undefined>();
+	let more = $state(false);
+	const measure = () => (more = !!box && moreBelow(box));
+	$effect(() => {
+		void shown;
+		if (!box) return;
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(measure);
+		ro.observe(box);
+		return () => ro.disconnect();
+	});
+	/**
+	 * The call in plain words, for the calls that have one. Not for an input that was left out of the event: Allow waits for
+	 * the whole input to be on screen, and a line read from a part of it would stand in for what the person has not seen.
+	 */
+	const headline = $derived(omitted ? null : approvalHeadline(pa.tool_name ?? "", pa.tool_input));
+	const failed = $derived(loadError?.req === pa.req ? loadError : undefined);
+	const canAllow = $derived(!omitted || full !== undefined);
+	/**
 	 * Only the transcript leaves (`agent_approve_voice`). A verdict that decided closes the prompt; a `comment`
 	 * becomes the note for the person to confirm with a tap; anything else says why and decides nothing.
 	 */
@@ -53,7 +105,12 @@
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
-		onanswer(pa.pane_key, pa.req, makeAnswer(allow, scope, note, pa.action_hash));
+		// Only an Allow of an input that is on screen names its digest: hostd refuses one that does not.
+		onanswer(
+			pa.pane_key,
+			pa.req,
+			makeAnswer(allow, scope, note, pa.action_hash, full ? omitted?.sha256 : undefined),
+		);
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.defaultPrevented || e.isComposing) return;
@@ -65,10 +122,12 @@
 		}
 		if (e.key === "Enter" && primaryKey(e) && !e.altKey && !e.shiftKey) {
 			e.preventDefault();
-			answer(true);
+			if (canAllow) answer(true);
 		} else if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
 			e.preventDefault();
-			answer(false);
+			// Out of the note, never a denial.
+			if (e.target instanceof HTMLInputElement) e.target.blur();
+			else answer(false);
 		}
 	}
 
@@ -83,6 +142,13 @@
 	);
 </script>
 
+{#snippet inputBox()}
+	<pre class="approval-input approval-input-large" bind:this={box} onscroll={measure}>{shown}</pre>
+	{#if more}
+		<div class="approval-more">{m.crew_chat_approval_input_more()}</div>
+	{/if}
+{/snippet}
+
 {#if answered}
 	<div class="approval-answered" in:msgIn>
 		{#if answered.allow}<Check size={12} aria-hidden="true" />{:else}<X size={12} aria-hidden="true" />{/if}
@@ -91,18 +157,55 @@
 {:else}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div class="approval-bubble" role="alert" in:embedIn {onkeydown}>
-		<div class="approval-tool">
-			{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
-		</div>
-		<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
+		{#if headline}
+			<div class="approval-tool approval-headline">{headline}</div>
+			<details class="approval-raw">
+				<summary>{m.common_details()}</summary>
+				<div class="approval-tool">
+					{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
+				</div>
+				{@render inputBox()}
+			</details>
+		{:else}
+			<div class="approval-tool">
+				{m.crew_chat_approval_prompt_wants_to_run()} <strong>{pa.tool_name}</strong>
+			</div>
+		{/if}
+		{#if omitted}
+			<div class="approval-rail">
+				{m.crew_chat_approval_input_large({ bytes: omitted.bytes, digest: omitted.sha256.slice(0, 12) })}
+			</div>
+			{#if full}
+				{@render inputBox()}
+			{:else if failed}
+				<div class="approval-rail">{m.crew_chat_approval_input_failed()}</div>
+				<Button size="sm" variant="ghost" onclick={() => ((loadError = undefined), attempt++)}>
+					{m.crew_chat_approval_input_retry()}
+				</Button>
+			{:else}
+				<div class="approval-rail">{m.crew_chat_approval_input_loading()}</div>
+			{/if}
+		{:else if !headline}
+			{@render inputBox()}
+		{/if}
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
 		{/if}
 		{#if pa.rule}
-			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.id })}</div>
+			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.label || pa.rule.id })}</div>
+			{#if pa.rule.reason}
+				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
+			{/if}
 		{/if}
 		{#if pa.reasked_after_restart}
 			<div class="approval-rail">{m.crew_permission_reasked()}</div>
+		{/if}
+		{#if pa.suspended}
+			<div class="approval-rail">
+				{m.crew_permission_suspended({
+					time: pa.expires_at ? dateTime(pa.expires_at * 1000) : "-",
+				})}
+			</div>
 		{/if}
 		<input
 			class="approval-note"
@@ -121,12 +224,13 @@
 			<Button
 				size="sm"
 				onclick={() => answer(true)}
+				disabled={!canAllow}
 				title={m.crew_permission_allow_once_title({ key: kbd("cmd-enter") })}
 			>
 				{m.crew_permission_allow_once()}
 			</Button>
 			{#if canGrantForTask(pa)}
-				<Button size="sm" variant="ghost" onclick={() => answer(true, "task")}>
+				<Button size="sm" variant="ghost" onclick={() => answer(true, "task")} disabled={!canAllow}>
 					{m.crew_permission_allow_task()}
 				</Button>
 			{/if}
@@ -156,6 +260,20 @@
 		font-weight: 600;
 		margin-bottom: 6px;
 	}
+	.approval-raw summary {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.approval-raw[open] .approval-tool {
+		margin-top: 6px;
+	}
+	.approval-headline {
+		word-break: break-word;
+	}
+	.approval-rule-reason {
+		margin-top: -2px;
+	}
 	.approval-input {
 		font-family: var(--ca-font-mono, monospace);
 		font-size: 11px;
@@ -165,6 +283,16 @@
 		margin: 6px 0;
 		white-space: pre-wrap;
 		word-break: break-all;
+	}
+	/* The whole input of a call: a box of its own that scrolls, so Allow and Deny stay in reach however many arguments it has. */
+	.approval-input-large {
+		max-height: 40vh;
+		overflow: auto;
+	}
+	.approval-more {
+		font-size: 11px;
+		color: var(--ca-text-secondary);
+		margin: -2px 0 4px;
 	}
 	.approval-rail {
 		font-size: 12px;

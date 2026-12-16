@@ -51,7 +51,7 @@ fn crewmate_pane_decision_wait_is_longer() {
 // ── Test: omp extension file is written into crewmate_dir when approval==ask ──
 
 /// POST a permission prompt for crewmate pane `pane` to the hook server of the hostd in `dir`
-/// (what a crewmate's claude does through `atlas:approve`) and return the reply body.
+/// (what a crewmate's claude does through `mcp__atlas__approve`) and return the reply body.
 pub(crate) async fn decision(dir: &std::path::Path, pane: &str) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();

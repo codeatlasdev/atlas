@@ -5,7 +5,7 @@
  */
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
-import type { Crewmate, CrewmateEngine, PermissionMode, Trigger } from "#lib/crew.ts";
+import type { Crewmate, CrewmateEngine, MemoryInfo, PermissionMode, Trigger } from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
 import { modeOf } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
@@ -54,6 +54,10 @@ export class CrewmateSettings {
 
 	memory = $state("");
 	memorySaved = $state("");
+	/** The size of the notes against the cap, from the last read (null: an older crew server does not say). */
+	memoryInfo = $state<MemoryInfo | null>(null);
+	/** A move of the oldest notes to the archive is running. */
+	memoryArchiving = $state(false);
 	memoryLoading = $state(false);
 	/** Why the last read of the memory failed; the notes are not shown (or editable) then, never as an empty list. */
 	memoryError = $state("");
@@ -230,7 +234,8 @@ export class CrewmateSettings {
 	async loadMemory(quiet = false) {
 		if (!quiet) this.memoryLoading = true;
 		try {
-			const text = await crew.getMemory();
+			const { text, info } = await crew.getMemory();
+			this.memoryInfo = info;
 			if (!quiet || !isDirty(this.memory, this.memorySaved)) {
 				this.memory = text;
 				this.memorySaved = text;
@@ -240,6 +245,29 @@ export class CrewmateSettings {
 			if (!quiet) this.memoryError = errText(e);
 		}
 		this.memoryLoading = false;
+	}
+
+	/**
+	 * Move the oldest notes to the archive and read the notes again. Resolves with how many bytes moved; `busy` when a task
+	 * of the crewmate is running (its agent may be writing), `small` when there was nothing to move; throws the rest.
+	 */
+	async archiveMemory(): Promise<{ moved: number } | "busy" | "small"> {
+		if (this.memoryArchiving) return "busy";
+		this.memoryArchiving = true;
+		try {
+			// What was typed and not saved yet goes first: the move works on what the server holds.
+			if (!(await this.saveMemory())) throw new Error(this.memoryField.error);
+			const r = await crew.archiveMemory();
+			await this.loadMemory(true);
+			return { moved: r.moved_bytes };
+		} catch (e) {
+			const code = (e as { code?: string }).code;
+			if (code === "crew.memory.busy") return "busy";
+			if (code === "crew.memory.small") return "small";
+			throw e;
+		} finally {
+			this.memoryArchiving = false;
+		}
 	}
 
 	/** Save the memory text; true when the server has it (or there was nothing to save). */

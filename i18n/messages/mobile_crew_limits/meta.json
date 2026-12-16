@@ -1,5 +1,10 @@
 {
+	"mobile_crew_limits_card_timeout": "Label of the number of minutes after which a request of an automation's task expires",
+	"mobile_crew_limits_card_timeout_default": "Placeholder of the request expiry field: the default of 30 minutes",
+	"mobile_crew_limits_card_timeout_hint": "Hint under the request expiry field",
 	"mobile_crew_limits_cooldown": "Label of the cooldown field of an automation in the mobile editor: the shortest time between two runs, typed in minutes",
+	"mobile_crew_limits_may_ask": "Label of the switch that lets the agent of an automation ask the owner questions or requests",
+	"mobile_crew_limits_may_ask_hint": "Hint under the switch that lets an automation's agent ask the owner",
 	"mobile_crew_limits_missed": "Label of the missed-run policy choice of a schedule or interval automation in the mobile editor: what happens to runs that came due while the server was off",
 	"mobile_crew_limits_missed_catch_up": "Chip of the missed-run policy: one run for each occurrence that was missed, up to a limit",
 	"mobile_crew_limits_missed_run_once": "Chip of the missed-run policy: one run when the server is back, however many were missed (the default)",

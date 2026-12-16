@@ -4,6 +4,12 @@
     "approval": "auto",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-c",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Cy",
     "queued": 0,
@@ -20,6 +26,12 @@
     "group": "group-fixture-a",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-a",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Aria",
     "queued": 0,
@@ -154,6 +166,12 @@
     "group": "group-fixture-a",
     "hook_task_unbound": true,
     "id": "crewmate-fixture-b",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Bo",
     "queued": 0,

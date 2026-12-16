@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod budget_day;
 pub(crate) mod limits;
+mod memory;
 mod mode;
 use crate::paths;
 
@@ -23,7 +24,7 @@ pub(crate) mod run;
 mod trigger_gate;
 pub use review::Review;
 pub use run::{Inherited, Level, Run, Taint, WaitKind, WaitingOn};
-pub use trigger_gate::{Gate, Missed};
+pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
 pub(crate) use status::Status;
@@ -1397,24 +1398,14 @@ impl CrewStore {
         std::fs::read_to_string(path).unwrap_or_default()
     }
 
-    /// Write `memory.md`, truncating at 64 KiB.
+    /// Write `memory.md`, truncating at [`crate::crew::memory::CAP_BYTES`] (on a character boundary).
     pub fn write_memory(&self, crewmate_id: &str, text: &str) -> io::Result<()> {
         self.writable_dir(crewmate_id)?;
-        const MAX: usize = 64 * 1024;
-        let bytes = text.as_bytes();
-        let data = if bytes.len() > MAX {
-            &bytes[..MAX]
-        } else {
-            bytes
-        };
-        let path = self.memory_path(crewmate_id);
-        if self.isolated(crewmate_id).is_some() {
-            // Written in place: replacing the file would make hostd its owner, and the agent (the
-            // owner, writing through the group bit) could no longer append to it. Never through a
-            // link the crewmate planted.
-            return super::spawn::layout::write_nofollow(&path, data);
+        let mut end = text.len().min(crate::crew::memory::CAP_BYTES);
+        while !text.is_char_boundary(end) {
+            end -= 1;
         }
-        paths::write_private(&path, data)
+        self.write_memory_raw(crewmate_id, &text[..end])
     }
 
     /// `<crewmate_dir>/session.json`

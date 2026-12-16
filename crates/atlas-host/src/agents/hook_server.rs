@@ -1847,6 +1847,23 @@ async fn handle_ask(
     let allow_text = v["allow_text"].as_bool().unwrap_or(false);
     let pane_key = v["pane_key"].as_str().unwrap_or("").to_string();
 
+    // A task of an automation that runs unattended (#1065): nobody answers an `actions: false` one, and a question of any
+    // other waits no longer than a card of that automation does (`crew::runner::cards`).
+    let mut wait = CREWMATE_DECISION_WAIT;
+    if let Some(task) = pane_key
+        .splitn(3, ':')
+        .nth(2)
+        .and_then(|task_id| hub.crew.store.task(crewmate_id, task_id))
+    {
+        let cards = crate::crew::runner::cards::of(hub, crewmate_id, &task);
+        if !cards.actions {
+            return tool_reply(Err(crate::crew::runner::cards::NOBODY_ANSWERS.to_string()));
+        }
+        if let Some(minutes) = cards.minutes {
+            wait = std::time::Duration::from_secs(u64::from(minutes) * 60);
+        }
+    }
+
     let ask = AskRequest {
         id: ask_id.clone(),
         question,
@@ -1892,7 +1909,7 @@ async fn handle_ask(
             crate::crew::notify::Report::ask(crewmate_id, &c.name, task_id, &ask_id, &ask.question),
         );
     }
-    match tokio::time::timeout(CREWMATE_DECISION_WAIT, rx).await {
+    match tokio::time::timeout(wait, rx).await {
         Ok(Ok(answer)) => {
             let text = match &answer {
                 AskAnswer::Key { value } => value.clone(),

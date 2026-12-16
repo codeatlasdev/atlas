@@ -1,6 +1,11 @@
 {
   "pt-BR": {
+    "mobile_crew_limits_card_timeout": "b93180fb11d1",
+    "mobile_crew_limits_card_timeout_default": "f20e4586c63b",
+    "mobile_crew_limits_card_timeout_hint": "c78edf0606d0",
     "mobile_crew_limits_cooldown": "a88d51b67c70",
+    "mobile_crew_limits_may_ask": "97ee2322b902",
+    "mobile_crew_limits_may_ask_hint": "714e56f95eb1",
     "mobile_crew_limits_missed": "21a75d579a37",
     "mobile_crew_limits_missed_catch_up": "ca0f1550b3d0",
     "mobile_crew_limits_missed_run_once": "6bca2313a378",

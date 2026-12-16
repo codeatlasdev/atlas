@@ -261,6 +261,8 @@ class CrewmateEntry {
     this.look,
     this.group,
     this.containers = false,
+    this.memoryBytes,
+    this.memoryOver = false,
     this.org,
   });
   final String id;
@@ -269,6 +271,11 @@ class CrewmateEntry {
 
   /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
   final bool containers;
+
+  /// How big its `memory.md` is (`memory.bytes`, #1066); null from a server that does not say. [memoryOver]: past the
+  /// cap the server keeps it under (`memory.over`), when the oldest notes go to an archive.
+  final int? memoryBytes;
+  final bool memoryOver;
 
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
@@ -371,6 +378,8 @@ class CrewmateEntry {
     engineKind: (j['engine'] as Map?)?['kind'] as String?,
     overBudget: j['over_budget'] as bool? ?? false,
     containers: (j['limits'] as Map?)?['containers'] == true,
+    memoryBytes: ((j['memory'] as Map?)?['bytes'] as num?)?.toInt(),
+    memoryOver: (j['memory'] as Map?)?['over'] == true,
     budget: j['budget'] == null
         ? null
         : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),

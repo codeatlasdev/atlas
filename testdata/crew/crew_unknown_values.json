@@ -6,6 +6,12 @@
         "approval": "auto",
         "hook_task_unbound": true,
         "id": "crewmate-automated",
+        "memory": {
+          "archive_bytes": 0,
+          "bytes": 0,
+          "cap": 65536,
+          "over": false
+        },
         "mode": "bypass",
         "name": "Automated",
         "queued": 0,
@@ -60,6 +66,12 @@
         "approval": "auto",
         "hook_task_unbound": true,
         "id": "crewmate-newer",
+        "memory": {
+          "archive_bytes": 0,
+          "bytes": 0,
+          "cap": 65536,
+          "over": false
+        },
         "mode": "bypass",
         "name": "Newer",
         "queued": 0,

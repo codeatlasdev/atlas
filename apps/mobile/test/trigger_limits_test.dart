@@ -29,6 +29,8 @@ void main() {
         'max_per_hour',
         'max_queued',
         'missed',
+        'actions',
+        'card_timeout_minutes',
       ]) {
         expect(out[key], j[key], reason: '${j['id']} $key');
       }
@@ -43,7 +45,14 @@ void main() {
       _fixture().firstWhere((j) => j['id'] == 'plain'),
     );
     final out = plain.toJson();
-    for (final key in ['cooldown_s', 'max_per_hour', 'max_queued', 'missed']) {
+    for (final key in [
+      'cooldown_s',
+      'max_per_hour',
+      'max_queued',
+      'missed',
+      'actions',
+      'card_timeout_minutes',
+    ]) {
       expect(out.containsKey(key), isTrue, reason: key);
       expect(out[key], isNull, reason: key);
     }

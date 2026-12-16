@@ -6,14 +6,51 @@ use serde_json::{Value, json};
 use super::super::actor::Actor;
 use super::super::store::limits::{MAX_CONCURRENCY, MAX_QUEUE_CAP};
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
-use super::super::{events, now_s, schedule, triggers};
+use super::super::{events, memory, now_s, schedule, triggers};
 use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
+use atlas_core::progress::Coded;
 
-/// `CrewmateMemory`
-pub(crate) fn memory(hub: &Hub, id: String) -> Result<Value, String> {
-    let text = hub.crew.store.read_memory(&id);
-    Ok(json!({ "text": text }))
+/// `CrewmateMemory`: the text (or, with `archive`, what hostd moved out of it) and the sizes (`memory::report`).
+pub(crate) fn memory(hub: &Hub, id: String, archive: bool) -> Result<Value, String> {
+    let text = if archive {
+        hub.crew
+            .store
+            .read_memory_archive(&id, memory::ARCHIVE_READ_MAX)
+    } else {
+        hub.crew.store.read_memory(&id)
+    };
+    Ok(json!({ "text": text, "memory": memory::report(hub, &id) }))
+}
+
+/// `crew.memory.busy`: a task of the crewmate is running, so its memory is not moved now.
+pub(crate) const MEMORY_BUSY: &str = "crew.memory.busy";
+/// `crew.memory.small`: the memory is within 48 KiB already, there is nothing to move.
+pub(crate) const MEMORY_SMALL: &str = "crew.memory.small";
+
+/// `CrewmateMemoryArchive`: the owner moves the oldest sections of `memory.md` to `memory.archive.md` (`memory::archive`).
+pub(crate) fn archive_memory(hub: &Hub, id: String, origin: &str) -> Result<Value, Failure> {
+    use memory::Refused;
+    hub.crew
+        .store
+        .load_crewmate(&id)
+        .map_err(|_| format!("crewmate {id} not found"))?;
+    match memory::archive(hub, &id, &memory::By::Owner(origin)) {
+        Ok(moved) => {
+            hub.broadcast(events::crewmate_updated(&id));
+            Ok(moved.to_json())
+        }
+        Err(e @ Refused::Busy) => {
+            Err(Coded::new(MEMORY_BUSY, json!({"id": id}), e.to_string()).into())
+        }
+        Err(e @ Refused::Nothing) => Err(Coded::new(
+            MEMORY_SMALL,
+            json!({"id": id, "target": memory::TARGET_BYTES}),
+            e.to_string(),
+        )
+        .into()),
+        Err(Refused::Io(e)) => Err(format!("memory: {e}").into()),
+    }
 }
 
 /// `CrewmateMemorySet`: the owner replaces `memory.md`. `origin` is who is asking (`Hub::origin_of`).
@@ -100,13 +137,19 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
 }
 
 /// The fields of a trigger that are its limits (`store::Gate`).
-const GATE_KEYS: [&str; 5] = [
+const GATE_KEYS: [&str; 7] = [
     "cooldown_s",
     "max_per_hour",
     "max_queued",
     "missed",
     "quiet_ok",
+    "actions",
+    "card_timeout_minutes",
 ];
+
+/// The limits that came after the editors which send the first five every time (`null` for one that is not set): kept
+/// as stored unless the sent automation names them.
+const LATER_GATE_KEYS: [&str; 3] = ["max_queued", "actions", "card_timeout_minutes"];
 
 /// `CrewmateTriggersSet`
 pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, Failure> {
@@ -131,9 +174,12 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             // A client from before the limits drops the fields it does not know, so an edit that mentions none of them
             // leaves the stored ones alone; a client that means to clear one sends it as `null`.
             let mentions_limits = GATE_KEYS.iter().any(|k| v.get(k).is_some());
-            // `max_queued` came after the editors that send the other four every time (null for one that is not set),
-            // so it is kept unless it is named, even when they are.
-            let mentions_queued = v.get("max_queued").is_some();
+            // `max_queued`, `actions` and `card_timeout_minutes` came after the editors that send the first four every
+            // time (null for one that is not set), so each is kept unless it is named, even when they are.
+            let named: Vec<&str> = LATER_GATE_KEYS
+                .into_iter()
+                .filter(|k| v.get(k).is_some())
+                .collect();
             if let Some(o) = v.as_object_mut() {
                 o.retain(|k, val| !(GATE_KEYS.contains(&k.as_str()) && val.is_null()));
             }
@@ -142,9 +188,21 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             if let Some(ot) = old_triggers.iter().find(|ot| ot.id == t.id) {
                 if !mentions_limits {
                     t.gate = ot.gate.clone();
-                } else if !mentions_queued {
-                    t.gate.max_queued = ot.gate.max_queued;
+                } else {
+                    if !named.contains(&"max_queued") {
+                        t.gate.max_queued = ot.gate.max_queued;
+                    }
+                    if !named.contains(&"actions") {
+                        t.gate.actions = ot.gate.actions;
+                    }
+                    if !named.contains(&"card_timeout_minutes") {
+                        t.gate.card_timeout_minutes = ot.gate.card_timeout_minutes;
+                    }
                 }
+            }
+            // `actions: true` is what an absent one means: stored as absent, so it is no limit to keep.
+            if t.gate.actions == Some(true) {
+                t.gate.actions = None;
             }
             // Validate what is new or changed; a trigger kept as it is stays (see `set_routines`).
             let unchanged = old_triggers.iter().any(|ot| {

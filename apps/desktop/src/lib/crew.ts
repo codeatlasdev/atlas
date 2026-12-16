@@ -181,6 +181,18 @@ export interface Trigger {
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
 	quiet_ok?: boolean;
+	/** `false`: nobody answers this automation's tasks, so its agent is told not to ask (no card, no question). Absent: it may. */
+	actions?: boolean | null;
+	/** Minutes a card of its tasks waits before it expires and the task ends; `0`: no limit of its own. Absent: 30. */
+	card_timeout_minutes?: number | null;
+}
+
+/** `memory` of a listed crewmate and of `crewmate_memory`: the size of `memory.md` against its cap, and of its archive (bytes). */
+export interface MemoryInfo {
+	bytes: number;
+	cap: number;
+	over: boolean;
+	archive_bytes: number;
 }
 /** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
 export type MissedPolicy = "skip" | "run_once" | "catch_up";
@@ -281,6 +293,8 @@ export interface Crewmate {
 	approval: "ask" | "auto";
 	/** What it may use on its own (`limits.json`, cap `crew_limits`); `containers` is its own rootless Docker (cap `crew_containers`). */
 	limits?: { memory_max?: number; concurrency?: number; max_queued?: number; containers?: boolean };
+	/** How big its memory is against the cap (an older crew server does not say). */
+	memory?: MemoryInfo;
 	/** The permission mode. Absent on a crew server whose hostd predates permission modes (read it with `modeOf`). */
 	mode?: PermissionMode;
 	state: CrewmateState;

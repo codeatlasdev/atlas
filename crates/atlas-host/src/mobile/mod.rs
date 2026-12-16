@@ -625,6 +625,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateResume { .. }
         | C::CrewmateArchive { .. }
         | C::CrewmateMemorySet { .. }
+        | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. } => Scope::Act,
         C::PushRegister { .. } | C::PushUnregister { .. } => Scope::Read,
         C::CrewTelegramSet { .. } | C::CrewTelegramLink {} | C::CrewTelegramStatus {} => {

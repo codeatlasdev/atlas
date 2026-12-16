@@ -191,6 +191,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateBudgetRaise { .. }
         | C::CrewmateMemory { .. }
         | C::CrewmateMemorySet { .. }
+        | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateSecretSet { .. }

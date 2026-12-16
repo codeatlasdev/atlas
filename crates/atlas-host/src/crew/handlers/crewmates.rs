@@ -280,6 +280,8 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         if !place.is_empty() {
             v["org"] = json!(place);
         }
+        // How big its memory file is against the 64 KiB it should stay under, and its archive (#1066).
+        v["memory"] = crate::crew::memory::report(hub, &b.id);
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
         if limits.memory_max.is_some()

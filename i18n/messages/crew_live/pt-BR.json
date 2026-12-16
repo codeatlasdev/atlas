@@ -10,6 +10,7 @@
 	"crew_live_by_policy": "por uma política",
 	"crew_live_edit_request": "Editar pedido",
 	"crew_live_failed_approval_expired": "Uma chamada esperou sua aprovação e ninguém respondeu a tempo, então foi negada e a task parou.",
+	"crew_live_failed_card_expired": "O crewmate pediu algo e ninguém respondeu a tempo, então a tarefa terminou. Ela foi iniciada por uma automação; execute de novo para ser perguntado mais uma vez.",
 	"crew_live_failed_done_before": [
 		{
 			"declarations": [

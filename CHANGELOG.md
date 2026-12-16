@@ -6,6 +6,11 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: an automation can say nobody answers it, and its unanswered cards expire** ([#1065](https://github.com/codeatlasdev/atlas/issues/1065)). A Monitor on a 15-minute interval raised 6 cards in two hours and each parked its crewmate for 19 to 37 minutes, with the rounds behind it waiting. `actions: false` on an automation drops the `ATLAS_ACTION` instruction from its task prompt and tells the agent nobody will answer, answers `ask_user` at once with the same words and ignores a card the agent raises anyway (audited as `card_ignored`). Any card or question of a task that is not yours (a schedule, an interval, an after-crewmate, a delegation, a webhook) now expires after `card_timeout_minutes` (30 by default, `0` for no limit of its own): the task ends failed with `crew.card.expired` and a sentence naming what it asked, the queue moves on, and you find it in Needs you. Both are fields of the automation in Desktop's and the phone's automation editor.
+- **Crew: `memory.md` stays bounded, and its size is on the crewmate** ([#1066](https://github.com/codeatlasdev/atlas/issues/1066)). The agent appends to its own file, so the 64 KiB cap held for nothing but the owner's edits (files of 334, 103, 93 and 82 KB were seen). `crewmate_list` and `crewmate_memory` now report `memory: {bytes, cap, over, archive_bytes}` (Desktop shows the size and a warning in the crewmate's notes, the phone in its Memory row), `crewmate_memory_archive` moves the oldest sections (Markdown headings, never inside a code block; the newest stays) to `memory.archive.md`, which no prompt names and an isolated crewmate cannot read, and a task that starts on a memory over the cap finds it moved down first. Nothing is lost: the archive is written before the memory is rewritten, both are audited (`memory_archived`), and it is part of an export.
+
 ### Fixed
 
 - **Desktop: the Crew views' switcher stays put and shows where you are.** The Chat, Board, Needs you and Organization switcher sits at the same spot in every view and the current view is a raised, highlighted pill; on macOS the Crew sidebar's buttons no longer sit under the window's red, yellow and green buttons.

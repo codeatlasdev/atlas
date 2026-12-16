@@ -1,5 +1,10 @@
 {
+	"mobile_crew_limits_card_timeout": "Unanswered requests expire (min)",
+	"mobile_crew_limits_card_timeout_default": "30",
+	"mobile_crew_limits_card_timeout_hint": "When nobody answers in time the task ends and the crewmate moves on; you find it among the failed tasks. 0 waits as long as any request does.",
 	"mobile_crew_limits_cooldown": "Wait between runs (minutes)",
+	"mobile_crew_limits_may_ask": "Let the agent ask me",
+	"mobile_crew_limits_may_ask_hint": "Turn off for a routine nobody watches: the agent is told nobody will answer and decides on its own.",
 	"mobile_crew_limits_missed": "After downtime",
 	"mobile_crew_limits_missed_catch_up": "Run each missed",
 	"mobile_crew_limits_missed_run_once": "Run once",

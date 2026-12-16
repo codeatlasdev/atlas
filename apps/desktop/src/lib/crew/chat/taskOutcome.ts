@@ -15,6 +15,8 @@ import { toast } from "@codeatlasdev/ui";
 /** hostd's names for a held call nobody answered, and for a session it could not find again after the answer. */
 const APPROVAL_EXPIRED = "crew.approval.expired";
 const SESSION_GONE = "crew.approval.session_gone";
+/** hostd's name for a card of an automation's task that nobody answered in time. */
+const CARD_EXPIRED = "crew.card.expired";
 
 /** The most of an engine's own error text the thread shows; the rest is in the task. */
 const RAW_ERROR_MAX = 400;
@@ -22,6 +24,7 @@ const RAW_ERROR_MAX = 400;
 /** What a failed task says: a sentence for a code hostd names, else the error it recorded, else one plain word. */
 export function failureSentence(t: Pick<CrewmateTask, "error" | "error_code" | "run">): string {
 	if (t.error_code === APPROVAL_EXPIRED) return m.crew_live_failed_approval_expired();
+	if (t.error_code === CARD_EXPIRED) return m.crew_live_failed_card_expired();
 	if (t.error_code === SESSION_GONE) return m.crew_live_failed_session_gone();
 	const text = taskError(t)?.trim();
 	if (!text) return m.crew_chat_task_message_failed();

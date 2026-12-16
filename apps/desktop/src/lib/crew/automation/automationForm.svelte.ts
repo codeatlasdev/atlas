@@ -28,6 +28,10 @@ export type Limits = {
 	max_queued: number | null;
 	missed: MissedPolicy | null;
 	quiet_ok: boolean;
+	/** `false` when nobody answers this automation's tasks; `null` (the default) when its agent may ask. */
+	actions: false | null;
+	/** Minutes a card of its tasks waits before it expires; `null`: the default, `0`: no limit of its own. */
+	card_timeout_minutes: number | null;
 };
 
 export class AutomationForm {
@@ -76,6 +80,10 @@ export class AutomationForm {
 	maxQueued = $state<number | null>(null);
 	missed = $state<MissedPolicy>("run_once");
 	quietOk = $state(false);
+	/** May the agent of this automation ask a person (cards, questions)? Off: hostd tells it nobody answers. */
+	agentMayAsk = $state(true);
+	/** Minutes a card of its tasks waits, as typed (`null`: empty, the default of 30; `0`: no limit of its own). */
+	cardTimeout = $state<number | null>(null);
 
 	/** The token of the webhook kind: the one it was loaded with, else a fresh one made when the kind is chosen. */
 	ensureWebhookToken() {
@@ -205,6 +213,8 @@ export class AutomationForm {
 		this.maxQueued = trigger.max_queued ?? null;
 		this.missed = trigger.missed ?? "run_once";
 		this.quietOk = trigger.quiet_ok ?? false;
+		this.agentMayAsk = trigger.actions !== false;
+		this.cardTimeout = trigger.card_timeout_minutes ?? null;
 		const k = trigger.kind;
 		if (k.type === "schedule") {
 			const spec = scheduleFromCron(k.cron);
@@ -273,10 +283,12 @@ export class AutomationForm {
 		this.maxQueued = null;
 		this.missed = "run_once";
 		this.quietOk = false;
+		this.agentMayAsk = true;
+		this.cardTimeout = null;
 	}
 
 	/**
-	 * The limits as the wire carries them, always all five: hostd keeps the stored limits of an automation that mentions
+	 * The limits as the wire carries them, always all of them: hostd keeps the stored limits of an automation that mentions
 	 * none of them (a client from before them drops what it does not know), so a limit that is empty is sent as `null`.
 	 * The missed-run policy is only for a schedule or an interval, and `run_once` is what absent means. A cooldown the
 	 * fields cannot show exactly (90 s, 20 s) goes back as it was while it is not edited.
@@ -292,6 +304,9 @@ export class AutomationForm {
 			max_queued: this.maxQueued || null,
 			missed: this.hasMissedPolicy && this.missed !== "run_once" ? this.missed : null,
 			quiet_ok: this.quietOk,
+			actions: this.agentMayAsk ? null : false,
+			card_timeout_minutes:
+				Number.isInteger(this.cardTimeout) && this.cardTimeout! >= 0 ? this.cardTimeout : null,
 		};
 	}
 

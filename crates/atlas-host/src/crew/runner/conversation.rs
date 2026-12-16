@@ -4,10 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::action::{
-    answer_accepted, finish_unanswered, park_task, parse_atlas_action_for, resolve_action,
-    running_again,
-};
+use super::action::{answer_accepted, finish_unanswered, park_task, resolve_action, running_again};
 use super::gate::{Gate, gate_success};
 use super::isolation::Ctx;
 use super::outcome::{
@@ -211,8 +208,7 @@ pub(super) async fn run_one_conversational(
     match ran {
         Ok((reply, env)) => {
             // Check for ATLAS_ACTION in the reply.
-            let authors = hub.crew.store.crewmate_authors(&crewmate.id);
-            let action = parse_atlas_action_for(&reply, authors.as_deref());
+            let action = super::cards::parse(hub, crewmate, &task, &reply);
             match (action, hub.crew.hub_arc()) {
                 (Some(action), Some(_)) => {
                     // Parked on a person: the slot goes back so another crewmate's agent can run meanwhile.
@@ -664,20 +660,17 @@ async fn answer_action_turn(
             super::suspend::After::Parked | super::suspend::After::Ended => return,
         }
         match ran {
-            Ok(reply2) => {
-                let authors = hub.crew.store.crewmate_authors(&crewmate.id);
-                match parse_atlas_action_for(&reply2.0, authors.as_deref()) {
-                    Some(next) => {
-                        drop(slot.take());
-                        park_task(hub, crewmate, task, next.clone());
-                        action = next;
-                    }
-                    None => {
-                        finish_turn(turn, task, Some(reply2), &mut slot).await;
-                        return;
-                    }
+            Ok(reply2) => match super::cards::parse(hub, crewmate, task, &reply2.0) {
+                Some(next) => {
+                    drop(slot.take());
+                    park_task(hub, crewmate, task, next.clone());
+                    action = next;
                 }
-            }
+                None => {
+                    finish_turn(turn, task, Some(reply2), &mut slot).await;
+                    return;
+                }
+            },
             Err(e) => {
                 finish_task(hub, crewmate, task, Err(e), vec![]);
                 return;

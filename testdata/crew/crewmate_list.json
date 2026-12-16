@@ -10,6 +10,12 @@
         "text": "review PR",
         "ts": 1700000001
       },
+      "memory": {
+        "archive_bytes": 0,
+        "bytes": 0,
+        "cap": 65536,
+        "over": false
+      },
       "mode": "ask",
       "name": "Reviewer",
       "queued": 0,
@@ -34,6 +40,12 @@
         "state": "done",
         "text": "nightly done",
         "ts": 1700000000
+      },
+      "memory": {
+        "archive_bytes": 0,
+        "bytes": 0,
+        "cap": 65536,
+        "over": false
       },
       "mode": "bypass",
       "name": "Nightly",
@@ -86,6 +98,12 @@
       },
       "hook_task_unbound": true,
       "id": "crewmate-opencode",
+      "memory": {
+        "archive_bytes": 0,
+        "bytes": 0,
+        "cap": 65536,
+        "over": false
+      },
       "mode": "bypass",
       "name": "Deployer",
       "project": {
@@ -105,6 +123,12 @@
       "approval": "auto",
       "hook_task_unbound": true,
       "id": "crewmate-archived",
+      "memory": {
+        "archive_bytes": 0,
+        "bytes": 0,
+        "cap": 65536,
+        "over": false
+      },
       "mode": "bypass",
       "name": "Retired",
       "queued": 0,

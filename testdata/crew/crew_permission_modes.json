@@ -48,6 +48,12 @@
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Pat",
     "queued": 0,
@@ -67,6 +73,12 @@
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "edits",
     "name": "Pat",
     "queued": 0,
@@ -86,6 +98,12 @@
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Cx",
     "queued": 0,
@@ -124,6 +142,12 @@
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "edits",
     "name": "Pat",
     "queued": 0,

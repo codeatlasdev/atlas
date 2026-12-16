@@ -440,7 +440,7 @@ async fn two_answers_at_the_same_instant_deliver_one() {
 }
 
 /// POST `body` to the hook server of the hostd in `dir` and return the reply body.
-async fn post(dir: &Path, path: &str, body: Value) -> String {
+pub(super) async fn post(dir: &Path, path: &str, body: Value) -> String {
     post_with(dir, None, path, body).await
 }
 

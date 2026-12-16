@@ -23,8 +23,18 @@ describe("editing an automation that has limits", () => {
 				max_queued = null,
 				missed = null,
 				quiet_ok = false,
+				actions = null,
+				card_timeout_minutes = null,
 			} = trigger;
-			expect(form.toLimits()).toEqual({ cooldown_s, max_per_hour, max_queued, missed, quiet_ok });
+			expect(form.toLimits()).toEqual({
+				cooldown_s,
+				max_per_hour,
+				max_queued,
+				missed,
+				quiet_ok,
+				actions: actions === false ? false : null,
+				card_timeout_minutes,
+			});
 		}
 	});
 
@@ -41,6 +51,8 @@ describe("editing an automation that has limits", () => {
 			max_queued: null,
 			missed: null,
 			quiet_ok: false,
+			actions: null,
+			card_timeout_minutes: null,
 		});
 	});
 

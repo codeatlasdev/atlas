@@ -11,6 +11,12 @@
         "text": "ok",
         "ts": 1700000000
       },
+      "memory": {
+        "archive_bytes": 0,
+        "bytes": 0,
+        "cap": 65536,
+        "over": false
+      },
       "mode": "bypass",
       "name": "Busy",
       "queued": 0,

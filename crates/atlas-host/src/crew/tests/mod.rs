@@ -91,6 +91,8 @@
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `dry_run`     | a dry run (R11, #708): a recorded task decided by the real approval path under a changed policy, a trigger change on a timeline of events, each engine's recorded stream, nothing outside the scratch hub touched |
+//! | `unattended_cards` | cards of tasks nobody watches (#1065): `actions: false` drops the instruction and the card, a card of an automation's task expires and the queue moves on, the owner's keep waiting, the limits round-trip |
+//! | `memory_archive` | `memory.md` stays bounded (#1066): size on `crewmate_list`, the archive on demand and before a task starts, no text lost, refused while a task runs |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 mod contract;
@@ -224,6 +226,8 @@ mod limits;
 #[cfg(unix)]
 mod locate;
 #[cfg(unix)]
+mod memory_archive;
+#[cfg(unix)]
 mod mobile_payloads;
 #[cfg(unix)]
 mod notify;
@@ -291,6 +295,8 @@ mod triggers;
 mod uigate;
 #[cfg(unix)]
 mod unattended;
+#[cfg(unix)]
+mod unattended_cards;
 #[cfg(unix)]
 mod unknown_values;
 #[cfg(unix)]

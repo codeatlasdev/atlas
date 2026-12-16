@@ -1154,12 +1154,22 @@ pub enum HostCmd {
         id: String,
         task: String,
     },
+    /// A crewmate's memory: `{text, memory: {bytes, cap, over, archive_bytes}}`. With `archive`, `text` is what hostd moved
+    /// out of `memory.md` so far (`memory.archive.md`, at most 1 MiB of it) instead.
     CrewmateMemory {
         id: String,
+        #[serde(default)]
+        archive: bool,
     },
     CrewmateMemorySet {
         id: String,
         text: String,
+    },
+    /// Move the oldest sections of a crewmate's `memory.md` to its archive until the file is down to 48 KiB (#1066). Owner
+    /// only. Replies `{moved_bytes, moved_sections, kept_bytes, archive_bytes}`; refused with `crew.memory.busy` while a
+    /// task of the crewmate runs and `crew.memory.small` when there is nothing to move.
+    CrewmateMemoryArchive {
+        id: String,
     },
     CrewmateRoutineSet {
         id: String,
@@ -1983,6 +1993,8 @@ impl From<Failure> for String {
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
+/// | `crew.memory.busy` | `id` | a task of the crewmate is running, so its memory is not moved now (`crewmate_memory_archive`) |
+/// | `crew.memory.small` | `id`, `target` (bytes) | the memory is within the target already: nothing to move |
 /// | `crew.github_app.exists` | none | an app is already set up |
 /// | `crew.github_app.code_expired` | none | the manifest code is used or past its hour |
 /// | `crew.github_app.conversion_failed` | `status` (GitHub's HTTP status, 0 when it was not reached) | GitHub refused the conversion |

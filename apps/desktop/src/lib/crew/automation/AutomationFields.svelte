@@ -407,6 +407,28 @@
 				{m.crew_automation_limits_quiet()}
 			</label>
 			<p class="hint">{m.crew_automation_limits_quiet_hint()}</p>
+			<label class="check-item">
+				<input type="checkbox" bind:checked={form.agentMayAsk} />
+				{m.crew_automation_limits_may_ask()}
+			</label>
+			<p class="hint">{m.crew_automation_limits_may_ask_hint()}</p>
+			{#if form.agentMayAsk}
+				<div class="field-row">
+					<label class="field-label wide" for="limit-card-timeout">
+						{m.crew_automation_limits_card_timeout()}
+					</label>
+					<input
+						id="limit-card-timeout"
+						class="num-input"
+						type="number"
+						min="0"
+						placeholder={m.crew_automation_limits_card_timeout_default()}
+						bind:value={form.cardTimeout}
+						aria-label={m.crew_automation_limits_card_timeout_amount()}
+					/>
+				</div>
+				<p class="hint">{m.crew_automation_limits_card_timeout_hint()}</p>
+			{/if}
 		</div>
 	{/if}
 </div>

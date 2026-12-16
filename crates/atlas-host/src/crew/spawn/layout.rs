@@ -370,10 +370,17 @@ impl Setup {
 /// a link to a file only hostd can read, `hostd.token` or another crewmate's secrets.
 #[cfg(unix)]
 pub fn read_nofollow(path: &Path) -> std::io::Result<String> {
+    read_nofollow_max(path, 1 << 20)
+}
+
+/// [`read_nofollow`] with the most it reads named: `memory.md` is read whole to be archived (#1066), and a file cut at
+/// 1 MiB would lose what is past it when hostd writes the rest back.
+#[cfg(unix)]
+pub fn read_nofollow_max(path: &Path, max: u64) -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     open_nofollow(path, std::fs::OpenOptions::new().read(true))?
-        .take(1 << 20)
+        .take(max)
         .read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -404,6 +411,11 @@ fn open_nofollow(path: &Path, o: &mut std::fs::OpenOptions) -> std::io::Result<s
 #[cfg(not(unix))]
 pub fn read_nofollow(path: &Path) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+}
+
+#[cfg(not(unix))]
+pub fn read_nofollow_max(path: &Path, _max: u64) -> std::io::Result<String> {
+    read_nofollow(path)
 }
 
 #[cfg(not(unix))]

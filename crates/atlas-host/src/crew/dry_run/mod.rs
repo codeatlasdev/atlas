@@ -272,6 +272,21 @@ fn decision_of(auto: &Auto) -> Decision {
             scope: Some(hit.scope.to_string()),
             rail: None,
         },
+        // Full bypass runs what another mode would have held; the audit names what it stood in front of.
+        Auto::Full { rail, rule } => Decision {
+            decision: "allow",
+            source: super::full_bypass::SOURCE.into(),
+            rule: rule.as_ref().map(|h| h.id.clone()),
+            scope: rule.as_ref().map(|h| h.scope.to_string()),
+            rail: rail.map(str::to_string),
+        },
+        Auto::FullAnswered => Decision {
+            decision: "deny",
+            source: super::full_bypass::SOURCE.into(),
+            rule: None,
+            scope: None,
+            rail: None,
+        },
     }
 }
 

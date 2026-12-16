@@ -32,7 +32,7 @@ export interface CrewGroup {
 
 /** What `crewmate_create` takes from a group for what the request leaves out; a missing key is no default. */
 export interface GroupDefaults {
-	mode?: "ask" | "edits" | "bypass";
+	mode?: "ask" | "edits" | "bypass" | "full";
 	engine?: { kind: string; model?: string };
 	/** Who may fire a GitHub automation of the member that does not say (`owner`, `member`, ...). */
 	authors?: string[];
@@ -45,7 +45,7 @@ export const GROUP_CONFIG_CAP = "group_config";
 export function parseDefaults(v: unknown): GroupDefaults {
 	const o = (v ?? {}) as Record<string, unknown>;
 	const out: GroupDefaults = {};
-	if (o.mode === "ask" || o.mode === "edits" || o.mode === "bypass") out.mode = o.mode;
+	if (o.mode === "ask" || o.mode === "edits" || o.mode === "bypass" || o.mode === "full") out.mode = o.mode;
 	const e = (o.engine ?? null) as Record<string, unknown> | null;
 	if (e && typeof e.kind === "string") {
 		out.engine = { kind: e.kind, ...(typeof e.model === "string" ? { model: e.model } : {}) };

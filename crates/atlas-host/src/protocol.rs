@@ -780,7 +780,7 @@ pub enum HostCmd {
         name: String,
         role: String,
         agent: String,
-        /// The permission mode: `ask`, `edits`, `bypass`, or the legacy `auto` (= `bypass`). Without it (and
+        /// The permission mode: `ask`, `edits`, `bypass`, `full`, or the legacy `auto` (= `bypass`). Without it (and
         /// without `mode`) the crew's `default_approval`.
         #[serde(default)]
         approval: Option<String>,
@@ -860,7 +860,7 @@ pub enum HostCmd {
     /// crewmate as `crewmate_list` shows it; a refusal is coded (`crew.approval.*`, see [`REPLY_CODES`]).
     CrewmateSetApproval {
         id: String,
-        /// `ask`, `edits` or `bypass`.
+        /// `ask`, `edits`, `bypass` or `full` (Full bypass: nothing waits for a person; the client shows what it risks first).
         mode: String,
     },
     /// The crew groups of this crew server (cap `crew_groups`, #804): `{groups: [{id, name, projects, created_at,
@@ -1849,13 +1849,17 @@ pub enum HostCmd {
         /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
         #[serde(default)]
         heavy_memory_max: Option<u64>,
-        /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
+        /// The mode new crewmates start in (`ask`, `edits`, `bypass`, `full`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,
         /// Whether any crewmate may use Bypass; absent leaves it as it is. Turning it off takes every
         /// crewmate out of Bypass (back to Ask).
         #[serde(default)]
         allow_bypass: Option<bool>,
+        /// Whether any crewmate may use Full bypass (`full`); absent leaves it as it is. Turning it off takes every
+        /// crewmate out of Full bypass (back to Ask).
+        #[serde(default)]
+        allow_full_bypass: Option<bool>,
         /// The public `https://` URL GitHub reaches this server at (your reverse proxy or tunnel to the hook server;
         /// Atlas never exposes it itself): the GitHub App's webhook posts to `<url>/github/webhook`. Absent leaves
         /// it as it is, an empty string turns webhooks off.
@@ -1980,6 +1984,7 @@ impl From<Failure> for String {
 /// | `exec.spawn_failed` | `program`, `reason` (`not_found` \| `permission_denied` \| `other`), `detail` (the OS's own text, `other` only) | `<program>: <the OS's text>` |
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
+/// | `crew.approval.full_disabled` | none | `full bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
@@ -2036,6 +2041,7 @@ pub const REPLY_CODES: &[&str] = &[
     EXEC_SPAWN_FAILED,
     INVALID_ARGUMENT,
     APPROVAL_BYPASS_DISABLED,
+    APPROVAL_FULL_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
@@ -2091,6 +2097,8 @@ pub const FS_IO: &str = "fs.io";
 pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
 pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
+/// `crew.approval.full_disabled` (`args: {}`): the crew does not allow Full bypass (`allow_full_bypass`).
+pub const APPROVAL_FULL_DISABLED: &str = "crew.approval.full_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
 pub const APPROVAL_STALE: &str = "crew.approval.stale";
@@ -2333,6 +2341,7 @@ mod tests {
             empty_argv,
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
+            crate::crew::approval::full_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),

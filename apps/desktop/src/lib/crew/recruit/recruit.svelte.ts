@@ -40,7 +40,8 @@ import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import type { EquipPart } from "#lib/crew/rig.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
-import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
+import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+import { modeOf, needsRiskConfirmation, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
@@ -780,6 +781,15 @@ export class RecruitFlow {
 	 */
 	async accept(): Promise<void> {
 		if (this.busy) return;
+		// Full bypass names its risk first, wherever a crewmate gets it (a new one, or finishing one's setup).
+		const d0 = this.draft;
+		if (
+			this.canAsk &&
+			needsRiskConfirmation(d0.mode) &&
+			(!this.existing || modeOf(this.existing) !== d0.mode) &&
+			!(await confirmFullBypass(d0.name))
+		)
+			return;
 		this.busy = true;
 		this.error = "";
 		const d = this.draft;

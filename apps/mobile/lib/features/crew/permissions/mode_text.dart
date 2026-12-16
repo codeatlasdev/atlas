@@ -1,6 +1,6 @@
 /// What a permission mode looks like and says: its icon, colour, name and one line, and the words for what hostd
 /// refuses. Ask and Accept edits are neutral; Bypass, the only mode that runs what you did not look at, is the one
-/// drawn in the warning colour.
+/// drawn in the warning colour and Full bypass, which waits for nobody, in the error colour.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -17,22 +17,28 @@ extension PermissionModeLook on PermissionMode {
     PermissionMode.ask => Icons.lock_outline_rounded,
     PermissionMode.edits => Icons.edit_outlined,
     PermissionMode.bypass => Icons.shield_outlined,
+    PermissionMode.full => Icons.gpp_maybe_outlined,
   };
 
-  /// Amber for Bypass only; the other two read as plain secondary text.
-  Color color(AtlasColors c) =>
-      this == PermissionMode.bypass ? c.warning : c.muted;
+  /// Amber for Bypass and red for Full bypass; the other two read as plain secondary text.
+  Color color(AtlasColors c) => switch (this) {
+    PermissionMode.bypass => c.warning,
+    PermissionMode.full => c.error,
+    _ => c.muted,
+  };
 
   String label(AppLocalizations l) => switch (this) {
     PermissionMode.ask => l.mobile_crew_mode_ask,
     PermissionMode.edits => l.mobile_crew_mode_edits,
     PermissionMode.bypass => l.mobile_crew_mode_bypass,
+    PermissionMode.full => l.mobile_crew_mode_full,
   };
 
   String detail(AppLocalizations l) => switch (this) {
     PermissionMode.ask => l.mobile_crew_mode_ask_detail,
     PermissionMode.edits => l.mobile_crew_mode_edits_detail,
     PermissionMode.bypass => l.mobile_crew_mode_bypass_detail,
+    PermissionMode.full => l.mobile_crew_mode_full_detail,
   };
 }
 
@@ -43,6 +49,7 @@ String modeFailureText(AppLocalizations l, Object error) {
   if (error.missingApproveScope) return l.mobile_crew_mode_error_no_access;
   return switch (error.code) {
     approvalBypassDisabled => l.mobile_crew_mode_error_bypass_disabled,
+    approvalFullDisabled => l.mobile_crew_mode_error_full_disabled,
     approvalForbidden => l.mobile_crew_mode_error_forbidden,
     approvalUnsupportedEngine => l.mobile_crew_mode_error_unsupported_engine(
       engineLabels['${error.args['engine']}'] ??

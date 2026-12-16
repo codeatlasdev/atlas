@@ -5,6 +5,7 @@
 		"exec.spawn_failed",
 		"hostd.invalid_argument",
 		"crew.approval.bypass_disabled",
+		"crew.approval.full_disabled",
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
 		"crew.approval.stale",
@@ -172,6 +173,11 @@
 			"args": {},
 			"code": "crew.approval.bypass_disabled",
 			"message": "bypass is not allowed on this crew"
+		},
+		{
+			"args": {},
+			"code": "crew.approval.full_disabled",
+			"message": "full bypass is not allowed on this crew"
 		},
 		{
 			"args": {

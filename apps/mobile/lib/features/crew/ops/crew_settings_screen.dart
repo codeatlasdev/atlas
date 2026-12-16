@@ -192,8 +192,10 @@ class _FormState extends ConsumerState<_Form> {
               const SizedBox(height: Space.sm),
               SegmentedChoice(
                 options: [
+                  // Full bypass is put on a crewmate, after its confirmation, never made a default from here.
                   for (final m in PermissionMode.values)
-                    if (m != PermissionMode.bypass || _allowBypass)
+                    if (m != PermissionMode.full &&
+                        (m != PermissionMode.bypass || _allowBypass))
                       (m.wire, m.label(l)),
                 ],
                 value: _defaultMode.wire,

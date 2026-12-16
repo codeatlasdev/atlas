@@ -11,7 +11,15 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 	import ModeBadge from "./ModeBadge.svelte";
-	import { modeHint, modeLabel, modeLocked, modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
+	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+	import {
+		modeHint,
+		modeLabel,
+		modeLocked,
+		modeOf,
+		needsRiskConfirmation,
+		selectableModes,
+	} from "#lib/crew/permissionMode.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -25,6 +33,7 @@
 
 	async function pick(next: PermissionMode) {
 		if (pending || next === mode) return;
+		if (needsRiskConfirmation(next) && !(await confirmFullBypass(crewmate.name))) return;
 		pending = true;
 		const wasRunning = running;
 		try {
@@ -50,6 +59,7 @@
 					{...props}
 					class="chip"
 					class:amber={mode === "bypass"}
+					class:red={mode === "full"}
 					disabled={pending}
 					aria-label={`${m.crew_permission_picker_label({ name: crewmate.name })}: ${modeLabel(mode)}`}
 				>
@@ -107,6 +117,9 @@
 	}
 	.chip.amber {
 		border-color: color-mix(in oklab, var(--ca-semantic-warning) 45%, transparent);
+	}
+	.chip.red {
+		border-color: color-mix(in oklab, var(--ca-semantic-error) 55%, transparent);
 	}
 	.chip:disabled {
 		opacity: 0.6;

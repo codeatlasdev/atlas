@@ -194,6 +194,8 @@ mod file_watch;
 #[cfg(unix)]
 mod fixture;
 #[cfg(unix)]
+mod full_bypass;
+#[cfg(unix)]
 mod github_app;
 #[cfg(unix)]
 mod github_e2e;

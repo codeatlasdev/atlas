@@ -184,6 +184,18 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         }
     }
 
+    // Full bypass of the delegating task never waits for a person: a delegation the policy holds is queued.
+    if decision.effect == Effect::Hold && crate::crew::full_bypass::is_full(hub, from, parent) {
+        crate::crew::full_bypass::audit(
+            hub,
+            &from.id,
+            &parent.id,
+            "delegation",
+            json!({"to_crewmate": to.id, "rule": decision.rule}),
+        );
+        decision.effect = Effect::Allow;
+    }
+
     let now = now_s();
     let max = policy
         .as_ref()

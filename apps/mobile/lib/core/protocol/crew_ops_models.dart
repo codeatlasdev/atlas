@@ -168,6 +168,7 @@ String _modeName(AppLocalizations l, Object? wire) {
     PermissionMode.ask => l.mobile_crew_mode_ask,
     PermissionMode.edits => l.mobile_crew_mode_edits,
     PermissionMode.bypass => l.mobile_crew_mode_bypass,
+    PermissionMode.full => l.mobile_crew_mode_full,
     null => '${wire ?? '?'}',
   };
 }
@@ -471,6 +472,7 @@ class CrewSettings {
     this.shortRepliesModel,
     this.defaultMode = PermissionMode.ask,
     this.allowBypass = true,
+    this.allowFullBypass = false,
     this.memoryBudget,
   });
   final bool shortReplies;
@@ -482,6 +484,10 @@ class CrewSettings {
   /// `allow_bypass`: off takes every crewmate that can ask out of Bypass and hides it from every control.
   final bool allowBypass;
 
+  /// `allow_full_bypass`: off hides Full bypass and takes every crewmate out of it. Absent (a hostd that predates the mode)
+  /// reads as off: it would refuse the mode.
+  final bool allowFullBypass;
+
   /// `memory_budget`: what the caps of the agents that can run at once add up to, next to the server's memory.
   /// Null from a hostd that predates it.
   final MemoryBudget? memoryBudget;
@@ -492,6 +498,7 @@ class CrewSettings {
     defaultMode:
         PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
     allowBypass: j['allow_bypass'] as bool? ?? true,
+    allowFullBypass: j['allow_full_bypass'] as bool? ?? false,
     memoryBudget: switch (j['memory_budget']) {
       final Map<String, dynamic> b => MemoryBudget.fromJson(b),
       _ => null,
@@ -502,11 +509,13 @@ class CrewSettings {
     bool? shortReplies,
     PermissionMode? defaultMode,
     bool? allowBypass,
+    bool? allowFullBypass,
   }) => CrewSettings(
     shortReplies: shortReplies ?? this.shortReplies,
     shortRepliesModel: shortRepliesModel,
     defaultMode: defaultMode ?? this.defaultMode,
     allowBypass: allowBypass ?? this.allowBypass,
+    allowFullBypass: allowFullBypass ?? this.allowFullBypass,
     memoryBudget: memoryBudget,
   );
 
@@ -518,6 +527,7 @@ class CrewSettings {
         : shortRepliesModel,
     'default_approval': defaultMode.wire,
     'allow_bypass': allowBypass,
+    // Only what the phone can change is sent; Full bypass is switched on the computer.
   };
 }
 

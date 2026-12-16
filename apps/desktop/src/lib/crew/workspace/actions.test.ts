@@ -18,7 +18,7 @@ afterEach(() => mock.restore());
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { handleContextAction, handleGroupAction, togglePauseAll, pauseSummary } =
+const { handleContextAction, handleGroupAction, handleMode, togglePauseAll, pauseSummary } =
 	await import("./actions.svelte.ts");
 const { crewNav } = await import("./navigate.svelte.ts");
 const { firstMate } = await import("./firstMate.svelte.ts");
@@ -295,4 +295,37 @@ test("first mate toggles: the pick becomes the hero, choosing it again leaves no
 	await handleContextAction("h1", "b", "first_mate");
 	expect(firstMate.hero).toBeNull();
 	expect(JSON.parse(localStorage.getItem("crew:favorite"))).toEqual({ "*none*": "" });
+});
+
+// #920: Full bypass is never one tap. The question names what it risks, "no" changes nothing, and only "yes" sends the
+// switch. The other modes switch at once.
+test("switching a crewmate to Full bypass asks first, names the risk, and changes nothing on no", async () => {
+	serverWith(false);
+	const sent = [];
+	spyOn(crew, "setMode").mockImplementation(async (host, id, mode) => void sent.push([host, id, mode]));
+	const crewmate = crew.servers[0].crewmates[0];
+
+	const declined = handleMode("h1", crewmate, "full");
+	await Promise.resolve();
+	expect(ask.current, "the question is open and nothing is sent yet").not.toBeNull();
+	expect(ask.current.title).toContain("Nami");
+	expect(ask.current.description).toContain(".env");
+	expect(ask.current.description).toContain("merge pull requests");
+	expect(ask.current.destructive).toBe(true);
+	expect(sent).toEqual([]);
+	ask.current.resolve(false);
+	await declined;
+	expect(sent).toEqual([]);
+
+	const accepted = handleMode("h1", crewmate, "full");
+	await Promise.resolve();
+	ask.current.resolve(true);
+	await accepted;
+	expect(sent).toEqual([["h1", "c1", "full"]]);
+
+	// Bypass has no such question.
+	ask.current = null;
+	await handleMode("h1", crewmate, "bypass");
+	expect(ask.current).toBeNull();
+	expect(sent[1]).toEqual(["h1", "c1", "bypass"]);
 });

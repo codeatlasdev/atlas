@@ -5,6 +5,7 @@
 	"crew_settings_audit_actor_person": "by the owner ({device})",
 	"crew_settings_audit_actor_policy": "by policy rule {rule}",
 	"crew_settings_audit_answer_by": "answered by {by}",
+	"crew_settings_audit_answer_full_bypass": "Full bypass",
 	"crew_settings_audit_answer_grant": "by a task grant",
 	"crew_settings_audit_answer_mode": "by the mode",
 	"crew_settings_audit_answer_nobody": "nobody answered",

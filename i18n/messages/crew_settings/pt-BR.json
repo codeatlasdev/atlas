@@ -5,6 +5,7 @@
 	"crew_settings_audit_actor_person": "pelo dono ({device})",
 	"crew_settings_audit_actor_policy": "pela regra de política {rule}",
 	"crew_settings_audit_answer_by": "respondido por {by}",
+	"crew_settings_audit_answer_full_bypass": "Bypass total",
 	"crew_settings_audit_answer_grant": "por uma permissão da tarefa",
 	"crew_settings_audit_answer_mode": "pelo modo",
 	"crew_settings_audit_answer_nobody": "ninguém respondeu",

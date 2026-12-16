@@ -204,4 +204,11 @@ impl Task {
     pub fn untrusted(&self) -> bool {
         self.no_auto || self.run.taint.is_some()
     }
+
+    /// Whether the task descends from a stranger's text whose trigger did not opt in (`allow_auto`), not merely one that read an
+    /// untrusted tool result (`mcp_output`). The only untrusted task Full bypass still holds (`crew::full_bypass`): the opt-in is
+    /// the owner's word per automation.
+    pub fn unopted_stranger(&self) -> bool {
+        self.taint().is_some_and(|t| t.reason == NO_AUTO)
+    }
 }

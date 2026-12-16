@@ -6,7 +6,13 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: Full bypass, a permission mode in which a task never waits for a person (#920).** A crewmate in `full` (Atlas Desktop and Atlas Mobile, `crewmate_set_approval {mode: "full"}`) runs every tool call, the rails and every hold included: protected paths, `default.destructive`, `default.pr-merge`, your own `hold` rules, secret leases and capability calls that would ask. Its own questions (`ask_user`, omp's `ask`, claude's `AskUserQuestion`) and `ATLAS_ACTION` cards are answered at once with "nobody answers: decide and say so in your reply", the guards' refusals become findings after the reply, and every decision is an audit entry with `source: full_bypass`. A `deny` rule you wrote still denies, a daily budget still stops the task, and a task a stranger's text started whose automation did not set `allow_auto` still asks as in Bypass. Only an owner client can set it (a phone needs the `approve` scope; a crewmate's own process and a Telegram chat cannot), behind a confirmation that names the risk, and `allow_full_bypass` in the crew settings turns it off for the whole crew. The table of what it does at each place a task could wait is in [docs/crew.md](docs/crew.md#full-bypass).
+
 ### Fixed
+
+- **Crew: Bypass no longer asks about reads, notes and cleanup (#1296).** The protected-path rail holds a call that writes `.git`, `.env*`, `.claude`, `.omp` and the like, not `grep -r docs .omp .claude`, `cat .env` or `echo "runs without .env" >> memory.md`; an `allow` rule you wrote now lifts a shipped hold such as `default.destructive` or `default.pr-merge` (never your own `deny`/`hold` or a shipped `deny`); and `rm -r` of a path inside the crewmate's work tree or its temp directory is no longer destructive. An owner's `deny` rule also ends a call a rail would have held, instead of asking about it.
 
 - **Desktop: the Crew views' switcher stays put and shows where you are.** The Chat, Board, Needs you and Organization switcher sits at the same spot in every view and the current view is a raised, highlighted pill; on macOS the Crew sidebar's buttons no longer sit under the window's red, yellow and green buttons.
 - **Desktop: a crewmate's Terminal opens inside the Crew.** The Terminal button in a crewmate's chat shows the task's terminal in the crewmate's own view, naming the crewmate, the task and the crew server, with Back to chat, instead of opening it as a tab of whatever project the IDE had open; the button says when the task has no terminal yet, and an ended task's terminal says so over its last output.

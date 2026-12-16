@@ -41,7 +41,7 @@ export type CrewmateState = "idle" | "working" | "needs_you" | "unknown";
  */
 export type CrewmateStatus = "active" | "paused" | "archived" | "unknown";
 /** What a crewmate's agent may do without asking (hostd `mode`): nothing, file edits in its tree, or every call but the rails. */
-export type PermissionMode = "ask" | "edits" | "bypass";
+export type PermissionMode = "ask" | "edits" | "bypass" | "full";
 /** How long an "Allow" lasts: this call (default), or the same kind of call for the rest of that task. */
 export type ApprovalScope = "once" | "task";
 /** What forced a question even in Bypass: a protected path, or a task started from GitHub or a webhook. */

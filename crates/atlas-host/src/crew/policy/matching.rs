@@ -156,10 +156,18 @@ impl<'a> Subject<'a> {
     fn destructive(&self) -> bool {
         approval::destructive(self.call) || {
             let r = self.reading();
+            // A `cd` anywhere in the call: a relative path is not the work tree's any more (`approval::destructive_line`).
+            let work = self.call.work_dir.filter(|_| {
+                !r.cmds
+                    .iter()
+                    .any(|c| matches!(c.program().as_str(), "cd" | "pushd"))
+            });
             r.cmds
                 .iter()
-                .any(|c| approval::destructive_command(&c.argv.join(" ")))
-                || r.scripts.iter().any(|s| approval::destructive_line(s))
+                .any(|c| approval::destructive_command(&c.argv.join(" "), work))
+                || r.scripts
+                    .iter()
+                    .any(|s| approval::destructive_line(s, self.call.work_dir))
         }
     }
 
@@ -366,19 +374,47 @@ fn unreadable_graphql(cmd: &Cmd) -> bool {
 
 /// The rule of `rules` that decides: the most restrictive of those that apply and match, the first one on a tie.
 /// `rules` come in the order they are reported (`scope` names where each one is from).
+///
+/// One exception to "most restrictive": a shipped `hold` (scope `default`: `default.destructive`, `default.pr-merge`, ...)
+/// gives way to an `allow` the owner wrote (crew, project, team or crewmate file) when no rule of the owner's holds or
+/// denies the same call (#1296). The owner's `deny` and `hold` rules and the shipped `deny` rules never give way.
 pub(crate) fn best<'r>(
     rules: impl IntoIterator<Item = (&'static str, &'r Rule)>,
     ctx: &Context,
     call: &Call,
 ) -> Result<Option<(&'static str, &'r Rule)>, String> {
+    let rules: Vec<_> = rules.into_iter().collect();
     let subject = Subject::new(call);
+    let found = most_restrictive(rules.iter().copied(), ctx, &subject)?;
+    if let Some((DEFAULT, held)) = found
+        && held.effect == Effect::Hold
+        && let Some(owned @ (_, r)) = most_restrictive(
+            rules.iter().copied().filter(|(scope, _)| *scope != DEFAULT),
+            ctx,
+            &subject,
+        )?
+        && r.effect == Effect::Allow
+    {
+        return Ok(Some(owned));
+    }
+    Ok(found)
+}
+
+/// The scope of the rules hostd ships (`policy::defaults`).
+const DEFAULT: &str = "default";
+
+fn most_restrictive<'r>(
+    rules: impl IntoIterator<Item = (&'static str, &'r Rule)>,
+    ctx: &Context,
+    subject: &Subject,
+) -> Result<Option<(&'static str, &'r Rule)>, String> {
     let mut best: Option<(&'static str, &Rule)> = None;
     for (scope, rule) in rules {
         if best.is_some_and(|(_, b)| b.effect.rank() >= rule.effect.rank()) {
             continue;
         }
         let compiled = Compiled::new(rule)?;
-        if compiled.applies(ctx) && compiled.matches(&subject) {
+        if compiled.applies(ctx) && compiled.matches(subject) {
             best = Some((scope, rule));
         }
     }

@@ -69,6 +69,10 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
     final allowBypass =
         ref.watch(crewSettingsProvider(widget.device)).value?.allowBypass ??
         true;
+    // Full bypass is offered once the crew's settings say so (a hostd that predates it says nothing: it refuses it).
+    final allowFull =
+        ref.watch(crewSettingsProvider(widget.device)).value?.allowFullBypass ??
+        false;
     final fixed = !crewmate.approvalSupported;
     // While a switch is in flight the rows ignore taps (a no-op callback keeps them drawn as live).
     final ValueChanged<PermissionMode>? onPick = fixed
@@ -82,6 +86,8 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
         ModePicker(
           value: crewmate.mode,
           allowBypass: allowBypass,
+          allowFull: allowFull,
+          confirmName: crewmate.name,
           onChanged: onPick,
           reason: !fixed
               ? null

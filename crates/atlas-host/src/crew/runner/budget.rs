@@ -80,6 +80,22 @@ async fn hold(
     stop: Option<Stop>,
     resume: TaskState,
 ) -> bool {
+    // A limit is not a question: Full bypass does not raise it, and does not wait for anybody to. The task ends here.
+    if let Some(stop) = &stop
+        && crate::crew::full_bypass::is_full(hub, crewmate, task)
+    {
+        crate::crew::full_bypass::audit(
+            hub,
+            &crewmate.id,
+            &task.id,
+            "budget_stop",
+            serde_json::json!({"limit": stop.limit.name()}),
+        );
+        budget::audit_reached(hub, &crewmate.id, &task.id, stop, false);
+        budget::announce(hub, crewmate, &task.id, stop, budget::now());
+        stopped(hub, crewmate, task);
+        return false;
+    }
     // Registered before the card can be seen: an answer that arrives with the first look at it is taken.
     let rx = hub.crew.wait_action(task.id.clone());
     if let Some(stop) = &stop {

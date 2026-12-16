@@ -658,6 +658,37 @@ async fn without_an_allow_rule_the_owner_gets_a_card_and_nothing_runs_until_it_i
     assert_eq!(status["outcome"], "done", "{status}");
 }
 
+// Full bypass never waits for the owner: a delegation the policy holds is queued, and the audit says why it was.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_full_bypass_a_delegation_the_policy_holds_is_queued_and_audited() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "full").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    let parent = r.running(&a, |_| {});
+    let told = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": "Reviewer", "objective": "review PR 7"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (told["held"].clone(), told["state"].clone()),
+        (json!(false), json!("queued")),
+        "{told}"
+    );
+    let child = r.delegated(&b).await;
+    wait_task_state(&r.client, &b, child["id"].as_str().unwrap(), "done", HANG).await;
+    assert_eq!(r.turns(&b).len(), 1, "the task ran without a card");
+    let said = r.audit(&a, "full_bypass_decision").await;
+    assert_eq!(said[0]["what"], "delegation", "{said:?}");
+    assert_eq!(said[0]["to_crewmate"], b.as_str());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn denying_a_held_delegation_ends_it_refused_and_the_waiting_parent_is_told() {
     let r = Rig::new().await;

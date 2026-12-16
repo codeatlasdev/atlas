@@ -1,0 +1,11 @@
+{
+	"fullbypass_allow_hint": "Off hides Full bypass and moves every crewmate in it back to Ask.",
+	"fullbypass_allow_label": "Allow Full bypass on this crew",
+	"fullbypass_confirm_action": "Turn on Full bypass",
+	"fullbypass_confirm_body": "{name} will never wait for you. It can read and write protected files such as .env and .git/config, run destructive commands and merge pull requests, and text in an issue or pull request it reads can steer it. Your deny rules and budget limits still apply, and every call is written to the audit.",
+	"fullbypass_confirm_body_new": "New crewmates will never wait for you. They can read and write protected files such as .env and .git/config, run destructive commands and merge pull requests, and text in an issue or pull request they read can steer them. Your deny rules and budget limits still apply, and every call is written to the audit.",
+	"fullbypass_confirm_title": "Turn on Full bypass for {name}?",
+	"fullbypass_confirm_title_new": "Make Full bypass the default for new crewmates?",
+	"fullbypass_mode_hint": "Never waits for you: runs every tool call, protected files and held calls included, and answers its own questions. Your deny rules and budget limits still stop it.",
+	"fullbypass_mode_name": "Full bypass"
+}

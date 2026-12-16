@@ -18,8 +18,8 @@ use super::enqueue_front;
 use super::guard::{self, Input, OVERRIDE, RETRY};
 use super::outcome::persist;
 use crate::crew::attachments::{PROOF_IMAGES, SOURCE_AGENT};
-use crate::crew::project;
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
+use crate::crew::{full_bypass, project};
 use crate::server::Hub;
 
 /// What the runner does next with a result that passed (or was overridden).
@@ -145,6 +145,11 @@ pub(super) async fn gate_success(
             "task_refused",
             serde_json::json!({"task_id": task.id, "reasons": verdict.reasons}),
         );
+        // Full bypass never waits for an override: the findings go after the reply and the work stands as it is.
+        if let Some(note) = full_bypass::findings(hub, crewmate, task, "guard", &verdict.reasons) {
+            kept.push_str(&note);
+            return prove_ui(hub, crewmate, task, kept).await;
+        }
         let action = TaskAction::Refused {
             reasons: verdict.reasons.clone(),
         };
@@ -180,6 +185,15 @@ async fn prove_ui(hub: &Arc<Hub>, crewmate: &Crewmate, task: &mut Task, kept: St
         "task_unproven_ui",
         serde_json::json!({"task_id": task.id, "reason": reason, "captures": agent_images(task)}),
     );
+    if let Some(note) = full_bypass::findings(
+        hub,
+        crewmate,
+        task,
+        "prove_ui",
+        std::slice::from_ref(&reason),
+    ) {
+        return Gate::Finish(format!("{kept}{note}"));
+    }
     let action = TaskAction::ProveUi {
         reason: reason.clone(),
     };

@@ -17,3 +17,10 @@ export function upsertTrigger(list: Trigger[], trig: Trigger): Trigger[] {
 export function withoutTrigger(list: Trigger[], id: string): Trigger[] {
 	return list.filter((t) => t.id !== id);
 }
+
+/** The capability a crew server reports in `info.caps` when it answers `crewmate_trigger_run` ("Run now"). */
+export const TRIGGER_RUN_CAP = "crew_trigger_run";
+
+export function hasTriggerRun(caps: unknown): boolean {
+	return Array.isArray(caps) && caps.includes(TRIGGER_RUN_CAP);
+}

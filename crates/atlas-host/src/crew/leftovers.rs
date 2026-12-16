@@ -48,6 +48,16 @@ struct Saved {
 /// Branch name → what was written down for it.
 type Book = BTreeMap<String, Saved>;
 
+/// The leftover branch that holds what `task_id` left (the newest, when it left more than one): the line of `leftovers.json`
+/// the task's save wrote. `None` for a task that left nothing, and for one whose branch the prune took away (the line goes with it).
+pub(crate) fn branch_of(store: &CrewStore, crewmate_id: &str, task_id: &str) -> Option<String> {
+    load(store, crewmate_id)
+        .into_iter()
+        .filter(|(_, saved)| saved.task_id == task_id)
+        .max_by_key(|(branch, saved)| (saved.saved_at, branch.clone()))
+        .map(|(branch, _)| branch)
+}
+
 /// A leftover branch that was taken away.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Pruned {

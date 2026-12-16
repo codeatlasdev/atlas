@@ -147,6 +147,23 @@ Raised by [digests.md](digests.md) (#701, 2026-12-09). Each row says what the no
 | Q68 | Disk limits: weights, caps, or both, and on which device? | Caps only (`io.max` bytes per second), off by default; weights do nothing without BFQ or `io.cost` and VM 110's disk reports scheduler `none`. One device: the whole disk under `/var/lib/atlas-cm`, reduced from a partition to its disk, a dm or md device as it is, and "not available" with the reason for anything that is not exactly one block device. | R13 |
 | Q69 | Replace the `1777` sticky queue directory of #976 with a dedicated `atlas-heavy` group, given by the spawn helper as the one supplementary group of every crewmate? | No: keep `1777`. A group decides who may enter the queue, not how long a member holds a slot, which is what hostd's enforcement (Q67) does. It costs a provisioned group, a change to the helper's deliberate `setgroups(0)`, the group on every crewmate process and a rollback that locks crewmates out of the queue. Revisit when a server has accounts that are not crewmates and must be kept out. Independent of the group: hostd creates `slot-<i>.lock` itself so a crewmate cannot own or remove it. | R13, #970 |
 
+## Organization architect
+
+Proposed in [architect.md](architect.md) (#703). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q137 | Who runs the draft turn on a server with no crewmate yet, the common first-day case? | The owner names a drafter crewmate; with none, the baseline (no model) and `blueprint_submit` from the owner's own coding agent through the CLI or MCP. No dedicated architect Linux user in v1 (it would be one more account with engine credentials). | implementation |
+| Q138 | May a proposal carry capability grants for already-registered servers? | Yes, as an explicit `grants` operation, ticked per operation, applicable only from the computer. Without it a registered server needs a second round by hand. | R7 |
+| Q139 | Are proposed triggers created disabled? | Yes; each has an `enable` tick on the card. | W1 |
+| Q140 | May the phone apply a plan that carries no policy or grant operations (crewmates, teams, triggers only: what `act` already allows)? | No in v1: one rule, "applying is on the computer", is easier to state and audit. Revisit with phone usage. | implementation |
+| Q141 | May a proposal name `mode: bypass`? | No; the owner flips it afterwards with the command they already have. | A1, Q7 |
+| Q142 | Should delegation pairs (builder to reviewer) be proposable? | No: they stay "Suggestions that need your own click", consistent with Q4 and Q26 (structure and proposals are not authority). | W2, R1 |
+| Q143 | Retention: how long are declined and applied blueprints and their `raw.txt` kept? | 20 blueprints, declined ones 30 days, `raw.txt` deleted with its blueprint. | implementation |
+| Q144 | May a repository URL be scanned on a crew server, or only a local path? | Both: a URL through the mirror a task already uses, as the drafter's user. A server with no network access for the drafter gets `crew.blueprint.scan_unreachable` and can still draft from a description. | A4 |
+| Q145 | Is one blueprint one group, or can it span several? | One group (R1 decision 1; Q2): a plan that creates two groups is two blueprints. | R1 |
+| Q146 | Do the goals section (R2) and a role-labels section (R5) wait for their items in the format, or ship as empty reserved sections? | Wait: a section is added by the release that writes it, as a later format version; an older validator refuses an unknown key, which is the closed-format rule. | R2, R5 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

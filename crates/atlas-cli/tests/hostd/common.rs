@@ -42,11 +42,41 @@ pub fn b64(v: &Value) -> String {
     String::from_utf8(B64.decode(v.as_str().unwrap()).unwrap()).unwrap()
 }
 
-/// Kills the successor daemon (not our child after a takeover) when the test ends.
-pub struct Pid(pub u32);
+/// Kills the successor daemon (not our child after a takeover) when the test ends. Only while that pid is still a
+/// hostd of `dir`: the daemon may have exited already, and on a loaded machine its pid can be another process's by
+/// then (a stray SIGTERM from this guard is the shape of #1281).
+pub struct Pid {
+    pid: u32,
+    dir: std::path::PathBuf,
+}
+
+impl Pid {
+    pub fn of(pid: u64, dir: &Path) -> Self {
+        Self {
+            pid: pid as u32,
+            dir: dir.to_path_buf(),
+        }
+    }
+}
+
 impl Drop for Pid {
     fn drop(&mut self) {
-        let _ = Command::new("kill").arg(self.0.to_string()).status();
+        let Ok(out) = Command::new("ps")
+            .args(["-o", "command=", "-p", &self.pid.to_string()])
+            .output()
+        else {
+            return;
+        };
+        let cmd = String::from_utf8_lossy(&out.stdout);
+        // The dir's own name, not its path: macOS may show `/private/var/…` for a `/var/…` temp dir.
+        let name = self
+            .dir
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        if !name.is_empty() && cmd.contains(" hostd") && cmd.contains(&*name) {
+            let _ = Command::new("kill").arg(self.pid.to_string()).status();
+        }
     }
 }
 

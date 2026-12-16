@@ -122,13 +122,60 @@ describe("workingLine", () => {
 		expect(line).toEqual({ label: "Running the tests", since: 5000, waiting: false });
 	});
 
-	test("with nothing going on, the legacy step while fresh, else one word", () => {
-		expect(
-			workingLine({ run: run(), asking: false, step: "Read src/a.ts", stepAt: now - 1000, now }).label,
-		).toBe("Reading a.ts");
-		expect(workingLine({ run: run({ rows: [row({ status: "ok" })] }), asking: false, now }).label).toBe(
+	test("a server without run events keeps showing the latest recorded step while it is fresh, else one word", () => {
+		expect(workingLine({ asking: false, step: "Read src/a.ts", stepAt: now - 1000, now }).label).toBe(
+			"Reading a.ts",
+		);
+		expect(workingLine({ asking: false, step: "Read src/a.ts", stepAt: now - 9000, now }).label).toBe(
 			"Thinking",
 		);
+	});
+
+	// Run events are the signal: no clock picks the word, so a fresh legacy step does not change what they say.
+	test("with run events the phase is what they say: starting the engine, then thinking between calls", () => {
+		const starting = workingLine({
+			run: run(),
+			asking: false,
+			engine: "omp",
+			step: "Read a.ts",
+			stepAt: now,
+			now,
+		});
+		expect(starting).toEqual({ label: "Starting omp", waiting: false });
+		// The same run, 10 minutes later, still says the same: nothing was heard, and no timer rewrites that.
+		expect(workingLine({ run: run(), asking: false, engine: "omp", now: now + 600_000 }).label).toBe(
+			"Starting omp",
+		);
+		const between = run({ rows: [row({ status: "ok" })] });
+		expect(workingLine({ run: between, asking: false, engine: "omp", now }).label).toBe("Thinking");
+		// Something of the reply is heard: it is past starting.
+		expect(workingLine({ run: run({ text: "done" }), asking: false, engine: "omp", now }).label).toBe(
+			"Thinking",
+		);
+	});
+
+	test("the engine's silence is said with its minutes, but never while a tool is running", () => {
+		const quiet = workingLine({ run: run({ stalledSecs: 125 }), asking: false, engine: "omp", now });
+		expect(quiet).toEqual({ label: "No answer from omp for 2 min", waiting: false, stalledSecs: 125 });
+		// Under a minute still reads "1 min", never "0 min".
+		expect(workingLine({ run: run({ stalledSecs: 40 }), asking: false, engine: "omp", now }).label).toBe(
+			"No answer from omp for 1 min",
+		);
+		// A long `cargo test` is not a silent engine.
+		const tool = workingLine({
+			run: run({ rows: [row()], stalledSecs: 300 }),
+			asking: false,
+			engine: "omp",
+			now,
+		});
+		expect(tool.stalledSecs).toBeUndefined();
+		expect(tool.label).toBe("Running the tests");
+		// A held call outranks it: the person is the one being waited for.
+		const held = { req: "r", tool: "Bash", seq: 3, heldAt: 7000, expiresAt: 0 };
+		expect(
+			workingLine({ run: run({ approvals: [held], stalledSecs: 300 }), asking: false, engine: "omp", now })
+				.waiting,
+		).toBe(true);
 	});
 });
 

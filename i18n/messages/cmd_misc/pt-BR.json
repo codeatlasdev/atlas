@@ -170,6 +170,7 @@
 	"cmd_misc_heavy_hold_load": "carga {load} >= {max}",
 	"cmd_misc_heavy_hold_memory": "apenas {free}% de memória livre (< {min}%)",
 	"cmd_misc_heavy_hold_waiting": "heavy: {why}, aguardando até {secs}s ({label})",
+	"cmd_misc_heavy_hold_waiting_memory": "heavy: {why}, aguardando a memória liberar; nunca começa com pouca memória (Ctrl-C para parar) ({label})",
 	"cmd_misc_heavy_interrupted_gates": "heavy: interrompido enquanto aguardava a máquina ({label})",
 	"cmd_misc_heavy_interrupted_queued": "heavy: interrompido na fila ({label})",
 	"cmd_misc_heavy_not_started_deadline": "{label} não começou: o tempo da tarefa que o iniciou acabou.",

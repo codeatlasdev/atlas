@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop: the Crew views' switcher stays put and shows where you are.** The Chat, Board, Needs you and Organization switcher sits at the same spot in every view and the current view is a raised, highlighted pill; on macOS the Crew sidebar's buttons no longer sit under the window's red, yellow and green buttons.
+
 ## [1.5.0-alpha.29] - 2026-12-16
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

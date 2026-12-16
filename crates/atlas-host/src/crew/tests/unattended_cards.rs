@@ -498,3 +498,125 @@ async fn ask_user_of_an_automation_with_actions_off_is_refused_at_once() {
     );
     client.call("shutdown", json!({})).await.ok();
 }
+
+/// A claude that records every argument of each run (NUL separated) to `<dir>/run/argv.<n>` and answers "fine".
+fn recording_claude(dir: &Path) -> PathBuf {
+    let run = dir.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    fake_agent(
+        dir,
+        "claude",
+        &format!(
+            r#"d="{d}"
+n=$(ls "$d" | grep -c '^argv\.')
+printf '%s\0' "$@" > "$d/argv.$n"
+echo '{{"type":"system","subtype":"init","session_id":"s1"}}'
+echo '{{"type":"result","subtype":"success","is_error":false,"session_id":"s1","result":"fine"}}'"#,
+            d = run.display()
+        ),
+    )
+}
+
+/// The arguments of run `n` of [`recording_claude`].
+fn argv_of(dir: &Path, n: usize) -> Vec<String> {
+    let raw = std::fs::read(dir.join(format!("run/argv.{n}"))).unwrap();
+    raw.split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect()
+}
+
+/// The value of `--append-system-prompt` in `argv` and the prompt (the last argument).
+fn standing_and_prompt(argv: &[String]) -> (String, String) {
+    let at = argv.iter().position(|a| a == "--append-system-prompt");
+    let standing = at.map(|i| argv[i + 1].clone()).unwrap_or_default();
+    (standing, argv.last().cloned().unwrap_or_default())
+}
+
+async fn claude_crewmate(client: &HostClient, name: &str) -> String {
+    client
+        .call(
+            "crewmate_create",
+            json!({"name": name, "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+// #1065: a compaction summary restated "if the user needs to act, end with an ATLAS_ACTION line" as a constraint of the
+// user's, because the instruction was a line of every task prompt. claude takes it as an appended system prompt instead,
+// at every run (`--resume` included): the conversation holds the request only, and an automation with `actions: false`
+// has the instruction nowhere, in the system prompt or the request.
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_gets_the_standing_rules_as_a_system_prompt_and_the_request_alone_as_the_conversation()
+ {
+    let tmp = tempfile::tempdir().unwrap();
+    let _engine = Engine::of("claude", &recording_claude(tmp.path())).await;
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let id = claude_crewmate(&client, "Monitor").await;
+    set_triggers(
+        &client,
+        &id,
+        json!([interval(
+            "quiet",
+            "watch the deploy",
+            json!({"actions": false})
+        )]),
+    )
+    .await;
+    let mut tasks = vec![];
+    for prompt in ["owner one", "owner two"] {
+        let t = client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": prompt, "source": "test"}),
+            )
+            .await
+            .unwrap()["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        wait_task_state(&client, &id, &t, "done", atlas_core::scaling::HANG).await;
+        tasks.push(t);
+    }
+    tick_schedule(&hub, crate::crew::now_s() + 60);
+    let quiet = fired(&client, &id, "quiet").await;
+    wait_task_state(&client, &id, &quiet, "done", atlas_core::scaling::HANG).await;
+
+    const INSTRUCTION: &str = "end your turn with exactly one line";
+    // Owner tasks, the second one on the session the first made (`--resume`): the rules in the system prompt both times.
+    for (n, prompt) in [(0, "owner one"), (1, "owner two")] {
+        let argv = argv_of(tmp.path(), n);
+        let (standing, request) = standing_and_prompt(&argv);
+        assert!(standing.contains(INSTRUCTION), "run {n}: {argv:?}");
+        assert!(standing.contains("Never use emojis"), "run {n}: {standing}");
+        assert!(
+            request.contains(&format!("Task: {prompt}")),
+            "run {n}: {request}"
+        );
+        assert!(
+            !request.contains(INSTRUCTION) && !request.contains("Never use emojis"),
+            "the rules are still a line of the conversation: {request}"
+        );
+    }
+    assert!(argv_of(tmp.path(), 1).contains(&"--resume".to_string()));
+
+    // The automation that said nobody answers: no card instruction in any argument.
+    let argv = argv_of(tmp.path(), 2);
+    for a in &argv {
+        assert!(
+            !a.contains(INSTRUCTION) && !a.contains("ATLAS_ACTION: {"),
+            "{a}"
+        );
+    }
+    let (standing, request) = standing_and_prompt(&argv);
+    assert!(standing.contains("Nobody will answer"), "{standing}");
+    assert!(request.contains("Task: watch the deploy"), "{request}");
+    client.call("shutdown", json!({})).await.ok();
+}

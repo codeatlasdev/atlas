@@ -69,6 +69,7 @@ pub(super) async fn run_one_pty(
     let Some(Prepared {
         work_dir,
         prompt: full_prompt,
+        ..
     }) = prepared
     else {
         if let Some(agent) = adopted {

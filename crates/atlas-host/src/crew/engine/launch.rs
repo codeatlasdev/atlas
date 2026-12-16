@@ -212,6 +212,10 @@ pub struct TurnCtx<'a> {
     /// The crewmate's folder in hostd's store (`<store>/crew/<id>/`), where the `agui` engine keeps its files: the
     /// one engine with no process, so none of the others read it.
     pub agui_dir: Option<&'a Path>,
+    /// The standing instructions of the task, for the engines that take a system prompt of their own ([`super::takes_system_prompt`]):
+    /// the rules (how to ask a person, how to keep the memory) that a summary of the conversation must never restate as
+    /// something the user said. Empty: none, and the rules are in `prompt`.
+    pub standing: &'a str,
 }
 
 impl TurnCtx<'_> {

@@ -181,6 +181,7 @@ async fn run_kind_edited(
         mcp: &[],
         health: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -518,6 +519,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 mcp: &[],
                 health: None,
                 agui_dir: None,
+                standing: "",
             })
             .await
         })
@@ -699,6 +701,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         mcp: &[],
         health: None,
         agui_dir: None,
+        standing: "",
     })
     .await
     .unwrap();
@@ -768,6 +771,7 @@ async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
         health: None,
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await
     .err()
@@ -884,6 +888,7 @@ async fn replay_with(
         mcp: &[],
         health: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -1181,6 +1186,7 @@ async fn an_omp_turn_cancelled_before_its_rpc_starts_runs_no_omp() {
         mcp: &[],
         health: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
@@ -1480,6 +1486,7 @@ async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_
             health: None,
             text: None,
             agui_dir: None,
+            standing: "",
         })
         .await;
         let Err(e) = out else {

@@ -862,6 +862,7 @@ mod kill_tests {
                     mcp: &[],
                     health: None,
                     agui_dir: None,
+                    standing: "",
                 })
                 .await
             })

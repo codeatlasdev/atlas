@@ -30,9 +30,17 @@ pub(super) async fn run_one_conversational(
     let Some(Prepared {
         work_dir,
         prompt: full_prompt,
+        standing,
+        request,
     }) = prepare_task(hub, crewmate, &mut task).await
     else {
         return;
+    };
+    // An engine with a system prompt of its own gets the rules there and only the request as the conversation.
+    let (standing, full_prompt) = if engine::takes_system_prompt(&engine_cfg.kind) {
+        (standing, request)
+    } else {
+        (String::new(), full_prompt)
     };
 
     // How this crewmate runs: its own Linux user or the crew user. One answer for the whole task.
@@ -161,6 +169,7 @@ pub(super) async fn run_one_conversational(
         ctx: &ctx,
         pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
         tickets: &tickets,
+        standing: &standing,
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -245,6 +254,8 @@ struct Turn<'a> {
     pinned: parking_lot::Mutex<Option<crate::crew::store::CrewmateSession>>,
     /// The ticket of a task resuming after an allowed call, handed to the turn when it starts.
     tickets: &'a super::suspend::TicketGuard<'a>,
+    /// The standing rules of the task for an engine that takes a system prompt (`TurnCtx::standing`); empty otherwise.
+    standing: &'a str,
 }
 
 impl Turn<'_> {
@@ -532,6 +543,7 @@ impl Turn<'_> {
             mcp: &rendered.servers,
             health: Some(&health),
             agui_dir: Some(&agui_dir),
+            standing: self.standing,
         })
         .await;
         if let Some(r) = &recorder {

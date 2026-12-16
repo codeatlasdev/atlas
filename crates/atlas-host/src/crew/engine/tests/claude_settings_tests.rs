@@ -189,6 +189,7 @@ pub(super) async fn turn(
         exec: &exec,
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     TEST_MCP_SERVER.set(None);

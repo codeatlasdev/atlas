@@ -98,6 +98,12 @@
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "full",
     "name": "Pat",
     "queued": 0,

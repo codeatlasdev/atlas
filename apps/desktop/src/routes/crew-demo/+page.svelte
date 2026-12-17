@@ -5,7 +5,12 @@
 	import type { CrewmateLook } from "#lib/crew/look.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	const STATES: CrewmateState[] = ["idle", "working", "needs_you", "offline"];
+	const STATES: { id: CrewmateState; label: string }[] = $derived([
+		{ id: "idle", label: m.crew_workspace_status_idle() },
+		{ id: "working", label: m.crew_chat_header_working() },
+		{ id: "needs_you", label: m.crew_chat_header_needs_you() },
+		{ id: "offline", label: m.crew_workspace_status_offline() },
+	]);
 
 	// One crewmate per CodeAtlas product, dressed for its job.
 	const CREW: { name: string; look: CrewmateLook }[] = [
@@ -90,6 +95,40 @@
 				face: "none",
 			},
 		},
+		{
+			name: "Palha",
+			look: {
+				color: "#eab308",
+				eyes: "dots",
+				hat: "straw",
+				tool: "none",
+				outfit: "vest",
+				face: "duckbill-scar",
+			},
+		},
+		{
+			name: "Lâmina",
+			look: {
+				color: "#eab308",
+				eyes: "dots",
+				hat: "kerchief",
+				tool: "swords",
+				outfit: "sash",
+				face: "duckbill",
+			},
+		},
+		{
+			name: "Rota",
+			look: {
+				color: "#f97316",
+				eyes: "happy",
+				hat: "none",
+				tool: "compass",
+				outfit: "satchel",
+				face: "duckbill",
+				paint: { outfit: "#3d5bff", outfit_accent: "#f6d55c", tool: "#f6d55c", face: "#ffd0a0" },
+			},
+		},
 	];
 
 	let crewState = $state<CrewmateState>("idle");
@@ -106,14 +145,14 @@
 
 <div class="page">
 	<div class="states" role="radiogroup" aria-label={m.crew_workspace_demo_page_state()}>
-		{#each STATES as s (s)}
+		{#each STATES as s (s.id)}
 			<button
 				role="radio"
-				aria-checked={crewState === s}
-				class:on={crewState === s}
-				onclick={() => (crewState = s)}
+				aria-checked={crewState === s.id}
+				class:on={crewState === s.id}
+				onclick={() => (crewState = s.id)}
 			>
-				{s}
+				{s.label}
 			</button>
 		{/each}
 		<button class="build" aria-pressed={building} onclick={() => (building = !building)}>

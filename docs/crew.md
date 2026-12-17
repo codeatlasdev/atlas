@@ -1946,22 +1946,24 @@ Logs: `atlas crew logs <ssh-target> -f`. State: `atlas crew status <ssh-target>`
 
 Every crewmate is an animated character built from the Atlas globe: it blinks, glances around, breathes, hops when it needs you and dozes when offline. You pick its look in **Customize look** (new-crewmate dialog, or click its avatar in settings). Source of truth: `apps/desktop/src/lib/crew/look.ts`.
 
-Editor layout: a large live preview that pops on every pick, preview-state buttons, **Randomize** (all rows at once, animated, not a hard cut), **Role kits**, then one row per part. Each row shows its label and the chosen name; tiles tint when selected; the first tile of every row is **None** except Color. A pick animates on (hat drops with a bounce, outfit wipes on, tool is tossed into the hand, eyewear snaps on).
+Editor layout: a live stage on the left that stays in view (the crewmate on a glow of its own colour, with the state buttons Idle, Working, Needs you and Offline), and tabs on the right: **Kits**, **Body**, **Eyes**, **Hat**, **Face**, **Tool**, **Outfit**. A tab shows a dot when its piece carries colours you painted. Each piece tab has a **Main** and an **Accent** colour (17 named swatches, a custom colour, the hex, and a reset to the piece's own colour) above its options; Body has the body and cheek colours, Eyes the eye colour. Hovering an option, a kit or a swatch shows it on the stage without picking it ("Previewing: Crown"); leaving restores. Every picker moves with the arrow keys, Home and End. A pick animates on (hat drops with a bounce, outfit wipes on, tool is tossed into the hand, eyewear snaps on) with a ring in the colour just picked. Under the stage: **Undo** and **Redo** (also the usual shortcuts; a burst of the same edit, such as dragging the colour picker, is one step), **Reset all colors**, **Surprise me** (new pieces and a matching colour set built from the body colour), **Remix colors** (new colours for the pieces you wear) and **Randomize** (pieces only). Save stays off until something changed.
 
 | Row | Options | Default |
 |---|---|---|
 | Color | 9 swatches (Atlas blue `#3d5bff` first) plus a custom hex | stable pick from the crewmate id |
 | Eyes | Round, Dots, Happy, Visor, Cyclops, Sleepy | Round |
-| Hat | None, Straw hat, Cap, Beanie, Top hat, Crown, Party, Wizard, Headphones, Antenna, Map bicorne, Bandana | Straw hat |
-| Tool (right hand) | None, Compass, Spyglass, Wrench, Quill, Magnifier, Megaphone, Map pin, Lantern | None |
-| Outfit | None, Scarf, Captain coat, Tool apron, Satchel, Tie | None |
-| Eyewear | None, Eyepatch, Monocle, Glasses, Sunglasses, Goggles | None |
+| Hat | None, Straw hat, Cap, Beanie, Top hat, Crown, Party, Wizard, Headphones, Antenna, Map bicorne, Bandana, Dark bandana | Straw hat |
+| Tool (right hand) | None, Compass, Spyglass, Wrench, Quill, Magnifier, Megaphone, Map pin, Lantern, Three swords | None |
+| Outfit | None, Scarf, Captain coat, Tool apron, Satchel, Tie, Red vest, Shirt and sash | None |
+| Face | None, Eyepatch, Monocle, Glasses, Sunglasses, Goggles, Duck bill, Duck bill and scar | None |
 
 - **Straw hat** (default): wide flat brim, woven texture, a band in the crewmate's accent color (never red), a thin globe-meridian arc on the crown, a slight tilt with a secondary idle brim-tip animation. Scales from 24 to 140 px.
-- **Role kits** set hat, tool, outfit and eyewear in one click and keep color and eyes: Captain, Sales, Reviewer, Lookout, Scribe, Lighthouse keeper.
+- **Role kits** set hat, tool, outfit and face in one click and keep color and eyes: Captain, Sales, Reviewer, Fixer, Lookout, Scribe, Lighthouse keeper. Two are whole characters and also make the crewmate a yellow rubber duck with dot eyes: **Straw hat duck** (straw hat, red vest, a duck bill with a stitched scar) and **Swordsman duck** (dark bandana over green hair, three sheathed swords, shirt and sash, a duck bill).
+- **A duck bill** is the crewmate's mouth: it opens when the crewmate needs you.
+- **Every piece has its own colours.** Hat, outfit, tool and face each take a main and an accent colour (the straw and its band, the coat and its gold trim, the scabbards and their guards), and the eyes and cheeks take one each. A piece you never painted keeps its own colours; a painted one keeps its colour when you swap it for another piece of the same kind. The defaults and what main and accent mean on each piece are `PIECE_PAINT` in `look.ts`.
 - Tools and outfits draw from 40 px up; list icons stay a clean face. Eyewear follows the gaze at every size. While working, each tool has its own gesture (the wrench turns, the quill scribbles, the spyglass sweeps), driven by a spring rig (`rig.ts`). Preview: `/crew-demo` in dev.
 - Persisted and remote looks are untrusted: `normalizeLook` keeps every valid field and replaces each invalid one with the default for that crewmate. Clients own the catalogue, so an unknown id renders as the default.
-- hostd stores the look on the crew server and returns every field in `crewmate_list` (`color` as `#rrggbb`; `eyes`, `hat`, `tool`, `outfit`, `face` as `[a-z0-9_-]`, 1 to 24 characters), so a look picked on one client shows on all of them.
+- hostd stores the look on the crew server and returns every field in `crewmate_list` (`color` as `#rrggbb`; `eyes`, `hat`, `tool`, `outfit`, `face` as `[a-z0-9_-]`, 1 to 24 characters; `paint`, only the painted slots, as `{slot: "#rrggbb"}` with at most 16 slots named `[a-z0-9_]`), so a look picked on one client shows on all of them. Atlas Mobile draws the body, eyes, cheeks, hat and duck bill in the same colours.
 
 ## End-to-end test on real systemd
 

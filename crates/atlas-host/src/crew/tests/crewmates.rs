@@ -650,6 +650,62 @@ async fn every_look_field_the_editor_sends_survives_update_and_list() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The editor paints each piece (a main and an accent colour per piece, the eyes, the cheeks) and sends only what was
+// changed (`look.paint`). An older hostd dropped the field, so a painted hat came back in its own colour on the next list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_painted_look_survives_update_and_list_and_a_bad_paint_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "Painty").await;
+    let list_look = || async {
+        let v = client.call("crewmate_list", json!({})).await.unwrap();
+        v["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap()["look"]
+            .clone()
+    };
+
+    let look = json!({
+        "color": "#eab308", "eyes": "dots", "hat": "kerchief", "tool": "swords", "outfit": "sash", "face": "duckbill",
+        "paint": {"hat": "#1d1d24", "hat_accent": "#3fa34d", "tool": "#b3262d", "eyes": "#000000", "cheeks": "#ff7aa8"},
+    });
+    client
+        .call("crewmate_update", json!({"id": id, "look": look}))
+        .await
+        .unwrap();
+    assert_eq!(list_look().await, look);
+
+    // No paint: the field stays absent, as for a look saved before it existed.
+    let plain = json!({"color": "#eab308", "eyes": "dots", "hat": "straw"});
+    client
+        .call("crewmate_update", json!({"id": id, "look": plain}))
+        .await
+        .unwrap();
+    assert_eq!(list_look().await, plain);
+
+    // The colours land in SVG fills on every client: a colour is #rrggbb, a slot the id shape, and there are few.
+    let many: serde_json::Map<String, Value> = (0..40)
+        .map(|i| (format!("s{i}"), json!("#000000")))
+        .collect();
+    for paint in [
+        json!({"hat": "red"}),
+        json!({"hat": "#12345"}),
+        json!({"Hat": "#123456"}),
+        json!({"hat/x": "#123456"}),
+        Value::Object(many),
+    ] {
+        let bad = json!({"color": "#22c55e", "eyes": "round", "hat": "none", "paint": paint});
+        let r = client
+            .call("crewmate_update", json!({"id": id, "look": bad}))
+            .await;
+        assert!(r.is_err(), "accepted bad paint {bad}");
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Incident (Crewmate settings, "Unlink"): `project` was a plain `Option`, so `"project": null` read as "leave
 // it alone" and the crewmate kept the project the person had just unlinked. `null` clears it, a project
 // replaces it, and a request without the key touches nothing.
@@ -719,6 +775,7 @@ fn look_accepts_straw_hat() {
         tool: None,
         outfit: None,
         face: None,
+        paint: None,
     };
     assert!(
         look.validate().is_ok(),

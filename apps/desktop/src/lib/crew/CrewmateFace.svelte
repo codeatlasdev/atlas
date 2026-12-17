@@ -9,7 +9,7 @@
 	import CrewmateFaceGear from "#lib/crew/CrewmateFaceGear.svelte";
 	import CrewmateHat from "#lib/crew/CrewmateHat.svelte";
 	import type { CrewmateState } from "#lib/crew/crewmateFace.ts";
-	import { normalizeLook, shade } from "#lib/crew/look.ts";
+	import { isBill, normalizeLook, resolvePaint, shade } from "#lib/crew/look.ts";
 	import { SHELL_PATHS } from "#lib/crew/shell.ts";
 	import CrewmateOutfit from "#lib/crew/CrewmateOutfit.svelte";
 	import CrewmateTool from "#lib/crew/CrewmateTool.svelte";
@@ -64,10 +64,13 @@
 
 	const id = `crewmate${++uid}`;
 	const l = $derived(normalizeLook(look, seed));
+	// Every piece's drawn colours: the painted ones, else the piece's own (look.ts).
+	const paint = $derived(resolvePaint(l));
 	const asleep = $derived(crewmateState === "offline");
 	const failed = $derived(crewmateState === "failed");
 	const reduce = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const ink = "#14142b";
+	const working = $derived(crewmateState === "working");
 
 	// Gaze in [-1, 1]; pupils ease toward it through a CSS transition.
 	let gx = $state(0);
@@ -337,21 +340,28 @@
 			</g>
 		{/if}
 
-		{#if detailed && l.outfit !== "none"}
+		{#if detailed && paint.outfit && paint.outfit_accent}
 			<g clip-path={enter.outfit ? `url(#${id}-wipe)` : undefined}>
-				<CrewmateOutfit outfit={l.outfit} color={l.color} clip="{id}-clip" />
+				<CrewmateOutfit
+					outfit={l.outfit}
+					color={l.color}
+					main={paint.outfit}
+					accent={paint.outfit_accent}
+					clip="{id}-clip"
+					live={working}
+				/>
 			</g>
 		{/if}
 
 		<!-- face -->
-		<ellipse cx="146" cy="250" rx="26" ry="15" fill="#ff7aa8" opacity=".35" />
-		<ellipse cx="282" cy="250" rx="26" ry="15" fill="#ff7aa8" opacity=".35" />
+		<ellipse cx="146" cy="250" rx="26" ry="15" fill={paint.cheeks} opacity=".35" />
+		<ellipse cx="282" cy="250" rx="26" ry="15" fill={paint.cheeks} opacity=".35" />
 
 		<g class="eyes" class:blink={blinking}>
 			{#if asleep}
 				<path
 					d="M140 196 Q170 214 200 196 M228 196 Q258 214 288 196"
-					stroke={ink}
+					stroke={paint.eyes}
 					stroke-width="12"
 					stroke-linecap="round"
 					fill="none"
@@ -360,7 +370,7 @@
 				{#each [170, 258] as cx (cx)}
 					<circle {cx} cy="195" r="36" fill="#fff" />
 					<g class="pupil" style:transform="translate({px}px, {py + (l.eyes === 'sleepy' ? 8 : 0)}px)">
-						<circle {cx} cy="198" r="18" fill={ink} />
+						<circle {cx} cy="198" r="18" fill={paint.eyes} />
 						<circle cx={cx + 7} cy="190" r="6" fill="#fff" />
 					</g>
 				{/each}
@@ -370,7 +380,7 @@
 			{:else if l.eyes === "dots"}
 				<g class="pupil" style:transform="translate({px}px, {py}px)">
 					{#each [174, 254] as cx (cx)}
-						<ellipse {cx} cy="196" rx="19" ry="26" fill={ink} />
+						<ellipse {cx} cy="196" rx="19" ry="26" fill={paint.eyes} />
 						<circle cx={cx + 6} cy="186" r="7" fill="#fff" />
 					{/each}
 				</g>
@@ -378,14 +388,14 @@
 				<g class="pupil" style:transform="translate({px * 0.6}px, {py * 0.6}px)">
 					<path
 						d="M144 206 Q172 166 200 206 M228 206 Q256 166 284 206"
-						stroke={ink}
+						stroke={paint.eyes}
 						stroke-width="14"
 						stroke-linecap="round"
 						fill="none"
 					/>
 				</g>
 			{:else if l.eyes === "visor"}
-				<rect x="112" y="160" width="204" height="72" rx="36" fill={ink} />
+				<rect x="112" y="160" width="204" height="72" rx="36" fill={paint.eyes} />
 				<g class="pupil" style:transform="translate({px * 1.6}px, {py * 0.8}px)">
 					<rect x="150" y="178" width="30" height="36" rx="12" fill={shade(l.color, 0.6)} />
 					<rect x="248" y="178" width="30" height="36" rx="12" fill={shade(l.color, 0.6)} />
@@ -393,22 +403,32 @@
 			{:else if l.eyes === "cyclops"}
 				<circle cx="214" cy="192" r="54" fill="#fff" />
 				<g class="pupil" style:transform="translate({px * 1.4}px, {py * 1.2}px)">
-					<circle cx="214" cy="196" r="26" fill={ink} />
+					<circle cx="214" cy="196" r="26" fill={paint.eyes} />
 					<circle cx="224" cy="184" r="8" fill="#fff" />
 				</g>
 			{/if}
 		</g>
 
-		{#if l.face !== "none"}
+		{#if paint.face && paint.face_accent}
 			<g
 				transform="translate(214 195) scale({enter.face?.scale ?? 1}) translate(-214 -195)"
 				opacity={enter.face?.alpha ?? 1}
 			>
-				<CrewmateFaceGear face={l.face} {px} {py} />
+				<CrewmateFaceGear
+					face={l.face}
+					main={paint.face}
+					accent={paint.face_accent}
+					{px}
+					{py}
+					open={crewmateState === "needs_you" && !asleep}
+					{working}
+				/>
 			</g>
 		{/if}
 
-		{#if crewmateState === "needs_you"}
+		{#if isBill(l.face)}
+			<!-- The bill is the mouth. -->
+		{:else if crewmateState === "needs_you"}
 			<ellipse cx="214" cy="272" rx="14" ry="17" fill={ink} />
 		{:else if asleep}
 			<path d="M198 268 L230 268" stroke={ink} stroke-width="10" stroke-linecap="round" />
@@ -424,7 +444,9 @@
 				(cel?.hatSpin ?? 0)} 214 60)"
 			opacity={enter.hat?.alpha ?? 1}
 		>
-			<CrewmateHat hat={l.hat} color={l.color} />
+			{#if paint.hat && paint.hat_accent}
+				<CrewmateHat hat={l.hat} main={paint.hat} accent={paint.hat_accent} />
+			{/if}
 		</g>
 	</g>
 
@@ -440,7 +462,15 @@
 					transform="translate({enter.tool?.dx ?? 0} {enter.tool?.dy ?? 0}) scale({enter.tool?.scale ?? 1})"
 					opacity={enter.tool?.alpha ?? 1}
 				>
-					<CrewmateTool tool={l.tool} t={p.tool} glow={shade(l.color, 0.55)} />
+					{#if paint.tool && paint.tool_accent}
+						<CrewmateTool
+							tool={l.tool}
+							t={p.tool}
+							main={paint.tool}
+							accent={paint.tool_accent}
+							live={working}
+						/>
+					{/if}
 				</g>
 				<circle r="34" fill={shade(l.color, -0.12)} />
 				<circle cx="-9" cy="-10" r="9" fill="#fff" opacity=".28" />

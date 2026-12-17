@@ -5,6 +5,8 @@
 	"crew_workspace_look_eyes_round": "Eye style name in the crewmate editor.",
 	"crew_workspace_look_eyes_sleepy": "Eye style name in the crewmate editor.",
 	"crew_workspace_look_eyes_visor": "Eye style name in the crewmate editor (a robot's visor).",
+	"crew_workspace_look_face_duckbill": "Name of a face option in the crewmate editor: a rubber duck's bill, which replaces the mouth.",
+	"crew_workspace_look_face_duckbill_scar": "Name of a face option in the crewmate editor: a duck bill plus a stitched scar under one eye.",
 	"crew_workspace_look_face_eyepatch": "Eyewear name in the crewmate editor.",
 	"crew_workspace_look_face_glasses": "Eyewear name in the crewmate editor (round glasses).",
 	"crew_workspace_look_face_goggles": "Eyewear name in the crewmate editor.",
@@ -21,6 +23,7 @@
 	"crew_workspace_look_hat_cap": "Hat name in the crewmate editor.",
 	"crew_workspace_look_hat_crown": "Hat name in the crewmate editor.",
 	"crew_workspace_look_hat_headphones": "Hat name in the crewmate editor.",
+	"crew_workspace_look_hat_kerchief": "Name of a hat in the crewmate editor: a dark bandana tied low, with green hair showing.",
 	"crew_workspace_look_hat_none": {
 		"description": "Hat option 'no hat' in the crewmate editor. Own key: pt-BR gender differs per category.",
 		"distinct": "pt-BR gender differs per look category"
@@ -36,15 +39,19 @@
 	"crew_workspace_look_kit_reviewer": "Name of a one-click look preset in the crewmate editor, and the demo crewmate in the onboarding animation.",
 	"crew_workspace_look_kit_sales": "Name of a one-click look preset in the crewmate editor (a sales role).",
 	"crew_workspace_look_kit_scribe": "Name of a one-click look preset in the crewmate editor (a writer).",
+	"crew_workspace_look_kit_straw_duck": "Name of a one-click look preset in the crewmate editor: a yellow rubber duck with a straw hat and a red vest.",
+	"crew_workspace_look_kit_sword_duck": "Name of a one-click look preset in the crewmate editor: a yellow rubber duck with a dark bandana and three swords.",
 	"crew_workspace_look_outfit_apron": "Outfit name in the crewmate editor.",
 	"crew_workspace_look_outfit_coat": "Outfit name in the crewmate editor.",
 	"crew_workspace_look_outfit_none": {
 		"description": "Outfit option 'no outfit' in the crewmate editor. Own key: pt-BR gender differs per category.",
 		"distinct": "pt-BR gender differs per look category"
 	},
+	"crew_workspace_look_outfit_sash": "Name of an outfit in the crewmate editor: a white shirt with a green sash round the middle.",
 	"crew_workspace_look_outfit_satchel": "Outfit name in the crewmate editor (a shoulder bag).",
 	"crew_workspace_look_outfit_scarf": "Outfit name in the crewmate editor.",
 	"crew_workspace_look_outfit_tie": "Outfit name in the crewmate editor.",
+	"crew_workspace_look_outfit_vest": "Name of an outfit in the crewmate editor: an open red vest with buttons.",
 	"crew_workspace_look_tool_compass": "Tool name in the crewmate editor (what the crewmate holds).",
 	"crew_workspace_look_tool_lantern": "Tool name in the crewmate editor.",
 	"crew_workspace_look_tool_magnifier": "Tool name in the crewmate editor.",
@@ -56,5 +63,6 @@
 	"crew_workspace_look_tool_pin": "Tool name in the crewmate editor.",
 	"crew_workspace_look_tool_quill": "Tool name in the crewmate editor (a writing quill).",
 	"crew_workspace_look_tool_spyglass": "Tool name in the crewmate editor.",
+	"crew_workspace_look_tool_swords": "Name of a tool in the crewmate editor: three sheathed swords held in one hand.",
 	"crew_workspace_look_tool_wrench": "Tool name in the crewmate editor."
 }

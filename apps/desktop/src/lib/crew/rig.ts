@@ -81,6 +81,11 @@ function workGesture(tool: Tool, t: number): { right: Hand; tool: number } {
 		case "lantern": {
 			return { right: { x: 400, y: 240, r: 0 }, tool: wave(t, 1.3) * 18 };
 		}
+		case "swords": {
+			// A slash: a quick sweep across, a pause on guard, and again.
+			const s = Math.max(-0.4, wave(t, 1.4));
+			return { right: { x: 360 - s * 40, y: 250 + s * 30, r: -30 + s * 70 }, tool: Math.abs(s) };
+		}
 		default: {
 			// Empty hand: typing in the air.
 			return { right: { x: 360, y: 320 + Math.abs(wave(t, 0.35)) * -14, r: 0 }, tool: 0 };

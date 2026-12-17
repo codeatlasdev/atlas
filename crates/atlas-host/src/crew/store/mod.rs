@@ -378,15 +378,45 @@ pub struct CrewmateLook {
     pub outfit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face: Option<String>,
+    /// The colours a person changed from the pieces' own (`hat`, `hat_accent`, ..., `eyes`, `cheeks`): slot to `#rrggbb`,
+    /// only the changed ones. The slots are the clients' (`look.ts` `PAINT_SLOTS`); hostd checks shape and count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<std::collections::BTreeMap<String, String>>,
+}
+
+/// At most this many painted slots: the clients have 10.
+const MAX_PAINT_SLOTS: usize = 16;
+
+fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl CrewmateLook {
     pub fn validate(&self) -> Result<(), String> {
-        let hex = self.color.len() == 7
-            && self.color.starts_with('#')
-            && self.color[1..].bytes().all(|b| b.is_ascii_hexdigit());
-        if !hex {
+        if !is_hex_color(&self.color) {
             return Err(format!("look.color must be #rrggbb, got '{}'", self.color));
+        }
+        if let Some(paint) = &self.paint {
+            if paint.len() > MAX_PAINT_SLOTS {
+                return Err(format!(
+                    "look.paint has {} slots, at most {MAX_PAINT_SLOTS}",
+                    paint.len()
+                ));
+            }
+            for (slot, color) in paint {
+                let ok = (1..=24).contains(&slot.len())
+                    && slot
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+                if !ok {
+                    return Err(format!(
+                        "look.paint slot must be 1–24 of [a-z0-9_], got '{slot}'"
+                    ));
+                }
+                if !is_hex_color(color) {
+                    return Err(format!("look.paint.{slot} must be #rrggbb, got '{color}'"));
+                }
+            }
         }
         let ids = [
             ("eyes", Some(&self.eyes)),

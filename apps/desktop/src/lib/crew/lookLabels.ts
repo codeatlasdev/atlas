@@ -65,6 +65,9 @@ export const HAT_LABELS: Record<Hat, string> = {
 	get bandana() {
 		return m.crew_workspace_look_hat_bandana();
 	},
+	get kerchief() {
+		return m.crew_workspace_look_hat_kerchief();
+	},
 };
 
 export const TOOL_LABELS: Record<Tool, string> = {
@@ -95,6 +98,9 @@ export const TOOL_LABELS: Record<Tool, string> = {
 	get lantern() {
 		return m.crew_workspace_look_tool_lantern();
 	},
+	get swords() {
+		return m.crew_workspace_look_tool_swords();
+	},
 };
 
 export const OUTFIT_LABELS: Record<Outfit, string> = {
@@ -115,6 +121,12 @@ export const OUTFIT_LABELS: Record<Outfit, string> = {
 	},
 	get tie() {
 		return m.crew_workspace_look_outfit_tie();
+	},
+	get vest() {
+		return m.crew_workspace_look_outfit_vest();
+	},
+	get sash() {
+		return m.crew_workspace_look_outfit_sash();
 	},
 };
 
@@ -137,13 +149,22 @@ export const FACE_LABELS: Record<Face, string> = {
 	get goggles() {
 		return m.crew_workspace_look_face_goggles();
 	},
+	get duckbill() {
+		return m.crew_workspace_look_face_duckbill();
+	},
+	get "duckbill-scar"() {
+		return m.crew_workspace_look_face_duckbill_scar();
+	},
 };
 
-/** One-click presets: dress for a job, keep the crewmate's own colour and eyes. */
+/**
+ * One-click presets: dress for a job and keep the crewmate's own colour and eyes. The two ducks are a whole character, so
+ * they also make the crewmate a yellow rubber duck with dot eyes.
+ */
 export const ROLE_KITS: {
 	id: string;
 	label: string;
-	kit: Pick<CrewmateLook, "hat" | "tool" | "outfit" | "face">;
+	kit: Pick<CrewmateLook, "hat" | "tool" | "outfit" | "face"> & Partial<Pick<CrewmateLook, "color" | "eyes">>;
 }[] = [
 	{
 		id: "captain",
@@ -193,5 +214,33 @@ export const ROLE_KITS: {
 			return m.crew_workspace_look_kit_keeper();
 		},
 		kit: { hat: "wizard", tool: "lantern", outfit: "coat", face: "none" },
+	},
+	{
+		id: "straw-duck",
+		get label() {
+			return m.crew_workspace_look_kit_straw_duck();
+		},
+		kit: {
+			color: "#eab308",
+			eyes: "dots",
+			hat: "straw",
+			tool: "none",
+			outfit: "vest",
+			face: "duckbill-scar",
+		},
+	},
+	{
+		id: "sword-duck",
+		get label() {
+			return m.crew_workspace_look_kit_sword_duck();
+		},
+		kit: {
+			color: "#eab308",
+			eyes: "dots",
+			hat: "kerchief",
+			tool: "swords",
+			outfit: "sash",
+			face: "duckbill",
+		},
 	},
 ];

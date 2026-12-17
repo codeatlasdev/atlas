@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ea649a1d30dce108c469d19eced6c8cd39bbb7c9"
+source_sha: "f3e158b15c67a6da22b7f83d82ec3e23218485ab"
 translation: machine
 ---
 
@@ -1946,22 +1946,24 @@ Logs: `atlas crew logs <ssh-target> -f`. Estado: `atlas crew status <ssh-target>
 
 Todo crewmate é um personagem animado construído a partir do globo do Atlas: ele pisca, olha ao redor, respira, pula quando precisa de você e cochila quando está offline. Você escolhe a aparência em **Personalizar visual** (diálogo de novo crewmate, ou clique no avatar dele nas configurações). Fonte da verdade: `apps/desktop/src/lib/crew/look.ts`.
 
-Layout do editor: uma prévia grande ao vivo que dá um pulo a cada escolha, botões de estado da prévia, **Sortear** (todas as linhas de uma vez, animado, sem corte seco), **Kits de função** e depois uma linha por parte. Cada linha mostra o rótulo e o nome escolhido; as opções ficam coloridas quando selecionadas; a primeira opção de cada linha é **Nenhum** ou **Nenhuma**, exceto em Cor. Cada escolha entra animada (o chapéu cai com um quique, a roupa surge numa transição, a ferramenta é jogada na mão, os óculos encaixam).
+Layout do editor: um palco ao vivo à esquerda que fica sempre à vista (o crewmate sobre um brilho da própria cor, com os botões de estado Ocioso, Trabalhando, Precisa de você e Offline), e abas à direita: **Kits**, **Corpo**, **Olhos**, **Chapéu**, **Rosto**, **Ferramenta**, **Roupa**. Uma aba mostra um ponto quando a peça dela tem cores que você pintou. Cada aba de peça tem uma cor **Principal** e uma de **Detalhe** (17 amostras com nome, uma cor personalizada, o hex e um botão para voltar à cor da própria peça) acima das opções; Corpo tem as cores do corpo e das bochechas, Olhos a cor dos olhos. Passar o mouse sobre uma opção, um kit ou uma amostra mostra no palco sem escolher ("Visualizando: Coroa"); ao sair, volta. Todo seletor anda com as setas, Home e End. Cada escolha entra animada (o chapéu cai com um quique, a roupa surge numa transição, a ferramenta é jogada na mão, os óculos encaixam) com um anel na cor que acabou de ser escolhida. Abaixo do palco: **Desfazer** e **Refazer** (também pelos atalhos de sempre; uma sequência da mesma edição, como arrastar o seletor de cor, conta como um passo), **Restaurar todas as cores**, **Me surpreender** (peças novas e um conjunto de cores que combina, a partir da cor do corpo), **Misturar cores** (cores novas para as peças que ele usa) e **Sortear** (só as peças). Salvar fica desligado até algo mudar.
 
 | Linha | Opções | Padrão |
 |---|---|---|
 | Cor | 9 amostras (azul do Atlas `#3d5bff` primeiro) mais um hex personalizado | escolha estável a partir do id do crewmate |
 | Olhos | Redondos, Pontos, Felizes, Viseira, Ciclope, Sonolentos | Redondos |
-| Chapéu | Nenhum, Chapéu de palha, Boné, Gorro, Cartola, Coroa, Chapéu de festa, Chapéu de mago, Fones de ouvido, Antena, Bicórnio com mapa, Bandana | Chapéu de palha |
-| Ferramenta (mão direita) | Nenhuma, Bússola, Luneta, Chave inglesa, Pena, Lupa, Megafone, Alfinete de mapa, Lanterna | Nenhuma |
-| Roupa | Nenhuma, Cachecol, Casaco de capitão, Avental de ferramentas, Bolsa a tiracolo, Gravata | Nenhuma |
-| Rosto | Nenhum, Tapa-olho, Monóculo, Óculos, Óculos de sol, Óculos de proteção | Nenhum |
+| Chapéu | Nenhum, Chapéu de palha, Boné, Gorro, Cartola, Coroa, Chapéu de festa, Chapéu de mago, Fones de ouvido, Antena, Bicórnio com mapa, Bandana, Bandana escura | Chapéu de palha |
+| Ferramenta (mão direita) | Nenhuma, Bússola, Luneta, Chave inglesa, Pena, Lupa, Megafone, Alfinete de mapa, Lanterna, Três espadas | Nenhuma |
+| Roupa | Nenhuma, Cachecol, Casaco de capitão, Avental de ferramentas, Bolsa a tiracolo, Gravata, Colete vermelho, Camisa e faixa | Nenhuma |
+| Rosto | Nenhum, Tapa-olho, Monóculo, Óculos, Óculos de sol, Óculos de proteção, Bico de pato, Bico de pato e cicatriz | Nenhum |
 
 - **Chapéu de palha** (padrão): aba larga e reta, textura trançada, uma faixa na cor de destaque do crewmate (nunca vermelha), um arco fino de meridiano do globo na copa, uma leve inclinação com uma animação secundária de repouso na ponta da aba. Escala de 24 a 140 px.
-- **Kits de função** definem chapéu, ferramenta, roupa e óculos com um clique e mantêm a cor e os olhos: Capitão, Vendas, Revisor, Vigia, Escriba, Faroleiro.
+- **Kits de função** definem chapéu, ferramenta, roupa e rosto com um clique e mantêm a cor e os olhos: Capitão, Vendas, Revisor, Reparador, Vigia, Escriba, Faroleiro. Dois são personagens inteiros e também transformam o crewmate num pato de borracha amarelo com olhos de pontos: **Pato de chapéu de palha** (chapéu de palha, colete vermelho, bico de pato com uma cicatriz costurada) e **Pato espadachim** (bandana escura sobre cabelo verde, três espadas embainhadas, camisa e faixa, bico de pato).
+- **O bico de pato** é a boca do crewmate: ele abre quando o crewmate precisa de você.
+- **Cada peça tem as próprias cores.** Chapéu, roupa, ferramenta e rosto recebem uma cor principal e uma de destaque cada (a palha e a faixa, o casaco e o debrum dourado, as bainhas e as guardas), e os olhos e as bochechas recebem uma cada. Uma peça que você nunca pintou fica com as próprias cores; uma peça pintada mantém a cor quando você a troca por outra do mesmo tipo. Os padrões e o que é principal e destaque em cada peça estão em `PIECE_PAINT`, no `look.ts`.
 - Ferramentas e roupas são desenhadas a partir de 40 px; os ícones de lista continuam só com o rosto. Os óculos acompanham o olhar em qualquer tamanho. Enquanto trabalha, cada ferramenta tem o próprio gesto (a chave inglesa gira, a pena rabisca, a luneta varre), movido por um sistema de molas (`rig.ts`). Prévia: `/crew-demo` em dev.
 - Aparências salvas e remotas não são confiáveis: o `normalizeLook` mantém cada campo válido e troca cada campo inválido pelo padrão daquele crewmate. O catálogo fica nos clientes, então um id desconhecido aparece como o padrão.
-- O hostd guarda a aparência no crew server e devolve todos os campos em `crewmate_list` (`color` como `#rrggbb`; `eyes`, `hat`, `tool`, `outfit`, `face` como `[a-z0-9_-]`, de 1 a 24 caracteres), então uma aparência escolhida em um cliente aparece em todos eles.
+- O hostd guarda a aparência no crew server e devolve todos os campos em `crewmate_list` (`color` como `#rrggbb`; `eyes`, `hat`, `tool`, `outfit`, `face` como `[a-z0-9_-]`, de 1 a 24 caracteres; `paint`, só os espaços pintados, como `{espaço: "#rrggbb"}`, com no máximo 16 espaços com nomes `[a-z0-9_]`), então uma aparência escolhida em um cliente aparece em todos eles. O Atlas Mobile desenha o corpo, os olhos, as bochechas, o chapéu e o bico de pato nas mesmas cores.
 
 ## Teste end-to-end em systemd real
 

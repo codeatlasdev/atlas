@@ -862,6 +862,11 @@ pub struct CrewSettings {
     /// goes back to Ask.
     #[serde(default = "default_true")]
     pub allow_bypass: bool,
+    /// Whether the owner lets any crewmate use Full bypass (#920). On by default, like `allow_bypass`: only an owner
+    /// client can put a crewmate in it, after a confirmation that names the risk. Off: Full is refused everywhere and a
+    /// crewmate in it goes back to Ask.
+    #[serde(default = "default_true")]
+    pub allow_full_bypass: bool,
     /// Dictation (`crew::voice`): off until the owner turns it on.
     #[serde(default)]
     pub voice: super::voice::VoiceSettings,
@@ -876,6 +881,15 @@ pub struct CrewSettings {
 pub const GITHUB_WEBHOOK_PATH: &str = "/github/webhook";
 
 impl CrewSettings {
+    /// `mode` as this crew lets it stand: Bypass and Full are Ask where the crew does not allow them.
+    pub fn allowed(&self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Bypass if !self.allow_bypass => Mode::Ask,
+            Mode::Full if !self.allow_full_bypass => Mode::Ask,
+            m => m,
+        }
+    }
+
     /// Where GitHub posts deliveries: the public URL plus [`GITHUB_WEBHOOK_PATH`]. `None` without a public URL.
     pub fn webhook_url(&self) -> Option<String> {
         self.public_url
@@ -945,6 +959,7 @@ impl Default for CrewSettings {
             heavy_memory_max: None,
             default_approval: Mode::Ask,
             allow_bypass: true,
+            allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
         }

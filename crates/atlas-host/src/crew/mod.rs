@@ -59,6 +59,7 @@ pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub mod eval;
 pub(crate) mod events;
+pub(crate) mod full_bypass;
 pub(crate) mod gateway;
 pub(crate) mod github;
 pub(crate) mod gitrun;
@@ -69,6 +70,7 @@ pub(crate) mod hook_binding;
 pub(crate) mod journal;
 pub(crate) mod knowledge;
 pub(crate) mod leftovers;
+pub(crate) mod rails;
 pub use audit::tool as audit_tool;
 pub(crate) use handlers::audit_chain;
 pub(crate) use handlers::groups;
@@ -459,6 +461,7 @@ pub(crate) async fn handle_coded(
             heavy_memory_max,
             default_approval,
             allow_bypass,
+            allow_full_bypass,
             public_url,
         } => {
             // The crew's mode default, `allow_bypass` and slot caps bound every crewmate: not an agent's to move.
@@ -480,6 +483,7 @@ pub(crate) async fn handle_coded(
                     heavy_memory_max,
                     default_approval,
                     allow_bypass,
+                    allow_full_bypass,
                     public_url,
                 },
                 origin,

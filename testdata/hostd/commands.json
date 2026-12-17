@@ -449,6 +449,7 @@
       "optional": [
         "agent_memory_max",
         "allow_bypass",
+        "allow_full_bypass",
         "default_approval",
         "heavy_memory_max",
         "max_agents",

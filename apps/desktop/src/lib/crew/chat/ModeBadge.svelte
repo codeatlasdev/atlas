@@ -1,12 +1,12 @@
 <script lang="ts">
 	/**
-	 * ModeBadge — a crewmate's permission mode as a small glyph (lock, pencil, shield) with or without its name. Only
-	 * Bypass is coloured (amber); the other modes stay neutral so the colour means "this one runs unattended".
+	 * ModeBadge — a crewmate's permission mode as a small glyph (lock, pencil, shield, shield with an alert) with or without
+	 * its name. Bypass is amber and Full bypass red; the other modes stay neutral so the colour means "this one runs unattended".
 	 * Used in the chat header and the crewmate list; the composer's picker has its own control.
 	 */
-	import { Lock, Pencil, Shield } from "@lucide/svelte";
+	import { Lock, Pencil, Shield, ShieldAlert } from "@lucide/svelte";
 	import type { PermissionMode } from "#lib/crew.ts";
-	import { modeIsAmber, modeLabel } from "#lib/crew/permissionMode.ts";
+	import { modeIsAmber, modeIsRed, modeLabel } from "#lib/crew/permissionMode.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -25,6 +25,7 @@
 <span
 	class="mode-badge"
 	class:amber={modeIsAmber(mode)}
+	class:red={modeIsRed(mode)}
 	data-mode={mode}
 	title={full}
 	role={showLabel ? undefined : "img"}
@@ -32,6 +33,7 @@
 >
 	{#if mode === "ask"}<Lock {size} aria-hidden="true" />
 	{:else if mode === "edits"}<Pencil {size} aria-hidden="true" />
+	{:else if mode === "full"}<ShieldAlert {size} aria-hidden="true" />
 	{:else}<Shield {size} aria-hidden="true" />{/if}
 	{#if showLabel}<span>{name}</span>{/if}
 </span>
@@ -48,5 +50,8 @@
 	}
 	.mode-badge.amber {
 		color: var(--ca-semantic-warning);
+	}
+	.mode-badge.red {
+		color: var(--ca-semantic-error);
 	}
 </style>

@@ -39,6 +39,25 @@ pub(super) async fn prepare_task(
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
+        // Nobody can connect GitHub in Full bypass: the task ends now, with the reason.
+        if crate::crew::full_bypass::is_full(hub, crewmate, task) {
+            crate::crew::full_bypass::audit(
+                hub,
+                &crewmate.id,
+                &task.id,
+                "connect_github",
+                serde_json::json!({"reason": reason}),
+            );
+            finish_task(
+                hub,
+                crewmate,
+                task,
+                Err(crate::crew::full_bypass::GITHUB_REASON.into()),
+                vec![],
+            );
+            triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            return None;
+        }
         park_task(hub, crewmate, task, TaskAction::ConnectGithub { reason });
         match wait_for_github_connect(&hub_arc, &crewmate.id, &task.id).await {
             WaitResult::Connected => task.action = None,

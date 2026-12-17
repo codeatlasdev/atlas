@@ -1283,6 +1283,51 @@ fn starting_and_stopping_agents_need_act() {
     }
 }
 
+/// Full bypass is what answering a prompt amounts to and more: a phone with only `act` cannot set it by any door
+/// (`crewmate_set_approval`, `crewmate_update`, `crewmate_create`, a group's defaults); Bypass keeps its scopes.
+#[test]
+fn setting_full_bypass_needs_approve_through_every_command_that_can_set_a_mode() {
+    use super::Scope;
+    use crate::protocol::HostCmd;
+    let scope = |cmd: Value| {
+        let c: HostCmd = serde_json::from_value(cmd).unwrap();
+        super::required_scope(&c)
+    };
+    assert_eq!(
+        scope(json!({"cmd": "crewmate_set_approval", "args": {"id": "c", "mode": "full"}})),
+        Ok(Scope::Approve)
+    );
+    for (full, other) in [
+        (
+            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "full"}}),
+            json!({"cmd": "crewmate_update", "args": {"id": "c", "approval": "bypass"}}),
+        ),
+        (
+            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "full"}}),
+            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "mode": "bypass"}}),
+        ),
+        (
+            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude", "approval": "full"}}),
+            json!({"cmd": "crewmate_create", "args": {"name": "n", "role": "r", "agent": "claude"}}),
+        ),
+        (
+            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "full"}}}),
+            json!({"cmd": "group_defaults_set", "args": {"id": "g", "defaults": {"mode": "bypass"}}}),
+        ),
+        (
+            json!({"cmd": "crew_settings_set", "args": {"default_approval": "full"}}),
+            json!({"cmd": "crew_settings_set", "args": {"default_approval": "bypass"}}),
+        ),
+        (
+            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": true}}),
+            json!({"cmd": "crew_settings_set", "args": {"allow_full_bypass": false}}),
+        ),
+    ] {
+        assert_eq!(scope(full.clone()), Ok(Scope::Approve), "{full}");
+        assert_eq!(scope(other.clone()), Ok(Scope::Act), "{other}");
+    }
+}
+
 /// Worktrees: any phone may LIST them (`read`), only `act` creates or removes one, and none of the three
 /// takes a path: `worktree_remove` and `agent_launch {worktree}` name registry ids.
 #[test]

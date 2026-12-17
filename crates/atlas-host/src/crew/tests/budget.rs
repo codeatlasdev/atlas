@@ -470,6 +470,33 @@ async fn raising_from_the_card_resumes_the_parked_task_for_the_rest_of_the_day_o
     r.client.call("shutdown", json!({})).await.ok();
 }
 
+// A limit is not a question: Full bypass does not wait to be asked to raise it. The task ends at once, as a stop does.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_full_bypass_a_limit_stops_the_task_at_once_and_never_parks_it() {
+    let r = Rig::new(ok_engine).await;
+    let id = r.engine_crewmate("claude").await;
+    r.client
+        .call("crewmate_set_approval", json!({"id": id, "mode": "full"}))
+        .await
+        .unwrap();
+    r.limit(&id, json!({"tasks_per_day": 1})).await;
+    let first = r.task(&id).await;
+    r.done(&id, &first).await;
+    let second = r.task(&id).await;
+
+    let t = r.ended(&id, &second).await;
+    assert_eq!(t["state"], "cancelled", "{t}");
+    assert_eq!(t["error_code"], "crew.budget.stopped", "{t}");
+    assert!(t["run"]["waiting_on"].is_null(), "{t}");
+    let reached = r.audit(&id, "budget_reached").await;
+    assert_eq!(
+        (reached[0]["limit"].as_str(), reached[0]["parked"].as_bool()),
+        (Some("tasks_per_day"), Some(false)),
+        "{reached:?}"
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn stopping_from_the_card_cancels_the_task_with_a_named_reason_and_tells_nobody_it_failed() {
     let r = Rig::new(ok_engine).await;

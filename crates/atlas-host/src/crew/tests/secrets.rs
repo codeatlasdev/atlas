@@ -918,6 +918,61 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
         .unwrap();
 }
 
+// Full bypass never waits: a read a rule holds is granted (and audited with the rule), a read a rule denies is still denied.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_full_bypass_a_secret_read_a_rule_holds_is_granted_and_a_deny_still_denies() {
+    let rig = rig("claude", "full").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    set(&rig.client, &rig.id, "DEPLOY_KEY", ENVY, None).await;
+    let pane = task(&rig, "t1", |_| {}).await;
+    policy(
+        &rig,
+        json!([
+            {"id": "no-deploy", "label": "no deploy keys", "match": {"tool": ["secret.read"], "paths": ["DEPLOY_*"]},
+             "effect": "deny", "reason": "deploy keys are for people"},
+            {"id": "ask-npm", "label": "ask for npm", "match": {"tool": ["secret.read"], "paths": ["NPM_*"]},
+             "effect": "hold", "reason": "publishing needs a person"},
+        ]),
+    )
+    .await;
+    let hub = hub(&rig).await;
+
+    let denied = secrets::issue(&hub, &rig.id, &pane, "DEPLOY_KEY", Via::Exec)
+        .await
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(
+        (denied.code, denied.args["rule"].as_str()),
+        ("crew.secret.denied", Some("no-deploy"))
+    );
+    let got = tokio::time::timeout(
+        Duration::from_secs(10),
+        secrets::issue(&hub, &rig.id, &pane, "NPM_TOKEN", Via::Exec),
+    )
+    .await;
+    let Ok(got) = got else {
+        panic!(
+            "the read waited for a person in Full bypass: {:?}",
+            rig.pending().await
+        );
+    };
+    got.unwrap();
+    assert!(rig.pending().await.is_empty());
+    let reads: Vec<Value> = rig
+        .audit("approval_decision")
+        .await
+        .into_iter()
+        .filter(|d| d["tool"] == "secret.read" && d["decision"] == "allow")
+        .collect();
+    assert_eq!(reads.len(), 1, "{reads:?}");
+    assert_eq!(
+        (reads[0]["source"].as_str(), reads[0]["rule"].as_str()),
+        (Some("full_bypass"), Some("ask-npm")),
+        "{:?}",
+        reads[0]
+    );
+}
+
 // A read needs no card in any mode when no rule says so (unattended work keeps working).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_secret_read_needs_no_card_in_ask_edits_or_bypass_without_a_rule() {

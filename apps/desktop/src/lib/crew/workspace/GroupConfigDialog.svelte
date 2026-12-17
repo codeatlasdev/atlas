@@ -9,6 +9,7 @@
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
+	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 	import type { CrewGroup, GroupDefaults } from "#lib/crew/groups.ts";
 	import {
 		GROUP_AUTHORS,
@@ -141,7 +142,12 @@
 	const saveDefaults = () =>
 		run(async () => {
 			const d: GroupDefaults = {};
-			if (mode === "ask" || mode === "edits" || mode === "bypass") d.mode = mode;
+			if (mode === "ask" || mode === "edits" || mode === "bypass" || mode === "full") d.mode = mode;
+			// Full bypass as what every new member starts in names its risk first, once: when it is new to the group.
+			if (d.mode === "full" && group.defaults.mode !== "full" && !(await confirmFullBypass())) {
+				mode = group.defaults.mode ?? "";
+				return;
+			}
 			if (engineKind) d.engine = { kind: engineKind, ...(model.trim() ? { model: model.trim() } : {}) };
 			if (authorList.length) d.authors = authorList;
 			await setGroupDefaults(hostKey, group.id, d);
@@ -265,6 +271,9 @@
 					<option value="ask">{m.crew_permission_mode_ask()}</option>
 					<option value="edits">{m.crew_permission_mode_edits()}</option>
 					<option value="bypass">{m.crew_permission_mode_bypass()}</option>
+					{#if crew.policyOf(hostKey).allow_full_bypass || mode === "full"}
+						<option value="full">{m.fullbypass_mode_name()}</option>
+					{/if}
 				</select>
 			</label>
 			<label class="row">

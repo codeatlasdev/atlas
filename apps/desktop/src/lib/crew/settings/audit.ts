@@ -281,13 +281,15 @@ export function auditSummary(e: AuditEntry): string {
 						? m.crew_settings_audit_answer_grant()
 						: e.source === "rail"
 							? m.crew_settings_audit_answer_rail()
-							: e.source === "timeout"
-								? answerer("none")
-								: e.source === "policy" && e.rule
-									? m.crew_settings_audit_actor_policy({ rule: e.rule })
-									: e.actor?.kind === "person"
-										? actorText(e.actor)
-										: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
+							: e.source === "full_bypass"
+								? m.crew_settings_audit_answer_full_bypass()
+								: e.source === "timeout"
+									? answerer("none")
+									: e.source === "policy" && e.rule
+										? m.crew_settings_audit_actor_policy({ rule: e.rule })
+										: e.actor?.kind === "person"
+											? actorText(e.actor)
+											: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
 			if (e.source === "timeout") return m.crew_settings_audit_decision_timed_out({ tool, answer });
 			switch (e.decision) {
 				case "allow":

@@ -37,8 +37,18 @@ pub(super) async fn run_one_conversational(
     else {
         return;
     };
-    // An engine with a system prompt of its own gets the rules there and only the request as the conversation.
-    let (standing, full_prompt) = if engine::takes_system_prompt(&engine_cfg.kind) {
+    // An engine with a system prompt of its own gets the rules there and only the request as the conversation: claude at every
+    // run; omp only when this task's first turn starts its session, since omp keeps the system prompt a session began with (the
+    // session a `continue` task starts from, or an inherited one, carries an earlier task's).
+    let in_system = match engine::system_prompt(&engine_cfg.kind) {
+        Some("every") => true,
+        Some("new_session") => {
+            let s = stored_session(hub, crewmate, &task);
+            s.session_id.is_none() && s.session_file.is_none()
+        }
+        _ => false,
+    };
+    let (standing, full_prompt) = if in_system {
         (standing, request)
     } else {
         (String::new(), full_prompt)

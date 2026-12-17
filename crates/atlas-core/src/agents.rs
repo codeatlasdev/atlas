@@ -55,6 +55,13 @@ pub struct AgentDef {
     /// task starts a new conversation instead of writing the same one.
     #[serde(default)]
     pub fork: Option<String>,
+    /// How a headless crewmate of this agent takes the task's standing rules as a system prompt of its own, apart from the
+    /// conversation a compaction summary restates (#1065): `every`, at every invocation, a resumed one included (claude
+    /// `--append-system-prompt`); `new_session`, only in a session it starts, which keeps that system prompt for good and
+    /// ignores a new one on resume (omp, recorded in atlas-host's `crew/engine/testdata/omp_append_system_prompt.json`);
+    /// `None`: the rules are in the prompt.
+    #[serde(default)]
+    pub system_prompt: Option<String>,
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
     /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
     pub reports_usd: bool,

@@ -759,8 +759,9 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         tmp.path(),
         "omp",
         &format!(
-            "echo \"$@\" >> '{}'\nFAKE_OMP_PROMPT_FILE='{}' exec node '{}' \"$@\"",
-            tmp.path().join("args").display(),
+            // One file per run, its arguments NUL-separated: an argument may span lines (the system prompt of a new session).
+            "d='{}'; n=$(ls \"$d\" | grep -c '^args\\.'); printf '%s\\0' \"$@\" > \"$d/args.$n\"\nFAKE_OMP_PROMPT_FILE='{}' exec node '{}' \"$@\"",
+            tmp.path().display(),
             prompt_file.display(),
             mjs.display()
         ),
@@ -825,13 +826,23 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         done["result"].as_str().unwrap().contains("ran: echo hi"),
         "{done}"
     );
-    let args = std::fs::read_to_string(tmp.path().join("args")).unwrap();
-    let runs: Vec<&str> = args.lines().collect();
-    assert_eq!(runs.len(), 2, "{args}");
-    assert!(!runs[0].contains("--resume"), "{args}");
+    let run = |n: usize| -> Option<Vec<String>> {
+        let raw = std::fs::read(tmp.path().join(format!("args.{n}"))).ok()?;
+        Some(
+            raw.split(|b| *b == 0)
+                .filter(|a| !a.is_empty())
+                .map(|a| String::from_utf8_lossy(a).into_owned())
+                .collect(),
+        )
+    };
+    let runs: Vec<Vec<String>> = (0..).map_while(run).collect();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(!runs[0].iter().any(|a| a == "--resume"), "{runs:?}");
     assert!(
-        runs[1].contains("--resume /s.jsonl"),
-        "the pinned session continues: {args}"
+        runs[1]
+            .windows(2)
+            .any(|w| w[0] == "--resume" && w[1] == "/s.jsonl"),
+        "the pinned session continues: {runs:?}"
     );
     assert!(
         std::fs::read_to_string(&prompt_file)

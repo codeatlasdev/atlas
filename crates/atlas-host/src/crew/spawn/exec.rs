@@ -51,8 +51,19 @@ fn pinned_path(dirs: &[&str]) -> String {
 }
 
 /// `argv[0]` found in `dirs` (an allowed bare name, checked by `validate`); the server's `atlas`, which `validate` only
-/// lets through as the gate's line, is the path it names.
-fn resolve(dirs: &[&str], bin: &str) -> io::Result<String> {
+/// lets through as the gate's line, and the capture runtime's Node (`capture_node`, which `validate` only lets through as
+/// the runner's line), are the paths they name. A runtime without its Node is `NotFound`, never another `node`.
+fn resolve(dirs: &[&str], bin: &str, capture_node: &str) -> io::Result<String> {
+    if bin == capture_node {
+        return if std::path::Path::new(bin).is_file() {
+            Ok(bin.to_string())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{bin} is not installed (run atlas crew browsers install)"),
+            ))
+        };
+    }
     if bin == super::layout::ATLAS_BIN {
         return Ok(bin.to_string());
     }
@@ -82,7 +93,7 @@ pub fn spawn_as(req: &SpawnReq, ids: Ids, home: &str) -> io::Result<Started> {
 pub struct Where<'a> {
     pub engines: &'a [&'a str],
     pub cm_root: &'a str,
-    /// The capture runtime: `node <capture>/runner.mjs` is the one program besides an engine that may start.
+    /// The capture runtime: its own Node on `<capture>/runner.mjs` is the one program besides an engine that may start.
     pub capture: &'a str,
     /// The shared `RUSTUP_HOME` ([`super::layout::RUSTUP_HOME`]) every process gets, read-only for the crewmate.
     pub rustup_home: &'a str,
@@ -166,7 +177,7 @@ pub fn spawn_confined(
     let dirs = w.engines;
     check_spawn_in(w.cm_root, w.capture, req)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
-    let program = resolve(dirs, &req.argv[0])?;
+    let program = resolve(dirs, &req.argv[0], &super::layout::capture_node(w.capture))?;
     let mut cmd = Command::new(&program);
     cmd.arg0(&req.argv[0]).args(&req.argv[1..]).env_clear();
     cmd.env("PATH", pinned_path(dirs))
@@ -791,11 +802,16 @@ mod tests {
     fn the_servers_atlas_is_started_by_its_path_and_a_bare_name_by_the_pinned_directories() {
         let dirs = ["/nonexistent/engines"];
         assert_eq!(
-            resolve(&dirs, crate::crew::spawn::layout::ATLAS_BIN).unwrap(),
+            resolve(
+                &dirs,
+                crate::crew::spawn::layout::ATLAS_BIN,
+                "/nonexistent/node"
+            )
+            .unwrap(),
             crate::crew::spawn::layout::ATLAS_BIN
         );
-        assert!(resolve(&dirs, "atlas").is_err());
-        assert!(resolve(&dirs, "/usr/local/bin/atlas").is_err());
+        assert!(resolve(&dirs, "atlas", "/nonexistent/node").is_err());
+        assert!(resolve(&dirs, "/usr/local/bin/atlas", "/nonexistent/node").is_err());
     }
 
     const USER: &str = "atlas-cm-3f2a9c1e5b7d";

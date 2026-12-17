@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { plan } from "./plan.ts";
-import { workspaceMeta } from "./run.ts";
+import { argvOf, workspaceMeta } from "./run.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "checks-run-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,4 +67,26 @@ describe("the planned doctests run where the old command failed", () => {
 			expect(r.code, `${c.cmd}\n${r.out}`).toBe(0);
 		}
 	}, SLOW);
+});
+
+// Incident (2026-12-16): the gate of several worktrees and agents ran at once, each with a cargo build and a 12-worker
+// desktop suite, outside the heavy queue, and froze a 24 GB laptop. A heavy check queues on a dev machine; the marker
+// rides along so the desktop suite inside it uses this slot instead of queueing again.
+describe("a heavy check waits its turn in the machine-wide heavy queue", () => {
+	const nextest = { id: "nextest", cmd: "cargo nextest run --workspace --locked", heavy: true };
+	test("on a dev machine with atlas, the heavy check runs behind `atlas run --heavy`, marked as a heavy job", () => {
+		expect(argvOf(nextest, "/bin/bash", {}, "/u/.atlas/bin/atlas")).toEqual([
+			"/u/.atlas/bin/atlas", "run", "--heavy", "--label", "check:nextest", "--",
+			"env", "ATLAS_HEAVY_JOB=1", "/bin/bash", "-c", "cargo nextest run --workspace --locked",
+		]);
+	});
+	test("a light check, a GitHub Actions runner, a machine without atlas, and a gate already inside a heavy job run the command as is", () => {
+		const plain = ["/bin/bash", "-c", nextest.cmd];
+		expect(argvOf({ ...nextest, heavy: false }, "/bin/bash", {}, "/a")).toEqual(plain);
+		expect(argvOf(nextest, "/bin/bash", { GITHUB_ACTIONS: "true" }, "/a")).toEqual(plain);
+		// Coding agents set CI=true in their shells: they are the ones that must queue.
+		expect(argvOf(nextest, "/bin/bash", { CI: "true" }, "/a")[0]).toBe("/a");
+		expect(argvOf(nextest, "/bin/bash", {}, null)).toEqual(plain);
+		expect(argvOf(nextest, "/bin/bash", { ATLAS_HEAVY_JOB: "1" }, "/a")).toEqual(plain);
+	});
 });

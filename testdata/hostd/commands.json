@@ -283,6 +283,7 @@
     "crew_engine_status": {
       "optional": [
         "crewmate",
+        "engine",
         "refresh"
       ],
       "required": []
@@ -768,6 +769,7 @@
         "attachments",
         "command_id",
         "dictated",
+        "follow_up_of",
         "tz",
         "ui"
       ],
@@ -793,6 +795,13 @@
       "required": [
         "id",
         "upload"
+      ]
+    },
+    "crewmate_trigger_run": {
+      "optional": [],
+      "required": [
+        "id",
+        "trigger"
       ]
     },
     "crewmate_triggers_set": {

@@ -10,6 +10,8 @@
 //! | Crewmate        | another crewmate's task finishes with a matching state     |
 //! | Service    | a service log indicates `failed` or `recovered`       |
 //!
+//! The owner can also run one by hand (`manual`, "Run now"), through the same gate.
+//!
 //! Every source hands what happened to [`gate::gate`] and nothing else enqueues a trigger's task: dedupe keys,
 //! cooldowns, hourly caps, the missed-run policy and the queue cap hold for all of them (`gate` has the order).
 //!
@@ -22,7 +24,9 @@ mod file_watch;
 pub(crate) mod gate;
 mod github;
 pub(crate) mod github_events;
+pub(crate) mod github_filter;
 pub(crate) mod github_hook;
+pub(crate) mod manual;
 pub(crate) mod service;
 pub(crate) mod webhook;
 
@@ -74,6 +78,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             authors,
             handle,
             assignee,
+            filters,
             ..
         } => {
             if repo.is_empty() {
@@ -97,6 +102,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 }
             }
             check_authors(authors)?;
+            github_filter::validate(filters)?;
             if events.iter().any(|e| e == "issue_assigned")
                 && assignee
                     .as_deref()

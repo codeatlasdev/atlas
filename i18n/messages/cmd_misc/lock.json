@@ -69,6 +69,7 @@
     "cmd_misc_heavy_hold_load": "4bc0c2983809",
     "cmd_misc_heavy_hold_memory": "52acc3d3f227",
     "cmd_misc_heavy_hold_waiting": "1e9a6736309f",
+    "cmd_misc_heavy_hold_waiting_memory": "7612982cf562",
     "cmd_misc_heavy_interrupted_gates": "41e959b4965a",
     "cmd_misc_heavy_interrupted_queued": "dce94e3dddfa",
     "cmd_misc_heavy_not_started_deadline": "225a860c3c28",

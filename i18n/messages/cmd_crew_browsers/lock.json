@@ -1,0 +1,29 @@
+{
+  "pt-BR": {
+    "cmd_crew_browsers_capture_ready": "bcc1d4ee9ce2",
+    "cmd_crew_browsers_fail_apt_install": "47b6ef74d9a4",
+    "cmd_crew_browsers_fail_apt_lock": "b12aa22ca878",
+    "cmd_crew_browsers_fail_apt_update": "876a0a968f69",
+    "cmd_crew_browsers_fail_capture_dir": "476ecd510f1b",
+    "cmd_crew_browsers_fail_disk": "236ab17248a6",
+    "cmd_crew_browsers_fail_install_deps": "6e3eb2df9a8d",
+    "cmd_crew_browsers_fail_node_arch": "7a3d73161e5c",
+    "cmd_crew_browsers_fail_node_checksum": "cb18f9ffe59d",
+    "cmd_crew_browsers_fail_node_download": "567ff535220a",
+    "cmd_crew_browsers_fail_node_file": "596d55f6aeed",
+    "cmd_crew_browsers_fail_node_no_downloader": "19a6128b43ee",
+    "cmd_crew_browsers_fail_node_wont_run": "1564b7505d1b",
+    "cmd_crew_browsers_fail_npm_ci": "69a0431c8184",
+    "cmd_crew_browsers_fail_playwright_install": "2f261f4edd93",
+    "cmd_crew_browsers_fail_write_file": "2516eb4cef76",
+    "cmd_crew_browsers_ready": "e4b3463dcc25",
+    "cmd_crew_browsers_step_apt": "f13129e8717e",
+    "cmd_crew_browsers_step_apt_update": "7466150e6041",
+    "cmd_crew_browsers_step_deps": "ab4b8e1df204",
+    "cmd_crew_browsers_step_deps_ready": "49e3c0f478bf",
+    "cmd_crew_browsers_step_dir": "2bdccc74e6c6",
+    "cmd_crew_browsers_step_download": "ce1caa01b7ad",
+    "cmd_crew_browsers_step_node": "5f3eaf58fdb2",
+    "cmd_crew_browsers_step_npm": "38a38353c251"
+  }
+}

@@ -64,6 +64,7 @@ fn cfg_of(t: &Trigger) -> Cfg {
         authors: authors.clone(),
         handle: "crew".into(),
         assignee: None,
+        filters: Vec::new(),
         own_login: "bot".into(),
     }
 }

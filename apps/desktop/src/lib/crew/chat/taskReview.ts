@@ -35,3 +35,31 @@ export function hiddenFiles(review: TaskReview): number {
 export function settledReview(t: { state: string; review?: TaskReview }): TaskReview | undefined {
 	return t.state === "done" || t.state === "failed" || t.state === "cancelled" ? t.review : undefined;
 }
+
+/** The browser, viewport width and theme a capture was taken with. */
+export interface CaptureParts {
+	engine: "chromium" | "webkit" | "firefox";
+	width: number;
+	theme: "light" | "dark";
+}
+
+/**
+ * What a capture's file name says: the runner writes `<engine>-<width>[px]-<theme>.png` (`-2` and so on when a name
+ * repeats). `null` for any other name (a file the agent attached some other way), which is then shown as it is.
+ */
+export function captureParts(name: string): CaptureParts | null {
+	const hit = /^(chromium|webkit|firefox)-(\d{2,5})(?:px)?-(light|dark)(?:-\d+)?\.[a-z0-9]+$/i.exec(name);
+	if (!hit) return null;
+	return {
+		engine: hit[1].toLowerCase() as CaptureParts["engine"],
+		width: Number(hit[2]),
+		theme: hit[3].toLowerCase() as CaptureParts["theme"],
+	};
+}
+
+const ENGINE_NAMES = { chromium: "Chromium", webkit: "WebKit", firefox: "Firefox" } as const;
+
+/** The brand spelling of a browser engine (proper names, not translated). */
+export function engineName(engine: CaptureParts["engine"]): string {
+	return ENGINE_NAMES[engine];
+}

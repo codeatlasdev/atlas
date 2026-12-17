@@ -1,7 +1,7 @@
 //! The capture runner as the crewmate (#693), through a real spawn helper (`spawn::testing`): hostd's client, the helper's
 //! validation and spawn, the pipe, the limit, the proxy and the copy out of the crewmate's tree are the real code; the
-//! runner is a shell script standing in for `node runner.mjs` (installed as the rig's `node`, which the helper starts only
-//! for the runner of the capture runtime), and the crewmate's user is the current one. That the process runs as a *different*
+//! runner is a shell script standing in for `node runner.mjs` (installed as the capture runtime's own `node/bin/node`, which the
+//! helper starts only for the runner of the capture runtime), and the crewmate's user is the current one. That the process runs as a *different*
 //! uid is the root tests' and the real-systemd end-to-end test's (`scripts/crew-e2e.sh`, "capture runs as the crewmate").
 
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ fn world(script: &str) -> (Rig, Reach) {
     let r = rig();
     std::fs::create_dir_all(r.capture_dir()).unwrap();
     std::fs::write(r.capture_dir().join("runner.mjs"), "// the runner\n").unwrap();
-    r.engine("node", &fake_node(script));
+    r.capture_node(&fake_node(script));
     let uid = atlas_core::sys::euid();
     let reach = Reach {
         uid,
@@ -237,6 +237,28 @@ async fn a_server_without_the_runtime_says_where_it_looked() {
         .await
         .unwrap_err();
     assert!(e.contains("no server of yours"), "{e}");
+    *guard::TEST_TABLES.lock() = None;
+}
+
+// A runtime that has the runner and no Node of its own (installed before the pinned Node, or half done) is not run with
+// whatever `node` the server has: it says where the Node should be and what to run. The rig's engine directory has a
+// `node` that would succeed, which is exactly what must not be used.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runtime_without_its_own_node_is_not_run_with_the_servers_node() {
+    let _lock = TEST_LOCK.lock().await;
+    *TEST_RUNNER.lock() = None;
+    let (r, reach) = world("exit 0");
+    r.engine("node", "echo this is the server's node >&2; exit 0");
+    std::fs::remove_file(layout::capture_node(&r.capture_dir().to_string_lossy())).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    own_server(5173, &reach);
+    let e = run(tmp.path(), &spec_for(5173, &reach), tmp.path())
+        .await
+        .unwrap_err();
+    assert!(
+        e.contains("browsers are not installed") && e.contains("node/bin/node"),
+        "{e}"
+    );
     *guard::TEST_TABLES.lock() = None;
 }
 

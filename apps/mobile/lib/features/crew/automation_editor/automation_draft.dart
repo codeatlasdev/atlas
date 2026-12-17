@@ -34,6 +34,52 @@ enum AutomationKind {
   };
 }
 
+/// The fields a rule of a GitHub automation can test, and the operators each takes (hostd refuses any other:
+/// `triggers/github_filter.rs`). The words for them are in the catalog (`GithubFields`).
+const githubRuleFields = <String, List<String>>{
+  'labels': ['any_of', 'none_of'],
+  'author': ['is_one_of', 'none_of'],
+  'title': ['contains', 'starts_with'],
+  'draft': ['is'],
+  'head_branch': ['starts_with', 'is_one_of'],
+  'base_branch': ['is_one_of', 'starts_with'],
+};
+
+/// One rule as typed: the alternatives of its value are separated by commas.
+class GithubRuleDraft {
+  GithubRuleDraft({
+    this.field = 'labels',
+    this.op = 'any_of',
+    String value = '',
+  }) : value = TextEditingController(text: value);
+
+  /// A rule as hostd sends it (`value` is a list, or one string from another client).
+  factory GithubRuleDraft.fromJson(Map<String, dynamic> j) {
+    final v = j['value'];
+    return GithubRuleDraft(
+      field: j['field'] as String? ?? 'labels',
+      op: j['op'] as String? ?? 'any_of',
+      value: v is List ? v.join(', ') : '${v ?? ''}',
+    );
+  }
+
+  String field;
+  String op;
+  final TextEditingController value;
+
+  List<String> get values => [
+    for (final v in value.text.split(','))
+      if (v.trim().isNotEmpty) v.trim(),
+  ];
+
+  /// Every rule has a value, and a draft rule is `true` or `false`.
+  bool get valid => field == 'draft'
+      ? values.length == 1 && (values[0] == 'true' || values[0] == 'false')
+      : values.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {'field': field, 'op': op, 'value': values};
+}
+
 class AutomationDraft {
   AutomationDraft(this.existing) {
     final ex = existing;
@@ -62,6 +108,16 @@ class AutomationDraft {
       githubEvents
         ..clear()
         ..addAll(events);
+      final rules = switch (ex!.kind) {
+        GithubTrigger(:final extra) => extra['filters'],
+        _ => null,
+      };
+      if (rules is List) {
+        githubRules.addAll([
+          for (final r in rules)
+            if (r is Map) GithubRuleDraft.fromJson(r.cast<String, dynamic>()),
+        ]);
+      }
     }
 
     if (ex?.kind case FileTrigger(:final path, :final glob)) {
@@ -108,6 +164,7 @@ class AutomationDraft {
   // GitHub
   final githubRepo = TextEditingController();
   final githubEvents = <String>{'pr_opened'};
+  final githubRules = <GithubRuleDraft>[];
 
   // File
   final filePath = TextEditingController();
@@ -137,6 +194,9 @@ class AutomationDraft {
     customCron.dispose();
     intervalMinutes.dispose();
     githubRepo.dispose();
+    for (final r in githubRules) {
+      r.value.dispose();
+    }
     filePath.dispose();
     fileGlob.dispose();
     fromCrewmate.dispose();
@@ -208,10 +268,13 @@ class AutomationDraft {
         repo: githubRepo.text.trim(),
         events: githubEvents.toList(),
         // What the sheet has no control for comes back untouched (see GithubTrigger.extra).
-        extra: switch (existing?.kind) {
-          GithubTrigger(:final extra) => extra,
-          _ => const {},
-        },
+        extra: {
+          ...switch (existing?.kind) {
+            GithubTrigger(:final extra) => extra,
+            _ => const <String, dynamic>{},
+          },
+        }..remove('filters'),
+        filters: [for (final r in githubRules) r.toJson()],
       ),
       AutomationKind.file => FileTrigger(
         path: filePath.text.trim(),
@@ -237,7 +300,9 @@ class AutomationDraft {
         useCustomCron ? customCron.text.trim().isNotEmpty : days.isNotEmpty,
       AutomationKind.interval => true,
       AutomationKind.github =>
-        githubRepo.text.trim().isNotEmpty && githubEvents.isNotEmpty,
+        githubRepo.text.trim().isNotEmpty &&
+            githubEvents.isNotEmpty &&
+            githubRules.every((r) => r.valid),
       AutomationKind.file => filePath.text.trim().isNotEmpty,
       AutomationKind.crewmate => fromCrewmate.text.trim().isNotEmpty,
       AutomationKind.service => service.text.trim().isNotEmpty,

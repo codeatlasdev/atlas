@@ -99,6 +99,12 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
     Ok(json!({}))
 }
 
+/// `CrewmateTriggerRun`: the owner starts one automation now, through the start gate (`triggers::manual`). `{task_id}`.
+pub(crate) fn run_trigger(hub: &Hub, id: String, trigger: String) -> Result<Value, Failure> {
+    let task_id = triggers::manual::run_now(hub, &id, &trigger)?;
+    Ok(json!({ "task_id": task_id }))
+}
+
 /// The fields of a trigger that are its limits (`store::Gate`).
 const GATE_KEYS: [&str; 5] = [
     "cooldown_s",

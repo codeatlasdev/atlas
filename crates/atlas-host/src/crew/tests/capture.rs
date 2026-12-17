@@ -92,6 +92,57 @@ async fn the_capture_tool_round_trip_through_a_real_hostd_attaches_every_shot() 
     );
 }
 
+// Dogfood round 3 (B-G3): the tool said the screenshots were "attached to the task" and named a path in the agent's
+// work dir that did not exist until the next start, so the agent ran `find` and read a log to look for its own images
+// (6 steps, 3 approval cards for one capture) and finally said it could not open them. The answer's `path` must be a
+// file that is already there, in the work dir the agent runs in, with the very bytes the task kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_shot_the_agent_is_told_of_is_already_a_file_in_its_work_dir() {
+    let _g = capture::TEST_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    use_runner(
+        &fake_runner(tmp.path(), &full_report(&[])),
+        atlas_core::scaling::HANG,
+    );
+    let client = super::fixture::daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Cap3").await;
+    let pane = crate::crew::pane::key(&id, &log_live_task(&dir, &id, "task9"));
+    // A running task has its checkout (prepared when it started).
+    let work = crate::crew::project::task_tree(&dir, &id, Some("task9"), None);
+    std::fs::create_dir_all(&work).unwrap();
+
+    let (status, v) =
+        post_capture(&dir, &id, &pane, json!({"url": "http://localhost:3000/"})).await;
+    clear_runner();
+    assert!(status.contains("200"), "{status} {v}");
+
+    let kept =
+        crate::crew::attachments::task_dir(&crate::crew::store::CrewStore::new(&dir), &id, "task9");
+    for s in v["shots"].as_array().unwrap() {
+        let path = s["path"].as_str().expect("every shot names its file");
+        assert!(
+            !path.starts_with('/'),
+            "relative to the agent's cwd: {path}"
+        );
+        let name = s["name"].as_str().unwrap();
+        assert_eq!(
+            std::fs::read(work.join(path)).unwrap_or_else(|e| panic!("{path} is not there: {e}")),
+            std::fs::read(kept.join(name)).unwrap(),
+            "the agent's copy is the task's copy"
+        );
+    }
+    assert!(
+        v["note"].as_str().is_some_and(|n| n.contains("path")),
+        "the answer says where the files are and that they are attached: {v}"
+    );
+    // The screenshots are the person's, not the repository's: `git add -A` never takes them.
+    assert_eq!(
+        std::fs::read_to_string(work.join(".atlas/attachments/.gitignore")).unwrap(),
+        "*\n"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn through_hostd_a_missing_combination_and_a_bad_request_are_errors_the_agent_reads() {
     let _g = capture::TEST_LOCK.lock().await;

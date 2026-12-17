@@ -1,0 +1,22 @@
+{
+  "pt-BR": {
+    "mobile_crew_filters_add": "0eae804ec828",
+    "mobile_crew_filters_ci_poll_hint": "6f6911570952",
+    "mobile_crew_filters_field_author": "ffce3a925d4e",
+    "mobile_crew_filters_field_base_branch": "d2ef5c4a412c",
+    "mobile_crew_filters_field_draft": "0f80d38c4314",
+    "mobile_crew_filters_field_head_branch": "71423869ac6b",
+    "mobile_crew_filters_field_labels": "61538847fbe0",
+    "mobile_crew_filters_field_title": "4be9d4f1daab",
+    "mobile_crew_filters_hint": "8cd5b9332dc1",
+    "mobile_crew_filters_op_any_of": "b833259d1052",
+    "mobile_crew_filters_op_contains": "dde0e3dc0ad9",
+    "mobile_crew_filters_op_is": "a6d5ad455d80",
+    "mobile_crew_filters_op_is_one_of": "47f3f56c6996",
+    "mobile_crew_filters_op_none_of": "f6f4867f95f9",
+    "mobile_crew_filters_op_starts_with": "2cdc03f0c799",
+    "mobile_crew_filters_remove": "7558e5052972",
+    "mobile_crew_filters_title": "2f82efc216d7",
+    "mobile_crew_filters_value_hint": "cf008224bc29"
+  }
+}

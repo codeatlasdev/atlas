@@ -1,0 +1,20 @@
+{
+	"mobile_crew_filters_add": "Phone editor: button that adds one filter rule to a GitHub automation",
+	"mobile_crew_filters_ci_poll_hint": "Phone editor: hint shown when CI fails or CI passes is chosen in a GitHub automation",
+	"mobile_crew_filters_field_author": "Phone editor, filter rule field: who opened the issue or PR",
+	"mobile_crew_filters_field_base_branch": "Phone editor, filter rule field: the branch a PR merges into",
+	"mobile_crew_filters_field_draft": "Phone editor, filter rule field: whether the PR is a draft",
+	"mobile_crew_filters_field_head_branch": "Phone editor, filter rule field: the branch a PR comes from",
+	"mobile_crew_filters_field_labels": "Phone editor, filter rule field: labels of the issue or PR",
+	"mobile_crew_filters_field_title": "Phone editor, filter rule field: title of the issue or PR",
+	"mobile_crew_filters_hint": "Phone editor: hint under the filter rules of a GitHub automation",
+	"mobile_crew_filters_op_any_of": "Phone editor, filter rule operator: at least one value is among the labels",
+	"mobile_crew_filters_op_contains": "Phone editor, filter rule operator: the text contains one of the values",
+	"mobile_crew_filters_op_is": "Phone editor, filter rule operator: equals true or false",
+	"mobile_crew_filters_op_is_one_of": "Phone editor, filter rule operator: equals one of the values",
+	"mobile_crew_filters_op_none_of": "Phone editor, filter rule operator: none of the values matches",
+	"mobile_crew_filters_op_starts_with": "Phone editor, filter rule operator: the text starts with one of the values",
+	"mobile_crew_filters_remove": "Phone editor: tooltip of the button that removes one filter rule",
+	"mobile_crew_filters_title": "Label of the filter rules of a GitHub automation in the phone's automation editor",
+	"mobile_crew_filters_value_hint": "Phone editor: placeholder of the value of a filter rule"
+}

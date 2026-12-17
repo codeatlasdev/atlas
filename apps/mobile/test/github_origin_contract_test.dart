@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 
 // Contract: a task from GitHub keeps its `origin`, and a GitHub automation round-trips every field
@@ -59,6 +60,38 @@ void main() {
     expect(parsed, isA<GithubTrigger>());
     expect(parsed.toJson(), kind);
   });
+
+  // #1061: the editor shows the rules hostd stored and sends them back as lists; an edit that removes them sends none.
+  test(
+    'the editor reads, edits and writes back the rules of a GitHub trigger',
+    () {
+      final kind = (fixture['trigger'] as Map)['kind'] as Map<String, dynamic>;
+      final trigger = Trigger(
+        id: 'gh',
+        kind: TriggerKind.fromJson(kind),
+        enabled: true,
+        prompt: 'p',
+      );
+      final draft = AutomationDraft(trigger);
+      expect(draft.githubRules.map((r) => (r.field, r.op, r.value.text)), [
+        ('labels', 'any_of', 'area: crew'),
+        ('head_branch', 'starts_with', 'fix/'),
+      ]);
+      expect(draft.buildKind().toJson(), kind);
+
+      draft.githubRules.first.value.text = 'area: crew, bug';
+      final sent = draft.buildKind().toJson()['filters'] as List;
+      expect((sent.first as Map)['value'], ['area: crew', 'bug']);
+
+      draft.githubRules.first.value.text = ' ';
+      expect(draft.valid, isFalse);
+
+      draft.githubRules.clear();
+      final cleared = draft.buildKind().toJson();
+      expect(cleared.containsKey('filters'), isFalse);
+      expect(cleared['authors'], ['owner', 'member']);
+    },
+  );
 
   test('the new events read as sentences, not as raw keys', () {
     String d(List<String> e) =>

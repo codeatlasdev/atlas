@@ -206,7 +206,7 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// Where the rig's capture runtime lives (the helper lets `node` run `runner.mjs` from here only).
+    /// Where the rig's capture runtime lives (the helper lets its own `node/bin/node` run `runner.mjs` from here only).
     pub fn capture_dir(&self) -> PathBuf {
         PathBuf::from(&self.capture)
     }
@@ -239,6 +239,15 @@ impl Rig {
             capture_dir: self.capture_dir(),
             rustup_home: self.rustup_home(),
         }
+    }
+
+    /// Install `script` as the capture runtime's own Node (`<capture dir>/node/bin/node`), the one program the helper
+    /// starts for the runner.
+    pub fn capture_node(&self, script: &str) {
+        let bin = PathBuf::from(super::layout::capture_node(&self.capture));
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// Install a fake engine `name`: a shell script run as the child.

@@ -13,6 +13,7 @@ use super::outcome::{
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::{recovered_wait, resume_prompt};
 use super::summary::maybe_summarize;
+use crate::crew::full_bypass::{self, Card};
 use crate::crew::store::{Crewmate, EngineConfig, Task, TaskState};
 use crate::crew::{engine, now_s, pane, triggers};
 use crate::server::Hub;
@@ -175,7 +176,7 @@ pub(super) async fn run_one_conversational(
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
     if waiting {
         let action = task.action.clone().expect("recovered_wait has an action");
-        answer_action_turn(&turn, &mut task, &action).await;
+        answer_action_turn(&turn, &mut task, &action, None).await;
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
@@ -220,10 +221,26 @@ pub(super) async fn run_one_conversational(
             let action = super::cards::parse(hub, crewmate, &task, &reply);
             match (action, hub.crew.hub_arc()) {
                 (Some(action), Some(_)) => {
-                    // Parked on a person: the slot goes back so another crewmate's agent can run meanwhile.
-                    drop(slot.take());
-                    park_task(hub, crewmate, &mut task, action.clone());
-                    answer_action_turn(&turn, &mut task, &action).await;
+                    match full_bypass::answers_card(hub, crewmate, &task, &action) {
+                        // Full bypass asks nobody and the agent has asked enough: what it said is the result.
+                        Card::Finish => {
+                            let said = super::action::visible_reply(&reply);
+                            finish_turn(&turn, &mut task, Some((said, env)), &mut slot).await
+                        }
+                        card => {
+                            // Parked on a person, or answered at once (Full bypass): the slot goes back, so another
+                            // crewmate's agent can run meanwhile.
+                            drop(slot.take());
+                            let answered = match card {
+                                Card::Answer(a) => Some(a),
+                                _ => {
+                                    park_task(hub, crewmate, &mut task, action.clone());
+                                    None
+                                }
+                            };
+                            answer_action_turn(&turn, &mut task, &action, answered).await;
+                        }
+                    }
                 }
                 _ => finish_turn(&turn, &mut task, Some((reply, env)), &mut slot).await,
             }
@@ -628,11 +645,13 @@ impl Turn<'_> {
     }
 }
 
-/// Wait for the user's answer to `action` (the task is parked), then run it as the next turn.
+/// Wait for the user's answer to `action` (the task is parked), then run it as the next turn. `answered`: Full bypass
+/// already answered it (`full_bypass::answers_card`): nothing is parked and nobody is waited for.
 async fn answer_action_turn(
     turn: &Turn<'_>,
     task: &mut Task,
     action: &crate::crew::store::TaskAction,
+    mut answered: Option<String>,
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
     let Some(hub_arc) = hub.crew.hub_arc() else {
@@ -642,14 +661,21 @@ async fn answer_action_turn(
     // An agent may ask again after an answer (a remote agent with two interrupts, an agent with a second question): the
     // turn that carried the answer can park the task on the next card, as often as it asks.
     loop {
-        let Some(follow_up) = resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await
-        else {
-            finish_unanswered(hub, crewmate, task);
-            return;
+        let follow_up = match answered.take() {
+            Some(automatic) => automatic,
+            None => {
+                let Some(follow_up) =
+                    resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await
+                else {
+                    finish_unanswered(hub, crewmate, task);
+                    return;
+                };
+                // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
+                // picked. The task is running from this moment, for every client (#524).
+                answer_accepted(hub, crewmate, task, &action, &follow_up);
+                follow_up
+            }
         };
-        // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
-        // picked. The task is running from this moment, for every client (#524).
-        answer_accepted(hub, crewmate, task, &action, &follow_up);
         // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
         // it on a card first, and a stop there ends the task.
         if !super::budget::before_turn(hub, crewmate, task).await {
@@ -672,12 +698,23 @@ async fn answer_action_turn(
             super::suspend::After::Parked | super::suspend::After::Ended => return,
         }
         match ran {
+            // `actions: false` drops the card first (`cards::parse`), then Full bypass answers what is left at once.
             Ok(reply2) => match super::cards::parse(hub, crewmate, task, &reply2.0) {
-                Some(next) => {
-                    drop(slot.take());
-                    park_task(hub, crewmate, task, next.clone());
-                    action = next;
-                }
+                Some(next) => match full_bypass::answers_card(hub, crewmate, task, &next) {
+                    Card::Finish => {
+                        let said = super::action::visible_reply(&reply2.0);
+                        finish_turn(turn, task, Some((said, reply2.1)), &mut slot).await;
+                        return;
+                    }
+                    card => {
+                        drop(slot.take());
+                        match card {
+                            Card::Answer(a) => answered = Some(a),
+                            _ => park_task(hub, crewmate, task, next.clone()),
+                        }
+                        action = next;
+                    }
+                },
                 None => {
                     finish_turn(turn, task, Some(reply2), &mut slot).await;
                     return;

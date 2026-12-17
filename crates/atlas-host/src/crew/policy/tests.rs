@@ -172,8 +172,11 @@ fn destructive_commands_are_held_through_every_wrapper() {
             ("find . -exec rm -rf {} \\;", h),
             ("git reset --hard", h),
             ("git clean -fd", h),
-            // Not path aware: the shipped rule holds any recursive remove, the person says yes to a build folder.
-            ("rm -rf ./build", h),
+            // Path aware since #1296: a recursive remove of a folder in the work tree is cleanup, not data loss; a path that
+            // leaves it, or the tree itself, is held.
+            ("rm -rf ./build", None),
+            ("rm -rf ./build ../x", h),
+            ("rm -rf .", h),
         ],
     );
 }

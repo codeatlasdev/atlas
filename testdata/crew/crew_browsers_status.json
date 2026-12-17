@@ -1,7 +1,7 @@
 {
 	"missing": {
 		"problems": [
-			"node: Node 18.19.1 found, need >= 20 (install a newer Node.js, for example from nodesource)",
+			"node: Node.js v24.24.0 is not installed in the capture runtime, run atlas crew browsers install",
 			"runner: missing, run atlas crew browsers install",
 			"detectors: missing (the runner imports it), run atlas crew browsers install",
 			"playwright: package missing, run atlas crew browsers install",

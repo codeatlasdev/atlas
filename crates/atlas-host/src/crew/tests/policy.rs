@@ -13,7 +13,7 @@ use crate::crew::store::{CrewStore, Task};
 
 /// Store a task of `rig`'s crewmate that was started the way `started_by` says (`None`: by the owner), through the
 /// task's own JSON: the field is part of the stored format, so a task log written by another version reads the same.
-fn store_task(rig: &Rig, id: &str, started_by: Option<&str>) {
+pub(super) fn store_task(rig: &Rig, id: &str, started_by: Option<&str>) {
     let mut v = serde_json::to_value(Task::new("test", "do it")).unwrap();
     v["id"] = json!(id);
     if let Some(origin) = started_by {
@@ -25,11 +25,16 @@ fn store_task(rig: &Rig, id: &str, started_by: Option<&str>) {
         .unwrap();
 }
 
-fn bash(command: &str) -> Value {
+pub(super) fn bash(command: &str) -> Value {
     json!({ "command": command })
 }
 
-async fn set(rig: &Rig, scope: &str, id: Option<&str>, rules: Value) -> anyhow::Result<Value> {
+pub(super) async fn set(
+    rig: &Rig,
+    scope: &str,
+    id: Option<&str>,
+    rules: Value,
+) -> anyhow::Result<Value> {
     let mut args = json!({"scope": scope, "rules": rules});
     if let Some(id) = id {
         args["id"] = json!(id);
@@ -37,7 +42,7 @@ async fn set(rig: &Rig, scope: &str, id: Option<&str>, rules: Value) -> anyhow::
     rig.client.call("crew_policy_set", args).await
 }
 
-fn deny(id: &str, argv: &[&str], reason: &str) -> Value {
+pub(super) fn deny(id: &str, argv: &[&str], reason: &str) -> Value {
     json!({"id": id, "label": id, "match": {"argv_prefix": argv}, "effect": "deny", "reason": reason})
 }
 

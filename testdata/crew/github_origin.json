@@ -54,6 +54,22 @@
         "pr_review_comment",
         "ci_failed"
       ],
+      "filters": [
+        {
+          "field": "labels",
+          "op": "any_of",
+          "value": [
+            "area: crew"
+          ]
+        },
+        {
+          "field": "head_branch",
+          "op": "starts_with",
+          "value": [
+            "fix/"
+          ]
+        }
+      ],
       "handle": "nami",
       "repo": "o/r",
       "type": "github"

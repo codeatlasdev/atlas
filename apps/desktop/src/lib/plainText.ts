@@ -42,11 +42,15 @@ export function plainText(markdown: string): string {
 
 /** One block's inline markdown as plain text. */
 function inline(text: string): string {
-	return text
-		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/`([^`]*)`/g, "$1")
-		.replace(/(\*\*|__)(.+?)\1/g, "$2")
-		.replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s).,;:!?])/g, "$1$2")
-		.replace(/\s+/g, " ")
-		.trim();
+	return (
+		text
+			.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/`([^`]*)`/g, "$1")
+			// A span cut off by a preview's length limit has no closing tick: the text stays, the tick goes.
+			.replace(/`/g, "")
+			.replace(/(\*\*|__)(.+?)\1/g, "$2")
+			.replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=$|[\s).,;:!?])/g, "$1$2")
+			.replace(/\s+/g, " ")
+			.trim()
+	);
 }

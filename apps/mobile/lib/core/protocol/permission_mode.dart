@@ -3,7 +3,7 @@
 /// hostd's (`crew/approval.rs`); `test/permission_modes_contract_test.dart` reads its real payloads.
 library;
 
-/// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`.
+/// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`, `full`.
 enum PermissionMode {
   /// Nothing runs without an answer.
   ask,
@@ -11,8 +11,12 @@ enum PermissionMode {
   /// File edits inside the crewmate's worktree run; everything else asks.
   edits,
 
-  /// Every tool call runs, except what a rail holds. The only mode drawn in the warning colour.
-  bypass;
+  /// Every tool call runs, except what a rail holds. Drawn in the warning colour.
+  bypass,
+
+  /// Nothing waits for a person: rails, holds and questions included; only an owner's deny and the budget stop it. Drawn in
+  /// the error colour, and set only after a confirmation that names the risk.
+  full;
 
   String get wire => name;
 
@@ -115,6 +119,7 @@ class HostRefusal implements Exception {
 }
 
 const approvalBypassDisabled = 'crew.approval.bypass_disabled';
+const approvalFullDisabled = 'crew.approval.full_disabled';
 const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
 const approvalStale = 'crew.approval.stale';

@@ -44,6 +44,25 @@ pub(super) async fn prepare_task(
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
+        // Nobody can connect GitHub in Full bypass: the task ends now, with the reason.
+        if crate::crew::full_bypass::is_full(hub, crewmate, task) {
+            crate::crew::full_bypass::audit(
+                hub,
+                &crewmate.id,
+                &task.id,
+                "connect_github",
+                serde_json::json!({"reason": reason}),
+            );
+            finish_task(
+                hub,
+                crewmate,
+                task,
+                Err(crate::crew::full_bypass::GITHUB_REASON.into()),
+                vec![],
+            );
+            triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            return None;
+        }
         park_task(hub, crewmate, task, TaskAction::ConnectGithub { reason });
         match wait_for_github_connect(&hub_arc, &crewmate.id, &task.id).await {
             WaitResult::Connected => task.action = None,
@@ -70,7 +89,7 @@ pub(super) async fn prepare_task(
     }
 
     // After the GitHub wait: a private clone only works once gh is logged in.
-    let work_dir = match prepare_work_dir(hub, crewmate, task).await {
+    let (work_dir, followed) = match prepare_work_dir(hub, crewmate, task).await {
         Ok(d) => d,
         Err(e) => {
             finish_task(hub, crewmate, task, Err(e), vec![]);
@@ -151,7 +170,7 @@ pub(super) async fn prepare_task(
         &memory,
         &knowledge.text,
         &format!(
-            "{beside}{profile}{}{commits}{secrets}{}{}{}{}",
+            "{beside}{profile}{}{commits}{secrets}{}{}{}{}{}",
             attachments::prompt_block(&staged),
             crate::crew::resources::prompt_note(
                 hub,
@@ -161,6 +180,7 @@ pub(super) async fn prepare_task(
             ),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),
+            follow_up_block(hub, crewmate, task, followed),
             with_branch_instruction(task)
         ),
         task.tz.as_deref(),
@@ -174,6 +194,21 @@ pub(super) async fn prepare_task(
         standing: prompt.0,
         request: prompt.1,
     })
+}
+
+/// What a follow-up is told before its request (`runner::follow_up::block`); empty for any other task. A follow-up of a task that is
+/// gone from the log (compacted away) has nothing to quote.
+fn follow_up_block(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &Task,
+    work: Option<super::follow_up::Work>,
+) -> String {
+    task.follow_up_of
+        .as_deref()
+        .and_then(|id| hub.crew.store.task(&crewmate.id, id))
+        .map(|prev| super::follow_up::block(&prev, work))
+        .unwrap_or_default()
 }
 
 /// The task text as the agent gets it. A CI fix or a review comment is worked on the PR's own
@@ -190,17 +225,19 @@ pub(super) fn with_branch_instruction(task: &Task) -> String {
 
 /// Where the crewmate's agent works: its project (cloned or fetched now, so after any GitHub login it waited for), else its
 /// own folder. Both runners use this; the terminal one used to skip it and start every agent in hostd's directory.
+///
+/// And, for a follow-up (`Task::follow_up_of`), what became of the earlier task's work in that tree (`runner::follow_up`).
 async fn prepare_work_dir(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &mut Task,
-) -> Result<String, String> {
+) -> Result<(String, Option<super::follow_up::Work>), String> {
     // A dry run checks nothing out: its crewmate works in an empty folder of the scratch hub's own.
     if hub.crew.dry_run().is_some() {
         let dir = hub.crew.store.crewmate_dir(&crewmate.id).join("work");
         // tree-access: the scratch hub's own directory, never a crewmate's tree
         let _ = std::fs::create_dir_all(&dir);
-        return Ok(dir.to_string_lossy().into_owned());
+        return Ok((dir.to_string_lossy().into_owned(), None));
     }
     // A folder an older hostd accepted for a crewmate that runs as its own user: the helper would refuse to start the agent
     // there ("cwd outside the crewmate directory"). End the task with the rule and its code, which a client renders and
@@ -211,7 +248,7 @@ async fn prepare_work_dir(
         task.error_code = Some(c.code.to_string());
         return Err(c.message);
     }
-    let dir = if let Some(proj) = &crewmate.project {
+    let dir: (String, Option<super::follow_up::Work>) = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
         let resume =
@@ -265,6 +302,14 @@ async fn prepare_work_dir(
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
         let task_id = task.id.clone();
         let previous = previous_task(hub, &crewmate.id, &task_id);
+        // The task this one follows up, when it is one: its work is the tree's to continue (not for a task that runs again in a tree it
+        // already has, whose own work that is).
+        let follow_up = task
+            .follow_up_of
+            .as_deref()
+            .and_then(|id| hub.crew.store.task(&crewmate.id, id))
+            .filter(|_| !resume);
+        let mut followed = None;
         let origin_branch = task
             .origin
             .as_ref()
@@ -320,6 +365,17 @@ async fn prepare_work_dir(
                         );
                     }
                     super::tree::prune_leftovers(hub, &crewmate.id, &p, &git).await;
+                    if let Some(earlier) = &follow_up {
+                        let tree = if own_tree {
+                            work.as_path()
+                        } else {
+                            p.as_path()
+                        };
+                        followed = Some(
+                            super::follow_up::continue_work(hub, &crewmate.id, earlier, tree, &git)
+                                .await?,
+                        );
+                    }
                 }
                 // A folder of the operator's own: never moved to another branch; brought up to date when it is clean.
                 ProjectRef::Path { .. } => project::refresh_folder(&p, &git).await,
@@ -358,9 +414,9 @@ async fn prepare_work_dir(
             format!("project prepare: {e}")
         })?;
 
-        p.to_string_lossy().to_string()
+        (p.to_string_lossy().to_string(), followed)
     } else {
-        crewmate.workdir.clone().unwrap_or_else(|| {
+        let dir = crewmate.workdir.clone().unwrap_or_else(|| {
             project::task_tree(
                 &hub.crew.dir,
                 &crewmate.id,
@@ -369,10 +425,11 @@ async fn prepare_work_dir(
             )
             .to_string_lossy()
             .to_string()
-        })
+        });
+        (dir, None)
     };
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir.0);
     Ok(dir)
 }
 

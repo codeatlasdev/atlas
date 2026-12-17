@@ -10,6 +10,8 @@
 //! | Crewmate        | another crewmate's task finishes with a matching state     |
 //! | Service    | a service log indicates `failed` or `recovered`       |
 //!
+//! The owner can also run one by hand (`manual`, "Run now"), through the same gate.
+//!
 //! Every source hands what happened to [`gate::gate`] and nothing else enqueues a trigger's task: dedupe keys,
 //! cooldowns, hourly caps, the missed-run policy and the queue cap hold for all of them (`gate` has the order).
 //!
@@ -22,7 +24,9 @@ mod file_watch;
 pub(crate) mod gate;
 mod github;
 pub(crate) mod github_events;
+pub(crate) mod github_filter;
 pub(crate) mod github_hook;
+pub(crate) mod manual;
 pub(crate) mod service;
 pub(crate) mod webhook;
 
@@ -82,6 +86,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             authors,
             handle,
             assignee,
+            filters,
             ..
         } => {
             if repo.is_empty() {
@@ -105,6 +110,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 }
             }
             check_authors(authors)?;
+            github_filter::validate(filters)?;
             if events.iter().any(|e| e == "issue_assigned")
                 && assignee
                     .as_deref()
@@ -278,7 +284,7 @@ pub(crate) fn author_allowed(authors: &[String], association: Option<&str>) -> b
 /// a trigger that did not opt in (`allow_auto`). An engine that can ask is always launched in ask mode and hostd
 /// decides each call (`crew::approval`), so no dotfile or flag can escalate it behind hostd's back.
 pub(crate) fn yolo_for(mode: crate::crew::store::Mode, task: &Task, can_ask: bool) -> bool {
-    mode == crate::crew::store::Mode::Bypass && !task.untrusted() && !can_ask
+    mode.bypasses() && !task.untrusted() && !can_ask
 }
 
 /// How late an occurrence may be and still be on time: more than this after the time it was due, a run is a

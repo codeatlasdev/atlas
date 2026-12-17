@@ -646,6 +646,86 @@ async fn engine_status_for_a_crewmate_asks_the_engine_as_that_crewmate() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// Dogfood B1: the crew user is signed in to claude, the crewmate (its own Linux user, its own $HOME) is not. The check
+// before the start asks the engine AS THE CREWMATE, so the task ends at once as `crew.engine.needs_signin` (the card that
+// offers the sign-in) instead of starting an engine that fails "Not logged in" every time Retry is pressed, and the
+// engine is never started. The crew user's own row stays signed in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_of_an_isolated_crewmate_is_gated_on_its_own_sign_in_not_the_crew_users() {
+    let _g = lock_agent_bin().await;
+    crate::crew::engine::set_test_engine_bin(None);
+    let r = rig();
+    // A crewmate's $HOME holds `.crewmate`; it is signed in only with a `token` there. Everyone else (the crew user) is signed in.
+    r.engine(
+        "claude",
+        r#"if [ "$1 $2" = "auth status" ]; then
+  if [ -f "$HOME/.crewmate" ]; then [ -f "$HOME/token" ]; exit $?; fi
+  exit 0
+fi
+echo '{"type":"result","is_error":false,"result":"ran","session_id":"s"}'"#,
+    );
+    let _path = crate::crew::engine_login::TestPath::set(r.engines.clone());
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
+    crate::crew::engine_login::TEST_GATE.set(Some(true));
+    let id = create(&client, "Ana").await;
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap();
+    std::fs::write(slug_dir(&r, &id).join("home/.crewmate"), "").unwrap();
+    let t = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "hi", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task_id = t["task"]["id"].as_str().unwrap().to_string();
+    let failed = wait_task_state(&client, &id, &task_id, "failed", atlas_core::scaling::HANG).await;
+    assert_eq!(failed["error_code"], "crew.engine.needs_signin", "{failed}");
+    let row = |s: &serde_json::Value| {
+        s["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["engine"] == "claude")
+            .unwrap()["state"]
+            .clone()
+    };
+    let hers = client
+        .call("crew_engine_status", json!({"crewmate": id}))
+        .await
+        .unwrap();
+    assert_eq!(row(&hers), "needs_signin", "{hers}");
+    let crew = client
+        .call("crew_engine_status", json!({"refresh": true}))
+        .await
+        .unwrap();
+    assert_eq!(
+        row(&crew),
+        "signed_in",
+        "the crew user is signed in: {crew}"
+    );
+    // She signs in (as herself): the next task is not held back.
+    std::fs::write(slug_dir(&r, &id).join("home/token"), "x").unwrap();
+    let t2 = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "again", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task2 = t2["task"]["id"].as_str().unwrap().to_string();
+    let done = wait_task_state(&client, &id, &task2, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["error_code"], serde_json::Value::Null, "{done}");
+    crate::crew::engine_login::TEST_GATE.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // A task of an isolated crewmate that fails with the engine's own auth error flips THAT crewmate's
 // sign-in, not the crew user's (which may be fine), and the push says whose.
 #[tokio::test(flavor = "multi_thread")]

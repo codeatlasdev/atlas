@@ -283,6 +283,10 @@ fn clear_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) {
 /// Park the task on a card that names why (parking tells the owner, `notify`), and wait for the owner.
 async fn ask(hub: &Hub, crewmate: &Crewmate, task: &mut Task, blocked: &Blocked) -> Answer {
     let reasons = blocked.reasons();
+    // Full bypass never waits for an owner: the task starts as if they had overridden the card.
+    if crate::crew::full_bypass::overrides(hub, crewmate, task, "profile", &reasons) {
+        return Answer::Override;
+    }
     park_task(
         hub,
         crewmate,

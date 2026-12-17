@@ -82,9 +82,13 @@ class GithubTrigger extends TriggerKind {
     required this.repo,
     required this.events,
     this.extra = const {},
+    this.filters = const [],
   });
   final String repo;
   final List<String> events;
+
+  /// The rules the issue or PR must all pass (`field`, `op`, `value`: a list), written only when there are some.
+  final List<Map<String, dynamic>> filters;
 
   /// The fields the editor has no control for (authors, allow_auto, handle, assignee, ...),
   /// written back untouched: saving an edit replaces the whole automation on the server, so
@@ -96,6 +100,7 @@ class GithubTrigger extends TriggerKind {
     'type': 'github',
     'repo': repo,
     'events': events,
+    if (filters.isNotEmpty) 'filters': filters,
   };
 }
 

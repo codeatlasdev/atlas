@@ -136,6 +136,12 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
     Ok(json!({}))
 }
 
+/// `CrewmateTriggerRun`: the owner starts one automation now, through the start gate (`triggers::manual`). `{task_id}`.
+pub(crate) fn run_trigger(hub: &Hub, id: String, trigger: String) -> Result<Value, Failure> {
+    let task_id = triggers::manual::run_now(hub, &id, &trigger)?;
+    Ok(json!({ "task_id": task_id }))
+}
+
 /// The fields of a trigger that are its limits (`store::Gate`).
 const GATE_KEYS: [&str; 7] = [
     "cooldown_s",
@@ -312,6 +318,7 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "heavy_memory_max": settings.heavy_memory_max,
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
+        "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
@@ -335,6 +342,7 @@ pub(crate) struct SettingsIn {
     pub heavy_memory_max: Option<u64>,
     pub default_approval: Option<String>,
     pub allow_bypass: Option<bool>,
+    pub allow_full_bypass: Option<bool>,
     /// Absent leaves it, `""` clears it (webhooks off).
     pub public_url: Option<String>,
 }
@@ -350,6 +358,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         heavy_memory_max,
         default_approval,
         allow_bypass,
+        allow_full_bypass,
         public_url,
     } = input;
     if max_agents == Some(0) {
@@ -392,6 +401,9 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
     if let Some(allow) = allow_bypass {
         settings.allow_bypass = allow;
     }
+    if let Some(allow) = allow_full_bypass {
+        settings.allow_full_bypass = allow;
+    }
     let old_url = settings.public_url.clone();
     if let Some(url) = public_url {
         settings.public_url = url;
@@ -400,17 +412,20 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         if m == Mode::Bypass && !settings.allow_bypass {
             return Err("bypass is not allowed on this crew (allow_bypass is off)".into());
         }
+        if m == Mode::Full && !settings.allow_full_bypass {
+            return Err(
+                "full bypass is not allowed on this crew (allow_full_bypass is off)".into(),
+            );
+        }
         settings.default_approval = m;
     }
-    // Taking Bypass off the crew also takes it off the default a new crewmate would start in.
-    if !settings.allow_bypass && settings.default_approval == Mode::Bypass {
-        settings.default_approval = Mode::Ask;
-    }
+    // Taking Bypass (or Full bypass) off the crew also takes it off the default a new crewmate would start in.
+    settings.default_approval = settings.allowed(settings.default_approval);
     hub.crew
         .store
         .save_crew_settings(&settings)
         .map_err(|e| format!("save_crew_settings: {e}"))?;
-    if !settings.allow_bypass {
+    if !settings.allow_bypass || !settings.allow_full_bypass {
         super::super::approval::revoke_bypass(hub, origin);
     }
     hub.crew.agent_slots.set_limit(settings.max_agents);
@@ -438,6 +453,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Va
         "heavy_memory": super::super::memory_cap::heavy_report(hub),
         "default_approval": settings.default_approval,
         "allow_bypass": settings.allow_bypass,
+        "allow_full_bypass": settings.allow_full_bypass,
         "public_url": settings.public_url,
         "webhook_error": webhook_error,
     }))

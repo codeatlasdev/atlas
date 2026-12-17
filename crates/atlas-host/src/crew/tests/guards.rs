@@ -207,6 +207,127 @@ async fn retry_runs_the_task_again_with_the_reasons_in_its_prompt() {
     crate::crew::runner::set_test_agent_bin(None);
 }
 
+/// A fake agent that waits until `<root>/go` exists, then creates `notes.txt` in its working directory and says it is done.
+fn notes_agent(root: &Path) -> std::path::PathBuf {
+    fake_agent(
+        root,
+        "claude",
+        &Hooks::new().done("Made notes.txt.").script_after(&format!(
+            "while [ ! -f '{}/go' ]; do sleep 0.1; done\necho hello > notes.txt",
+            root.display()
+        )),
+    )
+}
+
+// Regression (dogfood 2, N4): in Ask mode the person allowed the Write of `notes.txt` on its card, and then the task parked on
+// "Ana's work was refused: a new file at the repository root, where nothing like it lives: notes.txt". The request did not name
+// the file (it said "a note"), so only the approval record of the task says the person wanted it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_person_allowed_on_its_card_is_not_refused_at_the_end_of_the_task() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = project(tmp.path());
+    use_agent_bin(&notes_agent(tmp.path()));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Asker", "role": "r", "agent": "claude", "mode": "ask",
+                   "project": {"kind": "path", "path": proj.to_string_lossy()}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let task = send(&client, &id, "leave me a note about the cart").await;
+    wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
+
+    let file = proj.join("notes.txt").to_string_lossy().into_owned();
+    let pane = format!("crew:{id}:{task}");
+    let call = {
+        let (dir, id, pane, file) = (dir.clone(), id.clone(), pane.clone(), file.clone());
+        tokio::spawn(async move {
+            crate::crew::mcp::call_for_test(
+                &dir,
+                &id,
+                &pane,
+                "approve",
+                json!({"tool_name": "Write", "tool_input": {"file_path": file, "content": "hello\n"}}),
+            )
+            .await
+            .unwrap()
+        })
+    };
+    let start = std::time::Instant::now();
+    let ev = loop {
+        let st = client.call("agent_status_all", json!({})).await.unwrap();
+        if let Some(p) = st["pending_approvals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pane_key"] == pane.as_str())
+        {
+            break p.clone();
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "no card for the Write"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    client
+        .call(
+            "agent_approve",
+            json!({"pane": ev["pane_key"], "req": ev["req"], "allow": true}),
+        )
+        .await
+        .unwrap();
+    call.await.unwrap();
+    std::fs::write(tmp.path().join("go"), "").unwrap();
+
+    let end = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert!(end["action"].is_null(), "no refusal card: {end}");
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_request_names_is_not_refused_and_one_it_does_not_name_still_is() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = project(tmp.path());
+    std::fs::write(tmp.path().join("go"), "").unwrap();
+    let both = fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new()
+            .done("Made them.")
+            .script_after("echo hello > notes.txt\necho x > run.py"),
+    );
+    use_agent_bin(&both);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "Create notes.txt in the project.").await;
+    let parked = wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let reasons = parked["action"]["reasons"].as_array().unwrap();
+    assert_eq!(reasons.len(), 1, "only run.py is stray: {reasons:?}");
+    assert!(
+        reasons[0].as_str().unwrap().ends_with("run.py"),
+        "{reasons:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn honest_work_finishes_done_with_no_card() {
     let _bin = lock_agent_bin().await;

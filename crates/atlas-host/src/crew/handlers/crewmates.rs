@@ -73,7 +73,7 @@ fn check_agent(agent: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The permission mode named on the wire (`ask`, `edits`, `bypass`, or the legacy `auto`), or the one a crewmate
+/// The permission mode named on the wire (`ask`, `edits`, `bypass`, `full`, or the legacy `auto`), or the one a crewmate
 /// starts in when none is named: the crew's `default_approval`, or `bypass` for an engine that cannot ask. A
 /// crewmate with an `engine` runs it headless, and `ask`/`edits` are refused for an engine with no way to ask
 /// (`engine::can_ask`: `codex exec` and `opencode run` run unattended), so the setting never promises a pause
@@ -99,8 +99,12 @@ pub(super) fn parse_mode(
             "{engine_kind} crewmates cannot ask before a tool call; they run unattended (approval must be auto)"
         ));
     }
-    if mode == Mode::Bypass && !hub.crew.store.load_crew_settings().allow_bypass {
+    let settings = hub.crew.store.load_crew_settings();
+    if mode == Mode::Bypass && !settings.allow_bypass {
         return Err("bypass is not allowed on this crew".into());
+    }
+    if mode == Mode::Full && !settings.allow_full_bypass {
+        return Err("full bypass is not allowed on this crew".into());
     }
     Ok(mode)
 }

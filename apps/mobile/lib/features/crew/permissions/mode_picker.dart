@@ -1,8 +1,9 @@
-/// The choice of a permission mode: Ask, Accept edits and Bypass as three rows, each with its glyph, name and what
-/// it lets run. Used by the chat's mode sheet, the profile, the recruit sheet and the crew settings' default.
+/// The choice of a permission mode: Ask, Accept edits and Bypass as three rows (Full bypass as a fourth where the crew
+/// allows it and the control can name the crewmate), each with its glyph, name and what it lets run. Used by the chat's mode sheet, the profile, the recruit sheet and the crew settings' default.
 ///
 /// Bypass is left out when the crew does not allow it (unless it is the current value, so a crewmate that is in it is
-/// never shown as something else). A [reason] with no [onChanged] is the fixed control of an engine that cannot ask.
+/// never shown as something else). Full bypass is offered only with [allowFull] and a [confirmName]: choosing it asks
+/// first, in words that name what it risks. A [reason] with no [onChanged] is the fixed control of an engine that cannot ask.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,8 @@ class ModePicker extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.allowBypass = true,
+    this.allowFull = false,
+    this.confirmName,
     this.reason,
   });
 
@@ -27,6 +30,12 @@ class ModePicker extends StatelessWidget {
   final ValueChanged<PermissionMode>? onChanged;
   final bool allowBypass;
 
+  /// Whether the crew allows Full bypass (`allow_full_bypass`) and the control may offer it.
+  final bool allowFull;
+
+  /// The crewmate Full bypass would be turned on for: the confirmation names it. Without it Full is never offered.
+  final String? confirmName;
+
   /// Why the control is fixed, shown under the rows.
   final String? reason;
 
@@ -35,7 +44,11 @@ class ModePicker extends StatelessWidget {
     final c = AtlasColors.of(context);
     final shown = [
       for (final m in PermissionMode.values)
-        if (m != PermissionMode.bypass || allowBypass || value == m) m,
+        if ((m != PermissionMode.bypass || allowBypass || value == m) &&
+            (m != PermissionMode.full ||
+                (allowFull && confirmName != null) ||
+                value == m))
+          m,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -45,7 +58,15 @@ class ModePicker extends StatelessWidget {
             mode: m,
             selected: m == value,
             // The selected row of a fixed control stays readable; the others are dimmed.
-            onTap: onChanged == null || m == value ? null : () => onChanged!(m),
+            onTap: onChanged == null || m == value
+                ? null
+                : () async {
+                    if (m == PermissionMode.full &&
+                        !await _confirmFull(context, confirmName ?? '')) {
+                      return;
+                    }
+                    onChanged!(m);
+                  },
             fixed: onChanged == null,
           ),
         if (reason != null)
@@ -79,8 +100,9 @@ class _ModeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
-    final amber = mode == PermissionMode.bypass;
-    final edge = selected ? (amber ? c.warning : c.accent) : c.borderSubtle;
+    final amber = mode == PermissionMode.bypass || mode == PermissionMode.full;
+    final tint = mode.color(c);
+    final edge = selected ? (amber ? tint : c.accent) : c.borderSubtle;
     final name = mode.label(l);
     final detail = mode.detail(l);
     return Semantics(
@@ -127,7 +149,7 @@ class _ModeRow extends StatelessWidget {
                                 style: Theme.of(context).textTheme.bodyLarge!
                                     .copyWith(
                                       fontWeight: FontWeight.w600,
-                                      color: amber ? c.warning : c.text,
+                                      color: amber ? tint : c.text,
                                     ),
                               ),
                               Text(
@@ -157,4 +179,27 @@ class _ModeRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The confirmation before Full bypass: what it risks, in words, and a button that says what it does.
+Future<bool> _confirmFull(BuildContext context, String name) async {
+  final l = context.l10n;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(l.mobile_crew_mode_full_confirm_title(name)),
+      content: Text(l.mobile_crew_mode_full_confirm_body(name)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(false),
+          child: Text(l.common_action_cancel),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(d).pop(true),
+          child: Text(l.mobile_crew_mode_full_confirm_action),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
 }

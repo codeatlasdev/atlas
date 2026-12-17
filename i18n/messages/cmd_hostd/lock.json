@@ -38,6 +38,7 @@
     "cmd_hostd_mode_ask": "5632aefc70eb",
     "cmd_hostd_mode_bypass": "5aebb26f969d",
     "cmd_hostd_mode_edits": "63b3454aa45e",
+    "cmd_hostd_mode_full": "aac1f7817dce",
     "cmd_hostd_not_running": "dce17cb0a6d4",
     "cmd_hostd_not_running_desktop": "69ac085d70b2",
     "cmd_hostd_not_running_in": "05b9289debc7",

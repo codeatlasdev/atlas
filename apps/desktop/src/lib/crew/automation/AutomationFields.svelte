@@ -7,7 +7,7 @@
 	import { Check, Copy } from "@lucide/svelte";
 	import type { Trigger } from "#lib/crew.ts";
 	import { webhookUrl } from "#lib/crew/automations.ts";
-	import type { AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
+	import { FILTER_FIELDS, type AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -48,6 +48,23 @@
 	}
 
 	const sentence = $derived(form.liveSentence(tz));
+
+	const FILTER_LABELS = $derived<Record<string, string>>({
+		labels: m.crew_automation_filters_field_labels(),
+		author: m.crew_automation_filters_field_author(),
+		title: m.crew_automation_filters_field_title(),
+		draft: m.crew_automation_filters_field_draft(),
+		head_branch: m.crew_automation_filters_field_head_branch(),
+		base_branch: m.crew_automation_filters_field_base_branch(),
+	});
+	const OP_LABELS = $derived<Record<string, string>>({
+		any_of: m.crew_automation_filters_op_any_of(),
+		none_of: m.crew_automation_filters_op_none_of(),
+		is_one_of: m.crew_automation_filters_op_is_one_of(),
+		contains: m.crew_automation_filters_op_contains(),
+		starts_with: m.crew_automation_filters_op_starts_with(),
+		is: m.crew_automation_filters_op_is(),
+	});
 
 	const GITHUB_EVENTS = $derived([
 		{ ev: "pr_opened", label: m.crew_automation_fields_github_pr_opened() },
@@ -212,6 +229,9 @@
 		{#if form.problem === "events"}<p class="problem" role="status">
 				{m.crew_automation_problem_events()}
 			</p>{/if}
+		{#if form.githubEvents.has("ci_failed") || form.githubEvents.has("ci_passed")}
+			<p class="hint">{m.crew_automation_fields_ci_poll_hint()}</p>
+		{/if}
 		{#if form.githubEvents.has("issue_assigned")}
 			<div class="field-row">
 				<label class="field-label" for="gh-assignee">{m.crew_automation_fields_assignee()}</label>
@@ -229,6 +249,52 @@
 				<p class="problem" role="status">{m.crew_automation_problem_assignee()}</p>
 			{/if}
 		{/if}
+		<div class="field-row top">
+			<span class="field-label">{m.crew_automation_fields_filters()}</span>
+			<div class="filters">
+				{#each form.githubFilters as row, i}
+					<div class="filter-row">
+						<select
+							class="unit-select"
+							value={row.field}
+							aria-label={m.crew_automation_fields_filters()}
+							onchange={(e) => form.setFilterField(i, (e.currentTarget as HTMLSelectElement).value)}
+						>
+							{#each Object.keys(FILTER_FIELDS) as f}
+								<option value={f}>{FILTER_LABELS[f]}</option>
+							{/each}
+						</select>
+						<select class="unit-select" bind:value={row.op} aria-label={m.crew_automation_fields_filters()}>
+							{#each FILTER_FIELDS[row.field] ?? [row.op] as op}
+								<option value={op}>{OP_LABELS[op] ?? op}</option>
+							{/each}
+						</select>
+						<input
+							class="text-input"
+							bind:value={row.value}
+							placeholder={row.field === "draft" ? "false" : m.crew_automation_filters_value_placeholder()}
+							autocomplete="off"
+							aria-label={m.crew_automation_fields_filters()}
+							aria-invalid={form.problem === "filters" && !row.value.trim()}
+						/>
+						<button
+							class="preset-btn"
+							aria-label={m.crew_automation_filters_remove()}
+							onclick={() => form.removeFilter(i)}
+						>
+							×
+						</button>
+					</div>
+				{/each}
+				<button class="preset-btn add-filter" onclick={() => form.addFilter()}>
+					{m.crew_automation_filters_add()}
+				</button>
+			</div>
+		</div>
+		{#if form.githubFilters.length}<p class="hint">{m.crew_automation_filters_hint()}</p>{/if}
+		{#if form.problem === "filters"}<p class="problem" role="status">
+				{m.crew_automation_problem_filters()}
+			</p>{/if}
 	{:else if form.kind === "file"}
 		<div class="field-row">
 			<label class="field-label" for="file-path">{m.crew_automation_fields_path()}</label>
@@ -604,6 +670,26 @@
 	}
 
 	/* ── GitHub events ───────────────────────────────────────────────────────── */
+	.field-row.top {
+		align-items: flex-start;
+	}
+
+	.filters {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.filter-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+	}
+
 	.check-list {
 		display: flex;
 		flex-wrap: wrap;

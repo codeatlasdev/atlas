@@ -15,6 +15,7 @@
 		Palette,
 		Pencil,
 		Server,
+		ShieldAlert,
 		ShieldCheck,
 		Zap,
 	} from "@lucide/svelte";
@@ -24,7 +25,7 @@
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
 	import { NAME_MAX, ROLE_MAX, charCount, projectLabel } from "#lib/crew/crewSetup.ts";
-	import { modeHint, modeIsAmber, modeLabel } from "#lib/crew/permissionMode.ts";
+	import { modeHint, modeIsAmber, modeIsRed, modeLabel } from "#lib/crew/permissionMode.ts";
 	import type { PermissionMode } from "#lib/crew.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import type { RecruitFlow } from "./recruit.svelte.ts";
@@ -81,7 +82,12 @@
 	}
 
 	/** One picture per mode, the same on every surface that offers them. */
-	const modeIcon: Record<PermissionMode, typeof Hand> = { ask: Hand, edits: FilePen, bypass: Zap };
+	const modeIcon: Record<PermissionMode, typeof Hand> = {
+		ask: Hand,
+		edits: FilePen,
+		bypass: Zap,
+		full: ShieldAlert,
+	};
 
 	// An engine that cannot ask first runs in Bypass: the one card shown says why.
 	const shownModes = $derived<PermissionMode[]>(flow.canAsk ? flow.modes : ["bypass"]);
@@ -254,8 +260,14 @@
 		<div class="mode-grid">
 			{#each shownModes as mode (mode)}
 				{@const Icon = modeIcon[mode]}
-				<label class="mode" class:on={d.mode === mode} class:amber={modeIsAmber(mode)}>
-					<input type="radio" name="offer-mode" value={mode} bind:group={flow.draft.mode} />
+				<label class="mode" class:on={d.mode === mode} class:amber={modeIsAmber(mode) || modeIsRed(mode)}>
+					<input
+						type="radio"
+						name="offer-mode"
+						value={mode}
+						checked={d.mode === mode}
+						onchange={() => flow.setMode(mode)}
+					/>
 					<span class="mode-icon" aria-hidden="true"><Icon size={16} /></span>
 					<span class="mode-name">{modeLabel(mode)}</span>
 					<span class="mode-hint">{flow.canAsk ? modeHint(mode) : m.crew_recruit_mode_fixed()}</span>

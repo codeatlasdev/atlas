@@ -4,10 +4,12 @@
  * Fields autosave (selects on change, text on blur / Cmd+Enter); the provider form is crew/providerForm.svelte.ts.
  */
 import { toast } from "@codeatlasdev/ui";
+import { m } from "#lib/i18n/m.ts";
 import { errText } from "#lib/api.ts";
 import type { Crewmate, CrewmateEngine, MemoryInfo, PermissionMode, Trigger } from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
-import { modeOf } from "#lib/crew/permissionMode.ts";
+import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+import { modeOf, needsRiskConfirmation } from "#lib/crew/permissionMode.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, syncField, updateSavedRef } from "#lib/crew/settings/autosave.ts";
@@ -214,6 +216,10 @@ export class CrewmateSettings {
 	async saveMode(crewmate: Crewmate) {
 		const hostKey = crew.selected?.hostKey;
 		if (!hostKey || this.mode === modeOf(crewmate)) return;
+		if (needsRiskConfirmation(this.mode) && !(await confirmFullBypass(crewmate.name))) {
+			this.mode = modeOf(crewmate);
+			return;
+		}
 		const ok = await this.modeField.run(() => crew.setMode(hostKey, crewmate.id, this.mode));
 		if (!ok) this.mode = modeOf(crewmate);
 	}
@@ -350,6 +356,18 @@ export class CrewmateSettings {
 	private async setTriggers(list: Trigger[]): Promise<boolean> {
 		try {
 			await crew.setTriggers(list);
+			return true;
+		} catch (e) {
+			toast.error(errText(e));
+			return false;
+		}
+	}
+
+	/** "Run now": toasts what happened (a refusal says why); resolves true when a task started. */
+	async runTrigger(id: string, crewmateName: string): Promise<boolean> {
+		try {
+			await crew.runTrigger(id);
+			toast.success(m.crew_settings_automations_section_started({ name: crewmateName }));
 			return true;
 		} catch (e) {
 			toast.error(errText(e));

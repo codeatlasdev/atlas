@@ -5,6 +5,7 @@
 		"exec.spawn_failed",
 		"hostd.invalid_argument",
 		"crew.approval.bypass_disabled",
+		"crew.approval.full_disabled",
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
 		"crew.approval.stale",
@@ -53,7 +54,11 @@
 		"crew.audit.forbidden",
 		"crew.audit.key_unavailable",
 		"crew.recruit.engine_failed",
-		"crew.recruit.unsupported_engine"
+		"crew.recruit.unsupported_engine",
+		"crew.trigger.not_found",
+		"crew.trigger.disabled",
+		"crew.trigger.held",
+		"crew.trigger.skipped"
 	],
 	"errors": [
 		{
@@ -172,6 +177,11 @@
 			"args": {},
 			"code": "crew.approval.bypass_disabled",
 			"message": "bypass is not allowed on this crew"
+		},
+		{
+			"args": {},
+			"code": "crew.approval.full_disabled",
+			"message": "full bypass is not allowed on this crew"
 		},
 		{
 			"args": {
@@ -492,6 +502,34 @@
 			},
 			"code": "crew.recruit.unsupported_engine",
 			"message": "codex cannot speak for a crewmate being recruited"
+		},
+		{
+			"args": {
+				"id": "crew-1",
+				"trigger": "nightly"
+			},
+			"code": "crew.trigger.not_found",
+			"message": "crewmate crew-1 has no automation nightly"
+		},
+		{
+			"args": {
+				"id": "crew-1",
+				"trigger": "nightly"
+			},
+			"code": "crew.trigger.disabled",
+			"message": "automation nightly of crewmate crew-1 is off: turn it on first"
+		},
+		{
+			"args": {},
+			"code": "crew.trigger.held",
+			"message": "the crew server, the group or the crewmate is paused: nothing starts until it is resumed"
+		},
+		{
+			"args": {
+				"reason": "cooldown"
+			},
+			"code": "crew.trigger.skipped",
+			"message": "the automation did not start: cooldown"
 		}
 	]
 }

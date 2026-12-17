@@ -97,6 +97,16 @@ function endTs(task: CrewmateTask): number {
 	return task.finished_at ?? task.ts;
 }
 
+/**
+ * True when the task did something besides read the crewmate's own `memory.md`, which every task opens with
+ * (`read /var/lib/atlas-cm/<id>/memory.md`): a question about the project was answered by reading it, "oi" was not.
+ * A crewmate that never names its work and leaves nothing to review (omp answering "explain how shop is laid out") is
+ * only told apart from conversation by this.
+ */
+function ranTools(task: CrewmateTask): boolean {
+	return task.steps?.some((s) => !/(^|[\s\\/])memory\.md$/.test(s.text.trim())) === true;
+}
+
 // ─── boardColumns ─────────────────────────────────────────────────────────────
 
 /**
@@ -107,8 +117,9 @@ function endTs(task: CrewmateTask): number {
  *   Done      — newest first (highest finished_at / ts); calendar today by default
  *
  * A card is a task, not a message: the work the agent names itself (`title`), one card per crewmate and title holding the
- * latest message about it. A finished chat message the agent never named ("oi") is conversation and stays off; an
- * unnamed one still in flight, or one an automation started, is shown under its prompt.
+ * latest message about it. A finished chat message the agent never named ("oi") is conversation and stays off, unless it
+ * left something to review, ran tools on the project or the attention list holds it; an unnamed one still in flight, or one an automation started,
+ * is shown under its prompt.
  * Needs you is what `opts.attention` lists (failed tasks, questions, held calls, parked cards). A server that does not list
  * it: a running task whose crewmate has `pending_approval`, and a parked or unknown task, go there instead of Working.
  * failed / cancelled tasks go to Done with a flag; pre-window entries are dropped.
@@ -146,7 +157,13 @@ export function boardColumns(entries: BoardEntry[], now: number, opts?: BoardFil
 		if (!title) {
 			const isChat = task.source === "desktop" || task.source === "mobile";
 			const finished = task.state === "done" || task.state === "failed" || task.state === "cancelled";
-			if (isChat && finished) continue;
+			// Conversation, unless it left something to review (a branch, files, a PR), read or ran something in the project
+			// (work a crewmate that never names it still did) or the attention list holds it (a failure, a question).
+			const work =
+				task.review !== undefined ||
+				ranTools(task) ||
+				attention?.has(e.hostKey, e.crewmate.id, task.id) === true;
+			if (isChat && finished && !work) continue;
 			latest.set(`${crewmateKey(e.hostKey, e.crewmate.id)}\u0000#${task.id}`, e);
 			continue;
 		}

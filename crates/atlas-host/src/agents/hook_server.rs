@@ -1434,6 +1434,13 @@ async fn handle_capture(
         Ok(t) => t,
         Err(e) => return e,
     };
+    // The tree the agent works in: its screenshots are copied there for it to open.
+    let work = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .ok()
+        .map(|c| crate::crew::approval::work_dir_of(hub, &c, Some(&task_id)));
     tool_reply(
         crate::crew::capture::handle_with(
             &hub.crew.dir,
@@ -1442,6 +1449,7 @@ async fn handle_capture(
             &task_id,
             &v["args"],
             Some(hub.crew.audit.clone()),
+            work.as_deref(),
         )
         .await,
     )
@@ -1862,6 +1870,16 @@ async fn handle_ask(
         if let Some(minutes) = cards.minutes {
             wait = std::time::Duration::from_secs(u64::from(minutes) * 60);
         }
+    }
+    // Full bypass: nobody answers, and the agent is told so at once instead of waiting for a person (`crew::full_bypass`).
+    if let Some(said) = crate::crew::full_bypass::answer_ask(hub, crewmate_id, &pane_key, &ask_id) {
+        let raw = AskAnswer::Text {
+            value: said.to_string(),
+        };
+        return (
+            "200 OK",
+            serde_json::json!({"answer": said, "answer_raw": raw}).to_string(),
+        );
     }
 
     let ask = AskRequest {

@@ -50,7 +50,7 @@
 	"crew_workspace_board_waiting_for_delegated": "Board card line: the task waits for a task it delegated (the crewmate is not known to this client)",
 	"crew_workspace_board_wants_approval": "Line of a board card: the crewmate is blocked on a tool approval.",
 	"crew_workspace_board_work_refused": "Line of a board card whose work the guards refused (a UI task with no proof).",
-	"crew_workspace_browsers_cost": "Hint under the capture browsers opt-in of the crew server setup: what they cost. {node} is the minimum Node major version.",
+	"crew_workspace_browsers_cost": "Hint under the capture browsers opt-in of the crew server setup: what they cost.",
 	"crew_workspace_close_button_close_integrations": "Accessible name of the × button of the integrations screen.",
 	"crew_workspace_crewmate_editor_color": "Heading and accessible name of the body color swatches in the crewmate editor.",
 	"crew_workspace_crewmate_editor_custom_color": "Tooltip and accessible name of the custom color picker in the crewmate editor.",

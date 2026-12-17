@@ -29,6 +29,7 @@ import {
 	type TaskText,
 } from "#lib/crew/streamText.ts";
 import { hasRecruitTurn } from "#lib/crew/recruit/recruitTurn.ts";
+import { hasTriggerRun } from "#lib/crew/settings/triggers.ts";
 import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -39,7 +40,7 @@ import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
 import { errText } from "#lib/api.ts";
-import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
+import { normalizeTask, withParkedTask, withSettledTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
 import {
@@ -131,6 +132,8 @@ export interface ServerEntry {
 	syncCursor?: string;
 	/** The server lists `crew_recruit_turn` (the crewmate being recruited answers in its own words); read with `statusCap`. */
 	recruitTurnCap?: boolean;
+	/** The server lists `crew_trigger_run` ("Run now" on an automation); read with `statusCap`. */
+	triggerRunCap?: boolean;
 	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
 	auditChainCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
@@ -518,6 +521,7 @@ class CrewStore {
 	/**
 	 * Send a task to `to` (the open crewmate by default). Resolves with the task hostd made, already in the open
 	 * chat's list, so a bubble waiting for it can give way to it at once; the lists are read again behind it.
+	 * `followUpOf`: a finished task of that crewmate this one continues (hostd starts it from that task's work).
 	 */
 	async sendTask(
 		prompt: string,
@@ -525,6 +529,7 @@ class CrewStore {
 		ui = false,
 		dictated = false,
 		to: { hostKey: string; crewmateId: string } | null = this.selected,
+		followUpOf?: string,
 	): Promise<CrewmateTask | undefined> {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
@@ -538,7 +543,7 @@ class CrewStore {
 		);
 		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
 		const reply = await withCommandId(
-			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${prompt}`,
+			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${followUpOf ?? ""}:${prompt}`,
 			(command_id) =>
 				hostCall<{ task?: CrewmateTask } | null>("crewmate_task", {
 					...route,
@@ -549,6 +554,7 @@ class CrewStore {
 					...(ui ? { ui } : {}),
 					// Part of the prompt was spoken: hostd tells the agent to expect homophones.
 					...(dictated ? { dictated } : {}),
+					...(followUpOf ? { follow_up_of: followUpOf } : {}),
 					command_id,
 				}),
 		);
@@ -1077,6 +1083,19 @@ class CrewStore {
 		await this.refreshHost(this.selected.hostKey);
 	}
 
+	/** "Run now": start one automation of the open crewmate through the server's start gate. The id of the task. */
+	async runTrigger(triggerId: string): Promise<string> {
+		if (!this.selected) throw new Error("no crewmate selected");
+		const { hostKey, crewmateId } = this.selected;
+		const r = await hostCall<{ task_id: string }>("crewmate_trigger_run", {
+			...hostArgs(hostKey),
+			id: crewmateId,
+			trigger: triggerId,
+		});
+		await this.refreshHost(hostKey);
+		return r.task_id;
+	}
+
 	// (setRoutines removed — call setTriggers with ScheduleTrigger[] instead)
 
 	// ─── ask answers ──────────────────────────────────────────────────────────
@@ -1278,7 +1297,7 @@ class CrewStore {
 		const c = this.servers
 			.find((h) => h.key === this.selected!.hostKey)
 			?.crewmates.find((b) => b.id === this.selected!.crewmateId);
-		return c && withParkedTask(c, this.tasks);
+		return c && withSettledTask(withParkedTask(c, this.tasks), this.tasks);
 	}
 
 	/** All crewmates across all hosts, flat. */
@@ -1370,6 +1389,7 @@ class CrewStore {
 				streamCap: undefined,
 				syncCap: undefined,
 				recruitTurnCap: undefined,
+				triggerRunCap: undefined,
 				auditChainCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
@@ -1425,6 +1445,7 @@ class CrewStore {
 		let streamCap: boolean;
 		let syncCap: boolean;
 		let recruitTurnCap: boolean;
+		let triggerRunCap: boolean;
 		let auditChainCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
@@ -1436,6 +1457,7 @@ class CrewStore {
 			streamCap = hasStream(caps);
 			syncCap = hasSync(caps);
 			recruitTurnCap = hasRecruitTurn(caps);
+			triggerRunCap = hasTriggerRun(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 		} catch {
 			return;
@@ -1452,6 +1474,7 @@ class CrewStore {
 			streamCap,
 			syncCap,
 			recruitTurnCap,
+			triggerRunCap,
 			auditChainCap,
 		};
 		if (runCap) void this.loadAttention(key);

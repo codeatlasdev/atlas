@@ -32,6 +32,7 @@ fn rank(mode: Mode) -> u8 {
         Mode::Ask => 0,
         Mode::Edits => 1,
         Mode::Bypass => 2,
+        Mode::Full => 3,
     }
 }
 
@@ -48,18 +49,15 @@ pub(crate) fn snapshot(hub: &Hub, from: &Crewmate, parent: &Task) -> Inherited {
         (Some(i), _) => i.clone(),
         (None, true) => unreadable("the task that delegated this has no record of what bound it"),
         (None, false) => Inherited {
-            mode: Mode::Bypass,
+            // No ancestor restricts it: the widest mode there is.
+            mode: Mode::Full,
             levels: vec![],
             unreadable: None,
         },
     };
-    let allow_bypass = hub.crew.store.load_crew_settings().allow_bypass;
     inherited.mode = narrower(
         inherited.mode,
-        match from.mode {
-            Mode::Bypass if !allow_bypass => Mode::Ask,
-            m => m,
-        },
+        hub.crew.store.load_crew_settings().allowed(from.mode),
     );
     let project = approval::project_key_of(from);
     let who = approval::who_of(from, Some(parent), project.as_deref());
@@ -140,7 +138,7 @@ pub(crate) fn binds(hub: &Hub, to: &Crewmate, inherited: &Inherited) -> bool {
     if approval::unattended_ok(hub, to) {
         return true;
     }
-    if inherited.mode != Mode::Bypass || inherited.unreadable.is_some() {
+    if !inherited.mode.bypasses() || inherited.unreadable.is_some() {
         return false;
     }
     let project = approval::project_key_of(to);
@@ -205,7 +203,7 @@ pub(crate) fn standing(
         let who = approval::who_of(from, Some(&t), project.as_deref());
         let mut level = match hub.crew.policy.restrictions(&who) {
             Ok(rules) => Some(Inherited {
-                mode: Mode::Bypass,
+                mode: Mode::Full,
                 levels: if rules.is_empty() {
                     vec![]
                 } else {
@@ -252,7 +250,7 @@ pub(crate) fn standing(
         let level = match hub.crew.policy.restrictions(&who) {
             Ok(rules) if rules.is_empty() => None,
             Ok(rules) => Some(Inherited {
-                mode: Mode::Bypass,
+                mode: Mode::Full,
                 levels: vec![Level {
                     origin: own_origin,
                     engine: who.engine.to_string(),

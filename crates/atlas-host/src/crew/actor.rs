@@ -9,7 +9,7 @@
 //! |-----------|----------------------------------------|---------------------------------------------------|
 //! | `person`  | `owner`                                | the channel (`desktop`, `phone:<node>`, `telegram:<chat>`) |
 //! | `policy`  | the rule id (`default.destructive`)    | none                                              |
-//! | `system`  | what decided: `mode`, `grant`, `rail`  | the channel of the person who set it, when known  |
+//! | `system`  | what decided: `mode`, `grant`, `rail`, `full_bypass` | the channel of the person who set it, when known  |
 //! | `timeout` | `timeout`                              | none                                              |
 //! | `agent`   | the crewmate's id (its own action)     | none                                              |
 
@@ -99,7 +99,9 @@ impl Actor {
         match (source, rule) {
             ("policy", Some(rule)) => Self::rule(rule),
             ("timeout", _) => Self::timeout(),
-            ("mode" | "grant" | "rail" | "inert", _) => Self::system(source, by),
+            ("mode" | "grant" | "rail" | "inert" | "full_bypass" | "memory", _) => {
+                Self::system(source, by)
+            }
             // A person, and the sources a person-less path never sets.
             _ => Self::from_origin(by.unwrap_or_default()),
         }

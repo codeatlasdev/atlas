@@ -1,0 +1,11 @@
+{
+	"fullbypass_allow_hint": "Switch hint in the crew settings",
+	"fullbypass_allow_label": "Switch label in the crew settings",
+	"fullbypass_confirm_action": "Confirm button of the Full bypass confirmation",
+	"fullbypass_confirm_body": "Body of the confirmation before a crewmate is put in Full bypass: the risk",
+	"fullbypass_confirm_body_new": "Body of the confirmation before Full bypass becomes the default mode of new crewmates: the risk",
+	"fullbypass_confirm_title": "Title of the confirmation before a crewmate is put in Full bypass",
+	"fullbypass_confirm_title_new": "Title of the confirmation before Full bypass becomes a default mode",
+	"fullbypass_mode_hint": "Hint under the Full bypass mode",
+	"fullbypass_mode_name": "Name of the Full bypass permission mode"
+}

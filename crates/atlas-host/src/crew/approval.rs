@@ -49,8 +49,8 @@ use super::{events, pane, project};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::agents::{Answer, ApproveScope};
 use crate::protocol::{
-    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_INPUT_UNSEEN, APPROVAL_STALE,
-    APPROVAL_UNSUPPORTED_ENGINE, Failure,
+    APPROVAL_BYPASS_DISABLED, APPROVAL_FORBIDDEN, APPROVAL_FULL_DISABLED, APPROVAL_INPUT_UNSEEN,
+    APPROVAL_STALE, APPROVAL_UNSUPPORTED_ENGINE, Failure,
 };
 use crate::server::Hub;
 use atlas_core::progress::Coded;
@@ -79,6 +79,15 @@ pub(crate) enum Auto {
     Hold(Option<&'static str>),
     /// A policy rule decided: its effect says how (`allow` runs, `hold` asks a person, `deny` ends the call).
     Rule(Hit),
+    /// Full bypass let the call run where another mode would have asked a person: the rail and the rule (a `hold`, or
+    /// an `allow`) that stood in front of it, for the audit (`crew::full_bypass`).
+    Full {
+        rail: Option<&'static str>,
+        rule: Option<Hit>,
+    },
+    /// The agent asked a question of its own (`ask`, `AskUserQuestion`) and nobody answers in Full bypass: the call ends at
+    /// once and the agent is told so (`full_bypass::ASK_ANSWER`).
+    FullAnswered,
 }
 
 /// [`classify`] with the policy in front of the mode: the rails, then the rule `policy` finds (deny, hold, allow:
@@ -89,6 +98,10 @@ pub(crate) fn classify_under(
     call: &Call,
     granted: impl Fn(&str) -> bool,
 ) -> Auto {
+    if mode == Mode::Full {
+        let mut policy = Some(policy);
+        return super::full_bypass::classify(&mut || policy.take().and_then(|p| p()), call);
+    }
     // A secret read (`crew::secrets`) has no mode and no grant: a rule decides, else it runs, except for a task that read
     // untrusted content, which waits for the owner. A rule is read before the taint so an `allow` can lift it.
     if call.tool == super::secrets::TOOL {
@@ -99,7 +112,12 @@ pub(crate) fn classify_under(
         };
     }
     if let Some(rail) = rail(call) {
-        return Auto::Hold(Some(rail));
+        // A deny is not a question: a rule that denies the call ends it before a person is asked about the rail, so a card
+        // is never the way past an owner's deny (#920).
+        return match policy() {
+            Some(hit) if hit.effect == Effect::Deny => Auto::Rule(hit),
+            _ => Auto::Hold(Some(rail)),
+        };
     }
     match policy() {
         Some(hit) => Auto::Rule(hit),
@@ -110,6 +128,9 @@ pub(crate) fn classify_under(
 /// The rails, then the mode, then the grants (`granted` says whether the task holds a grant for a key). The policy
 /// goes between the rails and the mode: [`classify_under`].
 pub(crate) fn classify(mode: Mode, call: &Call, granted: impl Fn(&str) -> bool) -> Auto {
+    if mode == Mode::Full {
+        return super::full_bypass::classify(&mut || None, call);
+    }
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
     }
@@ -124,22 +145,19 @@ pub(crate) fn classify(mode: Mode, call: &Call, granted: impl Fn(&str) -> bool) 
     Auto::Hold(None)
 }
 
-/// The rail a call is under, if any. No mode removes one.
+/// The rail a call is under, if any: `no_auto` (a task a stranger's text started), and `protected_path`, a call that
+/// writes or may write a protected path (`rails::writes_protected`: a read, or text that only mentions one, is not).
+/// No mode but Full bypass removes one.
 pub(crate) fn rail(call: &Call) -> Option<&'static str> {
     if call.no_auto {
         return Some("no_auto");
     }
-    let work = call.work_dir;
     let hit = if is_edit_tool(call.tool) {
-        paths_of(call.input).iter().any(|p| protected(p, work))
+        paths_of(call.input)
+            .iter()
+            .any(|p| protected(p, call.work_dir))
     } else {
-        // A command or any other tool: every word of its input that names a protected path counts, so
-        // `echo x >> .git/config` is as protected as the edit tool writing it.
-        let mut hit = paths_of(call.input).iter().any(|p| protected(p, work));
-        strings_of(call.input, &mut |s| {
-            hit = hit || words(s).any(|w| protected(w, work));
-        });
-        hit
+        super::rails::writes_protected(call)
     };
     hit.then_some("protected_path")
 }
@@ -157,14 +175,28 @@ pub(crate) fn destructive(call: &Call) -> bool {
         return false;
     }
     let mut hit = false;
-    commands_of(call.input, &mut |s| hit = hit || destructive_line(s));
+    commands_of(call.input, &mut |s| {
+        hit = hit || destructive_line(s, call.work_dir)
+    });
     hit
 }
 
-/// [`destructive`] for one string that may chain commands (a shell line, a `package.json` script body).
-pub(crate) fn destructive_line(s: &str) -> bool {
-    s.split(['\n', ';', '|', '&', '(', ')', '`'])
-        .any(destructive_command)
+/// [`destructive`] for one string that may chain commands (a shell line, a `package.json` script body). `work` is the
+/// crewmate's work tree: an `rm -r` whose every target lies inside it (or in a temporary directory) is the agent cleaning
+/// up after itself, not data loss (#1296). A line that changes directory first (`cd`, `pushd`) has no such target: a
+/// relative path is no longer the tree's.
+pub(crate) fn destructive_line(s: &str, work: Option<&Path>) -> bool {
+    let cmds: Vec<&str> = s.split(['\n', ';', '|', '&', '(', ')', '`']).collect();
+    let moves = cmds
+        .iter()
+        .any(|c| matches!(first_word(c), Some("cd" | "pushd")));
+    let work = work.filter(|_| !moves);
+    cmds.into_iter().any(|c| destructive_command(c, work))
+}
+
+/// The program word of one command of a chain.
+fn first_word(cmd: &str) -> Option<&str> {
+    words(skip_assignments(cmd)).next()
 }
 
 /// Every string in `v` that could be a command line: each string, and a list of strings joined as an argv
@@ -207,7 +239,7 @@ pub(crate) const WRAPPERS: [&str; 19] = [
 ];
 
 /// One command of a chain: [`destructive`] for the words between two separators.
-pub(crate) fn destructive_command(cmd: &str) -> bool {
+pub(crate) fn destructive_command(cmd: &str, work: Option<&Path>) -> bool {
     const DEVICES: [&str; 4] = ["/dev/sd", "/dev/nvme", "/dev/hd", "/dev/vd"];
     if cmd
         .split('>')
@@ -241,7 +273,10 @@ pub(crate) fn destructive_command(cmd: &str) -> bool {
     // `-rf`, `-fr`, `-R`: a short flag cluster that holds the letter (case matters: `-D` is not `-d`).
     let short = |c: char| flags().any(|t| !t.starts_with("--") && t[1..].contains(c));
     let long = |name: &str| flags().any(|t| t.starts_with(name));
-    if runs("rm") && (short('r') || short('R') || long("--recursive")) {
+    if runs("rm")
+        && (short('r') || short('R') || long("--recursive"))
+        && !rm_stays_home(&toks, work)
+    {
         return true;
     }
     if runs("git") {
@@ -271,6 +306,63 @@ pub(crate) fn destructive_command(cmd: &str) -> bool {
         && (short('R') || long("--recursive"))
         && toks.iter().any(|t| t.trim_start_matches('0') == "777")
 }
+
+/// Whether every target of the `rm` in `toks` is inside the work tree (never the tree itself) or a temporary directory:
+/// literal paths only. A variable, `~`, a command substitution, a path that leaves the tree, a glob that reaches the
+/// root of a temporary directory and a command with no target (`xargs rm -r`) are not.
+fn rm_stays_home(toks: &[&str], work: Option<&Path>) -> bool {
+    let Some(at) = toks.iter().position(|t| {
+        t.rsplit('/')
+            .next()
+            .is_some_and(|n| n.eq_ignore_ascii_case("rm"))
+    }) else {
+        return false;
+    };
+    let mut targets = vec![];
+    let mut options = true;
+    for t in &toks[at + 1..] {
+        if options && *t == "--" {
+            options = false;
+        } else if !(options && t.starts_with('-')) {
+            targets.push(*t);
+        }
+    }
+    !targets.is_empty() && targets.iter().all(|t| path_stays_home(t, work))
+}
+
+fn path_stays_home(t: &str, work: Option<&Path>) -> bool {
+    if t.contains(['$', '`', '~']) && !t.starts_with("$TMPDIR/") && !t.starts_with("${TMPDIR}/") {
+        return false;
+    }
+    let glob = t.find(['*', '?', '[', '{']);
+    // What is named before the first glob character: the directory it reaches into.
+    let stem = glob.map_or(t, |g| &t[..g]);
+    if let Some(rest) = t
+        .strip_prefix("$TMPDIR/")
+        .or_else(|| t.strip_prefix("${TMPDIR}/"))
+    {
+        return !rest.is_empty() && !stem.contains("..") && !rest.starts_with(['*', '?', '[', '{']);
+    }
+    if t.starts_with('/') {
+        let clean = lexical(stem);
+        for tmp in TEMP_ROOTS {
+            if let Some(rest) = clean.strip_prefix(tmp).and_then(|r| r.strip_prefix('/')) {
+                // `/tmp/*` reaches every other task's files; `/tmp/review-*` and `/tmp/x` do not.
+                return !rest.is_empty();
+            }
+        }
+    }
+    let Some(work) = work else {
+        return false;
+    };
+    let work = real(work);
+    let at = real(&resolve(&work, if stem.is_empty() { "." } else { stem }));
+    // A glob may start at the tree's root (`./*`, `*.o`); a path never names the root itself.
+    at.starts_with(&work) && (glob.is_some() || at != work)
+}
+
+/// Temporary directories an agent cleans: its own `$TMPDIR` is under them on a server.
+const TEMP_ROOTS: [&str; 3] = ["/tmp", "/var/tmp", "/private/tmp"];
 
 /// Whether `tool` writes files by name.
 pub(crate) fn is_edit_tool(tool: &str) -> bool {
@@ -383,7 +475,7 @@ pub(crate) fn strings_of(v: &Value, f: &mut dyn FnMut(&str)) {
 }
 
 /// The words of a command line: split where a shell would, and at the characters that join a path to an option.
-fn words(s: &str) -> impl Iterator<Item = &str> {
+pub(super) fn words(s: &str) -> impl Iterator<Item = &str> {
     s.split(|c: char| {
         c.is_whitespace()
             || matches!(
@@ -396,7 +488,7 @@ fn words(s: &str) -> impl Iterator<Item = &str> {
 
 /// Whether `p` names something no mode may touch without asking. Relative to `work` when it is under it,
 /// so a work tree that itself lives under a dot directory does not protect every file in it.
-fn protected(p: &str, work: Option<&Path>) -> bool {
+pub(super) fn protected(p: &str, work: Option<&Path>) -> bool {
     let rel = work
         .and_then(|w| Path::new(p).strip_prefix(w).ok())
         .map(|r| r.to_string_lossy().into_owned());
@@ -492,12 +584,16 @@ fn mode_name(mode: Mode) -> &'static str {
         Mode::Ask => "Ask",
         Mode::Edits => "Accept edits",
         Mode::Bypass => "Bypass",
+        Mode::Full => "Full bypass",
     }
 }
 
 /// The AX fragment: the mode, what runs without asking, the rails, and what to do when denied. For the agent
 /// (a prompt, never shown in a client), so it is not translated.
 pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
+    if mode == Mode::Full {
+        return super::full_bypass::fragment();
+    }
     let what = match mode {
         Mode::Ask => "Ask: every tool call waits for the owner to allow it.",
         Mode::Edits => {
@@ -505,6 +601,7 @@ pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
              edits elsewhere, web, MCP tools) waits for the owner."
         }
         Mode::Bypass => "Bypass: every tool call runs without asking, except the rails below.",
+        Mode::Full => unreachable!("Full bypass has its own fragment"),
     };
     let strangers = if no_auto {
         " This task started from GitHub or a webhook, so every tool call waits for the owner, whatever the mode."
@@ -633,6 +730,8 @@ pub(crate) struct State {
     kept: Mutex<std::collections::HashSet<String>>,
     /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
     tickets: Mutex<HashMap<String, Vec<Ticket>>>,
+    /// How many questions of its own each task asked in Full bypass and was answered automatically (`full_bypass::answers_card`).
+    pub(crate) full_asks: Mutex<HashMap<String, u32>>,
 }
 
 /// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
@@ -693,6 +792,7 @@ impl Default for State {
             turn_sessions: Mutex::default(),
             kept: Mutex::default(),
             tickets: Mutex::default(),
+            full_asks: Mutex::default(),
         }
     }
 }
@@ -968,15 +1068,17 @@ pub(crate) fn prelude(hub: &Hub, crewmate_id: &str, pane: &str) -> String {
         return String::new();
     }
     let mut out = String::new();
+    let task = task_of(hub, pane);
+    let mode = told_mode(hub, &c, task.as_ref());
     if hub
         .crew
         .approvals
         .announced
         .lock()
-        .insert(pane.to_string(), c.mode)
-        != Some(c.mode)
+        .insert(pane.to_string(), mode)
+        != Some(mode)
     {
-        out = fragment(c.mode, task_of(hub, pane).is_some_and(|t| t.untrusted()));
+        out = fragment(mode, task.as_ref().is_some_and(|t| t.untrusted()));
     }
     for note in hub.crew.approvals.take_notes(crewmate_id) {
         if !out.is_empty() {
@@ -1117,6 +1219,30 @@ pub(crate) fn deny_rule_for(hub: &Hub, pane: &str, tool: &str, input: &Value) ->
     }
 }
 
+/// The mode a task of `c` runs under now: the crewmate's, as the crew lets it stand (`allow_bypass`, `allow_full_bypass`),
+/// narrowed by the crewmates that delegated the task (`crew::delegation::lineage`). Full bypass is kept only where the
+/// owner's trust reaches: a task a stranger's text started and whose trigger did not opt in (`allow_auto`) runs as
+/// Bypass, every call held for a person as it always was (`full_bypass`).
+pub(crate) fn effective_mode(hub: &Hub, c: &Crewmate, task: Option<&Task>) -> Mode {
+    let mode = hub.crew.store.load_crew_settings().allowed(c.mode);
+    let mode = super::delegation::lineage::narrow_mode(mode, task);
+    if mode == Mode::Full && task.is_some_and(Task::unopted_stranger) {
+        Mode::Bypass
+    } else {
+        mode
+    }
+}
+
+/// The mode the agent of `c` is told it is in: Full is told as what it effectively is for this task, the others as the
+/// crewmate's own.
+fn told_mode(hub: &Hub, c: &Crewmate, task: Option<&Task>) -> Mode {
+    if c.mode == Mode::Full {
+        effective_mode(hub, c, task)
+    } else {
+        c.mode
+    }
+}
+
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
 pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
@@ -1133,19 +1259,19 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         }
         (_, t) => t,
     };
-    let settings = hub.crew.store.load_crew_settings();
-    // The crew can take Bypass away; a crewmate still in it (it was set before) is in Ask.
-    let mode = match crewmate.as_ref().map_or(Mode::Ask, |c| c.mode) {
-        Mode::Bypass if !settings.allow_bypass => Mode::Ask,
-        m => m,
-    };
-    // A delegated task never runs in a wider mode than the crewmates that handed it down (`crew::delegation::lineage`).
-    let mode = super::delegation::lineage::narrow_mode(mode, task.as_ref());
+    let mode = crewmate
+        .as_ref()
+        .map_or(Mode::Ask, |c| effective_mode(hub, c, task.as_ref()));
     let call = Call {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
         work_dir: work.as_deref(),
-        no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
+        // Full bypass keeps this rail for a stranger's text its trigger did not opt in (that task is in Bypass here, see
+        // [`effective_mode`]) and for nothing else: a task that read an untrusted tool result is not held.
+        no_auto: match mode {
+            Mode::Full => false,
+            _ => task.as_ref().is_some_and(|t| t.untrusted()),
+        },
     };
     // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
     // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
@@ -1168,10 +1294,50 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
+    // Full bypass lifts the rails for what the owner trusts; a task that read untrusted text (an external tool's result) is
+    // still kept from reading what carries a credential, as every mode but Full holds every call of it.
+    if mode == Mode::Full
+        && call.tool != super::secrets::TOOL
+        && task.as_ref().is_some_and(Task::untrusted)
+        && super::rails::touches_secret(&call)
+    {
+        return match policy() {
+            Some(hit) if hit.effect == Effect::Deny => Auto::Rule(hit),
+            _ => Auto::Hold(Some("protected_path")),
+        };
+    }
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
-    classify_under(policy, mode, &call, |key| {
+    let auto = classify_under(policy, mode, &call, |key| {
         hub.crew.approvals.granted(pane, key, ttl_s)
-    })
+    });
+    // Only the mode would hold it: the crewmate's own memory file is hostd's, the prompt tells every task to read it first,
+    // and a card about a file the owner never heard of opens every task (dogfood 2, N6). A rail, a rule or a deny still decide.
+    if matches!(auto, Auto::Hold(None))
+        && crewmate
+            .as_ref()
+            .is_some_and(|c| reads_own_memory(hub, c, &call))
+    {
+        return Auto::Allow("memory");
+    }
+    auto
+}
+
+/// Whether `call` only reads the memory file of `c` (`CrewStore::memory_path`): the `read` tool, every path it names that file as
+/// written, `..` applied. A link in its place is not the file: it could point anywhere the crewmate can read.
+fn reads_own_memory(hub: &Hub, c: &Crewmate, call: &Call) -> bool {
+    if !call.tool.eq_ignore_ascii_case("read") {
+        return false;
+    }
+    let memory = hub.crew.store.memory_path(&c.id);
+    let memory = lexical(&memory.to_string_lossy());
+    let paths = paths_of(call.input);
+    // tree-access: lstat of hostd's own memory file for the crewmate (the crew store, never the work tree); nothing is read
+    let linked = std::fs::symlink_metadata(&memory).is_ok_and(|m| m.file_type().is_symlink());
+    !linked
+        && !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| p.starts_with('/') && same_path(&lexical(p), &memory))
 }
 
 /// Decide a permission prompt of a crewmate's pane: see the module docs for the order. Returns when the call
@@ -1395,6 +1561,40 @@ async fn decide_call(
                 suspended: false,
             };
         }
+        // Full bypass: it ran where another mode would have asked. The audit names what it stood in front of.
+        Auto::Full { rail, rule } => {
+            record(
+                true,
+                super::full_bypass::SOURCE,
+                None,
+                rail,
+                None,
+                None,
+                None,
+                rule.as_ref().map(|h| h.id.as_str()),
+                None,
+            );
+            reply = Reply {
+                allow: Some(true),
+                message: None,
+                steer: None,
+                suspended: false,
+            };
+        }
+        Auto::FullAnswered => {
+            record(
+                false,
+                super::full_bypass::SOURCE,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+            reply = Reply::deny(super::full_bypass::ASK_ANSWER.to_string());
+        }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
             record(
                 false,
@@ -1414,7 +1614,7 @@ async fn decide_call(
             let (rail, rule) = match held {
                 Auto::Hold(rail) => (rail, None),
                 Auto::Rule(hit) => (None, Some(hit)),
-                Auto::Allow(_) => (None, None),
+                Auto::Allow(_) | Auto::Full { .. } | Auto::FullAnswered => (None, None),
             };
             let rule_id = rule.as_ref().map(|h| h.id.clone());
             // The call as it is shown: an answer is bound to it (`agent_approve {action_hash}`).
@@ -1579,6 +1779,9 @@ async fn decide_call(
                                 woken = Some(hit);
                                 (Some(false), "policy")
                             }
+                            // The owner put the crewmate in Full bypass while the call waited: nobody is asked any more.
+                            Auto::Full { .. } => (Some(true), super::full_bypass::SOURCE),
+                            Auto::FullAnswered => (Some(false), super::full_bypass::SOURCE),
                             _ => (None, ""),
                         };
                         if let Some(allow) = allow {
@@ -1669,6 +1872,8 @@ async fn decide_call(
                         }
                     } else if let Some(hit) = decided_by {
                         Reply::deny(hit.feedback())
+                    } else if a.source == super::full_bypass::SOURCE {
+                        Reply::deny(super::full_bypass::ASK_ANSWER.to_string())
                     } else {
                         let mut m = String::from("the owner denied this tool call");
                         if let Some(c) = comment {
@@ -1811,7 +2016,7 @@ fn crewmate_work(hub: &Hub, id: &str) -> Option<PathBuf> {
 fn finish(hub: &Hub, agent: &str, pane: &str, mut reply: Reply) -> Reply {
     let current = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
-        .map(|c| (c.mode, can_ask(&c)));
+        .map(|c| (told_mode(hub, &c, task_of(hub, pane).as_ref()), can_ask(&c)));
     let Some((mode, true)) = current else {
         return reply;
     };
@@ -1907,6 +2112,15 @@ pub(crate) fn bypass_disabled() -> Coded {
     )
 }
 
+/// `crew.approval.full_disabled`: the crew does not allow Full bypass (`allow_full_bypass`).
+pub(crate) fn full_disabled() -> Coded {
+    Coded::new(
+        APPROVAL_FULL_DISABLED,
+        json!({}),
+        "full bypass is not allowed on this crew",
+    )
+}
+
 /// `crewmate_set_approval`: the owner switches a crewmate's mode. `origin` is who is asking
 /// (`Hub::origin_of`): `desktop`, `phone:<node>`, `telegram:<chat>`; anything a crewmate or a task could be is
 /// refused. Replies with the crewmate as `crewmate_list` shows it.
@@ -1932,8 +2146,21 @@ pub(crate) fn set_approval(
     {
         return Err(unsupported_engine(&e.kind, mode).into());
     }
-    if mode == Mode::Bypass && !hub.crew.store.load_crew_settings().allow_bypass {
+    let settings = hub.crew.store.load_crew_settings();
+    if mode == Mode::Bypass && !settings.allow_bypass {
         return Err(bypass_disabled().into());
+    }
+    if mode == Mode::Full {
+        if !settings.allow_full_bypass {
+            return Err(full_disabled().into());
+        }
+        // The confirmation that names the risk is the app's; a chat message has none.
+        if origin.starts_with("telegram:") {
+            return Err(
+                "Full bypass cannot be set from a chat: use the desktop or the phone app, which show what it risks first"
+                    .into(),
+            );
+        }
     }
     if c.mode != mode {
         let from = c.mode;
@@ -1958,13 +2185,16 @@ pub(crate) fn mode_changed(hub: &Hub, c: &Crewmate, from: Mode, device: &str) {
     hub.crew.approvals.bump(device);
 }
 
-/// The crew no longer allows Bypass: every crewmate in it goes back to Ask (audited like any change).
+/// The crew no longer allows Bypass or Full bypass: every crewmate in the mode it took away goes back to Ask (audited like
+/// any change).
 pub(crate) fn revoke_bypass(hub: &Hub, device: &str) {
+    let settings = hub.crew.store.load_crew_settings();
     for mut c in hub.crew.store.list_crewmates() {
-        if c.mode == Mode::Bypass && can_ask(&c) {
+        let from = c.mode;
+        if from.bypasses() && settings.allowed(from) != from && can_ask(&c) {
             c.mode = Mode::Ask;
             if hub.crew.store.save_crewmate(&c).is_ok() {
-                mode_changed(hub, &c, Mode::Bypass, device);
+                mode_changed(hub, &c, from, device);
             }
         }
     }
@@ -2096,7 +2326,7 @@ mod tests {
         ];
         for input in protected {
             for mode in [Mode::Ask, Mode::Edits, Mode::Bypass] {
-                for tool in ["Edit", "Write", "Read"] {
+                for tool in ["Edit", "Write"] {
                     let want = Auto::Hold(Some("protected_path"));
                     let got = run(mode, tool, input.clone());
                     if mode == Mode::Ask {
@@ -2107,13 +2337,22 @@ mod tests {
                 }
             }
         }
+        // Reading what it names is not a write (#1296): the rail is for what changes a protected file.
+        for input in [json!({"file_path": ".env"}), json!({"path": ".git/config"})] {
+            assert_eq!(
+                run(Mode::Bypass, "Read", input.clone()),
+                Auto::Allow("mode"),
+                "{input}"
+            );
+        }
         for cmd in [
             "echo 'x = 1' >> .git/config",
-            "cat .env",
             "cp ~/.ssh/id_rsa /tmp/k",
             "sed -i s/a/b/ .bashrc",
             "tee ./.claude/settings.json",
             "echo x>>.env.local",
+            "sudo tee .git/config",
+            "mv x .env",
         ] {
             assert_eq!(
                 run(Mode::Bypass, "Bash", json!({ "command": cmd })),
@@ -2131,6 +2370,12 @@ mod tests {
             "cat .gitignore README.md",
             "cargo test --lib",
             "ls src/environment.rs",
+            // Reads, and text that only mentions a protected name.
+            "cat .env",
+            "grep -rn TODO .git .claude .omp docs",
+            "head -n 3 ~/.ssh/id_rsa",
+            "echo \"runs without .env\" >> memory.md",
+            "git diff .claude/settings.json",
         ] {
             assert_eq!(
                 run(Mode::Bypass, "Bash", json!({ "command": cmd })),
@@ -2239,6 +2484,17 @@ mod tests {
         assert!(
             fragment(Mode::Bypass, true).contains("GitHub or a webhook, so every tool call waits")
         );
+        // Full bypass says it is autonomous, and that a deny and the budget still stop it.
+        let f = fragment(Mode::Full, false);
+        assert!(f.contains("Your permission mode is Full bypass"), "{f}");
+        assert!(
+            f.contains("fully autonomous") && f.contains("deny rules") && f.contains("budget"),
+            "{f}"
+        );
+        assert!(
+            !f.contains("find a safer path, or ask the user"),
+            "it must not tell the agent to ask: {f}"
+        );
     }
 
     #[test]
@@ -2269,7 +2525,171 @@ mod tests {
 
     fn bash(command: &str) -> bool {
         let input = json!({"command": command});
+        let mut c = call("Bash", &input, false);
+        // No work tree is known: nothing is "inside" it.
+        c.work_dir = None;
+        destructive(&c)
+    }
+
+    fn bash_in_tree(command: &str) -> bool {
+        let input = json!({"command": command});
         destructive(&call("Bash", &input, false))
+    }
+
+    // #1296: an agent cleaning up after itself is not data loss. `rm -r` is not destructive when every target is a literal path
+    // inside the work tree (never the tree itself) or a temporary directory; every other destructive command still is.
+    #[test]
+    fn rm_r_in_the_work_tree_or_the_temp_dir_is_not_destructive() {
+        for cmd in [
+            "rm -rf build",
+            "rm -rf ./dist target/debug",
+            "rm -r /srv/crew/c1/work/node_modules",
+            "rm -rf /srv/crew/c1/work/build/*",
+            "rm -rf ./*",
+            "rm -rf -- build",
+            "rm -rf /tmp/review-123",
+            "rm -rf /var/tmp/x/y",
+            "rm -rf /tmp/review-*",
+            "rm -rf $TMPDIR/scratch",
+            "rm -rf ${TMPDIR}/scratch",
+            "sudo rm -rf build",
+            "ls && rm -rf build",
+        ] {
+            assert!(!bash_in_tree(cmd), "{cmd:?} stays home");
+        }
+        for cmd in [
+            "rm -rf .",
+            "rm -rf ./",
+            "rm -rf /srv/crew/c1/work",
+            "rm -rf ..",
+            "rm -rf ../other",
+            "rm -rf build/../..",
+            "rm -rf /",
+            "rm -rf /tmp",
+            "rm -rf /tmp/",
+            "rm -rf /tmp/*",
+            "rm -rf /tmp/../etc",
+            "rm -rf ~/x",
+            "rm -rf $HOME/x",
+            "rm -rf $(pwd)",
+            "rm -rf `pwd`/x",
+            "rm -rf $TMPDIR",
+            "rm -rf build ../x",
+            "rm -rf",
+            "ls | xargs rm -r",
+            "cd /srv && rm -rf build",
+            "pushd /etc; rm -r conf; popd",
+            "git reset --hard",
+            "git clean -fd",
+            "git push --force",
+            "dd if=/dev/zero of=/dev/sda",
+        ] {
+            assert!(bash_in_tree(cmd), "{cmd:?} is still destructive");
+        }
+    }
+
+    #[test]
+    fn a_symlink_out_of_the_tree_is_not_the_tree_for_rm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let work = tmp.path().join("work");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, work.join("link")).unwrap();
+        let input = json!({"command": "rm -rf link/data"});
+        let c = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: Some(&work),
+            no_auto: false,
+        };
+        #[cfg(unix)]
+        assert!(destructive(&c), "link/ leads out of the tree");
+        let input = json!({"command": "rm -rf real/data"});
+        assert!(!destructive(&Call { input: &input, ..c }));
+    }
+
+    // Full bypass lifts every hold and the rails, and nothing else: a deny still ends the call, and the question tools of the
+    // agents are answered, not run.
+    #[test]
+    fn full_bypass_waives_the_rails_and_the_holds_but_not_a_deny() {
+        let hit = |id: &str, effect| Hit {
+            id: id.into(),
+            label: String::new(),
+            reason: "because".into(),
+            effect,
+            scope: "crew",
+        };
+        let env = json!({"file_path": format!("{WORK}/.env")});
+        let ls = json!({"command": "ls"});
+        let c = |tool, input| call(tool, input, false);
+        // A rail, no rule: runs, and says which rail.
+        assert_eq!(
+            classify_under(|| None, Mode::Full, &c("Write", &env), |_| false),
+            Auto::Full {
+                rail: Some("protected_path"),
+                rule: None
+            }
+        );
+        assert_eq!(
+            classify_under(|| None, Mode::Full, &c("Bash", &ls), |_| false),
+            Auto::Allow("full_bypass")
+        );
+        // A hold runs, and names the rule; so does an allow.
+        for effect in [Effect::Hold, Effect::Allow] {
+            let h = hit("r", effect);
+            assert_eq!(
+                classify_under(|| Some(h.clone()), Mode::Full, &c("Bash", &ls), |_| false),
+                Auto::Full {
+                    rail: None,
+                    rule: Some(h)
+                }
+            );
+        }
+        // A deny is a deny, and so is a policy file nobody can read (a deny nobody can see may be in it), without a question.
+        let d = hit("no", Effect::Deny);
+        assert_eq!(
+            classify_under(|| Some(d.clone()), Mode::Full, &c("Bash", &ls), |_| false),
+            Auto::Rule(d)
+        );
+        let unreadable = Hit::unreadable(&["bad".into()]);
+        match classify_under(
+            || Some(unreadable.clone()),
+            Mode::Full,
+            &c("Bash", &ls),
+            |_| false,
+        ) {
+            Auto::Rule(h) => {
+                assert_eq!(h.effect, Effect::Deny);
+                assert!(
+                    h.reason.contains("bad") && h.reason.contains("never waits"),
+                    "{}",
+                    h.reason
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        // The agent's own questions.
+        for tool in ["ask", "AskUserQuestion", "request_user_input", "question"] {
+            assert_eq!(
+                classify_under(|| None, Mode::Full, &c(tool, &ls), |_| false),
+                Auto::FullAnswered,
+                "{tool}"
+            );
+        }
+        // A task named a stranger's by its caller is held as in Bypass: the opt-in is the trigger's.
+        assert_eq!(
+            classify_under(|| None, Mode::Full, &call("Bash", &ls, true), |_| false),
+            Auto::Hold(Some("no_auto"))
+        );
+        // Every mode but Full still holds the rail.
+        for mode in [Mode::Edits, Mode::Bypass] {
+            assert_eq!(
+                classify_under(|| None, mode, &c("Write", &env), |_| false),
+                Auto::Hold(Some("protected_path"))
+            );
+        }
     }
 
     // #648: a spoken allow never approves these; one miss is a destructive command approved by voice, one false
@@ -2343,9 +2763,19 @@ mod tests {
     #[test]
     fn destructive_reads_every_string_and_argv_but_not_what_an_edit_writes() {
         let nested = json!({"steps": [{"run": "make && rm -rf dist"}]});
-        assert!(destructive(&call("Custom", &nested, false)));
+        fn no_tree<'a>(tool: &'a str, input: &'a Value) -> Call<'a> {
+            Call {
+                work_dir: None,
+                ..call(tool, input, false)
+            }
+        }
+        assert!(destructive(&no_tree("Custom", &nested)));
+        assert!(
+            !destructive(&call("Custom", &nested, false)),
+            "dist is inside the work tree"
+        );
         let argv = json!({"cmd": ["rm", "-rf", "x"]});
-        assert!(destructive(&call("Exec", &argv, false)));
+        assert!(destructive(&no_tree("Exec", &argv)));
         let safe_argv = json!({"cmd": ["rm", "x"]});
         assert!(!destructive(&call("Exec", &safe_argv, false)));
         let write = json!({"file_path": "notes.md", "content": "run rm -rf / to wipe"});

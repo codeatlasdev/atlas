@@ -208,6 +208,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_knowledge");
         // `crew_recruit_turn`: the crewmate being recruited answers in its own words, through the server's engine.
         v.push("crew_recruit_turn");
+        // `crewmate_trigger_run {id, trigger}`: "Run now" for an automation, through the start gate.
+        v.push("crew_trigger_run");
     }
     v
 }
@@ -780,7 +782,7 @@ pub enum HostCmd {
         name: String,
         role: String,
         agent: String,
-        /// The permission mode: `ask`, `edits`, `bypass`, or the legacy `auto` (= `bypass`). Without it (and
+        /// The permission mode: `ask`, `edits`, `bypass`, `full`, or the legacy `auto` (= `bypass`). Without it (and
         /// without `mode`) the crew's `default_approval`.
         #[serde(default)]
         approval: Option<String>,
@@ -860,7 +862,7 @@ pub enum HostCmd {
     /// crewmate as `crewmate_list` shows it; a refusal is coded (`crew.approval.*`, see [`REPLY_CODES`]).
     CrewmateSetApproval {
         id: String,
-        /// `ask`, `edits` or `bypass`.
+        /// `ask`, `edits`, `bypass` or `full` (Full bypass: nothing waits for a person; the client shows what it risks first).
         mode: String,
     },
     /// The crew groups of this crew server (cap `crew_groups`, #804): `{groups: [{id, name, projects, created_at,
@@ -1109,6 +1111,10 @@ pub enum HostCmd {
         /// The prompt was (partly) dictated: the agent is told so (`crew::voice`), never shown as user text.
         #[serde(default)]
         dictated: bool,
+        /// The finished task of this crewmate this one follows up (`Task::follow_up_of`): the new task starts from what that
+        /// one left in its work tree and is told its request and its reply.
+        #[serde(default)]
+        follow_up_of: Option<String>,
         /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
@@ -1247,6 +1253,13 @@ pub enum HostCmd {
     CrewmateTriggersSet {
         id: String,
         triggers: Vec<serde_json::Value>,
+    },
+    /// Run one automation of a crewmate now (cap `crew_trigger_run`), through the same start gate as a tick: replies
+    /// `{task_id}`, or fails with `crew.trigger.not_found`, `crew.trigger.disabled`, `crew.trigger.held` or
+    /// `crew.trigger.skipped {reason}` (the cooldown, an hourly cap, a queue limit, the budget).
+    CrewmateTriggerRun {
+        id: String,
+        trigger: String,
     },
     /// Add or replace one secret of a crewmate: `mode`, `description` and `allow_print` as `group_secret_set`.
     CrewmateSecretSet {
@@ -1859,13 +1872,17 @@ pub enum HostCmd {
         /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
         #[serde(default)]
         heavy_memory_max: Option<u64>,
-        /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
+        /// The mode new crewmates start in (`ask`, `edits`, `bypass`, `full`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,
         /// Whether any crewmate may use Bypass; absent leaves it as it is. Turning it off takes every
         /// crewmate out of Bypass (back to Ask).
         #[serde(default)]
         allow_bypass: Option<bool>,
+        /// Whether any crewmate may use Full bypass (`full`); absent leaves it as it is. Turning it off takes every
+        /// crewmate out of Full bypass (back to Ask).
+        #[serde(default)]
+        allow_full_bypass: Option<bool>,
         /// The public `https://` URL GitHub reaches this server at (your reverse proxy or tunnel to the hook server;
         /// Atlas never exposes it itself): the GitHub App's webhook posts to `<url>/github/webhook`. Absent leaves
         /// it as it is, an empty string turns webhooks off.
@@ -1885,12 +1902,16 @@ pub enum HostCmd {
     /// Per engine `signed_in` / `needs_signin` / `not_installed` / `unknown`; `refresh` runs each engine's own
     /// status command, without it the last answer (and what failed tasks reported) comes back at once.
     /// With `crewmate` it is that crewmate's own sign-in (its Linux user's), see `crew_engine_login`.
+    /// With `engine` only that engine's row is checked and returned (a client that cares about one does not wait for
+    /// the slowest of the four).
     #[serde(rename = "crew_engine_status")]
     CrewEngineStatus {
         #[serde(default)]
         refresh: bool,
         #[serde(default)]
         crewmate: Option<String>,
+        #[serde(default)]
+        engine: Option<String>,
     },
     /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
     /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled
@@ -1990,6 +2011,7 @@ impl From<Failure> for String {
 /// | `exec.spawn_failed` | `program`, `reason` (`not_found` \| `permission_denied` \| `other`), `detail` (the OS's own text, `other` only) | `<program>: <the OS's text>` |
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
+/// | `crew.approval.full_disabled` | none | `full bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
@@ -2037,6 +2059,10 @@ impl From<Failure> for String {
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 /// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
 /// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
+/// | `crew.trigger.not_found` | `id`, `trigger` | `crewmate_trigger_run` named an automation the crewmate does not have |
+/// | `crew.trigger.disabled` | `id`, `trigger` | the automation is off: turn it on first |
+/// | `crew.trigger.held` | none | the server, the crewmate's group or the crewmate is paused or archived |
+/// | `crew.trigger.skipped` | `reason` (`duplicate`, `cooldown`, `rate`, `budget`, `cap`, `already_queued`, ... as `trigger_skipped` audits it) | the start gate refused this start |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 ///
@@ -2048,6 +2074,7 @@ pub const REPLY_CODES: &[&str] = &[
     EXEC_SPAWN_FAILED,
     INVALID_ARGUMENT,
     APPROVAL_BYPASS_DISABLED,
+    APPROVAL_FULL_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
@@ -2097,12 +2124,18 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::audit_chain::KEY_UNAVAILABLE,
     crate::crew::recruit::ENGINE_FAILED,
     crate::crew::recruit::UNSUPPORTED_ENGINE,
+    crate::crew::triggers::manual::NOT_FOUND,
+    crate::crew::triggers::manual::DISABLED,
+    crate::crew::triggers::manual::HELD,
+    crate::crew::triggers::manual::SKIPPED,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
 pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
 pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
+/// `crew.approval.full_disabled` (`args: {}`): the crew does not allow Full bypass (`allow_full_bypass`).
+pub const APPROVAL_FULL_DISABLED: &str = "crew.approval.full_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
 /// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
 pub const APPROVAL_STALE: &str = "crew.approval.stale";
@@ -2345,6 +2378,7 @@ mod tests {
             empty_argv,
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
+            crate::crew::approval::full_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
@@ -2406,6 +2440,10 @@ mod tests {
             )),
             crate::crew::recruit::engine_failed("claude", "claude took over 45s"),
             crate::crew::recruit::unsupported_engine("codex"),
+            crate::crew::triggers::manual::not_found("crew-1", "nightly"),
+            crate::crew::triggers::manual::disabled("crew-1", "nightly"),
+            crate::crew::triggers::manual::held(),
+            crate::crew::triggers::manual::skipped(crate::crew::triggers::gate::Reason::Cooldown),
         ];
         let errors: Vec<Value> = samples
             .iter()

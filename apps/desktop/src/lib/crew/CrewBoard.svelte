@@ -52,7 +52,6 @@
 	const noTasks = $derived(
 		!nobody && !loading && !filters.hasActive && allCols.every((c) => c.cards.length === 0),
 	);
-	const first = $derived(crew.allCrewmates[0]);
 	/** The crewmates and tasks a delegated card names (its parent, what it waits for). */
 	const lookup = $derived(lookupOf(crew.boardEntries));
 	const columns = $derived(filters.showDone ? allCols : allCols.filter((c) => c.id !== "done"));
@@ -93,11 +92,6 @@
 	{:else if noTasks}
 		<div class="board-empty">
 			{m.crew_run_board_empty_no_tasks()}
-			{#if first}
-				<Button size="sm" onclick={() => void crewNav.openChat(first.hostKey, first.crewmate.id)}>
-					{m.crew_run_board_empty_give_task({ name: first.crewmate.name })}
-				</Button>
-			{/if}
 		</div>
 	{/if}
 

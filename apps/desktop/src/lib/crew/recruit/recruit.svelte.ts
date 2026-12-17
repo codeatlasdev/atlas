@@ -40,7 +40,8 @@ import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { reducedMotion } from "#lib/crew/motion.ts";
 import type { EquipPart } from "#lib/crew/rig.ts";
 import { defaultLook, normalizeLook, randomLook, type CrewmateLook } from "#lib/crew/look.ts";
-import { modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
+import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+import { modeOf, needsRiskConfirmation, selectableModes } from "#lib/crew/permissionMode.ts";
 import { projectForServer, projectName, type CrewmateProjectRef } from "#lib/crew/projectRef.ts";
 import { checkProjectOn } from "#lib/crew/recruit/projectCheck.ts";
 import { listServerRepos } from "#lib/crew/remoteAgent.ts";
@@ -694,6 +695,7 @@ export class RecruitFlow {
 	setName(raw: string): boolean {
 		if (this.nameProblem(raw)) return false;
 		this.draft.name = validName(raw)!;
+		this.error = "";
 		return true;
 	}
 
@@ -701,6 +703,7 @@ export class RecruitFlow {
 		const role = raw.trim();
 		if (charCount(role) > ROLE_MAX || (!role && this.kind === "new")) return false;
 		this.draft.role = role;
+		this.error = "";
 		return true;
 	}
 
@@ -708,6 +711,7 @@ export class RecruitFlow {
 	async setProject(raw: string): Promise<string> {
 		if (!raw.trim()) {
 			if (this.kind === "new") this.draft.project = null;
+			this.error = "";
 			return "";
 		}
 		this.busy = true;
@@ -716,6 +720,7 @@ export class RecruitFlow {
 			if (!r.ok) return r.error;
 			this.draft.project = r.project;
 			this.projectDirty = true;
+			this.error = "";
 			return "";
 		} finally {
 			this.busy = false;
@@ -764,12 +769,20 @@ export class RecruitFlow {
 		}
 	}
 
+	/** A refusal of the last Recruit (`error`) is about the offer as it was: any change to the offer takes it away. */
+	setMode(mode: RecruitDraft["mode"]) {
+		this.draft.mode = mode;
+		this.error = "";
+	}
+
 	setEngine(id: string) {
+		this.error = "";
 		this.draft.agent = id;
 		if (!this.canAsk) this.draft.mode = "bypass";
 	}
 
 	setLook(look: CrewmateLook) {
+		this.error = "";
 		this.draft.look = look;
 		this.react = { n: this.react.n + 1, part: "kit" };
 	}
@@ -780,6 +793,15 @@ export class RecruitFlow {
 	 */
 	async accept(): Promise<void> {
 		if (this.busy) return;
+		// Full bypass names its risk first, wherever a crewmate gets it (a new one, or finishing one's setup).
+		const d0 = this.draft;
+		if (
+			this.canAsk &&
+			needsRiskConfirmation(d0.mode) &&
+			(!this.existing || modeOf(this.existing) !== d0.mode) &&
+			!(await confirmFullBypass(d0.name))
+		)
+			return;
 		this.busy = true;
 		this.error = "";
 		const d = this.draft;

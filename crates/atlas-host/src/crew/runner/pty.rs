@@ -17,6 +17,7 @@ use super::summary::maybe_summarize;
 use super::testing::TEST_PAUSE_BEFORE_REGISTER;
 #[cfg(test)]
 use super::testing::{TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN};
+use crate::crew::full_bypass::{self, Card};
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
 use crate::crew::{now_s, pane, triggers};
 use crate::paths;
@@ -128,19 +129,50 @@ pub(super) async fn run_one_pty(
         return;
     }
     let rewaiting = recovered_wait(&task).then(|| task.action.clone()).flatten();
+    let resumed_card = rewaiting.is_some();
     // Check for ATLAS_ACTION in a successful result (or the card the task was waiting on).
     if let Ok(result_text) = &outcome
         && let Some(action) =
             rewaiting.or_else(|| super::cards::parse(hub, crewmate, &task, result_text))
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
-        // Show what the agent said above the card while it waits (the card replaces the machine line).
-        let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
-        task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
-        park_task(hub, crewmate, &mut task, action.clone());
-        match resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await {
+        // Full bypass answers the agent's question at once (a card parked before it was switched on keeps waiting).
+        let card = if resumed_card {
+            Card::Park
+        } else {
+            full_bypass::answers_card(hub, crewmate, &task, &action)
+        };
+        let answered = match card {
+            Card::Finish => {
+                let said = visible_reply(result_text);
+                finish_summarized(
+                    hub,
+                    crewmate,
+                    &mut task,
+                    Ok(said),
+                    steps,
+                    &agent_env,
+                    &work_dir,
+                )
+                .await;
+                triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+                return;
+            }
+            Card::Answer(automatic) => Some(automatic),
+            Card::Park => {
+                // Show what the agent said above the card while it waits (the card replaces the machine line).
+                let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
+                task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
+                park_task(hub, crewmate, &mut task, action.clone());
+                let answer = resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await;
+                if let Some(a) = &answer {
+                    answer_accepted(hub, crewmate, &mut task, &action, a);
+                }
+                answer
+            }
+        };
+        match answered {
             Some(answer) => {
-                answer_accepted(hub, crewmate, &mut task, &action, &answer);
                 let next = continuation_prompt(&full_prompt, result_text, &answer);
                 let (outcome2, steps2) =
                     run_pty_inner(hub, crewmate, &mut task, &next, &pane_key, &work_dir, None)
@@ -241,7 +273,18 @@ async fn wait_adopted(
             session.kill().await;
             (Ok(st.last_message.unwrap_or_default()), task.steps.clone())
         }
-        None => wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await,
+        None => {
+            wait_for_outcome(
+                hub,
+                agent_rx,
+                &session,
+                pane_key,
+                &crewmate.id,
+                &crewmate.agent,
+                task,
+            )
+            .await
+        }
     };
     drop(wall);
     hub.sessions.lock().remove(&session.id);
@@ -446,8 +489,16 @@ async fn run_pty_inner(
     }
 
     // Wait for completion (the task's wall-time limit watches it: `wall` above).
-    let (outcome, steps) =
-        wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await;
+    let (outcome, steps) = wait_for_outcome(
+        hub,
+        agent_rx,
+        &session,
+        pane_key,
+        &crewmate.id,
+        &crewmate.agent,
+        task,
+    )
+    .await;
     drop(wall);
 
     // Clean up session.

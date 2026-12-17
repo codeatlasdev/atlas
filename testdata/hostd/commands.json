@@ -283,6 +283,7 @@
     "crew_engine_status": {
       "optional": [
         "crewmate",
+        "engine",
         "refresh"
       ],
       "required": []
@@ -448,6 +449,7 @@
       "optional": [
         "agent_memory_max",
         "allow_bypass",
+        "allow_full_bypass",
         "default_approval",
         "heavy_memory_max",
         "max_agents",
@@ -775,6 +777,7 @@
         "attachments",
         "command_id",
         "dictated",
+        "follow_up_of",
         "tz",
         "ui"
       ],
@@ -800,6 +803,13 @@
       "required": [
         "id",
         "upload"
+      ]
+    },
+    "crewmate_trigger_run": {
+      "optional": [],
+      "required": [
+        "id",
+        "trigger"
       ]
     },
     "crewmate_triggers_set": {

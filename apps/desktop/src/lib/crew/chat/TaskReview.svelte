@@ -7,9 +7,18 @@
 	import { GitBranch, GitPullRequest, ShieldAlert } from "@lucide/svelte";
 	import type { TaskReview } from "#lib/crew.ts";
 	import { gateVerdict, hiddenFiles, lines } from "./taskReview.ts";
+	import CaptureGallery from "./CaptureGallery.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { review }: { review: TaskReview } = $props();
+	interface Props {
+		review: TaskReview;
+		/** Which task, crewmate and server the captures are fetched from. */
+		taskId: string;
+		crewmateId: string;
+		hostKey: string;
+	}
+
+	let { review, taskId, crewmateId, hostKey }: Props = $props();
 
 	const verdict = $derived(review.gate ? gateVerdict(review.gate) : null);
 	const profileText = $derived(
@@ -61,7 +70,10 @@
 			</li>
 		{/if}
 		{#if review.captures?.length}
-			<li>{m.crew_chat_task_review_captures({ count: review.captures.length })}</li>
+			<li class="captures">
+				{m.crew_chat_task_review_captures({ count: review.captures.length })}
+				<CaptureGallery captures={review.captures} {taskId} {crewmateId} {hostKey} />
+			</li>
 		{/if}
 	</ul>
 	{#if review.files_total > 0}
@@ -113,6 +125,10 @@
 		gap: 6px;
 		padding: 2px 0;
 		word-break: break-all;
+	}
+	.facts li.captures {
+		display: block;
+		word-break: normal;
 	}
 	.files {
 		margin-top: 4px;

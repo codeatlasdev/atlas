@@ -9,10 +9,13 @@
 use serde_json::Value;
 
 use super::github::created_at;
+use super::github_filter::{self, Subject};
 use super::{author_allowed, untrusted_event};
 use crate::crew::github::checks::{self, RequiredCache};
 use crate::crew::github::{GithubApi, REPLY_MARKER};
-use crate::crew::store::{Crewmate, GithubOrigin, GithubOriginKind, Trigger, TriggerKind};
+use crate::crew::store::{
+    Crewmate, GithubFilter, GithubOrigin, GithubOriginKind, Trigger, TriggerKind,
+};
 
 /// The log tail a failed check puts in the prompt: the end of the log, which is where the failure is.
 const LOG_LINES: usize = 200;
@@ -27,6 +30,8 @@ pub(crate) struct Cfg {
     /// Without the `@`.
     pub handle: String,
     pub assignee: Option<String>,
+    /// The rules the issue or PR must pass (`github_filter`).
+    pub filters: Vec<GithubFilter>,
     /// The login the crew writes as: its own comments never trigger it.
     pub own_login: String,
 }
@@ -45,6 +50,7 @@ impl Cfg {
             handle,
             assignee,
             authors,
+            filters,
             ..
         } = &trigger.kind
         else {
@@ -57,6 +63,7 @@ impl Cfg {
                 authors: authors.clone(),
                 handle: handle_for(handle.as_deref(), &crewmate.name),
                 assignee: assignee.clone(),
+                filters: filters.clone(),
                 own_login,
             },
         ))
@@ -106,7 +113,7 @@ pub(crate) async fn decide(
                 return Ok(None);
             }
             let issue = api.issue(repo, number).await?;
-            if !trusted(cfg, &[&issue, &comment]) {
+            if !trusted(cfg, &[&issue, &comment]) || !filtered_in(cfg, &issue, None) {
                 return Ok(None);
             }
             let text = format!(
@@ -132,6 +139,7 @@ pub(crate) async fn decide(
             if is_ours_obj(&issue, cfg)
                 || !mentions(body_of(&issue), &cfg.handle)
                 || !trusted(cfg, &[&issue])
+                || !filtered_in(cfg, &issue, None)
             {
                 return Ok(None);
             }
@@ -162,7 +170,7 @@ pub(crate) async fn decide(
                 .as_u64()
                 .ok_or("issue without number")?;
             let issue = api.issue(repo, number).await?;
-            if !trusted(cfg, &[&issue]) {
+            if !trusted(cfg, &[&issue]) || !filtered_in(cfg, &issue, None) {
                 return Ok(None);
             }
             let text = format!(
@@ -196,7 +204,9 @@ pub(crate) async fn decide(
                 return Ok(None);
             }
             let pr_obj = api.issue(repo, number).await?;
-            if !trusted(cfg, &[&pr_obj, &comment]) {
+            if !trusted(cfg, &[&pr_obj, &comment])
+                || !filtered_in(cfg, &pr_obj, Some(&Refs::of(pr)))
+            {
                 return Ok(None);
             }
             let line = comment["line"]
@@ -224,43 +234,28 @@ pub(crate) async fn decide(
         {
             let run = &p["check_run"];
             let branch = run["check_suite"]["head_branch"].as_str().map(String::from);
-            let run_id = run_id_of(run);
-            let log = match run_id {
-                Some(id) => api
-                    .failed_log(repo, id)
-                    .await
-                    .inspect_err(|e| {
-                        // i18n-ignore: log
-                        eprintln!("atlas crew: github: no failed log for run {id} in {repo}: {e}")
-                    })
-                    .ok(),
-                None => None,
-            };
             let pr = match branch.as_deref() {
                 Some(b) => api.pr_for_branch(repo, b).await.ok().flatten(),
                 None => None,
             };
-            let mut text = format!(
-                "Check \"{}\" failed in {repo} on branch {}{}.",
-                run["name"].as_str().unwrap_or("?"),
-                branch.as_deref().unwrap_or("?"),
-                pr.as_ref()
-                    .map_or(String::new(), |p| format!(" (PR #{})", p.number)),
-            );
-            match log {
-                Some(l) if !l.trim().is_empty() => {
-                    text.push_str(&format!("\nEnd of the failed log:\n{}", tail(&l)));
+            if !cfg.filters.is_empty() {
+                // The labels and the base are the PR's; a branch with no PR is read as one with none.
+                let obj = match &pr {
+                    Some(p) => api.rest_get(repo, &format!("pulls/{}", p.number)).await?,
+                    None => Value::Null,
+                };
+                let refs = Refs {
+                    head: branch.as_deref(),
+                    base: None,
+                    fork: false,
+                };
+                if !filtered_in(cfg, &obj, Some(&refs)) {
+                    return Ok(None);
                 }
-                _ => text.push_str("\n(The failed log is not available.)"),
             }
-            Ok(Some(fired(
-                text,
-                repo,
-                GithubOriginKind::CiFailed,
-                pr.map(|p| p.number),
-                None,
-                branch,
-            )))
+            Ok(Some(
+                failed_check_fired(api, repo, run, &[], branch, pr.map(|p| p.number)).await,
+            ))
         }
         // A check run that ended well: the PR of its commit, if every check of that commit did.
         ("CheckRunEvent", _)
@@ -366,7 +361,7 @@ pub(crate) async fn decide(
                 .as_u64()
                 .ok_or("event without a number")?;
             let issue = api.issue(repo, number).await?;
-            if !trusted(cfg, &[&issue]) {
+            if !trusted(cfg, &[&issue]) || !filtered_in(cfg, &issue, None) {
                 return Ok(None);
             }
             let text = format!("Issue {repo}#{number} \"{}\" was opened.", title_of(&issue));
@@ -433,10 +428,10 @@ async fn about_pr(
 ) -> Result<Option<Fired>, String> {
     let number = pr["number"].as_u64().ok_or("event without a number")?;
     let obj = api.issue(repo, number).await?;
-    if !trusted(cfg, &[&obj]) {
+    let refs = Refs::of(pr);
+    if !trusted(cfg, &[&obj]) || !filtered_in(cfg, &obj, Some(&refs)) {
         return Ok(None);
     }
-    let refs = Refs::of(pr);
     let text = format!(
         "Pull request {repo}#{number} \"{}\" {what}{}.",
         title_of(&obj),
@@ -541,10 +536,15 @@ fn claim_key(repo: &str, sha: &str) -> String {
     format!("ci_passed:{}:{sha}", repo.to_ascii_lowercase())
 }
 
+/// The claim key of the poll's `ci_failed` for a commit: once per head commit, however many of its checks fail.
+fn failed_claim_key(repo: &str, sha: &str) -> String {
+    format!("ci_failed:{}:{sha}", repo.to_ascii_lowercase())
+}
+
 /// `pr_synchronize` for an open PR whose author is accepted. `pr` is the REST object (`pulls/<n>`).
 fn synchronized(repo: &str, pr: &Value, cfg: &Cfg) -> Result<Option<Fired>, String> {
     let number = pr["number"].as_u64().ok_or("PR without a number")?;
-    if pr["state"] != "open" || !trusted(cfg, &[pr]) {
+    if pr["state"] != "open" || !trusted(cfg, &[pr]) || !filtered_in(cfg, pr, None) {
         return Ok(None);
     }
     let refs = Refs::of(pr);
@@ -567,6 +567,13 @@ fn synchronized(repo: &str, pr: &Value, cfg: &Cfg) -> Result<Option<Fired>, Stri
     ))
 }
 
+/// Which of the two CI events a caller asks about for one PR.
+#[derive(Clone, Copy)]
+struct CiWant {
+    passed: bool,
+    failed: bool,
+}
+
 /// `ci_passed` for an open PR (the REST object): its head commit's checks, when its author is accepted. `required`
 /// caches the required checks per base branch for the caller's round.
 async fn ci_passed_for(
@@ -576,59 +583,148 @@ async fn ci_passed_for(
     cfg: &Cfg,
     required: &mut RequiredCache,
 ) -> Result<Option<Fired>, String> {
+    let want = CiWant {
+        passed: true,
+        failed: false,
+    };
+    Ok(ci_for(api, repo, pr, cfg, want, required).await?.pop())
+}
+
+/// The CI events of an open PR (the REST object) at its head commit, from one read of the commit's check runs: a
+/// `ci_failed` when one of them failed (the first, named, with the end of its log, the others listed) and a `ci_passed`
+/// when all of them passed. Each carries the claim key of its event and commit: once per head commit, however often it
+/// is asked. Nothing is read when the PR's author is not accepted or its labels, title or branches fail the filters.
+async fn ci_for(
+    api: &dyn GithubApi,
+    repo: &str,
+    pr: &Value,
+    cfg: &Cfg,
+    want: CiWant,
+    required: &mut RequiredCache,
+) -> Result<Vec<Fired>, String> {
     let number = pr["number"].as_u64().ok_or("PR without a number")?;
     let (Some(sha), Some(base)) = (pr["head"]["sha"].as_str(), pr["base"]["ref"].as_str()) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
-    // The author is checked before anything is looked up: a stranger's PR costs no API call.
-    if pr["state"] != "open" || !trusted(cfg, &[pr]) {
-        return Ok(None);
+    // The author and the filters are checked before anything is looked up: a stranger's PR costs no API call.
+    if pr["state"] != "open" || !trusted(cfg, &[pr]) || !filtered_in(cfg, pr, None) {
+        return Ok(Vec::new());
     }
-    let Some(passed) = checks::passed(api, repo, base, sha, required).await? else {
-        return Ok(None);
-    };
-    let ran = if passed.ran == 0 {
-        format!("0 ran, {} skipped (all skipped)", passed.skipped)
-    } else {
-        format!("{} ran, {} skipped", passed.ran, passed.skipped)
-    };
+    let runs = checks::check_runs(api, repo, sha).await?;
     let refs = Refs::of(pr);
-    let text = format!(
-        "Every check passed on pull request {repo}#{number} \"{}\"{}, head {sha}: {ran}.",
-        title_of(pr),
-        refs.describe(),
+    let mut out = Vec::new();
+    if want.failed {
+        let failed = checks::failed(&runs);
+        if let Some((first, rest)) = failed.split_first() {
+            let also: Vec<&str> = rest.iter().filter_map(|r| r["name"].as_str()).collect();
+            let mut f =
+                failed_check_fired(api, repo, first, &also, refs.branch(), Some(number)).await;
+            f = f.base(refs.base);
+            f.claim = Some(failed_claim_key(repo, sha));
+            out.push(f);
+        }
+    }
+    if want.passed
+        && let Some(passed) = checks::passed(api, repo, base, sha, &runs, required).await?
+    {
+        let ran = if passed.ran == 0 {
+            format!("0 ran, {} skipped (all skipped)", passed.skipped)
+        } else {
+            format!("{} ran, {} skipped", passed.ran, passed.skipped)
+        };
+        let text = format!(
+            "Every check passed on pull request {repo}#{number} \"{}\"{}, head {sha}: {ran}.",
+            title_of(pr),
+            refs.describe(),
+        );
+        let mut f = fired(
+            text,
+            repo,
+            GithubOriginKind::CiPassed,
+            Some(number),
+            None,
+            refs.branch(),
+        )
+        .base(refs.base);
+        f.claim = Some(claim_key(repo, sha));
+        out.push(f);
+    }
+    Ok(out)
+}
+
+/// The task of a failed check run: the check's name, where it failed and the end of its log (the failure is there).
+/// `also` names the other checks of the commit that failed.
+async fn failed_check_fired(
+    api: &dyn GithubApi,
+    repo: &str,
+    run: &Value,
+    also: &[&str],
+    branch: Option<String>,
+    pr: Option<u64>,
+) -> Fired {
+    let log = match run_id_of(run) {
+        Some(id) => api
+            .failed_log(repo, id)
+            .await
+            .inspect_err(|e| {
+                // i18n-ignore: log
+                eprintln!("atlas crew: github: no failed log for run {id} in {repo}: {e}")
+            })
+            .ok(),
+        None => None,
+    };
+    let mut text = format!(
+        "Check \"{}\" failed in {repo} on branch {}{}.",
+        run["name"].as_str().unwrap_or("?"),
+        branch.as_deref().unwrap_or("?"),
+        pr.map_or(String::new(), |n| format!(" (PR #{n})")),
     );
-    let mut f = fired(
-        text,
-        repo,
-        GithubOriginKind::CiPassed,
-        Some(number),
-        None,
-        refs.branch(),
-    )
-    .base(refs.base);
-    f.claim = Some(claim_key(repo, sha));
-    Ok(Some(f))
+    if !also.is_empty() {
+        text.push_str(&format!(
+            "\nAlso failed on that commit: {}.",
+            also.join(", ")
+        ));
+    }
+    match log {
+        Some(l) if !l.trim().is_empty() => {
+            text.push_str(&format!("\nEnd of the failed log:\n{}", tail(&l)));
+        }
+        _ => text.push_str("\n(The failed log is not available.)"),
+    }
+    fired(text, repo, GithubOriginKind::CiFailed, pr, None, branch)
 }
 
 /// How many open PRs one poll looks the checks of up: the most recently updated, so a repository with hundreds of open
 /// PRs costs the same as one with ten. At most `1 + 2 × MAX_CI_PRS` calls, plus 2 per base branch once checks pass.
 pub(crate) const MAX_CI_PRS: usize = 10;
 
-/// The poll's `ci_passed`: the open PRs of `repo` whose head commit's checks all passed and that `claimed` does not
-/// know yet, newest first. A PR whose lookup fails is logged and left for the next poll.
-pub(crate) async fn ci_passed_open_prs(
+/// What one poll of the open PRs' checks found.
+#[derive(Default)]
+pub(crate) struct CiRound {
+    /// The `ci_failed` and `ci_passed` tasks to start, newest PR first, each with its claim key.
+    pub fired: Vec<Fired>,
+    /// `(base, what GitHub answered)` for each base branch whose rules read was refused (403) and counted as no
+    /// rulesets: the caller says so in the audit.
+    pub rules_unreadable: Vec<(String, String)>,
+}
+
+/// The poll's `ci_failed` and `ci_passed`: the open PRs of `repo` whose head commit has a failed check, or whose checks
+/// all passed, and that `claimed` does not know yet, newest first. A PR whose lookup fails is logged and left for the
+/// next poll.
+pub(crate) async fn ci_open_prs(
     api: &dyn GithubApi,
     repo: &str,
     cfg: &Cfg,
     claimed: &(dyn Fn(&str) -> bool + Sync),
-) -> Result<Vec<Fired>, String> {
+) -> Result<CiRound, String> {
     let list = api
         .rest_get(
             repo,
             "pulls?state=open&sort=updated&direction=desc&per_page=30",
         )
         .await?;
+    let wants = |name: &str| cfg.events.iter().any(|e| e == name);
+    let (passed, failed) = (wants("ci_passed"), wants("ci_failed"));
     let mut required = RequiredCache::new();
     let (mut out, mut looked) = (Vec::new(), 0);
     for pr in list.as_array().into_iter().flatten() {
@@ -638,13 +734,16 @@ pub(crate) async fn ci_passed_open_prs(
         let Some(sha) = pr["head"]["sha"].as_str() else {
             continue;
         };
-        if claimed(&claim_key(repo, sha)) || !trusted(cfg, &[pr]) {
+        let want = CiWant {
+            passed: passed && !claimed(&claim_key(repo, sha)),
+            failed: failed && !claimed(&failed_claim_key(repo, sha)),
+        };
+        if !(want.passed || want.failed) || !trusted(cfg, &[pr]) || !filtered_in(cfg, pr, None) {
             continue;
         }
         looked += 1;
-        match ci_passed_for(api, repo, pr, cfg, &mut required).await {
-            Ok(Some(f)) => out.push(f),
-            Ok(None) => {}
+        match ci_for(api, repo, pr, cfg, want, &mut required).await {
+            Ok(f) => out.extend(f),
             Err(e) => {
                 // i18n-ignore: log
                 eprintln!(
@@ -654,7 +753,24 @@ pub(crate) async fn ci_passed_open_prs(
             }
         }
     }
-    Ok(out)
+    Ok(CiRound {
+        fired: out,
+        rules_unreadable: required.unreadable,
+    })
+}
+
+/// Whether the automation's `filters` let the issue or PR `obj` through. `refs` names the PR's two branches when the
+/// event does and the object (an `issues/<n>` one) does not.
+fn filtered_in(cfg: &Cfg, obj: &Value, refs: Option<&Refs>) -> bool {
+    if cfg.filters.is_empty() {
+        return true;
+    }
+    let subject = Subject::of(obj);
+    let subject = match refs {
+        Some(r) => subject.branches(r.head, r.base),
+        None => subject,
+    };
+    github_filter::passes(&cfg.filters, &subject)
 }
 
 /// Every object whose text reaches the prompt must come from an accepted author. No association

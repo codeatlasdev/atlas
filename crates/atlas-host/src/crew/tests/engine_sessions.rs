@@ -308,6 +308,31 @@ async fn the_new_session_of_a_restarted_task_is_stored_while_it_still_runs() {
     assert_eq!(rig.session_of(&a)["session_id"], "sess-3");
 }
 
+// The first turn of a task keeps its session as soon as the engine names it too: a hostd restarted in the middle of that
+// turn (an update, a crash) continues the conversation with "was interrupted" instead of running the task again from
+// scratch with no word that a run already started (the crew e2e "restarting hostd in the middle of a task" hung on it).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_of_a_first_turn_is_stored_while_it_still_runs() {
+    let rig = rig().await;
+    rig.switch("hold", "");
+    let a = rig.send("first").await;
+
+    let path = rig.crewmate_dir.join("sessions").join(format!("{a}.json"));
+    let start = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < HANG,
+            "no session file while the first turn runs"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(rig.session_of(&a)["session_id"], "sess-1");
+
+    std::fs::remove_file(rig.fake.join("hold")).unwrap();
+    rig.wait(&a, "done").await;
+    assert_eq!(rig.session_of(&a)["session_id"], "sess-1");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_whose_new_session_also_fails_ends_failed_after_one_retry() {
     let rig = rig().await;

@@ -374,6 +374,9 @@ impl Turn<'_> {
         } else {
             pinned.unwrap_or_else(|| stored_session(hub, &crewmate.id, task))
         };
+        // A turn that starts a conversation (the task's first, or one started over) has nothing stored to resume: the id the
+        // engine names is stored at once, so a hostd that goes down during the turn continues it instead of starting again.
+        let new_conversation = session.session_id.is_none() && session.session_file.is_none();
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
         // where the provider setup puts a custom provider key, so every engine can reach it without a
         // per-crewmate secret.
@@ -472,9 +475,9 @@ impl Turn<'_> {
                 );
                 return;
             }
-            // The new conversation of a task that started over: its id is stored the moment the engine prints it.
+            // The new conversation of a task: its id is stored the moment the engine prints it.
             if let engine::ToolEvent::Session(id) = ev {
-                if fresh {
+                if new_conversation {
                     self.save_session(
                         &task_id,
                         crate::crew::store::CrewmateSession {

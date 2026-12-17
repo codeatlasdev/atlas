@@ -58,6 +58,9 @@ if [ "$1" = auth ]; then
   exit 0
 fi
 for a; do prompt=$a; done
+# Like the real engine's stream-json, the first line names the session: hostd keeps it as the task's own session
+# (`sessions/<task>.json`) before the turn ends, so a run a restart cuts short is continued (E2E_HANG_ONCE, E2E_PR).
+printf '{"type":"system","subtype":"init","session_id":"fake-session","mcp_servers":[]}\n'
 
 reply() {
   printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","session_id":"fake-session","usage":{"input_tokens":1,"output_tokens":1}}\n' "$1"

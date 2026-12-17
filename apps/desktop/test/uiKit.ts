@@ -57,6 +57,11 @@ const KIT_COMPONENTS = [
 	"StatusChip",
 	// The connect step's SSH host picker (and the model picker): the Combobox.
 	"Combobox",
+	// The look editor's tabs (crew profile and recruit offer mount the editor).
+	"Tabs",
+	"TabsList",
+	"TabsTrigger",
+	"TabsContent",
 ];
 const Stub = () => {};
 const kit = {

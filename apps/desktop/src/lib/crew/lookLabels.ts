@@ -5,6 +5,7 @@
  * The labels are catalog messages read through getters, so a language switch reaches these tables without a rebuild.
  */
 import { m } from "#lib/i18n/m.ts";
+import type { CrewmateState } from "#lib/crew/crewmateFace.ts";
 import type { CrewmateLook, EyeStyle, Face, Hat, Outfit, Tool } from "#lib/crew/look.ts";
 
 export const EYE_LABELS: Record<EyeStyle, string> = {
@@ -65,6 +66,9 @@ export const HAT_LABELS: Record<Hat, string> = {
 	get bandana() {
 		return m.crew_workspace_look_hat_bandana();
 	},
+	get kerchief() {
+		return m.crew_workspace_look_hat_kerchief();
+	},
 };
 
 export const TOOL_LABELS: Record<Tool, string> = {
@@ -95,6 +99,9 @@ export const TOOL_LABELS: Record<Tool, string> = {
 	get lantern() {
 		return m.crew_workspace_look_tool_lantern();
 	},
+	get swords() {
+		return m.crew_workspace_look_tool_swords();
+	},
 };
 
 export const OUTFIT_LABELS: Record<Outfit, string> = {
@@ -115,6 +122,12 @@ export const OUTFIT_LABELS: Record<Outfit, string> = {
 	},
 	get tie() {
 		return m.crew_workspace_look_outfit_tie();
+	},
+	get vest() {
+		return m.crew_workspace_look_outfit_vest();
+	},
+	get sash() {
+		return m.crew_workspace_look_outfit_sash();
 	},
 };
 
@@ -137,13 +150,22 @@ export const FACE_LABELS: Record<Face, string> = {
 	get goggles() {
 		return m.crew_workspace_look_face_goggles();
 	},
+	get duckbill() {
+		return m.crew_workspace_look_face_duckbill();
+	},
+	get "duckbill-scar"() {
+		return m.crew_workspace_look_face_duckbill_scar();
+	},
 };
 
-/** One-click presets: dress for a job, keep the crewmate's own colour and eyes. */
+/**
+ * One-click presets: dress for a job and keep the crewmate's own colour and eyes. The two ducks are a whole character, so
+ * they also make the crewmate a yellow rubber duck with dot eyes.
+ */
 export const ROLE_KITS: {
 	id: string;
 	label: string;
-	kit: Pick<CrewmateLook, "hat" | "tool" | "outfit" | "face">;
+	kit: Pick<CrewmateLook, "hat" | "tool" | "outfit" | "face"> & Partial<Pick<CrewmateLook, "color" | "eyes">>;
 }[] = [
 	{
 		id: "captain",
@@ -194,4 +216,40 @@ export const ROLE_KITS: {
 		},
 		kit: { hat: "wizard", tool: "lantern", outfit: "coat", face: "none" },
 	},
+	{
+		id: "straw-duck",
+		get label() {
+			return m.crew_workspace_look_kit_straw_duck();
+		},
+		kit: {
+			color: "#eab308",
+			eyes: "dots",
+			hat: "straw",
+			tool: "none",
+			outfit: "vest",
+			face: "duckbill-scar",
+		},
+	},
+	{
+		id: "sword-duck",
+		get label() {
+			return m.crew_workspace_look_kit_sword_duck();
+		},
+		kit: {
+			color: "#eab308",
+			eyes: "dots",
+			hat: "kerchief",
+			tool: "swords",
+			outfit: "sash",
+			face: "duckbill",
+		},
+	},
+];
+
+/** The presence states a preview can show, with their names (the editor's stage and the demo page). Call it inside a `$derived`. */
+export const previewStates = (): { id: CrewmateState; label: string }[] => [
+	{ id: "idle", label: m.crew_workspace_status_idle() },
+	{ id: "working", label: m.crew_chat_header_working() },
+	{ id: "needs_you", label: m.crew_chat_header_needs_you() },
+	{ id: "offline", label: m.crew_workspace_status_offline() },
 ];

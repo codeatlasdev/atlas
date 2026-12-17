@@ -2,7 +2,18 @@
 import { describe, expect, it } from "bun:test";
 import { m } from "#lib/i18n/m.ts";
 import { inLocale } from "../../../test/locale.ts";
-import { CREWMATE_COLORS, defaultLook, FACES, normalizeLook, randomLook, shade } from "./look.ts";
+import {
+	CREWMATE_COLORS,
+	defaultLook,
+	FACES,
+	isPainted,
+	normalizeLook,
+	PIECE_PAINT,
+	randomLook,
+	resolvePaint,
+	shade,
+	withPaint,
+} from "./look.ts";
 import { HAT_LABELS, ROLE_KITS } from "./lookLabels.ts";
 
 describe("normalizeLook", () => {
@@ -148,6 +159,8 @@ describe("role kits", () => {
 			"Lookout",
 			"Scribe",
 			"Lighthouse keeper",
+			"Straw hat duck",
+			"Swordsman duck",
 		]);
 	});
 });
@@ -163,5 +176,50 @@ describe("look labels follow the language", () => {
 		expect(pt[0]).toBe(pt[2]);
 		expect(pt[0]).not.toBe("Cap");
 		expect(pt[1]).not.toBe("Captain");
+	});
+});
+
+describe("paint", () => {
+	const look = { ...defaultLook("s"), color: "#22c55e", hat: "crown", outfit: "coat" };
+
+	it("normalizeLook keeps valid slots lower-cased and drops unknown slots and bad colours", () => {
+		const paint = {
+			hat: "#ABCDEF",
+			outfit_accent: "#123456",
+			cape: "#ffffff",
+			tool: "red",
+			eyes: "#12345",
+			cheeks: 7,
+		};
+		expect(normalizeLook({ ...look, paint }, "s").paint).toEqual({
+			hat: "#abcdef",
+			outfit_accent: "#123456",
+		});
+		expect("paint" in normalizeLook({ ...look, paint: { hat: "url(x)" } }, "s")).toBe(false);
+		expect("paint" in normalizeLook({ ...look, paint: "hat" }, "s")).toBe(false);
+	});
+
+	it("an unpainted look draws every piece in its own colours; painting one slot changes only that slot", () => {
+		const plain = resolvePaint(look);
+		expect(plain.hat).toBe(PIECE_PAINT.hat.crown[0]);
+		expect(plain.outfit_accent).toBe(PIECE_PAINT.outfit.coat[1]);
+		const painted = resolvePaint({ ...look, paint: withPaint(undefined, "hat", "#ABCDEF") });
+		expect(painted).toEqual({ ...plain, hat: "#abcdef" });
+		expect(isPainted({ ...look, paint: { hat: "#abcdef" } }, "hat")).toBe(true);
+		expect(isPainted(look, "hat")).toBe(false);
+	});
+
+	it("paint on a slot the look does not wear is kept, not drawn, and comes back when the piece does", () => {
+		const bare = { ...look, tool: "none", paint: { tool: "#abcdef" } };
+		expect(resolvePaint(bare).tool).toBeUndefined();
+		expect(resolvePaint({ ...bare, tool: "wrench" }).tool).toBe("#abcdef");
+	});
+
+	it("the duck kits are valid looks on their own, with the colour and eyes they carry", () => {
+		for (const id of ["straw-duck", "sword-duck"]) {
+			const kit = ROLE_KITS.find((k) => k.id === id).kit;
+			expect(kit).toMatchObject({ color: "#eab308", eyes: "dots" });
+			expect(normalizeLook(kit, "s")).toEqual(kit);
+		}
 	});
 });

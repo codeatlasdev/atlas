@@ -2,6 +2,7 @@
 <script lang="ts">
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
+	import MemorySize from "#lib/crew/settings/MemorySize.svelte";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -27,6 +28,7 @@
 		<p class="row-hint">
 			{m.crew_settings_memory_section_notes_name_writes_for_itself({ name: crewmate.name })}
 		</p>
+		<MemorySize {settings} />
 		<textarea
 			class="field-textarea memory-textarea"
 			bind:value={settings.memory}

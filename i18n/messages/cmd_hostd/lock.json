@@ -6,6 +6,7 @@
     "cmd_hostd_ask_restart": "a2d01aaca8be",
     "cmd_hostd_budget_stopped": "2b6df8d11a2c",
     "cmd_hostd_budget_wall_time": "98ed1c4d709b",
+    "cmd_hostd_card_expired": "eb32305fe3c9",
     "cmd_hostd_check_fix": "432a93b8245d",
     "cmd_hostd_check_fix_asks": "d3298ab1015e",
     "cmd_hostd_check_fix_asks_ends": "ce7c16e932e4",

@@ -76,6 +76,15 @@ pub(crate) fn forks(kind: &str) -> bool {
     matches!(kind, "claude" | "opencode")
 }
 
+/// Whether the engine takes the task's standing instructions as an appended system prompt (`TurnCtx::standing`): claude
+/// (`--append-system-prompt`, applied at every invocation, `--resume` included). Not omp: it accepts the flag, but keeps the
+/// system prompt of the session as it was when the session began and ignores a new one on `--resume` (recorded in
+/// `engine/testdata/omp_append_system_prompt.json`), and a crewmate's session lives for months while the rules differ per task
+/// (`actions: false`). Not codex or opencode, which have no equivalent hostd uses. They get the rules in the prompt.
+pub(crate) fn takes_system_prompt(kind: &str) -> bool {
+    kind == "claude"
+}
+
 /// Whether a crewmate's engine can pause for the user's approval of a tool call (`can_ask` in
 /// `data/agents.json`). `claude` asks through its permission-prompt tool and `omp` through the approval
 /// extension; `codex exec` and `opencode run --auto` have no approval channel here, so they only ever run
@@ -724,5 +733,24 @@ mod read_tests {
             ["a".to_string(), String::new(), big, "last".to_string()]
         );
         assert_eq!(all.len(), 2 + 1 + 20_000 + 1 + 4);
+    }
+}
+
+#[cfg(test)]
+mod system_prompt_tests {
+    // What the real omp did with `--append-system-prompt` on a new session and on `--resume` decides which engines get the
+    // task's standing rules there (`takes_system_prompt`): the recording is the evidence, not an assumption.
+    #[test]
+    fn omp_is_left_out_because_it_ignores_a_new_append_on_resume() {
+        let rec: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/omp_append_system_prompt.json")).unwrap();
+        assert_eq!(rec["honoured_in_a_new_session"], true);
+        assert_eq!(rec["new_append_applies_on_resume"], false);
+        assert_eq!(rec["resumed_run"]["assistant"], "BLUE-1");
+        assert!(!super::takes_system_prompt("omp"));
+        assert!(super::takes_system_prompt("claude"));
+        for kind in ["codex", "opencode", "agui"] {
+            assert!(!super::takes_system_prompt(kind), "{kind}");
+        }
     }
 }

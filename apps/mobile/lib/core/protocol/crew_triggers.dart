@@ -269,6 +269,8 @@ class Limits {
     this.maxQueued,
     this.missed = MissedPolicy.runOnce,
     this.quietOk = false,
+    this.actionsOn = true,
+    this.cardTimeoutMinutes,
   });
 
   static const none = Limits();
@@ -289,15 +291,24 @@ class Limits {
   /// The agent may end a run with nothing to report and notify nobody.
   final bool quietOk;
 
+  /// `false` (`actions: false`): nobody answers this automation's tasks, so its agent is told not to ask.
+  final bool actionsOn;
+
+  /// Minutes a card of its tasks waits before it expires and the task ends; absent is the server's 30, `0` is no
+  /// limit of its own.
+  final int? cardTimeoutMinutes;
+
   factory Limits.fromJson(Map<String, dynamic> j) => Limits(
     cooldownS: (j['cooldown_s'] as num?)?.toInt(),
     maxPerHour: (j['max_per_hour'] as num?)?.toInt(),
     maxQueued: (j['max_queued'] as num?)?.toInt(),
     missed: MissedPolicy.of(j['missed'] as String?),
     quietOk: j['quiet_ok'] as bool? ?? false,
+    actionsOn: j['actions'] as bool? ?? true,
+    cardTimeoutMinutes: (j['card_timeout_minutes'] as num?)?.toInt(),
   );
 
-  /// Always all five: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
+  /// Always all of them: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
   /// them drops what it does not know), so a limit that is not set is sent as `null`, which is how one is cleared.
   Map<String, dynamic> toJson() => {
     'cooldown_s': cooldownS,
@@ -305,6 +316,8 @@ class Limits {
     'max_queued': maxQueued,
     'missed': missed == MissedPolicy.runOnce ? null : missed.wire,
     'quiet_ok': quietOk,
+    'actions': actionsOn ? null : false,
+    'card_timeout_minutes': cardTimeoutMinutes,
   };
 
   /// Only what is set (an automation this build cannot edit goes back byte for byte).
@@ -314,6 +327,8 @@ class Limits {
     if (maxQueued != null) 'max_queued': maxQueued,
     if (missed != MissedPolicy.runOnce) 'missed': missed.wire,
     if (quietOk) 'quiet_ok': true,
+    if (!actionsOn) 'actions': false,
+    if (cardTimeoutMinutes != null) 'card_timeout_minutes': cardTimeoutMinutes,
   };
 
   Limits copyWith({
@@ -322,11 +337,17 @@ class Limits {
     int? Function()? maxQueued,
     MissedPolicy? missed,
     bool? quietOk,
+    bool? actionsOn,
+    int? Function()? cardTimeoutMinutes,
   }) => Limits(
     cooldownS: cooldownS != null ? cooldownS() : this.cooldownS,
     maxPerHour: maxPerHour != null ? maxPerHour() : this.maxPerHour,
     maxQueued: maxQueued != null ? maxQueued() : this.maxQueued,
     missed: missed ?? this.missed,
     quietOk: quietOk ?? this.quietOk,
+    actionsOn: actionsOn ?? this.actionsOn,
+    cardTimeoutMinutes: cardTimeoutMinutes != null
+        ? cardTimeoutMinutes()
+        : this.cardTimeoutMinutes,
   );
 }

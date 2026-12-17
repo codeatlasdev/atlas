@@ -431,7 +431,16 @@ class DemoCrewServer {
         data = piece.$1;
       case 'crewmate_memory':
         final crewmate = _crewmates[args['id'] as String?];
-        data = {'text': crewmate?.memory ?? '# Memory\nNothing saved yet.'};
+        final text = crewmate?.memory ?? '# Memory\nNothing saved yet.';
+        data = {
+          'text': text,
+          'memory': {
+            'bytes': text.length,
+            'cap': 65536,
+            'over': text.length > 65536,
+            'archive_bytes': 0,
+          },
+        };
       case 'crewmate_memory_set':
         final crewmate = _crewmates[args['id'] as String?];
         crewmate?.memory = args['text'] as String? ?? '';

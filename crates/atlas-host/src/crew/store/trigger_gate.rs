@@ -1,4 +1,5 @@
-//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `max_queued`, `missed`, `quiet_ok`.
+//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `max_queued`, `missed`, `quiet_ok`, and what its
+//! tasks may ask a person (#1065): `actions`, `card_timeout_minutes`.
 //!
 //! On the wire they are fields of the [`Trigger`](super::Trigger), next to its prompt. On disk they are not in
 //! `crewmate.json`: a rolled-back hostd rewrites that file through its own structs and drops the fields it does not
@@ -51,7 +52,21 @@ pub struct Gate {
     /// The agent may end a run with `ATLAS_ACTION {"kind":"quiet"}` and notify nobody.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet_ok: bool,
+    /// `false`: nobody answers the tasks of this automation (#1065). hostd leaves the `ATLAS_ACTION` instruction out of
+    /// their prompt, says so to the agent, refuses its `ask_user` and drops any card it raises anyway. Absent (or `true`):
+    /// the agent may ask, as it always could.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<bool>,
+    /// How long a card of a task of this automation waits for an answer before it expires and the task ends, in minutes
+    /// (#1065). Absent: [`DEFAULT_CARD_TIMEOUT_MINUTES`]; `0`: no expiry of its own (a card waits as long as any card does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_timeout_minutes: Option<u32>,
 }
+
+/// How long a card of an unattended task waits when its automation names no time, in minutes.
+pub const DEFAULT_CARD_TIMEOUT_MINUTES: u32 = 30;
+/// The longest `card_timeout_minutes` an automation may name (a week).
+pub const MAX_CARD_TIMEOUT_MINUTES: u32 = 7 * 24 * 60;
 
 impl Gate {
     /// No limit set: nothing to keep.
@@ -68,6 +83,11 @@ impl Gate {
             Schedule { .. } | Interval { .. } | Crewmate { .. } => Some(1),
             _ => None,
         })
+    }
+
+    /// May the agent of this automation's tasks ask a person (`actions`)?
+    pub fn actions_allowed(&self) -> bool {
+        self.actions != Some(false)
     }
 
     /// What the missed-run policy is, with its default.
@@ -151,7 +171,8 @@ mod tests {
             "triggers": [
                 {"id": "t1", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p",
                  "cooldown_s": gate.cooldown_s, "max_per_hour": gate.max_per_hour,
-                 "max_queued": gate.max_queued, "missed": gate.missed, "quiet_ok": gate.quiet_ok},
+                 "max_queued": gate.max_queued, "missed": gate.missed, "quiet_ok": gate.quiet_ok,
+                 "actions": gate.actions, "card_timeout_minutes": gate.card_timeout_minutes},
                 {"id": "t2", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p"}
             ]
         }))
@@ -170,6 +191,8 @@ mod tests {
             max_queued: Some(3),
             missed: Some(Missed::Skip),
             quiet_ok: true,
+            actions: Some(false),
+            card_timeout_minutes: Some(10),
         };
         store.save_crewmate(&crewmate_with(gate.clone())).unwrap();
 
@@ -181,6 +204,8 @@ mod tests {
             "max_queued",
             "missed",
             "quiet_ok",
+            "actions",
+            "card_timeout_minutes",
         ] {
             assert!(!on_disk.contains(key), "{key} is in crewmate.json");
         }
@@ -233,11 +258,14 @@ mod tests {
             max_queued: Some(2),
             missed: Some(Missed::CatchUp),
             quiet_ok: true,
+            actions: Some(false),
+            card_timeout_minutes: Some(0),
         })
         .unwrap();
         assert_eq!(
             v,
-            serde_json::json!({"cooldown_s": 60, "max_per_hour": 3, "max_queued": 2, "missed": "catch_up", "quiet_ok": true})
+            serde_json::json!({"cooldown_s": 60, "max_per_hour": 3, "max_queued": 2, "missed": "catch_up", "quiet_ok": true,
+                "actions": false, "card_timeout_minutes": 0})
         );
         assert_eq!(
             serde_json::to_value(Gate::default()).unwrap(),

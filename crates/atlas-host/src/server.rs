@@ -1641,6 +1641,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewAguiTokenCreate { .. }
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateMemorySet { .. }
+        | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateTriggerRun { .. }
         | HostCmd::CrewmateRoutineSet { .. }) => {
@@ -2117,6 +2118,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTriggerRun { .. }
         | HostCmd::CrewmateRoutineSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
+        | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::AgentApprove { .. }

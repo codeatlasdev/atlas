@@ -36,6 +36,7 @@
 			}
 		}
 	],
+	"cmd_hostd_card_expired": "Ninguém respondeu ao pedido em {minutes} minutos ({card}), então a tarefa terminou. Execute de novo para perguntar mais uma vez.",
 	"cmd_hostd_check_fix": "Como corrigir:",
 	"cmd_hostd_check_fix_asks": "pede confirmação",
 	"cmd_hostd_check_fix_asks_ends": "pergunta antes; encerra os terminais acima",

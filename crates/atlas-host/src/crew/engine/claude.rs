@@ -58,6 +58,10 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     // The crewmate's own model and effort, every turn: claude takes them per run, a resumed conversation too.
     cmd.args(super::settings::claude_args(ctx.engine));
+    // The standing rules are the system prompt's, not a line of the conversation: a compaction summary never restates them.
+    if !ctx.standing.is_empty() {
+        cmd.arg("--append-system-prompt").arg(ctx.standing);
+    }
 
     if let Some(sid) = &ctx.session.session_id {
         cmd.arg("--resume").arg(sid);

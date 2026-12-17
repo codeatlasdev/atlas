@@ -132,6 +132,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "a group's instructions, secrets and defaults under groups/<id>/, ids checked by valid_id; a crewmate's defaults.json through writable_dir",
     ),
     (
+        "crew/store/memory.rs",
+        "a crewmate's memory.md (read and written with the nofollow helpers under isolation) and memory.archive.md in the crew store",
+    ),
+    (
         "crew/store/org.rs",
         "a group's team files under groups/<id>/teams/ and a crewmate's org.json in its own store directory (through with_live_dir), every id checked by valid_id",
     ),

@@ -90,6 +90,7 @@ async fn the_real_omp_reports_all_four_token_counts_and_crewmate_usage_returns_t
         exec: &Exec::local(),
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     crate::crew::engine::launch::TEST_MCP_SERVER.set(None);

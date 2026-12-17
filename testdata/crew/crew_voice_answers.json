@@ -68,6 +68,12 @@
       "text": "Went with it in src/a.rs.",
       "ts": 1700000000
     },
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Gerente",
     "queued": 0,

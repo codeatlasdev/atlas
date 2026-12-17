@@ -146,14 +146,21 @@ pub(super) async fn wait_on(
     task_id: &str,
     rx: tokio::sync::oneshot::Receiver<String>,
 ) -> AnswerResult {
-    let deadline = tokio::time::sleep(TASK_TIMEOUT);
+    // A card of a task nobody is watching expires on its own time (`cards`); every other waits as long as it always did.
+    let limit = super::cards::timeout_of(hub, crewmate_id, task_id);
+    let deadline = tokio::time::sleep(limit.unwrap_or(TASK_TIMEOUT));
     tokio::pin!(deadline);
     tokio::pin!(rx);
     loop {
         let cancel_check = tokio::time::sleep(Duration::from_secs(30));
         tokio::select! {
             biased;
-            _ = &mut deadline => return AnswerResult::Timeout,
+            _ = &mut deadline => {
+                if limit.is_some() {
+                    super::cards::mark_expired(hub, task_id);
+                }
+                return AnswerResult::Timeout;
+            }
             result = &mut rx => match result {
                 Ok(value) => return AnswerResult::Answer(value),
                 Err(_) if was_cancelled(hub, crewmate_id, task_id) => return AnswerResult::Cancelled,
@@ -222,8 +229,11 @@ pub(super) fn running_again(hub: &Hub, crewmate: &Crewmate, task: &mut Task) {
 /// The action got no answer (it was cancelled, or timed out): a cancelled task stays cancelled, any
 /// other ends failed. Both runners end an unanswered action here.
 pub(super) fn finish_unanswered(hub: &Hub, crewmate: &Crewmate, task: &mut Task) {
+    let expired = super::cards::take_expired(hub, &task.id);
     if was_cancelled(hub, &crewmate.id, &task.id) {
         task.state = TaskState::Cancelled;
+    } else if expired {
+        super::cards::expired(hub, crewmate, task);
     } else {
         finish_task(
             hub,

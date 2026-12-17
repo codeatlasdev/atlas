@@ -4,10 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::action::{
-    answer_accepted, finish_unanswered, park_task, parse_atlas_action_for, resolve_action,
-    running_again,
-};
+use super::action::{answer_accepted, finish_unanswered, park_task, resolve_action, running_again};
 use super::gate::{Gate, gate_success};
 use super::isolation::Ctx;
 use super::outcome::{
@@ -34,9 +31,17 @@ pub(super) async fn run_one_conversational(
     let Some(Prepared {
         work_dir,
         prompt: full_prompt,
+        standing,
+        request,
     }) = prepare_task(hub, crewmate, &mut task).await
     else {
         return;
+    };
+    // An engine with a system prompt of its own gets the rules there and only the request as the conversation.
+    let (standing, full_prompt) = if engine::takes_system_prompt(&engine_cfg.kind) {
+        (standing, request)
+    } else {
+        (String::new(), full_prompt)
     };
 
     // How this crewmate runs: its own Linux user or the crew user. One answer for the whole task.
@@ -165,6 +170,7 @@ pub(super) async fn run_one_conversational(
         ctx: &ctx,
         pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
         tickets: &tickets,
+        standing: &standing,
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -209,8 +215,7 @@ pub(super) async fn run_one_conversational(
     match ran {
         Ok((reply, env)) => {
             // Check for ATLAS_ACTION in the reply.
-            let authors = hub.crew.store.crewmate_authors(&crewmate.id);
-            let action = parse_atlas_action_for(&reply, authors.as_deref());
+            let action = super::cards::parse(hub, crewmate, &task, &reply);
             match (action, hub.crew.hub_arc()) {
                 (Some(action), Some(_)) => {
                     match full_bypass::answers_card(hub, crewmate, &task, &action) {
@@ -286,6 +291,8 @@ struct Turn<'a> {
     pinned: parking_lot::Mutex<Option<crate::crew::store::CrewmateSession>>,
     /// The ticket of a task resuming after an allowed call, handed to the turn when it starts.
     tickets: &'a super::suspend::TicketGuard<'a>,
+    /// The standing rules of the task for an engine that takes a system prompt (`TurnCtx::standing`); empty otherwise.
+    standing: &'a str,
 }
 
 impl Turn<'_> {
@@ -698,6 +705,7 @@ impl Turn<'_> {
             mcp: &rendered.servers,
             health: Some(&health),
             agui_dir: Some(&agui_dir),
+            standing: self.standing,
         })
         .await;
         if let Some(r) = &recorder {
@@ -849,30 +857,28 @@ async fn answer_action_turn(
             super::suspend::After::Parked | super::suspend::After::Ended => return,
         }
         match ran {
-            Ok(reply2) => {
-                let authors = hub.crew.store.crewmate_authors(&crewmate.id);
-                match parse_atlas_action_for(&reply2.0, authors.as_deref()) {
-                    Some(next) => match full_bypass::answers_card(hub, crewmate, task, &next) {
-                        Card::Finish => {
-                            let said = super::action::visible_reply(&reply2.0);
-                            finish_turn(turn, task, Some((said, reply2.1)), &mut slot).await;
-                            return;
-                        }
-                        card => {
-                            drop(slot.take());
-                            match card {
-                                Card::Answer(a) => answered = Some(a),
-                                _ => park_task(hub, crewmate, task, next.clone()),
-                            }
-                            action = next;
-                        }
-                    },
-                    None => {
-                        finish_turn(turn, task, Some(reply2), &mut slot).await;
+            // `actions: false` drops the card first (`cards::parse`), then Full bypass answers what is left at once.
+            Ok(reply2) => match super::cards::parse(hub, crewmate, task, &reply2.0) {
+                Some(next) => match full_bypass::answers_card(hub, crewmate, task, &next) {
+                    Card::Finish => {
+                        let said = super::action::visible_reply(&reply2.0);
+                        finish_turn(turn, task, Some((said, reply2.1)), &mut slot).await;
                         return;
                     }
+                    card => {
+                        drop(slot.take());
+                        match card {
+                            Card::Answer(a) => answered = Some(a),
+                            _ => park_task(hub, crewmate, task, next.clone()),
+                        }
+                        action = next;
+                    }
+                },
+                None => {
+                    finish_turn(turn, task, Some(reply2), &mut slot).await;
+                    return;
                 }
-            }
+            },
             Err(e) => {
                 finish_task(hub, crewmate, task, Err(e), vec![]);
                 return;

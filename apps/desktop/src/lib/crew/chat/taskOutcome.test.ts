@@ -18,6 +18,9 @@ describe("what a failed task says", () => {
 		expect(failureSentence({ error_code: "crew.approval.session_gone", error: "x" })).toContain(
 			"session could not be found",
 		);
+		expect(failureSentence({ error_code: "crew.card.expired", error: "x" })).toContain(
+			"started by an automation",
+		);
 		// A budget stop keeps its own wording.
 		expect(failureSentence({ error_code: "crew.budget.stopped", error: "stopped" })).toBe(
 			"Stopped from its budget card.",

@@ -30,6 +30,8 @@ export interface BuiltinAgent {
 	can_ask: boolean;
 	/** Whether a headless crewmate can end its run at a held tool call and continue the same session after the answer (#712). */
 	suspend: boolean;
+	/** How a crewmate carries on a conversation another running task holds: `flag` (a copy the CLI makes), `own` (the CLI copies it by itself), null (a new one). */
+	fork: string | null;
 	/** Whether a headless crewmate records the cost of its turns in US dollars: only these count for `usd_per_day`. */
 	reports_usd: boolean;
 	/** Whether a headless crewmate runs the model its owner picks (hostd writes it into the engine's config each turn). */

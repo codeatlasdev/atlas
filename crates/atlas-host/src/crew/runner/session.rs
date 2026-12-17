@@ -93,9 +93,9 @@ pub(super) fn seed(hub: &Hub, crewmate: &Crewmate, task: &Task) -> Option<Crewma
         .filter(|r| *r != task.id)
         .any(|r| same(&store.load_task_session(&crewmate.id, &r, false), &session));
     if held {
-        if engine::forks(kind) {
+        if engine::fork(kind) == Some("flag") {
             session.fork = true;
-        } else if kind == "codex" {
+        } else if engine::fork(kind).is_none() {
             hub.crew.audit.record(
                 Some(&crewmate.id),
                 "session_not_continued",

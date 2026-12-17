@@ -6,6 +6,19 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+## [1.5.0-alpha.30] - 2026-12-17
+
+Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).
+
+**A crew that runs on its own without stalling, and engines that say what went wrong.** Each task now runs in its own engine session (and carries an earlier conversation on only when you ask, `session: continue`), an automation can say nobody answers it and its unanswered cards expire instead of parking the crewmate, `memory.md` stays bounded, the thinking level and model are set per crewmate and reach every turn, and an engine that fails ends the task with its own words and a stable code instead of "done" with nothing.
+
+Also in this version:
+- **Full bypass**, a permission mode in which a task never waits for a person; Bypass no longer asks about reads, notes and cleanup.
+- **GitHub automations** get label and branch filters and "Run now"; `ci_failed` fires without a GitHub App and `ci_passed` works on a private repository without a paid plan.
+- **The chat says what the engine is doing**: a provider refusal with its countdown, a silent engine with its minutes, and omp dialogs no longer leave a task waiting for ever.
+- **Crew servers updated to 1.5.0-alpha.29**: tasks that failed with "emptying the bounding set" work again after `atlas crew update <server>`.
+- **`atlas run --heavy`** never starts a job while memory is short.
+
 ### Added
 
 - **Crew: an automation can say nobody answers it, and its unanswered cards expire** ([#1065](https://github.com/codeatlasdev/atlas/issues/1065)). A Monitor on a 15-minute interval raised 6 cards in two hours and each parked its crewmate for 19 to 37 minutes, with the rounds behind it waiting. `actions: false` on an automation drops the `ATLAS_ACTION` instruction from its task prompt and tells the agent nobody will answer, answers `ask_user` at once with the same words and ignores a card the agent raises anyway (audited as `card_ignored`). Any card or question of a task that is not yours (a schedule, an interval, an after-crewmate, a delegation, a webhook) now expires after `card_timeout_minutes` (30 by default, `0` for no limit of its own): the task ends failed with `crew.card.expired` and a sentence naming what it asked, the queue moves on, and you find it in Needs you. Both are fields of the automation in Desktop's and the phone's automation editor. For a claude crewmate the standing rules (the card instruction, where it runs, how to keep its memory) are now an appended system prompt instead of lines of every task prompt, so a compaction summary can no longer restate them as the user's constraint; omp, codex and opencode keep them in the prompt (omp ignores a new system prompt on `--resume`).

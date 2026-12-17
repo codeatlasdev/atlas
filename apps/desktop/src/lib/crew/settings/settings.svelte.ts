@@ -6,7 +6,14 @@
 import { toast } from "@codeatlasdev/ui";
 import { m } from "#lib/i18n/m.ts";
 import { errText } from "#lib/api.ts";
-import type { Crewmate, CrewmateEngine, MemoryInfo, PermissionMode, SessionMode, Trigger } from "#lib/crew.ts";
+import type {
+	Crewmate,
+	CrewmateEngine,
+	MemoryInfo,
+	PermissionMode,
+	SessionMode,
+	Trigger,
+} from "#lib/crew.ts";
 import { nameTaken } from "#lib/crew/crewSetup.ts";
 import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 import { modeOf, needsRiskConfirmation } from "#lib/crew/permissionMode.ts";

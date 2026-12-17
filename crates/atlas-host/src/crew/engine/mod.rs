@@ -63,15 +63,6 @@ pub(super) fn program(kind: &str) -> String {
     kind.to_string()
 }
 
-/// Whether the engine takes the task's standing instructions as an appended system prompt (`TurnCtx::standing`): claude
-/// (`--append-system-prompt`, applied at every invocation, `--resume` included). Not omp: it accepts the flag, but keeps the
-/// system prompt of the session as it was when the session began and ignores a new one on `--resume` (recorded in
-/// `engine/testdata/omp_append_system_prompt.json`), and a crewmate's session lives for months while the rules differ per task
-/// (`actions: false`). Not codex or opencode, which have no equivalent hostd uses. They get the rules in the prompt.
-pub(crate) fn takes_system_prompt(kind: &str) -> bool {
-    kind == "claude"
-}
-
 /// Whether the engine of `kind` keeps a conversation a later task can resume (`session: continue`, #1063): every built-in agent
 /// (`data/agents.json`) does; the AG-UI engine's thread is the remote agent's.
 pub(crate) fn continues(kind: &str) -> bool {
@@ -82,6 +73,14 @@ pub(crate) fn continues(kind: &str) -> bool {
 /// copy it makes when asked; `Some("own")`, by itself; `None`, it cannot.
 pub(crate) fn fork(kind: &str) -> Option<&'static str> {
     atlas_core::agents::get(kind).and_then(|a| a.fork.as_deref())
+}
+
+/// How the engine takes the task's standing instructions as a system prompt of its own (`TurnCtx::standing`; `system_prompt` in
+/// `data/agents.json`): `Some("every")` at every invocation, `--resume` included (claude); `Some("new_session")` only in a
+/// session it starts, which keeps it and ignores a new one on `--resume` (omp, recorded in
+/// `engine/testdata/omp_append_system_prompt.json`); `None`: the rules are in the prompt (codex, opencode).
+pub(crate) fn system_prompt(kind: &str) -> Option<&'static str> {
+    atlas_core::agents::get(kind).and_then(|a| a.system_prompt.as_deref())
 }
 
 /// Whether a crewmate's engine can pause for the user's approval of a tool call (`can_ask` in
@@ -737,19 +736,17 @@ mod read_tests {
 
 #[cfg(test)]
 mod system_prompt_tests {
-    // What the real omp did with `--append-system-prompt` on a new session and on `--resume` decides which engines get the
-    // task's standing rules there (`takes_system_prompt`): the recording is the evidence, not an assumption.
+    // What the real omp did with `--append-system-prompt` on a new session and on `--resume` decides how it gets the task's
+    // standing rules (`system_prompt`): the recording is the evidence, not an assumption.
     #[test]
-    fn omp_is_left_out_because_it_ignores_a_new_append_on_resume() {
+    fn omp_takes_the_rules_only_in_a_session_it_starts_because_it_ignores_a_new_append_on_resume() {
         let rec: serde_json::Value =
             serde_json::from_str(include_str!("testdata/omp_append_system_prompt.json")).unwrap();
         assert_eq!(rec["honoured_in_a_new_session"], true);
         assert_eq!(rec["new_append_applies_on_resume"], false);
         assert_eq!(rec["resumed_run"]["assistant"], "BLUE-1");
-        assert!(!super::takes_system_prompt("omp"));
-        assert!(super::takes_system_prompt("claude"));
-        for kind in ["codex", "opencode", "agui"] {
-            assert!(!super::takes_system_prompt(kind), "{kind}");
-        }
+        assert_eq!(super::system_prompt("omp"), Some("new_session"));
+        assert_eq!(super::system_prompt("claude"), Some("every"));
+        assert_eq!(super::system_prompt("agui"), None);
     }
 }

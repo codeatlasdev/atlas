@@ -28,6 +28,7 @@ fn parking_omp(dir: &Path) -> PathBuf {
             r#"d="{d}"
 read -r prompt
 n=$(ls "$d" | grep -c '^prompt\.')
+printf '%s\0' "$@" > "$d/argv.$n"
 printf '%s\n' "$prompt" > "$d/prompt.$n"
 case "$prompt" in
   *PARK*) printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"{CHOOSE}"}}]}}' ;;
@@ -119,8 +120,21 @@ async fn first_trigger(client: &HostClient, id: &str) -> Value {
         .clone()
 }
 
+/// What run `n` of [`parking_omp`] was told: the system prompt of a session it started (`--append-system-prompt`), then
+/// the prompt.
 fn prompt_of(dir: &Path, n: usize) -> String {
-    std::fs::read_to_string(dir.join(format!("run/prompt.{n}"))).unwrap()
+    let argv = std::fs::read(dir.join(format!("run/argv.{n}"))).unwrap();
+    let argv: Vec<String> = argv
+        .split(|b| *b == 0)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    let system = argv
+        .iter()
+        .position(|a| a == "--append-system-prompt")
+        .map(|i| argv[i + 1].clone())
+        .unwrap_or_default();
+    let prompt = std::fs::read_to_string(dir.join(format!("run/prompt.{n}"))).unwrap();
+    format!("{system}\n{prompt}")
 }
 
 // `actions: false`: the interval round that ends with a card does not park the crewmate. It is told nobody answers
@@ -190,9 +204,8 @@ async fn a_round_of_an_automation_with_actions_off_does_not_park_on_its_card() {
     )
     .await;
     assert_eq!(parked["action"]["kind"], "choose", "{parked}");
-    let told = std::fs::read_dir(tmp.path().join("run"))
-        .unwrap()
-        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+    let told = (0..)
+        .map(|n| prompt_of(tmp.path(), n))
         .find(|p| p.contains("PARK again"))
         .unwrap();
     assert!(

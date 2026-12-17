@@ -18,7 +18,7 @@ pub(super) struct Prepared {
     /// The full instructions, task included: what an agent that takes no system prompt of its own is given.
     pub prompt: String,
     /// The standing rules apart from the request (`prompt` is `standing` followed by `request`): for an engine that takes a
-    /// system prompt (`engine::takes_system_prompt`), `standing` goes there and only `request` is the conversation, so a
+    /// system prompt (`engine::system_prompt`), `standing` goes there and only `request` is the conversation, so a
     /// compaction summary never turns a rule into something the user said.
     pub standing: String,
     pub request: String,

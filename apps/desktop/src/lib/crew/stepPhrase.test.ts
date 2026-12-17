@@ -157,6 +157,11 @@ describe("workingLine", () => {
 	test("the engine's silence is said with its minutes, but never while a tool is running", () => {
 		const quiet = workingLine({ run: run({ stalledSecs: 125 }), asking: false, engine: "omp", now });
 		expect(quiet).toEqual({ label: "No answer from omp for 2 min", waiting: false, stalledSecs: 125 });
+		// hostd says it once: ten minutes later the line counts the ten minutes, not the two it was told.
+		const told = run({ stalledSecs: 125, stalledSince: now - 125_000 });
+		expect(workingLine({ run: told, asking: false, engine: "omp", now: now + 600_000 }).label).toBe(
+			"No answer from omp for 12 min",
+		);
 		// Under a minute still reads "1 min", never "0 min".
 		expect(workingLine({ run: run({ stalledSecs: 40 }), asking: false, engine: "omp", now }).label).toBe(
 			"No answer from omp for 1 min",
@@ -176,6 +181,26 @@ describe("workingLine", () => {
 			workingLine({ run: run({ approvals: [held], stalledSecs: 300 }), asking: false, engine: "omp", now })
 				.waiting,
 		).toBe(true);
+	});
+
+	test("a provider refusal counts down to the next attempt, then says it is trying, and a plan limit says when it resets", () => {
+		const retry = { why: "rate_limit", attempt: 2, max: 10, delayMs: 40_000, at: now - 5_000 };
+		const engine = "Claude Code";
+		expect(workingLine({ run: run({ retry }), asking: false, engine, now })).toEqual({
+			label: "Claude Code's provider is busy, trying again in 35 s (attempt 2 of 10)",
+			waiting: true,
+		});
+		expect(workingLine({ run: run({ retry }), asking: false, engine, now: now + 60_000 }).label).toBe(
+			"Claude Code's provider is busy, trying again (attempt 2 of 10)",
+		);
+		// It outranks the silence it causes: the engine is waiting on the provider, not stuck.
+		expect(
+			workingLine({ run: run({ retry, stalledSecs: 130 }), asking: false, engine, now }).stalledSecs,
+		).toBeUndefined();
+		const limit = { ...retry, why: "usage_limit", resetsAt: Date.UTC(2026, 11, 16, 14, 0) };
+		expect(workingLine({ run: run({ retry: limit }), asking: false, engine, now }).label).toBe(
+			"Claude Code's plan limit is used up, it resets at 2:00 PM",
+		);
 	});
 });
 

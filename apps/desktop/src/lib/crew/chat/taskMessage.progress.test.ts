@@ -137,7 +137,8 @@ describe("the line of a running task", () => {
 			{ type: "stalled", secs: 130 },
 		]);
 		const { working, button } = show({ engine: { kind: "omp" } });
-		expect(working()).toContain("No answer from omp for 2 min");
+		// Told 130 s of silence 60 s before NOW: it has lasted 190 s by now.
+		expect(working()).toContain("No answer from omp for 3 min");
 		// A headless engine has no terminal to open.
 		expect(button("Open terminal")).toBeUndefined();
 		button("Stop").dispatchEvent(new MouseEvent("click", { bubbles: true }));

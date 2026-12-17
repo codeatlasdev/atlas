@@ -189,13 +189,10 @@ pub(super) async fn run_one_conversational(
         return;
     }
     let continues_session = resume.is_some()
-        || (task.resumed
-            && hub
-                .crew
-                .store
-                .load_session(&crewmate.id)
-                .session_id
-                .is_some());
+        || (task.resumed && {
+            let s = stored_session(hub, &crewmate.id, &task);
+            s.session_id.is_some() || s.session_file.is_some()
+        });
     // What the journal says about the external calls of earlier runs: after the prompt (never before the task text).
     let note = super::uncertain::note_for(hub, crewmate, &task, !continues_session, &decided);
     let first = if let Some(r) = &resume {
@@ -257,6 +254,25 @@ pub(super) async fn run_one_conversational(
 /// The error of a turn that did not start because this hostd has handed over (never recorded: the successor resumes the task).
 const HANDING_OVER: &str = "hostd is handing over to a new version";
 
+/// The step a person reads in the chat when the engine could not continue the task's conversation and a new one starts.
+const SESSION_RESTARTED_STEP: &str =
+    "The earlier conversation of this task could not be continued, so I started a new one";
+
+/// What the agent is told when its conversation could not be continued and a new one starts: it has no memory of the task.
+const FRESH_SESSION_NOTE: &str = "Your earlier conversation for this task could not be continued, so you are starting it again with no memory of it. \
+Read the task again and check what is already done (files, git status) before you go on.\n\n";
+
+/// The engine session of `task`: its own, or, for a task that already ran before sessions were kept per task, the crewmate's old one.
+fn stored_session(
+    hub: &Hub,
+    crewmate_id: &str,
+    task: &Task,
+) -> crate::crew::store::CrewmateSession {
+    hub.crew
+        .store
+        .load_task_session(crewmate_id, &task.id, task.resumed || task.action.is_some())
+}
+
 /// What one engine turn of this task needs, so the first turn and the one after an answered action
 /// are the same call.
 struct Turn<'a> {
@@ -276,25 +292,98 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    /// Run `prompt` as one turn on the stored session, save the new session and the usage, and return
-    /// `(reply, env the turn ran with)`. Each tool call the engine's output reports while the turn
-    /// runs becomes a step of `task`, a `tool_call` audit line and a `crewmate_task` push, as a terminal
-    /// agent's hook does; the steps stay on `task` however the turn ends.
+    /// Store `session` as the task's own (`sessions/<task>.json`); a file that cannot be written is said in the log, the next
+    /// turn would start a new conversation.
+    fn save_session(&self, task: &str, session: crate::crew::store::CrewmateSession) {
+        if let Err(e) = self
+            .hub
+            .crew
+            .store
+            .save_task_session(&self.crewmate.id, task, &session)
+        {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {} ({task}): cannot save the session: {e}",
+                self.crewmate.id
+            );
+        }
+    }
+
+    /// [`Self::run_once`], and what a failure of it says to the task: its stable code (`Task::error_code`, set from the
+    /// engine's coded error, [`engine::codes`]), and a conversation the engine could not continue (a session file gone after a
+    /// reinstall, a model renamed) started again once, said in the task, instead of failing every turn of it.
     async fn run(
         &self,
         task: &mut Task,
         prompt: &str,
+    ) -> Result<(String, BTreeMap<String, String>), String> {
+        let had_session = {
+            let s = self
+                .pinned
+                .lock()
+                .clone()
+                .unwrap_or_else(|| stored_session(self.hub, &self.crewmate.id, task));
+            s.session_id.is_some() || s.session_file.is_some()
+        };
+        let mut ran = self.run_once(task, prompt, false).await;
+        if had_session
+            && let Err(e) = &ran
+            && engine::split_code(e).0 == Some(engine::codes::SESSION_LOST)
+        {
+            // What the engine said is for the audit; the step is read by the person in the chat.
+            self.hub.crew.audit.record(
+                Some(&self.crewmate.id),
+                "session_restarted",
+                serde_json::json!({"task_id": task.id, "why": engine::split_code(e).1.chars().take(160).collect::<String>()}),
+            );
+            if task.steps.len() < MAX_STEPS {
+                let step = crate::crew::store::Step {
+                    ts: now_s(),
+                    text: SESSION_RESTARTED_STEP.to_string(),
+                    group: None,
+                };
+                task.steps.push(step.clone());
+                store_step(self.hub, &self.crewmate.id, task, &step);
+            }
+            // The dead id leaves the task's file now, not when the new session ends: a crash or a hand-over meanwhile must not
+            // resume it again (the new id replaces this as soon as the engine prints it, `ToolEvent::Session`).
+            self.save_session(&task.id, crate::crew::store::CrewmateSession::default());
+            let fresh = format!("{FRESH_SESSION_NOTE}{prompt}");
+            ran = self.run_once(task, &fresh, true).await;
+        }
+        ran.map_err(|e| {
+            let (code, message) = engine::split_code(&e);
+            if let Some(code) = code {
+                task.error_code = Some(code.to_string());
+            }
+            message.to_string()
+        })
+    }
+
+    /// Run `prompt` as one turn on the task's stored session (`fresh`: on a new one), save the new session and the usage, and
+    /// return `(reply, env the turn ran with)`. Each tool call the engine's output reports while the turn
+    /// runs becomes a step of `task`, a `tool_call` audit line and a `crewmate_task` push, as a terminal
+    /// agent's hook does; the steps stay on `task` however the turn ends.
+    async fn run_once(
+        &self,
+        task: &mut Task,
+        prompt: &str,
+        fresh: bool,
     ) -> Result<(String, BTreeMap<String, String>), String> {
         let (hub, crewmate) = (self.hub, self.crewmate);
         // A hostd that handed over starts no turn: it would be orphaned by the exit while the successor resumes the task.
         if hub.crew.handoff.is_over() {
             return Err(HANDING_OVER.into());
         }
-        let session = self
-            .pinned
-            .lock()
-            .take()
-            .unwrap_or_else(|| hub.crew.store.load_session(&crewmate.id));
+        let pinned = self.pinned.lock().take();
+        let session = if fresh {
+            crate::crew::store::CrewmateSession::default()
+        } else {
+            pinned.unwrap_or_else(|| stored_session(hub, &crewmate.id, task))
+        };
+        // A turn that starts a conversation (the task's first, or one started over) has nothing stored to resume: the id the
+        // engine names is stored at once, so a hostd that goes down during the turn continues it instead of starting again.
+        let new_conversation = session.session_id.is_none() && session.session_file.is_none();
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
         // where the provider setup puts a custom provider key, so every engine can reach it without a
         // per-crewmate secret.
@@ -393,6 +482,57 @@ impl Turn<'_> {
                 );
                 return;
             }
+            // The new conversation of a task: its id is stored the moment the engine prints it.
+            if let engine::ToolEvent::Session(id) = ev {
+                if new_conversation {
+                    self.save_session(
+                        &task_id,
+                        crate::crew::store::CrewmateSession {
+                            session_id: Some(id.to_string()),
+                            session_file: None,
+                            created_at: now_s(),
+                        },
+                    );
+                }
+                return;
+            }
+            // What the owner should read in the task: one more step, in the engine's words (never the crewmate's secrets).
+            if let engine::ToolEvent::Note(text) = ev {
+                let mut t = live.lock();
+                if t.steps.len() < MAX_STEPS {
+                    let step = crate::crew::store::Step {
+                        ts: now_s(),
+                        text: hub.crew.audit.scrubbed_full(&crewmate.id, text),
+                        group: None,
+                    };
+                    t.steps.push(step.clone());
+                    store_step(hub, &crewmate.id, &t, &step);
+                }
+                return;
+            }
+            // The engine waits out a provider error before it tries again: a run event, so the chat says so instead of a spinner.
+            if let engine::ToolEvent::Retrying {
+                why,
+                attempt,
+                max,
+                delay_ms,
+                resets_at,
+            } = ev
+            {
+                hub.crew.runs.emit_for_task(
+                    hub,
+                    &crewmate.id,
+                    &task_id,
+                    crate::crew::run_events::RunEvent::Retrying {
+                        why: why.to_string(),
+                        attempt,
+                        max,
+                        delay_ms,
+                        resets_at,
+                    },
+                );
+                return;
+            }
             // A call the engine ran: the gate had to decide it first (a patch is reported when it is done, the rest as they start).
             let ran = match &ev {
                 engine::ToolEvent::Started { tool, .. } => Some(*tool),
@@ -406,7 +546,7 @@ impl Turn<'_> {
                 let (name, input) = match &ev {
                     engine::ToolEvent::Started { tool, input, .. }
                     | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
-                    engine::ToolEvent::Step(_) | engine::ToolEvent::Todos(_) => return,
+                    _ => return,
                 };
                 match hub.crew.approvals.gate_seen(
                     self.pane_key,
@@ -455,7 +595,7 @@ impl Turn<'_> {
                     output,
                     failed,
                 } => (id, tool, input, output, failed),
-                engine::ToolEvent::Step(_) | engine::ToolEvent::Todos(_) => return,
+                _ => return,
             };
             // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
             if let Some(dry) = hub.crew.dry_run() {
@@ -598,7 +738,11 @@ impl Turn<'_> {
         hub.crew
             .approvals
             .set_turn_session(&task_id, turn.session.clone());
-        if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
+        if let Err(e) = hub
+            .crew
+            .store
+            .save_task_session(&crewmate.id, &task_id, &turn.session)
+        {
             // The next turn would start a new conversation instead of continuing this one.
             // i18n-ignore: log
             eprintln!(

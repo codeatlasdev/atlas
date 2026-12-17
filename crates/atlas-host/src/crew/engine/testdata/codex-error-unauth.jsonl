@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a27d79-8ff8-7221-a443-4daaae83d618"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-5` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+{"type":"turn.started"}
+{"type":"error","message":"unexpected status 401 Unauthorized: Incorrect API key provided: dummy., url: http://127.0.0.1:57212/v1/responses"}
+{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Incorrect API key provided: dummy., url: http://127.0.0.1:57212/v1/responses"}}

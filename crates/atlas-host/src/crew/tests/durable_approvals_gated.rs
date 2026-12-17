@@ -391,8 +391,9 @@ async fn a_session_another_task_has_is_not_taken_from_the_plugin() {
     let stored = fresh(10);
     hub.crew
         .store
-        .save_session(
+        .save_task_session(
             &rig.crewmate,
+            "TASK-E",
             &crate::crew::store::CrewmateSession {
                 session_id: Some(stored.clone()),
                 session_file: None,

@@ -510,8 +510,12 @@ fn recording_claude(dir: &Path) -> PathBuf {
             r#"d="{d}"
 n=$(ls "$d" | grep -c '^argv\.')
 printf '%s\0' "$@" > "$d/argv.$n"
+for last in "$@"; do :; done
 echo '{{"type":"system","subtype":"init","session_id":"s1"}}'
-echo '{{"type":"result","subtype":"success","is_error":false,"session_id":"s1","result":"fine"}}'"#,
+case "$last" in
+  *PARKME*) printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"session_id":"s1","result":"Which?\nATLAS_ACTION: {{\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"A\",\"B\"]}}"}}' ;;
+  *) echo '{{"type":"result","subtype":"success","is_error":false,"session_id":"s1","result":"fine"}}' ;;
+esac"#,
             d = run.display()
         ),
     )
@@ -570,41 +574,55 @@ async fn claude_gets_the_standing_rules_as_a_system_prompt_and_the_request_alone
         )]),
     )
     .await;
-    let mut tasks = vec![];
-    for prompt in ["owner one", "owner two"] {
-        let t = client
-            .call(
-                "crewmate_task",
-                json!({"id": id, "prompt": prompt, "source": "test"}),
-            )
-            .await
-            .unwrap()["task"]["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        wait_task_state(&client, &id, &t, "done", atlas_core::scaling::HANG).await;
-        tasks.push(t);
-    }
+    // An owner task that asks (a card), then the turn that answers it: that one runs on the task's own session (`--resume`).
+    let owner = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "owner PARKME", "source": "test"}),
+        )
+        .await
+        .unwrap()["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_task_state(
+        &client,
+        &id,
+        &owner,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    client
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": owner, "value": "A"}),
+        )
+        .await
+        .unwrap();
+    wait_task_state(&client, &id, &owner, "done", atlas_core::scaling::HANG).await;
     tick_schedule(&hub, crate::crew::now_s() + 60);
     let quiet = fired(&client, &id, "quiet").await;
     wait_task_state(&client, &id, &quiet, "done", atlas_core::scaling::HANG).await;
 
     const INSTRUCTION: &str = "end your turn with exactly one line";
-    // Owner tasks, the second one on the session the first made (`--resume`): the rules in the system prompt both times.
-    for (n, prompt) in [(0, "owner one"), (1, "owner two")] {
+    // The owner task's first turn and the turn on its own session that answers its card (`--resume`): the rules are in the
+    // system prompt both times, never a line of the conversation.
+    for n in [0, 1] {
         let argv = argv_of(tmp.path(), n);
         let (standing, request) = standing_and_prompt(&argv);
         assert!(standing.contains(INSTRUCTION), "run {n}: {argv:?}");
         assert!(standing.contains("Never use emojis"), "run {n}: {standing}");
         assert!(
-            request.contains(&format!("Task: {prompt}")),
-            "run {n}: {request}"
-        );
-        assert!(
             !request.contains(INSTRUCTION) && !request.contains("Never use emojis"),
             "the rules are still a line of the conversation: {request}"
         );
     }
+    assert!(
+        standing_and_prompt(&argv_of(tmp.path(), 0))
+            .1
+            .contains("Task: owner PARKME")
+    );
     assert!(argv_of(tmp.path(), 1).contains(&"--resume".to_string()));
 
     // The automation that said nobody answers: no card instruction in any argument.

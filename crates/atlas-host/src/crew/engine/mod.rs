@@ -63,17 +63,16 @@ pub(super) fn program(kind: &str) -> String {
     kind.to_string()
 }
 
-/// Whether the engine of `kind` keeps a conversation a later task can resume (`session: continue`, #1063): the four CLIs do;
-/// the AG-UI engine's thread is the remote agent's, and a terminal crewmate has no conversation of hostd's at all.
+/// Whether the engine of `kind` keeps a conversation a later task can resume (`session: continue`, #1063): every built-in agent
+/// (`data/agents.json`) does; the AG-UI engine's thread is the remote agent's.
 pub(crate) fn continues(kind: &str) -> bool {
-    matches!(kind, "claude" | "omp" | "codex" | "opencode")
+    atlas_core::agents::get(kind).is_some()
 }
 
-/// Whether the engine can carry a conversation another running task uses on in a copy of its own: claude `--fork-session`
-/// and opencode `--fork`. omp does it by itself when a session is open in another process (measured, `docs/crew.md`); codex
-/// cannot, so a `continue` task whose conversation a running task holds starts a new one instead of writing the same thread.
-pub(crate) fn forks(kind: &str) -> bool {
-    matches!(kind, "claude" | "opencode")
+/// How the engine carries on a conversation another running task holds (`fork` in `data/agents.json`): `Some("flag")`, in a
+/// copy it makes when asked; `Some("own")`, by itself; `None`, it cannot.
+pub(crate) fn fork(kind: &str) -> Option<&'static str> {
+    atlas_core::agents::get(kind).and_then(|a| a.fork.as_deref())
 }
 
 /// Whether a crewmate's engine can pause for the user's approval of a tool call (`can_ask` in

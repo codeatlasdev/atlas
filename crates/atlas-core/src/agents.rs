@@ -49,6 +49,12 @@ pub struct AgentDef {
     /// keeps the live wait.
     #[serde(default)]
     pub suspend: bool,
+    /// How a headless crewmate of this agent carries on a conversation another running task holds (`session: continue`,
+    /// `crew::runner::session`): `flag`, in a copy the CLI makes when asked (claude `--fork-session`, opencode `--fork`); `own`,
+    /// the CLI copies it by itself when the session is open in another process (omp, measured); `None`: it cannot, so the
+    /// task starts a new conversation instead of writing the same one.
+    #[serde(default)]
+    pub fork: Option<String>,
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
     /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
     pub reports_usd: bool,

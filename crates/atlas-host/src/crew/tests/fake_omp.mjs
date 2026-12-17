@@ -170,7 +170,7 @@ async function prompt(id, message) {
 	}
 	// What the extension asked omp to tell the agent (`pi.sendUserMessage`), as omp's steering would carry it.
 	for (const s of steers) lines.push(`steer: ${s.text} (${s.deliverAs})`);
-	out({ type: "agent_end", messages: [{ role: "assistant", content: lines.join("\n") }] });
+	out({ type: "agent_end", messages: [{ role: "assistant", content: lines.join("\n") || "done" }] });
 	out({ type: "prompt_result", id });
 }
 

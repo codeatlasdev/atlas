@@ -1,0 +1,11 @@
+[
+  "crew.engine.needs_signin",
+  "crew.engine.billing",
+  "crew.engine.usage_limit",
+  "crew.engine.rate_limited",
+  "crew.engine.model_unavailable",
+  "crew.engine.provider_error",
+  "crew.engine.not_started",
+  "crew.engine.no_reply",
+  "crew.engine.session_lost"
+]

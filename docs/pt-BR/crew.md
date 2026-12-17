@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "a79764ef7c943d0b6e5dccfc633af6312953d783"
+source_sha: "75531507a316e68972e957a57bb76d7d40d2569e"
 translation: machine
 ---
 
@@ -281,6 +281,28 @@ Um crewmate roda uma tarefa por vez, a menos que tenha `concurrency` (`crewmate_
 Uma tarefa é um prompt (e, opcionalmente, [imagens](#imagens-nas-tarefas)). Origens: `mobile`, `desktop`, `telegram`, `routine`, `trigger`. Um crewmate roda uma tarefa por vez (em um pty ou como turnos de engine headless); as demais ficam na fila. Uma tarefa espera na fila enquanto o crewmate dela roda outra e também enquanto o servidor já roda `max_agents` agentes (a tarefa mostra `waiting_for: "server busy"`, ou `"group busy"` quando são as [vagas do grupo](#vagas-de-agente-e-limites-de-memória-por-grupo-e-por-crewmate) que estão ocupadas, e o chat também); uma tarefa que só espera por você (um login do GitHub, um card de ação) não ocupa vaga de agente. O checkout do projeto faz parte da tarefa: cada chamada `git` tem prazo de 120 s e é encerrada junto com os processos que iniciou, o lock de checkout é por repositório (dois repositórios fazem checkout ao mesmo tempo) e cancelar a tarefa durante o checkout a interrompe e nunca inicia o agente. Uma tarefa termina em `done`, `failed` ou `cancelled`, com limite rígido de 2 horas (o agente e os processos que ele iniciou são encerrados ao passar disso). Os prompts têm de 1 a 20000 caracteres (contados como caracteres, não bytes; os maiores são recusados, inclusive pelo Telegram), e nomes e roles têm o mesmo limite. Enquanto trabalha, os passos que o agente reporta aparecem ao vivo no chat, agrupados sob o título que ele mesmo definiu.
 
 Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conectar o GitHub, fornecer um segredo, responder a uma pergunta, escolher uma opção, fazer o login de um engine, decidir sobre um trabalho que as [proteções](#proteções-contra-o-próprio-agente) recusaram ou mostrar uma [tarefa de UI](#tarefas-de-ui-e-prova) que voltou sem prova, ou responder a uma [aprovação suspensa](#aprovacoes-duraveis). As respostas passam por `crewmate_action_answer`; todo card de escolha (uma ação `choose` e uma pergunta `ask_user`) termina com uma opção **Outro…** que o Desktop e o Mobile adicionam por conta própria, seja qual for a oferta do agente: ela abre um campo, escolhê-la não envia nada, um texto vazio ou só com espaços não pode ser enviado, e o texto digitado vai ao agente como a resposta (`crewmate_action_answer {value}` para um `choose`, `crewmate_answer {text}` para um `ask_user`; o hostd aceita qualquer texto, então nenhum cliente ou servidor precisa ser atualizado). Prompts de permissão e aprovação e os outros cards de ação nunca a recebem. Um segredo é gravado no `secrets.json` do crewmate e nunca fica salvo na tarefa. Um agente propõe uma ação terminando o turno com uma linha `ATLAS_ACTION: {...}`.
+
+### Sessões de engine, e quando um engine falha
+
+**Uma sessão de engine por tarefa.** Um crewmate headless (`claude`, `omp`, `codex`, `opencode`) guarda a conversa do engine em `crew/<id>/sessions/<id da tarefa>.json`. Os turnos seguintes da própria tarefa continuam essa conversa: a resposta ao card dela, o resultado de uma tarefa delegada, a execução depois que uma chamada retida foi respondida, a execução depois de um reinício. Uma tarefa nova começa uma conversa nova, então tarefas sem relação não se acumulam num mesmo contexto e duas tarefas de um crewmate rodando ao mesmo tempo (`concurrency` acima de 1) nunca leem nem sobrescrevem a sessão uma da outra. O que o crewmate deve lembrar entre tarefas é o arquivo de memória dele, não uma transcrição do engine. Um servidor atualizado a partir de um hostd mais antigo continua funcionando: uma tarefa que já estava rodando (retomada depois da atualização, ou parada num card) sem arquivo próprio continua o `session.json` antigo do crewmate, que o hostd não grava mais; toda outra tarefa começa do zero. Quando o engine não consegue continuar a sessão de uma tarefa (o arquivo sumiu depois de uma reinstalação, o modelo foi renomeado: claude "No conversation found", codex "no rollout found", omp "Could not restore model"), o hostd começa uma conversa nova **uma vez**, escreve "The earlier conversation of this task could not be continued, so I started a new one" nos passos da tarefa e avisa o agente que ele não tem memória da tarefa; se isso também falhar, a tarefa falha com `error_code: "crew.engine.session_lost"`.
+
+**Um turno que falha termina a tarefa como `failed`, com as palavras do próprio engine e um código estável.** Nunca `done` sem texto.
+
+| `error_code` | Quando |
+|---|---|
+| `crew.engine.needs_signin` | o login falta ou foi recusado: HTTP 401/403, "Not logged in", `authentication_failed` / `oauth_org_not_allowed` do Claude |
+| `crew.engine.billing` | a conta não consegue pagar (saldo de créditos baixo demais, `billing_error`, `account_on_hold`) |
+| `crew.engine.usage_limit` | o limite de uso do plano acabou (o texto do erro traz o horário de renovação que o engine informou) |
+| `crew.engine.rate_limited` | o provedor respondeu 429 e as novas tentativas do próprio engine acabaram |
+| `crew.engine.model_unavailable` | o modelo configurado não existe ou a conta não pode usá-lo |
+| `crew.engine.provider_error` | qualquer outro erro que o provedor ou o engine informou no turno (omp `prompt_result.status: "error"`, uma mensagem do assistente com `stopReason: "error"`, um `notice` de erro; codex `turn.failed`; `result.is_error` do claude) |
+| `crew.engine.not_started` | o omp saiu antes do quadro `ready`: o erro é o que ele imprimiu |
+| `crew.engine.no_reply` | o turno terminou e o agente não disse nada |
+| `crew.engine.session_lost` | a sessão não pôde ser continuada, duas vezes |
+
+`error` guarda a mensagem do engine (o texto do provedor, o status HTTP, o provedor e o modelo), e os clientes escrevem o código com as próprias palavras. O Claude é encerrado na hora, sem esperar as dez novas tentativas dele, quando o primeiro `system/api_retry` é um erro de autenticação, organização, cobrança ou conta suspensa; um limite de requisições, uma sobrecarga ou um limite de uso é só esperado e aparece como eventos `retrying` da execução. O erro do codex é o último evento `turn.failed` (ou `error`) do stream JSON dele, não o código de saída e a saída bruta.
+
+**Os diálogos do próprio omp sempre recebem resposta.** O omp pergunta ao host por `extension_ui_request` e espera para sempre sem resposta. O hostd responde a todos: o pedido de aprovação do próprio omp para uma chamada (`select` com `approval: true`) é decidido pela mesma decisão do hostd que a extensão de aprovação usa (o modo do crewmate, as barreiras e as permissões da tarefa, uma pessoa se for preciso), respondido "Approve" ou "Deny"; uma pergunta de sim ou não é respondida com não, e uma escolha, uma entrada de texto, um editor, o formulário da ferramenta `ask` ou o diálogo de uma extensão é cancelado, com um passo na tarefa dizendo qual diálogo foi cancelado e uma mensagem única ao agente para usar a ferramenta `ask_user` em perguntas ao dono. O omp de um crewmate começa com `--no-extensions`: só o pacote do próprio hostd (`--extension`, com a extensão de aprovação e o servidor MCP atlas) é carregado, então uma extensão encontrada nas pastas do usuário ou do projeto não consegue abrir um diálogo que ninguém vê.
 
 ### IDs de comando
 

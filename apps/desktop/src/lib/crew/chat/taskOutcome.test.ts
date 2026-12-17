@@ -1,7 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { failureSentence, finishedSteps, taskHasTerminal, workedMs } from "./taskOutcome.ts";
+
+// Written by hostd's `engine_error_codes_fixture_is_every_code`: every code an engine failure can carry.
+const ENGINE_CODES: string[] = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/engine_error_codes.json"), "utf8"),
+);
 
 describe("what a failed task says", () => {
 	test("hostd's own codes are sentences, in words a person acts on", () => {
@@ -15,6 +22,23 @@ describe("what a failed task says", () => {
 		expect(failureSentence({ error_code: "crew.budget.stopped", error: "stopped" })).toBe(
 			"Stopped from its budget card.",
 		);
+	});
+
+	test("every engine failure hostd can name is a sentence of its own, followed by what the engine said", () => {
+		expect(ENGINE_CODES.length).toBeGreaterThan(0);
+		const said = "HTTP 402 credit balance is too low (anthropic, claude-sonnet)";
+		const sentences = new Set<string>();
+		for (const code of ENGINE_CODES) {
+			const bare = failureSentence({ error_code: code, error: "" });
+			expect(bare, code).not.toBe("Failed");
+			sentences.add(bare);
+			// The provider's own words stay: they name the model, the provider, the status.
+			expect(failureSentence({ error_code: code, error: said }), code).toBe(
+				`${bare} The engine said: ${said}`,
+			);
+		}
+		expect(sentences.size, "one sentence per code").toBe(ENGINE_CODES.length);
+		expect(failureSentence({ error_code: "crew.engine.billing", error: "" })).toContain("out of credit");
 	});
 
 	test("an error without a code is shown as it came, cut when it is a wall, and none is one plain word", () => {

@@ -293,6 +293,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     if let Some(session_file) = &ctx.session.session_file {
         cmd.arg("--resume").arg(session_file);
+    } else if !ctx.standing.is_empty() {
+        // A session omp starts keeps this system prompt for good (a new one on `--resume` is ignored): the task's rules,
+        // apart from the conversation a compaction summary restates.
+        cmd.arg("--append-system-prompt").arg(ctx.standing);
     }
 
     let launch::Rpc {

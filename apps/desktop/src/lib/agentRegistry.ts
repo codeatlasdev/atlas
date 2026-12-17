@@ -32,6 +32,8 @@ export interface BuiltinAgent {
 	suspend: boolean;
 	/** How a crewmate carries on a conversation another running task holds: `flag` (a copy the CLI makes), `own` (the CLI copies it by itself), null (a new one). */
 	fork: string | null;
+	/** How a crewmate takes its task's standing rules as a system prompt: `every` run, only in a `new_session` it starts, or null (in the prompt). */
+	system_prompt: string | null;
 	/** Whether a headless crewmate records the cost of its turns in US dollars: only these count for `usd_per_day`. */
 	reports_usd: boolean;
 	/** Whether a headless crewmate runs the model its owner picks (hostd writes it into the engine's config each turn). */

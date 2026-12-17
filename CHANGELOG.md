@@ -6,6 +6,17 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+## [1.5.0-alpha.31] - 2026-12-17
+
+Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).
+
+**Dress your crew your way.** The crewmate look editor is now a live stage with tabs, and every piece has its own colours: the hat, outfit, tool and face each take a main and an accent colour, and the eyes and cheeks one each. Hover any option or swatch to see it on your crewmate first, undo and redo freely, or let Surprise me pick pieces in a matching colour set.
+
+Also in this version:
+- **Two rubber ducks**: the Straw hat duck and Swordsman duck kits, plus a dark bandana, three swords, a red vest, a shirt and sash, and a duck bill that opens when your crewmate needs you.
+- **Crewmates move more while they work**: the bill quacks, a glint runs along the swords, scarves and sashes sway.
+- **Atlas Mobile** draws the painted hat, bill, eyes and cheeks too.
+
 ### Added
 
 - **Desktop: a crewmate creator where every piece has its own colours, and two rubber ducks.** The look editor is a live stage with tabs (Kits, Body, Eyes, Hat, Face, Tool, Outfit): the hat, outfit, tool and face each take a main and an accent colour, the eyes and cheeks one each, hovering any option or swatch shows it on the stage first, and there are Undo and Redo, Surprise me (new pieces in a matching colour set), Remix colors and arrow-key navigation everywhere. New pieces: a dark bandana, three swords, a red vest, a shirt and sash, and a duck bill (with or without a scar) that opens when the crewmate needs you; the **Straw hat duck** and **Swordsman duck** kits dress a crewmate as one in a click. Crewmates also move more while they work (the bill quacks, a glint runs along the swords, scarves and sashes sway). The colours are saved on the crew server (`look.paint`) and Atlas Mobile draws the hat, the bill, the eyes and the cheeks in them too.

@@ -1,0 +1,30 @@
+[
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "attempt": 1,
+      "delay_ms": 1135,
+      "max": 2,
+      "type": "retrying",
+      "why": "rate_limit"
+    },
+    "seq": 2,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "attempt": 2,
+      "delay_ms": 1188,
+      "max": 2,
+      "type": "retrying",
+      "why": "rate_limit"
+    },
+    "seq": 3,
+    "task_id": "task-1",
+    "ts": 1700000000
+  }
+]

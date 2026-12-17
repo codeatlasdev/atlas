@@ -145,6 +145,7 @@ class AutomationDraft {
     maxQueued.text = limits.maxQueued == null ? '' : '${limits.maxQueued}';
     missed = limits.missed;
     quietOk = limits.quietOk;
+    session = ex?.session;
     actionsOn = limits.actionsOn;
     cardTimeout.text = limits.cardTimeoutMinutes == null
         ? ''
@@ -192,11 +193,16 @@ class AutomationDraft {
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
 
+  /// `fresh`, `continue` or null (as the crewmate), and whether the server takes it (`crew_session`).
+  String? session;
+  bool sessionEnabled = false;
+
   /// May the agent ask a person (cards, questions)? Off: hostd tells it nobody answers.
   bool actionsOn = true;
 
   /// Minutes a card waits before it expires; empty is the server's default, `0` no limit of its own.
   final cardTimeout = TextEditingController();
+
   int? _initialCooldownS;
   String _initialCooldownText = '';
 
@@ -341,6 +347,8 @@ class AutomationDraft {
       prompt: prompt.text.trim(),
       tz: tz.isNotEmpty ? tz : null,
       limits: buildLimits(),
+      session: session,
+      sendSession: sessionEnabled,
     );
   }
 }

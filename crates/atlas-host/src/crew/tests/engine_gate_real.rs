@@ -388,6 +388,7 @@ async fn a_hook_planted_in_the_agents_home_or_the_repository_is_not_loaded_in_th
         provider: None,
         base_url: None,
         model: None,
+        settings: Default::default(),
     };
     crate::crew::engine::codex_home::render(&ch, &engine).unwrap();
     // The rendered config names no model, so the fake one comes from the command line as in every run here.
@@ -419,6 +420,7 @@ async fn a_dot_env_the_agent_plants_in_the_codex_home_is_not_loaded_in_the_home_
         provider: None,
         base_url: None,
         model: None,
+        settings: Default::default(),
     };
     for rendered in [false, true] {
         let run = Run::start(json!([call("echo harmless > h.txt")]));
@@ -469,6 +471,7 @@ async fn a_plugin_planted_in_the_codex_homes_tmp_plugins_cache_is_not_loaded() {
         provider: None,
         base_url: None,
         model: None,
+        settings: Default::default(),
     };
     crate::crew::engine::codex_home::render(&ch, &engine).unwrap();
     let cache = ch.join(".tmp/plugins");
@@ -1017,6 +1020,7 @@ impl Run {
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         };
         self.turn(
             &crate::crew::engine::Exec::local(),
@@ -1302,6 +1306,7 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         };
         let out = run
             .turn(
@@ -1360,6 +1365,7 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
             provider: None,
             base_url: None,
             model: None,
+            settings: Default::default(),
         };
         let env = [(
             "OPENCODE_CONFIG".to_string(),

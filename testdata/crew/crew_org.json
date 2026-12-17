@@ -87,6 +87,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",

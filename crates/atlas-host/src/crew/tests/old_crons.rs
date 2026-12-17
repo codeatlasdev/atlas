@@ -41,6 +41,7 @@ fn trigger(id: &str, cron: &str) -> Trigger {
         last_fired: None,
         tz: None,
         next_fire: None,
+        session: None,
         gate: Default::default(),
     }
 }

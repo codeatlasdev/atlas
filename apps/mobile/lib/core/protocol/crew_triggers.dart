@@ -158,6 +158,8 @@ class Trigger {
     this.nextFire,
     this.invalid,
     this.limits = Limits.none,
+    this.session,
+    this.sendSession = false,
   });
   final String id;
   final TriggerKind kind;
@@ -178,6 +180,14 @@ class Trigger {
   /// every limit off at the first edit.
   final Limits limits;
 
+  /// `fresh` or `continue` (#1063): a task of this automation starts a conversation of its own, or resumes the one of its
+  /// last task. Null: it follows its crewmate. A word this build does not know is kept and sent back as it was.
+  final String? session;
+
+  /// The editor showed the session choice (the server has `crew_session`): [session] goes with the trigger even when it is
+  /// null, which is how a stored rule is taken away. Otherwise hostd keeps what it has.
+  final bool sendSession;
+
   factory Trigger.fromJson(Map<String, dynamic> j) => Trigger(
     id: j['id'] as String? ?? '',
     kind: TriggerKind.fromJson((j['kind'] as Map).cast<String, dynamic>()),
@@ -188,6 +198,7 @@ class Trigger {
     nextFire: (j['next_fire'] as num?)?.toInt(),
     invalid: j['invalid'] as String?,
     limits: Limits.fromJson(j),
+    session: j['session'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -199,6 +210,8 @@ class Trigger {
     if (tz != null) 'tz': tz,
     // An automation of a kind this build does not know goes back as the server wrote it: only the limits it had.
     ...(kind is UnknownTrigger ? limits.toSetJson() : limits.toJson()),
+    // Sent only when set or when it was: an automation this build cannot edit goes back as it came. `null` takes a rule away.
+    if (session != null || sendSession) 'session': session,
   };
 
   Trigger copyWith({
@@ -207,6 +220,7 @@ class Trigger {
     TriggerKind? kind,
     String? tz,
     Limits? limits,
+    String? Function()? session,
   }) => Trigger(
     id: id,
     kind: kind ?? this.kind,
@@ -217,6 +231,8 @@ class Trigger {
     nextFire: nextFire,
     invalid: invalid,
     limits: limits ?? this.limits,
+    session: session != null ? session() : this.session,
+    sendSession: sendSession,
   );
 }
 

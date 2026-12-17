@@ -20,6 +20,8 @@
 		tz?: string;
 		/** The server has the limits of an automation (`start_gate`): the fields show and are sent. */
 		limits?: boolean;
+		/** The server has `crew_session` and the crewmate's engine keeps a conversation: the session select shows and is sent. */
+		session?: boolean;
 		/** The other crewmates of the server (what an after-crewmate automation follows), this crewmate's id and the server's public address (the webhook URL). */
 		crewmates?: Array<{ id: string; name: string }>;
 		crewmateId?: string;
@@ -36,6 +38,7 @@
 		crewmateName,
 		tz,
 		limits = false,
+		session = false,
 		crewmates = [],
 		crewmateId = "",
 		publicUrl,
@@ -67,6 +70,7 @@
 			enabled: trigger?.enabled ?? true,
 			...(tz ? { tz } : {}),
 			...(limits ? form.toLimits() : {}),
+			...(session ? { session: form.toSession() } : {}),
 		};
 		saving = true;
 		try {
@@ -129,7 +133,7 @@
 			{/each}
 		</div>
 
-		<AutomationFields {form} {trigger} {tz} {limits} {crewmates} {crewmateId} {publicUrl} />
+		<AutomationFields {form} {trigger} {tz} {limits} {session} {crewmates} {crewmateId} {publicUrl} />
 
 		<!-- Prompt (all kinds) -->
 		<div class="prompt-section">

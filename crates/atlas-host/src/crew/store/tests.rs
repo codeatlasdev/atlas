@@ -523,6 +523,7 @@ fn session(id: &str) -> CrewmateSession {
         session_id: Some(id.into()),
         session_file: None,
         created_at: 1,
+        fork: false,
     }
 }
 

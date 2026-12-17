@@ -20,6 +20,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
+use super::settings::{self, Observed};
 use super::{
     TurnCtx, TurnResult, classify_failure, coded, codes, launch, omp_mcp, program, split_code,
     tool_result_text, turn_timeout,
@@ -207,7 +208,38 @@ enum End<T> {
     Stopped(&'static str),
 }
 
-type RpcOut = (String, Option<String>, Option<UsageRecord>);
+type RpcOut = (String, Option<String>, Option<UsageRecord>, Observed);
+
+/// What the owner set for this crewmate that a resumed omp session would not take from its argv (a session keeps the model and
+/// the level it was created with: #1064), sent to the live process before the prompt and answered before the prompt goes.
+#[derive(Default)]
+pub(super) struct Apply<'a> {
+    /// `provider/id`: `set_model`. A name without a provider reaches omp as `--model` only.
+    pub model: Option<&'a str>,
+    /// `set_thinking_level`.
+    pub thinking: Option<&'a str>,
+}
+
+impl<'a> Apply<'a> {
+    fn of(engine: &'a crate::crew::store::EngineConfig) -> Self {
+        Self {
+            model: engine.model.as_deref().filter(|m| m.contains('/')),
+            thinking: engine.settings.thinking.as_deref(),
+        }
+    }
+
+    /// The commands, in the order omp takes them: the model first (it clamps the level to what the model takes).
+    fn commands(&self) -> Vec<Value> {
+        let mut v = Vec::new();
+        if let Some((provider, id)) = self.model.and_then(|m| m.split_once('/')) {
+            v.push(json!({"id": "sm", "type": "set_model", "provider": provider, "modelId": id}));
+        }
+        if let Some(level) = self.thinking {
+            v.push(json!({"id": "th", "type": "set_thinking_level", "level": level}));
+        }
+        v
+    }
+}
 
 impl End<RpcOut> {
     /// The process died under the RPC: the stream ended without a reply, or writing/reading it failed (the
@@ -229,7 +261,11 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         // No extension discovery: a dialog of one found in the user's or the project's folders would wait for an answer no one gives
         // (`extension_ui_request`). hostd's own package below is explicit (`--extension`), which loads under this flag.
         .arg("--no-extensions")
-        .args(overlay_args(ctx.crewmate_dir));
+        .args(overlay_args(ctx.crewmate_dir))
+        .args(compaction_args(ctx.crewmate_dir, ctx.engine)?)
+        // The crewmate's model, level and model roles (`engine::settings`), for the session this turn starts; a resumed one
+        // is told through the RPC below.
+        .args(settings::omp_args(ctx.engine));
 
     // Always the approval extension, never `--auto-approve`: hostd decides every call (`crew::approval`) from the
     // crewmate's current mode, so a switch applies to the next call and no flag widens what omp may do.
@@ -280,8 +316,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         let ep = (ctx.hook_port, ctx.hook_token, ctx.pane_key, turn_secret);
         Box::pin(async move { hostd_allows(client, ep, tool, input).await })
     };
+    let apply = Apply::of(ctx.engine);
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel, Some(&approver)) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel, Some(&approver), &apply) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -312,7 +349,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // started must not outlive the turn.
     drop(guard);
 
-    let (reply, new_session_file, usage) = result?;
+    let (reply, new_session_file, usage, observed) = result?;
 
     Ok(TurnResult {
         reply,
@@ -320,8 +357,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             session_id: None,
             session_file: new_session_file.or(ctx.session.session_file),
             created_at: ctx.session.created_at,
+            fork: false,
         },
         usage,
+        observed: Some(observed),
     })
 }
 
@@ -332,7 +371,7 @@ pub(super) async fn drive_rpc_for_test(
     stdout: impl tokio::io::AsyncRead + Unpin,
     text: &super::TextSink<'_>,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
-    drive_rpc(
+    let (reply, file, usage, _) = drive_rpc(
         stdin,
         stdout,
         "go",
@@ -340,11 +379,35 @@ pub(super) async fn drive_rpc_for_test(
         Some(text),
         &super::TurnCancel::new(),
         None,
+        &Apply::default(),
+    )
+    .await?;
+    Ok((reply, file, usage))
+}
+
+/// [`drive_rpc`] with the owner's settings, for a test of what is sent before the prompt and what is read back.
+#[cfg(all(test, unix))]
+pub(super) async fn drive_rpc_applying_for_test(
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    stdout: impl tokio::io::AsyncRead + Unpin,
+    apply: Apply<'_>,
+    tools: Option<&super::ToolSink<'_>>,
+) -> Result<RpcOut, String> {
+    drive_rpc(
+        stdin,
+        stdout,
+        "go",
+        tools,
+        None,
+        &super::TurnCancel::new(),
+        None,
+        &apply,
     )
     .await
 }
 
 /// Send the prompt, collect the reply, obtain the session file path.
+#[allow(clippy::too_many_arguments)]
 async fn drive_rpc(
     stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
     stdout: impl tokio::io::AsyncRead + Unpin,
@@ -353,23 +416,36 @@ async fn drive_rpc(
     text: Option<&super::TextSink<'_>>,
     cancel: &super::TurnCancel,
     approver: Option<&Approver<'_>>,
-) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
+    apply: &Apply<'_>,
+) -> Result<RpcOut, String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
     let mut started: BTreeMap<String, (String, Value)> = BTreeMap::new();
 
-    // Send the prompt message.
     let prompt_msg = serde_json::json!({
         "id": "r1",
         "type": "prompt",
         "message": prompt,
     })
     .to_string();
-    stdin
-        .write_all(format!("{prompt_msg}\n").as_bytes())
-        .await
-        .map_err(|e| format!("write prompt: {e}"))?;
+    // The owner's settings first, and the prompt only once each was answered: a prompt sent beside them could start the turn on
+    // the model and level the session was created with, and a refused one must cost no model call.
+    let setup = apply.commands();
+    let mut awaiting = setup.len();
+    for cmd in &setup {
+        stdin
+            .write_all(format!("{cmd}\n").as_bytes())
+            .await
+            .map_err(|e| format!("write settings: {e}"))?;
+    }
+    if awaiting == 0 {
+        stdin
+            .write_all(format!("{prompt_msg}\n").as_bytes())
+            .await
+            .map_err(|e| format!("write prompt: {e}"))?;
+    }
     stdin.flush().await.map_err(|e| format!("flush: {e}"))?;
+    let mut observed = Observed::default();
 
     let mut reply = String::new();
     let mut session_file: Option<String> = None;
@@ -558,7 +634,44 @@ async fn drive_rpc(
                 let _ = stdin.flush().await;
             }
             Some("prompt_result") => {}
+            // omp's answer to a setting of the owner's (`Apply`): refused, the turn does not start; the last one answered sends the prompt.
+            Some("response") if matches!(val["id"].as_str(), Some("sm" | "th")) => {
+                if val["success"] != true {
+                    let what = val["error"].as_str().unwrap_or("omp refused it");
+                    return Err(if val["id"] == "sm" {
+                        coded(codes::MODEL_UNAVAILABLE, format!("omp: {what}"))
+                    } else {
+                        coded(
+                            codes::PROVIDER_ERROR,
+                            format!("omp: it did not take the thinking level: {what}"),
+                        )
+                    });
+                }
+                awaiting = awaiting.saturating_sub(1);
+                if awaiting == 0 {
+                    stdin
+                        .write_all(format!("{prompt_msg}\n").as_bytes())
+                        .await
+                        .map_err(|e| format!("write prompt: {e}"))?;
+                    stdin.flush().await.map_err(|e| format!("flush: {e}"))?;
+                }
+            }
             Some("response") if val.get("id").and_then(|v| v.as_str()) == Some("g") => {
+                let state = &val["data"];
+                observed = Observed {
+                    thinking: state["thinkingLevel"].as_str().map(str::to_string),
+                    model: state["model"]["id"]
+                        .as_str()
+                        .map(|id| match state["model"]["provider"].as_str() {
+                            Some(p) => format!("{p}/{id}"),
+                            None => id.to_string(),
+                        }),
+                };
+                if let (Some(sink), Some(wanted)) = (tools, apply.thinking)
+                    && let Some(note) = settings::clamped_note("omp", wanted, &observed)
+                {
+                    sink(super::ToolEvent::Note(&note));
+                }
                 session_file = val
                     .get("data")
                     .and_then(|d| d.get("sessionFile"))
@@ -609,7 +722,7 @@ async fn drive_rpc(
 
     let usage = (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage);
 
-    Ok((reply, session_file, usage))
+    Ok((reply, session_file, usage, observed))
 }
 /// Add the usage of the model call `message` (an assistant `message_end`) to the turn's `usage`. A field the message
 /// does not carry leaves the total as it was; a message with no `usage` adds nothing.
@@ -686,6 +799,25 @@ fn overlay_files(own: Option<&str>, overlay: std::path::PathBuf) -> Result<Strin
     )
     .map_err(|e| format!("omp config overlay: {e}"))?;
     Ok(all.to_string_lossy().into_owned())
+}
+
+/// `--config omp-compaction.yml` when the crewmate has a compaction threshold: its own file, so hostd's own overlay (shared with the
+/// one-shots) never changes under another task of the crewmate.
+fn compaction_args(
+    crewmate_dir: &std::path::Path,
+    engine: &crate::crew::store::EngineConfig,
+) -> Result<Vec<String>, String> {
+    let body = settings::omp_overlay(&engine.settings);
+    if body.is_empty() {
+        return Ok(vec![]);
+    }
+    let path = crewmate_dir.join("omp-compaction.yml");
+    // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(body.as_str()) {
+        // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+        std::fs::write(&path, body).map_err(|e| format!("omp compaction overlay: {e}"))?;
+    }
+    Ok(vec!["--config".into(), path.to_string_lossy().into_owned()])
 }
 
 /// The folder of the extension package inside the crewmate's dir.
@@ -843,7 +975,7 @@ mod tests {
     // stops never are (a cancel during a memory spike is still a cancel).
     #[test]
     fn every_rpc_death_is_checked_for_a_memory_kill_and_hostds_own_stops_never_are() {
-        let out = |reply: &str| -> RpcOut { (reply.to_string(), None, None) };
+        let out = |reply: &str| -> RpcOut { (reply.to_string(), None, None, Observed::default()) };
         assert!(End::Rpc(Err("write prompt: Broken pipe (os error 32)".into())).process_died());
         assert!(End::Rpc(Err("flush: Broken pipe".into())).process_died());
         assert!(
@@ -969,7 +1101,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) = drive_rpc(
+        let (reply, session_file, ..) = drive_rpc(
             &mut stdin,
             STREAM.as_bytes(),
             "go",
@@ -977,6 +1109,7 @@ mod tests {
             None,
             &crate::crew::engine::TurnCancel::new(),
             None,
+            &Apply::default(),
         )
         .await
         .unwrap();
@@ -1020,6 +1153,7 @@ mod tests {
             None,
             &crate::crew::engine::TurnCancel::new(),
             None,
+            &Apply::default(),
         )
         .await
         .unwrap();
@@ -1054,6 +1188,7 @@ mod tests {
             None,
             &crate::crew::engine::TurnCancel::new(),
             None,
+            &Apply::default(),
         )
         .await
         .unwrap();
@@ -1122,6 +1257,7 @@ mod kill_tests {
                     provider: None,
                     base_url: None,
                     model: None,
+                    settings: Default::default(),
                 };
                 let env = BTreeMap::new();
                 run(TurnCtx {
@@ -1218,6 +1354,7 @@ mod failure_tests {
             None,
             &TurnCancel::new(),
             approver,
+            &Apply::default(),
         )
         .await;
         (
@@ -1414,5 +1551,116 @@ mod failure_tests {
         // The agent is told once what to do instead.
         assert_eq!(stdin.matches(r#""type":"steer""#).count(), 1, "{stdin}");
         assert!(stdin.contains("ask_user"), "{stdin}");
+    }
+
+    // What the real omp 19.7 printed for `set_model`, `set_thinking_level`, a prompt and `get_state` (`systemPrompt` and `dumpTools`
+    // of the state left out: 37 KB hostd never reads).
+    const THINKING: &str = include_str!("testdata/omp-thinking.jsonl");
+
+    fn commands_written(stdin: &[u8]) -> Vec<Value> {
+        String::from_utf8_lossy(stdin)
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    // The setting reaches a session that already has a level: the RPC commands go first, the prompt only after both were answered,
+    // and the level the engine reports at the end is what the turn ran at (`effective` of `crewmate_list`).
+    #[tokio::test]
+    async fn the_owners_model_and_level_are_set_on_the_live_session_before_the_prompt_goes() {
+        let mut stdin: Vec<u8> = vec![];
+        let apply = Apply {
+            model: Some("anthropic/claude-haiku-4-5"),
+            thinking: Some("low"),
+        };
+        let (reply, _, _, seen) =
+            drive_rpc_applying_for_test(&mut stdin, THINKING.as_bytes(), apply, None)
+                .await
+                .unwrap();
+        assert_eq!(reply, "done");
+        let sent = commands_written(&stdin);
+        let kinds: Vec<_> = sent.iter().map(|c| c["type"].as_str().unwrap()).collect();
+        assert_eq!(
+            kinds,
+            ["set_model", "set_thinking_level", "prompt", "get_state"]
+        );
+        assert_eq!(sent[0]["provider"], "anthropic");
+        assert_eq!(sent[0]["modelId"], "claude-haiku-4-5");
+        assert_eq!(sent[1]["level"], "low");
+        assert_eq!(seen.thinking.as_deref(), Some("low"));
+        assert_eq!(seen.model.as_deref(), Some("anthropic/claude-haiku-4-5"));
+    }
+
+    // No setting, no extra command: an omp with nothing set is spoken to as before.
+    #[tokio::test]
+    async fn with_nothing_set_the_prompt_is_the_first_command() {
+        let mut stdin: Vec<u8> = vec![];
+        let stream = THINKING
+            .lines()
+            .filter(|l| !l.contains(r#""id":"sm""#) && !l.contains(r#""id":"th""#))
+            .collect::<Vec<_>>()
+            .join("\n");
+        drive_rpc_applying_for_test(&mut stdin, stream.as_bytes(), Apply::default(), None)
+            .await
+            .unwrap();
+        let kinds: Vec<_> = commands_written(&stdin)
+            .iter()
+            .map(|c| c["type"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(kinds, ["prompt", "get_state"]);
+    }
+
+    // omp clamps a level its model does not take: the task says so, and the observed level is what is kept.
+    #[tokio::test]
+    async fn a_level_omp_ran_differently_is_said_in_the_task() {
+        let notes = Mutex::new(Vec::<String>::new());
+        let sink = |ev: crate::crew::engine::ToolEvent<'_>| {
+            if let crate::crew::engine::ToolEvent::Note(n) = ev {
+                notes.lock().unwrap().push(n.to_string());
+            }
+        };
+        let mut stdin: Vec<u8> = vec![];
+        let apply = Apply {
+            model: None,
+            thinking: Some("xhigh"),
+        };
+        let (.., seen) =
+            drive_rpc_applying_for_test(&mut stdin, THINKING.as_bytes(), apply, Some(&sink))
+                .await
+                .unwrap();
+        assert_eq!(seen.thinking.as_deref(), Some("low"));
+        let notes = notes.into_inner().unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("'low'") && notes[0].contains("'xhigh'"),
+            "{notes:?}"
+        );
+    }
+
+    // A model omp does not have refuses the turn with the model code, and no prompt was sent: no call is made on the old model.
+    #[tokio::test]
+    async fn a_refused_model_ends_the_turn_before_any_prompt() {
+        let refused = concat!(
+            r#"{"type":"ready","protocolVersion":1}"#,
+            "\n",
+            r#"{"id":"sm","type":"response","command":"set_model","success":false,"error":"Model not found: nope/x"}"#,
+            "\n"
+        );
+        let mut stdin: Vec<u8> = vec![];
+        let apply = Apply {
+            model: Some("nope/x"),
+            thinking: Some("low"),
+        };
+        let r = drive_rpc_applying_for_test(&mut stdin, refused.as_bytes(), apply, None).await;
+        let e = r.unwrap_err();
+        let (code, msg) = split_code(&e);
+        assert_eq!(code, Some(codes::MODEL_UNAVAILABLE));
+        assert!(msg.contains("Model not found: nope/x"), "{msg}");
+        assert!(
+            commands_written(&stdin)
+                .iter()
+                .all(|c| c["type"] != "prompt"),
+            "no prompt after a refused model"
+        );
     }
 }

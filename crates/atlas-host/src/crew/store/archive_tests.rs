@@ -34,6 +34,7 @@ fn chained(id: &str, name: &str, after: &str) -> Crewmate {
         last_fired: Some(5),
         tz: None,
         next_fire: None,
+        session: None,
         gate: Default::default(),
     }];
     c
@@ -69,6 +70,7 @@ fn populated() -> (tempfile::TempDir, CrewStore) {
                 session_id: Some("sess".into()),
                 session_file: None,
                 created_at: 1,
+                fork: false,
             },
         )
         .unwrap();
@@ -455,6 +457,7 @@ fn remap_rewrites_only_chain_triggers_that_point_at_a_remapped_id() {
         last_fired: None,
         tz: None,
         next_fire: None,
+        session: None,
         gate: Default::default(),
     });
     let map = std::collections::HashMap::from([

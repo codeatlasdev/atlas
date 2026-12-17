@@ -234,6 +234,7 @@ mod tests {
             provider: provider.map(Into::into),
             base_url: base.map(Into::into),
             model: model.map(Into::into),
+            settings: Default::default(),
         }
     }
 

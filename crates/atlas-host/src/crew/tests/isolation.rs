@@ -399,6 +399,7 @@ async fn a_crewmate_without_a_user_is_provisioned_by_its_first_task_and_keeps_it
             engine: Some(crate::crew::store::EngineConfig {
                 kind: "claude".into(),
                 model: None,
+                settings: Default::default(),
                 provider: None,
                 base_url: None,
             }),
@@ -408,6 +409,7 @@ async fn a_crewmate_without_a_user_is_provisioned_by_its_first_task_and_keeps_it
             spoken_replies: false,
             created_at: 1,
             name_changed_at: None,
+            session: Default::default(),
         })
         .unwrap();
     plain.write_memory(id, "remember the milk").unwrap();

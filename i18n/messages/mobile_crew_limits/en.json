@@ -17,5 +17,10 @@
 	"mobile_crew_limits_queued_hint": "A run is skipped while this many of its runs still wait for the crewmate.",
 	"mobile_crew_limits_quiet": "May end quietly",
 	"mobile_crew_limits_quiet_hint": "When a run has nothing to report, nobody is notified.",
+	"mobile_crew_limits_session": "Conversation",
+	"mobile_crew_limits_session_continue": "Carry on",
+	"mobile_crew_limits_session_fresh": "New each time",
+	"mobile_crew_limits_session_hint": "Carrying on resumes the conversation of this automation's last task, not of the crewmate's other tasks.",
+	"mobile_crew_limits_session_inherit": "Same as the crewmate",
 	"mobile_crew_limits_title": "Limits"
 }

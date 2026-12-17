@@ -18,6 +18,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"ask_args",
 	"bin",
 	"can_ask",
+	"fork",
 	"gate",
 	"id",
 	"install",
@@ -43,6 +44,7 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		expect(a.resume.some((t) => t.includes("{session}"))).toBe(true);
 		expect(typeof a.can_ask).toBe("boolean");
 		expect(typeof a.suspend).toBe("boolean");
+		expect([null, "flag", "own"]).toContain(a.fork);
 		expect(typeof a.reports_usd).toBe("boolean");
 		expect(typeof a.takes_model).toBe("boolean");
 		expect(typeof a.stdin_tool).toBe("boolean");

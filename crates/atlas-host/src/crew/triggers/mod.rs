@@ -421,6 +421,7 @@ pub(crate) fn absorb_routines(crewmate: &mut crate::crew::store::Crewmate) -> Ve
             last_fired: r.last_run,
             tz: None,
             next_fire: None,
+            session: None,
             gate: Default::default(),
         });
         ids.push(id);
@@ -637,6 +638,7 @@ mod tests {
             last_fired: None,
             tz: None,
             next_fire: None,
+            session: None,
             gate: Default::default(),
         }
     }

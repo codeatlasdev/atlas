@@ -2,7 +2,7 @@
  * Form state of the add / edit automation dialog: the fields of every trigger kind, loading them from an existing
  * trigger, and building the wire `Trigger` back. The dialog and its field components only bind to this.
  */
-import type { GithubFilter, MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
+import type { GithubFilter, MissedPolicy, SessionMode, Trigger, TriggerKind } from "#lib/crew.ts";
 import {
 	cronFromSchedule,
 	describeTrigger,
@@ -103,6 +103,8 @@ export class AutomationForm {
 	maxQueued = $state<number | null>(null);
 	missed = $state<MissedPolicy>("run_once");
 	quietOk = $state(false);
+	/** `""`: as its crewmate. `continue`: resume the automation's last task's conversation; `fresh`: a new one each time (#1063). */
+	session = $state<"" | SessionMode>("");
 	/** May the agent of this automation ask a person (cards, questions)? Off: hostd tells it nobody answers. */
 	agentMayAsk = $state(true);
 	/** Minutes a card of its tasks waits, as typed (`null`: empty, the default of 30; `0`: no limit of its own). */
@@ -260,6 +262,7 @@ export class AutomationForm {
 		this.maxQueued = trigger.max_queued ?? null;
 		this.missed = trigger.missed ?? "run_once";
 		this.quietOk = trigger.quiet_ok ?? false;
+		this.session = trigger.session ?? "";
 		this.agentMayAsk = trigger.actions !== false;
 		this.cardTimeout = trigger.card_timeout_minutes ?? null;
 		const k = trigger.kind;
@@ -336,6 +339,7 @@ export class AutomationForm {
 		this.maxQueued = null;
 		this.missed = "run_once";
 		this.quietOk = false;
+		this.session = "";
 		this.agentMayAsk = true;
 		this.cardTimeout = null;
 	}
@@ -361,6 +365,11 @@ export class AutomationForm {
 			card_timeout_minutes:
 				Number.isInteger(this.cardTimeout) && this.cardTimeout! >= 0 ? this.cardTimeout : null,
 		};
+	}
+
+	/** The session rule as the wire carries it: `null` (follow the crewmate) is sent too, so an edit can take a stored rule away. */
+	toSession(): SessionMode | null {
+		return this.session || null;
 	}
 
 	/** The wire trigger kind for the chosen kind (a webhook without a token gets a fresh one). */

@@ -150,3 +150,18 @@ describe("editing an automation that has limits", () => {
 		expect(form.valid).toBe(true);
 	});
 });
+
+// #1063: the session rule of an automation is not a limit, but an edit that does not touch it must not lose it.
+describe("the session rule of an automation", () => {
+	test("is loaded, handed back, and null (as the crewmate) is what an empty choice sends", () => {
+		const form = new AutomationForm();
+		form.load({ ...fixture.triggers[0], session: "continue" });
+		expect(form.session).toBe("continue");
+		expect(form.toSession()).toBe("continue");
+		form.session = "";
+		expect(form.toSession()).toBeNull();
+		form.load(fixture.triggers[0]);
+		expect(form.session).toBe("");
+		expect(form.toSession()).toBeNull();
+	});
+});

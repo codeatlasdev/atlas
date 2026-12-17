@@ -828,6 +828,7 @@
         "name",
         "project",
         "role",
+        "session",
         "setup_step",
         "short_replies",
         "spoken_replies"

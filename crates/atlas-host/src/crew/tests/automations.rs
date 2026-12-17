@@ -140,6 +140,7 @@ fn trigger_tz_and_next_fire_serialize_to_snake_case() {
         last_fired: Some(1730203200),
         tz: Some("America/Sao_Paulo".into()),
         next_fire: Some(1730289600),
+        session: None,
         gate: Default::default(),
     };
     let v: serde_json::Value = serde_json::to_value(&t).unwrap();

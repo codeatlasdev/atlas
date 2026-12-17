@@ -186,7 +186,11 @@ mod engine_mcp;
 #[cfg(unix)]
 mod engine_mcp_secret_real;
 #[cfg(unix)]
+mod engine_session_continue;
+#[cfg(unix)]
 mod engine_sessions;
+#[cfg(unix)]
+mod engine_settings;
 #[cfg(unix)]
 mod engine_signin_gate;
 #[cfg(unix)]

@@ -90,6 +90,41 @@ pub struct EngineConfig {
     pub base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// How the engine is run beyond which model: the owner's, applied to every turn (`engine::settings`).
+    #[serde(default, flatten)]
+    pub settings: EngineSettings,
+}
+
+/// What the owner sets per crewmate about how its engine thinks and spends (#1064). Each key is the engine's own word:
+/// the runner applies it to every turn, a resumed session too, because an engine keeps the level a session was created with.
+/// Absent: the engine's own default (or the group's, from which a crewmate takes it when it is created).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EngineSettings {
+    /// The reasoning level (`engine::settings::thinking_levels` lists the engine's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    /// omp's model roles (`smol`, `slow`, `plan`): the model each role runs.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub model_roles: std::collections::BTreeMap<String, String>,
+    /// omp compacts the conversation once it passes this many tokens (`compaction.thresholdTokens`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_threshold_tokens: Option<u64>,
+}
+
+/// What one turn found its session running at, as the engine reported it: the level and the model, which can differ from the
+/// setting (an engine clamps a level its model does not take).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Observed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl EngineSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Who may fire a GitHub trigger unless it says otherwise.
@@ -198,6 +233,10 @@ pub struct Trigger {
     /// Unix seconds of the next scheduled fire; computed on list, never persisted.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub next_fire: Option<u64>,
+    /// `continue`: a task of this automation resumes the conversation of the automation's last task. `fresh`: it starts a new
+    /// one. Absent: as its crewmate's `session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionMode>,
     /// The optional limits (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok`): fields of the trigger on the wire,
     /// kept in a file of their own on disk (`trigger_gate`).
     #[serde(flatten)]
@@ -225,6 +264,25 @@ fn is_file_name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// Whether a new task of a crewmate (or of one automation) starts its own engine conversation or carries on the last one
+/// (#1063). Absent on an automation: it follows its crewmate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionMode {
+    /// Every task starts a new conversation: unrelated tasks do not pile into one context.
+    #[default]
+    Fresh,
+    /// A new task resumes the conversation of the most recent task that has one (of the same automation, when the automation
+    /// says `continue`), in a session file of its own.
+    Continue,
+}
+
+impl SessionMode {
+    pub fn is_fresh(&self) -> bool {
+        *self == Self::Fresh
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CrewmateSession {
     /// claude UUID, codex thread_id, opencode ses_...
@@ -234,6 +292,11 @@ pub struct CrewmateSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_file: Option<String>,
     pub created_at: u64,
+    /// The next turn carries the conversation on in a session of its own, leaving the one it was taken from as it is: a
+    /// `continue` task that starts while another task still uses that conversation (claude `--fork-session`, opencode
+    /// `--fork`). Gone with the turn: the session it prints replaces this one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fork: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -385,6 +448,9 @@ pub struct Crewmate {
     /// may delegate by (`crew::delegation`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_changed_at: Option<u64>,
+    /// Whether its tasks start a conversation of their own or carry on the last one (`SessionMode`). Default `fresh`.
+    #[serde(default, skip_serializing_if = "SessionMode::is_fresh")]
+    pub session: SessionMode,
 }
 
 /// Structured action a crewmate task is waiting for before it can continue.
@@ -547,6 +613,7 @@ impl SessionPin {
             session_id: self.id.clone(),
             session_file: self.file.clone(),
             created_at,
+            fork: false,
         }
     }
 }
@@ -1491,6 +1558,12 @@ impl CrewStore {
         }
     }
 
+    /// Whether `task` has a session file of its own (a task that never ran a turn has none; an empty one, written when a
+    /// conversation could not be continued, counts: the task decided).
+    pub fn has_task_session(&self, id: &str, task: &str) -> bool {
+        is_file_name(task) && self.task_session_path(id, task).is_file()
+    }
+
     pub fn save_task_session(
         &self,
         id: &str,
@@ -1531,6 +1604,27 @@ impl CrewStore {
             .filter(|e| e.file_name().to_string_lossy() != own)
             .any(|e| std::fs::read(e.path()).is_ok_and(held));
         in_dir || self.load_session(id).session_id.as_deref() == Some(session_id)
+    }
+
+    /// `<crewmate_dir>/engine_state.json`: the level and model the engine last ran this crewmate's session at (`Observed`).
+    pub fn engine_observed_path(&self, id: &str) -> PathBuf {
+        self.crewmate_dir(id).join("engine_state.json")
+    }
+
+    /// What the engine last said it ran at; nothing before the first turn that tells (only omp does).
+    pub fn load_engine_observed(&self, id: &str) -> Option<Observed> {
+        serde_json::from_slice(&std::fs::read(self.engine_observed_path(id)).ok()?).ok()
+    }
+
+    /// Keep what a turn's engine ran at, for `crewmate_list`. Written only when it changed.
+    pub fn save_engine_observed(&self, id: &str, seen: &Observed) -> io::Result<()> {
+        if self.is_frozen() || self.load_engine_observed(id).as_ref() == Some(seen) {
+            return Ok(());
+        }
+        self.writable_dir(id)?;
+        let data =
+            serde_json::to_vec(seen).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        paths::write_private(&self.engine_observed_path(id), &data)
     }
 
     pub fn load_session(&self, id: &str) -> CrewmateSession {

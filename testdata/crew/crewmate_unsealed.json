@@ -1,7 +1,14 @@
 {
   "approval_supported": true,
   "engine": {
-    "kind": "codex"
+    "kind": "codex",
+    "thinking_levels": [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ]
   },
   "engine_unsealed": true,
   "id": "crewmate-fixture",

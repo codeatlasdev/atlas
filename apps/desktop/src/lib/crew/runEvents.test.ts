@@ -389,3 +389,47 @@ describe("the engine's silence (`stalled`)", () => {
 		expect(s.stalledSecs).toBe(130);
 	});
 });
+
+describe("a provider refusal the engine waits out (`retrying`)", () => {
+	// The lines hostd pushed for a Claude turn rate limited twice (`crew::tests::engine_sessions`).
+	const lines = fixture("crew_run_retrying.json");
+	const at = (seq, event) => ({ ...lines[0], seq, event });
+
+	test("hostd's own line is read with its countdown's start, and the latest attempt wins", () => {
+		let s = applyRun(undefined, parseRunLine({ ...lines[0], seq: 1 })).state;
+		expect(s.retry).toEqual({
+			why: lines[0].event.why,
+			attempt: lines[0].event.attempt,
+			max: lines[0].event.max,
+			delayMs: lines[0].event.delay_ms,
+			at: lines[0].ts * 1000,
+		});
+		s = applyRun(s, parseRunLine({ ...lines[1], seq: 2 })).state;
+		expect(s.retry?.attempt).toBe(lines[1].event.attempt);
+	});
+
+	test("a plan limit's reset is read in milliseconds", () => {
+		const event = {
+			type: "retrying",
+			why: "usage_limit",
+			attempt: 1,
+			max: 10,
+			delay_ms: 0,
+			resets_at: 1_800_000_000,
+		};
+		expect(applyRun(undefined, parseRunLine(at(1, event))).state.retry?.resetsAt).toBe(1_800_000_000_000);
+	});
+
+	test("is gone with the next thing the task does, but not with a silence while it waits", () => {
+		const s = applyRun(undefined, parseRunLine({ ...lines[0], seq: 1 })).state;
+		const quiet = applyRun(s, parseRunLine(at(2, { type: "stalled", secs: 130 }))).state;
+		expect(quiet.retry).toBeDefined();
+		for (const event of [
+			{ type: "tool_started", call_id: "c1", tool: "Bash", summary: null },
+			{ type: "text", text: "hi" },
+			{ type: "phase", phase: "failed" },
+		]) {
+			expect(applyRun(s, parseRunLine(at(2, event))).state.retry, event.type).toBeUndefined();
+		}
+	});
+});

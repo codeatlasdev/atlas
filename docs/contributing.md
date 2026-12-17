@@ -92,7 +92,7 @@ Every command is a root `package.json` script, so `bun run <name>` from the repo
 | `bun run check` | **the gate**, above |
 | `bun run sweep` | free `target/build` (intermediate artifacts; the next build recreates them), see [Build performance](build-perf.md) |
 | `bun run fmt` | `cargo fmt` and prettier for the desktop frontend |
-| `bun run dup` | jscpd duplication over Rust, TypeScript, Svelte, Astro and Dart (the phone app's `lib/`, generated bindings left out); keep it at or below 1.5% (config: `.jscpd.json`) |
+| `bun run dup` | jscpd duplication over Rust, TypeScript, Svelte, Astro and Dart (the phone app's `lib/`, generated bindings left out); keep it at or below 1.5% (config: `.jscpd.json`; the jscpd version is pinned in the `dup` script, because a new release counts differently: 5.4.4 put an unchanged `main` at 1.54%) |
 | `bun run lint:workflows` | actionlint and zizmor over `.github/` (also part of `bun run check`) |
 | `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | maintainer squash-merge: refuses a stale, red or mis-titled PR, writes `Closes #N` from the PR's linked issues (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
 | `bun run land add <pr…>` / `list` / `run [--dry-run]` | the land queue, for agents and maintainers: one PR at a time, merges the base into a stale branch (resolving only a pt-BR `source_sha:` conflict), reruns jobs a lost runner failed, waits for every check, then marks the PR `ready` with the `bun run pr:merge <pr>` line for a maintainer. Never merges; `add` on a blocked PR tries it again. State in `~/.atlas/work/`, so `run` resumes after a reboot |

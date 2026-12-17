@@ -145,6 +145,7 @@ fn trigger_validation() {
             allow_auto: false,
             handle: None,
             assignee: None,
+            filters: Vec::new(),
         }))
         .is_ok()
     );
@@ -156,6 +157,7 @@ fn trigger_validation() {
             allow_auto: false,
             handle: None,
             assignee: None,
+            filters: Vec::new(),
         }))
         .is_err()
     );

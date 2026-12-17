@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 
@@ -68,10 +69,144 @@ class GithubFields extends StatelessWidget {
               ),
           ],
         ),
+        if (draft.githubEvents.contains('ci_failed') ||
+            draft.githubEvents.contains('ci_passed')) ...[
+          const SizedBox(height: Space.sm),
+          Text(
+            context.l10n.mobile_crew_filters_ci_poll_hint,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
+        ],
+        const SizedBox(height: Space.md),
+        FieldLabel(context.l10n.mobile_crew_filters_title),
+        const SizedBox(height: Space.sm),
+        for (final rule in draft.githubRules)
+          _RuleRow(
+            key: ObjectKey(rule),
+            rule: rule,
+            onChanged: onChanged,
+            onRemove: () {
+              draft.githubRules.remove(rule);
+              rule.value.dispose();
+              onChanged();
+            },
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(context.l10n.mobile_crew_filters_add),
+            onPressed: () {
+              draft.githubRules.add(GithubRuleDraft());
+              onChanged();
+            },
+          ),
+        ),
+        if (draft.githubRules.isNotEmpty)
+          Text(
+            context.l10n.mobile_crew_filters_hint,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
       ],
     );
   }
 }
+
+/// One rule of a GitHub automation: field, operator, and the value (alternatives separated by commas).
+class _RuleRow extends StatelessWidget {
+  const _RuleRow({
+    super.key,
+    required this.rule,
+    required this.onChanged,
+    required this.onRemove,
+  });
+
+  final GithubRuleDraft rule;
+  final VoidCallback onChanged;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final ops = githubRuleFields[rule.field] ?? [rule.op];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.sm),
+      child: Wrap(
+        spacing: Space.sm,
+        runSpacing: Space.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          DropdownButton<String>(
+            value: rule.field,
+            isDense: true,
+            items: [
+              for (final f in githubRuleFields.keys)
+                DropdownMenuItem(value: f, child: Text(_fieldLabel(l, f))),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              rule.field = v;
+              rule.op = githubRuleFields[v]!.first;
+              if (v == 'draft') rule.value.text = 'false';
+              onChanged();
+            },
+          ),
+          DropdownButton<String>(
+            value: ops.contains(rule.op) ? rule.op : ops.first,
+            isDense: true,
+            items: [
+              for (final o in ops)
+                DropdownMenuItem(value: o, child: Text(_opLabel(l, o))),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              rule.op = v;
+              onChanged();
+            },
+          ),
+          SizedBox(
+            width: 180,
+            child: TextField(
+              controller: rule.value,
+              decoration: InputDecoration(
+                hintText: l.mobile_crew_filters_value_hint,
+                isDense: true,
+              ),
+              onChanged: (_) => onChanged(),
+            ),
+          ),
+          IconButton(
+            tooltip: l.mobile_crew_filters_remove,
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _fieldLabel(AppLocalizations l, String field) => switch (field) {
+  'labels' => l.mobile_crew_filters_field_labels,
+  'author' => l.mobile_crew_filters_field_author,
+  'title' => l.mobile_crew_filters_field_title,
+  'draft' => l.mobile_crew_filters_field_draft,
+  'head_branch' => l.mobile_crew_filters_field_head_branch,
+  'base_branch' => l.mobile_crew_filters_field_base_branch,
+  _ => field,
+};
+
+String _opLabel(AppLocalizations l, String op) => switch (op) {
+  'any_of' => l.mobile_crew_filters_op_any_of,
+  'none_of' => l.mobile_crew_filters_op_none_of,
+  'is_one_of' => l.mobile_crew_filters_op_is_one_of,
+  'contains' => l.mobile_crew_filters_op_contains,
+  'starts_with' => l.mobile_crew_filters_op_starts_with,
+  'is' => l.mobile_crew_filters_op_is,
+  _ => op,
+};
 
 class FileFields extends StatelessWidget {
   const FileFields({super.key, required this.draft, required this.onChanged});

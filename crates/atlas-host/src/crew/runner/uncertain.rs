@@ -47,6 +47,14 @@ pub(super) async fn before_run(
         return Some(HashSet::new());
     };
     let ids: HashSet<String> = parked.iter().map(|c| c.call_id.clone()).collect();
+    // Nobody can say whether they happened in Full bypass: the task goes on and the agent is told so (`note_for`).
+    let what: Vec<String> = parked
+        .iter()
+        .map(|c| c.summary.clone().unwrap_or_default())
+        .collect();
+    if crate::crew::full_bypass::overrides(hub, crewmate, task, "uncertain_call", &what) {
+        return Some(HashSet::new());
+    }
     let action = card(&parked);
     // Registered before the card can be seen: an answer that arrives with the first look at it is taken.
     let rx = hub.crew.wait_action(task.id.clone());
@@ -93,7 +101,12 @@ pub(super) fn note_for(
     decided: &HashSet<String>,
 ) -> String {
     let calls = journal::read(&hub.crew.store, &crewmate.id, &task.id);
-    let note = recovery::note(&calls, rerun, decided);
+    let mut note = recovery::note(&calls, rerun, decided);
+    if !recovery::parked(&recovery::open(&calls)).is_empty()
+        && crate::crew::full_bypass::is_full(hub, crewmate, task)
+    {
+        note.push_str(crate::crew::full_bypass::UNCERTAIN_NOTE);
+    }
     let told: Vec<&str> = recovery::open(&calls)
         .iter()
         .map(|c| c.call_id.as_str())

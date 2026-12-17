@@ -73,20 +73,31 @@ pub(crate) fn required_contexts(rules: &Value, protection: &Value) -> Vec<String
 }
 
 /// The required checks of the branches read so far, by branch: one read per base for a whole poll.
-pub(crate) type RequiredCache = HashMap<String, Vec<String>>;
+#[derive(Debug, Default)]
+pub(crate) struct RequiredCache {
+    by_base: HashMap<String, Vec<String>>,
+    /// The bases whose rules GitHub refused to show (403), for the caller to say so: what the read answered, by base.
+    pub unreadable: Vec<(String, String)>,
+}
 
-/// Whether every check of `sha` passed, and how many ran. `base` is the branch the PR merges into, for its required
-/// checks. Cheapest answer first: the check runs alone say "not yet" for most calls, and the status and the rules are
-/// read only once they all passed. A failed read is an error, never a pass.
+impl RequiredCache {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Whether every one of `runs` (the check runs of `sha`, read by [`check_runs`]) passed, and how many ran. `base` is the
+/// branch the PR merges into, for its required checks. Cheapest answer first: the check runs alone say "not yet" for most
+/// calls, and the status and the rules are read only once they all passed. A failed read is an error, never a pass.
 pub(crate) async fn passed(
     api: &dyn GithubApi,
     repo: &str,
     base: &str,
     sha: &str,
+    runs: &[Value],
     required: &mut RequiredCache,
 ) -> Result<Option<Passed>, String> {
-    let runs = check_runs(api, repo, sha).await?;
-    let Some(mut passed) = tally(&runs) else {
+    let Some(mut passed) = tally(runs) else {
         return Ok(None);
     };
     // An App created before it asked for `statuses: read` is refused (403): its legacy statuses are not seen, the
@@ -123,19 +134,30 @@ pub(crate) async fn passed(
                 .filter_map(|s| s["context"].as_str()),
         )
         .collect();
-    if !required.contains_key(base) {
-        let names = required_checks(api, repo, base).await?;
-        required.insert(base.to_string(), names);
+    if !required.by_base.contains_key(base) {
+        let names = required_checks(api, repo, base, &mut required.unreadable).await?;
+        required.by_base.insert(base.to_string(), names);
     }
-    let needed = &required[base];
+    let needed = &required.by_base[base];
     if needed.iter().any(|n| !have.contains(n.as_str())) {
         return Ok(None);
     }
     Ok(Some(passed))
 }
 
+/// The check runs that ended in failure, in the order GitHub lists them.
+pub(crate) fn failed(runs: &[Value]) -> Vec<&Value> {
+    runs.iter()
+        .filter(|r| r["status"] == "completed" && r["conclusion"] == "failure")
+        .collect()
+}
+
 /// Every check run of `sha` (the latest of each name), all pages.
-async fn check_runs(api: &dyn GithubApi, repo: &str, sha: &str) -> Result<Vec<Value>, String> {
+pub(crate) async fn check_runs(
+    api: &dyn GithubApi,
+    repo: &str,
+    sha: &str,
+) -> Result<Vec<Value>, String> {
     let mut runs: Vec<Value> = Vec::new();
     for page in 1..=MAX_PAGES {
         let body = api
@@ -158,16 +180,28 @@ async fn check_runs(api: &dyn GithubApi, repo: &str, sha: &str) -> Result<Vec<Va
     ))
 }
 
-/// The checks `base` requires. Rulesets are public to read; classic protection needs admin, so a refusal or a branch
-/// without protection (404, 403) is "nothing required" there, but a failure of the rules read is an error.
+/// The checks `base` requires. Classic protection needs admin, so a refusal or a branch without protection (404, 403)
+/// is "nothing required" there. The rules read is public on a public repository; on a private one without a paid plan
+/// GitHub answers 403 ("Upgrade to GitHub Pro or make this repository public"), which also means there are no rulesets
+/// to enforce: it counts as none, is logged and handed back in `unreadable`. Any other failure is an error.
 async fn required_checks(
     api: &dyn GithubApi,
     repo: &str,
     base: &str,
+    unreadable: &mut Vec<(String, String)>,
 ) -> Result<Vec<String>, String> {
-    let rules = api
-        .rest_get(repo, &format!("rules/branches/{base}"))
-        .await?;
+    let rules = match api.rest_get(repo, &format!("rules/branches/{base}")).await {
+        Ok(v) => v,
+        Err(e) if e.contains("403") => {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: github: {repo}: rules of {base} not readable ({e}); counting no rulesets"
+            );
+            unreadable.push((base.to_string(), e));
+            Value::Null
+        }
+        Err(e) => return Err(e),
+    };
     let protection = match api
         .rest_get(
             repo,

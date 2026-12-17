@@ -950,3 +950,246 @@ async fn an_issue_a_crewmate_created_does_not_start_it_while_another_crewmate_st
     reset();
     client.call("shutdown", json!({})).await.ok();
 }
+
+// ─── ci_failed by poll, a private repository's 403, and filters (#1061, #1062) ───────────────────────────────────────
+
+async fn audit_of(client: &HostClient, id: &str, kind: &str) -> Vec<Value> {
+    client
+        .call("crewmate_audit", json!({"id": id, "limit": 200}))
+        .await
+        .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == kind)
+        .cloned()
+        .collect()
+}
+
+async fn more_polls(api: &FakeGithub, n: usize) {
+    let count = || {
+        api.reads()
+            .iter()
+            .filter(|p| *p == super::github_pr_events::OPEN_PRS)
+            .count()
+    };
+    let before = count();
+    until("more polls", async || (count() >= before + n).then_some(())).await;
+}
+
+// Acceptance of #1062: without a GitHub App, a failed check run on an open PR's head starts one `ci_failed` task, and
+// never a second for that commit however many polls follow. A commit that had failed before the automation was added is
+// history. The audit says once what the poll covers.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_one_ci_failed_task_per_head_commit() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_world(
+        &api,
+        &[
+            run("lint", "completed", Some("success")),
+            run("test", "in_progress", None),
+        ],
+    );
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["ci_failed"], "authors": ["contributor"]}),
+    )
+    .await;
+    until("the poll to look at the checks", async || {
+        (check_run_reads(&api) >= 2).then_some(())
+    })
+    .await;
+    assert!(tasks_of(&client, &id).await.is_empty());
+
+    stage_runs(
+        &api,
+        &[
+            run("lint", "completed", Some("success")),
+            run("test", "completed", Some("failure")),
+        ],
+    );
+    let task = until("the ci_failed task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "ci_failed", "{task}");
+    assert_eq!(task["origin"]["number"], NUMBER);
+    assert_eq!(task["origin"]["branch"], BRANCH);
+    assert!(task["prompt"].as_str().unwrap().contains("\"test\" failed"));
+    assert!(
+        seen_of(&dir, &id)
+            .await
+            .contains(&format!("ci_failed:{PR_REPO}:{HEAD}"))
+    );
+
+    // The failure stays on the commit and the polls keep coming: still one task, and no more lookups of that commit.
+    let reads = check_run_reads(&api);
+    more_polls(&api, 3).await;
+    assert_eq!(check_run_reads(&api), reads);
+    assert_eq!(tasks_of(&client, &id).await.len(), 1);
+    // What the poll covers is said once in the audit, however many polls ran.
+    let notices = audit_of(&client, &id, "trigger_notice").await;
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0]["code"], "poll_ci_open_prs_only");
+    assert_eq!(notices[0]["trigger_id"], "gh");
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_that_had_already_failed_when_the_trigger_is_added_is_history() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_world(&api, &[run("lint", "completed", Some("failure"))]);
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["ci_failed"], "authors": ["contributor"]}),
+    )
+    .await;
+    until("the baseline to claim the failed commit", async || {
+        seen_of(&dir, &id)
+            .await
+            .contains(&format!("ci_failed:{PR_REPO}:{HEAD}"))
+            .then_some(())
+    })
+    .await;
+    more_polls(&api, 3).await;
+    assert!(tasks_of(&client, &id).await.is_empty());
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #923 item 3: on a private repository without a paid plan the rules read answers 403 for every PR on every poll, and
+// `ci_passed` never fired. It fires now, and the audit says once that the rules could not be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn ci_passed_fires_on_a_repository_whose_branch_rules_answer_403_and_the_audit_says_so_once()
+{
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_world(&api, &[run("lint", "in_progress", None)]);
+    api.stage_error(
+        "rules/branches/main",
+        "gh api: gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)",
+    );
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["ci_passed"], "authors": ["contributor"]}),
+    )
+    .await;
+    until("the poll to look at the checks", async || {
+        (check_run_reads(&api) >= 2).then_some(())
+    })
+    .await;
+    stage_runs(&api, &[run("lint", "completed", Some("success"))]);
+    let task = until("the ci_passed task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "ci_passed", "{task}");
+    more_polls(&api, 3).await;
+    assert_eq!(tasks_of(&client, &id).await.len(), 1);
+    let codes: Vec<String> = audit_of(&client, &id, "trigger_notice")
+        .await
+        .iter()
+        .map(|n| n["code"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        codes.iter().filter(|c| *c == "rules_unreadable").count(),
+        1,
+        "{codes:?}"
+    );
+    let n = audit_of(&client, &id, "trigger_notice")
+        .await
+        .into_iter()
+        .find(|n| n["code"] == "rules_unreadable")
+        .unwrap();
+    assert_eq!(
+        (n["repo"].as_str(), n["base"].as_str()),
+        (Some(PR_REPO), Some("main"))
+    );
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Acceptance of #1061 on the fake GitHub: of two pull requests opened, the one without the label starts no task (and is
+// seen: it is not asked again), the one with it starts one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_label_filter_starts_a_task_for_the_labeled_pr_only() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    let opened = |n: u64, head: &str| {
+        json!({"id": format!("ev-{n}"), "type": "PullRequestEvent", "payload": {"action": "opened",
+            "pull_request": {"number": n, "head": {"ref": head, "repo": {"id": 1}},
+                             "base": {"ref": "main", "repo": {"id": 1}}}}})
+    };
+    for (n, labels) in [(31, json!([])), (32, json!([{"name": "area: crew"}]))] {
+        api.issues.lock().insert(
+            n,
+            json!({"number": n, "title": format!("PR {n}"), "author_association": "MEMBER",
+                   "labels": labels}),
+        );
+    }
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["pr_opened"], "filters": [
+            {"field": "labels", "op": "any_of", "value": ["area: crew"]},
+            {"field": "head_branch", "op": "starts_with", "value": "fix/"}]}),
+    )
+    .await;
+    api.events
+        .lock()
+        .extend([opened(32, "fix/b"), opened(31, "fix/a")]);
+    until("the labeled PR's task", async || {
+        (!tasks_of(&client, &id).await.is_empty()).then_some(())
+    })
+    .await;
+    more_polls_of_events(&api, 3).await;
+    let tasks = tasks_of(&client, &id).await;
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0]["origin"]["number"], 32);
+
+    // The branch prefix refuses the same labeled PR on another branch.
+    api.issues.lock().insert(
+        33,
+        json!({"number": 33, "title": "PR 33", "author_association": "MEMBER",
+               "labels": [{"name": "area: crew"}]}),
+    );
+    api.events.lock().insert(0, opened(33, "feat/c"));
+    more_polls_of_events(&api, 3).await;
+    assert_eq!(tasks_of(&client, &id).await.len(), 1);
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+async fn more_polls_of_events(api: &FakeGithub, n: usize) {
+    let before = api.reads_of("o/r");
+    until("more polls", async || {
+        (api.reads_of("o/r") >= before + n).then_some(())
+    })
+    .await;
+}

@@ -130,6 +130,7 @@
 	"cmd_hostd_mode_ask": "Ask",
 	"cmd_hostd_mode_bypass": "Bypass",
 	"cmd_hostd_mode_edits": "Accept edits",
+	"cmd_hostd_mode_full": "Full bypass",
 	"cmd_hostd_not_running": "Terminal host is not running.",
 	"cmd_hostd_not_running_desktop": "atlas hostd is not running; open Atlas Desktop",
 	"cmd_hostd_not_running_in": "atlas hostd is not running ({dir})",

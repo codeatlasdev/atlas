@@ -13,11 +13,13 @@ import {
 	canGrantForTask,
 	makeAnswer,
 	modeIsAmber,
+	modeIsRed,
 	modeLabel,
 	modeLocked,
 	modeOf,
 	parsePolicy,
 	railText,
+	needsRiskConfirmation,
 	selectableModes,
 } from "./permissionMode.ts";
 import { normalizeCrewmate } from "./wire.ts";
@@ -43,6 +45,9 @@ describe("modeOf: the mode of a real crewmate", () => {
 	test("`approval` is `auto` exactly when the mode is bypass (the contract the fallback leans on)", () => {
 		for (const c of [fx.crewmate_bypass, fx.crewmate_edits, fx.crewmate_unsupported, fx.set_approval])
 			expect(c.approval === "auto").toBe(c.mode === "bypass");
+		// Full bypass reads as `auto` to an old reader, and as itself to this one.
+		expect(fx.crewmate_full.approval).toBe("auto");
+		expect(modeOf(fx.crewmate_full)).toBe("full");
 	});
 });
 
@@ -61,31 +66,60 @@ describe("an engine hostd does not stand behind", () => {
 
 describe("crew policy", () => {
 	test("reads the real crew_settings reply", () => {
-		expect(parsePolicy(fx.settings)).toEqual({ default_approval: "ask", allow_bypass: true });
-		expect(parsePolicy(fx.settings_no_bypass)).toEqual({ default_approval: "ask", allow_bypass: false });
+		expect(parsePolicy(fx.settings)).toEqual({
+			default_approval: "ask",
+			allow_bypass: true,
+			allow_full_bypass: true,
+		});
+		expect(parsePolicy(fx.settings_no_bypass)).toEqual({
+			default_approval: "ask",
+			allow_bypass: false,
+			allow_full_bypass: true,
+		});
+		expect(parsePolicy(fx.settings_no_full)).toEqual({
+			default_approval: "ask",
+			allow_bypass: true,
+			allow_full_bypass: false,
+		});
 	});
 
 	test("a hostd from before permission modes reads as the defaults; junk never becomes a mode", () => {
-		expect(parsePolicy({})).toEqual(DEFAULT_POLICY);
-		expect(parsePolicy({ default_approval: "auto", allow_bypass: "yes" })).toEqual(DEFAULT_POLICY);
+		// Such a server does not know Full bypass: it is not offered (it would refuse it).
+		expect(parsePolicy({})).toEqual({ ...DEFAULT_POLICY, allow_full_bypass: false });
+		expect(parsePolicy({ default_approval: "auto", allow_bypass: "yes" })).toEqual({
+			...DEFAULT_POLICY,
+			allow_full_bypass: false,
+		});
 	});
 
 	test("Bypass is offered only while the crew allows it", () => {
-		expect(selectableModes(parsePolicy(fx.settings))).toEqual(["ask", "edits", "bypass"]);
-		expect(selectableModes(parsePolicy(fx.settings_no_bypass))).toEqual(["ask", "edits"]);
+		expect(selectableModes(parsePolicy(fx.settings))).toEqual(["ask", "edits", "bypass", "full"]);
+		expect(selectableModes(parsePolicy(fx.settings_no_bypass))).toEqual(["ask", "edits", "full"]);
+		expect(selectableModes(parsePolicy(fx.settings_no_full))).toEqual(["ask", "edits", "bypass"]);
 	});
 });
 
 describe("colour", () => {
-	test("Bypass is the only amber mode", () => {
-		expect(["ask", "edits", "bypass"].filter(modeIsAmber)).toEqual(["bypass"]);
+	test("Bypass is amber, Full bypass is red and the others are neutral", () => {
+		expect(["ask", "edits", "bypass", "full"].filter(modeIsAmber)).toEqual(["bypass"]);
+		expect(["ask", "edits", "bypass", "full"].filter(modeIsRed)).toEqual(["full"]);
+	});
+
+	test("only Full bypass asks for the confirmation that names its risk", () => {
+		expect(["ask", "edits", "bypass", "full"].filter(needsRiskConfirmation)).toEqual(["full"]);
 	});
 
 	test("every mode has a label in both languages", async () => {
-		expect(["ask", "edits", "bypass"].map(modeLabel)).toEqual(["Ask", "Accept edits", "Bypass"]);
-		expect(await inLocale("pt-BR", () => ["ask", "edits"].map(modeLabel))).toEqual([
+		expect(["ask", "edits", "bypass", "full"].map(modeLabel)).toEqual([
+			"Ask",
+			"Accept edits",
+			"Bypass",
+			"Full bypass",
+		]);
+		expect(await inLocale("pt-BR", () => ["ask", "edits", "full"].map(modeLabel))).toEqual([
 			"Perguntar",
 			"Aceitar edições",
+			"Bypass total",
 		]);
 	});
 });

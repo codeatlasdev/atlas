@@ -187,6 +187,27 @@ void main() {
       expect(modeFailureText(_en, r), isNot(modeFailureText(_pt, r)));
     });
 
+    test('crew.approval.full_disabled is said in both languages and Full bypass is a mode of its own', () {
+      expect(PermissionMode.tryParse('full'), PermissionMode.full);
+      // The crewmate as hostd lists it in Full bypass: its `approval` still says `auto` to an older reader.
+      final full = _modes('crewmate_full');
+      expect(full['approval'], 'auto');
+      expect(CrewmateEntry.fromJson(full).mode, PermissionMode.full);
+      expect(
+        CrewSettings.fromJson(_modes('settings_no_full')).allowFullBypass,
+        isFalse,
+      );
+      final r = HostRefusal.fromReply({
+        'ok': false,
+        'error': 'full bypass is not allowed on this crew',
+        ..._modes('refusal_full'),
+      });
+      expect(r.code, approvalFullDisabled);
+      expect(modeFailureText(_en, r), _en.mobile_crew_mode_error_full_disabled);
+      expect(modeFailureText(_pt, r), _pt.mobile_crew_mode_error_full_disabled);
+      expect(modeFailureText(_en, r), isNot(modeFailureText(_pt, r)));
+    });
+
     test('unsupported_engine names the engine as the phone labels it', () {
       final r = HostRefusal.fromReply(const {
         'ok': false,

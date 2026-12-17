@@ -505,6 +505,11 @@ pub fn line_scope(line: &str) -> Option<Scope> {
     }
 }
 
+/// Whether a mode named on the wire is Full bypass.
+fn is_full(mode: Option<&str>) -> bool {
+    mode.is_some_and(|m| crate::crew::store::Mode::parse(m) == Ok(crate::crew::store::Mode::Full))
+}
+
 /// The scope a mobile request needs; `Err` = never available from a phone.
 pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     use HostCmd as C;
@@ -608,7 +613,6 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
         | C::GroupInstructionsSet { .. }
         | C::GroupSecretDelete { .. }
-        | C::GroupDefaultsSet { .. }
         | C::CrewmateLimitsSet { .. }
         | C::CrewResourcesSet { .. }
         // Teams and a crewmate's place (#698): the same grant as the groups they live in.
@@ -618,9 +622,29 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateOrgSet { .. } => Scope::Act,
         // A policy write: the owner's, from the computer.
         C::CrewmateOrgAllowDelegation { .. } => return Err("not available on mobile"),
-        C::CrewmateCreate { .. }
-        | C::CrewmateUpdate { .. }
-        | C::CrewmateDelete { .. }
+        // Full bypass is what answering a prompt amounts to and more: whatever sets it needs `approve`, not only `act`.
+        C::GroupDefaultsSet { defaults, .. } => {
+            if defaults.mode == Some(crate::crew::store::Mode::Full) {
+                Scope::Approve
+            } else {
+                Scope::Act
+            }
+        }
+        C::CrewmateCreate { approval, mode, .. } => {
+            if is_full(mode.as_deref().or(approval.as_deref())) {
+                Scope::Approve
+            } else {
+                Scope::Act
+            }
+        }
+        C::CrewmateUpdate { approval, .. } => {
+            if is_full(approval.as_deref()) {
+                Scope::Approve
+            } else {
+                Scope::Act
+            }
+        }
+        C::CrewmateDelete { .. }
         | C::CrewmatePause { .. }
         | C::CrewmateResume { .. }
         | C::CrewmateArchive { .. }
@@ -695,7 +719,18 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // is the owner's, at the computer.
         C::CrewValue { .. } | C::CrewDigestGet {} | C::CrewDigestList { .. } => Scope::Read,
         C::CrewDigestSet { .. } => return Err("not available on mobile"),
-        C::CrewSettingsSet { .. } => Scope::Act,
+        // The crew's default mode and Full bypass's own switch are what answering a prompt amounts to when they say `full`.
+        C::CrewSettingsSet {
+            default_approval,
+            allow_full_bypass,
+            ..
+        } => {
+            if is_full(default_approval.as_deref()) || *allow_full_bypass == Some(true) {
+                Scope::Approve
+            } else {
+                Scope::Act
+            }
+        }
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal
         // cannot be attached (`CrewCall` below), so the phone pairs with the crew server for this.

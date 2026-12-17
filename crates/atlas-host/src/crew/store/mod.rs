@@ -98,6 +98,32 @@ pub(crate) fn default_authors() -> Vec<String> {
         .to_vec()
 }
 
+/// One rule of a `Github` automation: `field` of the issue or pull request, tested with `op` against `value`
+/// (`triggers::github_filter` has the fields and what each op means). Plain strings, so a rule a newer client wrote
+/// survives a round trip through an older one; a rule this server does not know is refused when it is saved and, if it
+/// is found stored, never passes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubFilter {
+    pub field: String,
+    pub op: String,
+    /// One string or a list when read; always a list when written.
+    #[serde(deserialize_with = "one_or_many")]
+    pub value: Vec<String>,
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum V {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match V::deserialize(d)? {
+        V::One(s) => vec![s],
+        V::Many(v) => v,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TriggerKind {
@@ -129,6 +155,10 @@ pub enum TriggerKind {
         /// The GitHub login an issue must be assigned to for `issue_assigned` to fire.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assignee: Option<String>,
+        /// Rules an issue or pull request must pass before an event starts a task, all of them (`triggers::github_filter`).
+        /// Applied before anything is queued, so what they refuse costs no model turn.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        filters: Vec<GithubFilter>,
     },
     File {
         path: String,
@@ -832,6 +862,11 @@ pub struct CrewSettings {
     /// goes back to Ask.
     #[serde(default = "default_true")]
     pub allow_bypass: bool,
+    /// Whether the owner lets any crewmate use Full bypass (#920). On by default, like `allow_bypass`: only an owner
+    /// client can put a crewmate in it, after a confirmation that names the risk. Off: Full is refused everywhere and a
+    /// crewmate in it goes back to Ask.
+    #[serde(default = "default_true")]
+    pub allow_full_bypass: bool,
     /// Dictation (`crew::voice`): off until the owner turns it on.
     #[serde(default)]
     pub voice: super::voice::VoiceSettings,
@@ -846,6 +881,15 @@ pub struct CrewSettings {
 pub const GITHUB_WEBHOOK_PATH: &str = "/github/webhook";
 
 impl CrewSettings {
+    /// `mode` as this crew lets it stand: Bypass and Full are Ask where the crew does not allow them.
+    pub fn allowed(&self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Bypass if !self.allow_bypass => Mode::Ask,
+            Mode::Full if !self.allow_full_bypass => Mode::Ask,
+            m => m,
+        }
+    }
+
     /// Where GitHub posts deliveries: the public URL plus [`GITHUB_WEBHOOK_PATH`]. `None` without a public URL.
     pub fn webhook_url(&self) -> Option<String> {
         self.public_url
@@ -915,6 +959,7 @@ impl Default for CrewSettings {
             heavy_memory_max: None,
             default_approval: Mode::Ask,
             allow_bypass: true,
+            allow_full_bypass: true,
             voice: Default::default(),
             public_url: None,
         }

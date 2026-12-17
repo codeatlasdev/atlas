@@ -95,6 +95,7 @@
 
 mod contract;
 pub(crate) mod github_fake;
+mod github_filters;
 mod github_hook_events;
 mod github_in;
 #[cfg(unix)]
@@ -197,6 +198,8 @@ mod file_watch;
 mod fixture;
 #[cfg(unix)]
 mod follow_up;
+#[cfg(unix)]
+mod full_bypass;
 #[cfg(unix)]
 mod github_app;
 #[cfg(unix)]

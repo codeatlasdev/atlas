@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use super::github_events::{Cfg, ci_passed_open_prs, decide};
+use super::github_events::{Cfg, MAX_CI_PRS, ci_open_prs, decide};
 use crate::crew::claims::Claims;
 use crate::crew::github::GithubApi;
 use crate::crew::store::{Crewmate, Trigger, TriggerKind};
@@ -147,8 +147,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             );
             hold(key);
         }
-        // What is already green is history too: claimed now, so only the commits whose checks pass from here on fire.
-        if wants_ci_passed(&cfg) {
+        // What is already green or red is history too: claimed now, so only the commits whose checks end from here on
+        // fire.
+        if wants_ci(&cfg) {
             poll_ci(hub, api, crewmate, trigger, &cfg, &seen, true).await;
         }
         return;
@@ -221,8 +222,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             return;
         }
     }
-    // `ci_passed` is not in the feed: the open PRs' head commits are asked about, a bounded number per poll.
-    if wants_ci_passed(&cfg) {
+    // `ci_passed` and `ci_failed` are not in the feed: the open PRs' head commits are asked about, a bounded number per
+    // poll.
+    if wants_ci(&cfg) {
         poll_ci(hub, api, crewmate, trigger, &cfg, &seen, false).await;
     }
     // Back to normal polling once the whole feed was dealt with.
@@ -231,14 +233,21 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
     }
 }
 
-/// Whether the trigger asked for `ci_passed`.
-fn wants_ci_passed(cfg: &Cfg) -> bool {
-    cfg.events.iter().any(|e| e == "ci_passed")
+/// Whether the trigger asked for `ci_passed` or `ci_failed`.
+fn wants_ci(cfg: &Cfg) -> bool {
+    cfg.events
+        .iter()
+        .any(|e| e == "ci_passed" || e == "ci_failed")
 }
 
-/// The poll's `ci_passed` (no GitHub App, so no `check_run` delivery): the head commits of the repo's open PRs whose
-/// checks all passed, each claimed in the seen file before it fires, so it fires once however often it is asked. With
-/// `baseline` (a trigger's first poll) they are claimed and not fired: a commit that was already green is history.
+/// What the poll cannot do for CI events, said once per automation in the audit (`trigger_notice`): GitHub's events
+/// feed carries no check runs, so without a GitHub App the poll asks about the head commit of the open PRs instead.
+const CI_SCOPE_KEY: &str = "notice:poll_ci_scope";
+
+/// The poll's `ci_passed` and `ci_failed` (no GitHub App, so no `check_run` delivery): the head commits of the repo's
+/// open PRs whose checks all passed, or one of which failed, each claimed in the seen file before it fires, so it fires
+/// once however often it is asked. With `baseline` (a trigger's first poll) they are claimed and not fired: a commit
+/// whose checks had ended already is history.
 async fn poll_ci(
     hub: &Arc<Hub>,
     api: &dyn GithubApi,
@@ -251,20 +260,52 @@ async fn poll_ci(
     let TriggerKind::Github { repo, .. } = &trigger.kind else {
         return;
     };
+    // The audit says once that a poll sees open PRs only, so a failing branch nobody opened a PR for is not a mystery.
+    notice(
+        hub,
+        crewmate,
+        trigger,
+        seen,
+        CI_SCOPE_KEY.into(),
+        "poll_ci_open_prs_only",
+        serde_json::json!({
+            "events": cfg.events.iter().filter(|e| *e == "ci_passed" || *e == "ci_failed").collect::<Vec<_>>(),
+            "detail": format!("without a GitHub App the poll reads the checks of the head commit of the {MAX_CI_PRS} most recently updated open pull requests, every 2 minutes; a branch with no open pull request starts nothing"),
+        }),
+    );
     let claimed = seen.keys();
-    let fired = match ci_passed_open_prs(api, repo, cfg, &|k| claimed.contains(k)).await {
-        Ok(f) => f,
+    let round = match ci_open_prs(api, repo, cfg, &|k| claimed.contains(k)).await {
+        Ok(r) => r,
         Err(e) => {
             // i18n-ignore: log
             eprintln!("triggers/github: {repo}: open PRs: {e}");
             return;
         }
     };
-    for f in fired {
+    for (base, answer) in &round.rules_unreadable {
+        notice(
+            hub,
+            crewmate,
+            trigger,
+            seen,
+            format!(
+                "notice:rules_unreadable:{}:{base}",
+                repo.to_ascii_lowercase()
+            ),
+            "rules_unreadable",
+            serde_json::json!({
+                "repo": repo,
+                "base": base,
+                "answer": answer,
+                "detail": "GitHub refused to show the branch rules (a private repository without a paid plan has no rulesets); none are counted as required, so ci_passed waits for the checks that exist",
+            }),
+        );
+    }
+    for f in round.fired {
         let Some(claim_key) = f.claim.as_deref() else {
             continue;
         };
-        // A baseline claims what is green already and fires nothing; otherwise the gate claims the key.
+        // A baseline claims what has ended already and fires nothing; otherwise the gate claims the key.
         let recorded = if baseline {
             seen.claim(claim_key).map(|_| ()).map_err(|e| e.to_string())
         } else {
@@ -290,6 +331,27 @@ async fn poll_ci(
             return;
         }
     }
+}
+
+/// `trigger_notice {trigger_id, code, ..}`: something about how this automation can work that the owner should be able
+/// to read, written once per `key` (a claim in the trigger's seen file, so a restart does not repeat it).
+fn notice(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    seen: &Claims,
+    key: String,
+    code: &str,
+    mut fields: serde_json::Value,
+) {
+    if !matches!(seen.claim(&key), Ok(true)) {
+        return;
+    }
+    fields["trigger_id"] = trigger.id.clone().into();
+    fields["code"] = code.into();
+    hub.crew
+        .audit
+        .record(Some(&crewmate.id), "trigger_notice", fields);
 }
 
 /// Mark a trigger whose repo a webhook delivery covers: the poll must not take its seen file for a new trigger's

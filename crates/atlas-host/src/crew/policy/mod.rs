@@ -23,9 +23,10 @@
 //! [`approval::classify_under`](crate::crew::approval::classify_under) decides a call in this order, and the
 //! first step that has an answer wins:
 //!
-//! 1. the **rails** (protected paths, tasks started by strangers' text): no rule or mode loosens them;
+//! 1. the **rails** (calls that write a protected path, tasks started by strangers' text): no rule or mode but Full bypass
+//!    loosens them;
 //! 2. **deny** rules: the call ends and the agent reads the rule's reason;
-//! 3. **hold** rules: a person decides, whatever the mode, and "allow for this task" does not skip the rule;
+//! 3. **hold** rules: a person decides, whatever the mode but Full bypass, and "allow for this task" does not skip the rule;
 //! 4. **allow** rules: the call runs, whatever the mode;
 //! 5. the crewmate's **mode**;
 //! 6. the task's **grants**;
@@ -35,8 +36,11 @@
 //! call are collected from hostd's shipped [`defaults`], then `crew.json`, then the project file, then the
 //! team file (when the crewmate is in a team, `rules` and `budget` only), then the crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
 //! that read them); **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them
-//! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names,
-//! never what the shipped defaults hold or deny. The repository's rules are deny and hold only: an allow there
+//! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names. One
+//! exception: an `allow` the owner wrote (crew, project, team or crewmate file) lifts a shipped `hold` (`default.destructive`,
+//! `default.pr-merge`, ...) when none of the owner's own rules holds or denies the call (#1296); a shipped `deny` never gives
+//! way. In Full bypass (`crew::full_bypass`) a hold of any kind, shipped or the owner's, does not wait for a person; a
+//! `deny` still ends the call. The repository's rules are deny and hold only: an allow there
 //! never reaches this list.
 //!
 //! With no policy files only the shipped defaults exist, and they are about tasks the owner did not start by
@@ -82,6 +86,9 @@ use crate::crew::approval::Call;
 use crate::crew::store::groups::normalize_repo_url;
 pub use rule::Origin;
 pub(crate) use rule::{Effect, Rule};
+
+/// The id of the hold hostd makes for a call when a policy file cannot be used.
+pub(crate) const UNREADABLE: &str = "policy.unreadable";
 
 /// The folder of the policy files under the crew store (`<hostd dir>/crew/`): it is not a crewmate.
 pub(crate) const DIR: &str = "policy";
@@ -185,7 +192,7 @@ impl Hit {
 
     pub(crate) fn unreadable(why: &[String]) -> Self {
         Self {
-            id: "policy.unreadable".into(),
+            id: UNREADABLE.into(),
             label: "A policy file cannot be read".into(),
             reason: format!(
                 "a policy file cannot be read ({}); every call waits for the owner until crew_policy_set writes it again",

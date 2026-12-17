@@ -33,6 +33,7 @@
 			}
 		}
 	],
+	"cmd_hostd_card_expired": "Nobody answered the request within {minutes} minutes ({card}), so the task ended. Run it again to ask once more.",
 	"cmd_hostd_check_fix": "Fix:",
 	"cmd_hostd_check_fix_asks": "asks first",
 	"cmd_hostd_check_fix_asks_ends": "asks first; ends the terminals above",

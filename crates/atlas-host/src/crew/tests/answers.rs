@@ -114,9 +114,13 @@ pub(super) struct Engine {
 
 impl Engine {
     pub(super) async fn omp(bin: &Path) -> Self {
+        Self::of("omp", bin).await
+    }
+
+    pub(super) async fn of(kind: &str, bin: &Path) -> Self {
         let lock = lock_agent_bin().await;
         crate::crew::engine::TEST_ENGINE_PROGRAM
-            .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
+            .set(Some((kind.into(), bin.to_string_lossy().into_owned())));
         Self { _lock: lock }
     }
 }
@@ -440,7 +444,7 @@ async fn two_answers_at_the_same_instant_deliver_one() {
 }
 
 /// POST `body` to the hook server of the hostd in `dir` and return the reply body.
-async fn post(dir: &Path, path: &str, body: Value) -> String {
+pub(super) async fn post(dir: &Path, path: &str, body: Value) -> String {
     post_with(dir, None, path, body).await
 }
 

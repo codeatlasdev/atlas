@@ -85,6 +85,7 @@ async fn turn(
         exec: &Exec::local(),
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await
 }
@@ -347,6 +348,7 @@ async fn fake_turn(
         exec: &Exec::local(),
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);

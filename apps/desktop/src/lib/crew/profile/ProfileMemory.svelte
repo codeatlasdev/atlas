@@ -7,6 +7,7 @@
 	import { addMemoryItem, editMemoryItem, memoryItems, type MemoryItem } from "#lib/crew/profile/memory.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
+	import MemorySize from "#lib/crew/settings/MemorySize.svelte";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -65,6 +66,7 @@
 		<p class="muted" role="alert">{m.crew_settings_memory_could_not_read({ error: settings.memoryError })}</p>
 	{:else}
 		<p class="muted">{m.crew_profile_learned_hint({ name: crewmate.name })}</p>
+		<MemorySize {settings} />
 		{#if items.length === 0}
 			<p class="muted">{m.crew_profile_learned_empty({ name: crewmate.name })}</p>
 		{/if}

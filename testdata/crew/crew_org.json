@@ -65,6 +65,12 @@
     "group": "group-atlas",
     "hook_task_unbound": true,
     "id": "crewmate-aria",
+    "memory": {
+      "archive_bytes": 0,
+      "bytes": 0,
+      "cap": 65536,
+      "over": false
+    },
     "mode": "bypass",
     "name": "Aria",
     "org": {

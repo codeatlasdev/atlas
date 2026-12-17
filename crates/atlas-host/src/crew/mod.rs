@@ -80,6 +80,7 @@ pub mod locate;
 pub mod mcp;
 pub mod mcp_exec;
 pub mod mcp_gate;
+pub(crate) mod memory;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;
@@ -563,6 +564,10 @@ pub(crate) async fn handle_coded(
             s::set_routines(hub, id, routines).map_err(Into::into)
         }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
+        HostCmd::CrewmateMemoryArchive { id } => {
+            approval::owner_only(origin, "archive a crewmate's memory")?;
+            s::archive_memory(hub, id, origin)
+        }
         _ => Err("not a crew command".into()),
     }
 }
@@ -654,7 +659,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         } => a::read(hub, Some(id), since, limit, kind),
         HostCmd::CrewAudit { since, limit, kind } => a::read(hub, None, since, limit, kind),
 
-        HostCmd::CrewmateMemory { id } => s::memory(hub, id),
+        HostCmd::CrewmateMemory { id, archive } => s::memory(hub, id, archive),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),

@@ -61,6 +61,8 @@ pub(crate) struct CrewHub {
     /// Senders for user-input actions keyed by task_id.
     pub(crate) action_waiters:
         parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<String>>>,
+    /// The tasks whose card ran out of time (`runner::cards`): set by the wait that ended, taken by the end of the task.
+    pub(crate) expired_cards: parking_lot::Mutex<std::collections::HashSet<String>>,
     /// The receivers of the waiters `expect_action` registered, until the runner takes them (`wait_action`).
     parked_rx: parking_lot::Mutex<
         std::collections::HashMap<String, tokio::sync::oneshot::Receiver<String>>,
@@ -173,6 +175,7 @@ impl CrewHub {
             github_connect_waiters: parking_lot::Mutex::new(vec![]),
             action_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
             parked_rx: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            expired_cards: Default::default(),
             reporters: parking_lot::Mutex::new(std::collections::HashMap::new()),
             tape: runner::Tape::default(),
             journal: Default::default(),

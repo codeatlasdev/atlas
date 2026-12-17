@@ -119,6 +119,38 @@ class LimitsFields extends StatelessWidget {
             onChanged();
           },
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(l.mobile_crew_limits_may_ask),
+          subtitle: Text(l.mobile_crew_limits_may_ask_hint),
+          value: draft.actionsOn,
+          onChanged: (v) {
+            draft.actionsOn = v;
+            onChanged();
+          },
+        ),
+        if (draft.actionsOn) ...[
+          const SizedBox(height: Space.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              number(
+                draft.cardTimeout,
+                l.mobile_crew_limits_card_timeout,
+                hint: l.mobile_crew_limits_card_timeout_default,
+              ),
+              const SizedBox(width: Space.md),
+              const Spacer(),
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            l.mobile_crew_limits_card_timeout_hint,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.faint),
+          ),
+        ],
       ],
     );
   }

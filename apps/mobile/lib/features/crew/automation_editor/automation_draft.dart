@@ -146,6 +146,10 @@ class AutomationDraft {
     missed = limits.missed;
     quietOk = limits.quietOk;
     session = ex?.session;
+    actionsOn = limits.actionsOn;
+    cardTimeout.text = limits.cardTimeoutMinutes == null
+        ? ''
+        : '${limits.cardTimeoutMinutes}';
   }
 
   final Trigger? existing;
@@ -192,6 +196,13 @@ class AutomationDraft {
   /// `fresh`, `continue` or null (as the crewmate), and whether the server takes it (`crew_session`).
   String? session;
   bool sessionEnabled = false;
+
+  /// May the agent ask a person (cards, questions)? Off: hostd tells it nobody answers.
+  bool actionsOn = true;
+
+  /// Minutes a card waits before it expires; empty is the server's default, `0` no limit of its own.
+  final cardTimeout = TextEditingController();
+
   int? _initialCooldownS;
   String _initialCooldownText = '';
 
@@ -210,6 +221,7 @@ class AutomationDraft {
     cooldownMinutes.dispose();
     maxPerHour.dispose();
     maxQueued.dispose();
+    cardTimeout.dispose();
   }
 
   /// A limit that is typed is a whole number of at least 1 (empty: none).
@@ -223,7 +235,16 @@ class AutomationDraft {
   bool get limitsValid =>
       _wholeOrEmpty(cooldownMinutes.text) &&
       _wholeOrEmpty(maxPerHour.text) &&
-      _wholeOrEmpty(maxQueued.text);
+      _wholeOrEmpty(maxQueued.text) &&
+      _zeroOrWholeOrEmpty(cardTimeout.text);
+
+  /// The card limit may also be `0` (no limit of its own).
+  static bool _zeroOrWholeOrEmpty(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return true;
+    final n = int.tryParse(t);
+    return n != null && n >= 0;
+  }
 
   /// Only a schedule or an interval has a missed-run policy.
   bool get hasMissedPolicy =>
@@ -251,6 +272,8 @@ class AutomationDraft {
       maxQueued: int.tryParse(maxQueued.text.trim()),
       missed: hasMissedPolicy ? missed : MissedPolicy.runOnce,
       quietOk: quietOk,
+      actionsOn: actionsOn,
+      cardTimeoutMinutes: int.tryParse(cardTimeout.text.trim()),
     );
   }
 

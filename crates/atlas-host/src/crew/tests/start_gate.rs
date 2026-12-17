@@ -890,7 +890,8 @@ fn limit_triggers() -> Value {
          "prompt": "Review the open PRs.", "tz": "America/Sao_Paulo",
          "missed": "catch_up", "cooldown_s": 3600},
         {"id": "watch", "kind": {"type": "interval", "every_secs": 300}, "enabled": true,
-         "prompt": "Check the deploy.", "max_per_hour": 6, "max_queued": 2, "quiet_ok": true, "missed": "skip"},
+         "prompt": "Check the deploy.", "max_per_hour": 6, "max_queued": 2, "quiet_ok": true, "missed": "skip",
+         "actions": false, "card_timeout_minutes": 10},
         {"id": "hook", "kind": {"type": "webhook", "token": "tok-fixture"}, "enabled": true,
          "prompt": "Handle {{event}}.", "cooldown_s": 60, "max_per_hour": 30},
         {"id": "plain", "kind": {"type": "interval", "every_secs": 3600}, "enabled": true, "prompt": "No limits."},
@@ -934,6 +935,8 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
         "max_queued",
         "missed",
         "quiet_ok",
+        "actions",
+        "card_timeout_minutes",
     ] {
         assert!(
             plain.get(key).is_none(),
@@ -956,8 +959,17 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
     assert_eq!(after.triggers[1].gate.max_per_hour, Some(6));
     assert_eq!(after.triggers[1].gate.max_queued, Some(2));
     assert!(after.triggers[1].gate.quiet_ok);
+    assert_eq!(after.triggers[1].gate.actions, Some(false));
+    assert_eq!(after.triggers[1].gate.card_timeout_minutes, Some(10));
     let mut bare = triggers.clone();
-    for k in ["max_per_hour", "max_queued", "quiet_ok", "missed"] {
+    for k in [
+        "max_per_hour",
+        "max_queued",
+        "quiet_ok",
+        "missed",
+        "actions",
+        "card_timeout_minutes",
+    ] {
         bare[1][k] = Value::Null;
     }
     r.set_triggers(&id, bare).await;

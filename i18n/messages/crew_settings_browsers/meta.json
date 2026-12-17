@@ -1,0 +1,17 @@
+{
+	"crew_settings_browsers_row_address_hint": "Hint under the admin SSH address field of a crew server's capture browsers row. \"crew user\" is the unix user that runs the crew.",
+	"crew_settings_browsers_row_admin_ssh_address": "Accessible name (aria-label, read by screen readers) of a <input> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_asking_the_server": "Text in a <span> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_check": "Button of the capture browsers row: asks the crew server what is installed.",
+	"crew_settings_browsers_row_checking": "Label of the Check button, and of the Telegram row, while the crew server answers.",
+	"crew_settings_browsers_row_cost": "Second sentence of the description of the capture browsers row: what the install costs.",
+	"crew_settings_browsers_row_could_not_save_the_address": "Paragraph in a <p> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). {saveError} is cb.saveError. Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_install": "Button of the capture browsers row: installs Chromium and WebKit on the crew server.",
+	"crew_settings_browsers_row_install_log": "Accessible name of the output box of the browsers install.",
+	"crew_settings_browsers_row_installed_chromium_and_webkit_are": "Text in a <span> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_installing": "Label of the Install button while the install runs.",
+	"crew_settings_browsers_row_missing_pieces": "Accessible name (aria-label, read by screen readers) of a <ul> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_screenshots_for_ui_work": "label prop of a <Row> component, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_sudo_password": "Placeholder of the field of a <input> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_browsers_row_why": "First sentence of the description of the capture browsers row: why the browsers are offered. Shown with the cost sentence after it (the onboarding step shows the same text from crew/browsers.ts). i18n-allow dnt:build"
+}

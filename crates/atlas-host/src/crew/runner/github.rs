@@ -80,12 +80,17 @@ pub(super) async fn wait_for_github_connect(
     if is_github_logged_in().await {
         return WaitResult::Connected;
     }
-    let deadline = tokio::time::Instant::now() + TASK_TIMEOUT;
+    // A task nobody is watching gives up on its card sooner (`cards`).
+    let limit = super::cards::timeout_of(hub, crewmate_id, task_id);
+    let deadline = tokio::time::Instant::now() + limit.unwrap_or(TASK_TIMEOUT);
     loop {
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
         hub.crew.github_connect_waiters.lock().push(tx);
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
+            if limit.is_some() {
+                super::cards::mark_expired(hub, task_id);
+            }
             return WaitResult::Timeout;
         }
         let _ = tokio::time::timeout(remaining.min(Duration::from_secs(30)), rx).await;

@@ -1,5 +1,10 @@
 {
+	"mobile_crew_limits_card_timeout": "Pedidos sem resposta expiram (min)",
+	"mobile_crew_limits_card_timeout_default": "30",
+	"mobile_crew_limits_card_timeout_hint": "Se ninguém responder a tempo, a tarefa termina e o crewmate segue em frente; você a encontra entre as tarefas com falha. 0 espera tanto quanto qualquer pedido.",
 	"mobile_crew_limits_cooldown": "Intervalo entre execuções (minutos)",
+	"mobile_crew_limits_may_ask": "Deixar o agente me perguntar",
+	"mobile_crew_limits_may_ask_hint": "Desligue em uma rotina que ninguém acompanha: o agente é avisado de que ninguém vai responder e decide sozinho.",
 	"mobile_crew_limits_missed": "Após inatividade",
 	"mobile_crew_limits_missed_catch_up": "Executar cada perdida",
 	"mobile_crew_limits_missed_run_once": "Executar uma vez",

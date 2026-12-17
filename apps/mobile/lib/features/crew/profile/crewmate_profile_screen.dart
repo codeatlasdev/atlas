@@ -533,7 +533,17 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                         ProfileRow(
                           icon: Icons.auto_stories_outlined,
                           label: 'Memory',
-                          trailingText: 'View / Edit',
+                          trailingText: crewmate.memoryBytes == null
+                              ? 'View / Edit'
+                              : crewmate.memoryOver
+                              ? context.l10n
+                                    .mobile_crew_settings_memory_notes_over(
+                                      (crewmate.memoryBytes! / 1024).round(),
+                                    )
+                              : context.l10n
+                                    .mobile_crew_settings_memory_notes_size(
+                                      (crewmate.memoryBytes! / 1024).round(),
+                                    ),
                           onTap: _editMemory,
                         ),
                       ],

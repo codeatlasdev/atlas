@@ -668,6 +668,14 @@
       "required": []
     },
     "crewmate_memory": {
+      "optional": [
+        "archive"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "crewmate_memory_archive": {
       "optional": [],
       "required": [
         "id"

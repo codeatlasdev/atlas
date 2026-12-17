@@ -15,8 +15,13 @@ use crate::server::Hub;
 pub(super) struct Prepared {
     /// Where the agent works.
     pub work_dir: String,
-    /// The full instructions, task included.
+    /// The full instructions, task included: what an agent that takes no system prompt of its own is given.
     pub prompt: String,
+    /// The standing rules apart from the request (`prompt` is `standing` followed by `request`): for an engine that takes a
+    /// system prompt (`engine::takes_system_prompt`), `standing` goes there and only `request` is the conversation, so a
+    /// compaction summary never turns a rule into something the user said.
+    pub standing: String,
+    pub request: String,
 }
 
 /// Everything both runners do before the agent starts: wait for GitHub when the project needs a
@@ -66,13 +71,17 @@ pub(super) async fn prepare_task(
                 return None;
             }
             WaitResult::Timeout => {
-                finish_task(
-                    hub,
-                    crewmate,
-                    task,
-                    Err("timed out waiting for GitHub connection".into()),
-                    vec![],
-                );
+                if super::cards::take_expired(hub, &task.id) {
+                    super::cards::expired(hub, crewmate, task);
+                } else {
+                    finish_task(
+                        hub,
+                        crewmate,
+                        task,
+                        Err("timed out waiting for GitHub connection".into()),
+                        vec![],
+                    );
+                }
                 triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
                 return None;
             }
@@ -90,6 +99,8 @@ pub(super) async fn prepare_task(
     };
     // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
     let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
+    // A memory past the cap is moved down before the prompt tells the agent to read it (#1066).
+    crate::crew::memory::tidy(hub, crewmate, task);
     let memory = hub.crew.store.memory_path(&crewmate.id);
     // What the crew knows (organization memory): chosen now, quoted, cut to a budget. A retraction applies from the next
     // task's start; the audit says what this one was shown.
@@ -175,8 +186,14 @@ pub(super) async fn prepare_task(
         task.tz.as_deref(),
         hub.crew.store.instructions_of(&crewmate.id).as_deref(),
         super::org_block::block(&hub.crew.store, crewmate).as_deref(),
+        super::cards::prompt_note(hub, &crewmate.id, task),
     );
-    Some(Prepared { work_dir, prompt })
+    Some(Prepared {
+        work_dir,
+        prompt: format!("{}{}", prompt.0, prompt.1),
+        standing: prompt.0,
+        request: prompt.1,
+    })
 }
 
 /// What a follow-up is told before its request (`runner::follow_up::block`); empty for any other task. A follow-up of a task that is
@@ -457,7 +474,8 @@ fn task_prompt(
     tz: Option<&str>,
     group_instructions: Option<&str>,
     org: Option<&str>,
-) -> String {
+    cards: Option<super::cards::Note>,
+) -> (String, String) {
     let project = match &crewmate.project {
         Some(ProjectRef::Git { url, branch }) => format!(
             "Your project is {url}{b}, already checked out in {work_dir}, your working directory. Work there.\n",
@@ -483,31 +501,58 @@ fn task_prompt(
     .flatten()
     .collect::<Vec<_>>()
     .join("\n\n");
-    format!(
-        "You are {name}. {role}\n\
-         You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
+    // What the agent may ask a person (`runner::cards`): the instruction, unless its automation said nobody answers.
+    let asking = match cards {
+        Some(super::cards::Note::Nobody) => format!("{}\n", super::cards::NOBODY_ANSWERS),
+        limited => format!("{ASK_INSTRUCTION}{}", limited_note(limited)),
+    };
+    // What stays the same for every task and is a rule, not the request (where the agent runs, how to keep its memory, how to
+    // ask a person): `Prepared::standing`. The rest is who it is, where it works and the task.
+    let standing = format!(
+        "You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \
          what is checked out there, and you never ask for it to be mounted or shared.\n\
+         Keep your memory file short, in sections that each start with a markdown heading (`## `): past {cap} KiB hostd \
+         moves its oldest sections out of the file.\n\
+         Never use emojis in replies.\n\
+         {asking}",
+        cap = crate::crew::memory::CAP_BYTES / 1024,
+    );
+    let request = format!(
+        "You are {name}. {role}\n\
          {project}\
          Your memory file is {mem}. Read it first. When you learn something durable \
          about this work or this user, append it there.\n\
          {knowledge}\
          {tz_line}\
-         Never use emojis in replies.\n\
-         If you need the user to do something (connect to GitHub, provide a secret, answer a \
-         question, make a choice, sign in to a service, or set up an automation), do not refuse \
-         and do not ask for keys or tokens in prose. Instead, end your turn with exactly one line:\n\
-         ATLAS_ACTION: {{\"kind\":\"<kind>\", ...}}\n\
-         Supported kinds: connect_github {{reason}}, provide_secret {{name, label, reason}}, \
-         input {{label, reason, placeholder?}}, choose {{question, options:[...]}}, \
-         sign_in_engine {{engine}}, \
-         add_trigger {{trigger: {{type, ...}}, prompt, reason}} \
-         (trigger types: schedule {{cron}}, interval {{every_secs}}, github {{repo, events}}, \
-         file {{path, glob?}}, crewmate {{from_crewmate, on}}, service {{project_dir, service, on}}; \
-         cron is in the user's local time when tz is known).\n\
          Task: {prompt}",
         name = crewmate.name,
         mem = memory.display(),
-    )
+    );
+    (standing, request)
+}
+
+/// Asking a person: how an agent says it needs one.
+const ASK_INSTRUCTION: &str = "If you need the user to do something (connect to GitHub, provide a secret, answer a \
+question, make a choice, sign in to a service, or set up an automation), do not refuse \
+and do not ask for keys or tokens in prose. Instead, end your turn with exactly one line:\n\
+ATLAS_ACTION: {\"kind\":\"<kind>\", ...}\n\
+Supported kinds: connect_github {reason}, provide_secret {name, label, reason}, \
+input {label, reason, placeholder?}, choose {question, options:[...]}, \
+sign_in_engine {engine}, \
+add_trigger {trigger: {type, ...}, prompt, reason} \
+(trigger types: schedule {cron}, interval {every_secs}, github {repo, events}, \
+file {path, glob?}, crewmate {from_crewmate, on}, service {project_dir, service, on}; \
+cron is in the user's local time when tz is known).\n";
+
+/// What an automation's task is told on top of [`ASK_INSTRUCTION`] when a card of it expires.
+fn limited_note(note: Option<super::cards::Note>) -> String {
+    match note {
+        Some(super::cards::Note::Limited(minutes)) => format!(
+            "An automation started this task and nobody is watching it: ask only when you cannot go on without the \
+             answer. A card nobody answers within {minutes} minutes ends the task.\n"
+        ),
+        _ => String::new(),
+    }
 }
 
 /// The per-agent env overrides of `<dir>/agent-env/<agent>.env` (`KEY=VALUE` lines; `#` comments and

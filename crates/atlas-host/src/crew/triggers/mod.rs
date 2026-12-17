@@ -56,6 +56,14 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
     if t.gate.max_queued == Some(0) {
         return Err("max_queued must be at least 1".into());
     }
+    if let Some(n) = t.gate.card_timeout_minutes
+        && n > crate::crew::store::MAX_CARD_TIMEOUT_MINUTES
+    {
+        return Err(format!(
+            "card_timeout_minutes is 0 (no expiry of its own) to {} (a week)",
+            crate::crew::store::MAX_CARD_TIMEOUT_MINUTES
+        ));
+    }
     if t.gate.missed.is_some()
         && !matches!(
             &t.kind,

@@ -106,6 +106,7 @@ async fn turn(kind: &str, stream: &str, then: &str, session: CrewmateSession) ->
         mcp: &[],
         health: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);

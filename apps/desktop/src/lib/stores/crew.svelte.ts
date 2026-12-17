@@ -86,6 +86,7 @@ import type {
 	CrewmateSelection,
 	CrewmateTask,
 	CrewmateUsageRecord,
+	MemoryInfo,
 	PermissionMode,
 	Routine,
 	SessionMode,
@@ -1036,13 +1037,34 @@ class CrewStore {
 
 	// ─── memory ───────────────────────────────────────────────────────────────
 
-	async getMemory(): Promise<string> {
+	/** The notes and, from a server that reports it, their size against the cap. */
+	async getMemory(): Promise<{ text: string; info: MemoryInfo | null }> {
+		if (!this.selected) return { text: "", info: null };
+		const r = await hostCall<{ text: string; memory?: MemoryInfo }>("crewmate_memory", {
+			...hostArgs(this.selected.hostKey),
+			id: this.selected.crewmateId,
+		});
+		return { text: r.text ?? "", info: r.memory ?? null };
+	}
+
+	/** What hostd moved out of the notes so far (`memory.archive.md`). */
+	async getMemoryArchive(): Promise<string> {
 		if (!this.selected) return "";
 		const r = await hostCall<{ text: string }>("crewmate_memory", {
 			...hostArgs(this.selected.hostKey),
 			id: this.selected.crewmateId,
+			archive: true,
 		});
 		return r.text ?? "";
+	}
+
+	/** Move the oldest sections of the notes to the archive; `moved_bytes` is how much went. Refused while a task runs (`crew.memory.busy`). */
+	async archiveMemory(): Promise<{ moved_bytes: number; kept_bytes: number; archive_bytes: number }> {
+		if (!this.selected) return { moved_bytes: 0, kept_bytes: 0, archive_bytes: 0 };
+		return hostCall("crewmate_memory_archive", {
+			...hostArgs(this.selected.hostKey),
+			id: this.selected.crewmateId,
+		});
 	}
 
 	async setMemory(text: string): Promise<void> {

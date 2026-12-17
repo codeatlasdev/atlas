@@ -1,0 +1,17 @@
+{
+  "omp": "v19.7.0, real binary, `omp --mode rpc --no-tools --no-extensions --append-system-prompt <text> [--resume <session file>]`, one `prompt` RPC per run",
+  "first_run": {
+    "append_system_prompt": "Standing rule: the secret color is BLUE-1.",
+    "prompt": "Say OK and nothing else.",
+    "assistant": "OK",
+    "session_file_entry": "custom committed-head {version, modelKey, systemPrompt: [... the appended rule ...]}"
+  },
+  "resumed_run": {
+    "append_system_prompt": "Standing rule: the secret color is RED-2.",
+    "prompt": "What is the secret color from your standing rules? Reply with the word only.",
+    "assistant": "BLUE-1"
+  },
+  "honoured_in_a_new_session": true,
+  "new_append_applies_on_resume": false,
+  "note": "The color is nowhere in the conversation, only in the system prompt omp committed to the session when it began: a flag given at --resume does not replace it. A crewmate's omp session lives for months and the rules differ per task, so hostd does not use the flag for omp."
+}

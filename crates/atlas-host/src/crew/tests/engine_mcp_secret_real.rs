@@ -252,6 +252,7 @@ impl Setup {
             exec: &exec,
             text: None,
             agui_dir: None,
+            standing: "",
         })
         .await;
         crate::crew::engine::launch::TEST_MCP_SERVER.set(None);
@@ -1092,6 +1093,7 @@ async fn approval_turn(atlas: PathBuf, hook: Hook) -> Approval {
         exec: &exec,
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     crate::crew::engine::launch::TEST_ATLAS_EXE.set(None);

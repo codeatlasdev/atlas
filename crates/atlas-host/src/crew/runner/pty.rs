@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::action::{
-    answer_accepted, continuation_prompt, finish_unanswered, park_task, parse_atlas_action_for,
-    resolve_action, visible_reply,
+    answer_accepted, continuation_prompt, finish_unanswered, park_task, resolve_action,
+    visible_reply,
 };
 use super::gate::{Gate, gate_success};
 use super::outcome::{audit_task, broadcast_task, finish_task, persist, wait_for_outcome};
@@ -70,6 +70,7 @@ pub(super) async fn run_one_pty(
     let Some(Prepared {
         work_dir,
         prompt: full_prompt,
+        ..
     }) = prepared
     else {
         if let Some(agent) = adopted {
@@ -131,10 +132,8 @@ pub(super) async fn run_one_pty(
     let resumed_card = rewaiting.is_some();
     // Check for ATLAS_ACTION in a successful result (or the card the task was waiting on).
     if let Ok(result_text) = &outcome
-        && let Some(action) = rewaiting.or_else(|| {
-            let authors = hub.crew.store.crewmate_authors(&crewmate.id);
-            parse_atlas_action_for(result_text, authors.as_deref())
-        })
+        && let Some(action) =
+            rewaiting.or_else(|| super::cards::parse(hub, crewmate, &task, result_text))
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
         // Full bypass answers the agent's question at once (a card parked before it was switched on keeps waiting).

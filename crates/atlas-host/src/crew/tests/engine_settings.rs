@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, lock_agent_bin};
+use super::fixture::{daemon, fake_agent, lock_agent_bin, wait_task_state};
 use super::permissions::{Rig, rig};
 use super::secrets::task;
 use crate::crew::engine::tests::claude_settings_tests::{FakeApi, STUB, installed};
@@ -85,6 +85,7 @@ async fn turn(
         exec: &Exec::local(),
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await
 }
@@ -347,6 +348,7 @@ async fn fake_turn(
         exec: &Exec::local(),
         text: None,
         agui_dir: None,
+        standing: "",
     })
     .await;
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
@@ -649,4 +651,100 @@ async fn the_real_omp_runs_a_resumed_session_at_the_level_set_for_the_crewmate()
         recorded(&requests)
     );
     assert!(notes.lock().unwrap().is_empty());
+}
+
+// #1065 for omp: omp honours `--append-system-prompt` in a session it starts and keeps that system prompt for good, ignoring a
+// new one on `--resume` (`engine/testdata/omp_append_system_prompt.json`). So a task whose first turn opens a session takes its
+// standing rules there and only the request as the conversation, where a compaction summary cannot restate them; a task that
+// starts on an earlier task's conversation (`session: continue`) gets them in its prompt, since that session's system prompt
+// is the earlier task's.
+#[tokio::test(flavor = "multi_thread")]
+async fn omp_takes_the_rules_as_a_system_prompt_only_in_a_session_its_task_starts() {
+    if !have_node() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let script = tmp.path().join("fake_omp_settings.mjs");
+    std::fs::write(&script, FAKE_OMP).unwrap();
+    let log = tmp.path().join("omp.log");
+    let bin = fake_agent(
+        tmp.path(),
+        "omp",
+        &format!(
+            "FAKE_OMP_LOG='{}' exec node '{}' \"$@\"",
+            log.display(),
+            script.display()
+        ),
+    );
+    let _lock = lock_agent_bin().await;
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
+    let rig = rig("omp", "bypass").await;
+    let send = |prompt: &'static str| {
+        let (client, id) = (&rig.client, &rig.id);
+        async move {
+            let v = client
+                .call(
+                    "crewmate_task",
+                    json!({"id": id, "prompt": prompt, "source": "desktop"}),
+                )
+                .await
+                .unwrap();
+            let t = v["task"]["id"].as_str().unwrap().to_string();
+            wait_task_state(client, id, &t, "done", atlas_core::scaling::HANG).await;
+        }
+    };
+    send("first").await;
+    rig.client
+        .call(
+            "crewmate_update",
+            json!({"id": rig.id, "session": "continue"}),
+        )
+        .await
+        .unwrap();
+    send("second").await;
+
+    const RULE: &str = "Never use emojis";
+    let log = recorded(&log);
+    let argvs: Vec<Vec<String>> = log
+        .iter()
+        .filter_map(|l| l["argv"].as_array())
+        .map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect())
+        .collect();
+    let prompts: Vec<&str> = log
+        .iter()
+        .filter(|l| l["cmd"]["type"] == "prompt")
+        .map(|l| l["cmd"]["message"].as_str().unwrap())
+        .collect();
+    assert_eq!((argvs.len(), prompts.len()), (2, 2), "{log:?}");
+    let appended = |argv: &[String]| {
+        argv.iter()
+            .position(|a| a == "--append-system-prompt")
+            .map(|i| argv[i + 1].clone())
+    };
+
+    // The first task opens a session: the rules go into its system prompt, the conversation is the request alone.
+    let system = appended(&argvs[0]).unwrap_or_else(|| panic!("{:?}", argvs[0]));
+    assert!(system.contains(RULE), "{system}");
+    assert!(!argvs[0].iter().any(|a| a == "--resume"));
+    assert!(
+        prompts[0].contains("first") && !prompts[0].contains(RULE),
+        "{}",
+        prompts[0]
+    );
+
+    // The second carries the first one's conversation on: its system prompt is the first task's, so the rules are in the prompt.
+    assert!(argvs[1].iter().any(|a| a == "--resume"), "{:?}", argvs[1]);
+    assert_eq!(
+        appended(&argvs[1]),
+        None,
+        "omp ignores it on --resume: {:?}",
+        argvs[1]
+    );
+    assert!(
+        prompts[1].contains("second") && prompts[1].contains(RULE),
+        "{}",
+        prompts[1]
+    );
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }

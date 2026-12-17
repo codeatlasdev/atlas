@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { engineWithModel, modelEditable } from "./engine.ts";
+import { effectiveThinking, engineWith, modelEditable, thinkingClamped, thinkingLevels } from "./engine.ts";
 import { addMemoryItem, editMemoryItem, memoryItems } from "./memory.ts";
 import { checkName } from "./name.ts";
 import { parsePhones } from "./reach.ts";
@@ -54,17 +54,59 @@ describe("memory lines", () => {
 });
 
 describe("engine model", () => {
-	test("only the engines hostd writes a model for take one", () => {
-		expect(modelEditable({ agent: "codex" })).toBe(true);
-		expect(modelEditable({ agent: "opencode" })).toBe(true);
-		expect(modelEditable({ agent: "claude" })).toBe(false);
-		expect(modelEditable({ agent: "omp" })).toBe(false);
+	test("the engines hostd applies a model for take one", () => {
+		for (const agent of ["codex", "opencode", "claude", "omp"]) expect(modelEditable({ agent })).toBe(true);
 		expect(modelEditable({ agent: "x", engine: { kind: "codex" } })).toBe(true);
+		expect(modelEditable({ agent: "my-agent" })).toBe(false);
 	});
 	test("a blank model clears it and the provider stays", () => {
 		const c = { agent: "opencode", engine: { kind: "opencode", provider: "p", base_url: "u", model: "m" } };
-		expect(engineWithModel(c, "")).toEqual({ kind: "opencode", provider: "p", base_url: "u" });
-		expect(engineWithModel({ agent: "codex" }, "gpt-5")).toEqual({ kind: "codex", model: "gpt-5" });
+		expect(engineWith(c, { model: "" })).toEqual({ kind: "opencode", provider: "p", base_url: "u" });
+		expect(engineWith({ agent: "codex" }, { model: " gpt-5 " })).toEqual({ kind: "codex", model: "gpt-5" });
+	});
+});
+
+describe("engine thinking level (#1064)", () => {
+	const omp = {
+		agent: "omp",
+		engine: {
+			kind: "omp",
+			model: "m",
+			thinking: "low",
+			model_roles: { smol: "p/x" },
+			compaction_threshold_tokens: 70000,
+			thinking_levels: ["off", "low", "high"],
+			effective: { thinking: "low" },
+			observed: { thinking: "low" },
+		},
+	};
+	test("a new level keeps every other setting and sends nothing hostd computes", () => {
+		expect(engineWith(omp, { thinking: "high" })).toEqual({
+			kind: "omp",
+			model: "m",
+			thinking: "high",
+			model_roles: { smol: "p/x" },
+			compaction_threshold_tokens: 70000,
+		});
+	});
+	test("editing the model keeps the level, and a blank level goes back to the engine's default", () => {
+		expect(engineWith(omp, { model: "n" }).thinking).toBe("low");
+		expect(engineWith(omp, { thinking: "" })).not.toHaveProperty("thinking");
+	});
+	test("the words and the level shown come from the list", () => {
+		expect(thinkingLevels(omp)).toEqual(["off", "low", "high"]);
+		expect(thinkingLevels({ engine: { kind: "opencode" } })).toEqual([]);
+		expect(effectiveThinking(omp)).toBe("low");
+		expect(effectiveThinking({})).toBeUndefined();
+	});
+	test("a level the engine ran differently is told, 'auto' never is", () => {
+		const e = (thinking, observed) => ({
+			engine: { kind: "omp", thinking, observed: { thinking: observed } },
+		});
+		expect(thinkingClamped(e("xhigh", "high"))).toBe(true);
+		expect(thinkingClamped(e("high", "high"))).toBe(false);
+		expect(thinkingClamped(e("auto", "medium"))).toBe(false);
+		expect(thinkingClamped({ engine: { kind: "omp", thinking: "low" } })).toBe(false);
 	});
 });
 

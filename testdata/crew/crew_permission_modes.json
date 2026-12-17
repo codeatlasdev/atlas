@@ -44,7 +44,14 @@
     "approval": "auto",
     "approval_supported": true,
     "engine": {
-      "kind": "claude"
+      "kind": "claude",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
@@ -53,6 +60,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",
@@ -63,7 +71,14 @@
     "approval": "ask",
     "approval_supported": true,
     "engine": {
-      "kind": "claude"
+      "kind": "claude",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
@@ -72,6 +87,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",
@@ -82,7 +98,14 @@
     "approval": "auto",
     "approval_supported": true,
     "engine": {
-      "kind": "claude"
+      "kind": "claude",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
@@ -91,6 +114,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",
@@ -110,6 +134,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",
@@ -144,7 +169,14 @@
     "approval": "ask",
     "approval_supported": true,
     "engine": {
-      "kind": "claude"
+      "kind": "claude",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     "hook_task_unbound": true,
     "id": "crewmate-fixture",
@@ -153,6 +185,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": false,
     "state": "idle",
     "status": "active",

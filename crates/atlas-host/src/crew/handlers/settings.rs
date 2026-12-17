@@ -81,6 +81,7 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
                     last_fired: r.last_run,
                     tz: None,
                     next_fire: None,
+                    session: None,
                     gate: Default::default(),
                 });
             }
@@ -143,9 +144,15 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             if let Some(o) = v.as_object_mut() {
                 o.retain(|k, val| !(GATE_KEYS.contains(&k.as_str()) && val.is_null()));
             }
+            // The session rule is not a limit but travels the same way: an editor from before it does not send it, and an edit
+            // that does not mention it keeps what is stored; `null` clears it (the automation follows its crewmate again).
+            let mentions_session = v.get("session").is_some();
             let mut t: Trigger =
                 serde_json::from_value(v).map_err(|e| format!("invalid trigger: {e}"))?;
             if let Some(ot) = old_triggers.iter().find(|ot| ot.id == t.id) {
+                if !mentions_session {
+                    t.session = ot.session;
+                }
                 if !mentions_limits {
                     t.gate = ot.gate.clone();
                 } else if !mentions_queued {
@@ -159,6 +166,16 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
                     && ot.gate == t.gate
                     && serde_json::to_value(&ot.kind).ok() == serde_json::to_value(&t.kind).ok()
             });
+            let session_changed = old_triggers
+                .iter()
+                .find(|ot| ot.id == t.id)
+                .is_none_or(|ot| ot.session != t.session);
+            if let (true, Some(mode)) = (session_changed, t.session) {
+                crate::crew::runner::session_check(
+                    crewmate.engine.as_ref().map(|e| e.kind.as_str()),
+                    mode,
+                )?;
+            }
             if !unchanged {
                 // Validate tz before anything else.
                 if let Some(tz_str) = &t.tz {

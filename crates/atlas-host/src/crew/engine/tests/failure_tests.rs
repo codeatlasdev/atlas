@@ -85,6 +85,7 @@ async fn turn(kind: &str, stream: &str, then: &str, session: CrewmateSession) ->
         provider: None,
         base_url: None,
         model: None,
+        settings: Default::default(),
     };
     let result = run_turn(TurnCtx {
         engine: &engine,
@@ -123,6 +124,7 @@ fn resuming() -> CrewmateSession {
         session_id: Some("11111111-1111-4111-8111-111111111111".into()),
         session_file: None,
         created_at: 1,
+        fork: false,
     }
 }
 

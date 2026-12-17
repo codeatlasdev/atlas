@@ -432,6 +432,7 @@ mod tests {
             provider: Some("p".into()),
             base_url: Some("https://x.example/v1".into()),
             model: Some("gpt \"x\"".into()),
+            settings: Default::default(),
         };
         let t = config_toml(&e);
         assert!(t.contains("model = \"gpt \\\"x\\\"\"\n"), "{t}");
@@ -461,6 +462,7 @@ mod tests {
             provider: None,
             base_url: None,
             model: Some("  ".into()),
+            settings: Default::default(),
         });
         assert!(
             !bare.contains("model") && !bare.contains("openai_base_url"),
@@ -475,6 +477,7 @@ mod tests {
             provider: None,
             base_url: None,
             model: Some(model.into()),
+            settings: Default::default(),
         }
     }
 

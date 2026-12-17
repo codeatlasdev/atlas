@@ -48,7 +48,17 @@
     "approval": "auto",
     "approval_supported": true,
     "engine": {
-      "kind": "omp"
+      "kind": "omp",
+      "thinking_levels": [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "auto"
+      ]
     },
     "hook_task_unbound": true,
     "id": "0123456789abcdef",
@@ -63,6 +73,7 @@
     "queued": 0,
     "role": "r",
     "routines": [],
+    "session": "fresh",
     "spoken_replies": true,
     "state": "idle",
     "status": "active",

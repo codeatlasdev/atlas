@@ -398,6 +398,7 @@ async fn a_session_another_task_has_is_not_taken_from_the_plugin() {
                 session_id: Some(stored.clone()),
                 session_file: None,
                 created_at: 1,
+                fork: false,
             },
         )
         .unwrap();
@@ -419,6 +420,7 @@ async fn a_session_another_task_has_is_not_taken_from_the_plugin() {
             session_id: Some(returned.clone()),
             session_file: None,
             created_at: 1,
+            fork: false,
         },
     );
     assert_eq!(named("TASK-B", &returned), Err("another_tasks_session"));

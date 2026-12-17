@@ -272,6 +272,7 @@ mod tests {
                 spoken_replies: false,
                 created_at: 0,
                 name_changed_at: None,
+                session: Default::default(),
             })
             .unwrap();
         let hooks = TaskHooks::default();

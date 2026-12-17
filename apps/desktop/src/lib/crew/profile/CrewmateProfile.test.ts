@@ -257,9 +257,63 @@ describe("the model", () => {
 		]);
 	});
 
-	test("an engine that chooses its own model offers no field", async () => {
-		const t = await open({ agent: "claude" });
+	test("an agent that is not built in offers no model field", async () => {
+		const t = await open({ agent: "my-agent" });
 		expect(field(t, "Model")).toBeNull();
+	});
+});
+
+describe("the thinking level (#1064)", () => {
+	const omp = {
+		agent: "omp",
+		engine: {
+			kind: "omp",
+			model: "m",
+			thinking: "low",
+			compaction_threshold_tokens: 70000,
+			thinking_levels: ["off", "low", "high"],
+			effective: { thinking: "low" },
+			observed: { thinking: "low" },
+		},
+	};
+
+	test("it shows the level the crewmate runs at and saves a new one with the rest of the engine, not what the list computes", async () => {
+		const t = await open(omp);
+		const select = field(t, "Thinking level");
+		expect([...select.options].map((o) => o.value)).toEqual(["", "off", "low", "high"]);
+		expect(select.value).toBe("low");
+		expect(t.textContent).toContain("Running at low.");
+		select.value = "high";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await settle();
+		expect(updates()).toEqual([
+			{
+				cmd: "crewmate_update",
+				args: {
+					host: HOST,
+					id: "c1",
+					engine: { kind: "omp", model: "m", thinking: "high", compaction_threshold_tokens: 70000 },
+				},
+			},
+		]);
+	});
+
+	test("the engine's default clears the level, and a clamped level is told", async () => {
+		const t = await open({
+			...omp,
+			engine: { ...omp.engine, thinking: "high", observed: { thinking: "low" } },
+		});
+		expect(t.textContent).toContain("The engine runs it at low: its model does not take high.");
+		const select = field(t, "Thinking level");
+		select.value = "";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await settle();
+		expect(updates()[0].args.engine).not.toHaveProperty("thinking");
+	});
+
+	test("an engine with no level to set shows no row", async () => {
+		const t = await open({ agent: "opencode", engine: { kind: "opencode" } });
+		expect(field(t, "Thinking level")).toBeNull();
 	});
 });
 
@@ -350,5 +404,34 @@ describe("forgetting what it learned", () => {
 		await settle();
 		expect(t.querySelectorAll('[aria-label="Memory note"]')).toHaveLength(2);
 		expect(t.textContent).toContain("disk full");
+	});
+});
+
+describe("the conversation of its tasks (#1063)", () => {
+	const withCap = async (over = {}) => {
+		const t = await open(over);
+		crew.servers = [{ ...crew.servers[0], sessionCap: true }];
+		await settle();
+		return t;
+	};
+
+	test("a server that has the setting shows it and saves it with crewmate_update", async () => {
+		const t = await withCap({ agent: "claude", engine: { kind: "claude" }, session: "fresh" });
+		const select = field(t, "Conversation");
+		expect([...select.options].map((o) => o.value)).toEqual(["fresh", "continue"]);
+		expect(select.value).toBe("fresh");
+		select.value = "continue";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await settle();
+		expect(updates()).toEqual([
+			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", session: "continue" } },
+		]);
+	});
+
+	test("an older server, or an engine with no conversation to continue, shows nothing", async () => {
+		const old = await open({ agent: "claude", engine: { kind: "claude" } });
+		expect(field(old, "Conversation")).toBeNull();
+		const remote = await withCap({ agent: "x", engine: { kind: "agui" } });
+		expect(field(remote, "Conversation")).toBeNull();
 	});
 });

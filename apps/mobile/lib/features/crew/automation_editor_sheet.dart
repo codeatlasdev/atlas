@@ -14,6 +14,7 @@ import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/interval_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/limits_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/schedule_fields.dart';
+import 'package:atlas_mobile/features/crew/automation_editor/session_field.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/source_fields.dart';
 
 /// Show the automation editor sheet and return the resulting [Trigger], or null
@@ -23,6 +24,7 @@ Future<Trigger?> showAutomationEditor(
   Trigger? existing,
   required String crewmateName,
   bool limits = false,
+  bool session = false,
 }) {
   return showModalBottomSheet<Trigger>(
     context: context,
@@ -32,6 +34,7 @@ Future<Trigger?> showAutomationEditor(
       existing: existing,
       crewmateName: crewmateName,
       limits: limits,
+      session: session,
     ),
   );
 }
@@ -41,9 +44,13 @@ class _AutomationEditorSheet extends StatefulWidget {
     this.existing,
     required this.crewmateName,
     required this.limits,
+    required this.session,
   });
   final Trigger? existing;
   final bool limits;
+
+  /// The server has `crew_session` and the crewmate's engine keeps a conversation: the choice shows and is sent.
+  final bool session;
   final String crewmateName;
 
   @override
@@ -51,7 +58,8 @@ class _AutomationEditorSheet extends StatefulWidget {
 }
 
 class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
-  late final _draft = AutomationDraft(widget.existing);
+  late final _draft = AutomationDraft(widget.existing)
+    ..sessionEnabled = widget.session;
 
   @override
   void dispose() {
@@ -157,6 +165,10 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
             const SizedBox(height: Space.lg),
 
             // Limits, on a crew server that has them
+            if (widget.session) ...[
+              SessionField(draft: _draft, onChanged: _refresh),
+              const SizedBox(height: Space.lg),
+            ],
             if (widget.limits) ...[
               LimitsFields(draft: _draft, onChanged: _refresh),
               const SizedBox(height: Space.lg),

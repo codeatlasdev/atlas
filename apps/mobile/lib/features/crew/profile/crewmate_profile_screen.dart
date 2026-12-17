@@ -160,6 +160,11 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
   bool get _hasStartGate =>
       ref.read(hostInfoProvider(widget.device)).value?.hasStartGate ?? false;
 
+  /// The server keeps a conversation to continue for this crewmate (`crew_session`, an engine that has one): an automation can choose.
+  bool _canChooseSession(String? engineKind) =>
+      (ref.read(hostInfoProvider(widget.device)).value?.hasSession ?? false) &&
+      const {'claude', 'omp', 'codex', 'opencode'}.contains(engineKind);
+
   Future<void> _saveTriggers(List<Trigger> triggers) async {
     final mux = await _mux();
     if (mux == null) return;
@@ -175,6 +180,15 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       context,
       crewmateName: crewmateName,
       limits: _hasStartGate,
+      session: _canChooseSession(
+        ref
+            .read(crewProvider(widget.device))
+            .value
+            ?.crewmates
+            .where((b) => b.id == widget.crewmateId)
+            .firstOrNull
+            ?.engineKind,
+      ),
     );
     if (result == null) return;
     final crewmate = ref
@@ -194,6 +208,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       existing: trigger,
       crewmateName: crewmate.name,
       limits: _hasStartGate,
+      session: _canChooseSession(crewmate.engineKind),
     );
     if (result == null) return;
     await _saveTriggers([

@@ -9,7 +9,9 @@ use super::super::approval::owner_only;
 use super::super::spawn::provision::ProvClient;
 use super::super::spawn::validate::check_cwd;
 use super::super::store::org::OrgSnapshot;
-use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
+use super::super::store::{
+    CrewmateLook, EngineConfig, Mode, ProjectRef, SessionMode, TaskState, TriggerKind,
+};
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
 use crate::protocol::Failure;
@@ -115,6 +117,45 @@ fn crewmate_value(c: &Crewmate) -> Result<Value, String> {
     v["approval"] = json!(c.mode.legacy());
     v["spoken_replies"] = json!(c.spoken_replies);
     Ok(v)
+}
+
+/// What a client reads of a crewmate's engine (`crewmate_list`): its kind and what the owner set (model, thinking level, model
+/// roles, compaction threshold), `observed` (what the engine last said it ran the session at: omp's `get_state`), and
+/// `effective`: the setting when there is one, else what was observed (what the next turn runs at is the setting, which every
+/// turn applies to the session it runs in, a resumed one too). `thinking_levels` are the words the engine takes.
+fn engine_json(hub: &Hub, id: &str, engine: &EngineConfig) -> Value {
+    let mut v = json!({"kind": engine.kind});
+    if let Some(m) = &engine.model {
+        v["model"] = json!(m);
+    }
+    if let Some(t) = &engine.settings.thinking {
+        v["thinking"] = json!(t);
+    }
+    if !engine.settings.model_roles.is_empty() {
+        v["model_roles"] = json!(engine.settings.model_roles);
+    }
+    if let Some(n) = engine.settings.compaction_threshold_tokens {
+        v["compaction_threshold_tokens"] = json!(n);
+    }
+    let levels = crate::crew::engine::settings::thinking_levels(&engine.kind);
+    if !levels.is_empty() {
+        v["thinking_levels"] = json!(levels);
+    }
+    let seen = hub.crew.store.load_engine_observed(id).unwrap_or_default();
+    let mut effective = json!({});
+    if let Some(t) = engine.settings.thinking.as_ref().or(seen.thinking.as_ref()) {
+        effective["thinking"] = json!(t);
+    }
+    if let Some(m) = engine.model.as_ref().or(seen.model.as_ref()) {
+        effective["model"] = json!(m);
+    }
+    if effective.as_object().is_some_and(|o| !o.is_empty()) {
+        v["effective"] = effective;
+    }
+    if seen != Default::default() {
+        v["observed"] = json!(seen);
+    }
+    v
 }
 
 /// A task parked on a card of any kind (`waiting_action` with its action).
@@ -231,6 +272,8 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             "mode": b.mode,
             "approval": b.mode.legacy(),
             "spoken_replies": b.spoken_replies,
+            // `fresh` or `continue`: whether its tasks start a conversation of their own (#1063).
+            "session": b.session,
             "state": state,
             "queued": queued,
             // `active`, `paused` or `archived` (`status.json`): this crewmate only, apart from the server's `paused`.
@@ -322,7 +365,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::decides(&engine.kind);
-            v["engine"] = json!({"kind": engine.kind});
+            v["engine"] = engine_json(hub, &b.id, engine);
             v["approval_supported"] = json!(approval_supported);
         }
         // A warning for clients: this crewmate's engine cannot ask and the crew lets tasks that are not the owner's
@@ -433,11 +476,18 @@ pub(crate) fn create(
             if e.kind == d.kind && e.model.is_none() {
                 e.model = d.model.clone();
             }
+            // ... and its settings, when it names none of its own (#1064).
+            if e.kind == d.kind && e.settings.is_empty() {
+                e.settings = d.settings.clone();
+            }
             Some(e)
         }
         (None, Some(d)) => Some(d.clone()),
         (e, None) => e,
     };
+    if let Some(e) = &engine {
+        crate::crew::engine::settings::check(e)?;
+    }
     let from_default = approval.is_none() && defaults.mode.is_some();
     let approval = approval.or_else(|| defaults.mode.map(|m| m.as_str().to_string()));
     let mode = parse_mode(
@@ -501,6 +551,7 @@ pub(crate) fn create(
         spoken_replies: false,
         created_at: now_s(),
         name_changed_at: None,
+        session: Default::default(),
     };
     if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
         // Do not leave an account behind for a crewmate that was never saved.
@@ -576,11 +627,20 @@ pub(crate) fn update(
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
+    session: Option<SessionMode>,
     origin: &str,
 ) -> Result<Value, Failure> {
     // A crewmate edits its own name, role, look and replies; what it runs as, with what and where is the owner's.
-    if approval.is_some() || agent.is_some() || engine.is_some() || project.is_some() {
-        owner_only(origin, "change a crewmate's mode, agent, engine or project")?;
+    if approval.is_some()
+        || agent.is_some()
+        || engine.is_some()
+        || project.is_some()
+        || session.is_some()
+    {
+        owner_only(
+            origin,
+            "change a crewmate's mode, agent, engine, project or session",
+        )?;
     }
     let mut crewmate = hub
         .crew
@@ -617,6 +677,7 @@ pub(crate) fn update(
         crewmate.look = Some(l);
     }
     if let Some(e) = engine {
+        crate::crew::engine::settings::check(&e)?;
         crewmate.engine = Some(e);
     }
     match project {
@@ -648,6 +709,13 @@ pub(crate) fn update(
     }
     if let Some(sp) = spoken_replies {
         crewmate.spoken_replies = sp;
+    }
+    if let Some(mode) = session {
+        crate::crew::runner::session_check(
+            crewmate.engine.as_ref().map(|e| e.kind.as_str()),
+            mode,
+        )?;
+        crewmate.session = mode;
     }
     hub.crew
         .store
@@ -836,6 +904,7 @@ fn audit_changes(hub: &Hub, before: &Crewmate, after: &Crewmate) {
     audit("agent", json!(before.agent), json!(after.agent));
     audit("mode", json!(before.mode), json!(after.mode));
     audit("engine", json!(before.engine), json!(after.engine));
+    audit("session", json!(before.session), json!(after.session));
     audit("project", json!(before.project), json!(after.project));
     audit(
         "role_chars",

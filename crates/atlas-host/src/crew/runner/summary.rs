@@ -49,6 +49,7 @@ impl Health {
 
 /// `Ok(summary)` when the engine rewrote `text` shorter, `Ok(None)` when it answered and the rewrite is no help (empty or
 /// longer: the full reply is sent), `Err(why)` when it could not answer.
+#[allow(clippy::too_many_arguments)]
 async fn summarize(
     text: &str,
     engine_kind: &str,
@@ -57,6 +58,7 @@ async fn summarize(
     crewmate_dir: &std::path::Path,
     exec: &Exec,
     work_dir: &str,
+    roles: &BTreeMap<String, String>,
 ) -> Result<Option<String>, String> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
     let system = "Same language as the reply. \
@@ -71,6 +73,7 @@ async fn summarize(
         crewmate_dir,
         exec,
         work_dir,
+        roles,
     };
     match one.ask(&prompt, TIMEOUT).await {
         Ok(answer) => Ok(shorter(&answer, text)),
@@ -129,6 +132,11 @@ pub(super) async fn maybe_summarize(
         &runtime,
         &ctx.exec(),
         &ctx.work_dir(hub, &crewmate.id, task_id),
+        // The crewmate's own model roles: `pi/smol` is the role its owner pointed at a model (#1064).
+        crewmate
+            .engine
+            .as_ref()
+            .map_or(&BTreeMap::new(), |e| &e.settings.model_roles),
     )
     .await;
     // Every failure is logged and kept for `crew_settings_get`: a silent fallback hid for days that every summary timed out.
@@ -190,6 +198,7 @@ mod tests {
             crewmate_dir.path(),
             &Exec::local(),
             "/tmp",
+            &BTreeMap::new(),
         )
         .await;
         set_test_summarizer_bin(None);
@@ -409,6 +418,7 @@ mod tests {
             &crewmate_dir,
             &Exec::local(),
             work.to_str().unwrap(),
+            &Env::default(),
         )
         .await;
         assert_eq!(
@@ -442,6 +452,7 @@ mod tests {
             crewmate_dir.path(),
             &exec,
             rig.work().to_str().unwrap(),
+            &Env::default(),
         )
         .await;
         assert_eq!(result, Ok(Some("short".into())));

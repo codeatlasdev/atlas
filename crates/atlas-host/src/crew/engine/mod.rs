@@ -16,6 +16,7 @@ pub(crate) mod omp_mcp;
 pub mod opencode;
 pub(crate) mod opencode_home;
 pub(crate) mod sealed_home;
+pub(crate) mod settings;
 
 pub(crate) use launch::McpServer;
 pub use launch::{Exec, TurnCtx};
@@ -62,6 +63,18 @@ pub(super) fn program(kind: &str) -> String {
     kind.to_string()
 }
 
+/// Whether the engine of `kind` keeps a conversation a later task can resume (`session: continue`, #1063): every built-in agent
+/// (`data/agents.json`) does; the AG-UI engine's thread is the remote agent's.
+pub(crate) fn continues(kind: &str) -> bool {
+    atlas_core::agents::get(kind).is_some()
+}
+
+/// How the engine carries on a conversation another running task holds (`fork` in `data/agents.json`): `Some("flag")`, in a
+/// copy it makes when asked; `Some("own")`, by itself; `None`, it cannot.
+pub(crate) fn fork(kind: &str) -> Option<&'static str> {
+    atlas_core::agents::get(kind).and_then(|a| a.fork.as_deref())
+}
+
 /// Whether a crewmate's engine can pause for the user's approval of a tool call (`can_ask` in
 /// `data/agents.json`). `claude` asks through its permission-prompt tool and `omp` through the approval
 /// extension; `codex exec` and `opencode run --auto` have no approval channel here, so they only ever run
@@ -104,8 +117,10 @@ pub(super) fn cut_at_hold(
             session_id: Some(printed.or_else(|| session.session_id.clone())?),
             session_file: None,
             created_at: session.created_at,
+            fork: false,
         },
         usage: None,
+        observed: None,
     })
 }
 
@@ -511,6 +526,8 @@ pub struct TurnResult {
     pub session: CrewmateSession,
     /// Token/cost usage, only set when the engine reports it.
     pub usage: Option<UsageRecord>,
+    /// The level and model the engine ran the session at, when it says (omp's `get_state`): what a client shows as effective.
+    pub observed: Option<settings::Observed>,
 }
 
 /// Run one turn of conversation for `ctx.engine`: the engine's module launches its CLI through
@@ -664,6 +681,7 @@ pub(crate) async fn run_fake(bin: &str, ctx: TurnCtx<'_>) -> Result<TurnResult, 
         reply,
         session: new_session,
         usage,
+        observed: None,
     })
 }
 

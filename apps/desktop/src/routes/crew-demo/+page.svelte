@@ -3,14 +3,10 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState } from "#lib/crew/crewmateFace.ts";
 	import type { CrewmateLook } from "#lib/crew/look.ts";
+	import { previewStates } from "#lib/crew/lookLabels.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	const STATES: { id: CrewmateState; label: string }[] = $derived([
-		{ id: "idle", label: m.crew_workspace_status_idle() },
-		{ id: "working", label: m.crew_chat_header_working() },
-		{ id: "needs_you", label: m.crew_chat_header_needs_you() },
-		{ id: "offline", label: m.crew_workspace_status_offline() },
-	]);
+	const STATES = $derived(previewStates());
 
 	// One crewmate per CodeAtlas product, dressed for its job.
 	const CREW: { name: string; look: CrewmateLook }[] = [

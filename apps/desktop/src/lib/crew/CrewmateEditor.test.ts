@@ -35,59 +35,6 @@ const { defaultLook } = await import("#lib/crew/look.ts");
 let done: () => void;
 afterEach(() => done?.());
 
-const button = (text: string) =>
-	[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
-
-test("Save waits for the save, shows its failure inside the dialog, and closes once it works", async () => {
-	let outcome: "fail" | "ok" = "fail";
-	let release: () => void;
-	const saves: unknown[] = [];
-	const state = { open: true };
-	const target = document.createElement("div");
-	document.body.append(target);
-	const app = flushSync(() =>
-		mount(CrewmateEditor, {
-			target,
-			props: {
-				get open() {
-					return state.open;
-				},
-				set open(v) {
-					state.open = v;
-				},
-				look: defaultLook("x"),
-				seed: "x",
-				onsave: (look) => {
-					saves.push(look);
-					return new Promise<void>((resolve, reject) => {
-						release = () => (outcome === "ok" ? resolve() : reject(new Error("ssh: connection reset")));
-					});
-				},
-			},
-		}),
-	);
-	done = () => (unmount(app), target.remove());
-	await until(() => (flushSync(), button("Randomize")), "the editor");
-	button("Randomize").click();
-	flushSync();
-	button("Save").click();
-	await tick();
-	expect(button("Saving…"), "Save shows it is working").toBeTruthy();
-	expect(state.open).toBe(true);
-
-	release();
-	await until(() => (flushSync(), document.querySelector("[role=alert]")), "the failure");
-	expect(document.querySelector("[role=alert]").textContent).toContain("connection reset");
-	expect(state.open, "the edit is not lost").toBe(true);
-
-	outcome = "ok";
-	button("Save").click();
-	await tick();
-	release();
-	await until(() => (flushSync(), state.open === false), "the dialog closing");
-	expect(saves).toHaveLength(2);
-});
-
 function mountEditor(look, onsave) {
 	const state = { open: true };
 	const target = document.createElement("div");
@@ -112,7 +59,50 @@ function mountEditor(look, onsave) {
 	return state;
 }
 
+const button = (text: string) =>
+	[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
+
+test("Save waits for the save, shows its failure inside the dialog, and closes once it works", async () => {
+	let outcome: "fail" | "ok" = "fail";
+	let release: () => void;
+	const saves: unknown[] = [];
+	const state = mountEditor(defaultLook("x"), (look) => {
+		saves.push(look);
+		return new Promise<void>((resolve, reject) => {
+			release = () => (outcome === "ok" ? resolve() : reject(new Error("ssh: connection reset")));
+		});
+	});
+	await until(() => (flushSync(), button("Randomize")), "the editor");
+	button("Randomize").click();
+	flushSync();
+	button("Save").click();
+	await tick();
+	expect(button("Saving…"), "Save shows it is working").toBeTruthy();
+	expect(state.open).toBe(true);
+
+	release();
+	await until(() => (flushSync(), document.querySelector("[role=alert]")), "the failure");
+	expect(document.querySelector("[role=alert]").textContent).toContain("connection reset");
+	expect(state.open, "the edit is not lost").toBe(true);
+
+	outcome = "ok";
+	button("Save").click();
+	await tick();
+	release();
+	await until(() => (flushSync(), state.open === false), "the dialog closing");
+	expect(saves).toHaveLength(2);
+});
+
 const byLabel = (label) => document.querySelector(`[aria-label="${label}"]`);
+
+/** Open the Hat tab and paint the hat's main colour Gold. */
+async function paintHatGold() {
+	await until(() => (flushSync(), document.querySelector('[role="tab"]')), "the tabs");
+	document.querySelector('[role="tab"][data-value="hat"]').click();
+	await until(() => (flushSync(), byLabel("Hat: main color")), "the hat colours");
+	byLabel("Hat: main color").querySelector('[aria-label="Gold"]').click();
+	flushSync();
+}
 
 test("a colour painted on the hat saves as sparse paint, and undo takes it back to a look that needs no save", async () => {
 	const saves = [];
@@ -120,11 +110,7 @@ test("a colour painted on the hat saves as sparse paint, and undo takes it back 
 	mountEditor(look, (l) => void saves.push(l));
 	await until(() => (flushSync(), document.querySelector('[role="tab"]')), "the tabs");
 	expect(button("Save").disabled, "nothing changed yet").toBe(true);
-
-	document.querySelector('[role="tab"][data-value="hat"]').click();
-	await until(() => (flushSync(), byLabel("Hat: main color")), "the hat colours");
-	byLabel("Hat: main color").querySelector('[aria-label="Gold"]').click();
-	flushSync();
+	await paintHatGold();
 	expect(byLabel("Hat: main color").querySelector('[aria-checked="true"]').getAttribute("aria-label")).toBe(
 		"Gold",
 	);
@@ -147,11 +133,7 @@ test("a colour painted on the hat saves as sparse paint, and undo takes it back 
 test("changing the hat keeps the colour painted on the hat, and a role kit brings its pieces in their own colours", async () => {
 	const saves = [];
 	mountEditor({ ...defaultLook("x"), hat: "straw" }, (l) => void saves.push(l));
-	await until(() => (flushSync(), document.querySelector('[role="tab"]')), "the tabs");
-	document.querySelector('[role="tab"][data-value="hat"]').click();
-	await until(() => (flushSync(), byLabel("Hat: main color")), "the hat colours");
-	byLabel("Hat: main color").querySelector('[aria-label="Gold"]').click();
-	flushSync();
+	await paintHatGold();
 	[...document.querySelectorAll('[role="radio"]')].find((r) => r.textContent.trim() === "Crown").click();
 	flushSync();
 	button("Save").click();

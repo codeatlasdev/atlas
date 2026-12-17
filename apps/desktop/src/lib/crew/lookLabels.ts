@@ -5,6 +5,7 @@
  * The labels are catalog messages read through getters, so a language switch reaches these tables without a rebuild.
  */
 import { m } from "#lib/i18n/m.ts";
+import type { CrewmateState } from "#lib/crew/crewmateFace.ts";
 import type { CrewmateLook, EyeStyle, Face, Hat, Outfit, Tool } from "#lib/crew/look.ts";
 
 export const EYE_LABELS: Record<EyeStyle, string> = {
@@ -243,4 +244,12 @@ export const ROLE_KITS: {
 			face: "duckbill",
 		},
 	},
+];
+
+/** The presence states a preview can show, with their names (the editor's stage and the demo page). Call it inside a `$derived`. */
+export const previewStates = (): { id: CrewmateState; label: string }[] => [
+	{ id: "idle", label: m.crew_workspace_status_idle() },
+	{ id: "working", label: m.crew_chat_header_working() },
+	{ id: "needs_you", label: m.crew_chat_header_needs_you() },
+	{ id: "offline", label: m.crew_workspace_status_offline() },
 ];

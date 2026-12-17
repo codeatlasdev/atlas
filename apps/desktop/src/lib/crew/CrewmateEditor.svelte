@@ -79,6 +79,7 @@
 		FACE_LABELS,
 		HAT_LABELS,
 		OUTFIT_LABELS,
+		previewStates,
 		ROLE_KITS,
 		TOOL_LABELS,
 	} from "#lib/crew/lookLabels.ts";
@@ -119,12 +120,7 @@
 		prevOpen = open;
 	});
 
-	const STATES: { id: CrewmateState; label: string }[] = $derived([
-		{ id: "idle", label: m.crew_workspace_status_idle() },
-		{ id: "working", label: m.crew_chat_header_working() },
-		{ id: "needs_you", label: m.crew_chat_header_needs_you() },
-		{ id: "offline", label: m.crew_workspace_status_offline() },
-	]);
+	const STATES = $derived(previewStates());
 	let preview = $state<CrewmateState>("idle");
 
 	// Hover (or a swatch under the pointer) shows an option on the stage without picking it; leaving restores the draft.

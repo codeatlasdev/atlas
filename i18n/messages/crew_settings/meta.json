@@ -5,6 +5,7 @@
 	"crew_settings_audit_actor_person": "Audit section: who changed something, the owner on a device",
 	"crew_settings_audit_actor_policy": "Audit section: who decided something, a policy rule that decided by itself",
 	"crew_settings_audit_answer_by": "Who answered an approval, in the parentheses of an Audit row. {by} is the answerer as hostd wrote it, usually \"desktop\".",
+	"crew_settings_audit_answer_full_bypass": "Who decided an audit entry's call: the crewmate was in Full bypass",
 	"crew_settings_audit_answer_grant": "Who decided a call in the audit: an earlier Allow for this task; inside parentheses",
 	"crew_settings_audit_answer_mode": "Who decided a call in the audit: the crewmate's permission mode, no person; inside parentheses after Allowed/Denied",
 	"crew_settings_audit_answer_nobody": "Parenthetical of an approval row in the Audit list: no one answered the approval before it timed out.",

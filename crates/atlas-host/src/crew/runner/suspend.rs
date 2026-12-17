@@ -756,6 +756,9 @@ fn reclassify(
         Auto::Allow(source) => (true, source, None),
         Auto::Rule(hit) if hit.effect == Effect::Allow => (true, "policy", Some(hit)),
         Auto::Rule(hit) if hit.effect == Effect::Deny => (false, "policy", Some(hit)),
+        // The owner put the crewmate in Full bypass while the call was suspended.
+        Auto::Full { .. } => (true, crate::crew::full_bypass::SOURCE, None),
+        Auto::FullAnswered => (false, crate::crew::full_bypass::SOURCE, None),
         _ => return None,
     };
     hub.agents.resolve(
@@ -990,7 +993,7 @@ fn ask_again(
     let (rail, rule) = match now {
         Auto::Hold(r) => (r.map(str::to_string), None),
         Auto::Rule(h) => (None, Some(h.event())),
-        Auto::Allow(_) => (None, None),
+        Auto::Allow(_) | Auto::Full { .. } | Auto::FullAnswered => (None, None),
     };
     let pane = pane::key(crewmate_id, &task.id);
     let engine_kind = hub

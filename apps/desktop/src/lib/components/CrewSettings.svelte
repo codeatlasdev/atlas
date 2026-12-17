@@ -34,7 +34,8 @@
 		type CrewServerSettings,
 		type MemoryBudget,
 	} from "#lib/crew/settings/crewSettings.ts";
-	import { modeLabel, selectableModes } from "#lib/crew/permissionMode.ts";
+	import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
+	import { modeLabel, needsRiskConfirmation, selectableModes } from "#lib/crew/permissionMode.ts";
 	import type { CrewPolicy } from "#lib/crew/permissionMode.ts";
 	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
@@ -122,11 +123,22 @@
 		}
 	}
 
-	async function savePolicy(key: string, patch: Partial<CrewPolicy>) {
+	/** Save a policy field; `false` when it was not saved (declined, or refused: a toast says why). */
+	async function savePolicy(key: string, patch: Partial<CrewPolicy>): Promise<boolean> {
+		// Full bypass as the default of new crewmates is the same trust as putting one in it: name the risk first.
+		if (
+			patch.default_approval &&
+			needsRiskConfirmation(patch.default_approval) &&
+			!(await confirmFullBypass())
+		) {
+			return false;
+		}
 		try {
 			await crew.setPolicy(key, patch);
+			return true;
 		} catch (e) {
 			toast.error(errText(e));
+			return false;
 		}
 	}
 
@@ -249,11 +261,14 @@
 					class="input mode-select"
 					value={policy.default_approval}
 					aria-label={m.crew_permission_default_label()}
-					onchange={(e) =>
-						void savePolicy(h.key, {
-							default_approval: (e.currentTarget as HTMLSelectElement)
-								.value as CrewPolicy["default_approval"],
-						})}
+					onchange={async (e) => {
+						const select = e.currentTarget as HTMLSelectElement;
+						const saved = await savePolicy(h.key, {
+							default_approval: select.value as CrewPolicy["default_approval"],
+						});
+						// Declined or refused: the select goes back to the default the server still has.
+						if (!saved) select.value = crew.policyOf(h.key).default_approval;
+					}}
 				>
 					{#each selectableModes(policy) as mode (mode)}
 						<option value={mode}>{modeLabel(mode)}</option>
@@ -269,6 +284,17 @@
 					aria-label={m.crew_permission_allow_bypass_label()}
 					checked={policy.allow_bypass}
 					onchange={(v) => void savePolicy(h.key, { allow_bypass: v })}
+				/>
+			</Row>
+			<Row
+				id="crew-allow-full-bypass-{h.key}"
+				label={m.fullbypass_allow_label()}
+				description={m.fullbypass_allow_hint()}
+			>
+				<Switch
+					aria-label={m.fullbypass_allow_label()}
+					checked={policy.allow_full_bypass}
+					onchange={(v) => void savePolicy(h.key, { allow_full_bypass: v })}
 				/>
 			</Row>
 			<BrowsersRow hostKey={h.key} />

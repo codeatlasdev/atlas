@@ -299,7 +299,7 @@ class DemoCrewServer {
     String device = 'phone:demo0000phone',
   }) {
     if (crewmate == null) return DemoReply(error: 'crewmate $id not found');
-    if (!const ['ask', 'edits', 'bypass', 'auto'].contains(mode)) {
+    if (!const ['ask', 'edits', 'bypass', 'full', 'auto'].contains(mode)) {
       return DemoReply(error: 'unknown mode "$mode"');
     }
     final to = mode == 'auto' ? 'bypass' : mode;

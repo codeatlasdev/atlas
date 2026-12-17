@@ -27,7 +27,7 @@ fn have_node() -> bool {
 
 /// A hostd with one crewmate of `agent` (the engine of the same name) in `mode`, working in `work`.
 pub(super) struct Rig {
-    _tmp: tempfile::TempDir,
+    pub(super) _tmp: tempfile::TempDir,
     pub(super) dir: PathBuf,
     pub(super) work: PathBuf,
     pub(super) client: HostClient,
@@ -785,7 +785,7 @@ async fn a_call_nobody_can_answer_is_denied_audited_and_never_allowed() {
 // ── the launch: ask mode, explicitly, never a bypass flag ───────────────────
 
 /// A fake claude: records its argv, one argument per `---ARG---`, then answers like `claude -p` would.
-fn fake_claude(dir: &Path, result: &str) -> PathBuf {
+pub(super) fn fake_claude(dir: &Path, result: &str) -> PathBuf {
     let reply = json!({"type": "result", "result": result, "session_id": "s1", "is_error": false});
     fake_agent(
         dir,
@@ -800,7 +800,7 @@ fn fake_claude(dir: &Path, result: &str) -> PathBuf {
     )
 }
 
-fn args_of(dir: &Path, n: u32) -> Vec<String> {
+pub(super) fn args_of(dir: &Path, n: u32) -> Vec<String> {
     std::fs::read_to_string(dir.join(format!("args{n}.txt")))
         .unwrap()
         .split("\n---ARG---\n")
@@ -809,7 +809,7 @@ fn args_of(dir: &Path, n: u32) -> Vec<String> {
         .collect()
 }
 
-async fn run_task(rig: &Rig, prompt: &str) -> (String, Value) {
+pub(super) async fn run_task(rig: &Rig, prompt: &str) -> (String, Value) {
     let v = rig
         .client
         .call(
@@ -1234,6 +1234,13 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
     // A crewmate as `crewmate_list` shows it in each mode (`approval` is the legacy field: `auto` only for
     // bypass), one whose engine cannot ask, and the reply of a switch, which is the same shape.
+    // Full bypass reads as `auto` to a client that only knows the legacy field.
+    rig.set_mode("full").await.unwrap();
+    let full = listed(rig.id.clone()).await;
+    assert_eq!(
+        (full["mode"].as_str(), full["approval"].as_str()),
+        (Some("full"), Some("auto"))
+    );
     let mut switched = rig.set_mode("edits").await.unwrap();
     switched["id"] = json!("crewmate-fixture");
     let edits = listed(rig.id.clone()).await;
@@ -1317,12 +1324,32 @@ async fn permission_mode_fixtures_are_real_payloads() {
         .find_map(|c| c.downcast_ref::<Coded>())
         .unwrap();
     let error = json!({"code": coded.code, "args": coded.args, "message": coded.message});
+    rig.client
+        .call(
+            "crew_settings_set",
+            json!({"allow_bypass": true, "allow_full_bypass": false}),
+        )
+        .await
+        .unwrap();
+    let no_full = settings_with(
+        &rig.client
+            .call("crew_settings_get", json!({}))
+            .await
+            .unwrap(),
+    );
+    let refused = rig.set_mode("full").await.unwrap_err();
+    let coded = refused
+        .chain()
+        .find_map(|c| c.downcast_ref::<Coded>())
+        .unwrap();
+    let error_full = json!({"code": coded.code, "args": coded.args, "message": coded.message});
 
     super::contract::check(
         "crew_permission_modes.json",
         &json!({
             "crewmate_edits": edits,
             "crewmate_bypass": bypass,
+            "crewmate_full": full,
             "crewmate_unsupported": unsupported,
             "set_approval": switched,
             "pending_approval": pending,
@@ -1330,7 +1357,9 @@ async fn permission_mode_fixtures_are_real_payloads() {
             "audit_approval_mode_changed": changed,
             "settings": settings,
             "settings_no_bypass": no_bypass,
+            "settings_no_full": no_full,
             "refusal": error,
+            "refusal_full": error_full,
         }),
     );
     rig.client.call("shutdown", json!({})).await.ok();
@@ -1338,7 +1367,8 @@ async fn permission_mode_fixtures_are_real_payloads() {
 
 /// The two keys of `crew_settings_get` this feature added, the rest being the other fixtures' business.
 fn settings_with(s: &Value) -> Value {
-    json!({"default_approval": s["default_approval"], "allow_bypass": s["allow_bypass"]})
+    json!({"default_approval": s["default_approval"], "allow_bypass": s["allow_bypass"],
+           "allow_full_bypass": s["allow_full_bypass"]})
 }
 
 // ── the launch of a terminal agent (no engine) ──────────────────────────────

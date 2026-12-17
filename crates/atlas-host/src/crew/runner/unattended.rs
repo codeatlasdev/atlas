@@ -47,6 +47,20 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
         return true;
     }
     let engine = engine_of(crewmate).to_string();
+    // Full bypass holds nothing, so there is nothing the missing approval channel could not hold: the task starts.
+    if crate::crew::full_bypass::overrides(
+        hub,
+        crewmate,
+        task,
+        "unattended_engine",
+        &[format!("{engine} cannot ask for approval")],
+    ) {
+        if matches!(task.action, Some(TaskAction::UnattendedEngine { .. })) {
+            task.action = None;
+            task.state = TaskState::Queued;
+        }
+        return true;
+    }
     let details = serde_json::json!({"task_id": task.id, "engine": engine, "origin": origin});
     if hub.crew.policy.allow_unattended_engines() {
         // A card parked before the owner opted in is answered by the opt-in itself.

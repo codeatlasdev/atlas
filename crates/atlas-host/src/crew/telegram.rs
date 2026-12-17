@@ -1004,6 +1004,7 @@ impl TelegramBridge {
             Mode::Ask => t_in!(lang, "cmd_hostd_mode_ask"),
             Mode::Edits => t_in!(lang, "cmd_hostd_mode_edits"),
             Mode::Bypass => t_in!(lang, "cmd_hostd_mode_bypass"),
+            Mode::Full => t_in!(lang, "cmd_hostd_mode_full"),
         };
         let crewmates = hub.crew.store.list_crewmates();
         if args.is_empty() {

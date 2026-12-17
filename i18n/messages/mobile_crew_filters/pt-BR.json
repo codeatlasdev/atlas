@@ -1,0 +1,20 @@
+{
+	"mobile_crew_filters_add": "Adicionar regra",
+	"mobile_crew_filters_ci_poll_hint": "Sem um GitHub App, os eventos de CI vêm de consulta periódica: a cada 2 minutos, o commit mais recente dos 10 pull requests abertos atualizados por último. Uma branch que falha sem pull request aberto não inicia nada.",
+	"mobile_crew_filters_field_author": "Autor",
+	"mobile_crew_filters_field_base_branch": "Branch de destino",
+	"mobile_crew_filters_field_draft": "Rascunho",
+	"mobile_crew_filters_field_head_branch": "Branch de origem",
+	"mobile_crew_filters_field_labels": "Labels",
+	"mobile_crew_filters_field_title": "Título",
+	"mobile_crew_filters_hint": "Todas as regras precisam valer. Regras de branch e de rascunho valem para pull requests; uma issue passa por elas. Nada entra na fila para um evento que as regras recusam.",
+	"mobile_crew_filters_op_any_of": "tem algum de",
+	"mobile_crew_filters_op_contains": "contém",
+	"mobile_crew_filters_op_is": "é",
+	"mobile_crew_filters_op_is_one_of": "é um de",
+	"mobile_crew_filters_op_none_of": "não é nenhum de",
+	"mobile_crew_filters_op_starts_with": "começa com",
+	"mobile_crew_filters_remove": "Remover regra",
+	"mobile_crew_filters_title": "Somente quando",
+	"mobile_crew_filters_value_hint": "um ou mais, separados por vírgula"
+}

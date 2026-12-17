@@ -51,6 +51,7 @@
 	"cmd_hostd_mode_ask": "Name of a crewmate's permission mode on Telegram: every tool call waits for the owner.",
 	"cmd_hostd_mode_bypass": "Name of a crewmate's permission mode on Telegram: every tool call runs without asking, except the protected paths and tasks from GitHub or webhooks.",
 	"cmd_hostd_mode_edits": "Name of a crewmate's permission mode on Telegram: file edits inside its working tree run without asking, everything else waits.",
+	"cmd_hostd_mode_full": "Name of the Full bypass mode in Telegram",
 	"cmd_hostd_not_running": "Output of `atlas hostd --reconcile`, `--restart` and `atlas update` when no terminal host runs: the app starts a current one on demand.",
 	"cmd_hostd_not_running_desktop": "Error of `atlas term` when no hostd answers and the desktop app is closed. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_not_running_in": "Error of `atlas hostd` (--status, --stop, --upgrade, --mobile-pair, --crew-pause, --crew-login): no daemon answers in the hostd directory {dir}. Lowercase: the CLI puts `error:` before it.",

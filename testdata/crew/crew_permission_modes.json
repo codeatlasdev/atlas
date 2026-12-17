@@ -77,6 +77,25 @@
     "status": "active",
     "triggers": []
   },
+  "crewmate_full": {
+    "agent": "claude",
+    "approval": "auto",
+    "approval_supported": true,
+    "engine": {
+      "kind": "claude"
+    },
+    "hook_task_unbound": true,
+    "id": "crewmate-fixture",
+    "mode": "full",
+    "name": "Pat",
+    "queued": 0,
+    "role": "r",
+    "routines": [],
+    "spoken_replies": false,
+    "state": "idle",
+    "status": "active",
+    "triggers": []
+  },
   "crewmate_unsupported": {
     "agent": "codex",
     "approval": "auto",
@@ -115,6 +134,11 @@
     "code": "crew.approval.bypass_disabled",
     "message": "bypass is not allowed on this crew"
   },
+  "refusal_full": {
+    "args": {},
+    "code": "crew.approval.full_disabled",
+    "message": "full bypass is not allowed on this crew"
+  },
   "set_approval": {
     "agent": "claude",
     "approval": "ask",
@@ -136,10 +160,17 @@
   },
   "settings": {
     "allow_bypass": true,
+    "allow_full_bypass": true,
     "default_approval": "ask"
   },
   "settings_no_bypass": {
     "allow_bypass": false,
+    "allow_full_bypass": true,
+    "default_approval": "ask"
+  },
+  "settings_no_full": {
+    "allow_bypass": true,
+    "allow_full_bypass": false,
     "default_approval": "ask"
   }
 }

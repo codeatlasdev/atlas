@@ -1855,6 +1855,17 @@ async fn handle_ask(
     let allow_text = v["allow_text"].as_bool().unwrap_or(false);
     let pane_key = v["pane_key"].as_str().unwrap_or("").to_string();
 
+    // Full bypass: nobody answers, and the agent is told so at once instead of waiting for a person (`crew::full_bypass`).
+    if let Some(said) = crate::crew::full_bypass::answer_ask(hub, crewmate_id, &pane_key, &ask_id) {
+        let raw = AskAnswer::Text {
+            value: said.to_string(),
+        };
+        return (
+            "200 OK",
+            serde_json::json!({"answer": said, "answer_raw": raw}).to_string(),
+        );
+    }
+
     let ask = AskRequest {
         id: ask_id.clone(),
         question,

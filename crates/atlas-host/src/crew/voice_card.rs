@@ -15,7 +15,7 @@
 
 use serde_json::{Value, json};
 
-use super::store::{Mode, TaskAction, TaskState};
+use super::store::{TaskAction, TaskState};
 use super::voice_answer::{self, Heard};
 use super::{approval, pane};
 use crate::agents::{Answer, ApproveScope, MAX_TRANSCRIPT};
@@ -73,7 +73,7 @@ fn tap_reason(hub: &Hub, event: &Value) -> Option<&'static str> {
     let pane = event["pane_key"].as_str().unwrap_or_default();
     let in_bypass = pane::crewmate_id(pane)
         .and_then(|id| hub.crew.store.load_crewmate(id).ok())
-        .is_some_and(|c| c.mode == Mode::Bypass);
+        .is_some_and(|c| c.mode.bypasses());
     tap_reason_of(event, in_bypass)
 }
 

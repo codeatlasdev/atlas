@@ -24,6 +24,7 @@ await uiKit.useRealKit("Checkbox", "CopyButton", "Button", "TextField", "ToggleG
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: CrewOnboarding } = await import("./CrewOnboarding.svelte");
 const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
 
 let done: (() => void) | undefined;
 afterEach(() => {
@@ -40,6 +41,8 @@ const settle = async () => {
 };
 
 async function connectScreen() {
+	// The first run: no crew server yet (the store is shared by every test file of the process).
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true, conn: "ok" }];
 	window.__atlas = {};
 	crewOnboarding.start = "connect";
 	const target = document.createElement("div");

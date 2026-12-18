@@ -87,7 +87,7 @@
 	}
 </script>
 
-<Group title={m.crew_access_devices_title()} description={m.crew_access_devices_description({ name })}>
+<Group>
 	<Row
 		id="crew-devices"
 		label={m.crew_access_this_computer()}

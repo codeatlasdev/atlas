@@ -170,7 +170,7 @@ describe("the organization memory card", () => {
 	test("shows who may write where, from the policy hostd sent", async () => {
 		const t = await render();
 		// The kit's selects: each trigger shows the label of the mode hostd sent.
-		const modes = [...t.querySelectorAll(".policy .mode-select .ca-sel button")];
+		const modes = [...t.querySelectorAll('[data-setting="crew-knowledge-policy"] .ca-sel button')];
 		expect(modes.map((b) => b.textContent.trim())).toEqual([
 			"You approve first",
 			"You approve first",

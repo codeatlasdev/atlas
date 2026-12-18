@@ -249,7 +249,7 @@
 	.head {
 		flex: none;
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 16px;
 		padding: 4px 28px 14px;
@@ -259,6 +259,8 @@
 	}
 	h1 {
 		margin: 0;
+		/* As tall as the switcher beside it, so the name and the control sit on one line. */
+		min-height: 32px;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -285,7 +287,7 @@
 	}
 	.switcher {
 		flex: none;
-		width: 220px;
+		width: 200px;
 	}
 	.server-page :global(.ca-app-settings) {
 		border-top: 0.5px solid var(--ca-outline-subtle);

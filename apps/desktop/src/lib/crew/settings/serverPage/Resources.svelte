@@ -30,12 +30,16 @@
 			description={budget.over ? m.settings_agents_crew_memory_over() : m.settings_agents_crew_memory_hint()}
 		>
 			<span class="status" class:over={budget.over}>
-				{budget.mem_total === null
-					? m.settings_agents_crew_memory_sum_only({ sum: formatBytes(budget.caps_sum) })
-					: m.settings_agents_crew_memory_sum({
-							sum: formatBytes(budget.caps_sum),
-							total: formatBytes(budget.mem_total),
-						})}
+				{budget.caps_sum === 0
+					? budget.mem_total === null
+						? m.settings_agents_crew_memory_none()
+						: m.settings_agents_crew_memory_none_of({ total: formatBytes(budget.mem_total) })
+					: budget.mem_total === null
+						? m.settings_agents_crew_memory_sum_only({ sum: formatBytes(budget.caps_sum) })
+						: m.settings_agents_crew_memory_sum({
+								sum: formatBytes(budget.caps_sum),
+								total: formatBytes(budget.mem_total),
+							})}
 			</span>
 		</Row>
 	{/if}

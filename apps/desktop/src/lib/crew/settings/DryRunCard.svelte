@@ -35,6 +35,7 @@
 <Group title={m.crew_dry_run_title()}>
 	<Row
 		id="crew-dry-run"
+		stack
 		label={m.crew_dry_run_title()}
 		description={capable === false
 			? m.crew_server_page_dry_run_unsupported()
@@ -46,6 +47,7 @@
 			<div class="who">
 				<Select
 					size="sm"
+					width="full"
 					label={m.crew_server_page_dry_run_crewmate()}
 					hideLabel
 					value={crewmate.id}
@@ -67,6 +69,6 @@
 
 <style>
 	.who {
-		width: 200px;
+		width: 100%;
 	}
 </style>

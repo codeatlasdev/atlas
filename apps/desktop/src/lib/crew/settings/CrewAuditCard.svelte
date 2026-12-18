@@ -92,6 +92,7 @@
 			<div class="kind">
 				<Select
 					size="sm"
+					width="full"
 					label={m.crew_settings_audit_section_filter_by_kind()}
 					hideLabel
 					bind:value={group}
@@ -176,13 +177,15 @@
 
 <style>
 	.bar {
+		width: 100%;
 		display: flex;
 		gap: 8px;
 		align-items: center;
 		flex-wrap: wrap;
 	}
+	/* On its own line, as wide as the fields above it: stacked fields keep one edge. */
 	.kind {
-		width: 180px;
+		flex: 1 0 100%;
 	}
 	.note,
 	.chain {

@@ -46,12 +46,14 @@
 <Group title={m.crew_settings_engine_section_custom_provider()}>
 	<Row
 		id="crew-provider"
+		stack
 		label={m.crew_settings_crewmate_dialog_engine()}
 		description={m.crew_settings_provider_scope({ engine: label(agentId), server: serverName })}
 	>
 		<div class="select">
 			<Select
 				size="sm"
+				width="full"
 				value={agentId}
 				options={engines.map((id) => ({ value: id, label: label(id) }))}
 				onchange={(v) => (agentId = String(v))}
@@ -124,7 +126,7 @@
 
 <style>
 	.select {
-		width: 160px;
+		width: 100%;
 	}
 	.form {
 		display: flex;

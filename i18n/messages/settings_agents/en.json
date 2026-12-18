@@ -46,6 +46,8 @@
 	"settings_agents_crew_enabled": "Enabled",
 	"settings_agents_crew_memory_hint": "The memory caps of the agents that can run at once, added up, next to this server's memory.",
 	"settings_agents_crew_memory_label": "Agent memory caps",
+	"settings_agents_crew_memory_none": "No crewmate has a memory cap",
+	"settings_agents_crew_memory_none_of": "No crewmate has a memory cap. The server has {total}.",
 	"settings_agents_crew_memory_over": "More than the server has. The caps are per agent, so one runaway agent is still stopped alone, but agents that all grow can push the server into swap or an out-of-memory kill. Lower a cap or the number of agents.",
 	"settings_agents_crew_memory_sum": "{sum} of {total}",
 	"settings_agents_crew_memory_sum_only": "{sum}",

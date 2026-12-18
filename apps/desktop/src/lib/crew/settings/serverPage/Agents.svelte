@@ -97,6 +97,7 @@
 				/>
 				{#if current.short_replies}
 					<TextField
+						width="full"
 						label={m.settings_agents_crew_summary_model()}
 						placeholder={m.settings_agents_crew_model_placeholder()}
 						value={current.short_replies_model}
@@ -135,6 +136,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-		max-width: 420px;
+		width: 100%;
 	}
 </style>

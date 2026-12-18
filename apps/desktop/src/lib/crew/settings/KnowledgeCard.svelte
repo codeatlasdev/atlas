@@ -217,6 +217,7 @@
 				<div class="add">
 					<Select
 						size="sm"
+						width="full"
 						bind:value={newScope}
 						aria-label={m.crew_knowledge_add_scope()}
 						options={data.scopes.map((s) => ({ value: s.scope, label: scopeLabel(s.scope, data.scopes) }))}
@@ -249,40 +250,31 @@
 			>
 				<div class="policy">
 					{#each KINDS as kind (kind)}
-						<div class="mode">
-							<span>{kindLabel(kind)}</span>
-							<div class="mode-select">
-								<Select
-									size="sm"
-									value={data.policy.write[kind]}
-									aria-label={kindLabel(kind)}
-									disabled={k.busy}
-									options={MODES.map((mode) => ({ value: mode, label: modeLabel(mode) }))}
-									onchange={(v) =>
-										void k.setPolicy({
-											write: { [kind]: v as WriteMode } as Partial<Record<ScopeKind, WriteMode>>,
-										})}
-								/>
-							</div>
-						</div>
+						<Select
+							size="sm"
+							width="full"
+							label={kindLabel(kind)}
+							value={data.policy.write[kind]}
+							disabled={k.busy}
+							options={MODES.map((mode) => ({ value: mode, label: modeLabel(mode) }))}
+							onchange={(v) =>
+								void k.setPolicy({
+									write: { [kind]: v as WriteMode } as Partial<Record<ScopeKind, WriteMode>>,
+								})}
+						/>
 					{/each}
-					<div class="mode">
-						<span>{m.crew_knowledge_ttl_label()}</span>
-						<div class="days">
-							<NumberField
-								size="sm"
-								min={1}
-								max={365}
-								steppers={false}
-								value={data.policy.ttl_days}
-								label={m.crew_knowledge_ttl_label()}
-								hideLabel
-								onchange={(days) => {
-									if (days !== null && days >= 1 && days <= 365) void k.setPolicy({ ttl_days: days });
-								}}
-							/>
-						</div>
-					</div>
+					<NumberField
+						size="sm"
+						min={1}
+						max={365}
+						steppers={false}
+						width="full"
+						value={data.policy.ttl_days}
+						label={m.crew_knowledge_ttl_label()}
+						onchange={(days) => {
+							if (days !== null && days >= 1 && days <= 365) void k.setPolicy({ ttl_days: days });
+						}}
+					/>
 				</div>
 			</Row>
 		{:else if k.error}
@@ -382,14 +374,6 @@
 		gap: 8px;
 		width: 100%;
 	}
-	.mode {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-		color: var(--ca-text-primary);
-	}
 	.text-field {
 		width: 100%;
 		min-height: 64px;
@@ -400,11 +384,5 @@
 		border: 0.5px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-base, transparent);
 		color: var(--ca-text-primary);
-	}
-	.mode-select {
-		width: 160px;
-	}
-	.days {
-		width: 84px;
 	}
 </style>

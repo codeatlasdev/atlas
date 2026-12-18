@@ -377,6 +377,13 @@ test("nothing about the Crew since the last version seen: the empty state names 
 	expect(u.whatsNewScope).toBeNull();
 });
 
+test("opened with nothing newer than the version seen, the Crew sheet is empty at once, without reading GitHub", async () => {
+	let reads = 0;
+	const body = await openScoped(() => (reads++, [release("1.5.0-alpha.30", MIXED)]), "1.5.0-alpha.30");
+	expect(body.querySelector(".state")?.textContent).toContain("Nothing new in the Crew since 1.5.0-alpha.30");
+	expect(reads).toBe(0);
+});
+
 test("an old entry without areas shows in the Crew sheet by its prefix", async () => {
 	const body = await openScoped(() => [
 		release(

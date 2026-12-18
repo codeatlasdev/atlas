@@ -449,7 +449,7 @@
 					</button>
 					<span class="grow"></span>
 				{/if}
-				{#if scope}
+				{#if scope && releases.length > 0}
 					<button class="icon text" onclick={u.showWhatsNew}>
 						{m.settings_updates_whats_new_all_notes()}
 					</button>

@@ -305,10 +305,10 @@ class Updates {
 			this.info ??= await invoke<SystemInfo>("system_info");
 			const running = this.info.app.version;
 			if (this.whatsNewScope) {
-				// The versions after the last one seen, up to this app's; when it is the same version, that release alone.
+				// The versions after the last one seen, up to this app's: none when the last seen is this app's own (nothing to read).
 				const from = this.whatsNewSince ?? running;
 				this.notesFor = from;
-				this.notes = await this.notesBetween(from, running);
+				this.notes = from === running ? [] : await this.notesBetween(from, running);
 				return;
 			}
 			const to = this.updatedTo ?? (this.available ? this.release?.version : running) ?? running;

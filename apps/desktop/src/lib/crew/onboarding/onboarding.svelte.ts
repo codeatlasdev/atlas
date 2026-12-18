@@ -54,6 +54,7 @@ import {
 	type ConnectFailure,
 	type KeyLookup,
 } from "./connectError.ts";
+import { JoinForm } from "#lib/crew/join/joinForm.svelte.ts";
 import { IS_WIN } from "#lib/keys.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -77,6 +78,13 @@ export class Onboarding {
 	readonly meta = $derived(stepMeta(this.step));
 
 	// ─── connect step ─────────────────────────────────────────────────────────
+	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
+	mode = $state<"ssh" | "join">("ssh");
+	/** A joined server is ready to use: there is nothing to install on it and no engine to sign in (the owner's). */
+	readonly join = new JoinForm((key) => {
+		this.launchedNow = key;
+		this.finish();
+	});
 	sshTarget = $state("");
 	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
 	portText = $state("22");
@@ -172,6 +180,12 @@ export class Onboarding {
 		});
 		switch (this.step) {
 			case "connect":
+				if (this.mode === "join")
+					return go(
+						this.join.busy ? m.crew_join_primary_busy() : m.crew_join_primary(),
+						() => void this.join.submit(),
+						{ busy: this.join.busy, disabled: !this.join.canSubmit, reason: this.join.reason },
+					);
 				if (this.installDone && this.browsersFailure !== null)
 					return go(m.common_action_continue(), this.advance);
 				if (this.needsSudo) {

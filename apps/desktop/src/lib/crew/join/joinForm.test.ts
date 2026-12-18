@@ -1,0 +1,99 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../../test/setup.ts";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
+
+// The join form against the shell's real answers: what it needs before Join is on, what a refusal turns into, and that
+// a join that worked ends the onboarding on the server it joined. Only the Tauri boundary is fake.
+const NODE = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+let joinCalls: Record<string, unknown>[] = [];
+let outcome: () => unknown = () => ({ key: `iroh:${NODE}`, name: "Ship", already: false });
+
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd: string, a: Record<string, unknown>) => {
+		if (cmd === "crew_servers_join") {
+			joinCalls.push(a);
+			return outcome();
+		}
+		if (cmd === "host_call") return { crewmates: [], paused: false };
+		return undefined;
+	},
+}));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+await (await import("../../../../test/uiKit.ts")).installUiKit();
+
+const { JoinForm } = await import("./joinForm.svelte.ts");
+
+afterEach(() => {
+	joinCalls = [];
+	outcome = () => ({ key: `iroh:${NODE}`, name: "Ship", already: false });
+});
+
+test("Join is off with a reason until the field holds a link, or a code and the server's id", () => {
+	const f = new JoinForm(() => {});
+	expect(f.canSubmit).toBe(false);
+	expect(f.reason).toContain("Paste the link");
+	f.input = "hello";
+	expect(f.reason).toContain("neither a pairing link nor six digits");
+	f.input = "012 345";
+	expect(f.needsNode).toBe(true);
+	expect(f.canSubmit).toBe(false);
+	expect(f.reason).toContain("server ID");
+	f.node = NODE;
+	expect(f.canSubmit).toBe(true);
+	f.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
+	f.node = "";
+	expect(f.needsNode).toBe(false);
+	expect(f.canSubmit).toBe(true);
+});
+
+test("a join that works hands the server's key on, sending the id only with a bare code", async () => {
+	const keys: string[] = [];
+	const f = new JoinForm((k) => keys.push(k));
+	f.input = "012345";
+	f.node = NODE;
+	await f.submit();
+	expect(joinCalls).toEqual([{ input: "012345", node: NODE, name: null }]);
+	expect(keys).toEqual([`iroh:${NODE}`]);
+	expect(f.busy).toBe(false);
+
+	const g = new JoinForm(() => {});
+	g.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
+	g.node = "left over from a code";
+	await g.submit();
+	expect(joinCalls[1].node).toBeNull();
+});
+
+test("a refusal stays on the form in plain words, with the shell's own text under it, and typing clears it", async () => {
+	outcome = () => {
+		throw { kind: "code_expired", detail: "no pairing in progress" };
+	};
+	const keys: string[] = [];
+	const f = new JoinForm((k) => keys.push(k));
+	f.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
+	await f.submit();
+	expect(keys).toEqual([]);
+	expect(f.failure.title).toBe("The code has run out");
+	expect(f.failure.detail).toBe("no pairing in progress");
+	expect(f.failure.retry).toBe(false);
+	f.edited();
+	expect(f.failure).toBeNull();
+});
+
+test("an unreachable server offers Retry, and the same form can try again", async () => {
+	let fail = true;
+	outcome = () => {
+		if (fail) throw { kind: "unreachable", detail: "no answer within 15s" };
+		return { key: `iroh:${NODE}`, name: "Ship", already: false };
+	};
+	const keys: string[] = [];
+	const f = new JoinForm((k) => keys.push(k));
+	f.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
+	await f.submit();
+	expect(f.failure.title).toBe("Can't reach the server");
+	expect(f.failure.retry).toBe(true);
+	fail = false;
+	await f.submit();
+	expect(f.failure).toBeNull();
+	expect(keys).toEqual([`iroh:${NODE}`]);
+});

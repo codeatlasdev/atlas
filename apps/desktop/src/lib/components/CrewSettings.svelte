@@ -11,6 +11,7 @@
 	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
 	import ServerRow from "#lib/crew/settings/ServerRow.svelte";
 	import ToolchainRow from "#lib/crew/settings/ToolchainRow.svelte";
+	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
 	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
@@ -162,19 +163,22 @@
 	{@const integrations = hostIntegrations[h.key] ?? []}
 
 	<Group title={h.name}>
-		<ServerRow hostKey={h.key} name={h.name} />
+		{#if crew.isJoined(h.key)}
+			<OwnerOnlyRow hostKey={h.key} name={h.name} />
+		{:else}
+			<ServerRow hostKey={h.key} name={h.name} />
+		{/if}
 
 		<Row
 			id="crew-paused-{h.key}"
 			label={h.paused ? m.crew_workspace_sidebar_footer_paused() : m.settings_agents_crew_pause_label()}
-			description={h.paused
-				? m.settings_agents_crew_pause_hint_paused()
-				: m.settings_agents_crew_pause_hint_running()}
+			description={crew.scopeReason(h.key, "act") ??
+				(h.paused ? m.settings_agents_crew_pause_hint_paused() : m.settings_agents_crew_pause_hint_running())}
 		>
 			<Button
 				size="sm"
 				variant={h.paused ? "filled" : "ghost"}
-				disabled={!online || pausing[h.key]}
+				disabled={!online || pausing[h.key] || crew.scopeReason(h.key, "act") !== null}
 				onclick={() => void togglePause(h.key, !h.paused)}
 			>
 				{h.paused ? m.crew_workspace_pause_banner_resume() : m.crew_workspace_sidebar_footer_pause_all()}
@@ -297,8 +301,10 @@
 					onchange={(v) => void savePolicy(h.key, { allow_full_bypass: v })}
 				/>
 			</Row>
-			<BrowsersRow hostKey={h.key} />
-			<ToolchainRow hostKey={h.key} />
+			{#if !crew.isJoined(h.key)}
+				<BrowsersRow hostKey={h.key} />
+				<ToolchainRow hostKey={h.key} />
+			{/if}
 			<TelegramRow hostKey={h.key} />
 			<DigestRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
@@ -317,7 +323,10 @@
 		</Row>
 	</Group>
 
-	<DevicesBlock hostKey={h.key} name={h.name} />
+	<!-- Pairing and listing devices is the owner's (`mobile_*` is refused to a paired device). -->
+	{#if !crew.isJoined(h.key)}
+		<DevicesBlock hostKey={h.key} name={h.name} />
+	{/if}
 
 	{#if online}
 		<CapabilityServersCard hostKey={h.key} />

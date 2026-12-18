@@ -458,7 +458,13 @@ async fn a_device_whose_member_is_gone_is_refused_until_it_is_assigned_again() {
         code(&run(&hub, conn, "crewmate_list", json!({})).await),
         members::UNKNOWN
     );
-    hub.crew.members.edit(|all| Ok(all.clear())).unwrap();
+    hub.crew
+        .members
+        .edit(|all| {
+            all.clear();
+            Ok(())
+        })
+        .unwrap();
     let r = run(&hub, conn, "crewmate_list", json!({})).await;
     assert_eq!(code(&r), members::UNKNOWN, "{r:?}");
     client

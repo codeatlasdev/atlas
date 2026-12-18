@@ -291,8 +291,7 @@ pub(crate) async fn handle_coded(
             attachments,
             command_id.as_deref(),
             origin,
-        )
-        .map_err(Into::into),
+        ),
         HostCmd::CrewmateAnswer {
             id,
             ask_id,

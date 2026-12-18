@@ -29,6 +29,8 @@ afterEach(() => {
 	done?.();
 	done = undefined;
 	document.body.innerHTML = "";
+	// "Open settings" leaves a request for the workspace to show: no later file's workspace may find it.
+	updates.crewServer = null;
 });
 async function render() {
 	const target = document.createElement("div");

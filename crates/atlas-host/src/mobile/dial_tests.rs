@@ -175,7 +175,9 @@ async fn a_desktop_pairs_calls_is_refused_by_scope_and_is_removed() {
 async fn an_absent_server_is_unreachable_and_a_lost_connection_is_not_a_removal() {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    let dialer = Dialer::new(iroh::SecretKey::generate()).offline();
+    let dialer = Dialer::new(iroh::SecretKey::generate())
+        .offline()
+        .with_deadline(Duration::from_secs(2));
     let nobody = Target {
         node: node_id(),
         addrs: vec!["127.0.0.1:9".into()],

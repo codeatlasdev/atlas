@@ -178,6 +178,7 @@ pub struct Dialer {
     key: SecretKey,
     relay: bool,
     loopback: bool,
+    deadline: Duration,
     endpoint: tokio::sync::OnceCell<Endpoint>,
 }
 
@@ -187,6 +188,7 @@ impl Dialer {
             key,
             relay: true,
             loopback: false,
+            deadline: CONNECT_DEADLINE,
             endpoint: tokio::sync::OnceCell::new(),
         }
     }
@@ -215,6 +217,13 @@ impl Dialer {
     pub(crate) fn offline(mut self) -> Self {
         self.relay = false;
         self.loopback = true;
+        self
+    }
+
+    /// A shorter wait for a server that does not answer: a test of the "can't reach" path.
+    #[cfg(test)]
+    pub(crate) fn with_deadline(mut self, deadline: Duration) -> Self {
+        self.deadline = deadline;
         self
     }
 
@@ -249,12 +258,12 @@ impl Dialer {
     async fn open(&self, target: &Target) -> Result<Link, DialError> {
         let ep = self.endpoint().await?;
         let addr = target.endpoint_addr()?;
-        let conn = tokio::time::timeout(CONNECT_DEADLINE, ep.connect(addr, ALPN))
+        let conn = tokio::time::timeout(self.deadline, ep.connect(addr, ALPN))
             .await
             .map_err(|_| {
                 DialError::new(
                     DialKind::Unreachable,
-                    format!("no answer within {}s", CONNECT_DEADLINE.as_secs()),
+                    format!("no answer within {}s", self.deadline.as_secs()),
                 )
             })?
             .map_err(|e| DialError::new(DialKind::Unreachable, e.to_string()))?;

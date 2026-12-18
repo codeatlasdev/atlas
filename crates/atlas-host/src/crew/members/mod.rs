@@ -107,6 +107,7 @@ impl Members {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
         let path = hostd_dir.join(DIR).join(FILE);
         let mut state = State::default();
+        // tree-access: hostd's own members file under its state dir, never a crewmate's tree
         match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<File>(&text) {
                 Ok(f) => state.members = f.members,
@@ -183,6 +184,7 @@ impl Members {
         })
         .map_err(|e| e.to_string())?;
         if let Some(dir) = self.path.parent() {
+            // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
             std::fs::create_dir_all(dir).map_err(|e| format!("members: {e}"))?;
         }
         crate::paths::write_private(&self.path, text.as_bytes())

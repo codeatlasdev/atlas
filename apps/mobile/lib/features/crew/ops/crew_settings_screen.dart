@@ -161,10 +161,13 @@ class _FormState extends ConsumerState<_Form> {
                           .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  Switch(
-                    key: const Key('crew-allow-bypass'),
-                    value: _allowBypass,
-                    onChanged: _busy ? null : _setAllowBypass,
+                  Semantics(
+                    label: l.mobile_crew_settings_allow_bypass_title,
+                    child: Switch(
+                      key: const Key('crew-allow-bypass'),
+                      value: _allowBypass,
+                      onChanged: _busy ? null : _setAllowBypass,
+                    ),
                   ),
                 ],
               ),
@@ -199,15 +202,18 @@ class _FormState extends ConsumerState<_Form> {
                           .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  Switch(
-                    key: const Key('crew-short-replies'),
-                    value: _short,
-                    onChanged: _busy
-                        ? null
-                        : (v) {
-                            setState(() => _short = v);
-                            _save();
-                          },
+                  Semantics(
+                    label: 'Short replies',
+                    child: Switch(
+                      key: const Key('crew-short-replies'),
+                      value: _short,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => _short = v);
+                              _save();
+                            },
+                    ),
                   ),
                 ],
               ),

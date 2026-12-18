@@ -377,6 +377,12 @@ void main() {
       );
       await settle(t);
       expect(find.text('Crew settings'), findsOneWidget);
+      // Permissions come first on a crew server's page; the summary settings are under Agents and models.
+      await t.scrollUntilVisible(
+        find.byKey(const Key('crew-short-replies')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         t.widget<Switch>(find.byKey(const Key('crew-short-replies'))).value,
         isTrue,
@@ -401,8 +407,13 @@ void main() {
         demoWrap(const CrewSettingsScreen(device: mac), [mac]),
       );
       await settle(t);
+      await t.scrollUntilVisible(
+        find.byKey(const Key('crew-model')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await t.enterText(find.byKey(const Key('crew-model')), 'haiku');
-      // The permissions card sits between the model and Save: scroll down to it.
+      // Save is the last thing on the page: scroll down to it.
       await t.scrollUntilVisible(
         find.text('Save'),
         200,

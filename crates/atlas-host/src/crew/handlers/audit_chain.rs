@@ -193,7 +193,7 @@ fn accept(
         }
         recent.push((origin.to_string(), now));
     }
-    let by = super::super::actor::Actor::from_origin(origin).to_value();
+    let by = super::super::actor::Actor::of(hub, origin).to_value();
     let done = match reason {
         Reason::History => hub.crew.audit.accept(by, log, pinned, new, key_id),
         // Each line on its own: the pin the owner holds is both the old and the new head, nothing of a log's history is

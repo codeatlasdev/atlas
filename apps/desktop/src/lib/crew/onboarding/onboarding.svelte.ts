@@ -73,7 +73,9 @@ export class Onboarding {
 	/** Which line of the how-it-works story the art is on (set by CrewArtHow). */
 	howBeat = $state(0);
 	readonly hasHost = $derived(crew.servers.some((h) => h.key !== ""));
-	readonly progress = $derived(stepProgress({ step: this.step, hasHost: this.hasHost }));
+	readonly progress = $derived(
+		stepProgress({ step: this.step, hasHost: this.hasHost, joining: this.mode === "join" }),
+	);
 	readonly isInfoStep = $derived(infoStepIndex(this.step) >= 0);
 	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
 	mode = $state<"ssh" | "join">("ssh");

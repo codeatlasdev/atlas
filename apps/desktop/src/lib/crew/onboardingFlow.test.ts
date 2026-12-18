@@ -93,5 +93,8 @@ describe("step labels and progress", () => {
 		expect(stepProgress({ step: "intro", hasHost: true })).toBeCloseTo(1 / 4);
 		expect(stepProgress({ step: "engine", hasHost: true })).toBeCloseTo(3 / 4);
 		expect(stepProgress({ step: "ready", hasHost: true })).toBe(1);
+		// A join ends at the connect step: it is three steps and the finish, not the five of the install flow.
+		expect(stepProgress({ step: "connect", hasHost: false, joining: true })).toBeCloseTo(3 / 4);
+		expect(stepProgress({ step: "connect", hasHost: false, joining: false })).toBeCloseTo(3 / 5);
 	});
 });

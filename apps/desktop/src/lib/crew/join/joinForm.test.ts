@@ -73,7 +73,8 @@ test("a refusal stays on the form in plain words, with the shell's own text unde
 	f.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
 	await f.submit();
 	expect(keys).toEqual([]);
-	expect(f.failure.title).toBe("The code has run out");
+	// The field holds a link, so it is the link that has run out.
+	expect(f.failure.title).toBe("That link is wrong or has run out");
 	expect(f.failure.detail).toBe("no pairing in progress");
 	expect(f.failure.retry).toBe(false);
 	f.edited();
@@ -96,4 +97,20 @@ test("an unreachable server offers Retry, and the same form can try again", asyn
 	await f.submit();
 	expect(f.failure).toBeNull();
 	expect(keys).toEqual([`iroh:${NODE}`]);
+});
+
+test("a wrong code is worded by what the field holds: a pasted link says the link is wrong", async () => {
+	outcome = () => {
+		throw { kind: "bad_code", detail: "bad code" };
+	};
+	const f = new JoinForm(() => {});
+	f.input = `atlas-mobile://pair?node=${NODE}&code=012345`;
+	await f.submit();
+	expect(f.failure.title).toBe("That link is wrong or has run out");
+	expect(f.failure.body).toContain("new link");
+	f.input = "012 345";
+	f.node = NODE;
+	await f.submit();
+	expect(f.failure.title).toBe("That code is wrong");
+	expect(f.failure.body).toContain("six digits");
 });

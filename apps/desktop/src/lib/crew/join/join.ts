@@ -102,8 +102,20 @@ export interface JoinFailure {
 	retry: boolean;
 }
 
-export function describeJoinError(err: JoinError): JoinFailure {
+/**
+ * `typed` is what the field held: a refused pairing is worded by it. A link that is refused is wrong, used or past its
+ * two minutes, and the person asks for a new link; six digits that are refused are mistyped (five wrong tries cancel).
+ */
+export function describeJoinError(err: JoinError, typed: InputKind = "code"): JoinFailure {
 	const detail = err.detail;
+	if (typed === "link" && (err.kind === "bad_code" || err.kind === "code_expired")) {
+		return {
+			title: m.crew_join_error_link_title(),
+			body: m.crew_join_error_link_body(),
+			detail,
+			retry: false,
+		};
+	}
 	switch (err.kind) {
 		case "bad_link":
 			return {

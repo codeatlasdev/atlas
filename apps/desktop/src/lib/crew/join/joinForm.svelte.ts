@@ -53,7 +53,7 @@ export class JoinForm {
 			else toast.success(m.crew_join_joined({ server: joined.name }));
 			this.ondone(joined.key);
 		} catch (e) {
-			this.failure = describeJoinError(parseJoinError(e));
+			this.failure = describeJoinError(parseJoinError(e), this.kind);
 		} finally {
 			this.busy = false;
 		}

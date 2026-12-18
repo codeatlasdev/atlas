@@ -62,6 +62,23 @@ describe("a failed join says what to do", () => {
 		}
 	});
 
+	test("a refused pairing is worded by what was typed: a link is asked anew, six digits are rechecked", () => {
+		for (const kind of ["bad_code", "code_expired"]) {
+			const link = describeJoinError({ kind, detail: "d" }, "link");
+			expect(link.title).toBe("That link is wrong or has run out");
+			expect(link.body).toContain("new link");
+			expect(link.body).not.toContain("six digits");
+			expect(link.retry).toBe(false);
+		}
+		const code = describeJoinError({ kind: "bad_code", detail: "d" }, "code");
+		expect(code.title).toBe("That code is wrong");
+		expect(code.body).toContain("six digits");
+		// What was typed changes nothing about a server that cannot be reached.
+		expect(describeJoinError({ kind: "unreachable", detail: "d" }, "link").title).toBe(
+			"Can't reach the server",
+		);
+	});
+
 	test("a rejection is read from the Rust object, a string or an Error", () => {
 		expect(parseJoinError({ kind: "bad_code", detail: "bad code" })).toEqual({
 			kind: "bad_code",

@@ -62,6 +62,8 @@ const KIT_COMPONENTS = [
 	"TabsList",
 	"TabsTrigger",
 	"TabsContent",
+	// The automation dialog's reply window (AutomationFields.queued.test.ts mounts the fields).
+	"NumberField",
 ];
 const Stub = () => {};
 const kit = {

@@ -1,0 +1,260 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../../../test/setup.ts";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../../test/tauri.ts";
+
+// A crew server's settings page (#1318) on the real page, the real sections and the real kit, with two servers. Only
+// the IPC is a fake: it answers each `host_call` for the server it was addressed to, so a row that read or wrote
+// another server's values would show them.
+type Call = { cmd: string; host?: string; args: Record<string, unknown> };
+const calls: Call[] = [];
+const A = "ssh:atlas-crew@north";
+const B = "ssh:atlas-crew@south";
+const POLICY = {
+	[A]: { default_approval: "edits", allow_bypass: true, allow_full_bypass: true },
+	[B]: { default_approval: "ask", allow_bypass: false, allow_full_bypass: false },
+};
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd: string, a: { cmd?: string; args?: Record<string, unknown> } = {}) => {
+		if (cmd === "system_info") return { app: { version: "1.5.0-alpha.28" }, cli: {} };
+		if (cmd !== "host_call") return {};
+		const args = a.args ?? {};
+		const host = args.host as string | undefined;
+		calls.push({ cmd: a.cmd, host, args });
+		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
+		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
+		if (a.cmd === "agent_integrations")
+			return { agents: [{ id: "claude", label: host === A ? "Claude Code" : "Codex", state: "ok" }] };
+		return {};
+	},
+}));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+const uiKit = await import("../../../../../test/uiKit.ts");
+await uiKit.useRealKit(
+	"AppSettings",
+	"Alert",
+	"Button",
+	"Dialog",
+	"EmptyState",
+	"Select",
+	"Spinner",
+	"Switch",
+	"Checkbox",
+	"TextField",
+	"Collapsible",
+);
+const kit = await import("@codeatlasdev/ui");
+const toasts: string[] = [];
+kit.toast.error = (m: string) => toasts.push(m);
+
+const { flushSync, mount, tick, unmount } = await import("svelte");
+const { default: Page } = await import("./ServerSettingsPage.svelte");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+const { updates } = await import("#lib/stores/updates.svelte.ts");
+const { ask } = await import("#lib/stores/ask.svelte.ts");
+
+const server = (key: string, name: string, over = {}) => ({
+	key,
+	name,
+	ok: true,
+	conn: "ok",
+	crewmates: [],
+	policy: POLICY[key],
+	...over,
+});
+let done: (() => void) | undefined;
+beforeEach(() => {
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true, conn: "ok" },
+		server(A, "atlas-crew@north", { admin: { target: "ubuntu@north" } }),
+		server(B, "atlas-crew@south"),
+	];
+	crew.selected = null;
+	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
+});
+afterEach(() => {
+	done?.();
+	done = undefined;
+	crewNav.closePanel();
+	calls.length = 0;
+	toasts.length = 0;
+	ask.current = null;
+	document.body.innerHTML = "";
+});
+
+const settle = async () => {
+	for (let i = 0; i < 8; i++) await tick();
+	flushSync();
+	await new Promise((r) => setTimeout(r, 20));
+	flushSync();
+};
+async function render(opts: { hostKey?: string; section?: string } = {}) {
+	crewNav.openSettings({ hostKey: opts.hostKey ?? A, section: opts.section });
+	const target = document.createElement("div");
+	document.body.append(target);
+	// The page reads the panel the workspace holds: switching server is `openSettings` again.
+	const app = flushSync(() =>
+		mount(Page, {
+			target,
+			props: {
+				get panel() {
+					return crewNav.panel;
+				},
+			},
+		}),
+	);
+	done = () => unmount(app);
+	await settle();
+	return target;
+}
+async function pick(root: ParentNode, trigger: Element, option: string) {
+	trigger.click();
+	await settle();
+	const item = [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.trim() === option);
+	expect(item, `no option ${option}`).toBeDefined();
+	item.click();
+	await settle();
+}
+const rows = (t: ParentNode) => [...t.querySelectorAll("[data-setting]")].map((r) => r.dataset.setting);
+const nav = (t: ParentNode) => [...t.querySelectorAll('[role="tab"]')].map((b) => b.textContent.trim());
+
+test("the page is one server: its name is the one title, and the nav has the sections of the registry in order", async () => {
+	const t = await render();
+	expect(t.querySelectorAll("h1")).toHaveLength(1);
+	expect(t.querySelector("h1").textContent.trim()).toBe("north");
+	expect(nav(t)).toEqual([
+		"Overview",
+		"Permissions",
+		"Agents and models",
+		"Integrations",
+		"Notifications and digests",
+		"Resources",
+		"Voice",
+		"Knowledge and audit",
+		"Devices",
+	]);
+	// Overview's rows, each with its stable id.
+	expect(rows(t)).toEqual(expect.arrayContaining(["crew-server-version", "crew-paused", "crew-remove"]));
+	expect(t.querySelector("h2").textContent.trim()).toBe("Overview");
+});
+
+test("the switcher moves to the other server and nothing of the first is left or asked again", async () => {
+	const t = await render({ section: "permissions" });
+	// Alpha's own values: its mode, its switches.
+	expect(t.textContent).toContain("Accept edits");
+	const [bypass] = [...t.querySelectorAll('[data-setting="crew-allow-bypass"] input')];
+	expect(bypass.checked).toBe(true);
+
+	const mark = calls.length;
+	await pick(t, t.querySelector(".switcher button"), "south");
+
+	expect(t.querySelector("h1").textContent.trim()).toBe("south");
+	expect(t.textContent).not.toContain("north");
+	expect(t.textContent).not.toContain("Accept edits");
+	expect(t.querySelector('[data-setting="crew-allow-bypass"] input').checked).toBe(false);
+	// The section stays; what is read after the switch is read from beta only.
+	expect(t.querySelector("h2").textContent.trim()).toBe("Permissions");
+	const after = calls.slice(mark);
+	expect(after.length).toBeGreaterThan(0);
+	expect(after.filter((c) => c.host !== B).map((c) => `${c.cmd}@${c.host}`)).toEqual([]);
+});
+
+test("the switcher is there only when there is more than one server", async () => {
+	crew.servers = [crew.servers[0], server(A, "atlas-crew@north")];
+	const t = await render();
+	expect(t.querySelector(".switcher")).toBeNull();
+});
+
+test("declining Full bypass puts the picker back on the saved mode, with no error and nothing saved", async () => {
+	const t = await render({ section: "permissions" });
+	const trigger = t.querySelector('[data-setting="crew-default-mode"] .ca-sel button');
+	expect(trigger.textContent).toContain("Accept edits");
+
+	trigger.click();
+	await settle();
+	[...document.querySelectorAll('[role="option"]')]
+		.find((o) => o.textContent.trim() === "Full bypass")
+		.click();
+	await settle();
+	// The person is asked, and says no.
+	expect(ask.current).not.toBeNull();
+	ask.current.resolve(false);
+	await settle();
+
+	expect(t.querySelector('[data-setting="crew-default-mode"] .ca-sel button').textContent).toContain(
+		"Accept edits",
+	);
+	expect(toasts).toEqual([]);
+	expect(calls.some((c) => c.cmd === "crew_settings_set")).toBe(false);
+});
+
+test("a server that does not answer says why, keeps the last values off, and still lets the person remove it", async () => {
+	const t = await render({ section: "permissions" });
+	expect(t.querySelector("fieldset.frozen").disabled).toBe(false);
+	// It drops while the page is open: what was read stays, turned off.
+	const i = crew.servers.findIndex((h) => h.key === A);
+	crew.servers[i] = { ...crew.servers[i], ok: false, conn: "unreachable", error: "ssh: connect timed out" };
+	await settle();
+	expect(t.querySelector('[role="alert"]').textContent).toContain("north is not answering");
+	expect(t.querySelector('[role="alert"]').textContent).toContain("ssh: connect timed out");
+	expect(t.querySelector("fieldset.frozen").disabled).toBe(true);
+	expect(t.querySelector('[data-setting="crew-allow-bypass"] input').checked).toBe(true);
+
+	// A section never read has nothing to show, and says so instead of inventing values.
+	crewNav.openSettings({ hostKey: A, section: "integrations" });
+	await settle();
+	expect(t.textContent).toContain("Not read yet");
+	expect(t.querySelector("fieldset.frozen")).toBeNull();
+
+	// Remove is not behind the frozen rows.
+	crewNav.openSettings({ hostKey: A, section: "overview" });
+	await settle();
+	const remove = t.querySelector('[data-setting="crew-remove"] button');
+	expect(remove.closest("fieldset")).toBeNull();
+	expect(remove.disabled).toBe(false);
+});
+
+test("a server that comes back after dropping reads its values again", async () => {
+	const t = await render({ section: "permissions" });
+	const i = crew.servers.findIndex((h) => h.key === A);
+	crew.servers[i] = { ...crew.servers[i], ok: false, conn: "unreachable", error: "down" };
+	await settle();
+	const mark = calls.length;
+	crew.servers[i] = { ...crew.servers[i], ok: true, conn: "ok", error: undefined };
+	await settle();
+	expect(t.querySelector("fieldset.frozen").disabled).toBe(false);
+	expect(calls.slice(mark).some((c) => c.cmd === "crew_settings_get" && c.host === A)).toBe(true);
+});
+
+test("a server removed while its page is open leaves a way back, not a page of another server", async () => {
+	const t = await render();
+	crew.servers = crew.servers.filter((h) => h.key !== A);
+	await settle();
+	expect(t.querySelector("h1")).toBeNull();
+	expect(t.textContent).toContain("This crew server is not in your list");
+});
+
+test("a deep link to a row opens its section and flashes the row once", async () => {
+	crewNav.openSettings({ hostKey: B, section: "permissions", item: "crew-allow-full-bypass" });
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(Page, {
+			target,
+			props: {
+				get panel() {
+					return crewNav.panel;
+				},
+			},
+		}),
+	);
+	done = () => unmount(app);
+	await settle();
+	await new Promise((r) => setTimeout(r, 40));
+	const row = target.querySelector('[data-setting="crew-allow-full-bypass"]');
+	expect(row).not.toBeNull();
+	expect(row.classList.contains("flash")).toBe(true);
+	expect(crewNav.panel.item).toBeUndefined();
+});

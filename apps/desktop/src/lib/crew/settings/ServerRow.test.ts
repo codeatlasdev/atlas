@@ -38,6 +38,7 @@ const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: ServerRow } = await import("./ServerRow.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { rollbackPoints } = await import("#lib/crew/access/serverUpdate.svelte.ts");
 
 const HOST = "ssh:atlas-crew@srv";
@@ -53,6 +54,7 @@ beforeEach(() => {
 	delete rollbackPoints[HOST];
 });
 afterEach(() => {
+	crewNav.closePanel();
 	done?.();
 	done = undefined;
 	calls.length = 0;
@@ -106,6 +108,19 @@ test("no admin address: the update is explained and not offered, with a way to s
 	expect(t.textContent).toContain("Updating needs the admin address");
 	expect(button(t, "Update to 1.5.0-alpha.28").disabled).toBe(true);
 	expect(button(t, "Set the address")).toBeTruthy();
+});
+
+test("Set the address goes to the browsers row of that server's Resources section", async () => {
+	server({ admin: undefined });
+	const t = await render();
+	button(t, "Set the address").click();
+	await settle();
+	expect(crewNav.panel).toMatchObject({
+		kind: "settings",
+		hostKey: HOST,
+		section: "resources",
+		item: "crew-browsers",
+	});
 });
 
 test("a server that went offline is explained and its update is disabled", async () => {

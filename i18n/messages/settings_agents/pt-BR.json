@@ -72,7 +72,7 @@
 	"settings_agents_crew_phones_empty": "Nenhum ainda",
 	"settings_agents_crew_remove_confirm": "Remover \"{name}\"? Os crewmates deste servidor deixam de ser gerenciados daqui.",
 	"settings_agents_crew_remove_hint": "Deixa de gerenciar os crewmates deste servidor.",
-	"settings_agents_crew_remove_server": "Remover crew server",
+	"settings_agents_crew_remove_server": "Remover deste computador",
 	"settings_agents_crew_removed": "{name} removido",
 	"settings_agents_crew_replay": "Repetir",
 	"settings_agents_crew_replay_description": "Mostra a introdução do Atlas Crew de novo, desde o primeiro passo.",
@@ -82,7 +82,6 @@
 	"settings_agents_crew_summary_model": "Modelo de resumo",
 	"settings_agents_crew_target": "Destino SSH",
 	"settings_agents_crew_target_description": "Rode `atlas crew install user@host` primeiro e depois adicione o servidor aqui.",
-	"settings_agents_crew_title": "Atlas Crew",
 	"settings_agents_mobile_description": [
 		{
 			"declarations": [

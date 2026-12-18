@@ -151,7 +151,7 @@
 
 {#if server}
 	<Row
-		id="crew-resources-cpu-{hostKey}"
+		id="crew-resources-cpu"
 		label={m.crew_resources_cpu_label()}
 		description={server.applies.cpu.available
 			? m.crew_resources_cpu_hint()
@@ -165,7 +165,7 @@
 		{/if}
 	</Row>
 	<Row
-		id="crew-resources-io-{hostKey}"
+		id="crew-resources-io"
 		label={m.crew_resources_io_label()}
 		description={server.applies.io.available
 			? m.crew_resources_io_hint()
@@ -193,7 +193,7 @@
 		{/if}
 	</Row>
 	<Row
-		id="crew-resources-heavy-{hostKey}"
+		id="crew-resources-heavy"
 		label={m.crew_resources_heavy_label()}
 		description={m.crew_resources_heavy_hint({ minutes: server.heavy_hold_minutes.value })}
 	>
@@ -213,17 +213,13 @@
 
 	{#each crewmates as c (c.id)}
 		{@const r = perCrewmate[c.id]}
-		<Row
-			id="crew-resources-crewmate-{hostKey}-{c.id}"
-			label={c.name}
-			description={m.crew_resources_crewmate_hint()}
-		>
+		<Row id="crew-resources-crewmate-{c.id}" label={c.name} description={m.crew_resources_crewmate_hint()}>
 			<Button size="sm" variant="ghost" onclick={() => void toggle(c.id)}>
 				{open === c.id ? m.crew_resources_hide() : m.crew_resources_show()}
 			</Button>
 		</Row>
 		{#if open === c.id && r}
-			<Row id="crew-resources-detail-{hostKey}-{c.id}" label={m.crew_resources_effective()} stack>
+			<Row id="crew-resources-detail-{c.id}" label={m.crew_resources_effective()} stack>
 				<ul class="facts">
 					<li>
 						{m.crew_resources_cpu_label()}:
@@ -283,7 +279,7 @@
 				</ul>
 			</Row>
 			<Row
-				id="crew-resources-edit-{hostKey}-{c.id}"
+				id="crew-resources-edit-{c.id}"
 				label={m.crew_resources_own()}
 				description={m.crew_resources_own_hint()}
 				stack

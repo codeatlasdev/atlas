@@ -336,6 +336,40 @@ void main() {
   });
 
   group('crew settings', () {
+    testWidgets(
+      "its sections are named and ordered like a crew server's page on the desktop",
+      (t) async {
+        // Tall enough that the lazy list builds every section.
+        await t.binding.setSurfaceSize(const Size(393, 3600));
+        await t.pumpWidget(
+          demoWrap(const CrewSettingsScreen(device: mac), [mac]),
+        );
+        await settle(t);
+        final order = [
+          for (final name in ['Permissions', 'Agents and models'])
+            t.getTopLeft(find.text(name)).dy,
+        ];
+        expect(find.text('Permissions'), findsOneWidget);
+        expect(find.text('Agents and models'), findsOneWidget);
+        expect(order[0], lessThan(order[1]));
+        // The engines and the summary model belong to Agents and models, so they come after its header.
+        expect(
+          t.getTopLeft(find.text('Short replies')).dy,
+          greaterThan(order[1]),
+        );
+        // Resources (memory, toolchain) come last, after the sections above.
+        final resources = find.text('Resources');
+        if (resources.evaluate().isNotEmpty) {
+          expect(t.getTopLeft(resources).dy, greaterThan(order[1]));
+          expect(
+            t.getTopLeft(resources).dy,
+            lessThan(t.getTopLeft(find.text('Save')).dy),
+          );
+        }
+        await end(t);
+      },
+    );
+
     testWidgets('reads the crew settings and saves a change', (t) async {
       await t.binding.setSurfaceSize(size);
       await t.pumpWidget(

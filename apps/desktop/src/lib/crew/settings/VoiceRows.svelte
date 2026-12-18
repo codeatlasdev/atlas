@@ -31,11 +31,7 @@
 	}
 </script>
 
-<Row
-	id="crew-voice-{hostKey}"
-	label={m.crew_voice_settings_status()}
-	description={m.crew_voice_settings_status_hint()}
->
+<Row id="crew-voice" label={m.crew_voice_settings_status()} description={m.crew_voice_settings_status_hint()}>
 	<span class="state" data-voice-status>{voiceStatusText(status, voiceStatus.errors[hostKey])}</span>
 	{#if voiceStatus.errors[hostKey]}
 		<Button size="sm" variant="ghost" onclick={() => void voiceStatus.load(hostKey)}>
@@ -44,11 +40,7 @@
 	{/if}
 </Row>
 {#if status}
-	<Row
-		id="crew-voice-switch-{hostKey}"
-		label={m.crew_voice_switch()}
-		description={m.crew_voice_switch_hint()}
-	>
+	<Row id="crew-voice-switch" label={m.crew_voice_switch()} description={m.crew_voice_switch_hint()}>
 		<Switch
 			aria-label={m.crew_voice_switch()}
 			checked={status.enabled}

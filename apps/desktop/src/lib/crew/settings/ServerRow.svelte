@@ -11,6 +11,7 @@
 	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import { stagesOf } from "#lib/crew/access/updateStages.ts";
 	import { versionState } from "#lib/crew/access/serverVersion.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -84,14 +85,13 @@
 	const done = $derived(["updated", "rolledBack", "down", "failed"].includes(u.phase));
 	const elapsed = $derived(u.running ? Math.max(0, Math.floor((now - u.startedAt) / 1000)) : 0);
 
+	/** The address is set where the server's browsers are: its Resources section, on that row. */
 	function toAddress() {
-		const row = document.querySelector(`[data-setting="crew-browsers-${hostKey}"]`);
-		row?.scrollIntoView({ block: "center", behavior: "smooth" });
-		row?.querySelector<HTMLInputElement>("input")?.focus();
+		crewNav.openSettings({ hostKey, section: "resources", item: "crew-browsers" });
 	}
 </script>
 
-<Row id="crew-server-{hostKey}" label={m.crew_access_server_label()} description={why} stack>
+<Row id="crew-server-version" label={m.crew_access_server_label()} description={why} stack>
 	<div class="server" data-testid="crew-server">
 		<div class="line">
 			<span class="versions ca-selectable">

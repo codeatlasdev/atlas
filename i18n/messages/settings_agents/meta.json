@@ -68,7 +68,6 @@
 	"settings_agents_crew_summary_model": "Accessible name of the field that holds the summary model of short replies for one crew server.",
 	"settings_agents_crew_target": "Label and accessible name of the SSH target field (user@host) of the add crew server form.",
 	"settings_agents_crew_target_description": "Help line of the SSH target field of the add crew server form. The command in backticks is literal.",
-	"settings_agents_crew_title": "Title of the Settings > Atlas Crew page. Atlas Crew is the product feature and never translates.",
 	"settings_agents_mobile_description": "Description of the Pair a phone group in Settings > Mobile. The noun for the computer comes from the OS (your Mac, this PC, this computer). Said in the pair card's words (celulares pareados).",
 	"settings_agents_mobile_empty_body": "Body of the empty state of the paired phones group in Settings > Mobile. It names the button of the pair card by reference ({@mobile_pair_card_show_code}) so the two never drift; the noun for the computer comes from the OS.",
 	"settings_agents_mobile_empty_loading": "Title of the empty state of the paired phones group in Settings > Mobile while the list is loading.",

@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Changed
+- **A crew server's settings are a page of the Crew workspace, one server at a time.** Footer menu → the server (or the palette, or a settings search hit) opens it with a left nav: Overview, Permissions, Agents and models, Integrations, Notifications and digests, Resources, Voice, Knowledge and audit, Devices. With several servers a switcher in the header moves between them; a server that does not answer shows the last values it read, turned off, with the reason. Settings → Atlas Crew keeps only this computer's settings and the list of servers, each with Open settings. <!-- areas: crew, desktop -->
+- **The crew footer menu works with several servers.** The pill says "2 servers" with one dot that is green only when all answer, each server row opens that server's page, there is one New group that asks which server, and Pause all servers (2) says how many it acts on. <!-- areas: crew, desktop -->
+
 ## [1.5.0-alpha.31] - 2026-12-17
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

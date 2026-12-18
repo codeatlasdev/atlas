@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "crew_server_page_audit_broken": "6051597d748f",
+    "crew_server_page_audit_ok": "5f4ccf622059",
+    "crew_server_page_audit_partial": "41c835d9807e",
+    "crew_server_page_connecting_hint": "4a370e5fb024",
+    "crew_server_page_connecting_title": "35fd87e24804",
+    "crew_server_page_digest_unreadable": "4f4c6aa91b98",
+    "crew_server_page_digest_unsupported": "ab91d6568c8e",
+    "crew_server_page_dry_run_crewmate": "9bbf8bf60c89",
+    "crew_server_page_dry_run_no_crewmates": "4710f44a87a6",
+    "crew_server_page_dry_run_unsupported": "3b0003f3838e",
+    "crew_server_page_engines_failed": "1636ba70f7ad",
+    "crew_server_page_engines_none": "7fbaf201956a",
+    "crew_server_page_gone_hint": "e9470f280560",
+    "crew_server_page_gone_title": "08b068559d55",
+    "crew_server_page_label": "e5ad0908f473",
+    "crew_server_page_not_read_hint": "0bc106781dc7",
+    "crew_server_page_not_read_title": "8038a3d9a94c",
+    "crew_server_page_offline_hint": "6e3eb1d6f415",
+    "crew_server_page_offline_no_reason": "99b1cef634e6",
+    "crew_server_page_offline_title": "c86f76dbda11",
+    "crew_server_page_switch": "c015ab473363",
+    "crew_server_page_version": "29d57935df6e"
+  }
+}

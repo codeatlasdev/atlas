@@ -674,6 +674,9 @@ fn crew_heavy(cm_root: &Path, home: &Path, slots: usize) -> Command {
         .env("ATLAS_HEAVY_MAXLOAD", "0")
         .env("ATLAS_HEAVY_MINMEM", "0")
         .env("HOME", home)
+        // Like `heavy()`: the suite may run inside a heavy job (the gate runs `atlas run --heavy -- bun run
+        // check`), and a nested job runs at once without taking a slot, so the holder would never be listed.
+        .env_remove("ATLAS_HEAVY_JOB")
         .stdin(Stdio::null());
     c
 }

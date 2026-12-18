@@ -221,7 +221,7 @@ impl Dialer {
     }
 
     /// A shorter wait for a server that does not answer: a test of the "can't reach" path.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn with_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
         self

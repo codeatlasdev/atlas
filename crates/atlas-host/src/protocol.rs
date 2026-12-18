@@ -2070,6 +2070,7 @@ impl From<Failure> for String {
 /// | `crew.trigger.disabled` | `id`, `trigger` | the automation is off: turn it on first |
 /// | `crew.trigger.held` | none | the server, the crewmate's group or the crewmate is paused or archived |
 /// | `crew.trigger.skipped` | `reason` (`duplicate`, `cooldown`, `rate`, `budget`, `cap`, `already_queued`, ... as `trigger_skipped` audits it) | the start gate refused this start |
+/// | `device.forbidden` | `scope` (`read`, `act`, `approve`, `term_read`, `term_write`) | `forbidden: <scope>`: a paired device (a phone, or an Atlas Desktop paired over iroh) asked for something its scopes do not include |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 ///
@@ -2135,6 +2136,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::triggers::manual::DISABLED,
     crate::crew::triggers::manual::HELD,
     crate::crew::triggers::manual::SKIPPED,
+    crate::mobile::FORBIDDEN,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2451,6 +2453,7 @@ mod tests {
             crate::crew::triggers::manual::disabled("crew-1", "nightly"),
             crate::crew::triggers::manual::held(),
             crate::crew::triggers::manual::skipped(crate::crew::triggers::gate::Reason::Cooldown),
+            crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
         ];
         let errors: Vec<Value> = samples
             .iter()

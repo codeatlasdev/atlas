@@ -73,6 +73,11 @@ struct Entry {
     #[cfg(unix)]
     #[serde(default)]
     identity: Option<String>,
+    /// How the desktop reaches the server: `ssh` (absent in a registry from before the field) or `iroh`, a server it
+    /// joined as a paired device (`atlas-desktop`'s `crew.rs`). Only an ssh server is relayed: the phone pairs with an
+    /// iroh one itself, and its `host` is a node id, not an address ssh could dial.
+    #[serde(default)]
+    transport: Option<String>,
 }
 
 /// How to ssh to `host`: the port and the picked key the registry holds for it, `None`s for the defaults (and when
@@ -178,7 +183,7 @@ impl CrewRelay {
         }
     }
 
-    /// The crew servers in the registry; ssh-unsafe names are left out.
+    /// The crew servers in the registry that are reached over ssh; ssh-unsafe names are left out.
     fn entries(&self) -> Vec<Entry> {
         let p = self.registry.join("desktop").join(REGISTRY_FILE);
         std::fs::read_to_string(p)
@@ -186,6 +191,7 @@ impl CrewRelay {
             .and_then(|t| serde_json::from_str::<Vec<Entry>>(&t).ok())
             .unwrap_or_default()
             .into_iter()
+            .filter(|e| matches!(e.transport.as_deref(), None | Some("ssh")))
             .filter(|e| atlas_core::ssh::valid_target(&e.host).is_ok())
             .collect()
     }

@@ -58,7 +58,8 @@
 		"crew.trigger.not_found",
 		"crew.trigger.disabled",
 		"crew.trigger.held",
-		"crew.trigger.skipped"
+		"crew.trigger.skipped",
+		"device.forbidden"
 	],
 	"errors": [
 		{
@@ -530,6 +531,13 @@
 			},
 			"code": "crew.trigger.skipped",
 			"message": "the automation did not start: cooldown"
+		},
+		{
+			"args": {
+				"scope": "term_write"
+			},
+			"code": "device.forbidden",
+			"message": "forbidden: term_write"
 		}
 	]
 }

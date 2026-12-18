@@ -238,9 +238,11 @@
 		{/if}
 		{#if form.githubEvents.has("issue_comment")}
 			<div class="field-row">
+				<span class="field-label wide" aria-hidden="true">{m.crew_automation_fields_follow_days()}</span>
 				<NumberField
 					bind:value={form.githubFollowDays}
 					label={m.crew_automation_fields_follow_days()}
+					hideLabel
 					min={0}
 					max={365}
 					size="sm"

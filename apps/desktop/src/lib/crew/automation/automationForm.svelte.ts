@@ -19,7 +19,16 @@ const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 
 /** The field of the chosen kind that is missing or wrong: the dialog says so under it. */
 export type FormProblem =
-	"schedule" | "interval" | "repo" | "events" | "assignee" | "filters" | "follow_days" | "path" | "crewmate" | "service";
+	| "schedule"
+	| "interval"
+	| "repo"
+	| "events"
+	| "assignee"
+	| "filters"
+	| "follow_days"
+	| "path"
+	| "crewmate"
+	| "service";
 
 /** The fields a filter rule can test and the operators each takes (`triggers/github_filter.rs`, which refuses any other). */
 export const FILTER_FIELDS: Record<string, string[]> = {

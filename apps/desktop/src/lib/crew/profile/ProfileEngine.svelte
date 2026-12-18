@@ -244,7 +244,7 @@
 	}
 	.session-select {
 		flex: none;
-		width: 240px;
+		width: 300px;
 	}
 	.field-select {
 		font: inherit;

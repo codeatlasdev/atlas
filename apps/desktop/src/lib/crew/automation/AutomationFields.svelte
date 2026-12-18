@@ -737,7 +737,7 @@
 	.session-select {
 		flex: 1;
 		min-width: 0;
-		max-width: 280px;
+		max-width: 340px;
 	}
 
 	/* ── Limits ─────────────────────────────────────────────────────────────── */

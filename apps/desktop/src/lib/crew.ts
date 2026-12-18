@@ -205,8 +205,11 @@ export interface MemoryInfo {
 	over: boolean;
 	archive_bytes: number;
 }
-/** Whether a crewmate's tasks start a conversation of their own (`fresh`) or carry on the last one (`continue`). */
-export type SessionMode = "fresh" | "continue";
+/**
+ * Whether a crewmate's tasks start a conversation of their own (`fresh`), carry on the last one (`continue`) or carry on the
+ * latest task about the same GitHub issue, pull request or Telegram chat (`per_subject`, cap `crew_session_subject`).
+ */
+export type SessionMode = "fresh" | "continue" | "per_subject";
 /** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
 export type MissedPolicy = "skip" | "run_once" | "catch_up";
 /** Convenience alias — kind discriminant for UI switch statements. */

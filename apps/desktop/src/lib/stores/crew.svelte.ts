@@ -139,6 +139,8 @@ export interface ServerEntry {
 	auditChainCap?: boolean;
 	/** The server has `session: fresh | continue` on a crewmate and its automations (`crew_session`, #1063). */
 	sessionCap?: boolean;
+	/** The server has `session: per_subject` (`crew_session_subject`, #1323): one conversation per issue, pull request or chat. */
+	sessionSubjectCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -1397,6 +1399,7 @@ class CrewStore {
 				triggerRunCap: undefined,
 				auditChainCap: undefined,
 				sessionCap: undefined,
+				sessionSubjectCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1454,6 +1457,7 @@ class CrewStore {
 		let triggerRunCap: boolean;
 		let auditChainCap: boolean;
 		let sessionCap: boolean;
+		let sessionSubjectCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
@@ -1467,6 +1471,7 @@ class CrewStore {
 			triggerRunCap = hasTriggerRun(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
+			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 		} catch {
 			return;
 		}
@@ -1485,6 +1490,7 @@ class CrewStore {
 			triggerRunCap,
 			auditChainCap,
 			sessionCap,
+			sessionSubjectCap,
 		};
 		if (runCap) void this.loadAttention(key);
 		// Back after a restart or a failure with a cursor: ask what changed. The first time: take one, then read.

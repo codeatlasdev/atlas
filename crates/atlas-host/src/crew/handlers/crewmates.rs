@@ -272,7 +272,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             "mode": b.mode,
             "approval": b.mode.legacy(),
             "spoken_replies": b.spoken_replies,
-            // `fresh` or `continue`: whether its tasks start a conversation of their own (#1063).
+            // `fresh`, `continue` or `per_subject`: whether its tasks start a conversation of their own (#1063, #1323).
             "session": b.session,
             "state": state,
             "queued": queued,

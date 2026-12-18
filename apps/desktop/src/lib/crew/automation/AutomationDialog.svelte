@@ -22,6 +22,8 @@
 		limits?: boolean;
 		/** The server has `crew_session` and the crewmate's engine keeps a conversation: the session select shows and is sent. */
 		session?: boolean;
+		/** The server also has `session: per_subject` (`crew_session_subject`): a GitHub automation can choose it. */
+		sessionSubject?: boolean;
 		/** The other crewmates of the server (what an after-crewmate automation follows), this crewmate's id and the server's public address (the webhook URL). */
 		crewmates?: Array<{ id: string; name: string }>;
 		crewmateId?: string;
@@ -39,6 +41,7 @@
 		tz,
 		limits = false,
 		session = false,
+		sessionSubject = false,
 		crewmates = [],
 		crewmateId = "",
 		publicUrl,
@@ -133,7 +136,17 @@
 			{/each}
 		</div>
 
-		<AutomationFields {form} {trigger} {tz} {limits} {session} {crewmates} {crewmateId} {publicUrl} />
+		<AutomationFields
+			{form}
+			{trigger}
+			{tz}
+			{limits}
+			{session}
+			{sessionSubject}
+			{crewmates}
+			{crewmateId}
+			{publicUrl}
+		/>
 
 		<!-- Prompt (all kinds) -->
 		<div class="prompt-section">

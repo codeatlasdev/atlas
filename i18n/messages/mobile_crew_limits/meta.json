@@ -22,5 +22,7 @@
 	"mobile_crew_limits_session_fresh": "Session choice of an automation on the phone: every task starts a conversation of its own",
 	"mobile_crew_limits_session_hint": "Hint under the session choice of an automation on the phone",
 	"mobile_crew_limits_session_inherit": "Session choice of an automation on the phone: it follows its crewmate",
+	"mobile_crew_limits_session_per_subject": "Choice of the Conversation setting of an automation in the phone app: each GitHub issue or pull request keeps its own conversation",
+	"mobile_crew_limits_session_subject_hint": "Hint under the Conversation setting of an automation in the phone app when one conversation per issue is chosen",
 	"mobile_crew_limits_title": "Heading of the optional limits section in the mobile automation editor"
 }

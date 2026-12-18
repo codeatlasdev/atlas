@@ -24,6 +24,8 @@
 	const canRun = $derived(server?.triggerRunCap === true);
 	/** The server has `session` on an automation (`crew_session`, #1063) and the crewmate's engine keeps a conversation. */
 	const session = $derived(server?.sessionCap === true && continues(crewmate));
+	/** The server also has `session: per_subject` (`crew_session_subject`, #1323). */
+	const sessionSubject = $derived(server?.sessionSubjectCap === true);
 	/** The other crewmates of the server: an after-crewmate automation follows one of them, by id. */
 	const others = $derived(
 		(server?.crewmates ?? []).filter((c) => c.id !== crewmate.id).map((c) => ({ id: c.id, name: c.name })),
@@ -192,6 +194,7 @@
 		tz={Intl.DateTimeFormat().resolvedOptions().timeZone}
 		{limits}
 		{session}
+		{sessionSubject}
 		onsave={save}
 		ondelete={remove}
 	/>

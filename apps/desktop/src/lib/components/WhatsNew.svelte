@@ -32,6 +32,7 @@
 		percent,
 		prereleaseBadge,
 		prereleaseLabel,
+		scopeGroups,
 		stepLabel,
 		versionAnchor,
 		type GroupKind,
@@ -65,15 +66,25 @@
 	let installing = $derived(u.running === "update" || u.outcome === "done" || u.outcome === "failed");
 	let busy = $derived(u.running === "update");
 	/** Nothing to install: the sheet shows the notes of the running (or just installed) version. */
-	let upToDate = $derived(!u.available || !!u.updatedTo);
+	let scope = $derived(u.whatsNewScope);
+	/** A scoped sheet is about what changed in one area, not about installing: no update is offered from it. */
+	let upToDate = $derived(!!scope || !u.available || !!u.updatedTo);
 	let releases = $derived(
-		u.notes.map((n) => ({
-			...n,
-			parsed: parseNotes(n.notes),
-			badges: badgesFor(n.version, running, latest, !!u.updatedTo),
-			pre: prereleaseBadge(n.version),
-			date: dateOf(n.published_at),
-		})),
+		u.notes
+			.map((n) => {
+				const parsed = parseNotes(n.notes);
+				// A scoped sheet lists only the releases that have an entry about its area, and only those entries.
+				return scope
+					? { ...n, parsed: { ...parsed, summary: "", groups: scopeGroups(parsed.groups, scope) } }
+					: { ...n, parsed };
+			})
+			.filter((n) => !scope || n.parsed.groups.length > 0)
+			.map((n) => ({
+				...n,
+				badges: badgesFor(n.version, running, latest, !!u.updatedTo),
+				pre: prereleaseBadge(n.version),
+				date: dateOf(n.published_at),
+			})),
 	);
 	let multi = $derived(releases.length > 1);
 	let hero = $derived(releases[0]);
@@ -151,7 +162,7 @@
 	bind:open={u.whatsNewOpen}
 	side="right"
 	width="520px"
-	title={m.shell_commands_whats_new()}
+	title={scope === "crew" ? m.crew_workspace_sidebar_footer_whats_new() : m.shell_commands_whats_new()}
 	onOpenChange={(o) => !o && u.dismissUpdated()}
 >
 	<div class="sheet">
@@ -184,14 +195,28 @@
 				<div class="state">
 					<Sparkles size={22} />
 					<b>
-						{u.notesFor
-							? m.settings_updates_whats_new_empty_title({ version: u.notesFor })
-							: m.settings_updates_whats_new_empty_title_unknown()}
+						{#if scope === "crew"}
+							{m.settings_updates_whats_new_crew_empty_title({ version: u.notesFor ?? "" })}
+						{:else}
+							{u.notesFor
+								? m.settings_updates_whats_new_empty_title({ version: u.notesFor })
+								: m.settings_updates_whats_new_empty_title_unknown()}
+						{/if}
 					</b>
-					<p>{m.settings_updates_whats_new_empty_body()}</p>
-					<Button variant="glass" onclick={() => api.openUrl(CHANGELOG_URL)}>
-						{m.settings_updates_whats_new_open_changelog()}
-					</Button>
+					<p>
+						{scope === "crew"
+							? m.settings_updates_whats_new_crew_empty_body()
+							: m.settings_updates_whats_new_empty_body()}
+					</p>
+					{#if scope}
+						<Button variant="glass" onclick={u.showWhatsNew}>
+							{m.settings_updates_whats_new_all_notes()}
+						</Button>
+					{:else}
+						<Button variant="glass" onclick={() => api.openUrl(CHANGELOG_URL)}>
+							{m.settings_updates_whats_new_open_changelog()}
+						</Button>
+					{/if}
 				</div>
 			{:else}
 				{#if multi}
@@ -423,6 +448,11 @@
 						{m.settings_updates_whats_new_skip_version()}
 					</button>
 					<span class="grow"></span>
+				{/if}
+				{#if scope}
+					<button class="icon text" onclick={u.showWhatsNew}>
+						{m.settings_updates_whats_new_all_notes()}
+					</button>
 				{/if}
 				<button class="icon text" onclick={() => api.openUrl(CHANGELOG_URL)}>
 					{m.settings_updates_full_changelog()}

@@ -1,8 +1,11 @@
 {
+	"settings_updates_whats_new_all_notes": "All Atlas release notes",
 	"settings_updates_whats_new_badge_installed": "Installed",
 	"settings_updates_whats_new_badge_latest": "Latest",
 	"settings_updates_whats_new_badge_new": "New",
 	"settings_updates_whats_new_collapse_aria": "Collapse {version}",
+	"settings_updates_whats_new_crew_empty_body": "No release since then changes how crewmates work. Everything else that changed in Atlas is in the full notes.",
+	"settings_updates_whats_new_crew_empty_title": "Nothing new in the Crew since {version}",
 	"settings_updates_whats_new_dev_note": "This is a dev build; Atlas will not replace it with a release.",
 	"settings_updates_whats_new_download_progress": "{percent}% of {total}",
 	"settings_updates_whats_new_empty_body": "The changelog has no entry for it yet.",

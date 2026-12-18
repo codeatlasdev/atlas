@@ -38,6 +38,7 @@ import {
 	type InstallOutcome,
 	type ProgressEvent,
 	type ReleaseNotes,
+	type Scope,
 	type UpdatePrefs,
 } from "#lib/updates.ts";
 
@@ -113,6 +114,10 @@ class Updates {
 	notesError = $state<string | null>(null);
 	/** The version the sheet asked notes for: the empty state names it. */
 	notesFor = $state<string | null>(null);
+	/** The sheet shows only the entries about this area (the Crew footer item); null shows every entry. */
+	whatsNewScope = $state<Scope | null>(null);
+	/** For a scoped sheet: the version after which news counts, the last one the person saw. */
+	whatsNewSince = $state<string | null>(null);
 	/** "Updated to X" card shown once after an update. */
 	updatedTo = $state<string | null>(null);
 
@@ -299,6 +304,13 @@ class Updates {
 		try {
 			this.info ??= await invoke<SystemInfo>("system_info");
 			const running = this.info.app.version;
+			if (this.whatsNewScope) {
+				// The versions after the last one seen, up to this app's; when it is the same version, that release alone.
+				const from = this.whatsNewSince ?? running;
+				this.notesFor = from;
+				this.notes = await this.notesBetween(from, running);
+				return;
+			}
 			const to = this.updatedTo ?? (this.available ? this.release?.version : running) ?? running;
 			const from = this.updatedTo || !this.available ? to : running;
 			this.notesFor = to;
@@ -312,6 +324,10 @@ class Updates {
 			this.notesLoading = false;
 		}
 	}
+
+	/** The published releases in `(from, to]` (just `to` when they are the same), newest first. Throws when GitHub cannot be read. */
+	notesBetween = async (from: string, to: string): Promise<ReleaseNotes[]> =>
+		selectNotes(await invoke<ReleaseNotes[]>("releases_between", { from, to }), from, to);
 
 	/** One line about release `version` for the "Updated to" card; "" when unavailable (offline). */
 	summaryOf = async (version: string): Promise<string> => {
@@ -328,6 +344,16 @@ class Updates {
 
 	/** Open the sheet on the available update, the version just installed, or the running one. */
 	showWhatsNew = () => {
+		this.whatsNewScope = null;
+		this.whatsNewSince = null;
+		this.whatsNewOpen = true;
+		void this.loadNotes();
+	};
+
+	/** Open the sheet on the entries about `scope` in the releases after `since` (the Crew footer item). */
+	showScopedNews = (scope: Scope, since: string | null) => {
+		this.whatsNewScope = scope;
+		this.whatsNewSince = since;
 		this.whatsNewOpen = true;
 		void this.loadNotes();
 	};

@@ -75,6 +75,7 @@ import {
 } from "#lib/crew/permissionMode.ts";
 import { isUnread, lastActivity, loadSeen, saveSeen } from "#lib/crew/unread.ts";
 import { loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
+import { serverVersionOf } from "#lib/crew/access/serverVersion.ts";
 import { pairUrl, type PairStart } from "#lib/settings/mobile.ts";
 import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 import type {
@@ -114,6 +115,8 @@ export interface ServerEntry {
 	crewmates: Crewmate[];
 	/** The crew server is paused (`crewmate_list.paused`, `crew_paused`): nothing runs, queues are held. */
 	paused?: boolean;
+	/** The Atlas version the server runs (`info.version`); absent until read or from a hostd that does not say. */
+	version?: string;
 	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
 	statusCap?: boolean;
 	/** The server lists `approval_records` in `info.caps`: an answer carries the hash of the call it was given for. */
@@ -1454,8 +1457,11 @@ class CrewStore {
 		let triggerRunCap: boolean;
 		let auditChainCap: boolean;
 		let sessionCap: boolean;
+		let version: string | undefined;
 		try {
-			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			const info = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			const { caps } = info;
+			version = serverVersionOf(info) ?? undefined;
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
@@ -1485,6 +1491,7 @@ class CrewStore {
 			triggerRunCap,
 			auditChainCap,
 			sessionCap,
+			version,
 		};
 		if (runCap) void this.loadAttention(key);
 		// Back after a restart or a failure with a cursor: ask what changed. The first time: take one, then read.

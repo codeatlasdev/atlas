@@ -193,8 +193,15 @@ impl Dialer {
 
     /// The dialer whose key lives in `dir/mobile/key`, created on first use: this computer's identity for every server
     /// it joins (the same file layout as hostd's own key, `mobile::load_or_create_key`).
+    ///
+    /// `ATLAS_MOBILE_RELAY=0` and `ATLAS_MOBILE_LOOPBACK=1` mean here what they mean for hostd's gateway (no relays,
+    /// loopback only): a test run or an agent instance that pairs with a hostd of the same machine opens no port a
+    /// firewall would ask about.
     pub fn for_dir(dir: &std::path::Path) -> std::io::Result<Self> {
-        Ok(Self::new(super::load_or_create_key(dir)?))
+        let mut d = Self::new(super::load_or_create_key(dir)?);
+        d.relay = std::env::var("ATLAS_MOBILE_RELAY").as_deref() != Ok("0");
+        d.loopback = std::env::var("ATLAS_MOBILE_LOOPBACK").is_ok_and(|v| v == "1");
+        Ok(d)
     }
 
     /// A dialer with a key made now and kept nowhere, relays off, loopback only: a test of a program that dials a hostd

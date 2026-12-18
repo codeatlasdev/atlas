@@ -1,6 +1,7 @@
 {
 	"crew_join_access_note": "Este computador está pareado com {server} como um dispositivo. O dono pode mudar o que ele pode fazer, ou removê-lo, a qualquer momento.",
 	"crew_join_already": "{server} já está na sua lista.",
+	"crew_join_body": "Outra pessoa administra este crew server. Você entra com o link que o dono dá, e o Atlas cuida do resto.",
 	"crew_join_error_bad_code_body": "Confira os seis dígitos. Depois de cinco erros o código é cancelado, e o dono precisa gerar outro.",
 	"crew_join_error_bad_code_title": "Esse código está errado",
 	"crew_join_error_bad_link_body": "Cole o link inteiro que o atlas crew pair mostra (começa com atlas-mobile://pair), ou digite os seis dígitos com o ID do servidor.",

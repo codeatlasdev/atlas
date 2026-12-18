@@ -1,6 +1,7 @@
 {
 	"crew_join_access_note": "Settings note under a crew server joined with a code.",
 	"crew_join_already": "Toast when the link is of a crew server that this computer already has.",
+	"crew_join_body": "Sub-headline of the Add a crew server step while Join with a code or link is chosen (replaces the SSH text).",
 	"crew_join_error_bad_code_body": "Body of the wrong code error.",
 	"crew_join_error_bad_code_title": "Title when the server refuses the code.",
 	"crew_join_error_bad_link_body": "Body of the bad link error.",

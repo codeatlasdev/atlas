@@ -50,7 +50,7 @@
 	// The connected count and the "Connect"/"Manage" pills come from what each crew server says about GitHub.
 	$effect(() => {
 		if (!open) return;
-		const keys = crew.servers.filter((h) => h.key.startsWith("ssh:")).map((h) => h.key);
+		const keys = crew.servers.filter((h) => h.key !== "").map((h) => h.key);
 		untrack(() => void githubCrew.loadServers(keys));
 	});
 

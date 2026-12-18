@@ -1,6 +1,7 @@
 {
 	"crew_join_access_note": "This computer is paired with {server} as a device. The owner can change what it may do, or remove it, at any time.",
 	"crew_join_already": "{server} is already in your list.",
+	"crew_join_body": "Somebody else runs this crew server. You join it with the link its owner gives you, and Atlas takes care of the rest.",
 	"crew_join_error_bad_code_body": "Check the six digits. After five wrong tries the code is cancelled, and the owner makes a new one.",
 	"crew_join_error_bad_code_title": "That code is wrong",
 	"crew_join_error_bad_link_body": "Paste the whole link that atlas crew pair prints (it starts with atlas-mobile://pair), or type the six digits with the server ID.",

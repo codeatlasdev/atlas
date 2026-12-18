@@ -75,11 +75,16 @@ export class Onboarding {
 	readonly hasHost = $derived(crew.servers.some((h) => h.key !== ""));
 	readonly progress = $derived(stepProgress({ step: this.step, hasHost: this.hasHost }));
 	readonly isInfoStep = $derived(infoStepIndex(this.step) >= 0);
-	readonly meta = $derived(stepMeta(this.step));
-
-	// ─── connect step ─────────────────────────────────────────────────────────
 	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
 	mode = $state<"ssh" | "join">("ssh");
+	/** The step's words; the connect step says what joining is when that is the way chosen (it is not an SSH setup). */
+	readonly meta = $derived(
+		this.step === "connect" && this.mode === "join"
+			? { ...stepMeta(this.step), body: m.crew_join_body() }
+			: stepMeta(this.step),
+	);
+
+	// ─── connect step ─────────────────────────────────────────────────────────
 	/** A joined server is ready to use: there is nothing to install on it and no engine to sign in (the owner's). */
 	readonly join = new JoinForm((key) => {
 		this.launchedNow = key;

@@ -66,7 +66,7 @@
 				disabled={pausing}
 				onclick={() => void togglePause()}
 			>
-				{paused ? m.crew_workspace_pause_banner_resume() : m.crew_workspace_sidebar_footer_pause_all()}
+				{paused ? m.crew_server_page_resume_this() : m.crew_server_page_pause_this()}
 			</Button>
 		</Row>
 	</Group>

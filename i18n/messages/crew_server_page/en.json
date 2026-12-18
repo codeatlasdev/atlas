@@ -19,6 +19,8 @@
 	"crew_server_page_offline_hint": "Showing the last values this computer read. Changes are off until it answers again. Reason: {reason}",
 	"crew_server_page_offline_no_reason": "no answer",
 	"crew_server_page_offline_title": "{name} is not answering",
+	"crew_server_page_pause_this": "Pause this server",
+	"crew_server_page_resume_this": "Resume this server",
 	"crew_server_page_switch": "Crew server",
 	"crew_server_page_version": "Atlas {version}"
 }

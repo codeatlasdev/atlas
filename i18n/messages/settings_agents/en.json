@@ -53,7 +53,7 @@
 	"settings_agents_crew_onboarding": "Onboarding",
 	"settings_agents_crew_open_workspace": "Open crew workspace",
 	"settings_agents_crew_pause_hint_paused": "Nothing runs on this server: queued tasks wait and automations are skipped.",
-	"settings_agents_crew_pause_hint_running": "Cancels every running task and holds the queues until you resume.",
+	"settings_agents_crew_pause_hint_running": "Cancels every running task on this server and holds its queues until you resume. Other servers keep running.",
 	"settings_agents_crew_pause_label": "Pause crew",
 	"settings_agents_crew_phones_empty": "None yet",
 	"settings_agents_crew_remove_confirm": "Remove \"{name}\"? Crewmates on this server will stop being managed from here.",

@@ -258,3 +258,23 @@ test("a deep link to a row opens its section and flashes the row once", async ()
 	expect(row.classList.contains("flash")).toBe(true);
 	expect(crewNav.panel.item).toBeUndefined();
 });
+
+test("Overview's pause acts on this server only and says so; a paused server offers Resume this server", async () => {
+	const t = await render();
+	const row = t.querySelector('[data-setting="crew-paused"]');
+	expect(row.textContent).toContain("on this server");
+	expect(row.textContent).not.toContain("Pause all");
+	const button = row.querySelector("button");
+	expect(button.textContent.trim()).toBe("Pause this server");
+	button.click();
+	await settle();
+	const pauses = calls.filter((c) => c.cmd === "crew_pause");
+	expect(pauses.map((c) => c.host)).toEqual([A]);
+
+	const i = crew.servers.findIndex((h) => h.key === A);
+	crew.servers[i] = { ...crew.servers[i], paused: true };
+	await settle();
+	expect(t.querySelector('[data-setting="crew-paused"] button').textContent.trim()).toBe(
+		"Resume this server",
+	);
+});

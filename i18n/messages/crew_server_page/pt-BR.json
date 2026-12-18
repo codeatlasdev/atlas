@@ -19,6 +19,8 @@
 	"crew_server_page_offline_hint": "Mostrando os últimos valores que este computador leu. As alterações ficam desligadas até ele responder de novo. Motivo: {reason}",
 	"crew_server_page_offline_no_reason": "sem resposta",
 	"crew_server_page_offline_title": "{name} não está respondendo",
+	"crew_server_page_pause_this": "Pausar este servidor",
+	"crew_server_page_resume_this": "Retomar este servidor",
 	"crew_server_page_switch": "Crew server",
 	"crew_server_page_version": "Atlas {version}"
 }

@@ -67,7 +67,7 @@
 	"settings_agents_crew_onboarding": "Onboarding",
 	"settings_agents_crew_open_workspace": "Abrir workspace do crew",
 	"settings_agents_crew_pause_hint_paused": "Nada roda neste servidor: as tarefas da fila esperam e as automações são ignoradas.",
-	"settings_agents_crew_pause_hint_running": "Cancela todas as tarefas em execução e segura as filas até você retomar.",
+	"settings_agents_crew_pause_hint_running": "Cancela todas as tarefas em execução neste servidor e segura as filas dele até você retomar. Os outros servidores continuam rodando.",
 	"settings_agents_crew_pause_label": "Pausar o crew",
 	"settings_agents_crew_phones_empty": "Nenhum ainda",
 	"settings_agents_crew_remove_confirm": "Remover \"{name}\"? Os crewmates deste servidor deixam de ser gerenciados daqui.",

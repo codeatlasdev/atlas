@@ -19,6 +19,8 @@
 	"crew_server_page_offline_hint": "Body of the offline notice of a crew server's settings page; {reason} is the cause the connection reported.",
 	"crew_server_page_offline_no_reason": "The reason shown in the offline notice when the connection gave none.",
 	"crew_server_page_offline_title": "Title of the notice on a crew server's settings page when the server cannot be reached.",
+	"crew_server_page_pause_this": "Button of the Overview section of a crew server's settings page: pauses only this server.",
+	"crew_server_page_resume_this": "Button of the Overview section of a crew server's settings page: resumes this server when it is paused.",
 	"crew_server_page_switch": "Accessible name of the select that switches between crew servers on a server's settings page.",
 	"crew_server_page_version": "Version of Atlas a crew server runs, in the header of its settings page."
 }

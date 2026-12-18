@@ -451,7 +451,7 @@ class GithubOrigin {
   final String repo;
 
   /// mention | issue_assigned | ci_failed | pr_review_comment | pr_opened | pr_review_requested | issue_opened |
-  /// ci_passed | pr_synchronize, or a kind a newer crew server added (nothing here switches on it, so it is read as
+  /// ci_passed | pr_synchronize | issue_comment, or a kind a newer crew server added (nothing here switches on it, so it is read as
   /// sent).
   final String kind;
   final int? number;

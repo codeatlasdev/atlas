@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: a reply on an issue your crewmate worked on starts a task, with no mention.** The GitHub event `issue_comment` starts a task when someone comments on an issue or PR that has a task of this crewmate (running, waiting, or ended within a window the automation sets, 7 days by default), or that passes the automation's filters; the commenter must pass `authors`, and the crew's own comments never count. By webhook and by poll; the task carries the comment and the issue, and on a PR it works on the PR's branch. Both editors offer the event and its window. <!-- areas: crew, desktop, mobile -->
+
 ## [1.5.0-alpha.31] - 2026-12-17
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

@@ -178,7 +178,10 @@ async fn a_members_desktop_gets_that_members_role() {
     let start = pair_start(&owner).await;
     let dialer = Dialer::throwaway();
     let node = dialer.node_id();
-    let l = dialer.pair(&link_of(&start), "Atlas Desktop on luan").await.unwrap();
+    let l = dialer
+        .pair(&link_of(&start), "Atlas Desktop on luan")
+        .await
+        .unwrap();
 
     // Unassigned it is the owner's (a server's own desktop keeps working as it did).
     let id = owner
@@ -206,7 +209,9 @@ async fn a_members_desktop_gets_that_members_role() {
         )
         .await
         .unwrap_err();
-    let coded = e.downcast_ref::<atlas_core::progress::Coded>().expect("a coded refusal");
+    let coded = e
+        .downcast_ref::<atlas_core::progress::Coded>()
+        .expect("a coded refusal");
     assert!(
         coded.code == "crew.member.forbidden" || coded.code == "device.forbidden",
         "a viewer's desktop changed the crew: {coded:?}"

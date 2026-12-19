@@ -530,15 +530,3 @@ pub(crate) fn member_removed(hub: &Hub, id: &str) {
     let server = hub.crew.policy.notify_settings();
     sweep(hub, &server, super::notify::now());
 }
-
-/// Everyone who has been offered `subject`: for a test to see who was asked.
-#[cfg(test)]
-pub(crate) fn asked(hub: &Hub, subject: &str) -> Vec<String> {
-    hub.crew
-        .routing
-        .offers
-        .lock()
-        .get(subject)
-        .map(|o| o.asked.clone())
-        .unwrap_or_default()
-}

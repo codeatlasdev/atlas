@@ -84,6 +84,8 @@
 	"crew_dry_run_step": "{what}: {after}",
 	"crew_dry_run_step_changed": "{what}: {before} → {after}",
 	"crew_dry_run_title": "Preview a change",
+	"crew_follow_off": "Stop following how it ends",
+	"crew_follow_on": "Follow how it ends",
 	"crew_group_config_authors": "Who may trigger GitHub automations",
 	"crew_group_config_default_none": "No default",
 	"crew_group_config_defaults": "Defaults for new members",

@@ -907,3 +907,41 @@ async fn a_members_chat_is_held_to_their_role() {
     r.told(11, "Accept edits mode").await;
     r.client.call("shutdown", json!({})).await.ok();
 }
+
+// Plain text to the only crewmate is a task like `/task`: a viewer's chat is refused with the role named and queues nothing, an
+// operator's starts one (and the task names them).
+#[tokio::test(flavor = "multi_thread")]
+async fn plain_text_from_a_members_chat_is_held_to_their_role_like_task() {
+    let r = Rig::new(Hooks::new().done("ok").script()).await;
+    let _vic = r.person("Vic", "viewer", "node-v", 13).await;
+    let ana = r.person("Ana", "operator", "node-a", 11).await;
+    let tasks = || async {
+        r.client
+            .call("crewmate_tasks", json!({"id": r.id, "limit": 5}))
+            .await
+            .unwrap()["tasks"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    r.say(13, "please look at the build").await;
+    let refused = r.told(13, "viewer").await;
+    assert!(
+        refused.body["text"]
+            .as_str()
+            .unwrap()
+            .contains("Ask the owner"),
+        "{refused:?}"
+    );
+    assert!(
+        tasks().await.is_empty(),
+        "a viewer's plain text queued a task"
+    );
+
+    r.say(11, "please look at the build").await;
+    r.told(11, "queued").await;
+    let made = tasks().await;
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!(made[0]["creator"]["id"], ana, "{made:?}");
+    r.client.call("shutdown", json!({})).await.ok();
+}

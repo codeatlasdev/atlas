@@ -217,6 +217,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
         // server. Absent on a server whose owner never added one, nothing about it changes.
         v.push("crew_members");
+        // `member_leave`, `member_device_revoke`, `me`, `last_active` and `former` on `member_list`, and `member_list` for every
+        // member (#1314): the People screen of a server.
+        v.push("crew_people");
     }
     v
 }
@@ -1938,10 +1941,12 @@ pub enum HostCmd {
         draft: RecruitDraft,
         history: Vec<RecruitLine>,
     },
-    /// The people of this crew server (cap `crew_members`, #1254): `{active, members: [{id, name, role, github?, created_at,
-    /// invited_by?, devices: [{node_id, name}]}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first.
-    /// `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
-    /// (`crew::members::roles`). Owner only (`crew.member.forbidden` names the role of anyone else).
+    /// The people of this crew server (cap `crew_members`, #1254): `{active, me, members: [{id, name, role, github?, created_at,
+    /// invited_by?, last_active?, devices: [{node_id, name, paired_at, connected, kind?, last_seen?}]}], former: [{id, name,
+    /// role, removed_at}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first. `me` is the id of who
+    /// asked. `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
+    /// (`crew::members::roles`). Any member may read it (#1314): the owner sees every device, a member the people and only
+    /// their own devices. `former` names the people removed, for a record that still carries their id.
     MemberList {},
     /// Add a member: `name` (1 to 64 characters), `role` (`operator` or `viewer`; a crew has one owner) and the GitHub account
     /// they linked (`github: {login, id}`), whose noreply address credits them on a pull request. Replies `{member}`. They
@@ -1973,6 +1978,16 @@ pub enum HostCmd {
     /// role from its next request, and its scopes become the role's ceiling. Replies `{member}`. Owner only.
     MemberAssign {
         id: String,
+        node_id: String,
+    },
+    /// Leave this crew server (cap `crew_people`, #1314): the caller's own member record is removed and every device of theirs is
+    /// revoked at once, the one the request came on included (the connection ends before any answer is read; the reply is
+    /// `{removed, devices}`). What they did stays in the audit and in the tasks under their id. The owner cannot
+    /// (`crew.member.owner_fixed`: a crew has one owner). Any member.
+    MemberLeave {},
+    /// Revoke a device of a member (cap `crew_people`, #1314): the owner's own and anyone's, a member's only their own
+    /// (`crew.member.forbidden` otherwise). Replies `{revoked}`. Revoking only narrows trust, so a viewer may.
+    MemberDeviceRevoke {
         node_id: String,
     },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which

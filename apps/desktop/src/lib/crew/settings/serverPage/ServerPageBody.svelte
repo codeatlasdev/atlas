@@ -19,6 +19,7 @@
 		ServerCog,
 		ShieldCheck,
 		Smartphone,
+		Users,
 	} from "@lucide/svelte";
 	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import Agents from "#lib/crew/settings/serverPage/Agents.svelte";
@@ -28,14 +29,18 @@
 	import Knowledge from "#lib/crew/settings/serverPage/Knowledge.svelte";
 	import Notifications from "#lib/crew/settings/serverPage/Notifications.svelte";
 	import Overview from "#lib/crew/settings/serverPage/Overview.svelte";
+	import People from "#lib/crew/settings/serverPage/People.svelte";
 	import Permissions from "#lib/crew/settings/serverPage/Permissions.svelte";
 	import Resources from "#lib/crew/settings/serverPage/Resources.svelte";
 	import Voice from "#lib/crew/settings/serverPage/Voice.svelte";
 	import { SERVER_SECTIONS, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
 	import type { CrewPanel } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { ownerOnlyReason, readRole } from "#lib/crew/people/people.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import Group from "#lib/settings/Group.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
+	import Row from "#lib/settings/Row.svelte";
 	import { REGISTRY } from "#lib/settings/index.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -52,6 +57,13 @@
 	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
+	// What this person may change: the owner everything, anyone else the sections that are theirs. Read once the server answers
+	// (the People section reads it too, with the list).
+	const ownerOnly = $derived(ownerOnlyReason(hostKey, name));
+	$effect(() => {
+		if (online) untrack(() => void readRole(hostKey));
+	});
+
 	const update = new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
 	$effect(() => {
 		if (online) untrack(() => void update.readVersion());
@@ -61,6 +73,7 @@
 	const category = REGISTRY.find((c) => c.id === "crew-server")!;
 	const ICONS: Record<ServerSection, typeof Bot> = {
 		overview: ServerCog,
+		people: Users,
 		permissions: ShieldCheck,
 		agents: Bot,
 		integrations: Plug,
@@ -207,23 +220,39 @@
 							description={m.crew_server_page_not_read_hint({ name })}
 						/>
 					{:else if section === "overview"}
-						<Overview {hostKey} name={server.name} {update} />
+						<Overview {hostKey} name={server.name} {update} {ownerOnly} />
+					{:else if section === "people"}
+						<Frozen frozen={!online}><People {hostKey} name={server.name} /></Frozen>
 					{:else if section === "permissions"}
-						<Frozen frozen={!online}><Permissions {hostKey} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Permissions {hostKey} /></Frozen>
 					{:else if section === "agents"}
-						<Frozen frozen={!online}><Agents {hostKey} name={server.name} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Agents {hostKey} name={server.name} /></Frozen>
 					{:else if section === "integrations"}
-						<Frozen frozen={!online}><Integrations {hostKey} name={server.name} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Integrations {hostKey} name={server.name} /></Frozen>
 					{:else if section === "notifications"}
-						<Frozen frozen={!online}><Notifications {hostKey} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Notifications {hostKey} /></Frozen>
 					{:else if section === "resources"}
-						<Frozen frozen={!online}><Resources {hostKey} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Resources {hostKey} /></Frozen>
 					{:else if section === "voice"}
-						<Frozen frozen={!online}><Voice {hostKey} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Voice {hostKey} /></Frozen>
 					{:else if section === "knowledge"}
-						<Frozen frozen={!online}><Knowledge {hostKey} /></Frozen>
+						<Frozen frozen={!online}><Knowledge {hostKey} {ownerOnly} /></Frozen>
 					{:else if section === "devices"}
-						<Frozen frozen={!online}><DevicesBlock {hostKey} name={server.name} /></Frozen>
+						{#if ownerOnly}
+							<Group>
+								<Row id="crew-devices" label={m.crew_people_devices_title()} description={ownerOnly}>
+									<Button
+										size="sm"
+										variant="outlined"
+										onclick={() => crewNav.openSettings({ hostKey, section: "people" })}
+									>
+										{m.crew_people_devices_open()}
+									</Button>
+								</Row>
+							</Group>
+						{:else}
+							<Frozen frozen={!online}><DevicesBlock {hostKey} name={server.name} /></Frozen>
+						{/if}
 					{/if}
 				{/key}
 			</div>

@@ -223,7 +223,12 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         // A phone's own push registration is how it hears about what it may see.
         | C::PushRegister { .. }
         | C::PushUnregister { .. }
-        | C::PushWants { .. } => Ability::See,
+        | C::PushWants { .. }
+        // The People screen (#1314): every member reads the people, leaves, and gives back a device of their own. What is
+        // theirs to do is decided in `handlers`, by who asks; none of it widens anyone's reach.
+        | C::MemberList {}
+        | C::MemberLeave {}
+        | C::MemberDeviceRevoke { .. } => Ability::See,
 
         // Work.
         C::CrewmateTask { .. }
@@ -363,7 +368,6 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::MobileInvite { .. }
         | C::MobileInviteDismiss { .. }
         | C::PushForget { .. }
-        | C::MemberList {}
         | C::MemberAdd { .. }
         | C::MemberSet { .. }
         | C::MemberRemove { .. }

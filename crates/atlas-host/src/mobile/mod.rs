@@ -810,8 +810,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
         // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
-        // member could hand out the reach it has (#1254).
-        C::MemberList {} => Scope::Read,
+        // member could hand out the reach it has (#1254). Leaving and giving back a device of one's own only narrow (#1314):
+        // hostd checks the device is the caller's.
+        C::MemberList {} | C::MemberLeave {} | C::MemberDeviceRevoke { .. } => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.
         C::CrewCall { cmd, args, .. } => {
@@ -950,6 +951,15 @@ impl Mobile {
             }
         }
         self.touch(node);
+    }
+
+    /// A device seen at `at`, for a test that needs a last-active time it cannot wait for.
+    #[cfg(test)]
+    pub(crate) fn mark_seen(&self, node: &str, at: u64) {
+        let mut all = self.devices.lock();
+        if let Some(d) = all.iter_mut().find(|d| d.node_id == node) {
+            d.last_seen = Some(at);
+        }
     }
 
     /// Remember that the phone was here now (a connection opened or closed). Informational: a failed save is

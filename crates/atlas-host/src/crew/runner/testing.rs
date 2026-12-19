@@ -49,6 +49,12 @@ pub(crate) static TEST_AFTER_SESSION_SAVED: parking_lot::Mutex<Option<SessionSav
 pub(crate) static TEST_PAUSE_BEFORE_SPAWN: crate::crew::test_scope::PerRuntime<Duration> =
     crate::crew::test_scope::PerRuntime::new();
 
+/// A pause after the task is stored `running` and before its start is pushed (`crew_run` `phase running`): the window
+/// in which the store says `running` and the clients have not been told yet.
+/// Belongs to the hostd of the test that set it (`test_scope`).
+pub(crate) static TEST_PAUSE_BEFORE_START_PUSH: crate::crew::test_scope::PerRuntime<Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// If set, forces the GitHub auth pre-check to return Some(reason).
 pub(crate) static TEST_FORCE_GITHUB_AUTH: crate::crew::test_scope::PerRuntime<String> =
     crate::crew::test_scope::PerRuntime::new();

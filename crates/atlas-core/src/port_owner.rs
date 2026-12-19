@@ -330,10 +330,97 @@ mod tests {
         );
     }
 
+    use std::io::{BufRead, BufReader};
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
+    use std::process::{Child, ChildStdin, Command, Stdio};
+
+    const HOLD_ADDR: &str = "ATLAS_PORT_OWNER_TEST_HOLD_ADDR";
+
+    /// Not a test: the body of the child process `Holder` starts (`current_exe --exact child_that_listens`). It
+    /// listens on the address the parent chose, says `ready`, and lives until the parent closes its stdin.
+    #[test]
+    fn child_that_listens() {
+        let Ok(addr) = std::env::var(HOLD_ADDR) else {
+            return; // a normal run of the suite: nothing to do
+        };
+        let _l = TcpListener::bind(addr.parse::<SocketAddr>().unwrap()).unwrap();
+        println!("ready");
+        std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+    }
+
+    /// Another process listening on `addr`; gone when dropped.
+    struct Holder(Child, Option<ChildStdin>);
+
+    impl Holder {
+        fn start(addr: SocketAddr) -> Option<Holder> {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "port_owner::tests::child_that_listens",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(HOLD_ADDR, addr.to_string())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let stdin = child.stdin.take();
+            let out = BufReader::new(child.stdout.take().unwrap());
+            let holder = Holder(child, stdin);
+            // The harness prints `test <name> ... ` before the child's own line; EOF before `ready` means it
+            // could not bind (someone took the port first).
+            out.lines()
+                .map_while(Result::ok)
+                .any(|l| l.ends_with("ready"))
+                .then_some(holder)
+        }
+
+        fn pid(&self) -> u32 {
+            self.0.id()
+        }
+    }
+
+    impl Drop for Holder {
+        fn drop(&mut self) {
+            drop(self.1.take()); // the child exits when its stdin closes
+            let _ = self.0.wait();
+        }
+    }
+
+    /// True when `port` is not taken in the other address family than `v6` says (an unsupported family has no
+    /// listeners either).
+    fn free_in_other_family(port: u16, v6: bool) -> bool {
+        let other = if v6 {
+            TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        } else {
+            TcpListener::bind((Ipv6Addr::LOCALHOST, port))
+        };
+        !matches!(other, Err(e) if e.kind() == std::io::ErrorKind::AddrInUse)
+    }
+
+    /// A loopback listener (`[::1]` when `v6`, else `127.0.0.1`) on a port that nothing holds in the other family,
+    /// so `port_owner(port)` can only name the listener it returns. `None` when the host lacks the family.
+    fn lone_listener(v6: bool) -> Option<TcpListener> {
+        for _ in 0..100 {
+            let l = if v6 {
+                TcpListener::bind((Ipv6Addr::LOCALHOST, 0))
+            } else {
+                TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            };
+            let l = l.ok()?;
+            if free_in_other_family(l.local_addr().unwrap().port(), v6) {
+                return Some(l);
+            }
+        }
+        panic!("no loopback port free in both address families after 100 tries");
+    }
+
     // The real thing, no mocks: this very process listens, the OS must name us.
     #[test]
     fn a_real_listener_in_this_process_is_found_with_our_pid() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let l = lone_listener(false).unwrap();
         let port = l.local_addr().unwrap().port();
         let o = port_owner(port).expect("listener not found");
         assert_eq!(o.pid, std::process::id());
@@ -344,10 +431,37 @@ mod tests {
 
     #[test]
     fn an_ipv6_only_listener_is_found_too() {
-        let Ok(l) = std::net::TcpListener::bind("[::1]:0") else {
+        let Some(l) = lone_listener(true) else {
             return; // no IPv6 loopback on this host
         };
         let port = l.local_addr().unwrap().port();
         assert_eq!(port_owner(port).map(|o| o.pid), Some(std::process::id()));
+    }
+
+    // Regression: a gate run saw `Some(<an omp pid>)` for an IPv6 listener of ours, because that process
+    // listened on the same port number over IPv4. `port_owner` answers for the number in any family (its doc),
+    // so the tests above pick a number free in both. Two other processes, one per family, make that case
+    // deterministic: the owner is one of them (which one is up to the OS), never "the listener of my family".
+    #[test]
+    fn a_port_number_held_in_both_families_is_taken_and_names_one_of_the_holders() {
+        let Ok(probe) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else {
+            return; // no IPv6 loopback on this host
+        };
+        let port = probe.local_addr().unwrap().port();
+        let Some(v4) = Holder::start((Ipv4Addr::LOCALHOST, port).into()) else {
+            return; // 127.0.0.1:port was taken before the child could bind it: not the case under test
+        };
+        assert!(!free_in_other_family(port, true));
+        drop(probe);
+        let Some(v6) = Holder::start((Ipv6Addr::LOCALHOST, port).into()) else {
+            return; // lost [::1]:port to someone else in between
+        };
+        let pid = port_owner(port).expect("two listeners, no owner").pid;
+        assert!(
+            pid == v4.pid() || pid == v6.pid(),
+            "port_owner named {pid}, neither holder ({} on v4, {} on v6)",
+            v4.pid(),
+            v6.pid()
+        );
     }
 }

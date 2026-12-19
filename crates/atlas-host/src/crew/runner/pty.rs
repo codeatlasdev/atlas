@@ -16,7 +16,9 @@ use super::summary::maybe_summarize;
 #[cfg(all(test, unix))]
 use super::testing::TEST_PAUSE_BEFORE_REGISTER;
 #[cfg(test)]
-use super::testing::{TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN};
+use super::testing::{
+    TEST_AGENT_BIN, TEST_PAUSE_AFTER_SPAWN, TEST_PAUSE_BEFORE_SPAWN, TEST_PAUSE_BEFORE_START_PUSH,
+};
 use crate::crew::full_bypass::{self, Card};
 use crate::crew::store::{Crewmate, Step, Task, TaskState};
 use crate::crew::{now_s, pane, triggers};
@@ -417,6 +419,12 @@ async fn run_pty_inner(
         return (Err(msg), vec![]);
     }
     audit_task(hub, &crewmate.id, "task_started", task);
+    #[cfg(test)]
+    let pause = TEST_PAUSE_BEFORE_START_PUSH.get();
+    #[cfg(test)]
+    if let Some(pause) = pause {
+        tokio::time::sleep(pause).await;
+    }
     broadcast_task(hub, &crewmate.id, task);
     // The store's word right before the agent exists: `persist` keeps a stored cancel (the runner's `running` is not
     // written over it), so a task cancelled while it prepared or waited for a slot is still cancelled here and no

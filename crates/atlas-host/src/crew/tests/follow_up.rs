@@ -354,6 +354,9 @@ async fn a_task_that_is_not_finished_or_not_this_crewmates_cannot_be_followed_up
         0,
         "a refused follow-up makes no task"
     );
+    // The task is `running` as soon as its process starts, which can be before the fake agent's own
+    // `mkdir` has run: make the folder here, so the release never races the agent.
+    std::fs::create_dir_all(&log).unwrap();
     std::fs::write(log.join("go"), "").unwrap();
     client.call("shutdown", json!({})).await.ok();
 }

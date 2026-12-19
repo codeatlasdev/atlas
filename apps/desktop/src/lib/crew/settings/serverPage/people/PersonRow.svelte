@@ -70,7 +70,7 @@
 	const revocable = $derived(canRevoke(people, person));
 </script>
 
-<Row id={me ? "crew-people-me" : `crew-people-${person.id}`} {label} description={list(facts, "unit")} stack>
+<Row id={me ? "crew-people" : undefined} {label} description={list(facts, "unit")} stack>
 	{#snippet lead()}
 		<Avatar alt={label} size="sm" decorative status={online ? "online" : undefined} />
 	{/snippet}

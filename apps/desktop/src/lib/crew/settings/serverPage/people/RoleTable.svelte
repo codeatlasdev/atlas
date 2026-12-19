@@ -7,7 +7,7 @@
 	let { roles }: { roles: RoleRow[] } = $props();
 </script>
 
-<div class="wrap">
+<div class="wrap" data-setting="crew-people-roles">
 	<table>
 		<caption class="sr">{m.crew_people_roles_title()}</caption>
 		<thead>

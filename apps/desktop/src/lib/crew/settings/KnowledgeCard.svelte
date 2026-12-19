@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Spinner } from "@codeatlasdev/ui";
+	import { Button, NumberField, Select, Spinner } from "@codeatlasdev/ui";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { CrewKnowledge } from "#lib/crew/knowledge.svelte.ts";
@@ -106,7 +106,7 @@
 {#if k.supported}
 	<Group title={m.crew_knowledge_title()} description={m.crew_knowledge_description()}>
 		{#if k.loading && !data}
-			<Row id="crew-knowledge-{hostKey}" label={m.crew_knowledge_loading()}><Spinner size={14} /></Row>
+			<Row id="crew-knowledge" label={m.crew_knowledge_loading()}><Spinner size={14} /></Row>
 		{:else if data}
 			{#if data.policy.error}
 				<p class="warn" role="alert">{m.crew_knowledge_policy_error({ error: data.policy.error })}</p>
@@ -213,13 +213,15 @@
 				{/each}
 			</ul>
 
-			<Row id="crew-knowledge-add-{hostKey}" label={m.crew_knowledge_add_title()} stack>
+			<Row id="crew-knowledge-add" label={m.crew_knowledge_add_title()} stack>
 				<div class="add">
-					<select class="input" bind:value={newScope} aria-label={m.crew_knowledge_add_scope()}>
-						{#each data.scopes as s (s.scope)}
-							<option value={s.scope}>{scopeLabel(s.scope, data.scopes)}</option>
-						{/each}
-					</select>
+					<Select
+						size="sm"
+						width="full"
+						bind:value={newScope}
+						aria-label={m.crew_knowledge_add_scope()}
+						options={data.scopes.map((s) => ({ value: s.scope, label: scopeLabel(s.scope, data.scopes) }))}
+					/>
 					<textarea
 						class="text-field"
 						bind:value={newText}
@@ -241,48 +243,38 @@
 			</Row>
 
 			<Row
-				id="crew-knowledge-policy-{hostKey}"
+				id="crew-knowledge-policy"
 				label={m.crew_knowledge_policy_label()}
 				description={m.crew_knowledge_policy_hint()}
 				stack
 			>
 				<div class="policy">
 					{#each KINDS as kind (kind)}
-						<label class="mode">
-							<span>{kindLabel(kind)}</span>
-							<select
-								class="input"
-								value={data.policy.write[kind]}
-								aria-label={kindLabel(kind)}
-								disabled={k.busy}
-								onchange={(e) =>
-									void k.setPolicy({
-										write: { [kind]: (e.currentTarget as HTMLSelectElement).value as WriteMode } as Partial<
-											Record<ScopeKind, WriteMode>
-										>,
-									})}
-							>
-								{#each MODES as mode (mode)}
-									<option value={mode}>{modeLabel(mode)}</option>
-								{/each}
-							</select>
-						</label>
-					{/each}
-					<label class="mode">
-						<span>{m.crew_knowledge_ttl_label()}</span>
-						<input
-							class="input days"
-							type="number"
-							min="1"
-							max="365"
-							value={data.policy.ttl_days}
-							aria-label={m.crew_knowledge_ttl_label()}
-							onchange={(e) => {
-								const days = Number((e.currentTarget as HTMLInputElement).value);
-								if (days >= 1 && days <= 365) void k.setPolicy({ ttl_days: days });
-							}}
+						<Select
+							size="sm"
+							width="full"
+							label={kindLabel(kind)}
+							value={data.policy.write[kind]}
+							disabled={k.busy}
+							options={MODES.map((mode) => ({ value: mode, label: modeLabel(mode) }))}
+							onchange={(v) =>
+								void k.setPolicy({
+									write: { [kind]: v as WriteMode } as Partial<Record<ScopeKind, WriteMode>>,
+								})}
 						/>
-					</label>
+					{/each}
+					<NumberField
+						size="sm"
+						min={1}
+						max={365}
+						steppers={false}
+						width="full"
+						value={data.policy.ttl_days}
+						label={m.crew_knowledge_ttl_label()}
+						onchange={(days) => {
+							if (days !== null && days >= 1 && days <= 365) void k.setPolicy({ ttl_days: days });
+						}}
+					/>
 				</div>
 			</Row>
 		{:else if k.error}
@@ -382,14 +374,6 @@
 		gap: 8px;
 		width: 100%;
 	}
-	.mode {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-		color: var(--ca-text-primary);
-	}
 	.text-field {
 		width: 100%;
 		min-height: 64px;
@@ -400,17 +384,5 @@
 		border: 0.5px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-base, transparent);
 		color: var(--ca-text-primary);
-	}
-	.input {
-		height: 28px;
-		padding: 0 8px;
-		border-radius: 6px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base, transparent);
-		color: var(--ca-text-primary);
-		font-size: 12px;
-	}
-	.days {
-		width: 72px;
 	}
 </style>

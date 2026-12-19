@@ -3,7 +3,7 @@
     "crew_access_add_description": "0b98479929cc",
     "crew_access_add_device": "4e73911248a5",
     "crew_access_add_title": "ab2251fe5f8c",
-    "crew_access_devices_description": "c1acfd10da1a",
+    "crew_access_bad_list": "d3305670a633",
     "crew_access_devices_title": "aec192a14942",
     "crew_access_done": "89bebd50024e",
     "crew_access_done_plain": "ab7650084a26",
@@ -12,6 +12,9 @@
     "crew_access_empty_body": "6fe80988e2a4",
     "crew_access_empty_title": "80191b2fba26",
     "crew_access_failed": "0223725bcbd3",
+    "crew_access_label_app_version": "3b32430f6021",
+    "crew_access_label_server_version": "ada970df065f",
+    "crew_access_label_status": "7eeef5d98649",
     "crew_access_last_known": "bd55b2fe665c",
     "crew_access_log": "c16646da71d8",
     "crew_access_menu_label": "a7b33d640d4a",
@@ -29,8 +32,6 @@
     "crew_access_rolled_back": "aa61faa13556",
     "crew_access_rolled_back_plain": "69b63fa057ef",
     "crew_access_server_label": "f7c523f9bbdf",
-    "crew_access_server_versions": "356b1b32183a",
-    "crew_access_server_versions_unknown": "e6b5bad15de2",
     "crew_access_sheet_from_to": "deb0633df061",
     "crew_access_sheet_kept": "600d9298fa4e",
     "crew_access_sheet_kept_rollback": "cf3577be52b4",
@@ -62,9 +63,10 @@
     "crew_access_this_computer_offline": "44541790e0a5",
     "crew_access_this_computer_online": "6cb2ad3e716a",
     "crew_access_unreachable": "d5657f30e27b",
-    "crew_access_update_no_admin": "af6029619f48",
+    "crew_access_update_no_admin": "c8c4a8e91e75",
     "crew_access_update_offline": "580660a90cc9",
     "crew_access_update_set_address": "685dd03a6316",
-    "crew_access_update_to": "bdfa96c5e887"
+    "crew_access_update_to": "bdfa96c5e887",
+    "crew_access_version_unknown": "14c4849191d0"
   }
 }

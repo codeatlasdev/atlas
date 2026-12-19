@@ -7,7 +7,7 @@
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onMount } from "svelte";
 	import { primaryKey } from "#lib/keys.ts";
-	import { toast } from "@codeatlasdev/ui";
+	import { Select, toast } from "@codeatlasdev/ui";
 	import { SquareTerminal } from "@lucide/svelte";
 	import { host } from "#lib/host.ts";
 	import { openPtyStream } from "#lib/ptyChannel.ts";
@@ -178,13 +178,15 @@
 	<div class="bar">
 		<span class="model">{chat.model || "omp"}</span>
 		{#if chat.thinkingLevels.length}
-			<select
+			<Select
+				size="sm"
+				width="auto"
+				hideLabel
+				label={m.crew_profile_thinking_label()}
 				value={chat.thinking}
-				onchange={(e) =>
-					send({ type: "set_thinking_level", level: (e.currentTarget as HTMLSelectElement).value })}
-			>
-				{#each chat.thinkingLevels as l (l)}<option value={l}>{l}</option>{/each}
-			</select>
+				options={chat.thinkingLevels.map((l) => ({ value: l, label: l }))}
+				onchange={(level) => send({ type: "set_thinking_level", level })}
+			/>
 		{/if}
 		{#if chat.contextPercent !== null}<span class="dim">
 				{m.workbench_chat_context({
@@ -233,10 +235,6 @@
 		padding: 4px 10px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
 		font-size: 12px;
-	}
-	.bar select {
-		font: inherit;
-		font-size: 11.5px;
 	}
 	.bar button {
 		border: 0;

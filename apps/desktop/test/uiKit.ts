@@ -44,7 +44,6 @@ const KIT_COMPONENTS = [
 	// Settings → Mobile (MobileSettings.test.ts): every name the pane imports must exist in whichever mock comes first.
 	"Alert",
 	"Collapsible",
-	"EmptyState",
 	"Progress",
 	"SettingItem",
 	"TextField",
@@ -57,6 +56,15 @@ const KIT_COMPONENTS = [
 	"StatusChip",
 	// The connect step's SSH host picker (and the model picker): the Combobox.
 	"Combobox",
+	// A crew server's settings page (AppSettings nav) and the number and time fields of the rows it holds.
+	"AppSettings",
+	"NumberField",
+	"RadioGroup",
+	"ChipGroup",
+	"ColorPicker",
+	"TimeField",
+	"Time",
+	"EmptyState",
 	// The look editor's tabs (crew profile and recruit offer mount the editor).
 	"Tabs",
 	"TabsList",

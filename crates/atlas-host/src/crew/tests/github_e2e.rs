@@ -1193,3 +1193,81 @@ async fn more_polls_of_events(api: &FakeGithub, n: usize) {
     })
     .await;
 }
+
+// #1322 by poll, through a real hostd: a mention starts the crewmate's task on issue 7; the reporter's reply there, with no
+// mention, starts a second one (origin `issue_comment`, the reply's id); a comment on issue 9, where the crewmate has no
+// task, starts none; and the same reply seen by later polls does not start a third.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_a_task_for_a_reply_on_an_issue_it_worked_on_and_none_for_another() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = seeded();
+    api.issues.lock().insert(
+        9,
+        json!({"number": 9, "title": "Other", "body": "unrelated", "author_association": "MEMBER",
+               "user": {"login": "someone"}}),
+    );
+    for (id, body) in [(101, "Still happens on the second label."), (102, "Me too")] {
+        api.comments.lock().insert(
+            id,
+            json!({"id": id, "body": body, "author_association": "COLLABORATOR", "user": {"login": "reporter"}}),
+        );
+    }
+    api.events.lock().push(mention_event("ev-1", 100));
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["mention", "issue_comment"]}),
+    )
+    .await;
+    until("the mention's task", async || {
+        tasks_of(&client, &id)
+            .await
+            .into_iter()
+            .find(|t| t["origin"]["comment_id"] == 100)
+    })
+    .await;
+
+    let reply = |event: &str, issue: u64, comment: u64, body: &str| {
+        json!({"id": event, "type": "IssueCommentEvent", "actor": {"login": "reporter", "id": 5002},
+               "payload": {"action": "created",
+                   "issue": {"number": issue, "title": "t", "user": {"login": "someone"}},
+                   "comment": {"id": comment, "body": body, "user": {"login": "reporter"}}}})
+    };
+    api.events.lock().insert(0, reply("ev-2", 9, 102, "Me too"));
+    api.events.lock().insert(
+        0,
+        reply("ev-3", 7, 101, "Still happens on the second label."),
+    );
+    let task = until("the reply's task", async || {
+        tasks_of(&client, &id)
+            .await
+            .into_iter()
+            .find(|t| t["origin"]["comment_id"] == 101)
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "issue_comment", "{task}");
+    assert_eq!(task["origin"]["number"], 7);
+    assert_eq!(task["origin"]["requester"]["login"], "reporter");
+    assert!(
+        task["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Still happens on the second label."),
+        "{task}"
+    );
+
+    more_polls_of_events(&api, 3).await;
+    let tasks = tasks_of(&client, &id).await;
+    assert_eq!(tasks.len(), 2, "the mention's and the reply's: {tasks:?}");
+    assert!(
+        tasks.iter().all(|t| t["origin"]["comment_id"] != 102),
+        "issue 9 has no task of this crewmate"
+    );
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}

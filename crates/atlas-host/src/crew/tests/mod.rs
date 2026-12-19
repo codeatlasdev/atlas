@@ -63,6 +63,7 @@
 //! | `github_pr_events` | pull request events: the origin of pr_opened, ci_passed once per head commit, pr_synchronize, webhook and poll |
 //! | `github_fake` | the `GithubApi` fake both of those run against                           |
 //! | `github_e2e`  | a real hostd polling the fake: mention -> task -> reply -> PR link       |
+//! | `github_issue_comment` | the `issue_comment` event: a reply on an issue the crewmate worked on, the window, filters, a PR's branch, poll and webhook |
 //! | `github_hook_events` | GitHub webhook deliveries to tasks: the same task the poll makes, authors, the actions the poll never sees |
 //! | `github_webhook` | `POST /github/webhook` through a real hostd: signature, replays, audit, polling handover, the public URL setting |
 //! | `hook_fairness` | the hook server's limits shared fairly (#1174): the webhook's body budget apart from the hook calls', a crewmate's calls in flight counted by task |
@@ -102,6 +103,7 @@ pub(crate) mod github_fake;
 mod github_filters;
 mod github_hook_events;
 mod github_in;
+mod github_issue_comment;
 #[cfg(unix)]
 mod github_login;
 mod github_out;

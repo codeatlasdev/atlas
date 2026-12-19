@@ -168,6 +168,8 @@ export interface Trigger {
 				assignee?: string;
 				/** Rules the issue or pull request must all pass before a task is queued (`field` is labels, author, title, draft, head_branch or base_branch). */
 				filters?: GithubFilter[];
+				/** For `issue_comment`: days after a task ended that a comment on its issue or PR still starts one (server default 7). */
+				follow_days?: number;
 		  }
 		| { type: "file"; path: string; glob?: string }
 		| { type: "crewmate"; from_crewmate: string; on: "done" | "failed" }
@@ -395,7 +397,8 @@ export interface GithubOrigin {
 		| "pr_review_requested"
 		| "issue_opened"
 		| "ci_passed"
-		| "pr_synchronize";
+		| "pr_synchronize"
+		| "issue_comment";
 	number?: number;
 	comment_id?: number;
 	branch?: string;

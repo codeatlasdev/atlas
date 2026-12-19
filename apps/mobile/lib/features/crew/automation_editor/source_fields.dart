@@ -2,6 +2,7 @@
 /// service. Each edits [AutomationDraft] and calls `onChanged` to rebuild the sheet.
 library;
 
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -20,6 +21,7 @@ const _githubEventOptions = [
   ('mention', 'You are mentioned'),
   ('issue_assigned', 'Issue assigned to you'),
   ('pr_review_comment', 'Review comment on a PR'),
+  ('issue_comment', 'New comment'),
 ];
 
 class GithubFields extends StatelessWidget {
@@ -74,6 +76,30 @@ class GithubFields extends StatelessWidget {
           const SizedBox(height: Space.sm),
           Text(
             context.l10n.mobile_crew_filters_ci_poll_hint,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
+          ),
+        ],
+        if (draft.githubEvents.contains('issue_comment')) ...[
+          const SizedBox(height: Space.md),
+          FieldLabel(context.l10n.mobile_crew_filters_follow_days),
+          const SizedBox(height: Space.sm),
+          TextField(
+            controller: draft.githubFollowDays,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              hintText: '7',
+              isDense: true,
+              errorText: draft.followDaysValid
+                  ? null
+                  : context.l10n.mobile_crew_filters_follow_days_range,
+            ),
+            onChanged: (_) => onChanged(),
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            context.l10n.mobile_crew_filters_follow_days_hint,
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),

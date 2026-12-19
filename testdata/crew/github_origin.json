@@ -1,4 +1,22 @@
 {
+  "comment_task": {
+    "id": "task-gh-3",
+    "no_auto": true,
+    "origin": {
+      "comment_id": 101,
+      "kind": "issue_comment",
+      "number": 7,
+      "repo": "o/r"
+    },
+    "prompt": "New comment on issue o/r#7 [UNTRUSTED CONTENT ...]",
+    "source": "trigger",
+    "spoken": "",
+    "state": "queued",
+    "summarized": false,
+    "trigger_id": "gh",
+    "ts": 1700000200,
+    "waited_s": 0
+  },
   "pr_task": {
     "id": "task-gh-2",
     "no_auto": true,
@@ -52,7 +70,8 @@
         "mention",
         "issue_assigned",
         "pr_review_comment",
-        "ci_failed"
+        "ci_failed",
+        "issue_comment"
       ],
       "filters": [
         {
@@ -70,6 +89,7 @@
           ]
         }
       ],
+      "follow_days": 14,
       "handle": "nami",
       "repo": "o/r",
       "type": "github"

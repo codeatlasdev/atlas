@@ -133,7 +133,8 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
             continue;
         }
         for trigger in crewmate.triggers.iter().filter(|t| t.enabled) {
-            let Some((watched, cfg)) = Cfg::for_trigger(&crewmate, trigger, own_login.clone())
+            let Some((watched, cfg)) =
+                Cfg::for_trigger(&crewmate, trigger, own_login.clone(), &hub.crew.store)
             else {
                 continue;
             };

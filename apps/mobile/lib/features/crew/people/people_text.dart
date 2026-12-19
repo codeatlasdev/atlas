@@ -4,7 +4,7 @@ library;
 
 import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/features/crew/invite/invite_text.dart' show abilityPhrases;
+import 'package:atlas_mobile/features/crew/people/role_text.dart' show abilityPhrases;
 
 /// A role as a label ("Operator"). Sentence case; in a sentence use [roleWord].
 String roleLabel(AppLocalizations l, CrewRole role) => switch (role) {
@@ -13,6 +13,6 @@ String roleLabel(AppLocalizations l, CrewRole role) => switch (role) {
   CrewRole.viewer => l.mobile_crew_people_role_viewer,
 };
 
-/// The abilities of [names], worded like the join sheet (one source: `invite_text.dart`) and joined by commas.
+/// The abilities of [names], worded like the join sheet (one source: `role_text.dart`) and joined by commas.
 String abilitySentence(AppLocalizations l, List<String> names) =>
     abilityPhrases(l, names).join(', ');

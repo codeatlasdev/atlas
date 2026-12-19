@@ -232,7 +232,7 @@ fn team_create(
     hub.crew.audit.record(
         None,
         "team_created",
-        json!({"id": team.id, "group": group, "name": team.name, "mission": team.mission, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
+        json!({"id": team.id, "group": group, "name": team.name, "mission": team.mission, "by": origin, "actor": Actor::of(hub, origin).to_value()}),
     );
     hub.broadcast(events::group_changed(group));
     Ok(team_json(hub, group, &team, &[]))
@@ -258,7 +258,7 @@ fn team_update(
             hub.crew.audit.record(
                 None,
                 "team_updated",
-                json!({"id": id, "group": group, "field": field, "from": from, "to": to, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
+                json!({"id": id, "group": group, "field": field, "from": from, "to": to, "by": origin, "actor": Actor::of(hub, origin).to_value()}),
             );
         }
     }
@@ -280,7 +280,7 @@ fn team_delete(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
     hub.crew.audit.record(
         None,
         "team_deleted",
-        json!({"id": team.id, "group": group, "name": team.name, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
+        json!({"id": team.id, "group": group, "name": team.name, "by": origin, "actor": Actor::of(hub, origin).to_value()}),
     );
     // Its organization memory goes with it: no member is left to read it, and ids are never reused.
     hub.crew
@@ -302,7 +302,7 @@ fn org_set(hub: &Hub, id: &str, change: OrgChange, origin: &str) -> Result<Value
         hub.crew.audit.record(
             Some(id),
             "config_changed",
-            json!({"field": "org", "from": before, "to": after, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
+            json!({"field": "org", "from": before, "to": after, "by": origin, "actor": Actor::of(hub, origin).to_value()}),
         );
         hub.broadcast(events::crewmate_updated(id));
         // Members of a team, and the graph, are read with the group.
@@ -427,7 +427,7 @@ fn allow_delegation(hub: &Hub, id: &str, to: &str, origin: &str) -> Result<Value
             "delegation": file.delegation,
             "was_delegation": was,
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
         }),
     );
     Ok(json!({"rules": written, "kept": kept}))

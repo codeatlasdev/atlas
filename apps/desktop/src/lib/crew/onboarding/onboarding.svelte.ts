@@ -54,6 +54,7 @@ import {
 	type ConnectFailure,
 	type KeyLookup,
 } from "./connectError.ts";
+import { JoinForm } from "#lib/crew/join/joinForm.svelte.ts";
 import { IS_WIN } from "#lib/keys.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -72,11 +73,25 @@ export class Onboarding {
 	/** Which line of the how-it-works story the art is on (set by CrewArtHow). */
 	howBeat = $state(0);
 	readonly hasHost = $derived(crew.servers.some((h) => h.key !== ""));
-	readonly progress = $derived(stepProgress({ step: this.step, hasHost: this.hasHost }));
 	readonly isInfoStep = $derived(infoStepIndex(this.step) >= 0);
-	readonly meta = $derived(stepMeta(this.step));
+	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
+	mode = $state<"ssh" | "join">("ssh");
+	readonly progress = $derived(
+		stepProgress({ step: this.step, hasHost: this.hasHost, joining: this.mode === "join" }),
+	);
+	/** The step's words; the connect step says what joining is when that is the way chosen (it is not an SSH setup). */
+	readonly meta = $derived(
+		this.step === "connect" && this.mode === "join"
+			? { ...stepMeta(this.step), body: m.crew_join_body() }
+			: stepMeta(this.step),
+	);
 
 	// ─── connect step ─────────────────────────────────────────────────────────
+	/** A joined server is ready to use: there is nothing to install on it and no engine to sign in (the owner's). */
+	readonly join = new JoinForm((key) => {
+		this.launchedNow = key;
+		this.finish();
+	});
 	sshTarget = $state("");
 	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
 	portText = $state("22");
@@ -172,6 +187,12 @@ export class Onboarding {
 		});
 		switch (this.step) {
 			case "connect":
+				if (this.mode === "join")
+					return go(
+						this.join.busy ? m.crew_join_primary_busy() : m.crew_join_primary(),
+						() => void this.join.submit(),
+						{ busy: this.join.busy, disabled: !this.join.canSubmit, reason: this.join.reason },
+					);
 				if (this.installDone && this.browsersFailure !== null)
 					return go(m.common_action_continue(), this.advance);
 				if (this.needsSudo) {

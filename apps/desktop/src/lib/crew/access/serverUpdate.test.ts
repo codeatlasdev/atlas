@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The update of a crew server, against the real `ServerUpdate` and the real `crew` store. Only the Tauri boundary is
@@ -64,6 +64,12 @@ beforeEach(() => {
 	server();
 	crew.pauseServer = async (k: string) => void paused.push(`pause ${k}`);
 	crew.resumeServer = async (k: string) => void paused.push(`resume ${k}`);
+});
+// The store is one object for the whole run: the stubs end with this file, or a later file's real pause is this one's.
+const { pauseServer, resumeServer } = crew;
+afterAll(() => {
+	crew.pauseServer = pauseServer;
+	crew.resumeServer = resumeServer;
 });
 
 describe("updating a crew server from the desktop", () => {

@@ -44,8 +44,25 @@ impl AdminAddress {
     }
 }
 
+/// How this desktop reaches a crew server.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transport {
+    /// The owner's install and admin path: `ssh` to the crew user, a tunnel to its hostd.
+    #[default]
+    Ssh,
+    /// A paired device of the server (`atlas_host::mobile::dial`): no ssh, no shell, scopes decide every command.
+    Iroh,
+}
+
+impl Transport {
+    fn is_ssh(&self) -> bool {
+        *self == Self::Ssh
+    }
+}
+
 /// An entry in the crew-servers registry.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CrewServer {
     /// SSH target, e.g. `atlas-crew@server` (a server installed as "Atlas Bot" is `atlas-bot@server`).
     pub host: String,
@@ -63,9 +80,62 @@ pub struct CrewServer {
     /// (and for servers added by hand, until the user types one in Settings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admin: Option<AdminAddress>,
+    /// `ssh` (absent in the file: every server added before this field) or `iroh`. An iroh entry's `host` is the
+    /// server's node id, and the desktop reaches it with this computer's own key (`crew_iroh.rs`).
+    #[serde(default, skip_serializing_if = "Transport::is_ssh")]
+    pub transport: Transport,
+    /// The server's hostd node id, learned when a phone invite was made for an ssh entry. It is how one server that
+    /// is reached both ways stays one entry (`iroh` below).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Where an iroh connection finds the server: its node id, the addresses and the relay of the pairing link.
+    /// Present on an iroh entry; on an ssh entry only when this computer also joined it that way (the owner's
+    /// second path: ssh stays the one that is used).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh: Option<atlas_host::mobile::dial::Target>,
 }
 
-fn path() -> PathBuf {
+impl CrewServer {
+    /// The key the webview and the host hub know it by: `ssh:<host>` or `iroh:<node id>`.
+    pub fn key(&self) -> String {
+        host_key(self.transport, &self.host)
+    }
+
+    /// The server's node id, when known.
+    pub fn node_id(&self) -> Option<&str> {
+        self.iroh
+            .as_ref()
+            .map(|t| t.node.as_str())
+            .or(self.node.as_deref())
+    }
+}
+
+/// `ssh:<host>` or `iroh:<node id>`: the routing key of a crew server in the host hub and the webview.
+pub fn host_key(transport: Transport, host: &str) -> String {
+    match transport {
+        Transport::Ssh => format!("ssh:{host}"),
+        Transport::Iroh => format!("iroh:{host}"),
+    }
+}
+
+/// `Some(reason)` when `host_key` is a server this computer reaches over iroh: what needs ssh (install, update,
+/// browsers, an engine's sign-in terminal) is the owner's, and the reason names that.
+pub fn ssh_only(host_key: &str) -> Result<(), String> {
+    ssh_only_in(&load(), host_key)
+}
+
+fn ssh_only_in(hosts: &[CrewServer], host_key: &str) -> Result<(), String> {
+    let Some(node) = host_key.strip_prefix("iroh:") else {
+        return Ok(());
+    };
+    let name = hosts
+        .iter()
+        .find(|h| h.transport == Transport::Iroh && h.host == node)
+        .map_or(node, |h| h.name.as_str());
+    Err(t!("native_crew_owner_only", server = name))
+}
+
+pub(crate) fn path() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_default()
         .join(".atlas/desktop/crew-servers.json")
@@ -73,6 +143,38 @@ fn path() -> PathBuf {
 
 pub fn load() -> Vec<CrewServer> {
     load_from(&path())
+}
+
+/// [`load`] of the registry at `file`.
+pub(crate) fn load_at(file: &std::path::Path) -> Vec<CrewServer> {
+    load_from(file)
+}
+
+/// The registry after joining the server `target` names over iroh, as `name`. A server already in it (by node id,
+/// over ssh or iroh) is returned as it is.
+pub(crate) fn with_iroh(
+    hosts: &mut Vec<CrewServer>,
+    target: atlas_host::mobile::dial::Target,
+    name: String,
+) -> CrewServer {
+    if let Some(e) = hosts
+        .iter()
+        .find(|h| h.node_id() == Some(target.node.as_str()))
+    {
+        return e.clone();
+    }
+    let entry = CrewServer {
+        host: target.node.clone(),
+        name,
+        port: None,
+        identity: None,
+        admin: None,
+        transport: Transport::Iroh,
+        node: None,
+        iroh: Some(target),
+    };
+    hosts.push(entry.clone());
+    entry
 }
 
 /// The registered servers. A file that cannot be parsed is set aside (`crew-servers.json.corrupt-<unix_ms>`, logged)
@@ -127,6 +229,9 @@ fn with_server(
         port,
         identity,
         admin,
+        transport: Transport::Ssh,
+        node: None,
+        iroh: None,
     };
     hosts.push(entry.clone());
     (entry, true)
@@ -164,6 +269,7 @@ pub fn crew_servers_add(
     name: String,
     admin: Option<AdminAddress>,
 ) -> Result<CrewServer, String> {
+    let _one = REGISTRY_LOCK.lock();
     let mut hosts = load();
     let (entry, is_new) = with_server(&mut hosts, &host, name, admin);
     if is_new {
@@ -178,6 +284,7 @@ pub fn crew_servers_add(
 /// registry itself.
 #[tauri::command]
 pub fn crew_servers_set_admin(host: String, admin: Option<AdminAddress>) -> Result<(), String> {
+    let _one = REGISTRY_LOCK.lock();
     let mut hosts = load();
     set_admin(&mut hosts, &host, admin)?;
     save(&hosts)
@@ -198,13 +305,81 @@ fn set_admin(
     Ok(())
 }
 
-/// Remove a crew server from the registry and disconnect it.
+/// Serializes every read-modify-write of the registry: the webview's commands and the iroh keepers (a removal by the
+/// server) both write it.
+static REGISTRY_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Change the registry at `file` under the lock, saving only when `f` succeeds.
+pub(crate) fn edit_at<R>(
+    file: &std::path::Path,
+    f: impl FnOnce(&mut Vec<CrewServer>) -> Result<R, String>,
+) -> Result<R, String> {
+    let _one = REGISTRY_LOCK.lock();
+    let mut hosts = load_from(file);
+    let r = f(&mut hosts)?;
+    save_to(file, &hosts)?;
+    Ok(r)
+}
+
+/// Remove a crew server from the registry and disconnect it. `host` is the registry host: an ssh target, or the node
+/// id of an iroh server.
 #[tauri::command]
 pub fn crew_servers_remove(app: AppHandle, host: String) -> Result<(), String> {
-    let mut hosts = load();
-    hosts.retain(|h| h.host != host);
-    save(&hosts)?;
-    crate::remote::ssh_remove(app, host)
+    let gone = edit_at(&path(), |hosts| {
+        let gone = hosts.iter().find(|h| h.host == host).cloned();
+        hosts.retain(|h| h.host != host);
+        Ok(gone)
+    })?;
+    match gone {
+        Some(e) if e.transport == Transport::Iroh => {
+            crate::crew_iroh::forget(&app, &e.host);
+            Ok(())
+        }
+        _ => crate::remote::ssh_remove(app, host),
+    }
+}
+
+/// Record the node id of the ssh server `host` (`mobile_pair_start` says it). When this computer also joined that
+/// server over iroh, the two entries are one server: the ssh entry keeps the iroh link and the iroh entry goes.
+/// Returns the key of the entry that went, for the webview to drop.
+#[tauri::command]
+pub fn crew_servers_set_node(
+    app: AppHandle,
+    host: String,
+    node: String,
+) -> Result<Option<String>, String> {
+    let dropped = edit_at(&path(), |hosts| merge_node(hosts, &host, &node))?;
+    if let Some(d) = &dropped {
+        crate::crew_iroh::forget(&app, d.host.as_str());
+    }
+    Ok(dropped.map(|d| d.key()))
+}
+
+fn merge_node(
+    hosts: &mut Vec<CrewServer>,
+    host: &str,
+    node: &str,
+) -> Result<Option<CrewServer>, String> {
+    if !hosts
+        .iter()
+        .any(|h| h.host == host && h.transport == Transport::Ssh)
+    {
+        return Err(t!("native_crew_not_registered", host = host));
+    }
+    let twin = hosts
+        .iter()
+        .position(|h| h.transport == Transport::Iroh && h.node_id() == Some(node));
+    let dropped = twin.map(|i| hosts.remove(i));
+    if let Some(e) = hosts
+        .iter_mut()
+        .find(|h| h.host == host && h.transport == Transport::Ssh)
+    {
+        e.node = Some(node.to_string());
+        if let Some(d) = &dropped {
+            e.iroh = d.iroh.clone();
+        }
+    }
+    Ok(dropped)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -636,6 +811,7 @@ pub async fn crew_agent_check(
     host_key: String,
     agent_id: String,
 ) -> Result<AgentShipStatus, String> {
+    ssh_only(&host_key)?;
     let target = server_ssh(&host_key);
     crate::remote::valid_alias(&target.target)?;
     let script =
@@ -684,6 +860,7 @@ pub async fn crew_agent_install(
     host_key: String,
     agent_id: String,
 ) -> Result<(), String> {
+    ssh_only(&host_key)?;
     let target = server_ssh(&host_key);
     crate::remote::valid_alias(&target.target)?;
     let script =
@@ -790,6 +967,7 @@ fn install_script(agent_id: &str) -> Option<String> {
 /// the pty with it, so the sign-in cannot reach a server another way than the check does.
 #[tauri::command]
 pub fn crew_signin_argv(host_key: String, command: String) -> Result<Vec<String>, String> {
+    ssh_only(&host_key)?;
     let t = server_ssh(&host_key);
     crate::remote::valid_alias(&t.target)?;
     Ok(t.terminal_argv(&command))
@@ -1311,6 +1489,7 @@ mod tests {
                 port: None,
                 identity: None,
                 admin: None,
+                ..Default::default()
             },
             CrewServer {
                 host: "atlas-bot@192.168.1.5".into(),
@@ -1322,6 +1501,7 @@ mod tests {
                     port: Some(2222),
                     identity: Some("/home/me/.ssh/id_work".into()),
                 }),
+                ..Default::default()
             },
         ]);
     }
@@ -1453,6 +1633,7 @@ mod tests {
             port: Some(2222),
             identity: None,
             admin: None,
+            ..Default::default()
         }];
         let t = server_ssh_in(&hosts, "ssh:atlas-crew@srv");
         let a = t.terminal_argv("codex");
@@ -1729,5 +1910,94 @@ mod error_tests {
                 assert!(text.contains("nope"), "{lang} {key}: {text}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod iroh_tests {
+    use super::*;
+    use atlas_host::mobile::dial::Target;
+
+    const NODE: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+
+    fn target() -> Target {
+        Target {
+            node: NODE.into(),
+            addrs: vec!["192.168.68.50:4433".into()],
+            relay: Some("https://relay.example/".into()),
+        }
+    }
+
+    // An ssh server's entry is what it was: the new fields are absent from the file (an older Atlas reads it back).
+    // An iroh entry carries its transport and where to find the server, and nothing else.
+    #[test]
+    fn an_ssh_entry_is_unchanged_in_the_file_and_an_iroh_entry_says_how_to_find_the_server() {
+        let mut hosts = vec![];
+        with_server(&mut hosts, "atlas-crew@srv", "srv".into(), None);
+        with_iroh(&mut hosts, target(), "Ship".into());
+        let v = serde_json::to_value(&hosts).unwrap();
+        assert_eq!(
+            v[0],
+            serde_json::json!({"host": "atlas-crew@srv", "name": "srv"})
+        );
+        assert_eq!(
+            v[1],
+            serde_json::json!({
+                "host": NODE, "name": "Ship", "transport": "iroh",
+                "iroh": {"node": NODE, "addrs": ["192.168.68.50:4433"], "relay": "https://relay.example/"},
+            })
+        );
+        let back: Vec<CrewServer> = serde_json::from_value(v).unwrap();
+        assert_eq!(back, hosts);
+        assert_eq!(back[0].key(), "ssh:atlas-crew@srv");
+        assert_eq!(back[1].key(), format!("iroh:{NODE}"));
+    }
+
+    // The same server reached both ways is one entry: joining a server that is here (by node id, whichever way) adds
+    // nothing; learning the node id of an ssh entry that has an iroh twin folds the twin into it.
+    #[test]
+    fn one_server_reached_both_ways_is_one_entry() {
+        let mut hosts = vec![];
+        with_iroh(&mut hosts, target(), "Ship".into());
+        let again = with_iroh(&mut hosts, target(), "other name".into());
+        assert_eq!((hosts.len(), again.name.as_str()), (1, "Ship"));
+
+        with_server(&mut hosts, "atlas-crew@srv", "srv".into(), None);
+        let dropped = merge_node(&mut hosts, "atlas-crew@srv", NODE)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dropped.key(), format!("iroh:{NODE}"));
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(
+            hosts[0].transport,
+            Transport::Ssh,
+            "ssh stays the one that is used"
+        );
+        assert_eq!(hosts[0].node_id(), Some(NODE));
+        assert_eq!(
+            hosts[0].iroh.as_ref().unwrap().relay.as_deref(),
+            Some("https://relay.example/")
+        );
+        // The node id of a server with no twin is only recorded; an unknown server is an error.
+        with_server(&mut hosts, "atlas-crew@other", "o".into(), None);
+        assert!(
+            merge_node(&mut hosts, "atlas-crew@other", "ff")
+                .unwrap()
+                .is_none()
+        );
+        assert!(merge_node(&mut hosts, "atlas-crew@nope", "ff").is_err());
+    }
+
+    // Install, update, browsers and the engine sign-in run over ssh: on a joined server they are the owner's, and the
+    // refusal names the server, never an ssh error.
+    #[test]
+    fn ssh_only_actions_are_refused_on_a_joined_server_naming_it_and_the_owner() {
+        let mut hosts = vec![];
+        with_server(&mut hosts, "atlas-crew@srv", "srv".into(), None);
+        with_iroh(&mut hosts, target(), "Ship".into());
+        assert!(ssh_only_in(&hosts, "ssh:atlas-crew@srv").is_ok());
+        let why = ssh_only_in(&hosts, &format!("iroh:{NODE}")).unwrap_err();
+        assert!(why.contains("Ship") && why.contains("owner"), "{why}");
+        assert!(!why.to_lowercase().contains("ssh: "), "{why}");
     }
 }

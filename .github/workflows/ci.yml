@@ -55,6 +55,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # Which areas the change touches (scripts/checks/map.ts, the one map `bun run check` and `bun run check:changed`
@@ -141,6 +142,7 @@ jobs:
         if: ${{ needs.plan.outputs.tested != 'true' }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Terminal parser throughput gate
@@ -182,6 +184,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # Caches are saved only from main and release branches (same rule as the rust-gate action).
@@ -433,6 +436,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Skills
@@ -462,6 +466,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: i18n
@@ -487,6 +492,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # ffmpeg: the flicker-sweep judge tests record with it. Cached and bounded (#604): a slow mirror once ate the job's 15 min.
@@ -535,6 +541,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: install.ps1 in powershell.exe and pwsh
@@ -561,6 +568,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Native crate builds
@@ -625,6 +633,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Install
@@ -655,6 +664,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # Config and ignores: .jscpd.json. Exits non-zero above the threshold.

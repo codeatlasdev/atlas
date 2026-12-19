@@ -15,13 +15,47 @@ import { crew } from "#lib/stores/crew.svelte.ts";
 /** The `host` routing arg of `hostCall`: omitted for the local daemon. */
 const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
 
-/** Ask for a name and make an (empty) group on `hostKey`'s crew server. */
-export async function newGroup(hostKey: string): Promise<void> {
-	const name = await promptDialog(m.crew_org_group_new_title(), {
+/**
+ * Ask for a name and make an (empty) group on `hostKey`'s crew server. Without a `hostKey` the server is the only one
+ * that answers, or, with several, the one the person picks in the same dialog.
+ */
+export async function newGroup(hostKey?: string): Promise<void> {
+	let target = hostKey;
+	let name: string | null;
+	if (target === undefined) {
+		const servers = crew.servers.filter((h) => h.key !== "" && crew.connOf(h) === "ok");
+		if (servers.length === 0) return;
+		if (servers.length === 1) {
+			target = servers[0].key;
+		} else {
+			const { default: NewGroupDialog } = await import("./NewGroupDialog.svelte");
+			const answer = await new Promise<{ hostKey: string; name: string } | null>((done) => {
+				const app = mount(NewGroupDialog, {
+					target: document.body,
+					props: {
+						servers: servers.map((h) => ({ key: h.key, name: h.name })),
+						onclose: (picked) => {
+							// The dialog's own closing animation has its turn first.
+							setTimeout(() => void unmount(app), 400);
+							done(picked);
+						},
+					},
+				});
+			});
+			if (!answer) return;
+			await createGroup(answer.hostKey, answer.name);
+			return;
+		}
+	}
+	name = await promptDialog(m.crew_org_group_new_title(), {
 		placeholder: m.crew_org_group_new_placeholder(),
 		confirmLabel: m.crew_org_group_new_confirm(),
 	});
 	if (!name) return;
+	await createGroup(target, name);
+}
+
+async function createGroup(hostKey: string, name: string): Promise<void> {
 	try {
 		await hostCall("group_create", { ...route(hostKey), name, projects: [] });
 		await crew.refreshHost(hostKey);

@@ -10,13 +10,6 @@ use super::{Scope, line_scope, required_scope};
 use crate::protocol::{self, HostCmd, Request};
 use crate::server::{Hub, LongLine, read_line};
 
-fn scope_name(s: Scope) -> String {
-    serde_json::to_value(s)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default()
-}
-
 /// Test hook: a pause right after the reply to a successful `pair`, which widens any window in which the phone
 /// already reads "paired" while hostd does not count it as connected yet. Process-wide: under nextest every test is
 /// its own process; under `cargo test` another test pairing meanwhile is only delayed, since the connection is live
@@ -46,6 +39,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 &node,
                 v["args"]["code"].as_str().unwrap_or_default(),
                 v["args"]["name"].as_str().unwrap_or("phone"),
+                v["args"]["kind"].as_str(),
             )
             .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
         } else {
@@ -81,11 +75,15 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     // so a scope taken away on the desktop stops them at once; replies go straight out.
     let (push, mut pushes) = crate::pty::out_channel();
     let filter = {
-        let (m, node, tx) = (m.clone(), node.clone(), tx.clone());
+        let (m, node, tx, hub) = (m.clone(), node.clone(), tx.clone(), hub.clone());
         tokio::spawn(async move {
             while let Some(line) = pushes.recv().await {
                 let Some(dev) = m.device(&node) else { break };
-                let allowed = line_scope(&line).is_some_and(|s| dev.scopes.contains(&s));
+                // The scopes the owner gave the device, within what the role of its member may be pushed (a viewer's phone
+                // never hears a held call's input or a terminal, whatever its scopes say).
+                let allowed = line_scope(&line).is_some_and(|s| {
+                    dev.scopes.contains(&s) && crate::crew::members::scope_allowed(&hub, &node, s)
+                });
                 if !allowed {
                     continue;
                 }
@@ -131,9 +129,9 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             }
         };
         if !dev.scopes.contains(&scope) {
-            let _ = tx.force(protocol::reply(
+            let _ = tx.force(protocol::reply_failure(
                 id,
-                Err(format!("forbidden: {}", scope_name(scope))),
+                Err(super::forbidden(scope).into()),
             ));
             continue;
         }

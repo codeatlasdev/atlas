@@ -25,6 +25,8 @@
 	"crew_resources_source_group": "Who set a limit",
 	"crew_resources_source_server": "Who set a limit",
 	"crew_resources_unavailable_computer": "Shown on a Mac or Windows computer in place of a CPU or disk control",
+	"crew_resources_unavailable_detail": "The server's own sentence about why a limit is not available, after the app's explanation",
+	"crew_resources_unavailable_one_user": "Why CPU and disk limits are missing on a crew server that has no per-crewmate users",
 	"crew_resources_unavailable_server": "Shown in place of a CPU or disk control when the server cannot apply it",
 	"crew_resources_unit_cores": "Unit next to the CPU cap box",
 	"crew_resources_unit_minutes": "Unit next to the heavy job box",

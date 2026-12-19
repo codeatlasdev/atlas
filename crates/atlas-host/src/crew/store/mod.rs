@@ -834,6 +834,16 @@ pub struct Task {
     /// When the wait in progress began; absent while the task is not waiting for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_since: Option<u64>,
+    /// Who made the task, when it was a person on a server with members (`crew::members`, #1254): set where the task is made
+    /// and never changed (`TaskLog::push_task` keeps the stored one over any copy). Absent: a task from before members, or
+    /// one no person made (a trigger, a schedule, Telegram's one linked chat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<super::actor::Actor>,
+    /// The members whose words steered the task, by id, in the order they did: its creator, whoever answered a question or a
+    /// card the agent works from, and everyone who steered the task it follows up. Only grows. Their linked GitHub accounts are
+    /// the `Co-authored-by` trailers of the commits the crewmate makes (`members::credit`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steered_by: Vec<String>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -934,6 +944,8 @@ impl Task {
             review: None,
             waited_s: Some(0),
             waiting_since: None,
+            creator: None,
+            steered_by: vec![],
         }
     }
 }

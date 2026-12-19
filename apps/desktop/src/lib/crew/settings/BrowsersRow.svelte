@@ -23,7 +23,7 @@
 </script>
 
 <Row
-	id="crew-browsers-{hostKey}"
+	id="crew-browsers"
 	label={m.crew_settings_browsers_row_screenshots_for_ui_work()}
 	description={`${m.crew_settings_browsers_row_why()} ${m.crew_settings_browsers_row_cost()}`}
 	stack

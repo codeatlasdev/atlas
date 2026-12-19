@@ -5,11 +5,16 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { hostKey, name }: { hostKey: string; name: string } = $props();
+	/** `id` is the settings row this one stands in for (a server's page keeps its stable row ids). */
+	let {
+		hostKey,
+		name,
+		id = `crew-owner-only-${hostKey}`,
+	}: { hostKey: string; name: string; id?: string } = $props();
 </script>
 
 <Row
-	id="crew-owner-only-{hostKey}"
+	{id}
 	label={m.crew_join_owner_only_label()}
 	description={`${crew.ownerOnlyReason(hostKey) ?? ""} ${m.crew_join_access_note({ server: name })}`}
 />

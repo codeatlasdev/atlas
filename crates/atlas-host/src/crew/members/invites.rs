@@ -253,8 +253,8 @@ impl Invites {
         self.inner.lock().records.clone()
     }
 
-    /// Test hook: the invite is past its expiry without anyone waiting for it.
-    #[cfg(test)]
+    /// Test hook: the invite is past its expiry without anyone waiting for it (`mobile::invite_tests`, unix only).
+    #[cfg(all(test, unix))]
     pub(crate) fn expire_now(&self, id: &str) {
         let _ = self.edit(|all| {
             if let Some(r) = all.iter_mut().find(|r| r.id == id) {

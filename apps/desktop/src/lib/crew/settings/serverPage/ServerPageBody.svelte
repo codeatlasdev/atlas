@@ -38,6 +38,7 @@
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { ownerOnlyReason, readRole } from "#lib/crew/people/people.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
 	import Row from "#lib/settings/Row.svelte";
@@ -55,6 +56,13 @@
 	const conn = $derived(crew.connOf(server));
 	const online = $derived(conn === "ok");
 	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
+
+	// What this person may change: the owner everything, anyone else the sections that are theirs. Read once the server answers
+	// (the People section reads it too, with the list).
+	const ownerOnly = $derived(ownerOnlyReason(hostKey, name));
+	$effect(() => {
+		if (online) untrack(() => void readRole(hostKey));
+	});
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
 	// What this person may change: the owner everything, anyone else the sections that are theirs. Read once the server answers
@@ -232,7 +240,7 @@
 					{:else if section === "notifications"}
 						<Frozen frozen={!online} {ownerOnly}><Notifications {hostKey} /></Frozen>
 					{:else if section === "resources"}
-						<Frozen frozen={!online} {ownerOnly}><Resources {hostKey} /></Frozen>
+						<Frozen frozen={!online} {ownerOnly}><Resources {hostKey} name={server.name} /></Frozen>
 					{:else if section === "voice"}
 						<Frozen frozen={!online} {ownerOnly}><Voice {hostKey} /></Frozen>
 					{:else if section === "knowledge"}
@@ -251,7 +259,16 @@
 								</Row>
 							</Group>
 						{:else}
-							<Frozen frozen={!online}><DevicesBlock {hostKey} name={server.name} /></Frozen>
+							<Frozen frozen={!online}>
+								<!-- Pairing and listing devices is the owner's: `mobile_*` is refused to a paired device. -->
+								{#if crew.isJoined(hostKey)}
+									<Group title={m.crew_access_devices_title()}>
+										<OwnerOnlyRow {hostKey} name={server.name} id="crew-devices" />
+									</Group>
+								{:else}
+									<DevicesBlock {hostKey} name={server.name} />
+								{/if}
+							</Frozen>
 						{/if}
 					{/if}
 				{/key}

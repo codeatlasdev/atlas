@@ -1,0 +1,18 @@
+{
+	"mobile_crew_role_ability_answer": "What the ability `answer` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_budgets": "What the ability `budgets` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_bypass": "What the ability `bypass` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_computer": "What the ability `computer` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_crew": "What the ability `crew` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_members": "What the ability `members` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_mode": "What the ability `mode` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_policy": "What the ability `policy` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_rails": "What the ability `rails` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_secrets": "What the ability `secrets` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_see": "What the ability `see` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_settings": "What the ability `settings` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_ability_task": "What the ability `task` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_word_operator": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_operator)",
+	"mobile_crew_role_word_owner": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_owner)",
+	"mobile_crew_role_word_viewer": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_viewer)"
+}

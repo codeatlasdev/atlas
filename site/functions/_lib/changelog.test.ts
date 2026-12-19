@@ -57,6 +57,13 @@ describe("parseChangelog", () => {
 			["1.1.2", "", "v1-1-2"],
 		]);
 	});
+	// #1320: every entry now ends in an areas marker for the apps; the site escapes raw HTML, so it would print it.
+	test("the areas marker of an entry is not part of the page", () => {
+		const md = "## [1.0.0] — 2026-10-12\n\n### Added\n\n- **Crew: a thing.** body <!-- areas: crew, desktop -->\n";
+		expect(parseChangelog(md).entries[0].body).not.toContain("areas");
+		expect(JSON.stringify(renderChangelog(md))).not.toContain("areas");
+		expect(JSON.stringify(renderChangelog(md))).toContain("a thing");
+	});
 	test("handles CRLF and an empty file", () => {
 		expect(parseChangelog(MD.replace(/\n/g, "\r\n")).entries).toHaveLength(4);
 		expect(parseChangelog("")).toEqual({ intro: "", entries: [] });

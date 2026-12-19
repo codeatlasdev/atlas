@@ -16,7 +16,7 @@
 	} from "@codeatlasdev/ui";
 	import { renderSVG } from "uqr";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
+	import { dateTime, timeUntil } from "#lib/i18n/fmt.ts";
 	import { InviteForm } from "#lib/crew/invite/inviteForm.svelte.ts";
 	import {
 		EXPIRY_SECONDS,
@@ -26,6 +26,7 @@
 		roleWord,
 		type Created,
 	} from "#lib/crew/invite/invite.ts";
+	import { roleLabel } from "#lib/crew/people/roleText.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -81,7 +82,7 @@
 					<p class="when">
 						{m.crew_invite_expires({
 							when: dateTime(c.invite.expires_at * 1000),
-							relative: relativeTime(c.invite.expires_at * 1000),
+							relative: timeUntil(c.invite.expires_at * 1000),
 						})}
 					</p>
 					<div class="code-line">
@@ -94,7 +95,7 @@
 							toast={m.crew_invite_code_copied()}
 						/>
 					</div>
-					<div class="code-line">
+					<div class="code-line id-line">
 						<span class="id-label">{m.crew_invite_server_id_label()}</span>
 						<span class="id ca-selectable">{c.node}</span>
 						<CopyButton
@@ -144,7 +145,7 @@
 				aria-label={m.crew_invite_role_label()}
 				value={form.role}
 				fullWidth
-				items={ROLES.map((r) => ({ value: r, label: roleWord(r) }))}
+				items={ROLES.map((r) => ({ value: r, label: roleLabel(r) }))}
 				onchange={(v) => (form.role = v as typeof form.role)}
 			/>
 			<p class="role-hint" aria-live="polite">
@@ -242,17 +243,24 @@
 	.code-line {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		flex-wrap: wrap;
+		gap: 0 6px;
 	}
 	.code {
+		white-space: nowrap;
 		font-family: var(--ca-font-mono, ui-monospace, monospace);
-		font-size: 16px;
-		letter-spacing: 0.04em;
+		font-size: 15px;
+		letter-spacing: 0.02em;
 		color: var(--ca-text-primary);
 	}
 	.id-label {
 		font-size: 12px;
 		color: var(--ca-text-muted);
+	}
+	/* The server id is 64 characters: the label and the button share a row, the id takes the one below. */
+	.id-line .id {
+		order: 3;
+		flex: 1 1 100%;
 	}
 	.id {
 		font-family: var(--ca-font-mono, ui-monospace, monospace);

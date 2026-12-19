@@ -1,0 +1,117 @@
+{
+  "abilities": [
+    {
+      "id": "see",
+      "min_role": "viewer"
+    },
+    {
+      "id": "task",
+      "min_role": "operator"
+    },
+    {
+      "id": "answer",
+      "min_role": "operator"
+    },
+    {
+      "id": "mode",
+      "min_role": "operator"
+    },
+    {
+      "id": "rails",
+      "min_role": "owner"
+    },
+    {
+      "id": "policy",
+      "min_role": "owner"
+    },
+    {
+      "id": "budgets",
+      "min_role": "owner"
+    },
+    {
+      "id": "secrets",
+      "min_role": "owner"
+    },
+    {
+      "id": "bypass",
+      "min_role": "owner"
+    },
+    {
+      "id": "settings",
+      "min_role": "owner"
+    },
+    {
+      "id": "crew",
+      "min_role": "owner"
+    },
+    {
+      "id": "members",
+      "min_role": "owner"
+    },
+    {
+      "id": "computer",
+      "min_role": "owner"
+    }
+  ],
+  "roles": [
+    {
+      "can": [
+        "see",
+        "task",
+        "answer",
+        "mode",
+        "rails",
+        "policy",
+        "budgets",
+        "secrets",
+        "bypass",
+        "settings",
+        "crew",
+        "members",
+        "computer"
+      ],
+      "cannot": [],
+      "role": "owner"
+    },
+    {
+      "can": [
+        "see",
+        "task",
+        "answer",
+        "mode"
+      ],
+      "cannot": [
+        "rails",
+        "policy",
+        "budgets",
+        "secrets",
+        "bypass",
+        "settings",
+        "crew",
+        "members",
+        "computer"
+      ],
+      "role": "operator"
+    },
+    {
+      "can": [
+        "see"
+      ],
+      "cannot": [
+        "task",
+        "answer",
+        "mode",
+        "rails",
+        "policy",
+        "budgets",
+        "secrets",
+        "bypass",
+        "settings",
+        "crew",
+        "members",
+        "computer"
+      ],
+      "role": "viewer"
+    }
+  ]
+}

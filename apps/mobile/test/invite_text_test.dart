@@ -66,26 +66,4 @@ void main() {
     );
     expect(br, contains('Você pode iniciar e cancelar tarefas.'));
   });
-
-  test('every ability hostd can send has a phrase in both languages', () {
-    const ids = [
-      'see',
-      'task',
-      'answer',
-      'mode',
-      'rails',
-      'policy',
-      'budgets',
-      'secrets',
-      'bypass',
-      'settings',
-      'crew',
-      'members',
-      'computer',
-    ];
-    for (final l in [en, pt]) {
-      expect(abilityPhrases(l, ids), hasLength(ids.length));
-    }
-    expect(abilityPhrase(en, 'teleport'), isNull);
-  });
 }

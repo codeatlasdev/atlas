@@ -28,6 +28,7 @@ fn cfg(event: &str, filters: Vec<GithubFilter>) -> Cfg {
         assignee: Some("octo".into()),
         filters,
         own_login: "nami-bot".into(),
+        followed: Default::default(),
     }
 }
 

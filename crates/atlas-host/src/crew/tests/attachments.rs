@@ -625,11 +625,21 @@ pub(super) async fn daemon_with_telegram_speaking(
     base: &str,
     lang: &'static str,
 ) -> HostClient {
+    daemon_with_telegram_chats(dir, base, lang, &[42]).await
+}
+
+/// [`daemon_with_telegram_speaking`] with `chats` linked.
+pub(super) async fn daemon_with_telegram_chats(
+    dir: &std::path::Path,
+    base: &str,
+    lang: &'static str,
+    chats: &[i64],
+) -> HostClient {
     static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("telegram.json"),
-        json!({"token": "123:abc", "chats": [42]}).to_string(),
+        json!({"token": "123:abc", "chats": chats}).to_string(),
     )
     .unwrap();
     crate::crew::telegram::speak_in(dir, lang);

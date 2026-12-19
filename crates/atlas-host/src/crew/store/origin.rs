@@ -25,6 +25,9 @@ pub enum GithubOriginKind {
     CiPassed,
     /// Commits were pushed to an open PR; same fields as `CiPassed`.
     PrSynchronize,
+    /// A new comment, with no mention, on an issue or PR a task of this crewmate worked on (or one the automation's
+    /// filters let through); `comment_id` is the comment, `branch` and `base` the PR's own when it is one.
+    IssueComment,
 }
 
 /// The issue, PR or comment a task answers. Serialized on the task as `origin`.

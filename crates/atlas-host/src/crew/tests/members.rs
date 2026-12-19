@@ -614,6 +614,12 @@ async fn the_member_commands_refuse_what_cannot_be_and_survive_a_restart() {
             .unwrap()
             .contains(&json!({"id": "secrets", "min_role": "owner"}))
     );
+    // The role table as hostd sends it: the phone words it from these ids, and its test reads this file to
+    // prove no ability is missing a phrase (and no phrase is for an ability hostd lacks).
+    super::contract::check(
+        "member_list_roles.json",
+        &json!({"roles": after["roles"], "abilities": after["abilities"]}),
+    );
 }
 
 // A members.json the server cannot read is never written over: the owner looks first.

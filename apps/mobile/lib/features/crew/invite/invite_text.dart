@@ -1,41 +1,12 @@
-/// The words of an invite, written from the role table hostd sends (`can`, `cannot`): ability ids in, phrases out. Never
-/// a list of what a role may do: that is hostd's.
+/// The words of an invite, written from the role table hostd sends (`can`, `cannot`): ability ids in, sentences out. The
+/// ability and role wording is `people/role_text.dart`, shared with People.
 library;
 
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/crew/people/role_text.dart';
 
 /// Where someone with no Atlas yet downloads it.
 const installUrl = 'https://atlas.codeatlas.com.br/download/';
-
-/// What the ability [id] lets a role do, worded to follow "You can"; `null` for one this app does not know.
-String? abilityPhrase(AppLocalizations l, String id) => switch (id) {
-  'see' => l.mobile_crew_invite_ability_see,
-  'task' => l.mobile_crew_invite_ability_task,
-  'answer' => l.mobile_crew_invite_ability_answer,
-  'mode' => l.mobile_crew_invite_ability_mode,
-  'rails' => l.mobile_crew_invite_ability_rails,
-  'policy' => l.mobile_crew_invite_ability_policy,
-  'budgets' => l.mobile_crew_invite_ability_budgets,
-  'secrets' => l.mobile_crew_invite_ability_secrets,
-  'bypass' => l.mobile_crew_invite_ability_bypass,
-  'settings' => l.mobile_crew_invite_ability_settings,
-  'crew' => l.mobile_crew_invite_ability_crew,
-  'members' => l.mobile_crew_invite_ability_members,
-  'computer' => l.mobile_crew_invite_ability_computer,
-  _ => null,
-};
-
-/// The phrases of [ids], in order; an ability this build does not know is left out.
-List<String> abilityPhrases(AppLocalizations l, Iterable<String> ids) => [
-  for (final id in ids) ?abilityPhrase(l, id),
-];
-
-/// The word for a role in a sentence ("operator").
-String roleWord(AppLocalizations l, String role) => switch (role) {
-  'operator' => l.mobile_crew_invite_role_operator.toLowerCase(),
-  'viewer' => l.mobile_crew_invite_role_viewer.toLowerCase(),
-  _ => role,
-};
 
 String canSentence(AppLocalizations l, Iterable<String> ids) {
   final p = abilityPhrases(l, ids);

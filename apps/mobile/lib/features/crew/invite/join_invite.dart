@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_text.dart';
+import 'package:atlas_mobile/features/crew/people/role_text.dart';
 
 enum JoinStep {
   loading,

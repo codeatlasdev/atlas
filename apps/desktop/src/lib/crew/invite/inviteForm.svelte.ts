@@ -44,7 +44,10 @@ export class InviteForm {
 
 	readonly busy = $derived(this.phase === "creating");
 
-	readonly message = $derived(this.created ? inviteMessage(this.created, this.serverName()) : "");
+	/** The message the owner copies: a getter, since a field initializer runs before the constructor's parameters exist. */
+	get message(): string {
+		return this.created ? inviteMessage(this.created, this.serverName()) : "";
+	}
 
 	/** Read what each role may do, once per opening: the hint under the role choice is that table, not a text of ours. */
 	loadRoles = async () => {

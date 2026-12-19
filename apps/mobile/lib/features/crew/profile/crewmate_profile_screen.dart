@@ -21,6 +21,7 @@ import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
+import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
@@ -650,6 +651,12 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                           ),
                         ),
                       ],
+                    ),
+
+                    // A member follows how this crewmate's tasks end; the owner's profile has no such row.
+                    FollowCrewmateRow(
+                      device: widget.device,
+                      crewmateId: widget.crewmateId,
                     ),
 
                     // Only on a crew server that has statuses; nothing for a status this build does not know.

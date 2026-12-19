@@ -8,7 +8,6 @@
 		Archive,
 		FolderInput,
 		ArchiveRestore,
-		Bell,
 		MessageSquare,
 		Palette,
 		Pause,
@@ -32,7 +31,6 @@
 	import { modeLabel, modeLocked, modeOf, selectableModes } from "#lib/crew/permissionMode.ts";
 	import { type ContextAction, handleContextAction, handleMode } from "#lib/crew/workspace/actions.svelte.ts";
 	import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
-	import { follows } from "#lib/crew/follows.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { moveToGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -45,10 +43,6 @@
 	const modes = $derived(selectableModes(crew.policyOf(hostKey)));
 	/** A server that has groups can move a crewmate between them. */
 	const hasGroups = $derived((crew.servers.find((h) => h.key === hostKey)?.groups?.length ?? 0) > 0);
-
-	// A member follows how a crewmate's tasks end; the owner's menu has no such item.
-	$effect(() => void follows.load(hostKey));
-	const followKey = $derived(`crewmate:${crewmate.id}`);
 
 	const run = (action: ContextAction) => void handleContextAction(hostKey, crewmate.id, action);
 </script>
@@ -69,12 +63,10 @@
 	{#snippet icon()}<Palette size={14} />{/snippet}
 	{m.crew_nav_menu_customize_look()}
 </DropdownMenuItem>
-{#if follows.offered(hostKey)}
-	<DropdownMenuItem onclick={() => void follows.toggle(hostKey, followKey)}>
-		{#snippet icon()}<Bell size={14} />{/snippet}
-		{follows.has(hostKey, followKey) ? m.crew_chat_follow_off() : m.crew_chat_follow_on()}
-	</DropdownMenuItem>
-{/if}
+<!-- A member follows how a crewmate's tasks end; the item is a chunk of its own, loaded when the menu first opens. -->
+{#await import("#lib/crew/FollowItem.svelte") then { default: FollowItem }}
+	<FollowItem {hostKey} followKey={`crewmate:${crewmate.id}`} size={14} />
+{/await}
 <DropdownMenuSub disabled={modeLocked(crewmate)}>
 	{#snippet trigger()}
 		<DropdownMenuSubTrigger>

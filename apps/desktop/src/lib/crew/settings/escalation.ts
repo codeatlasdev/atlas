@@ -15,6 +15,8 @@ export interface Person {
 	id: string;
 	name: string;
 	role: string;
+	/** A Telegram chat or a phone tells them things. Without one an escalation passes over them (their cards stay in Needs you). */
+	reachable: boolean;
 }
 
 /** The longest wait hostd accepts (`notify.escalation.after_min`), and the one a new escalation starts with. */
@@ -53,6 +55,12 @@ export function askable(members: Person[]): Person[] {
 	return members.filter((m) => m.id !== "owner" && m.role !== "viewer");
 }
 
+/** Whether `channels` of a member (`{telegram, push}` counts) names anything that can tell them. */
+function reached(channels: unknown): boolean {
+	const c = (channels ?? {}) as Record<string, unknown>;
+	return Number(c.telegram) > 0 || Number(c.push) > 0;
+}
+
 /** The people of the server (`member_list`), read defensively. */
 export function parsePeople(r: unknown): Person[] {
 	const list = ((r ?? {}) as { members?: unknown }).members;
@@ -60,7 +68,12 @@ export function parsePeople(r: unknown): Person[] {
 	return list
 		.map((m) => m as Record<string, unknown>)
 		.filter((m) => typeof m.id === "string" && typeof m.name === "string")
-		.map((m) => ({ id: m.id as string, name: m.name as string, role: String(m.role ?? "") }));
+		.map((m) => ({
+			id: m.id as string,
+			name: m.name as string,
+			role: String(m.role ?? ""),
+			reachable: reached(m.channels),
+		}));
 }
 
 const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});

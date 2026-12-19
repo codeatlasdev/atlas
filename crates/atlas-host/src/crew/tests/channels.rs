@@ -945,3 +945,51 @@ async fn plain_text_from_a_members_chat_is_held_to_their_role_like_task() {
     assert_eq!(made[0]["creator"]["id"], ana, "{made:?}");
     r.client.call("shutdown", json!({})).await.ok();
 }
+
+// What the phone reads for channels per person (`crew_policy_get`, `member_list`, `member_prefs`), as hostd answers it, and the
+// fixture the phone's tests read (`testdata/crew/member_channels.json`,
+// `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::channels`).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_replies_a_phone_reads_for_escalation_quiet_hours_and_follows() {
+    let r = Rig::new(Hooks::new().script()).await;
+    let ana = r.person("Ana", "operator", "node-a", 11).await;
+    // Vic has a phone but no chat and no push token: no channel.
+    let vic = member(&r.client, &r.hub, "Vic", "operator", None, "node-v").await;
+    r.policy(json!({"escalation": {"after_min": 15, "order": [ana, vic]}}))
+        .await;
+    let conn = connection_of(&r.hub, "node-a");
+    run(
+        &r.hub,
+        conn,
+        "member_prefs_set",
+        json!({"notify": {"quiet_hours": {"from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo"}}, "follows": ["crewmate:c1", "task:t1"]}),
+    )
+    .await
+    .unwrap();
+    let stable = |v: Value| -> Value {
+        let text = v.to_string().replace(&ana, "m-ana").replace(&vic, "m-vic");
+        serde_json::from_str(&text).unwrap()
+    };
+    let policy = run(&r.hub, conn, "crew_policy_get", json!({"scope": "crew"}))
+        .await
+        .unwrap();
+    // Who is who is the owner's to read: a member's phone cannot name the people of an order, and says so by not showing it.
+    let refused = run(&r.hub, conn, "member_list", json!({})).await;
+    assert_eq!(code(&refused), "crew.member.forbidden", "{refused:?}");
+    let list = r.client.call("member_list", json!({})).await.unwrap();
+    // The ids and names are what the phone matches an order against; the times a member was added at are the machine's.
+    let people: Vec<Value> = list["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!({"id": m["id"], "name": m["name"], "role": m["role"], "channels": m["channels"]}))
+        .collect();
+    let value = stable(json!({
+        "escalation_policy": {"notify": policy["notify"]},
+        "member_list": {"members": people},
+        "member_prefs": run(&r.hub, conn, "member_prefs", json!({})).await.unwrap(),
+        "owner_prefs": r.client.call("member_prefs", json!({})).await.unwrap(),
+    }));
+    super::contract::check("member_channels.json", &value);
+    r.client.call("shutdown", json!({})).await.ok();
+}

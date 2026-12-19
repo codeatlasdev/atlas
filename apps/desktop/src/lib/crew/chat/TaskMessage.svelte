@@ -9,8 +9,7 @@
 	 * (remove, or take it back to the message box); a stopped or failed one keeps the last thing the crewmate said.
 	 */
 	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
-	import { follows } from "#lib/crew/follows.svelte.ts";
-	import { Bell, Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
+	import { Copy, Ellipsis, Pencil, Square, Terminal, X } from "@lucide/svelte";
 	import type { Component } from "svelte";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
@@ -168,7 +167,6 @@
 	});
 
 	// ─── the task's menu ───
-	$effect(() => void follows.load(hostKey));
 	const settled = $derived(t.state === "done" || t.state === "failed" || t.state === "cancelled");
 	const when = $derived(t.finished_at ?? t.started_at ?? t.ts);
 	function copyId() {
@@ -470,11 +468,10 @@
 				{#snippet icon()}<Copy />{/snippet}
 				{m.crew_live_menu_copy_id()}
 			</DropdownMenuItem>
-			{#if follows.offered(hostKey) && !settled}
-				<DropdownMenuItem onclick={() => void follows.toggle(hostKey, `task:${t.id}`)}>
-					{#snippet icon()}<Bell />{/snippet}
-					{follows.has(hostKey, `task:${t.id}`) ? m.crew_chat_follow_off() : m.crew_chat_follow_on()}
-				</DropdownMenuItem>
+			{#if !settled}
+				{#await import("#lib/crew/FollowItem.svelte") then { default: FollowItem }}
+					<FollowItem {hostKey} followKey={`task:${t.id}`} />
+				{/await}
 			{/if}
 			{#if settled}
 				<DropdownMenuItem onclick={() => void chat.editTask(t)}>

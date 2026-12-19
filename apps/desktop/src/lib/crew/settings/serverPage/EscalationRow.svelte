@@ -28,6 +28,8 @@
 
 	const candidates = $derived(askable(people));
 	const named = (id: string) => people.find((p) => p.id === id)?.name ?? id;
+	/** An escalation passes over a person with no channel: their card is only in Needs you. */
+	const skipped = (id: string) => people.find((p) => p.id === id)?.reachable === false;
 	const addable = $derived(candidates.filter((p) => !escalation?.order.includes(p.id)));
 
 	onMount(() => {
@@ -131,16 +133,19 @@
 						}}
 					>
 						{#snippet item(id)}
-							<span class="who">{named(id)}</span>
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-label={m.crew_server_page_escalation_remove({ name: named(id) })}
-								disabled={busy}
-								onclick={() => void setOrder((escalation?.order ?? []).filter((x) => x !== id))}
-							>
-								<X size={14} aria-hidden="true" />
-							</Button>
+							<div class="person">
+								<span class="who">{named(id)}</span>
+								{#if skipped(id)}<span class="skipped">{m.crew_server_page_escalation_skipped()}</span>{/if}
+								<Button
+									size="sm"
+									variant="ghost"
+									aria-label={m.crew_server_page_escalation_remove({ name: named(id) })}
+									disabled={busy}
+									onclick={() => void setOrder((escalation?.order ?? []).filter((x) => x !== id))}
+								>
+									<X size={14} aria-hidden="true" />
+								</Button>
+							</div>
 						{/snippet}
 					</SortableList>
 				{/if}
@@ -176,8 +181,17 @@
 		width: 220px;
 		margin: 6px 0;
 	}
+	.person {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
 	.who {
 		flex: 1;
+	}
+	.skipped {
+		font-size: 12px;
+		color: var(--ca-color-text-muted, currentColor);
 	}
 	.note {
 		margin: 4px 0 0;

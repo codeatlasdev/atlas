@@ -19,6 +19,7 @@
 	"crew_server_page_escalation_order": "Accessible name of the list of people an unanswered card goes to, in order",
 	"crew_server_page_escalation_owner_last": "Note under the escalation order: the owner is always the last person asked",
 	"crew_server_page_escalation_remove": "Accessible name of the button that takes a member out of the escalation order; {name} is the member",
+	"crew_server_page_escalation_skipped": "Next to a person in the escalation order who has no Telegram chat or phone linked: a card passes over them",
 	"crew_server_page_escalation_switch": "Accessible name of the on/off switch of the escalation",
 	"crew_server_page_escalation_unreadable": "Shown in the escalation row when reading the policy failed; {reason} is the server's own sentence",
 	"crew_server_page_escalation_unsupported": "Shown in the escalation row when the crew server does not advertise the crew_channels capability",

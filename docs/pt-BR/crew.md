@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "1ca12fb9bb6e5f0786a38ebca440147f880facf6"
+source_sha: "7c273151e1f8d83e0f61a1a183d422f6abea3b99"
 translation: machine
 ---
 
@@ -1335,6 +1335,7 @@ Num servidor com [membros](#membros-e-papéis) o hostd deixa de tratar todo cana
 - **A primeira resposta vale.** Uma aprovação ou um card é uma oferta a várias pessoas. Nos chats que não responderam, a mensagem é editada para "Respondido por Luan · 14:02" (o relógio do servidor); um toque que chega depois lê "Já respondido por Luan · 14:02"; `agent_approve` e `crewmate_action_answer` falham com `crew.card.answered {member, name, at}` e os clientes escrevem a própria frase. Dois toques no mesmo instante deixam uma decisão só, e a auditoria registra apenas quem ganhou. O chat de um membro respeita o papel dele: o de um viewer não responde nada nem cria tarefa, o de um operador não troca um crewmate para Bypass.
 - **Escalonamento** (padrão nenhum, como antes): `notify.escalation {after_min, order}` no arquivo de política do crew. Com ele a decisão é oferecida a uma pessoa por vez: quem pediu o trabalho, depois as pessoas de `order` que podem respondê-la e têm canal, o dono por último, cada uma após `after_min` minutos (1 a 1440) sem resposta. As mensagens anteriores continuam valendo e uma resposta tardia ainda vale. Um membro removido enquanto um card espera por ele faz o card seguir na hora. O `card_timeout_minutes` do próprio card continua encerrando a espera. A auditoria tem `card_offered {asked}` uma vez e `card_escalated {to}` a cada passo, ao lado da linha de decisão que nomeia quem respondeu.
 - **Política de notificação por pessoa.** `member_prefs_set {notify, follows}` (qualquer papel, pelo dispositivo do próprio membro) sobrepõe os `channels` e o `quiet_hours` da pessoa aos do servidor no que é dito a ela, e define o que ela segue. Um viewer pode: isso só muda quem é avisado. `window_min`, `max_per_window` e `escalation` continuam sendo do servidor, e a política do dono é a do servidor (`crew_policy_set`). `member_prefs` os lê.
+- **Onde a pessoa define.** No Atlas Desktop, **Notifications and digests** da página do servidor tem o escalonamento (dono: a espera, a ordem, quem é ignorado por não ter canal) e **Your quiet hours** (um membro); **Follow how it ends** fica no menu do crewmate e no menu da tarefa. No Atlas Mobile, as configurações do crew mostram as mesmas duas linhas (o escalonamento só para leitura, o horário de silêncio é seu para mudar), e o perfil do crewmate e uma tarefa que não terminou têm Follow. O dono não segue nada: os menus dele não têm Follow.
 - **Falar com uma pessoa.** `ask_user` aceita um `member` opcional (um nome ou um id); um nome que ninguém tem é recusado ao agente junto com os nomes que existem. Um resultado que menciona `@Luan` (o nome inteiro de um membro, em qualquer caixa) é avisado ao Luan também.
 
 Capacidade `crew_channels`. Escopo Mobile `read` para `member_prefs` e `member_prefs_set`; `crew_telegram_link {member}` é do dono, pelo computador.

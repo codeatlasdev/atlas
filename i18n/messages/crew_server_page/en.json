@@ -19,6 +19,7 @@
 	"crew_server_page_escalation_order": "Order they are asked in",
 	"crew_server_page_escalation_owner_last": "You are asked last.",
 	"crew_server_page_escalation_remove": "Remove {name} from the order",
+	"crew_server_page_escalation_skipped": "Skipped: no channel linked",
 	"crew_server_page_escalation_switch": "Pass unanswered cards on",
 	"crew_server_page_escalation_unreadable": "Couldn't read the escalation: {reason}",
 	"crew_server_page_escalation_unsupported": "This server is too old to pass cards on. Update it first.",

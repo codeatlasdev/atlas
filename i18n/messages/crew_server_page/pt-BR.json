@@ -19,6 +19,7 @@
 	"crew_server_page_escalation_order": "Ordem em que são chamados",
 	"crew_server_page_escalation_owner_last": "Você é chamado por último.",
 	"crew_server_page_escalation_remove": "Tirar {name} da ordem",
+	"crew_server_page_escalation_skipped": "Ignorado: nenhum canal vinculado",
 	"crew_server_page_escalation_switch": "Passar adiante cards sem resposta",
 	"crew_server_page_escalation_unreadable": "Não foi possível ler o escalonamento: {reason}",
 	"crew_server_page_escalation_unsupported": "Este servidor é antigo demais para passar cards adiante. Atualize-o primeiro.",

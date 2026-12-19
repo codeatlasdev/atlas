@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
+import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
@@ -393,7 +394,18 @@ class _CrewmateBubble extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 48),
+            // The task's menu (follow how it ends) while it has not ended; the room of the empty side otherwise.
+            SizedBox(
+              width: 48,
+              child:
+                  const {
+                    'queued',
+                    'running',
+                    'waiting_action',
+                  }.contains(task.state)
+                  ? TaskFollowMenu(device: device, taskId: task.id)
+                  : null,
+            ),
           ],
         ),
       ),

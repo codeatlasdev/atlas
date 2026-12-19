@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
+import 'package:atlas_mobile/core/protocol/crew_channels.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
@@ -126,6 +127,61 @@ Future<void> saveCrewSettings(
   ref.invalidate(crewSettingsProvider(device));
   // Bypass off moves crewmates out of it: their rows are read again.
   ref.invalidate(crewProvider(device));
+}
+
+/// The crew's escalation of unanswered cards (`crew_policy_get`, crew scope, and the people it names). Null: none, or a
+/// server that has no channels per person.
+final escalationProvider = FutureProvider.autoDispose
+    .family<Escalation?, MacDevice>((ref, device) async {
+      if (!(await ref.watch(hostInfoProvider(device).future)).hasChannels) {
+        return null;
+      }
+      final policy = await callCrew(ref, device, 'crew_policy_get', {
+        'scope': 'crew',
+      });
+      // Naming the people is the owner's to read; a member's phone shows the wait without the order.
+      final members = await callCrew(
+        ref,
+        device,
+        'member_list',
+      ).then<Map<String, dynamic>?>((m) => m, onError: (_) => null);
+      return Escalation.fromReplies(policy, members);
+    });
+
+/// What the person at this phone hears and follows (`member_prefs`). Null on a server that has no channels per person.
+final memberPrefsProvider = FutureProvider.autoDispose
+    .family<MemberPrefs?, MacDevice>((ref, device) async {
+      if (!(await ref.watch(hostInfoProvider(device).future)).hasChannels) {
+        return null;
+      }
+      return MemberPrefs.fromJson(await callCrew(ref, device, 'member_prefs'));
+    });
+
+/// Stores the caller's own `notify` and/or `follows` (`member_prefs_set`, a member only) and reads them again.
+Future<void> saveMemberPrefs(
+  WidgetRef ref,
+  MacDevice device, {
+  Map<String, dynamic>? notify,
+  List<String>? follows,
+}) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('member_prefs_set', {
+    // An empty `notify` goes back to the server's.
+    if (notify != null) 'notify': notify.isEmpty ? null : notify,
+    'follows': ?follows,
+  });
+  if (resp['ok'] != true) {
+    throw StateError(resp['error'] as String? ?? 'the server refused');
+  }
+  ref.invalidate(memberPrefsProvider(device));
+}
+
+/// Follows or stops following [key] (`crewmate:<id>` or `task:<id>`): its end is told to this person's channels. A refusal
+/// throws; a server with no channels per person, or the owner (who follows nothing), does nothing.
+Future<void> toggleFollow(WidgetRef ref, MacDevice device, String key) async {
+  final prefs = await ref.read(memberPrefsProvider(device).future);
+  if (prefs == null || prefs.owner) return;
+  await saveMemberPrefs(ref, device, follows: prefs.toggled(key));
 }
 
 /// The AG-UI endpoint of [device] (`crew_agui_get`, `Read`); null from a crew server that has none (older hostd).

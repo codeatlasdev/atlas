@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         startGateCap;
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
     show capabilitiesCap;
+import 'package:atlas_mobile/core/protocol/crew_channels.dart' show channelsCap;
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart'
     show crewAuditChainCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
@@ -75,6 +76,9 @@ class HostInfo {
 
   /// This crew server has the registry of external MCP servers and per-crewmate tool grants (#704).
   bool get hasCapabilities => caps.contains(capabilitiesCap);
+
+  /// This crew server has results, cards and Telegram per person: escalation, a member's quiet hours and follows (#1315).
+  bool get hasChannels => caps.contains(channelsCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

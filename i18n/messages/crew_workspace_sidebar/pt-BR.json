@@ -7,12 +7,15 @@
 	"crew_workspace_sidebar_footer_help": "Ajuda",
 	"crew_workspace_sidebar_footer_manage": "Gerenciar",
 	"crew_workspace_sidebar_footer_pause_all": "Pausar tudo",
+	"crew_workspace_sidebar_footer_pause_all_servers": "Pausar todos os servers ({count})",
 	"crew_workspace_sidebar_footer_paused": "Pausado",
 	"crew_workspace_sidebar_footer_resume_all": "Retomar tudo",
+	"crew_workspace_sidebar_footer_resume_all_servers": "Retomar todos os servers ({count})",
 	"crew_workspace_sidebar_footer_server_connecting": "Conectando…",
 	"crew_workspace_sidebar_footer_server_online": "Online",
 	"crew_workspace_sidebar_footer_server_unreachable": "Sem conexão",
 	"crew_workspace_sidebar_footer_servers": "Crew servers",
+	"crew_workspace_sidebar_footer_servers_count": "{count} crew servers",
 	"crew_workspace_sidebar_footer_whats_new": "Novidades do Crew",
 	"crew_workspace_sidebar_group_empty": "Nenhum crewmate neste grupo ainda",
 	"crew_workspace_sidebar_group_more": "Mais ações do grupo {name}",
@@ -23,5 +26,6 @@
 	"crew_workspace_sidebar_header_search": "Pesquisar ({key})",
 	"crew_workspace_sidebar_invite_sub": "Revisa PRs, conserta o CI, trabalha enquanto você está fora",
 	"crew_workspace_sidebar_new_group": "Novo grupo",
+	"crew_workspace_sidebar_new_group_ellipsis": "Novo grupo…",
 	"crew_workspace_sidebar_retrying_in": "Nova tentativa em {seconds}s"
 }

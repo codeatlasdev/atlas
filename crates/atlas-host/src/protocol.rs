@@ -213,6 +213,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `session: fresh | continue` on `crewmate_update` and on a trigger, `session` on a listed crewmate: a new task carries on
         // the conversation of the crewmate's (or the automation's) last task, in a session file of its own (#1063).
         v.push("crew_session");
+        // `member_list`, `member_add`, `member_set`, `member_remove`, `member_assign` (owner only), `creator` and `steered_by` on
+        // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
+        // server. Absent on a server whose owner never added one, nothing about it changes.
+        v.push("crew_members");
     }
     v
 }
@@ -1934,6 +1938,43 @@ pub enum HostCmd {
         draft: RecruitDraft,
         history: Vec<RecruitLine>,
     },
+    /// The people of this crew server (cap `crew_members`, #1254): `{active, members: [{id, name, role, github?, created_at,
+    /// invited_by?, devices: [{node_id, name}]}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first.
+    /// `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
+    /// (`crew::members::roles`). Owner only (`crew.member.forbidden` names the role of anyone else).
+    MemberList {},
+    /// Add a member: `name` (1 to 64 characters), `role` (`operator` or `viewer`; a crew has one owner) and the GitHub account
+    /// they linked (`github: {login, id}`), whose noreply address credits them on a pull request. Replies `{member}`. They
+    /// reach the crew once a paired device is given to them (`member_assign`). Owner only.
+    MemberAdd {
+        name: String,
+        role: String,
+        #[serde(default)]
+        github: Option<crate::crew::store::GithubUser>,
+    },
+    /// Change a member: what is absent stays, `github: null` unlinks the account. A role change resets the scopes of their
+    /// devices to the role's ceiling and applies to their next request. The owner's role cannot change
+    /// (`crew.member.owner_fixed`); their name and GitHub account can. Replies `{member}`. Owner only.
+    MemberSet {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        role: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        github: Option<Option<crate::crew::store::GithubUser>>,
+    },
+    /// Remove a member: their devices are revoked at once (a connection of theirs is closed, a push token dropped) and what
+    /// they did stays in the audit under their id. Replies `{removed, devices}`. Owner only.
+    MemberRemove {
+        id: String,
+    },
+    /// Give the paired device `node_id` to member `id` (`owner` gives it back to the owner): it is decided by that member's
+    /// role from its next request, and its scopes become the role's ceiling. Replies `{member}`. Owner only.
+    MemberAssign {
+        id: String,
+        node_id: String,
+    },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which
     /// Atlas Mobile reaches through this hostd (`crate::crew`).
     CrewServers {},
@@ -2070,8 +2111,13 @@ impl From<Failure> for String {
 /// | `crew.trigger.disabled` | `id`, `trigger` | the automation is off: turn it on first |
 /// | `crew.trigger.held` | none | the server, the crewmate's group or the crewmate is paused or archived |
 /// | `crew.trigger.skipped` | `reason` (`duplicate`, `cooldown`, `rate`, `budget`, `cap`, `already_queued`, ... as `trigger_skipped` audits it) | the start gate refused this start |
+/// | `device.forbidden` | `scope` (`read`, `act`, `approve`, `term_read`, `term_write`) | `forbidden: <scope>`: a paired device (a phone, or an Atlas Desktop paired over iroh) asked for something its scopes do not include |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
+/// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table) |
+/// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
+/// | `crew.member.not_found` | `id` | no member with this id |
+/// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2135,6 +2181,11 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::triggers::manual::DISABLED,
     crate::crew::triggers::manual::HELD,
     crate::crew::triggers::manual::SKIPPED,
+    crate::crew::members::FORBIDDEN,
+    crate::crew::members::UNKNOWN,
+    crate::crew::members::NOT_FOUND,
+    crate::crew::members::OWNER_FIXED,
+    crate::mobile::FORBIDDEN,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2451,6 +2502,18 @@ mod tests {
             crate::crew::triggers::manual::disabled("crew-1", "nightly"),
             crate::crew::triggers::manual::held(),
             crate::crew::triggers::manual::skipped(crate::crew::triggers::gate::Reason::Cooldown),
+            crate::crew::members::forbidden(
+                crate::crew::members::Role::Viewer,
+                crate::crew::members::Ability::Secrets,
+            ),
+            crate::crew::members::forbidden(
+                crate::crew::members::Role::Viewer,
+                crate::crew::members::Ability::Task,
+            ),
+            crate::crew::members::unknown("m-1a2b3c4d"),
+            crate::crew::members::not_found("m-1a2b3c4d"),
+            crate::crew::members::owner_fixed("role"),
+            crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
         ];
         let errors: Vec<Value> = samples
             .iter()

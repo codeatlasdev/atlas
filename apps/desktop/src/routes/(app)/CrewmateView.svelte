@@ -37,6 +37,8 @@
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	const hostOnline = $derived(crew.selected ? crew.serverOk(crew.selected.hostKey) : true);
 	const serverName = $derived(crew.selected?.hostName ?? "");
+	/** Why tasks cannot be sent here: this computer's device on the server lacks the permission (`null`: it may try). */
+	const cannotAct = $derived(crew.scopeReason(hostKey, "act"));
 	const status = $derived(crewmate ? crew.statusOf(hostKey, crewmate) : "active");
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
@@ -51,6 +53,7 @@
 			return serverName
 				? m.crew_chat_header_server_offline({ server: serverName })
 				: m.crew_chat_header_server_offline_unnamed();
+		if (cannotAct) return cannotAct;
 		if (status === "paused") return m.crew_status_paused_placeholder({ name: crewmate.name });
 		if (hasLiveAsk) return m.crew_workspace_crewmate_view_answer_placeholder();
 		return m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name });
@@ -224,7 +227,7 @@
 						<Composer
 							bind:value={chat.prompt}
 							{placeholder}
-							disabled={status === "archived" || !hostOnline}
+							disabled={status === "archived" || !hostOnline || cannotAct !== null}
 							label={m.crew_workspace_crewmate_view_task_prompt_label()}
 							hook="task"
 							working={crewmate.state === "working" || crewmate.state === "needs_you"}

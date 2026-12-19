@@ -115,7 +115,15 @@ impl AtlasCommand for PairArgs {
             )
         );
         println!("  {}", t!("cmd_crew_pair_link", url = url.as_str()));
+        println!(
+            "  {}",
+            t!(
+                "cmd_crew_pair_node",
+                node = start["node_id"].as_str().unwrap_or_default()
+            )
+        );
         println!();
+        println!("{}", t!("cmd_crew_pair_desktop"));
         println!(
             "{}",
             t!(

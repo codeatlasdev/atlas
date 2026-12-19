@@ -8,6 +8,8 @@ export type OnboardingStep = "intro" | "how" | "connect" | "engine" | "ready";
 export interface OnboardingState {
 	step: OnboardingStep;
 	hasHost: boolean;
+	/** The person is joining a server with a pairing link: nothing to install and no engine to sign in after it. */
+	joining?: boolean;
 }
 
 export const INITIAL_STEP: OnboardingStep = "intro";
@@ -69,12 +71,16 @@ export function infoStepIndex(step: OnboardingStep): number {
 
 /**
  * Progress fraction [0, 1] for the thin progress bar.
- * Accounts for the skipped connect step when hasHost is true.
+ * Accounts for the skipped connect step when hasHost is true, and for a join, which ends the flow at the connect step
+ * (the last slot is the finish).
  */
 export function stepProgress(state: OnboardingState): number {
-	const steps: OnboardingStep[] = state.hasHost
-		? ["intro", "how", "engine", "ready"]
-		: ["intro", "how", "connect", "engine", "ready"];
+	const steps: string[] =
+		state.joining && state.step === "connect"
+			? ["intro", "how", "connect", "done"]
+			: state.hasHost
+				? ["intro", "how", "engine", "ready"]
+				: ["intro", "how", "connect", "engine", "ready"];
 	const idx = steps.indexOf(state.step);
 	if (idx < 0) return 1;
 	return (idx + 1) / steps.length;

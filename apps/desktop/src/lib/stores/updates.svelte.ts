@@ -93,6 +93,12 @@ class Updates {
 	tab = $state<SettingsTab>("editor");
 	/** Row id Settings scrolls to and flashes once its page renders; cleared by the dialog when done. */
 	reveal = $state<string | null>(null);
+	/**
+	 * A request to open a crew server's settings page, which is part of the Crew workspace and not of the Settings dialog:
+	 * a deep link (`show("crew-telegram")`) or a search hit lands here and the workspace takes it (it also switches to
+	 * Crew). `hostKey` is absent when the link names no server: the page picks the open crewmate's.
+	 */
+	crewServer = $state<{ hostKey?: string; section?: string; item?: string } | null>(null);
 	/** Search box text; lives here so it survives reopening and so `show` can clear it. */
 	query = $state("");
 	checkedAt = $state<number | null>(null);
@@ -134,9 +140,20 @@ class Updates {
 	 * an older version used. See `resolveSection`.
 	 */
 	show = (target?: string) => {
-		this.select(target === undefined ? { section: this.section } : resolveSection(target));
+		const t = target === undefined ? { section: this.section } : resolveSection(target);
+		if (t.section === "crew-server") {
+			this.openCrewServer({ section: t.tab, item: t.item });
+			return;
+		}
+		this.select(t);
 		this.open = true;
 		if (this.section === "general") this.check();
+	};
+
+	/** Leave Settings for a crew server's page (see `crewServer`). */
+	openCrewServer = (r: { hostKey?: string; section?: string; item?: string }) => {
+		this.crewServer = r;
+		this.open = false;
 	};
 
 	/** Dev builds and `atlas link` must not be overwritten by a release. */

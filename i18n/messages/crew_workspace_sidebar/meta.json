@@ -7,12 +7,15 @@
 	"crew_workspace_sidebar_footer_help": "Item of the footer menu and subtitle of the shortcuts command in the crew search: opens the Atlas Crew help.",
 	"crew_workspace_sidebar_footer_manage": "Right side of the Integrations row of the footer menu when nothing is connected yet.",
 	"crew_workspace_sidebar_footer_pause_all": "Item of the footer menu: pauses every crew server (cancels running tasks, holds the queues).",
+	"crew_workspace_sidebar_footer_pause_all_servers": "Footer menu item with several crew servers: pauses every server that answers; {count} is how many.",
 	"crew_workspace_sidebar_footer_paused": "Small tag next to the user's name in the footer while a crew server is paused.",
 	"crew_workspace_sidebar_footer_resume_all": "Item of the footer menu: resumes every paused crew server.",
+	"crew_workspace_sidebar_footer_resume_all_servers": "Footer menu item with several crew servers: resumes the paused ones; {count} is how many.",
 	"crew_workspace_sidebar_footer_server_connecting": "Status next to a crew server in the footer menu while it connects",
 	"crew_workspace_sidebar_footer_server_online": "Status next to a crew server in the footer menu when it answers",
 	"crew_workspace_sidebar_footer_server_unreachable": "Status next to a crew server in the footer menu when it did not answer",
 	"crew_workspace_sidebar_footer_servers": "Section title in the footer menu that lists every crew server",
+	"crew_workspace_sidebar_footer_servers_count": "Text of the footer pill when several crew servers are configured.",
 	"crew_workspace_sidebar_footer_whats_new": "Item of the Crew footer menu that opens the What's new sheet scoped to the Crew; also the title of that sheet",
 	"crew_workspace_sidebar_group_empty": "Muted line under a crew group's header in the Crew sidebar when the group has no crewmate (#804).",
 	"crew_workspace_sidebar_group_more": "Label of the … button on a crew group's header in the sidebar",
@@ -23,5 +26,6 @@
 	"crew_workspace_sidebar_header_search": "Accessible name of the magnifier button of the sidebar; {key} is the shortcut that opens the crew search, spelled for the platform.",
 	"crew_workspace_sidebar_invite_sub": "Second line of the sidebar row that invites recruiting a second crewmate when the crew is only the first mate: what a crewmate can do",
 	"crew_workspace_sidebar_new_group": "Menu and palette item that creates a crew group",
+	"crew_workspace_sidebar_new_group_ellipsis": "Footer menu item that asks for a group name (and the server when there are several).",
 	"crew_workspace_sidebar_retrying_in": "Sidebar line under Can't reach: seconds until the crew server is read again by itself"
 }

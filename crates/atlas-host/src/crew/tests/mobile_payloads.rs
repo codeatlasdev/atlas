@@ -265,10 +265,31 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
         .await
         .expect("push_wants");
     let mut run = client.events();
+    // The store says `running` a moment before the push does: open that window, so the agent's question can land in it.
+    crate::crew::runner::TEST_PAUSE_BEFORE_START_PUSH.set(Some(Duration::from_millis(500)));
     let id = create_crewmate(&client, "Asker").await;
     let task = send(&client, &id, "pick a deploy target", false).await;
     wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
     let pane = crate::crew::pane::key(&id, &task);
+    // The store says `running` before the push does (the runner stores, then tells). A real agent asks after the push,
+    // so the run's first line is its start; here the question is posted by hand, and must wait for that line too.
+    let mut lines: Vec<Value> = vec![];
+    let started = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        loop {
+            let ev = run.recv().await.expect("events");
+            if ev["ev"] == "crew_run" && ev["task_id"] == task.as_str() {
+                lines.push((*ev).clone());
+                if ev["event"]["phase"] == "running" {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(
+        started.is_ok(),
+        "the start never reached the run events: {lines:#?}"
+    );
 
     // The agent asks and blocks, as `tool_ask_user` does.
     let (d2, id2, pane2) = (dir.clone(), id.clone(), pane.clone());
@@ -335,7 +356,6 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     super::contract::check("crewmate_task_ask.json", &waiting);
 
     // The run of that wait as the desktop is pushed it: the task waits on a question, then runs again once answered.
-    let mut lines: Vec<Value> = vec![];
     let drained = tokio::time::timeout(atlas_core::scaling::HANG, async {
         loop {
             let ev = run.recv().await.expect("events");

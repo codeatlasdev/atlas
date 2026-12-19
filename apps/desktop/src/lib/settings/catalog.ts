@@ -15,6 +15,8 @@ export interface SettingEntry extends Omit<SettingsTarget, "item"> {
 	keywords?: string;
 	/** Group title inside the page, shown with search results. */
 	group: string;
+	/** The crew server a hit of a crew server's page belongs to; set only when several exist (`withServers`). */
+	server?: { key: string; name: string };
 }
 
 export const SETTINGS_INDEX: SettingEntry[] = forPlatform(REGISTRY, IS_MAC).flatMap((c) =>

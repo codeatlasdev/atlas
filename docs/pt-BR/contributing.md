@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "184c8756e86805862b4df6ca06e04ef8d05855e4"
+source_sha: "852e72d78901b4a2bbbf646839d123e3f73a6d87"
 translation: machine
 ---
 
@@ -133,9 +133,9 @@ As regras de egress (`nft`) são uma string pura, testada aqui quanto à ordem e
 
 Todo manifesto do repositório, num lugar só: Cargo (o workspace e `apps/mobile/native`), os projetos bun (raiz, `apps/desktop`, `site`, `studio`, `scripts/i18n`), os pacotes Dart e o Gemfile do Atlas Mobile, e o módulo Go do push relay. O Dependabot (`.github/dependabot.yml`) acompanha o mesmo conjunto, mais a imagem de build do push relay e os pins das GitHub Actions.
 
-- O `bun run deps:outdated` só lê: para cada gerenciador de pacotes, o que tem versão mais nova, majors incluídas, e as toolchains fixadas (Rust, Go, Flutter, `tauri-cli`) contra a estável mais nova.
+- O `bun run deps:outdated` só lê: para cada gerenciador de pacotes, o que tem versão mais nova, majors incluídas, e as toolchains fixadas (Rust, Go, Flutter, `tauri-cli`, Bun) contra a estável mais nova.
 - O `bun run deps:update` (`scripts/deps.sh`) leva tudo para a versão mais nova, majors incluídas: `cargo upgrade --incompatible` e depois `cargo update`, `npm-check-updates -u` em cada projeto bun (configuração: `.ncurc.json`), `go get -u`, `flutter pub upgrade --major-versions`, `bundle update`. Sem a ferramenta, aquela parte é pulada com um aviso. Depois rode `bun run check:changed` e corrija o que uma major quebrou.
-- As toolchains mudam à mão, cada uma num lugar: `rust-toolchain.toml`, `flutter:` em `apps/mobile/pubspec.yaml` (o CI lê dali), a linha `go` de `services/push-relay/go.mod` com a mesma minor no `Dockerfile` dele, e `TAURI_CLI_VERSION` em `scripts/setup.sh` (mesma minor do crate `tauri`).
+- As toolchains mudam à mão, cada uma num lugar: `rust-toolchain.toml`, `flutter:` em `apps/mobile/pubspec.yaml` (o CI lê dali), a linha `go` de `services/push-relay/go.mod` com a mesma minor no `Dockerfile` dele, `TAURI_CLI_VERSION` em `scripts/setup.sh` (mesma minor do crate `tauri`) e `.bun-version` (todo passo `oven-sh/setup-bun` lê esse arquivo com `bun-version-file`, o `scripts/setup.sh` avisa quando o seu `bun --version` é outro, e `scripts/workflow-bun-pin.test.ts` falha para um passo sem ele). O Bun é fixado porque o tamanho gzip do bundle de inicialização, e portanto o `apps/desktop/bundle-budget.json`, depende do zlib que o Bun em uso traz: subir o Bun é um pull request próprio que também move o orçamento (`cd apps/desktop && bun run bundle --ratchet` depois de um build).
 - Ninguém precisa lembrar de olhar: o workflow semanal `Toolchain drift` (`.github/workflows/toolchain-drift.yml`, também `workflow_dispatch`) roda `scripts/deps.sh toolchains --sync-issue`. Ele mantém UMA issue aberta com o rótulo `dependencies` que lista cada toolchain atrás da estável mais nova, com a data do lançamento, e marca como em carência (cooldown) o lançamento com menos de 7 dias (a mesma espera do Dependabot). A issue é editada no lugar e fechada quando nada está atrás. `scripts/deps.sh toolchains` imprime a mesma tabela localmente. Atualizar uma toolchain é um pull request comum: mude o pin (e as cópias da mesma minor) e rode `bun run check:changed`.
 
 Versões retidas, cada uma com o motivo onde é definida:

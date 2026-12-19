@@ -304,14 +304,22 @@ impl TaskLog {
         task: &Task,
         compact_min: u64,
     ) -> io::Result<()> {
+        let stored = self.tasks.get(&task.id);
         let (waited_s, waiting_since) =
-            super::waiting::fold(self.tasks.get(&task.id), task, crate::crew::budget::now());
-        let line = if (waited_s, waiting_since) == (task.waited_s, task.waiting_since) {
+            super::waiting::fold(stored, task, crate::crew::budget::now());
+        let people = people(stored, task);
+        let line = if (waited_s, waiting_since) == (task.waited_s, task.waiting_since)
+            && people.is_none()
+        {
             serde_json::to_string(task)
         } else {
             let mut counted = task.clone();
             counted.waited_s = waited_s;
             counted.waiting_since = waiting_since;
+            if let Some((creator, steered_by)) = people {
+                counted.creator = creator;
+                counted.steered_by = steered_by;
+            }
             serde_json::to_string(&counted)
         }
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -387,4 +395,31 @@ impl TaskLog {
             }
         }
     }
+}
+
+/// The people of `task` as the log keeps them: its creator is the one the log holds first and never another, and the members who
+/// steered it only ever grow, so no copy of the task, however stale, takes either back. `None` when `task` already says both.
+fn people(
+    stored: Option<&Task>,
+    task: &Task,
+) -> Option<(Option<crate::crew::actor::Actor>, Vec<String>)> {
+    let stored = stored?;
+    let creator = match &stored.creator {
+        Some(c) if task.creator.as_ref() != Some(c) => Some(c.clone()),
+        _ => task.creator.clone(),
+    };
+    let missing = stored
+        .steered_by
+        .iter()
+        .any(|id| !task.steered_by.contains(id));
+    if creator == task.creator && !missing {
+        return None;
+    }
+    let mut steered_by = task.steered_by.clone();
+    for id in &stored.steered_by {
+        if !steered_by.contains(id) {
+            steered_by.push(id.clone());
+        }
+    }
+    Some((creator, steered_by))
 }

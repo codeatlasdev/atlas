@@ -99,6 +99,8 @@ describe("crew service users", () => {
 		expect(isCrewServerKey("ssh:atlas-bot@host")).toBe(true);
 		expect(isCrewServerKey("ssh:root@host")).toBe(false);
 		expect(isCrewServerKey("")).toBe(false);
+		// A server joined with a code is keyed by its node id: it is a crew server too.
+		expect(isCrewServerKey("iroh:1a2b3c")).toBe(true);
 	});
 	test("the label drops either service user", () => {
 		expect(crewServerLabel("atlas-crew@box")).toBe("box");

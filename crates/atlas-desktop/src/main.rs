@@ -57,6 +57,7 @@ mod menu;
 mod menu_model;
 // Pure, tested decision code driven only by the AppKit side: unused outside macOS, still built so its tests run.
 mod crew;
+mod crew_iroh;
 mod crew_ssh;
 mod loose_fs;
 mod native_ui;
@@ -284,6 +285,10 @@ macro_rules! handlers {
             crew::crew_servers_add,
             crew::crew_servers_remove,
             crew::crew_servers_set_admin,
+            crew::crew_servers_set_node,
+            crew_iroh::crew_servers_join,
+            crew_iroh::crew_servers_device,
+            crew_iroh::crew_servers_take_removed,
             crew::crew_server_install,
             crew::crew_server_update,
             crew::crew_browsers_status,
@@ -754,6 +759,7 @@ fn main() {
             ctl::start(&handle);
             app.manage(std::sync::Arc::new(remote::Remotes::default()));
             remote::start(&handle);
+            crew_iroh::start(&handle);
 
             #[cfg(target_os = "macos")]
             swipe_mac::install(&handle);

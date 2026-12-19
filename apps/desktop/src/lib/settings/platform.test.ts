@@ -83,20 +83,23 @@ describe("forPlatform", () => {
 
 	// The search index is built from `forPlatform`, so a hidden page cannot be found by any word it contains.
 	test("a search over the non-Mac registry never finds capture or fast-terminal settings", () => {
-		const index = forPlatform(REGISTRY, false).flatMap((c) =>
-			c.pages.flatMap((p) =>
-				p.groups.flatMap((g) =>
-					g.items.map((i) => ({
-						section: c.id,
-						group: g.title,
-						id: i.id,
-						label: i.label,
-						description: i.description,
-						keywords: i.keywords,
-					})),
+		// A crew server's own settings (its screenshot browsers) are not this computer's capture.
+		const index = forPlatform(REGISTRY, false)
+			.filter((c) => !c.hidden)
+			.flatMap((c) =>
+				c.pages.flatMap((p) =>
+					p.groups.flatMap((g) =>
+						g.items.map((i) => ({
+							section: c.id,
+							group: g.title,
+							id: i.id,
+							label: i.label,
+							description: i.description,
+							keywords: i.keywords,
+						})),
+					),
 				),
-			),
-		);
+			);
 		for (const q of ["screenshot", "screen recording", "capture", "fast terminal", "graphics chip"])
 			expect(
 				searchSettings(q, index).map((e) => e.id),

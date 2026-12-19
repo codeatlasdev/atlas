@@ -131,7 +131,7 @@ All additive; the `crew_members` capability advertises them. Owner only (a membe
 
 | Command | Arguments | Reply |
 |---|---|---|
-| `member_list` | none | `{active, me, members: [{id, name, role, github?, created_at, invited_by?, last_active?, devices?: [{node_id, name, paired_at, connected, kind?, last_seen?}]}], former: [{id, name, role, removed_at}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first; any member (cap `crew_people`, #1314): the owner sees every device, a member only their own (the key is absent for the others) |
+| `member_list` | none | `{active, me, members: [{id, name, role, github?, created_at, invited_by?, last_active?, named?, devices?: [{node_id, name, paired_at, connected, kind?, last_seen?}]}], former: [{id, name, role, removed_at}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first (`named` is only on the owner's entry: true once they gave a name or linked GitHub, else "Owner" is a placeholder each screen words in its own language, as the owner has no record until then); any member (cap `crew_people`, #1314): the owner sees every device, a member only their own (the key is absent for the others) |
 | `member_leave` | none | `{removed, devices}`: the caller takes themselves off; the owner cannot (`crew.member.owner_fixed`). Any member (cap `crew_people`) |
 | `member_device_revoke` | `node_id` | `{revoked}`: the owner gives back any device, a member only their own (`crew.member.forbidden` for another's). Any member (cap `crew_people`) |
 | `member_add` | `name`, `role` (`operator` or `viewer`), `github?: {login, id}` | `{member}` |

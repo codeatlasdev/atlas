@@ -49,6 +49,7 @@
 	id="crew-people-invite-{invite.id}"
 	label={invite.name ? m.crew_people_invite_for({ name: invite.name }) : m.crew_people_invite_as({ role })}
 	description={facts}
+	stack
 >
 	{#snippet lead()}
 		<Link2 size={16} aria-hidden="true" />

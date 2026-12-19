@@ -65,13 +65,6 @@
 	});
 
 	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
-	// What this person may change: the owner everything, anyone else the sections that are theirs. Read once the server answers
-	// (the People section reads it too, with the list).
-	const ownerOnly = $derived(ownerOnlyReason(hostKey, name));
-	$effect(() => {
-		if (online) untrack(() => void readRole(hostKey));
-	});
-
 	const update = new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
 	$effect(() => {
 		if (online) untrack(() => void update.readVersion());

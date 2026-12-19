@@ -2,7 +2,7 @@
      pairing: QR and one-time code, the phone appears by itself), replace a phone, sign out every phone. -->
 <script lang="ts">
 	import { onDestroy, untrack } from "svelte";
-	import { Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, Skeleton, toast } from "@codeatlasdev/ui";
 	import { Laptop, Smartphone } from "@lucide/svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
@@ -120,13 +120,11 @@
 			/>
 		{:else}
 			{#if !list.error}
-				<div data-testid="crew-devices-empty">
-					<EmptyState
-						icon={Smartphone}
-						title={m.crew_access_empty_title()}
-						description={m.crew_access_empty_body()}
-					/>
-				</div>
+				<Row label={m.crew_access_empty_title()} description={m.crew_access_empty_body()}>
+					{#snippet lead()}
+						<span class="icon"><Smartphone size={18} /></span>
+					{/snippet}
+				</Row>
 			{/if}
 		{/each}
 	{/if}

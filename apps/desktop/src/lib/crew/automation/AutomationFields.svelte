@@ -3,7 +3,7 @@
   GitHub, file, after-crewmate, service, webhook). State is the AutomationForm the dialog owns.
 -->
 <script lang="ts">
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button, NumberField, toast } from "@codeatlasdev/ui";
 	import { Check, Copy } from "@lucide/svelte";
 	import type { Trigger } from "#lib/crew.ts";
 	import { webhookUrl } from "#lib/crew/automations.ts";
@@ -80,6 +80,7 @@
 		{ ev: "mention", label: m.crew_automation_fields_github_mention() },
 		{ ev: "issue_assigned", label: m.crew_automation_fields_github_issue_assigned() },
 		{ ev: "pr_review_comment", label: m.crew_automation_fields_github_review_comment() },
+		{ ev: "issue_comment", label: m.crew_automation_fields_github_issue_comment() },
 	]);
 
 	// Sunday-first, like `scheduleDays`; 2024-01-07 is a Sunday. Weekday names come from Intl, never typed.
@@ -234,6 +235,22 @@
 			</p>{/if}
 		{#if form.githubEvents.has("ci_failed") || form.githubEvents.has("ci_passed")}
 			<p class="hint">{m.crew_automation_fields_ci_poll_hint()}</p>
+		{/if}
+		{#if form.githubEvents.has("issue_comment")}
+			<div class="field-row">
+				<span class="field-label wide" aria-hidden="true">{m.crew_automation_fields_follow_days()}</span>
+				<NumberField
+					bind:value={form.githubFollowDays}
+					label={m.crew_automation_fields_follow_days()}
+					hideLabel
+					min={0}
+					max={365}
+					size="sm"
+					width="auto"
+					error={form.problem === "follow_days" ? m.crew_automation_problem_follow_days() : undefined}
+				/>
+			</div>
+			<p class="hint">{m.crew_automation_fields_follow_days_hint()}</p>
 		{/if}
 		{#if form.githubEvents.has("issue_assigned")}
 			<div class="field-row">

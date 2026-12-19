@@ -87,6 +87,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             handle,
             assignee,
             filters,
+            follow_days,
             ..
         } => {
             if repo.is_empty() {
@@ -103,6 +104,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 "mention",
                 "issue_assigned",
                 "pr_review_comment",
+                "issue_comment",
             ];
             for e in events {
                 if !VALID.contains(&e.as_str()) {
@@ -111,6 +113,12 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
             }
             check_authors(authors)?;
             github_filter::validate(filters)?;
+            if follow_days.is_some_and(|d| d > github_events::MAX_FOLLOW_DAYS) {
+                return Err(format!(
+                    "github follow_days must be at most {} (days)",
+                    github_events::MAX_FOLLOW_DAYS
+                ));
+            }
             if events.iter().any(|e| e == "issue_assigned")
                 && assignee
                     .as_deref()

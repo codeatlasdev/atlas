@@ -127,6 +127,10 @@ impl EngineSettings {
     }
 }
 
+/// How long after a task ended a comment on its issue or PR still starts one (`issue_comment`), unless the automation
+/// says otherwise (`follow_days`).
+pub(crate) const DEFAULT_FOLLOW_DAYS: u64 = 7;
+
 /// Who may fire a GitHub trigger unless it says otherwise.
 pub(crate) fn default_authors() -> Vec<String> {
     ["owner", "member", "collaborator"]
@@ -195,6 +199,10 @@ pub enum TriggerKind {
         /// Applied before anything is queued, so what they refuse costs no model turn.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         filters: Vec<GithubFilter>,
+        /// For `issue_comment`: how many days after a task of this crewmate ended a comment on its issue or PR still
+        /// starts one (a task still queued, running or waiting always counts). Unset: [`DEFAULT_FOLLOW_DAYS`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow_days: Option<u64>,
     },
     File {
         path: String,

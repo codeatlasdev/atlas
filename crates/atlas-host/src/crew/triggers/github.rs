@@ -127,7 +127,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             return;
         }
     };
-    let Some((_, cfg)) = Cfg::for_trigger(crewmate, trigger, own_login) else {
+    let Some((_, cfg)) = Cfg::for_trigger(crewmate, trigger, own_login, &hub.crew.store) else {
         return;
     };
 

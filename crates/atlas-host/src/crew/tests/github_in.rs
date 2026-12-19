@@ -20,6 +20,7 @@ fn cfg(events: &[&str]) -> Cfg {
         assignee: Some("nami-bot".into()),
         filters: Vec::new(),
         own_login: "nami-bot".into(),
+        followed: Default::default(),
     }
 }
 

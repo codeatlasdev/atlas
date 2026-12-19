@@ -6,12 +6,16 @@
 // held the "per-crewmate isolation" entry three times, at three stages of its text, and "Linux: one title
 // row" twice; one copy also linked `[#437](…/issues/443)`.
 
+import { AREAS, readAreas } from "./changelog-areas.ts";
+
 export type Problem = { line: number; message: string };
 
 /**
  * - an entry title or a `###` heading twice in one `## [version]` section (a union merge kept both sides); an
  *   entry without a bold title is keyed by its first sentence (up to the first `. `), since the copies a merge
  *   keeps differ after it;
+ * - an entry of `[Unreleased]` whose first line does not end in `<!-- areas: a, b -->` with known areas (the
+ *   Crew's What's new reads them; see `changelog-areas.ts`). Released sections predate the marker;
  * - a link whose label is `#N` while its URL points to another issue or pull request number.
  */
 export function changelogProblems(text: string): Problem[] {
@@ -39,6 +43,10 @@ export function changelogProblems(text: string): Problem[] {
         seen.set(key, n);
       }
     }
+    if (/^unreleased$/i.test(section.replace(/^\[|\]$/g, "")) && line.startsWith("- ")) {
+      const why = areasProblem(line);
+      if (why) problems.push({ line: n, message: `${section}: ${why}: "${line.slice(0, 80)}"` });
+    }
     for (const m of line.matchAll(/\[#(\d+)\]\(https:\/\/github\.com\/[^)\s]+\/(?:issues|pull)\/(\d+)\)/g)) {
       if (m[1] !== m[2]) {
         problems.push({ line: n, message: `link labelled #${m[1]} points to #${m[2]}` });
@@ -46,6 +54,18 @@ export function changelogProblems(text: string): Problem[] {
     }
   });
   return problems;
+}
+
+const VALID = `end its first line with <!-- areas: crew, desktop --> using only ${AREAS.join(", ")}`;
+
+/** What is wrong with the areas marker of an entry's first line, or null. */
+function areasProblem(line: string): string | null {
+  const found = readAreas(line);
+  if (!found) return `entry has no areas (${VALID})`;
+  if (found.unknown.length) return `unknown area ${found.unknown.join(", ")} (${VALID})`;
+  if (found.areas.length === 0) return `the areas marker is empty (${VALID})`;
+  if (!/<!--\s*areas:[^>]*-->\s*$/.test(line)) return `the areas marker is not at the end of the line (${VALID})`;
+  return null;
 }
 
 if (import.meta.main) {

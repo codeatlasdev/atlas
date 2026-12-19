@@ -19,6 +19,9 @@ export interface Parsed {
 	entries: Entry[];
 }
 
+/** `<!-- areas: crew, desktop -->` ends the first line of an entry (scripts/changelog-lint.ts requires it): a note for the apps' filters, never text on the page. */
+const AREAS_MARKER = /[ \t]*<!--\s*areas:[^>]*-->/g;
+
 const HEADING = /^## \[([^\]]+)\](?:\s*[—–-]\s*(\d{4}-\d{2}-\d{2}))?[^\n]*$/gm;
 
 export const versionId = (v: string) => `v${v.replace(/[^0-9A-Za-z]+/g, "-").replace(/^-|-$/g, "")}`;
@@ -60,7 +63,7 @@ export function parseChangelog(md: string): Parsed {
 		if (/^unreleased$/i.test(version)) return;
 		const start = (m.index ?? 0) + m[0].length;
 		const end = i + 1 < marks.length ? marks[i + 1].index : text.length;
-		entries.push({ version, date: m[2] ?? "", id: versionId(version), body: text.slice(start, end).trim() });
+		entries.push({ version, date: m[2] ?? "", id: versionId(version), body: text.slice(start, end).replace(AREAS_MARKER, "").trim() });
 	});
 	return { intro, entries };
 }

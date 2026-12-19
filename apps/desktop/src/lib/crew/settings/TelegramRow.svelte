@@ -63,7 +63,7 @@
 </script>
 
 <Row
-	id="crew-telegram-{hostKey}"
+	id="crew-telegram"
 	label={m.crew_settings_telegram_row_telegram()}
 	description={m.crew_settings_telegram_row_task_results_and_allow_deny()}
 	stack

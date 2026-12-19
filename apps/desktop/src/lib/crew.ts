@@ -31,6 +31,8 @@ export interface CrewServer {
 	port?: number;
 	/** The admin address it was installed with; absent for servers added before it was kept. */
 	admin?: AdminAddress;
+	/** `iroh`: joined with a pairing code, as a paired device (`host` is the server's node id); absent: ssh. */
+	transport?: "ssh" | "iroh";
 }
 
 /** `unknown`: a state a newer crew server sent that this build does not know (`wire.ts` maps it). */

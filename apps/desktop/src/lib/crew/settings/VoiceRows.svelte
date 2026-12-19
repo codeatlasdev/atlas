@@ -31,24 +31,23 @@
 	}
 </script>
 
-<Row
-	id="crew-voice-{hostKey}"
-	label={m.crew_voice_settings_status()}
-	description={m.crew_voice_settings_status_hint()}
->
-	<span class="state" data-voice-status>{voiceStatusText(status, voiceStatus.errors[hostKey])}</span>
-	{#if voiceStatus.errors[hostKey]}
-		<Button size="sm" variant="ghost" onclick={() => void voiceStatus.load(hostKey)}>
-			{m.common_action_retry()}
-		</Button>
-	{/if}
-</Row>
-{#if status}
+<!-- "Off" is what the switch below already says: the state row is for what the switch cannot (the engine, a failed read). -->
+{#if status === undefined || status === null || status.enabled || voiceStatus.errors[hostKey]}
 	<Row
-		id="crew-voice-switch-{hostKey}"
-		label={m.crew_voice_switch()}
-		description={m.crew_voice_switch_hint()}
+		id="crew-voice"
+		label={m.crew_voice_settings_status()}
+		description={m.crew_voice_settings_status_hint()}
 	>
+		<span class="state" data-voice-status>{voiceStatusText(status, voiceStatus.errors[hostKey])}</span>
+		{#if voiceStatus.errors[hostKey]}
+			<Button size="sm" variant="ghost" onclick={() => void voiceStatus.load(hostKey)}>
+				{m.common_action_retry()}
+			</Button>
+		{/if}
+	</Row>
+{/if}
+{#if status}
+	<Row id="crew-voice-switch" label={m.crew_voice_switch()} description={m.crew_voice_switch_hint()}>
 		<Switch
 			aria-label={m.crew_voice_switch()}
 			checked={status.enabled}

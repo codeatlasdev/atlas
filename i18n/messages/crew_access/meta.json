@@ -2,7 +2,7 @@
 	"crew_access_add_description": "Description of the pairing dialog.",
 	"crew_access_add_device": "Button of the Devices block: opens the pairing of a phone.",
 	"crew_access_add_title": "Title of the pairing dialog. {name} is the crew server's name.",
-	"crew_access_devices_description": "Description of the Devices block. {name} is the crew server's name.",
+	"crew_access_bad_list": "Why the phones of a crew server cannot be listed when its reply has no list",
 	"crew_access_devices_title": "Title of the block listing the computers and phones that can reach a crew server.",
 	"crew_access_done": "Outcome of an update (also its toast): the crew server now runs {version}.",
 	"crew_access_done_plain": "Outcome of an update when the new version could not be read back yet.",
@@ -11,6 +11,9 @@
 	"crew_access_empty_body": "Empty state of the Devices block.",
 	"crew_access_empty_title": "Empty state of the Devices block.",
 	"crew_access_failed": "Heading of the failure outcome of an update; the reason follows.",
+	"crew_access_label_app_version": "Label before the version of Atlas Desktop, next to the version of the crew server",
+	"crew_access_label_server_version": "Label before the Atlas version a crew server runs, in its Overview status row",
+	"crew_access_label_status": "Label before the online state and the up-to-date chip of a crew server",
 	"crew_access_last_known": "Label over the Devices list when the crew server is not reachable: the list is from {time} (relative, e.g. 2 hours ago).",
 	"crew_access_log": "Title of the collapsible raw output of the update.",
 	"crew_access_menu_label": "Accessible label of the ... menu button of a phone row.",
@@ -28,8 +31,6 @@
 	"crew_access_rolled_back": "Outcome of an update whose new version did not start, so the server restored itself. {version} is the version running again.",
 	"crew_access_rolled_back_plain": "Same as the rolled-back outcome when the version running again could not be read.",
 	"crew_access_server_label": "Label of the first row of a crew server's settings group: the Atlas version it runs and the update button.",
-	"crew_access_server_versions": "Value of the Server row: {server} is the version the crew server runs, {app} the version of this desktop app (SemVer, e.g. 1.5.0-alpha.28).",
-	"crew_access_server_versions_unknown": "Value of the Server row when the crew server did not report its version. {app} is this desktop app's version.",
 	"crew_access_sheet_from_to": "Line in the update sheet: the version the crew server runs now and the one it will run.",
 	"crew_access_sheet_kept": "Reassurance in the update sheet before updating. 'Crewmate' is the product's word for an agent of the crew.",
 	"crew_access_sheet_kept_rollback": "Reassurance in the sheet that rolls a crew server back to its previous version.",
@@ -64,5 +65,6 @@
 	"crew_access_update_no_admin": "Explanation under the Server row when no admin SSH address is stored for the server. 'Screenshots for UI work' is the name of the row below that holds the address.",
 	"crew_access_update_offline": "Explanation under the Server row when the crew server cannot be reached and so cannot be updated.",
 	"crew_access_update_set_address": "Button under the Server row that scrolls to the admin address field of the capture-browsers row.",
-	"crew_access_update_to": "Button of the Server row that opens the update sheet. {version} is this app's version."
+	"crew_access_update_to": "Button of the Server row that opens the update sheet. {version} is this app's version.",
+	"crew_access_version_unknown": "Value of the server version when the crew server did not report it"
 }

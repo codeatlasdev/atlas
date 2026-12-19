@@ -18,7 +18,7 @@
 		: m.settings_general_search_empty_hint()}
 />
 <div class="results">
-	{#each results as r (r.section + (r.tab ?? "") + r.id)}
+	{#each results as r (r.section + (r.tab ?? "") + r.id + (r.server?.key ?? ""))}
 		<button class="result" onclick={() => onpick(r)}>
 			<span class="rtext">
 				<span class="rlabel">{r.label}</span>

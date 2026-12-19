@@ -11,6 +11,7 @@
 		bpsToMb,
 		coresToPct,
 		holdFromText,
+		isOneUser,
 		loadCrewmateResources,
 		loadServerResources,
 		mbToBps,
@@ -33,6 +34,8 @@
 	let ioRead = $state("");
 	let ioWrite = $state("");
 	let hold = $state("");
+	/** The text of the heavy-jobs box as the server holds it: Save is for a change from it. */
+	let savedHold = $state("");
 	let perCrewmate = $state<Record<string, CrewmateResources>>({});
 	let open = $state<string | null>(null);
 	let draft = $state({ cpu: "", ioRead: "", ioWrite: "", hold: "" });
@@ -46,6 +49,7 @@
 		ioWrite = bpsToMb(s.defaults.agent_io_write_bps_max);
 		hold =
 			s.defaults.agent_heavy_hold_minutes === undefined ? "" : String(s.defaults.agent_heavy_hold_minutes);
+		savedHold = hold;
 	}
 
 	onMount(() => {
@@ -69,9 +73,14 @@
 
 	/** Why a kind of limit is not there, in the app's words; hostd's own sentence follows for the person who must fix it. */
 	function unavailableText(reason: string | undefined): string {
+		if (isOneUser(reason)) {
+			return hostKey === ""
+				? m.crew_resources_unavailable_computer()
+				: m.crew_resources_unavailable_one_user();
+		}
 		const why =
 			hostKey === "" ? m.crew_resources_unavailable_computer() : m.crew_resources_unavailable_server();
-		return reason ? `${why} (${reason})` : why;
+		return reason ? `${why} ${m.crew_resources_unavailable_detail({ reason })}` : why;
 	}
 
 	async function saveServer() {
@@ -151,7 +160,7 @@
 
 {#if server}
 	<Row
-		id="crew-resources-cpu-{hostKey}"
+		id="crew-resources-cpu"
 		label={m.crew_resources_cpu_label()}
 		description={server.applies.cpu.available
 			? m.crew_resources_cpu_hint()
@@ -165,7 +174,7 @@
 		{/if}
 	</Row>
 	<Row
-		id="crew-resources-io-{hostKey}"
+		id="crew-resources-io"
 		label={m.crew_resources_io_label()}
 		description={server.applies.io.available
 			? m.crew_resources_io_hint()
@@ -193,37 +202,41 @@
 		{/if}
 	</Row>
 	<Row
-		id="crew-resources-heavy-{hostKey}"
+		id="crew-resources-heavy"
 		label={m.crew_resources_heavy_label()}
 		description={m.crew_resources_heavy_hint({ minutes: server.heavy_hold_minutes.value })}
 	>
-		<span class="unit">
-			<input
-				class="input"
-				inputmode="numeric"
-				bind:value={hold}
-				aria-label={m.crew_resources_heavy_label()}
-			/>
-			{m.crew_resources_unit_minutes()}
+		<span class="inline">
+			<span class="unit">
+				<input
+					class="input"
+					inputmode="numeric"
+					placeholder={String(server.heavy_hold_minutes.value)}
+					bind:value={hold}
+					aria-label={m.crew_resources_heavy_label()}
+				/>
+				{m.crew_resources_unit_minutes()}
+			</span>
+			<Button
+				size="sm"
+				variant="ghost"
+				disabled={saving || hold.trim() === savedHold}
+				onclick={() => void saveServer()}
+			>
+				{m.common_action_save()}
+			</Button>
 		</span>
-		<Button size="sm" variant="ghost" disabled={saving} onclick={() => void saveServer()}>
-			{m.common_action_save()}
-		</Button>
 	</Row>
 
 	{#each crewmates as c (c.id)}
 		{@const r = perCrewmate[c.id]}
-		<Row
-			id="crew-resources-crewmate-{hostKey}-{c.id}"
-			label={c.name}
-			description={m.crew_resources_crewmate_hint()}
-		>
+		<Row id="crew-resources-crewmate-{c.id}" label={c.name} description={m.crew_resources_crewmate_hint()}>
 			<Button size="sm" variant="ghost" onclick={() => void toggle(c.id)}>
 				{open === c.id ? m.crew_resources_hide() : m.crew_resources_show()}
 			</Button>
 		</Row>
 		{#if open === c.id && r}
-			<Row id="crew-resources-detail-{hostKey}-{c.id}" label={m.crew_resources_effective()} stack>
+			<Row id="crew-resources-detail-{c.id}" label={m.crew_resources_effective()} stack>
 				<ul class="facts">
 					<li>
 						{m.crew_resources_cpu_label()}:
@@ -283,7 +296,7 @@
 				</ul>
 			</Row>
 			<Row
-				id="crew-resources-edit-{hostKey}-{c.id}"
+				id="crew-resources-edit-{c.id}"
 				label={m.crew_resources_own()}
 				description={m.crew_resources_own_hint()}
 				stack
@@ -319,6 +332,16 @@
 {/if}
 
 <style>
+	/* The box, its unit and Save share one baseline. */
+	.inline {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 8px;
+	}
+	.inline .unit {
+		align-items: baseline;
+		margin-right: 0;
+	}
 	.unit {
 		display: inline-flex;
 		align-items: center;

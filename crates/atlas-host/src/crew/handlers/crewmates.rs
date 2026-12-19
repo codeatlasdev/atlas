@@ -604,7 +604,7 @@ pub(crate) fn create(
     }
     // The first crewmate on a repository Atlas ships a starting profile for gets its policy (#686).
     if let Some(p) = &crewmate.project {
-        profile::templates::apply(hub, &crewmate.id, p, &Actor::from_origin(origin));
+        profile::templates::apply(hub, &crewmate.id, p, &Actor::of(hub, origin));
     }
     warm_checkout(hub, &crewmate);
     let mut v = crewmate_value(&crewmate)?;
@@ -726,10 +726,10 @@ pub(crate) fn update(
     audit_changes(hub, &before, &crewmate);
     hub.crew
         .audit
-        .profile_changed(&id, &before, &crewmate, &Actor::from_origin(origin));
+        .profile_changed(&id, &before, &crewmate, &Actor::of(hub, origin));
     // Sending the project again is how a crewmate given its repository before profiles gets its starting policy.
     if project_given && let Some(p) = &crewmate.project {
-        profile::templates::apply(hub, &crewmate.id, p, &Actor::from_origin(origin));
+        profile::templates::apply(hub, &crewmate.id, p, &Actor::of(hub, origin));
     }
     if before.mode != crewmate.mode {
         super::super::approval::mode_changed(hub, &crewmate, before.mode, origin);

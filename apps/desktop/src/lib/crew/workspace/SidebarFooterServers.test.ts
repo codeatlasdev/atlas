@@ -1,0 +1,122 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../../test/setup.ts";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
+
+// The footer pill and menu with several crew servers (#1319), on the real footer and the real kit menu.
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+const uiKit = await import("../../../../test/uiKit.ts");
+await uiKit.useRealKit(
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"DropdownMenu/DropdownMenuSeparator",
+	"DropdownMenu/DropdownMenuLabel",
+);
+
+const { flushSync, mount, unmount, tick } = await import("svelte");
+const { default: SidebarFooter } = await import("./SidebarFooter.svelte");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+const A = "ssh:atlas-crew@north";
+const B = "ssh:atlas-crew@south";
+const srv = (key, name, over = {}) => ({ key, name, ok: true, conn: "ok", crewmates: [], ...over });
+const settle = async () => (flushSync(), await tick(), await new Promise((r) => setTimeout(r, 30)));
+const items = () => [...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent.trim());
+const item = (text) =>
+	[...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent.includes(text));
+
+let done;
+let opened: string[];
+beforeEach(() => {
+	opened = [];
+	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }, srv(A, "atlas-crew@north")];
+});
+afterEach(() => {
+	done?.();
+	done = undefined;
+	document.body.innerHTML = "";
+});
+async function render() {
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(SidebarFooter, {
+			target,
+			props: { onintegrations() {}, onsettings: (key) => opened.push(key), onhelp() {} },
+		}),
+	);
+	done = () => (unmount(app), target.remove());
+	await tick();
+	return target;
+}
+
+test("one server: the pill names it, the menu has its settings item, one New group and the plain Pause all", async () => {
+	const t = await render();
+	expect(t.querySelector(".footer-pill").textContent).toContain("north");
+	t.querySelector(".footer-pill").click();
+	await settle();
+	expect(items().some((x) => x.startsWith("Crew server settings"))).toBe(true);
+	expect(items().filter((x) => x.startsWith("New group"))).toHaveLength(1);
+	expect(items()).toContain("Pause all");
+	item("north").click();
+	await settle();
+	expect(opened).toEqual([A]);
+});
+
+test("two servers: the pill counts them, each row opens its own page, one New group, Pause all servers (2)", async () => {
+	crew.servers = [...crew.servers, srv(B, "atlas-crew@south")];
+	const t = await render();
+	expect(t.querySelector(".footer-pill").textContent).toContain("2 servers");
+	expect(t.querySelector(".footer-pill .server-dot").classList.contains("online")).toBe(true);
+	t.querySelector(".footer-pill").click();
+	await settle();
+
+	// Servers and Add first, then the actions, then Integrations, What's new, Help.
+	const order = items().map((x) => x.replace(/(Online|Connecting|Can't reach).*$/, "").trim());
+	const at = (prefix) => order.findIndex((x) => x.startsWith(prefix));
+	expect(at("north")).toBeLessThan(at("south"));
+	expect(at("south")).toBeLessThan(at("Add a crew server"));
+	expect(at("Add a crew server")).toBeLessThan(at("New group"));
+	expect(at("New group")).toBeLessThan(at("Pause all servers (2)"));
+	expect(at("Pause all servers (2)")).toBeLessThan(at("Integrations"));
+	expect(at("Integrations")).toBeLessThan(at("What's new"));
+	expect(at("What's new")).toBeLessThan(at("Help"));
+	expect(order.filter((x) => x.startsWith("New group"))).toHaveLength(1);
+	// No generic "settings" item that would not say which server.
+	expect(order.some((x) => x.startsWith("Crew server settings"))).toBe(false);
+
+	item("south").click();
+	await settle();
+	expect(opened).toEqual([B]);
+});
+
+test("the pill's dot is green only when every server answers, and a pause shows on the pill", async () => {
+	crew.servers = [
+		...crew.servers,
+		srv(B, "atlas-crew@south", { ok: false, conn: "unreachable", paused: true }),
+	];
+	const t = await render();
+	expect(t.querySelector(".footer-pill .server-dot").classList.contains("online")).toBe(false);
+	expect(t.querySelector(".footer-pill .paused-tag")).not.toBeNull();
+	t.querySelector(".footer-pill").click();
+	await settle();
+	// An unreachable server opens its page too, and keeps Retry.
+	expect(items().filter((x) => x === "Retry")).toHaveLength(1);
+	item("south").click();
+	await settle();
+	expect(opened).toEqual([B]);
+});
+
+test("a server joined with a code counts and opens its page like the ssh ones", async () => {
+	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	crew.servers = [...crew.servers, srv(IROH, "Ship")];
+	const t = await render();
+	expect(t.querySelector(".footer-pill").textContent).toContain("2 servers");
+	t.querySelector(".footer-pill").click();
+	await settle();
+	expect(items().filter((x) => x.startsWith("Pause all servers (2)"))).toHaveLength(1);
+	item("Ship").click();
+	await settle();
+	expect(opened).toEqual([IROH]);
+});

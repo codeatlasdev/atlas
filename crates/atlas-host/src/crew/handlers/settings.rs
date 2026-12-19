@@ -69,7 +69,7 @@ pub(crate) fn set_memory(
         &id,
         None,
         &hub.crew.store.read_memory(&id),
-        &Actor::from_origin(origin),
+        &Actor::of(hub, origin),
     );
     Ok(json!({}))
 }

@@ -107,6 +107,11 @@ export function holdFromText(text: string): number | null {
 	return Number.isInteger(n) && n >= 0 && n <= 1440 ? n : null;
 }
 
+/** hostd's reason when crewmates do not run as users of their own (no spawn helper): the case the app explains itself. */
+export function isOneUser(reason: string | undefined): boolean {
+	return reason !== undefined && /no spawn helper/i.test(reason);
+}
+
 /** The share of the time a crewmate's CPU limit slowed it, as a whole percent. */
 export function slowedPercent(share: number): number {
 	return Math.round(share * 100);

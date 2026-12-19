@@ -73,6 +73,7 @@
 		searchPlaceholder={m.crew_workspace_model_picker_search()}
 		emptyText={loading ? m.common_state_loading() : m.crew_workspace_model_picker_no_match()}
 		creatable
+		width="full"
 		ariaLabel={m.crew_settings_engine_section_model()}
 		error={error || undefined}
 		class={id}

@@ -11,6 +11,7 @@
 	import { reducedMotion } from "#lib/crew/motion.ts";
 	import ConnectStep from "./ConnectStep.svelte";
 	import ConnectArt from "./ConnectArt.svelte";
+	import JoinArt from "./JoinArt.svelte";
 	import { stepDocs } from "./docsLinks.ts";
 	import { api } from "#lib/api.ts";
 	import EngineStep from "./EngineStep.svelte";
@@ -199,6 +200,8 @@
 						<CrewArtIntro />
 					{:else if ob.step === "how"}
 						<CrewArtHow bind:beat={ob.howBeat} />
+					{:else if ob.step === "connect" && ob.mode === "join"}
+						<JoinArt />
 					{:else if ob.step === "connect"}
 						<ConnectArt
 							done={ob.install.done}

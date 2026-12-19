@@ -11,6 +11,7 @@ import {
   compareVersions,
   crateMinorNote,
   issueBody,
+  latestBun,
   latestCrate,
   latestFlutter,
   latestGo,
@@ -188,6 +189,12 @@ describe("what the upstreams return", () => {
   });
 });
 
+describe("bun", () => {
+  test("GitHub's latest release: the version without the bun-v prefix and its publish date", () => {
+    expect(latestBun(fixture("bun-latest.json"))).toEqual({ version: "1.5.0", releasedAt: "2026-12-18T22:02:22Z" });
+  });
+});
+
 describe("tauri-cli follows the tauri crate's minor (scripts/setup.sh)", () => {
   test("same minor: no note; another minor: says why it waits", () => {
     expect(crateMinorNote("2.12.7", "2.12.9")).toBeUndefined();
@@ -199,7 +206,7 @@ describe("the pins of this repo", () => {
   test("every pinned toolchain is read as a plain version, from the file that owns it", () => {
     const p = pinned(root);
     for (const [name, v] of Object.entries(p)) expect(v, name).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(Object.keys(p).sort()).toEqual(["flutter", "go", "rust", "tauri-cli"]);
+    expect(Object.keys(p).sort()).toEqual(["bun", "flutter", "go", "rust", "tauri-cli"]);
     expect(p.rust).toBe(readFileSync(join(root, "rust-toolchain.toml"), "utf8").match(/^channel = "([^"]+)"/m)![1]);
   });
 

@@ -1614,9 +1614,8 @@ pub(crate) async fn answer(
                     .map(|done| match done {
                         crate::crew::store::receipts::Done::Acted(v) => v,
                         crate::crew::store::receipts::Done::Repeat(_) => json!({}),
-                    })
-                    .map_err(Failure::from),
-                None => answer().map(|(v, _)| v).map_err(Failure::from),
+                    }),
+                None => answer().map(|(v, _)| v),
             }
         }
         // Answered by [`answer_line`], which writes the input straight into the reply.

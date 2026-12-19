@@ -465,6 +465,7 @@ impl TelegramBridge {
     }
 
     /// Send an approval request with Allow / Deny inline keyboard to `to`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn send_approval(
         &self,
         to: To<'_>,

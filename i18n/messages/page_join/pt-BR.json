@@ -1,0 +1,13 @@
+{
+	"page_join_after_install": "Depois de instalar, volte a esta página e escolha Abrir o convite no Atlas. Ou, no Atlas, escolha Adicionar um crew server, depois Entrar com código ou link, e cole o endereço desta página.",
+	"page_join_description": "Abra um convite para um crew server no Atlas, ou baixe o Atlas antes.",
+	"page_join_download": "Baixar o Atlas",
+	"page_join_empty_body": "Peça a quem convidou você que envie o link de novo, inteiro.",
+	"page_join_empty_heading": "Este link não tem convite",
+	"page_join_heading": "Você foi convidado para um crew server",
+	"page_join_lead": "O Atlas mostra quem convidou você, seu papel e o que ele pode fazer antes de você entrar.",
+	"page_join_no_app": "Ainda não tem o Atlas?",
+	"page_join_open": "Abrir o convite no Atlas",
+	"page_join_private": "O convite fica no endereço desta página, depois do #. O navegador nunca envia essa parte a um servidor web.",
+	"page_join_title": "Entrar em um crew server"
+}

@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/device_label.dart';
+import 'package:atlas_mobile/core/protocol/invite_link.dart';
 import 'package:atlas_mobile/core/protocol/pair_info.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -123,6 +124,13 @@ class _PairScreenState extends ConsumerState<PairScreen> {
   void _onDetect(BarcodeCapture capture) {
     final raw = capture.barcodes.firstOrNull?.rawValue;
     if (raw == null) return;
+    // An invite (what the owner's screen shows when inviting someone) joins; the pairing code pairs.
+    if (InviteLink.looksLike(raw)) {
+      if (_scanned) return;
+      setState(() => _scanned = true);
+      context.go(Uri(path: '/join', queryParameters: {'link': raw}).toString());
+      return;
+    }
     _begin(raw);
   }
 

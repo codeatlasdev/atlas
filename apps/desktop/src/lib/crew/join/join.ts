@@ -65,31 +65,49 @@ export function missingScopeReason(scope: DeviceScope): string {
 }
 
 /** What the join field holds: a pairing link, six digits (which need the server's id too), nothing, or something else. */
-export type InputKind = "empty" | "link" | "code" | "other";
+export type InputKind = "empty" | "link" | "code" | "invite_code" | "other";
 
 export function inputKind(text: string): InputKind {
 	const t = text.trim();
 	if (t === "") return "empty";
 	if (t.includes("://")) return "link";
 	if (/^\d{3}\s?\d{3}$/.test(t)) return "code";
+	// An invite's code (`ABCD-EFGH-JKMN-PQRS`): 16 letters and digits, the way a person says it. It needs the server's id too.
+	if (/^[0-9a-z]{4}([\s-]?[0-9a-z]{4}){3}$/i.test(t)) return "invite_code";
 	return "other";
 }
 
 /** Rust `DialKind`, snake_case as serialized. */
 export type JoinKind =
-	"bad_link" | "unreachable" | "bad_code" | "code_expired" | "removed" | "not_crew" | "other";
+	| "bad_link"
+	| "unreachable"
+	| "bad_code"
+	| "code_expired"
+	| "removed"
+	| "not_crew"
+	| "invite_invalid"
+	| "invite_expired"
+	| "invite_used"
+	| "invite_revoked"
+	| "invite_locked"
+	| "invite_github"
+	| "invite_newer"
+	| "other";
 
 /** Rust `DialError`: `kind` for the screen, `detail` what the transport or the server said. */
 export interface JoinError {
 	kind: JoinKind;
 	detail: string;
+	/** What the server's coded refusal carried (`crew.invite.expired`: `server`, `owner`). */
+	args?: Record<string, unknown>;
 }
 
 /** Whatever a rejected `invoke` carried: the Rust object, a plain string, or an `Error`. */
 export function parseJoinError(e: unknown): JoinError {
 	if (e && typeof e === "object" && "kind" in e && typeof (e as { kind: unknown }).kind === "string") {
-		const o = e as { kind: string; detail?: unknown };
-		return { kind: o.kind as JoinKind, detail: typeof o.detail === "string" ? o.detail : "" };
+		const o = e as { kind: string; detail?: unknown; args?: unknown };
+		const args = o.args && typeof o.args === "object" ? (o.args as Record<string, unknown>) : undefined;
+		return { kind: o.kind as JoinKind, detail: typeof o.detail === "string" ? o.detail : "", args };
 	}
 	return { kind: "other", detail: e instanceof Error ? e.message : String(e) };
 }

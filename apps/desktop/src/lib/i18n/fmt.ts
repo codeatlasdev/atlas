@@ -64,6 +64,26 @@ export function relativeTime(ts: number, now = Date.now(), locale = appLocale())
 	return relative(-Math.floor(s / size), unit, locale);
 }
 
+/**
+ * How long until the instant `ts` (epoch milliseconds, after `now`), in the largest whole unit rounded down: "in 23 hr",
+ * "in 6 days"; "now" under a minute or when `ts` has passed. For an expiry; `relativeTime` is for what already happened.
+ */
+export function timeUntil(ts: number, now = Date.now(), locale = appLocale()): string {
+	const s = Math.max(0, Math.floor((ts - now) / 1000));
+	if (s < MINUTE) return relative(0, "second", locale);
+	const [size, unit] = (
+		[
+			[YEAR, "year"],
+			[MONTH, "month"],
+			[WEEK, "week"],
+			[DAY, "day"],
+			[HOUR, "hour"],
+			[MINUTE, "minute"],
+		] as const
+	).find(([size]) => s >= size)!;
+	return relative(Math.floor(s / size), unit, locale);
+}
+
 /** An absolute date and time (`ts`: epoch milliseconds or a `Date`); `opts` picks the parts, medium date and short time by default. */
 export function dateTime(
 	ts: number | Date,

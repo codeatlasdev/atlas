@@ -390,6 +390,12 @@ class CrewStore {
 			node: node?.trim() || null,
 			name: name?.trim() || null,
 		});
+		await this.adoptJoined(joined);
+		return joined;
+	}
+
+	/** A server this computer just joined (by code or by invite) is in the list, read, and its device record is on its way. */
+	async adoptJoined(joined: { key: string; name: string }): Promise<void> {
 		if (!this.servers.some((h) => h.key === joined.key)) {
 			this.servers = [
 				...this.servers,
@@ -400,7 +406,6 @@ class CrewStore {
 			});
 		}
 		await this.refreshHost(joined.key);
-		return joined;
 	}
 
 	/** A server took this computer's access away (or the app learns it did): it leaves the list, with a notice. */

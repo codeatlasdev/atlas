@@ -42,6 +42,8 @@ pub(crate) enum CrewEvent {
     CrewResync,
     /// A knowledge record or the knowledge policy changed (`crew::knowledge`).
     KnowledgeChanged,
+    /// Someone joined with an invite (`crew::members::invites`): clients list the people and the pending invites again.
+    MemberJoined,
 }
 
 impl CrewEvent {
@@ -60,6 +62,7 @@ impl CrewEvent {
             Self::CrewText => "crew_text",
             Self::CrewResync => "crew_resync",
             Self::KnowledgeChanged => "knowledge_changed",
+            Self::MemberJoined => "member_joined",
         }
     }
 
@@ -78,6 +81,7 @@ impl CrewEvent {
             "crew_text" => Self::CrewText,
             "crew_resync" => Self::CrewResync,
             "knowledge_changed" => Self::KnowledgeChanged,
+            "member_joined" => Self::MemberJoined,
             _ => return None,
         })
     }
@@ -113,6 +117,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewResync => Some(Scope::Read),
         // Which scope and record changed, never their text: the phone lists the records again.
         CrewEvent::KnowledgeChanged => Some(Scope::Read),
+        // Who joined and as what: the operators and the owner hear it, a viewer's phone does not (its ceiling is `read`).
+        CrewEvent::MemberJoined => Some(Scope::Act),
     }
 }
 
@@ -151,6 +157,11 @@ pub(crate) fn knowledge_changed(scope: &str, id: &str) -> String {
         v["id"] = json!(id);
     }
     v.to_string()
+}
+
+/// `{"ev":"member_joined","member":{id,name,role}}`: a person redeemed an invite.
+pub(crate) fn member_joined(m: &crate::crew::members::Member) -> String {
+    json!({"ev": CrewEvent::MemberJoined.name(), "member": {"id": m.id, "name": m.name, "role": m.role}}).to_string()
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
@@ -197,7 +208,8 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::CrewmateApprovalUnanswered
         | CrewEvent::CapabilityChanged
         | CrewEvent::CrewEngineAuth
-        | CrewEvent::KnowledgeChanged => None,
+        | CrewEvent::KnowledgeChanged
+        | CrewEvent::MemberJoined => None,
     }
 }
 

@@ -18,7 +18,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atlas_host::HostClient;
-use atlas_host::mobile::dial::{DialError, DialKind, Dialer, Ended, Link, PairLink};
+use atlas_host::mobile::dial::{
+    DialError, DialKind, Dialer, Ended, InviteLink, Joining, Link, PairLink, Target,
+};
 use atlas_i18n::t;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -65,6 +67,14 @@ pub struct Joined {
     pub name: String,
     /// The server was already in the list: nothing was paired.
     pub already: bool,
+}
+
+/// What joining with an invite answers: the server's entry and its welcome (`null` when the server was already here).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct InviteJoined {
+    #[serde(flatten)]
+    pub joined: Joined,
+    pub welcome: Value,
 }
 
 pub(crate) struct Core {
@@ -123,6 +133,18 @@ impl Core {
             .find(|h| h.transport == Transport::Iroh && h.host == node)
     }
 
+    /// The server `node` when it is already in the list (over ssh or iroh): nothing is paired for it.
+    fn already(&self, node: &str) -> Option<Joined> {
+        crew::load_at(&self.registry)
+            .into_iter()
+            .find(|h| h.node_id() == Some(node))
+            .map(|e| Joined {
+                key: e.key(),
+                name: e.name,
+                already: true,
+            })
+    }
+
     /// Join the server `link` names: pair, record it, connect. A server already in the list (over ssh or iroh) is
     /// returned as it is and nothing is paired, so the code stays good.
     pub(crate) async fn join(
@@ -131,19 +153,57 @@ impl Core {
         device_name: &str,
         name: Option<String>,
     ) -> Result<Joined, DialError> {
-        let node = link.target.node.clone();
-        if let Some(e) = crew::load_at(&self.registry)
-            .into_iter()
-            .find(|h| h.node_id() == Some(node.as_str()))
-        {
-            return Ok(Joined {
-                key: e.key(),
-                name: e.name,
-                already: true,
-            });
+        if let Some(j) = self.already(&link.target.node) {
+            return Ok(j);
         }
         let dialer = self.dialer().await?;
         let l = dialer.pair(&link, device_name).await?;
+        self.adopt(link.target, link.name, name, l).await
+    }
+
+    /// What the join sheet shows before anyone joins (`invite_preview`), or `{already: {key, name}}` when this computer
+    /// is on that server already: the invite is not asked, and stays good.
+    pub(crate) async fn invite_preview(&self, link: &InviteLink) -> Result<Value, DialError> {
+        if let Some(j) = self.already(&link.target.node) {
+            return Ok(json!({"already": {"key": j.key, "name": j.name}}));
+        }
+        self.dialer().await?.invite_preview(link).await
+    }
+
+    /// Join with an invite: the server makes a member of the person and pairs this computer's key as their device. The
+    /// server's welcome (`member`, `note`, what the role can and cannot do) comes back with the entry.
+    pub(crate) async fn join_invite(
+        self: &Arc<Self>,
+        link: InviteLink,
+        joining: &Joining<'_>,
+        name: Option<String>,
+    ) -> Result<InviteJoined, DialError> {
+        if let Some(j) = self.already(&link.target.node) {
+            return Ok(InviteJoined {
+                joined: j,
+                welcome: Value::Null,
+            });
+        }
+        let dialer = self.dialer().await?;
+        let (l, mut reply) = dialer.invite_redeem(&link, joining).await?;
+        reply["device"] = Value::Null;
+        let joined = self.adopt(link.target, link.name, name, l).await?;
+        Ok(InviteJoined {
+            joined,
+            welcome: reply,
+        })
+    }
+
+    /// A paired link: check it is a crew server, record it in the registry, hand its client to the hub and keep it
+    /// connected.
+    async fn adopt(
+        self: &Arc<Self>,
+        target: Target,
+        link_name: Option<String>,
+        name: Option<String>,
+        l: Link,
+    ) -> Result<Joined, DialError> {
+        let node = target.node.clone();
         // A computer's hostd takes a pairing like a crew server's: it is no crew.
         if !l.info["caps"]
             .as_array()
@@ -157,12 +217,12 @@ impl Core {
         let name = name
             .map(|n| n.trim().to_string())
             .filter(|n| !n.is_empty())
-            .or_else(|| link.name.clone())
+            .or(link_name)
             .or_else(|| l.info["hostname"].as_str().map(str::to_string))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| t!("native_crew_iroh_default_name"));
         let entry = crew::edit_at(&self.registry, |hosts| {
-            Ok(crew::with_iroh(hosts, link.target.clone(), name))
+            Ok(crew::with_iroh(hosts, target.clone(), name))
         })
         .map_err(other)?;
         let key = entry.key();
@@ -324,6 +384,53 @@ pub async fn crew_servers_join(
 ) -> Result<Joined, DialError> {
     let link = parse_input(&input, node.as_deref())?;
     core.inner().join(link, &device_name(), name).await
+}
+
+/// What a person opened or pasted to join with an invite: the link (`atlas://crew/join?...` or the join page's address), or
+/// the code with the server's id typed apart.
+fn parse_invite(input: &str, node: Option<&str>) -> Result<InviteLink, DialError> {
+    let t = input.trim();
+    if t.contains("://") || t.contains("invite=") {
+        return InviteLink::parse(t);
+    }
+    match node.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => InviteLink::from_code(n, t),
+        None => Err(DialError::new(
+            DialKind::BadLink,
+            "a code alone does not say which server: paste the whole link, or give the server id too",
+        )),
+    }
+}
+
+/// The join sheet's first look: the server, the owner, the role and what it can do, from `invite_preview`, or
+/// `{already: {key, name}}` when this computer is on that server.
+#[tauri::command]
+pub async fn crew_invite_preview(
+    core: tauri::State<'_, Arc<Core>>,
+    input: String,
+    node: Option<String>,
+) -> Result<Value, DialError> {
+    let link = parse_invite(&input, node.as_deref())?;
+    core.inner().invite_preview(&link).await
+}
+
+/// Join with an invite. `name` is the person's display name, `github` an optional login.
+#[tauri::command]
+pub async fn crew_invite_join(
+    core: tauri::State<'_, Arc<Core>>,
+    input: String,
+    node: Option<String>,
+    name: String,
+    github: Option<String>,
+) -> Result<InviteJoined, DialError> {
+    let link = parse_invite(&input, node.as_deref())?;
+    let device = device_name();
+    let joining = Joining {
+        name: name.trim(),
+        github: github.as_deref(),
+        device: &device,
+    };
+    core.inner().join_invite(link, &joining, None).await
 }
 
 /// The record the server holds for this device (`scopes`, `name`, `kind`), or `null` before the first connect.
@@ -557,6 +664,102 @@ mod tests {
             1,
             "kept for the webview that was not listening"
         );
+    }
+
+    /// `invite_create` once the endpoint publishes an address, as the link the owner shares.
+    async fn owner_invite(owner: &HostClient, args: Value) -> (InviteLink, String) {
+        let mut v = owner.call("invite_create", args).await.unwrap();
+        for _ in 0..1200 {
+            if v["link"].as_str().is_some_and(|l| l.contains("addr")) {
+                let id = v["invite"]["id"].as_str().unwrap().to_string();
+                return (InviteLink::parse(v["link"].as_str().unwrap()).unwrap(), id);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let id = v["invite"]["id"].as_str().unwrap().to_string();
+            v = owner.call("invite_renew", json!({"id": id})).await.unwrap();
+        }
+        panic!("the gateway published no address");
+    }
+
+    /// A second desktop joins from a link with no SSH and no pairing code: it previews, redeems, appears in People with
+    /// the invited role, reads the crew through its own registry and hub, and is told "already" the second time.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_desktop_joins_with_an_invite_over_iroh_and_the_server_is_then_already_here() {
+        let r = rig().await;
+        let (link, _) = owner_invite(
+            &r.owner,
+            json!({"role": "operator", "name": "Luan", "note": "Welcome aboard"}),
+        )
+        .await;
+        let node = link.target.node.clone();
+
+        let preview = r.core.invite_preview(&link).await.unwrap();
+        assert_eq!(preview["role"], "operator", "{preview}");
+        assert_eq!(preview["note"], "Welcome aboard");
+        assert!(
+            crew::load_at(&r.registry).is_empty(),
+            "a preview joins nothing"
+        );
+
+        let joining = Joining {
+            name: "Luan",
+            github: None,
+            device: "Atlas Desktop on luan-mac",
+        };
+        let got = r
+            .core
+            .join_invite(link.clone(), &joining, Some("Ship".into()))
+            .await
+            .unwrap();
+        assert_eq!(got.joined.key, format!("iroh:{node}"));
+        assert!(!got.joined.already);
+        assert_eq!(got.welcome["member"]["role"], "operator", "{}", got.welcome);
+        assert_eq!(got.welcome["note"], "Welcome aboard");
+        assert_eq!(
+            got.welcome["device"],
+            Value::Null,
+            "no device record leaves the core"
+        );
+
+        let file: Value =
+            serde_json::from_str(&std::fs::read_to_string(&r.registry).unwrap()).unwrap();
+        assert_eq!(file[0]["transport"], "iroh");
+        assert_eq!(file[0]["name"], "Ship");
+        let list = r
+            .hub
+            .call_coded("crewmate_list", json!({"host": got.joined.key}))
+            .await
+            .unwrap();
+        assert!(list["crewmates"].is_array(), "{list}");
+        let members = r.owner.call("member_list", json!({})).await.unwrap();
+        let luan = members["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == "Luan")
+            .expect("Luan is in People");
+        assert_eq!(luan["role"], "operator");
+
+        // On the server already: the sheet is told, and the invite (already spent) is not asked again.
+        let again = r.core.invite_preview(&link).await.unwrap();
+        assert_eq!(again["already"]["key"], got.joined.key.as_str(), "{again}");
+        let twice = r.core.join_invite(link, &joining, None).await.unwrap();
+        assert!(twice.joined.already && twice.welcome.is_null());
+        assert_eq!(crew::load_at(&r.registry).len(), 1);
+    }
+
+    /// An invite refused by the server arrives as a kind the sheet words (expired, used, revoked) with the owner's name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_revoked_invite_is_refused_with_its_reason_and_adds_no_server() {
+        let r = rig().await;
+        let (revoked, id) = owner_invite(&r.owner, json!({"role": "viewer"})).await;
+        r.owner
+            .call("invite_revoke", json!({"id": id}))
+            .await
+            .unwrap();
+        let e = r.core.invite_preview(&revoked).await.unwrap_err();
+        assert_eq!(e.kind, DialKind::InviteRevoked, "{e}");
+        assert!(crew::load_at(&r.registry).is_empty());
     }
 
     /// A paste that is not a pairing link, and a code with no server, are said apart before anything is dialled.

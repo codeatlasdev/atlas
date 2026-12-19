@@ -14,6 +14,20 @@
 		<string>en</string>
 		<string>pt</string>
 	</array>
+	<!-- atlas://crew/join?... opens the join sheet of a crew server invite (#1313); Flutter hands the link to the router. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Atlas crew invite</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>atlas</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>$(ATLAS_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>

@@ -120,11 +120,12 @@ func TestNotify_CrewKindsDropPaneAndTitle(t *testing.T) {
 // own words on the lock screen; a caller that adds a pane, a title or text gets none of it through.
 func TestNotify_EveryCrewKindForwardsOnlyItsKind(t *testing.T) {
 	for kind, want := range map[string]string{
-		"task_done":   "A crewmate finished a task",
-		"task_failed": "A crewmate's task failed",
-		"needs_you":   "A crewmate needs you",
-		"budget":      "A crewmate hit its budget",
-		"digest":      "Your crew has a summary",
+		"task_done":     "A crewmate finished a task",
+		"task_failed":   "A crewmate's task failed",
+		"needs_you":     "A crewmate needs you",
+		"budget":        "A crewmate hit its budget",
+		"digest":        "Your crew has a summary",
+		"member_joined": "Someone joined your crew",
 	} {
 		fcm, seen := capturingFCM(t)
 		relay := newTestRelay(t, fcm)

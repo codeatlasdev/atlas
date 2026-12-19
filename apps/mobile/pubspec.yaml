@@ -62,6 +62,7 @@ dependencies:
   permission_handler: ^13.1.1
   shared_preferences: ^2.5.6
   share_plus: ^13.3.1
+  qr: ^4.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

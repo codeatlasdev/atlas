@@ -19,9 +19,21 @@ void main() {
       cannot: ['secrets', 'teleport'],
       owner: 'Matheus',
     );
-    expect(text, startsWith('Matheus invites you to Ship on Atlas as operator.'));
-    expect(text, contains('You can see crewmates, tasks and the audit; start and cancel tasks.'));
-    expect(text, contains('You cannot manage secrets.'), reason: 'an unknown ability is left out');
+    expect(
+      text,
+      startsWith('Matheus invites you to Ship on Atlas as operator.'),
+    );
+    expect(
+      text,
+      contains(
+        'You can see crewmates, tasks and the audit; start and cancel tasks.',
+      ),
+    );
+    expect(
+      text,
+      contains('You cannot manage secrets.'),
+      reason: 'an unknown ability is left out',
+    );
     expect(text, contains('https://atlas.codeatlas.com.br/join#invite=X'));
     expect(text, contains(installUrl));
     expect(text, contains('expires Dec 20, 2026 14:05'));
@@ -48,12 +60,29 @@ void main() {
       cannot: [],
       owner: 'Ana',
     );
-    expect(br, startsWith('Ana convida você para Ship no Atlas como operador.'));
+    expect(
+      br,
+      startsWith('Ana convida você para Ship no Atlas como operador.'),
+    );
     expect(br, contains('Você pode iniciar e cancelar tarefas.'));
   });
 
   test('every ability hostd can send has a phrase in both languages', () {
-    const ids = ['see', 'task', 'answer', 'mode', 'rails', 'policy', 'budgets', 'secrets', 'bypass', 'settings', 'crew', 'members', 'computer'];
+    const ids = [
+      'see',
+      'task',
+      'answer',
+      'mode',
+      'rails',
+      'policy',
+      'budgets',
+      'secrets',
+      'bypass',
+      'settings',
+      'crew',
+      'members',
+      'computer',
+    ];
     for (final l in [en, pt]) {
       expect(abilityPhrases(l, ids), hasLength(ids.length));
     }

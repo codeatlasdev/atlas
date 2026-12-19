@@ -99,7 +99,9 @@ GoRouter buildRouter() {
           final q = state.uri.queryParameters;
           InviteLink? link;
           try {
-            link = InviteLink.parse(q['link'] ?? 'atlas://crew/join?${state.uri.query}');
+            link = InviteLink.parse(
+              q['link'] ?? 'atlas://crew/join?${state.uri.query}',
+            );
           } on FormatException {
             link = null;
           }

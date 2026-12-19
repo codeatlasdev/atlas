@@ -72,6 +72,7 @@
 	"mobile_crew_invite_name_hint": "Preenche o nome de exibição",
 	"mobile_crew_invite_name_label": "Nome (opcional)",
 	"mobile_crew_invite_note_label": "Recado para a pessoa (opcional)",
+	"mobile_crew_invite_qr_label": "QR code do link do convite",
 	"mobile_crew_invite_retry": "Tentar de novo",
 	"mobile_crew_invite_role_label": "Papel",
 	"mobile_crew_invite_role_operator": "Operador",

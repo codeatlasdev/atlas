@@ -103,9 +103,10 @@ class JoinInviteNotifier extends Notifier<JoinState> {
     var key = await storage.loadSecretKey();
     if (key == null) {
       final rng = Random.secure();
-      key = List<int>.generate(32, (_) => rng.nextInt(256))
-          .map((b) => b.toRadixString(16).padLeft(2, '0'))
-          .join();
+      key = List<int>.generate(
+        32,
+        (_) => rng.nextInt(256),
+      ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
       await storage.saveSecretKey(key);
     }
     return key;
@@ -376,7 +377,10 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: Space.sm),
                 child: Text(
-                  l.mobile_crew_invite_join_hello(m.name, _firstSentence(m.role)),
+                  l.mobile_crew_invite_join_hello(
+                    m.name,
+                    _firstSentence(m.role),
+                  ),
                 ),
               ),
           ],
@@ -400,7 +404,10 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
         body = Text(_ask(l, s.refusal, p?.ownerName));
         actions = [_ghost(l.common_action_close, _close)];
       case JoinStep.unreachable:
-        body = _withDetail(l.mobile_crew_invite_join_unreachable_body, s.refusal);
+        body = _withDetail(
+          l.mobile_crew_invite_join_unreachable_body,
+          s.refusal,
+        );
         actions = [
           FilledButton(
             onPressed: notifier.load,

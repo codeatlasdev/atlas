@@ -4,7 +4,7 @@
  * (`can`, `cannot`) comes from hostd with every reply, so the sentences here are written from the one table hostd
  * enforces; this module never lists what a role may do.
  */
-import { memberAbility, memberRole } from "#lib/hostMessages.ts";
+import { cannotSentence as roleCannot, canSentence as roleCan, memberRole } from "#lib/crew/people/roleText.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -29,13 +29,6 @@ export function expiryLabel(seconds: number): string {
 		default:
 			return m.crew_invite_expiry_7d();
 	}
-}
-
-/** One row of `member_list.roles`: what a role can and cannot do, as hostd's table says. */
-export interface RoleRow {
-	role: string;
-	can: string[];
-	cannot: string[];
 }
 
 /** Where someone with no Atlas yet downloads it. */
@@ -121,36 +114,36 @@ export interface Joined {
 	} | null;
 }
 
-/** The phrases of a list of ability ids, in the order hostd gave them; an ability this app does not know is left out. */
-export function abilityPhrases(ids: readonly string[]): string[] {
-	return ids.map((id) => memberAbility(id)).filter((p): p is string => p !== undefined);
-}
-
 /** A role's name in the app's language (`operator`: "operator"). */
 export function roleWord(role: string): string {
 	return memberRole(role) ?? role;
 }
 
-/** "You can see crewmates; start and cancel tasks." for the message; `""` when the role can do nothing. */
-export function canSentence(ids: readonly string[]): string {
-	const items = abilityPhrases(ids);
-	return items.length ? m.crew_invite_can_sentence({ list: items.join("; ") }) : "";
-}
-
-export function cannotSentence(ids: readonly string[]): string {
-	const items = abilityPhrases(ids);
-	return items.length ? m.crew_invite_cannot_sentence({ list: items.join("; ") }) : "";
+/**
+ * "You can see crewmates, tasks and the audit, start and cancel tasks." and "You cannot …": what a role can and cannot do
+ * as the People screen words it (`people/roleText.ts`, the one source), from the role table hostd sends with every reply
+ * (`can`, `cannot`). `""` when the role has none of one kind.
+ */
+export function roleSentences(role: string, can: readonly string[], cannot: readonly string[]) {
+	const row = { can: [...can], cannot: [...cannot] };
+	const c = roleCan(row);
+	const n = roleCannot(row);
+	return {
+		can: c ? m.crew_invite_can_sentence({ list: c }) : "",
+		cannot: n ? m.crew_invite_cannot_sentence({ list: n }) : "",
+	};
 }
 
 /** What the owner sends along with the link: who invites, to which server, what the role allows, the link, where to get Atlas. */
 export function inviteMessage(c: Created, server: string): string {
 	const owner = c.owner.named ? c.owner.name : null;
+	const said = roleSentences(c.invite.role, c.can, c.cannot);
 	const args = {
 		owner: owner ?? "",
 		server,
 		role: roleWord(c.invite.role),
-		can: canSentence(c.can),
-		cannot: cannotSentence(c.cannot),
+		can: said.can,
+		cannot: said.cannot,
 		link: c.link,
 		install: INSTALL_URL,
 		expires: dateTime(c.invite.expires_at * 1000),

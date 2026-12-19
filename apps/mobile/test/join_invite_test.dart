@@ -12,8 +12,8 @@ import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/features/crew/invite/join_invite.dart';
 
-class _Storage extends MacStorage {
-  _Storage([this.known = const []]) : super(storage: null);
+class FakeStorage extends MacStorage {
+  FakeStorage([this.known = const []]) : super(storage: null);
   final List<MacDevice> known;
   final saved = <MacDevice>[];
   @override
@@ -25,8 +25,8 @@ class _Storage extends MacStorage {
 }
 
 /// A crew server: answers each command with what [reply] says, the way hostd frames it.
-class _Server implements Transport {
-  _Server(this.reply, this.log);
+class FakeServer implements Transport {
+  FakeServer(this.reply, this.log);
   final Map<String, dynamic> Function(String cmd, Map args) reply;
   final List<String> log;
   final _lines = StreamController<String>.broadcast();
@@ -38,11 +38,21 @@ class _Server implements Transport {
   Future<void> sendLine(String line) async {
     final m = jsonDecode(line) as Map;
     log.add(m['cmd'] as String);
-    Timer(Duration.zero, () => _lines.add(jsonEncode({'id': m['id'], ...reply(m['cmd'] as String, m['args'] as Map)})));
+    Timer(
+      Duration.zero,
+      () => _lines.add(
+        jsonEncode({
+          'id': m['id'],
+          ...reply(m['cmd'] as String, m['args'] as Map),
+        }),
+      ),
+    );
   }
 }
 
-final link = InviteLink.parse('atlas://crew/join?node=ab12&invite=ABCDEFGHJKMNPQRS&name=box');
+final link = InviteLink.parse(
+  'atlas://crew/join?node=ab12&invite=ABCDEFGHJKMNPQRS&name=box',
+);
 
 const preview = {
   'id': 'i-1',
@@ -59,13 +69,18 @@ const preview = {
   ],
 };
 
-ProviderContainer rig(_Storage storage, Map<String, dynamic> Function(String, Map) reply, List<String> log) =>
-    ProviderContainer(
-      overrides: [
-        macStorageProvider.overrideWithValue(storage),
-        transportFactoryProvider.overrideWithValue((_, _) async => _Server(reply, log)),
-      ],
-    );
+ProviderContainer rig(
+  FakeStorage storage,
+  Map<String, dynamic> Function(String, Map) reply,
+  List<String> log,
+) => ProviderContainer(
+  overrides: [
+    macStorageProvider.overrideWithValue(storage),
+    transportFactoryProvider.overrideWithValue(
+      (_, _) async => FakeServer(reply, log),
+    ),
+  ],
+);
 
 Future<void> settle(ProviderContainer c, bool Function(JoinState) done) async {
   for (var i = 0; i < 100 && !done(c.read(joinInviteProvider(link))); i++) {
@@ -75,7 +90,7 @@ Future<void> settle(ProviderContainer c, bool Function(JoinState) done) async {
 
 void main() {
   test('the link opens on what the server says, and joining saves the server on this phone', () async {
-    final storage = _Storage();
+    final storage = FakeStorage();
     final log = <String>[];
     final c = rig(storage, (cmd, args) {
       if (cmd == 'invite_preview') return {'ok': true, 'data': preview};
@@ -92,59 +107,83 @@ void main() {
     expect(ready.preview!.can, ['see', 'task']);
     expect(storage.saved, isEmpty, reason: 'a preview pairs nothing');
 
-    await c.read(joinInviteProvider(link).notifier).join(name: 'Luan P.', github: ' luan-dev ');
+    await c
+        .read(joinInviteProvider(link).notifier)
+        .join(name: 'Luan P.', github: ' luan-dev ');
     expect(c.read(joinInviteProvider(link)).step, JoinStep.done);
     expect(storage.saved.map((d) => (d.nodeId, d.name)), [('ab12', 'Ship')]);
     expect(log, ['invite_preview', 'invite_redeem']);
   });
 
-  test('each ending is told apart and carries who to ask; Join is never reached', () async {
-    for (final (code, problem) in [
-      ('crew.invite.expired', InviteProblem.expired),
-      ('crew.invite.used', InviteProblem.used),
-      ('crew.invite.revoked', InviteProblem.revoked),
-      ('crew.invite.locked', InviteProblem.locked),
-    ]) {
-      final c = rig(_Storage(), (_, _) => {'ok': false, 'error': 'x', 'code': code, 'args': {'server': 'Ship', 'owner': 'Matheus'}}, []);
-      c.listen(joinInviteProvider(link), (_, _) {});
-      await settle(c, (s) => s.step == JoinStep.ended);
-      final s = c.read(joinInviteProvider(link));
-      expect(s.refusal!.problem, problem);
-      expect(s.refusal!.owner, 'Matheus');
-      expect(s.refusal!.ended, isTrue);
-      c.dispose();
-    }
-  });
+  test(
+    'each ending is told apart and carries who to ask; Join is never reached',
+    () async {
+      for (final (code, problem) in [
+        ('crew.invite.expired', InviteProblem.expired),
+        ('crew.invite.used', InviteProblem.used),
+        ('crew.invite.revoked', InviteProblem.revoked),
+        ('crew.invite.locked', InviteProblem.locked),
+      ]) {
+        final c = rig(
+          FakeStorage(),
+          (_, _) => {
+            'ok': false,
+            'error': 'x',
+            'code': code,
+            'args': {'server': 'Ship', 'owner': 'Matheus'},
+          },
+          [],
+        );
+        c.listen(joinInviteProvider(link), (_, _) {});
+        await settle(c, (s) => s.step == JoinStep.ended);
+        final s = c.read(joinInviteProvider(link));
+        expect(s.refusal!.problem, problem);
+        expect(s.refusal!.owner, 'Matheus');
+        expect(s.refusal!.ended, isTrue);
+        c.dispose();
+      }
+    },
+  );
 
-  test('a server that does not answer keeps the invite, and Retry reads it again', () async {
-    var up = false;
-    final c = ProviderContainer(
-      overrides: [
-        macStorageProvider.overrideWithValue(_Storage()),
-        transportFactoryProvider.overrideWithValue((_, _) async {
-          if (!up) throw Exception('no answer within 15s');
-          return _Server((_, _) => {'ok': true, 'data': preview}, []);
-        }),
-      ],
-    );
-    addTearDown(c.dispose);
-    c.listen(joinInviteProvider(link), (_, _) {});
-    await settle(c, (s) => s.step == JoinStep.unreachable);
-    up = true;
-    await c.read(joinInviteProvider(link).notifier).load();
-    expect(c.read(joinInviteProvider(link)).step, JoinStep.ready);
-  });
+  test(
+    'a server that does not answer keeps the invite, and Retry reads it again',
+    () async {
+      var up = false;
+      final c = ProviderContainer(
+        overrides: [
+          macStorageProvider.overrideWithValue(FakeStorage()),
+          transportFactoryProvider.overrideWithValue((_, _) async {
+            if (!up) throw Exception('no answer within 15s');
+            return FakeServer((_, _) => {'ok': true, 'data': preview}, []);
+          }),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(joinInviteProvider(link), (_, _) {});
+      await settle(c, (s) => s.step == JoinStep.unreachable);
+      up = true;
+      await c.read(joinInviteProvider(link).notifier).load();
+      expect(c.read(joinInviteProvider(link)).step, JoinStep.ready);
+    },
+  );
 
   test('a GitHub login the server cannot check stays next to its field and spends nothing', () async {
-    final storage = _Storage();
+    final storage = FakeStorage();
     final c = rig(storage, (cmd, _) {
       if (cmd == 'invite_preview') return {'ok': true, 'data': preview};
-      return {'ok': false, 'error': 'no such account', 'code': 'crew.invite.github', 'args': {'login': 'nobody', 'why': 'unknown'}};
+      return {
+        'ok': false,
+        'error': 'no such account',
+        'code': 'crew.invite.github',
+        'args': {'login': 'nobody', 'why': 'unknown'},
+      };
     }, []);
     addTearDown(c.dispose);
     c.listen(joinInviteProvider(link), (_, _) {});
     await settle(c, (s) => s.step == JoinStep.ready);
-    await c.read(joinInviteProvider(link).notifier).join(name: 'Luan', github: 'nobody');
+    await c
+        .read(joinInviteProvider(link).notifier)
+        .join(name: 'Luan', github: 'nobody');
     final s = c.read(joinInviteProvider(link));
     expect(s.step, JoinStep.ready);
     expect(s.githubProblem, InviteProblem.githubUnknown);
@@ -153,14 +192,18 @@ void main() {
 
   test('a server this phone already has is not asked, and a link from a newer app says to update first', () async {
     final log = <String>[];
-    final c = rig(_Storage([const MacDevice(nodeId: 'ab12', name: 'Ship')]), (_, _) => {'ok': true, 'data': preview}, log);
+    final c = rig(
+      FakeStorage([const MacDevice(nodeId: 'ab12', name: 'Ship')]),
+      (_, _) => {'ok': true, 'data': preview},
+      log,
+    );
     addTearDown(c.dispose);
     c.listen(joinInviteProvider(link), (_, _) {});
     await settle(c, (s) => s.step == JoinStep.already);
     expect(log, isEmpty, reason: 'the invite stays valid for someone else');
 
     final newer = InviteLink.parse('atlas://crew/join?node=ab&invite=X&v=9');
-    final n = rig(_Storage(), (_, _) => {'ok': true, 'data': preview}, log);
+    final n = rig(FakeStorage(), (_, _) => {'ok': true, 'data': preview}, log);
     addTearDown(n.dispose);
     n.listen(joinInviteProvider(newer), (_, _) {});
     await Future<void>.delayed(const Duration(milliseconds: 20));

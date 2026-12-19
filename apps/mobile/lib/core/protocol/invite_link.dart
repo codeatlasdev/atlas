@@ -37,14 +37,19 @@ class InviteLink {
     relay: relay,
   );
 
-  static final _scheme = RegExp(r'^atlas://crew/join(?=[?/#]|$)', caseSensitive: false);
+  static final _scheme = RegExp(
+    r'^atlas://crew/join(?=[?/#]|$)',
+    caseSensitive: false,
+  );
 
   /// Whether [text] is an invite link: what the scanner and a paste ask before choosing between joining and pairing.
   static bool looksLike(String text) {
     final t = text.trim();
     if (_scheme.hasMatch(t)) return true;
     final h = t.indexOf('#');
-    return h > 0 && t.substring(0, h).endsWith('/join') && t.contains('invite=');
+    return h > 0 &&
+        t.substring(0, h).endsWith('/join') &&
+        t.contains('invite=');
   }
 
   /// Throws a [FormatException] saying what is missing.

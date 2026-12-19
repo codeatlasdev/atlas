@@ -8,9 +8,15 @@ import {
 	DEFAULT_EXPIRY,
 	type Created,
 	type InviteRole,
-	type RoleRow,
 	inviteMessage,
 } from "#lib/crew/invite/invite.ts";
+
+/** One row of `member_list.roles`: what a role can and cannot do, as hostd's table says. */
+export interface RoleRow {
+	role: string;
+	can: string[];
+	cannot: string[];
+}
 
 export type Phase = "form" | "creating" | "done" | "failed";
 

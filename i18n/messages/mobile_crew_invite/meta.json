@@ -72,6 +72,7 @@
 	"mobile_crew_invite_name_hint": "Hint of the invite's name field.",
 	"mobile_crew_invite_name_label": "Label of the optional name field of an invite.",
 	"mobile_crew_invite_note_label": "Label of the optional note an invite carries.",
+	"mobile_crew_invite_qr_label": "Accessible name of the QR code on the finished invite.",
 	"mobile_crew_invite_retry": "Primary button of the invite sheet after a failure.",
 	"mobile_crew_invite_role_label": "Label of the role choice of the invite sheet.",
 	"mobile_crew_invite_role_operator": "Role choice: starts tasks and answers cards.",

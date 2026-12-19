@@ -7,8 +7,8 @@ tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => undefined }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
-const { inviteMessage, isInviteInput, endedOf, firstSentence, canSentence, cannotSentence, expiryLabel } =
-	await import("./invite.ts");
+const { inviteMessage, isInviteInput, endedOf, firstSentence, roleSentences, expiryLabel } = await import("./invite.ts");
+const roleText = await import("../people/roleText.ts");
 
 // What `invite_create` answers for an operator: ability ids from hostd's role table, never words.
 const created = (owner = { name: "Matheus", named: true }) => ({
@@ -34,8 +34,8 @@ test("the copied message says who invites, where, what the role allows, the link
 	const text = inviteMessage(created(), "Ship");
 	expect(text).toContain("Matheus invites you to Ship on Atlas as operator.");
 	// Written from the table's ability ids, with the app's own words for them.
-	expect(text).toContain("You can see crewmates, tasks and the audit; start and cancel tasks;");
-	expect(text).toContain("You cannot manage secrets; change or raise a budget.");
+	expect(text).toContain("You can see crewmates, tasks and the audit, start and cancel tasks");
+	expect(text).toContain("You cannot manage secrets, change or raise a budget.");
 	expect(text).toContain("https://atlas.codeatlas.com.br/join#node=ab&invite=ABCDEFGHJKMNPQRS&v=1");
 	expect(text).toContain("https://atlas.codeatlas.com.br/download/");
 	expect(text).not.toContain("atlas://");
@@ -47,10 +47,16 @@ test("an owner who never gave a name is not called Owner: the message is in the 
 	expect(text).not.toContain("Owner");
 });
 
-test("an ability this app does not know is left out instead of printed as an id", () => {
-	expect(canSentence(["see", "teleport"])).toBe("You can see crewmates, tasks and the audit.");
-	expect(canSentence(["teleport"])).toBe("");
-	expect(cannotSentence([])).toBe("");
+test("the join sheet and the invite message say what People says: one wording, from the same function", () => {
+	const row = { role: "operator", can: ["see", "task", "answer"], cannot: ["secrets", "budgets"] };
+	const said = roleSentences(row.role, row.can, row.cannot);
+	// People shows `canSentence(row)` / `cannotSentence(row)`; the sheet and the message wrap those very lines.
+	expect(said.can).toBe(`You can ${roleText.canSentence(row)}.`);
+	expect(said.cannot).toBe(`You cannot ${roleText.cannotSentence(row)}.`);
+	expect(inviteMessage({ ...created(), can: row.can, cannot: row.cannot }, "Ship")).toContain(said.can);
+	// An ability this app does not know is left out instead of printed as an id, and nothing is said when none is left.
+	expect(roleSentences("operator", ["see", "teleport"], []).can).toBe(`You can ${roleText.canSentence({ can: ["see"] })}.`);
+	expect(roleSentences("operator", ["teleport"], []).can).toBe("");
 });
 
 test("an invite is told from other pasted text by its scheme or by the join page's fragment", () => {

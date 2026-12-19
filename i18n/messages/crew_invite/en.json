@@ -1,9 +1,7 @@
 {
 	"crew_invite_another": "Invite someone else",
 	"crew_invite_can_sentence": "You can {list}.",
-	"crew_invite_can_title": "Can",
 	"crew_invite_cannot_sentence": "You cannot {list}.",
-	"crew_invite_cannot_title": "Cannot",
 	"crew_invite_code_copied": "Invite code copied",
 	"crew_invite_code_hint": "To join without the link: Add a crew server, Join with a code or link, then type the code and the server ID.",
 	"crew_invite_code_label": "Invite code",

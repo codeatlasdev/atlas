@@ -63,6 +63,23 @@ String inviteMessage(
   final c = canSentence(l, can);
   final n = cannotSentence(l, cannot);
   return owner == null || owner.isEmpty
-      ? l.mobile_crew_invite_message_unnamed(server, word, c, n, link, installUrl, when)
-      : l.mobile_crew_invite_message_named(owner, server, word, c, n, link, installUrl, when);
+      ? l.mobile_crew_invite_message_unnamed(
+          server,
+          word,
+          c,
+          n,
+          link,
+          installUrl,
+          when,
+        )
+      : l.mobile_crew_invite_message_named(
+          owner,
+          server,
+          word,
+          c,
+          n,
+          link,
+          installUrl,
+          when,
+        );
 }

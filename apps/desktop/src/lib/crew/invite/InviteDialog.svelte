@@ -19,12 +19,10 @@
 	import { dateTime, relativeTime } from "#lib/i18n/fmt.ts";
 	import { InviteForm } from "#lib/crew/invite/inviteForm.svelte.ts";
 	import {
-		abilityPhrases,
-		canSentence,
-		cannotSentence,
 		EXPIRY_SECONDS,
 		expiryLabel,
 		ROLES,
+		roleSentences,
 		roleWord,
 		type Created,
 	} from "#lib/crew/invite/invite.ts";
@@ -56,8 +54,10 @@
 
 	const expiryOptions = $derived(EXPIRY_SECONDS.map((s) => ({ value: String(s), label: expiryLabel(s) })));
 	const row = $derived(form.roles.find((r) => r.role === form.role));
-	const can = $derived(form.created ? abilityPhrases(form.created.can) : []);
-	const cannot = $derived(form.created ? abilityPhrases(form.created.cannot) : []);
+	const said = $derived(
+		form.created ? roleSentences(form.created.invite.role, form.created.can, form.created.cannot) : null,
+	);
+	const rowSaid = $derived(row ? roleSentences(row.role, row.can, row.cannot) : null);
 </script>
 
 <Dialog
@@ -109,20 +109,12 @@
 				</div>
 			</div>
 
-			<div class="can">
-				<div>
-					<h3>{m.crew_invite_can_title()}</h3>
-					<ul>
-						{#each can as p (p)}<li>{p}</li>{/each}
-					</ul>
+			{#if said}
+				<div class="can">
+					<p>{said.can}</p>
+					<p>{said.cannot}</p>
 				</div>
-				<div>
-					<h3>{m.crew_invite_cannot_title()}</h3>
-					<ul>
-						{#each cannot as p (p)}<li>{p}</li>{/each}
-					</ul>
-				</div>
-			</div>
+			{/if}
 
 			<div class="copy">
 				<CopyButton
@@ -156,7 +148,7 @@
 				onchange={(v) => (form.role = v as typeof form.role)}
 			/>
 			<p class="role-hint" aria-live="polite">
-				{#if row}{canSentence(row.can)} {cannotSentence(row.cannot)}{:else}{m.crew_invite_role_loading()}{/if}
+				{#if rowSaid}{rowSaid.can} {rowSaid.cannot}{:else}{m.crew_invite_role_loading()}{/if}
 			</p>
 			<TextField
 				label={m.crew_invite_name_label()}
@@ -269,20 +261,13 @@
 		color: var(--ca-text-secondary);
 	}
 	.can {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
-	.can h3 {
-		margin: 0 0 4px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--ca-text-secondary);
-	}
-	.can ul {
+	.can p {
 		margin: 0;
-		padding-left: 16px;
-		font-size: 12px;
+		font-size: 13px;
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
 	}

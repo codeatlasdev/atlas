@@ -33,7 +33,10 @@ void main() {
   test('what is not an invite link is told from one, and a missing part says which', () {
     expect(InviteLink.looksLike('atlas://crew/join?$query'), isTrue);
     expect(InviteLink.looksLike('ATLAS://crew/join'), isTrue);
-    expect(InviteLink.looksLike('https://x.example/join#invite=A&node=b'), isTrue);
+    expect(
+      InviteLink.looksLike('https://x.example/join#invite=A&node=b'),
+      isTrue,
+    );
     for (final no in [
       'atlas-mobile://pair?node=ab&code=012345',
       'atlas://crew/joint?x=1',
@@ -44,11 +47,23 @@ void main() {
     }
     expect(
       () => InviteLink.parse('atlas://crew/join?invite=X'),
-      throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('server id'))),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('server id'),
+        ),
+      ),
     );
     expect(
       () => InviteLink.parse('atlas://crew/join?node=ab'),
-      throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('invite'))),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('invite'),
+        ),
+      ),
     );
   });
 }

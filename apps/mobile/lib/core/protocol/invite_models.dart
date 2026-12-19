@@ -3,7 +3,11 @@ library;
 
 /// A crewmate on the join sheet: a face's worth of it.
 class InviteCrewmate {
-  const InviteCrewmate({required this.id, required this.name, required this.role});
+  const InviteCrewmate({
+    required this.id,
+    required this.name,
+    required this.role,
+  });
   final String id;
   final String name;
 

@@ -9,7 +9,7 @@
 	import { Alert, Button, Dialog, Skeleton, TextField } from "@codeatlasdev/ui";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { joinSheet as s } from "#lib/crew/invite/joinSheet.svelte.ts";
-	import { abilityPhrases, firstSentence, roleWord } from "#lib/crew/invite/invite.ts";
+	import { firstSentence, roleSentences, roleWord } from "#lib/crew/invite/invite.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -19,8 +19,7 @@
 	const owner = $derived(
 		(p?.owner.named ? p.owner.name : null) ?? (s.failure?.args?.owner as string | undefined) ?? null,
 	);
-	const can = $derived(p ? abilityPhrases(p.can) : []);
-	const cannot = $derived(p ? abilityPhrases(p.cannot) : []);
+	const said = $derived(p ? roleSentences(p.role, p.can, p.cannot) : null);
 
 	const title = $derived.by(() => {
 		switch (s.step) {
@@ -110,20 +109,12 @@
 				{/each}
 			</div>
 
-			<div class="can">
-				<div>
-					<h3>{m.crew_invite_can_title()}</h3>
-					<ul>
-						{#each can as t (t)}<li>{t}</li>{/each}
-					</ul>
+			{#if said}
+				<div class="can" data-testid="join-role-lines">
+					<p>{said.can}</p>
+					<p>{said.cannot}</p>
 				</div>
-				<div>
-					<h3>{m.crew_invite_cannot_title()}</h3>
-					<ul>
-						{#each cannot as t (t)}<li>{t}</li>{/each}
-					</ul>
-				</div>
-			</div>
+			{/if}
 
 			{#if p.note}
 				<blockquote class="note">{p.note}</blockquote>
@@ -281,20 +272,13 @@
 		color: var(--ca-text-muted);
 	}
 	.can {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 16px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
-	.can h3 {
-		margin: 0 0 4px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--ca-text-secondary);
-	}
-	.can ul {
+	.can p {
 		margin: 0;
-		padding-left: 16px;
-		font-size: 12px;
+		font-size: 13px;
 		line-height: 1.5;
 		color: var(--ca-text-secondary);
 	}

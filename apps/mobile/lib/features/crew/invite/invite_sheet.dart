@@ -15,9 +15,13 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_text.dart';
+import 'package:atlas_mobile/features/crew/invite/qr_view.dart';
 
 /// The sheet of the crew server [device]: its crew server's name is [MacDevice.name].
-Future<void> showInviteSheet(BuildContext context, {required MacDevice device}) {
+Future<void> showInviteSheet(
+  BuildContext context, {
+  required MacDevice device,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -96,9 +100,9 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
         role: c.role,
         server: widget.device.name,
         link: c.link,
-        when: DateFormat.yMMMd(locale).add_Hm().format(
-          DateTime.fromMillisecondsSinceEpoch(c.expiresAt * 1000),
-        ),
+        when: DateFormat.yMMMd(locale)
+            .add_Hm()
+            .format(DateTime.fromMillisecondsSinceEpoch(c.expiresAt * 1000)),
         can: c.can,
         cannot: c.cannot,
         owner: c.ownerName,
@@ -118,7 +122,9 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final made = _created;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
@@ -220,14 +226,26 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                 Text(
                   l.mobile_crew_invite_single_use(
                     DateFormat.yMMMd(locale).add_Hm().format(
-                      DateTime.fromMillisecondsSinceEpoch(made.expiresAt * 1000),
+                      DateTime.fromMillisecondsSinceEpoch(
+                        made.expiresAt * 1000,
+                      ),
                     ),
                   ),
                   style: TextStyle(color: c.muted, height: 1.4),
                 ),
                 const SizedBox(height: Space.lg),
-                Text(l.mobile_crew_invite_code_label,
-                    style: TextStyle(color: c.muted)),
+                Center(
+                  child: Semantics(
+                    label: l.mobile_crew_invite_qr_label,
+                    image: true,
+                    child: QrView(data: made.link),
+                  ),
+                ),
+                const SizedBox(height: Space.lg),
+                Text(
+                  l.mobile_crew_invite_code_label,
+                  style: TextStyle(color: c.muted),
+                ),
                 SelectableText(
                   made.code,
                   style: const TextStyle(
@@ -237,8 +255,10 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                   ),
                 ),
                 const SizedBox(height: Space.sm),
-                Text(l.mobile_crew_invite_server_id_label,
-                    style: TextStyle(color: c.muted)),
+                Text(
+                  l.mobile_crew_invite_server_id_label,
+                  style: TextStyle(color: c.muted),
+                ),
                 SelectableText(
                   made.node,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 11),

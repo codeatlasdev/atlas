@@ -72,6 +72,7 @@
 	"mobile_crew_invite_name_hint": "Fills in their display name",
 	"mobile_crew_invite_name_label": "Name (optional)",
 	"mobile_crew_invite_note_label": "Note for them (optional)",
+	"mobile_crew_invite_qr_label": "QR code of the invite link",
 	"mobile_crew_invite_retry": "Try again",
 	"mobile_crew_invite_role_label": "Role",
 	"mobile_crew_invite_role_operator": "Operator",

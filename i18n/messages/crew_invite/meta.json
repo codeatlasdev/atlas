@@ -1,9 +1,7 @@
 {
 	"crew_invite_another": "Button of the finished invite that goes back to the choices.",
 	"crew_invite_can_sentence": "Sentence of the invite message: what the role allows. {list} is the abilities separated by semicolons.",
-	"crew_invite_can_title": "Heading of the list of what a role can do (invite dialog and join sheet).",
 	"crew_invite_cannot_sentence": "Sentence of the invite message: what the role does not allow. {list} is the abilities separated by semicolons.",
-	"crew_invite_cannot_title": "Heading of the list of what a role cannot do (invite dialog and join sheet).",
 	"crew_invite_code_copied": "Toast after copying the invite code.",
 	"crew_invite_code_hint": "Hint under the invite code in the invite dialog.",
 	"crew_invite_code_label": "Accessible name of the invite's short code.",

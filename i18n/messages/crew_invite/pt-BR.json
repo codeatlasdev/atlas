@@ -1,9 +1,7 @@
 {
 	"crew_invite_another": "Convidar outra pessoa",
 	"crew_invite_can_sentence": "Você pode {list}.",
-	"crew_invite_can_title": "Pode",
 	"crew_invite_cannot_sentence": "Você não pode {list}.",
-	"crew_invite_cannot_title": "Não pode",
 	"crew_invite_code_copied": "Código do convite copiado",
 	"crew_invite_code_hint": "Para entrar sem o link: Adicionar um crew server, Entrar com código ou link, e digitar o código e o ID do servidor.",
 	"crew_invite_code_label": "Código do convite",

@@ -40,7 +40,7 @@
 	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
 	// The connected count reads the GitHub status of each crew server, which is 0 until it is loaded. `loadServers` reads
 	// store state: untracked, a failing server would re-run this effect and be asked again in a loop.
-	const crewKeys = $derived(remoteServers.map((h) => h.key).filter((k) => k.startsWith("ssh:")));
+	const crewKeys = $derived(remoteServers.map((h) => h.key).filter((k) => k !== ""));
 	$effect(() => {
 		const keys = crewKeys;
 		untrack(() => void githubCrew.loadServers(keys));

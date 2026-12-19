@@ -13,7 +13,7 @@
 	import IntegrationCard from "#lib/crew/integrations/IntegrationCard.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
-	const servers = $derived(crew.servers.filter((h) => h.key.startsWith("ssh:")));
+	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
 	// Each crew server tells its own GitHub status: read them when this opens and when a server is added.
 	$effect(() => {
 		const keys = servers.map((h) => h.key);

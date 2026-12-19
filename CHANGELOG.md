@@ -13,6 +13,9 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 ### Changed
 - **A crew server's settings are a page of the Crew workspace, one server at a time.** Footer menu → the server (or the palette, or a settings search hit) opens it with a left nav: Overview, Permissions, Agents and models, Integrations, Notifications and digests, Resources, Voice, Knowledge and audit, Devices. With several servers a switcher in the header moves between them; a server that does not answer shows the last values it read, turned off, with the reason. Settings → Atlas Crew keeps only this computer's settings and the list of servers, each with Open settings. <!-- areas: crew, desktop -->
 - **The crew footer menu works with several servers.** The pill says "2 servers" with one dot that is green only when all answer, each server row opens that server's page, there is one New group that asks which server, and Pause all servers (2) says how many it acts on. <!-- areas: crew, desktop -->
+### Added
+
+- **Desktop: join a crew server with a code or link, with no SSH.** **Add a crew server** has a second way in next to SSH, **Join with a code or link**: paste the link that `atlas crew pair` prints (or the six digits with the server ID, which it now prints too) and this computer pairs with the server itself over iroh, the way a phone does, with its own key. It works off the LAN through the relay, and hostd decides every request by what the owner granted this device (a change it may not make is off, with the permission named; `atlas crew pair` and the phone's pairing card give the same invite). Install, update, browsers and the engine sign-in stay the owner's and say so. When the owner removes the device the server leaves the list within two seconds with **You were removed from <server>**. <!-- areas: crew, desktop, security -->
 
 ## [1.5.0-alpha.31] - 2026-12-17
 

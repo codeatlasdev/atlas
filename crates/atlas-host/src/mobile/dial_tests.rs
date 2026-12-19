@@ -169,53 +169,97 @@ async fn a_desktop_pairs_calls_is_refused_by_scope_and_is_removed() {
     owner.call("shutdown", json!({})).await.ok();
 }
 
-/// A desktop paired over iroh is a device like a phone: handed to a member, it is that member's role. A viewer's desktop
-/// reads the crew and is refused a change, by the role table or its scopes, never let through.
+/// A desktop paired over iroh is a device like a phone: handed to a member it is held to that member's role, twice. Assigning
+/// narrows its scopes to the ceiling of the role (a viewer's desktop keeps `read`, so a change is `device.forbidden`), and
+/// what the scopes let through is decided by the role table (an operator's desktop may act, but managing secrets is the owner's:
+/// `crew.member.forbidden`, naming the role).
 #[tokio::test]
 async fn a_members_desktop_gets_that_members_role() {
     let tmp = tempfile::tempdir().unwrap();
     let owner = daemon(tmp.path()).await;
-    let start = pair_start(&owner).await;
-    let dialer = Dialer::throwaway();
-    let node = dialer.node_id();
-    let l = dialer
-        .pair(&link_of(&start), "Atlas Desktop on luan")
-        .await
-        .unwrap();
 
-    // Unassigned it is the owner's (a server's own desktop keeps working as it did).
-    let id = owner
-        .call("member_add", json!({"name": "Luan", "role": "viewer"}))
-        .await
-        .unwrap()["member"]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    owner
-        .call("member_assign", json!({"id": id, "node_id": node}))
-        .await
-        .unwrap();
+    let mut desktops = Vec::new();
+    for role in ["viewer", "operator"] {
+        let start = pair_start(&owner).await;
+        let dialer = Dialer::throwaway();
+        let node = dialer.node_id();
+        let l = dialer
+            .pair(&link_of(&start), "Atlas Desktop on luan")
+            .await
+            .unwrap();
+        // Unassigned it is the owner's: every scope a pairing gives.
+        assert_eq!(
+            super::dial::scopes_of(&l.read_device().await.unwrap()).len(),
+            5
+        );
+        let id = owner
+            .call("member_add", json!({"name": role, "role": role}))
+            .await
+            .unwrap()["member"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        owner
+            .call("member_assign", json!({"id": id, "node_id": node}))
+            .await
+            .unwrap();
+        let d = device_of(&owner, &node).await;
+        assert_eq!(
+            (d["kind"].as_str(), d["member"].as_str()),
+            (Some("desktop"), Some(id.as_str())),
+            "{d}"
+        );
+        desktops.push((role, l, node, dialer));
+    }
+    let coded = |e: anyhow::Error| {
+        e.downcast_ref::<atlas_core::progress::Coded>()
+            .expect("a coded refusal")
+            .clone()
+    };
 
-    let d = device_of(&owner, &node).await;
-    assert_eq!(d["kind"], "desktop");
-    assert_eq!(d["member"], id.as_str(), "{d}");
-
-    l.client.call("crewmate_list", json!({})).await.unwrap();
-    let e = l
-        .client
-        .call(
-            "crewmate_create",
-            json!({"name": "n", "role": "r", "agent": "claude"}),
-        )
-        .await
-        .unwrap_err();
-    let coded = e
-        .downcast_ref::<atlas_core::progress::Coded>()
-        .expect("a coded refusal");
-    assert!(
-        coded.code == "crew.member.forbidden" || coded.code == "device.forbidden",
-        "a viewer's desktop changed the crew: {coded:?}"
+    // The viewer's desktop reads the crew; a change is refused by its scopes, narrowed to the role's ceiling.
+    let (_, viewer, ..) = &desktops[0];
+    assert_eq!(
+        super::dial::scopes_of(&viewer.read_device().await.unwrap()),
+        ["read"]
     );
+    viewer
+        .client
+        .call("crewmate_list", json!({}))
+        .await
+        .unwrap();
+    let c = coded(
+        viewer
+            .client
+            .call(
+                "crewmate_create",
+                json!({"name": "n", "role": "r", "agent": "claude"}),
+            )
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(
+        (c.code, &c.args["scope"]),
+        ("device.forbidden", &json!("act")),
+        "{c:?}"
+    );
+
+    // The operator's desktop may act (its scopes allow `group_secret_delete`), and the role table refuses it by name.
+    let (_, operator, ..) = &desktops[1];
+    assert!(
+        super::dial::scopes_of(&operator.read_device().await.unwrap()).contains(&"act".to_string())
+    );
+    let c = coded(
+        operator
+            .client
+            .call("group_secret_delete", json!({"id": "g", "key": "K"}))
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(c.code, "crew.member.forbidden", "{c:?}");
+    assert_eq!(c.args["role"], "operator", "{c:?}");
+    assert_eq!(c.args["ability"], "secrets", "{c:?}");
+    assert!(c.message.contains("operator"), "{c:?}");
     owner.call("shutdown", json!({})).await.ok();
 }
 

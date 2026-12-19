@@ -4,12 +4,7 @@
  */
 import { hostCall } from "#lib/host.ts";
 import { messageOf } from "#lib/errors/report.ts";
-import {
-	DEFAULT_EXPIRY,
-	type Created,
-	type InviteRole,
-	inviteMessage,
-} from "#lib/crew/invite/invite.ts";
+import { DEFAULT_EXPIRY, type Created, type InviteRole, inviteMessage } from "#lib/crew/invite/invite.ts";
 
 /** One row of `member_list.roles`: what a role can and cannot do, as hostd's table says. */
 export interface RoleRow {

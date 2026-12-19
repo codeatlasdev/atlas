@@ -19,14 +19,79 @@ pub struct OpenReq {
 #[derive(Default)]
 pub struct Pending(Mutex<Vec<OpenReq>>);
 
+/// Invite links (`atlas://crew/join?...`, #1313) a launch or the system handed over, until the page has shown them: the
+/// same cold-start problem as paths, so the same queue and event shape (`open://invite`).
+#[derive(Default)]
+pub struct Links(Mutex<Vec<String>>);
+
+/// The scheme the app registers for invites (`bundle` Info.plist, the NSIS hook, the `.desktop` file).
+const INVITE_PREFIX: &str = "atlas://crew/join";
+
+/// Whether `arg` is a URL of the app's scheme: whatever it asks, it is no path.
+fn is_atlas_url(arg: &str) -> bool {
+    arg.get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("atlas://"))
+}
+
+/// Whether `arg` is an invite link: the one thing of the app's scheme that is not a path.
+pub fn is_invite_link(arg: &str) -> bool {
+    let n = INVITE_PREFIX.len();
+    arg.len() >= n
+        && arg.is_char_boundary(n)
+        && arg[..n].eq_ignore_ascii_case(INVITE_PREFIX)
+        && matches!(arg.as_bytes().get(n), None | Some(b'?' | b'/' | b'#'))
+}
+
+/// The invite links of a launch's arguments.
+pub fn links_from_argv(argv: &[String]) -> Vec<String> {
+    argv.iter()
+        .skip(1)
+        .filter(|a| is_invite_link(a))
+        .cloned()
+        .collect()
+}
+
+/// The invite links among the URLs macOS hands the app (`RunEvent::Opened`).
+#[cfg(any(target_os = "macos", test))]
+pub fn links_from_urls(urls: &[tauri::Url]) -> Vec<String> {
+    urls.iter()
+        .map(tauri::Url::as_str)
+        .filter(|u| is_invite_link(u))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Queue invite `links`, tell the page, and bring the window forward.
+pub fn open_links(app: &AppHandle, links: Vec<String>) {
+    if links.is_empty() {
+        return;
+    }
+    if let Some(p) = app.try_state::<Links>() {
+        p.0.lock().extend(links);
+    }
+    let _ = app.emit("open://invite", ());
+}
+
+/// The invite links the page has not shown yet (drains the queue).
+#[tauri::command]
+pub fn invite_links_pending(pending: tauri::State<'_, Links>) -> Vec<String> {
+    std::mem::take(&mut *pending.0.lock())
+}
+
 /// The paths a launch asked to open: every argv entry after the program name that is not a flag, made absolute
 /// against `cwd` (a second launch runs in its own directory, not the running app's).
 pub fn paths_from_argv(argv: &[String], cwd: &Path) -> Vec<OpenReq> {
     argv.iter()
         .skip(1)
-        .filter(|a| !a.starts_with('-') && !a.is_empty())
+        .filter(|a| !a.starts_with('-') && !a.is_empty() && !is_atlas_url(a))
         .map(|a| {
-            let p = Path::new(a);
+            // A file manager launching through `Exec=... %U` (the `.desktop` file, which also takes `atlas://` links) hands
+            // file:// URLs, not paths.
+            let from_url = a
+                .starts_with("file://")
+                .then(|| tauri::Url::parse(a).ok()?.to_file_path().ok())
+                .flatten();
+            let p = from_url.as_deref().unwrap_or_else(|| Path::new(a));
             let abs: PathBuf = if p.is_absolute() {
                 p.to_path_buf()
             } else {
@@ -95,6 +160,42 @@ mod tests {
 
     // Finder hands the app percent-encoded `file://` URLs; a path with a space or an accent must arrive decoded, and a
     // URL that is not a file (a link some app sent) must not become a path.
+    // `Exec=... %U` gives file:// URLs: they are the same paths.
+    #[cfg(unix)]
+    #[test]
+    fn file_urls_in_argv_are_the_paths_they_name() {
+        let got = paths_from_argv(
+            &argv(&["atlas-desktop", "file:///n/My%20Notes/a.md"]),
+            Path::new("/work"),
+        );
+        assert_eq!(got[0].path, "/n/My Notes/a.md");
+    }
+
+    // `atlas://crew/join?...` reaches the app as an argument (Windows, Linux) or a URL (macOS): it is an invite for the join
+    // sheet, never a path to open, and no other scheme is mistaken for one.
+    #[test]
+    fn an_invite_link_is_not_a_path_and_other_schemes_are_not_invites() {
+        let link = "atlas://crew/join?node=ab&invite=ABCDEFGHJKMNPQRS&v=1";
+        let args = argv(&[
+            "atlas-desktop",
+            link,
+            "/n/a.md",
+            "atlas://logs/api",
+            "ATLAS://CREW/JOIN?x=1",
+        ]);
+        assert_eq!(links_from_argv(&args), [link, "ATLAS://CREW/JOIN?x=1"]);
+        let paths = paths_from_argv(&args, Path::new("/work"));
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert!(paths[0].path.ends_with("a.md"));
+        assert!(
+            !is_invite_link("atlas://crew/joint?x=1"),
+            "a longer word is not the invite path"
+        );
+        let urls = [link, "https://example.com/join", "file:///n/a.md"]
+            .map(|u| tauri::Url::parse(u).unwrap());
+        assert_eq!(links_from_urls(&urls), [link]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn opened_urls_become_decoded_paths_and_other_schemes_are_dropped() {

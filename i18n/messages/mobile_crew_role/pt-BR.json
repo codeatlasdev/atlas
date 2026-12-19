@@ -1,0 +1,18 @@
+{
+	"mobile_crew_role_ability_answer": "responder cards e aprovações",
+	"mobile_crew_role_ability_budgets": "alterar ou aumentar um orçamento",
+	"mobile_crew_role_ability_bypass": "permitir Bypass ou Full bypass",
+	"mobile_crew_role_ability_computer": "usar terminais, arquivos e atualizações do servidor",
+	"mobile_crew_role_ability_crew": "gerenciar crewmates, grupos e automações",
+	"mobile_crew_role_ability_members": "gerenciar membros e seus dispositivos",
+	"mobile_crew_role_ability_mode": "alternar um crewmate entre Ask e Edits",
+	"mobile_crew_role_ability_policy": "alterar as regras sob as quais um crewmate trabalha",
+	"mobile_crew_role_ability_rails": "responder o que um rail ou uma proteção retém",
+	"mobile_crew_role_ability_secrets": "gerenciar segredos",
+	"mobile_crew_role_ability_see": "ver crewmates, tarefas e a auditoria",
+	"mobile_crew_role_ability_settings": "alterar as configurações do servidor",
+	"mobile_crew_role_ability_task": "iniciar e cancelar tarefas",
+	"mobile_crew_role_word_operator": "operador",
+	"mobile_crew_role_word_owner": "dono",
+	"mobile_crew_role_word_viewer": "visualizador"
+}

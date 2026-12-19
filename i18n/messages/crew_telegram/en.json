@@ -89,6 +89,7 @@
 	"crew_telegram_link_code_invalid": "Code not accepted: it is wrong or has expired.",
 	"crew_telegram_link_code_missing": "Send your link code: /start <code>",
 	"crew_telegram_linked": "Linked to {hostname}.",
+	"crew_telegram_member_joined": "{name} joined {server} as {role}",
 	"crew_telegram_more_held": "{text}\n\n+{others} more of the same were held for the quiet hours.",
 	"crew_telegram_more_in_window": [
 		{
@@ -123,6 +124,8 @@
 	"crew_telegram_refusal_gone": "This task is no longer waiting.",
 	"crew_telegram_refusal_overridden": "Overridden: the work is accepted.",
 	"crew_telegram_refusal_retrying": "Retrying with the reasons.",
+	"crew_telegram_role_operator": "operator",
+	"crew_telegram_role_viewer": "viewer",
 	"crew_telegram_task_done": "{name}: done\n\n{result}",
 	"crew_telegram_task_error": "Error: {error}",
 	"crew_telegram_task_failed": "{name}: failed: {error}",

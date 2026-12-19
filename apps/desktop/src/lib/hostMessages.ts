@@ -14,6 +14,7 @@ import type { Wire } from "#lib/hostText.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { scopeWords } from "#lib/crew/join/join.ts";
+import { memberAbility, memberRole } from "#lib/crew/people/roleText.ts";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
@@ -293,6 +294,33 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		}
 		case "crew.member.unknown":
 			return m.hostd_wire_member_unknown();
+		case "crew.invite.invalid":
+			return m.hostd_wire_invite_invalid();
+		case "crew.invite.expired":
+			return s("owner")
+				? m.hostd_wire_invite_expired_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_expired();
+		case "crew.invite.used":
+			return s("owner") ? m.hostd_wire_invite_used_owner({ owner: s("owner")! }) : m.hostd_wire_invite_used();
+		case "crew.invite.revoked":
+			return s("owner")
+				? m.hostd_wire_invite_revoked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_revoked();
+		case "crew.invite.locked":
+			return s("owner")
+				? m.hostd_wire_invite_locked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_locked();
+		case "crew.invite.not_found":
+			return m.hostd_wire_invite_not_found();
+		case "crew.invite.not_pending":
+			return m.hostd_wire_invite_not_pending();
+		case "crew.invite.github": {
+			const login = s("login");
+			if (login === undefined) return undefined;
+			return s("why") === "unknown"
+				? m.hostd_wire_invite_github_unknown({ login })
+				: m.hostd_wire_invite_github_unreachable({ login });
+		}
 		case "crew.member.not_found":
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
@@ -324,54 +352,6 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				default:
 					return undefined;
 			}
-		default:
-			return undefined;
-	}
-}
-
-/** A role of a crew server's member in words (`member_list.roles`); `undefined` for one this app does not know. */
-function memberRole(role: string | undefined): string | undefined {
-	switch (role) {
-		case "owner":
-			return m.hostd_member_role_owner();
-		case "operator":
-			return m.hostd_member_role_operator();
-		case "viewer":
-			return m.hostd_member_role_viewer();
-		default:
-			return undefined;
-	}
-}
-
-/** What an ability of `member_list.abilities` lets a role do, worded to follow "To". */
-function memberAbility(ability: string | undefined): string | undefined {
-	switch (ability) {
-		case "see":
-			return m.hostd_member_ability_see();
-		case "task":
-			return m.hostd_member_ability_task();
-		case "answer":
-			return m.hostd_member_ability_answer();
-		case "mode":
-			return m.hostd_member_ability_mode();
-		case "rails":
-			return m.hostd_member_ability_rails();
-		case "policy":
-			return m.hostd_member_ability_policy();
-		case "budgets":
-			return m.hostd_member_ability_budgets();
-		case "secrets":
-			return m.hostd_member_ability_secrets();
-		case "bypass":
-			return m.hostd_member_ability_bypass();
-		case "settings":
-			return m.hostd_member_ability_settings();
-		case "crew":
-			return m.hostd_member_ability_crew();
-		case "members":
-			return m.hostd_member_ability_members();
-		case "computer":
-			return m.hostd_member_ability_computer();
 		default:
 			return undefined;
 	}

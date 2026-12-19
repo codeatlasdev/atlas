@@ -1,0 +1,13 @@
+{
+	"page_join_after_install": "Instructions of the join page for someone who installs Atlas now.",
+	"page_join_description": "Meta description of the join page.",
+	"page_join_download": "Button of the join page that goes to the download page.",
+	"page_join_empty_body": "Body of the join page when the address has no invite.",
+	"page_join_empty_heading": "Heading of the join page when the address has no invite after the #.",
+	"page_join_heading": "Main heading of the join page when the link carries an invite.",
+	"page_join_lead": "Line under the heading of the join page.",
+	"page_join_no_app": "Label before the download button of the join page.",
+	"page_join_open": "Button of the join page that opens Atlas on the invite.",
+	"page_join_private": "Privacy note of the join page.",
+	"page_join_title": "Title of the join page (a link from an invite to a crew server)."
+}

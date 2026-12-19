@@ -114,3 +114,28 @@ test("a wrong code is worded by what the field holds: a pasted link says the lin
 	expect(f.failure.title).toBe("That code is wrong");
 	expect(f.failure.body).toContain("six digits");
 });
+
+test("an invite pasted here is read on the join sheet, not paired as a code, and the server's id goes with a typed code", async () => {
+	const { joinSheet } = await import("../invite/joinSheet.svelte.ts");
+	const keys: string[] = [];
+	const f = new JoinForm((k) => keys.push(k));
+	f.input = `atlas://crew/join?node=${NODE}&invite=ABCDEFGHJKMNPQRS&v=1`;
+	expect(f.canSubmit).toBe(true);
+	await f.submit();
+	expect(joinCalls).toEqual([]);
+	expect(joinSheet.open && joinSheet.link).toBe(f.input.trim());
+	expect(f.busy).toBe(false);
+	joinSheet.close();
+
+	// An invite's own code is told from the six digits, and needs the server's id like they do.
+	const g = new JoinForm(() => {});
+	g.input = "abcd-efgh-jkmn-pqrs";
+	expect(g.kind).toBe("invite_code");
+	expect(g.needsNode).toBe(true);
+	expect(g.canSubmit).toBe(false);
+	g.node = NODE;
+	expect(g.canSubmit).toBe(true);
+	await g.submit();
+	expect(joinSheet.node).toBe(NODE);
+	joinSheet.close();
+});

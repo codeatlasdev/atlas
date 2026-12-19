@@ -264,6 +264,10 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MemberSet { .. }
         | C::MemberRemove { .. }
         | C::MemberAssign { .. }
+        | C::InviteCreate { .. }
+        | C::InviteList {}
+        | C::InviteRenew { .. }
+        | C::InviteRevoke { .. }
         | C::CrewSettingsSet { .. } => Route::Refuse("lab hostd does not run crewmates"),
     }
 }

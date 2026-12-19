@@ -16,7 +16,7 @@
 //! Everything is optional; what is left out is [`Settings`]'s default, which is what hostd did before the section
 //! existed plus the two things it did not (failures push, parked cards and `ask_user` notify).
 //!
-//! * `channels`: per category (`done`, `quiet`, `failed`, `needs_you`, `budget`, `digest`) the channels that hear a
+//! * `channels`: per category (`done`, `quiet`, `failed`, `needs_you`, `budget`, `digest`, `people`) the channels that hear a
 //!   report: `telegram`, `push`. `[]` says nobody (the default of `quiet`). `needs_you` and `failed` keep at least one
 //!   channel: a decision or a failure nobody hears is a stuck crew.
 //! * `quiet_hours`: between `from` and `to` (`HH:MM` on the clock of `tz`, an IANA name, UTC when left out) the
@@ -175,7 +175,11 @@ impl Settings {
         match category {
             Category::Quiet => vec![],
             Category::Digest => vec![Channel::Telegram],
-            Category::Done | Category::Failed | Category::NeedsYou | Category::Budget => {
+            Category::Done
+            | Category::Failed
+            | Category::NeedsYou
+            | Category::Budget
+            | Category::People => {
                 vec![Channel::Telegram, Channel::Push]
             }
         }

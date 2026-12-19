@@ -112,6 +112,12 @@
   WriteRegStr HKCU "Software\Classes\Directory\Background\shell\AtlasDesktop" "" "Open with Atlas"
   WriteRegStr HKCU "Software\Classes\Directory\Background\shell\AtlasDesktop" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
   WriteRegStr HKCU "Software\Classes\Directory\Background\shell\AtlasDesktop\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%V$\""
+  ; atlas://crew/join?... opens the join sheet of a crew server invite (#1313). Per user, like the rest; the app acts on
+  ; that path only (crates/atlas-desktop/src/open_path.rs), whatever else an atlas:// link says.
+  WriteRegStr HKCU "Software\Classes\atlas" "" "URL:Atlas"
+  WriteRegStr HKCU "Software\Classes\atlas" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\atlas\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr HKCU "Software\Classes\atlas\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   ; Tell Explorer the associations changed (SHCNE_ASSOCCHANGED).
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
@@ -122,6 +128,7 @@
   DeleteRegKey HKCU "Software\Classes\AtlasDesktop.File"
   DeleteRegKey HKCU "Software\Classes\Directory\shell\AtlasDesktop"
   DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\AtlasDesktop"
+  DeleteRegKey HKCU "Software\Classes\atlas"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 

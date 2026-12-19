@@ -17,6 +17,9 @@ enum PushKind {
   /// A periodic summary of the crew.
   digest('digest'),
 
+  /// Someone joined the crew server with an invite (#1313).
+  memberJoined('member_joined'),
+
   /// A plain agent (omp, Claude Code, Codex) finished.
   agentDone('agent_done'),
 

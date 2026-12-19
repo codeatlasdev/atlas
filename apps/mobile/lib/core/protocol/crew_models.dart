@@ -235,6 +235,10 @@ const startGateCap = 'start_gate';
 /// The capability a crew server reports when a crewmate and its automations take `session: fresh | continue` (#1063).
 const crewSessionCap = 'crew_session';
 
+/// The capability a crew server reports when it also takes `session: per_subject`: one conversation per GitHub issue or
+/// pull request (#1323). A server without it refuses the word.
+const crewSessionSubjectCap = 'crew_session_subject';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,

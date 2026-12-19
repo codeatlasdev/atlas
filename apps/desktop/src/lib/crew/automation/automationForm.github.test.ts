@@ -128,3 +128,43 @@ describe("the rules of a GitHub automation", () => {
 		expect(f.valid).toBe(false);
 	});
 });
+
+// #1322: the new comment event and its window.
+describe("the new comment event of a GitHub automation", () => {
+	const fresh = () => {
+		const f = new AutomationForm();
+		f.kind = "github";
+		f.prompt = "p";
+		f.githubRepo = "o/r";
+		f.toggleGithubEvent("issue_comment", true);
+		return f;
+	};
+
+	test("sends the event, and the window only when one is typed", () => {
+		const f = fresh();
+		expect(f.toKind()).toEqual({ type: "github", repo: "o/r", events: ["issue_comment"] });
+		f.githubFollowDays = 30;
+		expect(f.toKind()).toEqual({ type: "github", repo: "o/r", events: ["issue_comment"], follow_days: 30 });
+	});
+
+	test("an edit shows the window hostd stored and hands it back", () => {
+		const f = new AutomationForm();
+		f.load(fixture.trigger);
+		expect(f.githubFollowDays).toBe(14);
+		expect(f.toKind()).toEqual(fixture.trigger.kind);
+	});
+
+	test("a window hostd would refuse cannot be saved, and an empty one is fine", () => {
+		const f = fresh();
+		expect(f.valid).toBe(true);
+		for (const bad of [-1, 366, 2.5]) {
+			f.githubFollowDays = bad;
+			expect(f.problem).toBe("follow_days");
+			expect(f.valid).toBe(false);
+		}
+		f.githubFollowDays = 0;
+		expect(f.valid).toBe(true);
+		f.githubFollowDays = null;
+		expect(f.valid).toBe(true);
+	});
+});

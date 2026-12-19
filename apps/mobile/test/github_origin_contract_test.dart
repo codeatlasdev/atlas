@@ -93,6 +93,42 @@ void main() {
     },
   );
 
+  // #1322: a reply with no mention on an issue the crewmate worked on, and the window it keeps listening.
+  test(
+    'a comment task keeps its kind and comment, and the window round-trips',
+    () {
+      final o = CrewmateTask.fromJson(
+        (fixture['comment_task'] as Map).cast<String, dynamic>(),
+      ).origin!;
+      expect(
+        (o.kind, o.number, o.commentId, o.branch),
+        ('issue_comment', 7, 101, null),
+      );
+
+      final kind = (fixture['trigger'] as Map)['kind'] as Map<String, dynamic>;
+      final draft = AutomationDraft(
+        Trigger(
+          id: 'gh',
+          kind: TriggerKind.fromJson(kind),
+          enabled: true,
+          prompt: 'p',
+        ),
+      );
+      expect(draft.githubFollowDays.text, '14');
+      expect(draft.buildKind().toJson()['follow_days'], 14);
+
+      draft.githubFollowDays.text = '30';
+      expect(draft.buildKind().toJson()['follow_days'], 30);
+      draft.githubFollowDays.text = '';
+      expect(draft.buildKind().toJson().containsKey('follow_days'), isFalse);
+      expect(draft.valid, isTrue);
+      for (final bad in ['366', '9999999999999999999']) {
+        draft.githubFollowDays.text = bad;
+        expect(draft.valid, isFalse, reason: bad);
+      }
+    },
+  );
+
   test('the new events read as sentences, not as raw keys', () {
     String d(List<String> e) =>
         describeTrigger(GithubTrigger(repo: 'o/r', events: e));
@@ -101,5 +137,9 @@ void main() {
     expect(d(['pr_review_comment']), 'When a PR gets a review comment in o/r');
     expect(d(['ci_passed']), 'When CI passes in o/r');
     expect(d(['pr_synchronize']), 'When commits are pushed to a PR in o/r');
+    expect(
+      d(['issue_comment']),
+      'When someone comments on an issue or PR in o/r',
+    );
   });
 }

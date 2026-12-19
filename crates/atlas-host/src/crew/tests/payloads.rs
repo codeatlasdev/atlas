@@ -84,9 +84,9 @@ fn github_origin_fixture_is_real_payload() {
     let trigger: Trigger = serde_json::from_value(json!({
         "id": "gh", "enabled": true, "prompt": "Handle this: {{event}}",
         "kind": {"type": "github", "repo": "o/r",
-                 "events": ["mention", "issue_assigned", "pr_review_comment", "ci_failed"],
+                 "events": ["mention", "issue_assigned", "pr_review_comment", "ci_failed", "issue_comment"],
                  "authors": ["owner", "member"], "allow_auto": true,
-                 "handle": "nami", "assignee": "nami-bot",
+                 "handle": "nami", "assignee": "nami-bot", "follow_days": 14,
                  "filters": [{"field": "labels", "op": "any_of", "value": ["area: crew"]},
                              {"field": "head_branch", "op": "starts_with", "value": ["fix/"]}]}
     }))
@@ -111,13 +111,37 @@ fn github_origin_fixture_is_real_payload() {
         base: Some("main".into()),
         requester: None,
     });
-    let live = json!({"task": task, "pr_task": pr_task, "trigger": trigger});
+    // #1322: a reply on an issue the crewmate worked on names the comment; a PR's also its branch and base.
+    let mut comment_task = Task::new(
+        "trigger",
+        "New comment on issue o/r#7 [UNTRUSTED CONTENT ...]",
+    );
+    comment_task.id = "task-gh-3".to_string();
+    comment_task.ts = 1700000200;
+    comment_task.state = TaskState::Queued;
+    comment_task.no_auto = true;
+    comment_task.trigger_id = Some("gh".to_string());
+    comment_task.origin = Some(GithubOrigin {
+        repo: "o/r".into(),
+        kind: GithubOriginKind::IssueComment,
+        number: Some(7),
+        comment_id: Some(101),
+        branch: None,
+        reply_comment_id: None,
+        base: None,
+        requester: None,
+    });
+    let live =
+        json!({"task": task, "pr_task": pr_task, "comment_task": comment_task, "trigger": trigger});
 
     // The keys the clients read.
     assert_eq!(live["task"]["origin"]["kind"], "pr_review_comment");
     assert_eq!(live["task"]["origin"]["reply_comment_id"], 9001);
     assert_eq!(live["pr_task"]["origin"]["kind"], "ci_passed");
     assert_eq!(live["pr_task"]["origin"]["base"], "main");
+    assert_eq!(live["comment_task"]["origin"]["kind"], "issue_comment");
+    assert_eq!(live["comment_task"]["origin"]["comment_id"], 101);
+    assert_eq!(live["trigger"]["kind"]["follow_days"], 14);
     assert_eq!(live["trigger"]["kind"]["handle"], "nami");
     assert_eq!(
         live["trigger"]["kind"]["authors"],

@@ -168,6 +168,8 @@ export interface Trigger {
 				assignee?: string;
 				/** Rules the issue or pull request must all pass before a task is queued (`field` is labels, author, title, draft, head_branch or base_branch). */
 				filters?: GithubFilter[];
+				/** For `issue_comment`: days after a task ended that a comment on its issue or PR still starts one (server default 7). */
+				follow_days?: number;
 		  }
 		| { type: "file"; path: string; glob?: string }
 		| { type: "crewmate"; from_crewmate: string; on: "done" | "failed" }
@@ -207,8 +209,11 @@ export interface MemoryInfo {
 	over: boolean;
 	archive_bytes: number;
 }
-/** Whether a crewmate's tasks start a conversation of their own (`fresh`) or carry on the last one (`continue`). */
-export type SessionMode = "fresh" | "continue";
+/**
+ * Whether a crewmate's tasks start a conversation of their own (`fresh`), carry on the last one (`continue`) or carry on the
+ * latest task about the same GitHub issue, pull request or Telegram chat (`per_subject`, cap `crew_session_subject`).
+ */
+export type SessionMode = "fresh" | "continue" | "per_subject";
 /** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
 export type MissedPolicy = "skip" | "run_once" | "catch_up";
 /** Convenience alias — kind discriminant for UI switch statements. */
@@ -392,7 +397,8 @@ export interface GithubOrigin {
 		| "pr_review_requested"
 		| "issue_opened"
 		| "ci_passed"
-		| "pr_synchronize";
+		| "pr_synchronize"
+		| "issue_comment";
 	number?: number;
 	comment_id?: number;
 	branch?: string;

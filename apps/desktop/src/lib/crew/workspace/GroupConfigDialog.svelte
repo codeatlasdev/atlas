@@ -326,7 +326,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 22px;
-		width: min(560px, 86vw);
+		/* The dialog is 480 px wide (kit `md`): a fixed 560 px body ran 100 px past its right edge. */
+		width: 100%;
+		max-width: 560px;
+		box-sizing: border-box;
 		max-height: 70vh;
 		overflow-y: auto;
 		padding: 2px 4px;
@@ -370,6 +373,9 @@
 	.field.compact {
 		width: 220px;
 		flex: none;
+		/* As tall as the small kit Selects in the rows around it. */
+		height: var(--ca-control-height-sm);
+		padding-block: 0;
 	}
 	.field[aria-invalid="true"] {
 		border-color: var(--ca-semantic-danger, var(--ca-semantic-warning));

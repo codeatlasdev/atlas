@@ -628,17 +628,36 @@ async fn forward(
 }
 
 /// Connect, waiting while the service is `starting` (up to `hold`) or for a short grace in any other state, so a
-/// request made during a restart reaches the new process instead of failing. A route marked `on_request` whose
+/// request made during a restart reaches the new process instead of failing. The grace counts from the last change
+/// of state the run reported: a service that turns `running` right after a connect was refused has not been given
+/// its chance yet, however long the request had already waited. A route marked `on_request` whose
 /// service the run has not started (`stopped`) is started first, and the request waits for it.
 async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
+    connect_waiting(route, ctx, || {
+        facts::state(&route.root, &route.service).map(|(s, _)| s)
+    })
+    .await
+}
+
+/// [`connect_held`] reading the service's state through `state`, so a test decides what the run reports and when.
+async fn connect_waiting(
+    route: &Route,
+    ctx: &Ctx,
+    mut state: impl FnMut() -> Option<String>,
+) -> io::Result<TcpStream> {
     let started = Instant::now();
     let mut waking = false;
     let mut limit = Some(CONNECT_FIRST);
+    let (mut seen, mut changed) = (None, started);
     loop {
         match connect(route.port, limit).await {
             Ok(s) => return Ok(s),
             Err(e) => {
-                let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
+                let state = state();
+                if seen.as_ref() != Some(&state) {
+                    changed = Instant::now();
+                    seen = Some(state.clone());
+                }
                 // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
                 if route.on_request && !waking && state.as_deref() == Some("stopped") {
                     waking = ctx
@@ -647,7 +666,13 @@ async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
                         .map_err(io::Error::other)?;
                 }
                 let starting = waking || state.as_deref() == Some("starting");
-                if started.elapsed() >= if starting { ctx.hold } else { GRACE } {
+                let waited = if starting {
+                    started.elapsed() >= ctx.hold
+                } else {
+                    // A service that keeps changing state cannot hold a request past `hold` either.
+                    changed.elapsed() >= GRACE || started.elapsed() >= ctx.hold
+                };
+                if waited {
                     return Err(e);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;

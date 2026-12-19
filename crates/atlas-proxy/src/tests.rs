@@ -649,6 +649,55 @@ async fn a_request_during_a_restart_waits_for_the_service_and_gets_its_answer() 
     );
 }
 
+// #1337: the run reports `running` the moment the service listens, which can be right after a connect failed. A
+// request that has waited past the grace must retry then, not answer 502 from a state that is already stale.
+#[tokio::test]
+async fn a_service_that_turns_running_after_a_failed_connect_is_retried_not_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let service = Reserved::new();
+    let port = service.port;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx {
+        routes: Routes::at(dir.path().to_path_buf(), alive),
+        port: 0,
+        hold: Duration::from_secs(20),
+        start: None,
+        asked: Mutex::default(),
+        tls: None,
+        lan: false,
+    };
+    let route = Route {
+        hostname: "api.shop.localhost".into(),
+        port,
+        root: root.path().to_path_buf(),
+        service: "api".into(),
+        owner: OWNER,
+        on_request: false,
+    };
+    let begun = Instant::now();
+    let listener = std::cell::RefCell::new(None);
+    // The run's view: `starting` for 1.5 s. The first read after that is the instant the service comes up: it
+    // listens and reports `running`, after the connect that has just been refused.
+    let state = || {
+        if begun.elapsed() < Duration::from_millis(1500) {
+            return Some("starting".to_string());
+        }
+        if listener.borrow().is_none() {
+            let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
+            l.set_nonblocking(true).unwrap();
+            *listener.borrow_mut() = Some(l);
+        }
+        Some("running".to_string())
+    };
+    let stream = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_waiting(&route, &ctx, state),
+    )
+    .await
+    .unwrap();
+    assert!(stream.is_ok(), "{:?}", stream.err());
+}
+
 // A service that is starting but never comes up still gets an answer when the hold runs out, naming the wait.
 #[tokio::test]
 async fn a_service_that_never_finishes_starting_gets_a_502_naming_the_wait() {

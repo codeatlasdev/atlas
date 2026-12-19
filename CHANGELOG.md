@@ -6,6 +6,9 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Proxy: a request during a restart no longer fails with a `502` when the service comes up just after a refused connection.** A request that has already waited more than a second gets a fresh grace each time the run reports a new state, still bounded by the 30 s hold ([#1337](https://github.com/codeatlasdev/atlas/issues/1337)). <!-- areas: runtime, cli -->
 - Bun is pinned in `.bun-version` (1.5.0): every CI step installs that version, `scripts/setup.sh` warns when your Bun differs, and the weekly toolchain report proposes a new Bun instead of adopting it. The desktop bundle budget no longer depends on which Bun is latest; it moved to 630.0 KiB because Bun 1.5.0 gzips the same bundle smaller, not because of code. <!-- areas: contributors -->
 
 ## [1.5.0-alpha.31] - 2026-12-17

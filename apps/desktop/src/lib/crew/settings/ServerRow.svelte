@@ -11,6 +11,7 @@
 	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
 	import { stagesOf } from "#lib/crew/access/updateStages.ts";
 	import { versionState } from "#lib/crew/access/serverVersion.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -84,49 +85,54 @@
 	const done = $derived(["updated", "rolledBack", "down", "failed"].includes(u.phase));
 	const elapsed = $derived(u.running ? Math.max(0, Math.floor((now - u.startedAt) / 1000)) : 0);
 
+	/** The address is set where the server's browsers are: its Resources section, on that row. */
 	function toAddress() {
-		const row = document.querySelector(`[data-setting="crew-browsers-${hostKey}"]`);
-		row?.scrollIntoView({ block: "center", behavior: "smooth" });
-		row?.querySelector<HTMLInputElement>("input")?.focus();
+		crewNav.openSettings({ hostKey, section: "resources", item: "crew-browsers" });
 	}
 </script>
 
-<Row id="crew-server-{hostKey}" label={m.crew_access_server_label()} description={why} stack>
+<Row id="crew-server-version" label={m.crew_access_server_label()} description={why}>
 	<div class="server" data-testid="crew-server">
-		<div class="line">
-			<span class="versions ca-selectable">
-				{u.version
-					? m.crew_access_server_versions({ server: u.version, app: appVersion ?? "…" })
-					: m.crew_access_server_versions_unknown({ app: appVersion ?? "…" })}
-			</span>
-			<span class="online" class:on={online}>
-				{online ? m.settings_agents_crew_status_online() : m.settings_agents_crew_status_offline()}
-			</span>
-			<span class="chip" data-state={ver}>
-				{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert size={11} />{/if}
-				{chip}
-			</span>
-			{#if u.running}
-				<Button size="sm" variant="ghost" onclick={() => (open = true)}>
-					<Spinner size={12} />
-					{m.crew_access_elapsed({ time: mmss(elapsed) })}
-				</Button>
-			{:else}
-				{#if ver === "behind" && appVersion}
-					<Button size="sm" disabled={!u.canRun} onclick={() => openSheet(false)}>
-						{m.crew_access_update_to({ version: appVersion })}
+		<dl class="facts">
+			<dt>{m.crew_access_label_server_version()}</dt>
+			<dd class="ca-selectable">{u.version ?? m.crew_access_version_unknown()}</dd>
+			<dt>{m.crew_access_label_app_version()}</dt>
+			<dd class="ca-selectable">{appVersion ?? "…"}</dd>
+			<dt>{m.crew_access_label_status()}</dt>
+			<dd class="status">
+				<span class="online" class:on={online}>
+					{online ? m.settings_agents_crew_status_online() : m.settings_agents_crew_status_offline()}
+				</span>
+				<span class="chip" data-state={ver}>
+					{#if ver === "current"}<Check size={11} />{:else if ver !== "behind"}<CircleAlert size={11} />{/if}
+					{chip}
+				</span>
+			</dd>
+		</dl>
+		{#if u.running || (ver === "behind" && appVersion) || u.previous || (online && !u.admin)}
+			<div class="actions">
+				{#if u.running}
+					<Button size="sm" variant="ghost" onclick={() => (open = true)}>
+						<Spinner size={12} />
+						{m.crew_access_elapsed({ time: mmss(elapsed) })}
 					</Button>
+				{:else}
+					{#if ver === "behind" && appVersion}
+						<Button size="sm" disabled={!u.canRun} onclick={() => openSheet(false)}>
+							{m.crew_access_update_to({ version: appVersion })}
+						</Button>
+					{/if}
+					{#if u.previous}
+						<Button size="sm" variant="ghost" disabled={!u.canRun} onclick={() => openSheet(true)}>
+							{m.crew_access_rollback_to({ version: u.previous })}
+						</Button>
+					{/if}
 				{/if}
-				{#if u.previous}
-					<Button size="sm" variant="ghost" disabled={!u.canRun} onclick={() => openSheet(true)}>
-						{m.crew_access_rollback_to({ version: u.previous })}
-					</Button>
+				{#if online && !u.admin}
+					<Button size="sm" variant="ghost" onclick={toAddress}>{m.crew_access_update_set_address()}</Button>
 				{/if}
-			{/if}
-			{#if online && !u.admin}
-				<Button size="sm" variant="ghost" onclick={toAddress}>{m.crew_access_update_set_address()}</Button>
-			{/if}
-		</div>
+			</div>
+		{/if}
 	</div>
 </Row>
 
@@ -233,18 +239,37 @@
 	.server {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-		width: 100%;
+		align-items: flex-end;
+		gap: 10px;
+		min-width: 260px;
 	}
-	.line {
+	/* Label and value, each on its line; the action sits under them in the row's control column. */
+	.facts {
+		margin: 0;
+		display: grid;
+		grid-template-columns: max-content max-content;
+		column-gap: 16px;
+		row-gap: 6px;
+		align-items: center;
+		font-size: 12.5px;
+	}
+	.facts dt {
+		color: var(--ca-text-secondary);
+	}
+	.facts dd {
+		margin: 0;
+		color: var(--ca-text-primary);
+	}
+	.status {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		flex-wrap: wrap;
+		gap: 8px;
 	}
-	.versions {
-		font-size: 12.5px;
-		color: var(--ca-text-primary);
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 8px;
 	}
 	.online {
 		font-size: 12px;

@@ -4,15 +4,20 @@
  * "click a crewmate" always shows that crewmate's chat whatever view was on screen.
  */
 import { crewView } from "#lib/crew/crewView.svelte.ts";
+import { serverSection, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 
 /** What a profile opens on: a field that gets the cursor, the look editor, or the project card. */
 export type ProfileFocus = "name" | "role" | "look" | "project";
 
-/** The main panel of the crew workspace besides the view switcher: a crewmate's profile, or the recruit flow. */
+/**
+ * The main panel of the crew workspace besides the view switcher: a crewmate's profile, the recruit flow, or one crew
+ * server's settings (`item` is the row a deep link or a search hit reveals).
+ */
 export type CrewPanel =
 	| { kind: "profile"; hostKey: string; crewmateId: string; focus?: ProfileFocus }
 	| { kind: "recruit"; hostKey?: string; project?: { name: string; path: string }; agent?: string }
+	| { kind: "settings"; hostKey: string; section: ServerSection; item?: string }
 	| null;
 
 class CrewNav {
@@ -41,6 +46,26 @@ class CrewNav {
 	/** Start recruiting a crewmate; nothing is created on the server until the person accepts the offer. */
 	openRecruit(seed: Omit<Extract<CrewPanel, { kind: "recruit" }>, "kind"> = {}): void {
 		this.panel = { kind: "recruit", ...seed };
+	}
+
+	/**
+	 * Show a crew server's settings page (one server at a time). Without a `hostKey` it is the server of the open
+	 * crewmate, else the first crew server that answers, else the first one; with no crew server nothing opens.
+	 */
+	openSettings(opts: { hostKey?: string; section?: string; item?: string } = {}): void {
+		const servers = crew.servers.filter((h) => h.key !== "");
+		const selected = crew.selected?.hostKey;
+		const hostKey =
+			opts.hostKey ??
+			servers.find((h) => h.key === selected)?.key ??
+			(servers.find((h) => crew.connOf(h) === "ok") ?? servers[0])?.key;
+		if (hostKey === undefined) return;
+		this.panel = { kind: "settings", hostKey, section: serverSection(opts.section), item: opts.item };
+	}
+
+	/** The row a settings page was asked to reveal has been shown: it is not revealed again. */
+	revealed(): void {
+		if (this.panel?.kind === "settings") this.panel.item = undefined;
 	}
 
 	closePanel(): void {

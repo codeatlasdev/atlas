@@ -23,7 +23,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button", "Spinner");
+await uiKit.useRealKit("Button", "Spinner", "Select", "NumberField");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: KnowledgeCard } = await import("./KnowledgeCard.svelte");
@@ -169,8 +169,14 @@ describe("the organization memory card", () => {
 
 	test("shows who may write where, from the policy hostd sent", async () => {
 		const t = await render();
-		const selects = [...t.querySelectorAll(".policy select")];
-		expect(selects.map((s) => s.value)).toEqual(["review", "review", "review", "allow"]);
+		// The kit's selects: each trigger shows the label of the mode hostd sent.
+		const modes = [...t.querySelectorAll('[data-setting="crew-knowledge-policy"] .ca-sel button')];
+		expect(modes.map((b) => b.textContent.trim())).toEqual([
+			"You approve first",
+			"You approve first",
+			"You approve first",
+			"Read at once",
+		]);
 	});
 
 	test("a server without organization memory shows no card at all", async () => {

@@ -51,6 +51,10 @@
 	import { m } from "#lib/i18n/m.ts";
 
 	let { children }: { children: Snippet } = $props();
+	// A crew server's settings page is part of the Crew workspace: a deep link or a search hit that names it goes there.
+	$effect(() => {
+		if (updates.crewServer) ws.appMode = "crew";
+	});
 	// Windows and Linux: no native title bar (app.html sets the class before first paint).
 	const customChrome = document.documentElement.classList.contains("custom-chrome");
 	// A tiling WM (Hyprland, Sway, i3) owns move, resize and close: no caption buttons there (#269).

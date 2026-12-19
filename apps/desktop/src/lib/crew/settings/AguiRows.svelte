@@ -2,7 +2,7 @@
      A server that has none of the commands (no `agui` cap) shows nothing. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Switch, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Checkbox, NumberField, Switch, TextField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import {
@@ -24,7 +24,7 @@
 	let endpoint = $state<AguiEndpoint | null>(null);
 	let busy = $state(false);
 	let bind = $state("");
-	let port = $state("");
+	let port = $state<number | null>(null);
 	let allowRemote = $state(false);
 	let name = $state("");
 	let act = $state(false);
@@ -35,7 +35,7 @@
 	function take(e: AguiEndpoint) {
 		endpoint = e;
 		bind = e.listener.bind;
-		port = String(e.listener.port);
+		port = e.listener.port;
 		allowRemote = e.listener.allowRemote;
 	}
 
@@ -62,7 +62,7 @@
 			take(
 				await setListener(hostKey, {
 					bind: bind.trim(),
-					port: Number(port),
+					port: port ?? 0,
 					allow_remote: allowRemote,
 				}),
 			),
@@ -89,11 +89,7 @@
 </script>
 
 {#if endpoint}
-	<Row
-		id="crew-agui-{hostKey}"
-		label={m.crew_agui_endpoint_title()}
-		description={m.crew_agui_endpoint_description()}
-	>
+	<Row id="crew-agui" label={m.crew_agui_endpoint_title()} description={m.crew_agui_endpoint_description()}>
 		<Switch
 			aria-label={m.crew_agui_endpoint_serve()}
 			checked={endpoint.listener.enabled}
@@ -102,7 +98,7 @@
 		/>
 	</Row>
 	<Row
-		id="crew-agui-listener-{hostKey}"
+		id="crew-agui-listener"
 		label={m.crew_agui_endpoint_address()}
 		description={m.crew_agui_endpoint_serve_hint()}
 		stack
@@ -115,32 +111,25 @@
 		{#snippet below()}
 			<div class="form">
 				<TextField bind:value={bind} aria-label={m.crew_agui_endpoint_address()} autocomplete="off" />
-				<TextField
+				<NumberField
 					bind:value={port}
-					type="number"
-					min="1"
-					max="65535"
-					aria-label={m.crew_agui_endpoint_port()}
+					min={1}
+					max={65535}
+					steppers={false}
+					label={m.crew_agui_endpoint_port()}
+					hideLabel
 				/>
 				<Button size="sm" onclick={apply} disabled={busy || !bind.trim() || !port}>
 					{m.crew_agui_endpoint_apply()}
 				</Button>
 			</div>
-			<label class="check">
-				<input type="checkbox" bind:checked={allowRemote} />
-				{m.crew_agui_endpoint_remote()}
-			</label>
+			<Checkbox bind:checked={allowRemote} label={m.crew_agui_endpoint_remote()} />
 			{#if !isLoopback(bind) || allowRemote}
 				<p class="warn" role="note">{m.crew_agui_endpoint_cleartext()}</p>
 			{/if}
 		{/snippet}
 	</Row>
-	<Row
-		id="crew-agui-tokens-{hostKey}"
-		label={m.crew_agui_tokens_title()}
-		description={m.crew_agui_tokens_hint()}
-		stack
-	>
+	<Row id="crew-agui-tokens" label={m.crew_agui_tokens_title()} description={m.crew_agui_tokens_hint()} stack>
 		{@const tokens = liveTokens(endpoint.tokens)}
 		{#if tokens.length === 0}
 			<span class="state muted">{m.crew_agui_tokens_none()}</span>
@@ -174,14 +163,13 @@
 					placeholder={m.crew_agui_token_name()}
 					aria-label={m.crew_agui_token_name()}
 				/>
-				<label class="check">
-					<input type="checkbox" bind:checked={act} />
-					{m.crew_agui_token_scope_act()}
-				</label>
-				<label class="check" title={m.crew_agui_token_trusted_hint()}>
-					<input type="checkbox" bind:checked={trusted} disabled={!act} />
-					{m.crew_agui_token_trusted()}
-				</label>
+				<Checkbox bind:checked={act} label={m.crew_agui_token_scope_act()} />
+				<Checkbox
+					bind:checked={trusted}
+					disabled={!act}
+					title={m.crew_agui_token_trusted_hint()}
+					label={m.crew_agui_token_trusted()}
+				/>
 				<Button size="sm" onclick={create} disabled={busy || !name.trim()}>
 					{m.crew_agui_token_create()}
 				</Button>
@@ -223,12 +211,6 @@
 	.t-name {
 		font-weight: 600;
 		font-size: 12.5px;
-	}
-	.check {
-		display: flex;
-		gap: 4px;
-		align-items: center;
-		font-size: 12px;
 	}
 	.warn {
 		margin: 6px 0 0;

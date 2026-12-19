@@ -33,7 +33,6 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { updates } from "#lib/stores/updates.svelte.ts";
 	import type { ProfileFocus } from "#lib/crew/workspace/navigate.svelte.ts";
 
 	let {
@@ -262,7 +261,7 @@
 					{crewmate}
 					{hostKey}
 					onautomations={() => openSettings("automations")}
-					onserver={() => updates.show("crew")}
+					onserver={(section) => crewNav.openSettings({ hostKey, section })}
 				/>
 			</div>
 		</div>

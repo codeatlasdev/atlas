@@ -2,7 +2,7 @@
      spent and nothing is applied: hostd plays the recording in a scratch copy of the crew and says which decisions the
      change would move (R11, #708). -->
 <script lang="ts">
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button, Select, TextArea, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate } from "#lib/crew.ts";
 	import {
@@ -16,9 +16,10 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { crewmate }: { crewmate: Crewmate } = $props();
+	/** `hostKey` is the crew server of `crewmate`; without it, the server of the open crewmate (the crewmate's own dialog). */
+	let { crewmate, hostKey: given }: { crewmate: Crewmate; hostKey?: string } = $props();
 
-	const hostKey = $derived(crew.selected?.hostKey ?? "");
+	const hostKey = $derived(given ?? crew.selected?.hostKey ?? "");
 	let replays = $state<Replay[]>([]);
 	let loaded = $state(false);
 	let picked = $state("");
@@ -63,27 +64,21 @@
 	{#if loaded && replays.length === 0}
 		<p class="row-hint">{m.crew_dry_run_no_recordings({ command: `atlas crew record ${crewmate.id} on` })}</p>
 	{:else}
-		<label class="field">
-			<span class="row-label">{m.crew_dry_run_recording()}</span>
-			<select class="field-select" bind:value={picked}>
-				{#each replays as r (r.ref)}
-					<option value={r.ref}>{r.ref}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="field">
-			<span class="row-label">{m.crew_dry_run_policy()}</span>
-			<textarea
-				class="field-input mono"
-				rows="7"
-				spellcheck="false"
-				bind:value={text}
-				aria-invalid={invalid}
-				placeholder={'{"scope": "crew", "rules": [ … ]}'}></textarea>
-			<span class="row-hint" class:warn={invalid}>
-				{invalid ? m.crew_dry_run_policy_invalid() : m.crew_dry_run_policy_hint()}
-			</span>
-		</label>
+		<Select
+			label={m.crew_dry_run_recording()}
+			bind:value={picked}
+			options={replays.map((r) => ({ value: r.ref, label: r.ref }))}
+		/>
+		<TextArea
+			class="policy"
+			label={m.crew_dry_run_policy()}
+			rows={7}
+			spellcheck={false}
+			bind:value={text}
+			error={invalid ? m.crew_dry_run_policy_invalid() : undefined}
+			description={invalid ? undefined : m.crew_dry_run_policy_hint()}
+			placeholder={'{"scope": "crew", "rules": [ … ]}'}
+		/>
 		<div>
 			<Button size="sm" disabled={running || !picked} onclick={() => void run()}>
 				{running ? m.crew_dry_run_running() : m.crew_dry_run_preview()}
@@ -111,15 +106,6 @@
 {/if}
 
 <style>
-	.field {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.mono {
-		font-family: var(--ca-font-mono, monospace);
-		font-size: 12px;
-	}
 	.steps {
 		list-style: none;
 		margin: 0;

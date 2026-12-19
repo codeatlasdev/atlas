@@ -366,6 +366,18 @@
 		background: none;
 		padding: 0;
 	}
+	/* The keycap is a label of this button: trim its line box to the caps and give the leading back on both sides, as the
+	   kit does for its own controls (base.css), and keep its edges equal. Else the label rides above or below the middle
+	   by a font-dependent half pixel, which the kit's optical-center audit reports. */
+	.jump :global(.ca-kbd) {
+		border-bottom-width: var(--ca-border-width);
+	}
+	@supports (text-box: trim-both cap alphabetic) {
+		.jump :global(.ca-kbd) {
+			text-box: trim-both cap alphabetic;
+			padding-block: 4px;
+		}
+	}
 	.list {
 		flex: 1;
 		overflow-y: auto;

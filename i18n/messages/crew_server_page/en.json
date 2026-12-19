@@ -14,6 +14,8 @@
 	"crew_server_page_escalation_add": "Add a person",
 	"crew_server_page_escalation_description": "When nobody answers a card or an approval in time, it goes to the next person below, and last to you. Off: it goes to everyone who can answer, at once.",
 	"crew_server_page_escalation_label": "Pass unanswered cards on",
+	"crew_server_page_escalation_member_note": "The owner changes this.",
+	"crew_server_page_escalation_member_note_hidden": "The owner changes this. Who is asked first is theirs to see.",
 	"crew_server_page_escalation_minutes": "Minutes before the next person",
 	"crew_server_page_escalation_nobody": "No operator to add yet. Add people in People.",
 	"crew_server_page_escalation_order": "Order they are asked in",

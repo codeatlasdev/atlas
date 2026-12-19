@@ -78,14 +78,27 @@ export function parsePeople(r: unknown): Person[] {
 
 const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
 
+/**
+ * What the row shows: the escalation, who is on the server, whether the caller is the owner (a member reads the wait and
+ * cannot change it), and whether the people could be read (a server from before #1357 lets only the owner list them).
+ */
 export async function loadEscalation(
 	hostKey: string,
-): Promise<{ escalation: Escalation | null; people: Person[] }> {
-	const [policy, people] = await Promise.all([
+): Promise<{ escalation: Escalation | null; people: Person[]; owner: boolean; peopleKnown: boolean }> {
+	const [policy, prefs, people] = await Promise.all([
 		hostCall("crew_policy_get", { ...route(hostKey), scope: "crew" }),
-		hostCall("member_list", route(hostKey)),
+		hostCall("member_prefs", route(hostKey)),
+		hostCall("member_list", route(hostKey)).then(
+			(r) => r,
+			() => null,
+		),
 	]);
-	return { escalation: escalationOf(parsePolicy(policy).notify), people: parsePeople(people) };
+	return {
+		escalation: escalationOf(parsePolicy(policy).notify),
+		people: parsePeople(people),
+		owner: parsePrefs(prefs).owner,
+		peopleKnown: people !== null,
+	};
 }
 
 /** Store `escalation` (`null`: none), keeping the rest of the file as it is now. */

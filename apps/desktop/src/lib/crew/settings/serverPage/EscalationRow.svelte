@@ -1,7 +1,7 @@
 <!-- Escalation of one crew server: a card or an approval nobody answered goes to the next person, and last to the owner. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, NumberField, Select, SortableList, Switch, toast } from "@codeatlasdev/ui";
+	import { IconButton, NumberField, Select, SortableList, Switch, toast } from "@codeatlasdev/ui";
 	import { X } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import {
@@ -24,6 +24,10 @@
 	let loadError = $state("");
 	let escalation = $state<Escalation | null>(null);
 	let people = $state<Person[]>([]);
+	/** A member reads the wait and the order and changes neither: the policy is the owner's. */
+	let owner = $state(true);
+	/** `false`: this server lets only the owner list the people, so a member cannot be shown who is asked. */
+	let peopleKnown = $state(true);
 	let busy = $state(false);
 
 	const candidates = $derived(askable(people));
@@ -38,7 +42,7 @@
 				available = Array.isArray(caps) && caps.includes("crew_channels");
 				if (!available) return;
 				try {
-					({ escalation, people } = await loadEscalation(hostKey));
+					({ escalation, people, owner, peopleKnown } = await loadEscalation(hostKey));
 				} catch (e) {
 					loadError = errText(e);
 				}
@@ -98,26 +102,42 @@
 		<Switch
 			aria-label={m.crew_server_page_escalation_switch()}
 			checked={escalation !== null}
-			disabled={busy}
+			disabled={busy || !owner}
 			onchange={(on) => void save(on ? { after_min: DEFAULT_AFTER_MIN, order: [] } : null)}
 		/>
 		{#snippet below()}
 			{#if escalation}
+				<div class="stack">
 				<div class="form">
 					<NumberField
 						size="sm"
 						value={escalation.after_min}
 						min={1}
 						max={MAX_AFTER_MIN}
-						width="140px"
+						width="220px"
 						label={m.crew_server_page_escalation_minutes()}
-						disabled={busy}
+						disabled={busy || !owner}
 						onchange={(v) => {
 							if (v !== null && escalation && v !== escalation.after_min)
 								void save({ ...escalation, order: escalation.order, after_min: v });
 						}}
 					/>
 				</div>
+				{#if !owner}
+					{#if peopleKnown && escalation.order.length > 0}
+						<ul class="readonly" aria-label={m.crew_server_page_escalation_order()}>
+							{#each escalation.order as id (id)}
+								<li class="person">
+									<span class="who">{named(id)}</span>
+									{#if skipped(id)}<span class="skipped">{m.crew_server_page_escalation_skipped()}</span>{/if}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					<p class="note">
+						{peopleKnown ? m.crew_server_page_escalation_member_note() : m.crew_server_page_escalation_member_note_hidden()}
+					</p>
+				{:else}
 				{#if escalation.order.length > 0}
 					<SortableList
 						variant="rows"
@@ -136,7 +156,7 @@
 							<div class="person">
 								<span class="who">{named(id)}</span>
 								{#if skipped(id)}<span class="skipped">{m.crew_server_page_escalation_skipped()}</span>{/if}
-								<Button
+								<IconButton
 									size="sm"
 									variant="ghost"
 									aria-label={m.crew_server_page_escalation_remove({ name: named(id) })}
@@ -144,7 +164,7 @@
 									onclick={() => void setOrder((escalation?.order ?? []).filter((x) => x !== id))}
 								>
 									<X size={14} aria-hidden="true" />
-								</Button>
+								</IconButton>
 							</div>
 						{/snippet}
 					</SortableList>
@@ -165,36 +185,48 @@
 					<p class="note">{m.crew_server_page_escalation_nobody()}</p>
 				{/if}
 				<p class="note">{m.crew_server_page_escalation_owner_last()}</p>
+				{/if}
+				</div>
 			{/if}
 		{/snippet}
 	</Row>
 {/if}
 
 <style>
-	.form {
+	/* One column, 12 px between its parts; the fields share one width (220 px), so the kit audit finds their edges aligned. */
+	.stack {
 		display: flex;
-		gap: 8px;
-		align-items: center;
-		margin: 4px 0;
+		flex-direction: column;
+		gap: var(--ca-space-3, 12px);
+		max-width: 420px;
 	}
+	.form,
 	.add {
 		width: 220px;
-		margin: 6px 0;
 	}
 	.person {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 	}
+	.readonly {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
 	.who {
 		flex: 1;
 	}
 	.skipped {
+		white-space: nowrap;
 		font-size: 12px;
 		color: var(--ca-color-text-muted, currentColor);
 	}
 	.note {
-		margin: 4px 0 0;
+		margin: 0;
 		font-size: 12px;
 		color: var(--ca-color-text-muted, currentColor);
 	}

@@ -14,6 +14,8 @@
 	"crew_server_page_escalation_add": "Adicionar uma pessoa",
 	"crew_server_page_escalation_description": "Quando ninguém responde a um card ou a uma aprovação a tempo, ele vai para a próxima pessoa abaixo e, por último, para você. Desligado: ele vai para todos que podem responder, ao mesmo tempo.",
 	"crew_server_page_escalation_label": "Passar adiante cards sem resposta",
+	"crew_server_page_escalation_member_note": "Quem muda isso é o dono.",
+	"crew_server_page_escalation_member_note_hidden": "Quem muda isso é o dono. Quem é chamado primeiro, só ele vê.",
 	"crew_server_page_escalation_minutes": "Minutos antes da próxima pessoa",
 	"crew_server_page_escalation_nobody": "Nenhum operador para adicionar ainda. Adicione pessoas em Pessoas.",
 	"crew_server_page_escalation_order": "Ordem em que são chamados",

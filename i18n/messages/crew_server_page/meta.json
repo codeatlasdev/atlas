@@ -14,6 +14,8 @@
 	"crew_server_page_escalation_add": "Accessible name of the select that adds a member to the escalation order",
 	"crew_server_page_escalation_description": "Row description of the escalation setting; the owner is asked last",
 	"crew_server_page_escalation_label": "Row label in the crew server page, Notifications: escalation of cards and approvals nobody answered",
+	"crew_server_page_escalation_member_note": "Under the escalation of a member: the wait and the order are read here and changed only by the owner",
+	"crew_server_page_escalation_member_note_hidden": "Under the escalation of a member on a server that lets only the owner list the people: the order is not shown",
 	"crew_server_page_escalation_minutes": "Accessible name of the number field: how long one person has before the card goes on",
 	"crew_server_page_escalation_nobody": "Shown in the escalation row when the server has no member who can answer cards",
 	"crew_server_page_escalation_order": "Accessible name of the list of people an unanswered card goes to, in order",

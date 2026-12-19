@@ -16,6 +16,8 @@ const PEOPLE = [
 	{ id: "m-cy", name: "Cy", role: "viewer", channels: { telegram: 1, push: 0 } },
 ];
 let members = PEOPLE;
+/** Who the caller is: the owner, or a member (`member_prefs.owner` false), who may or may not read `member_list`. */
+let caller = { owner: true, canListPeople: true };
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd?: string; args?: Record<string, unknown> } = {}) => {
 		if (cmd !== "host_call") return {};
@@ -27,7 +29,11 @@ tauriMock("@tauri-apps/api/core", () => ({
 			policy = { rules: args.rules, notify: args.notify };
 			return {};
 		}
-		if (a.cmd === "member_list") return { members };
+		if (a.cmd === "member_prefs") return { owner: caller.owner, notify: {}, follows: [] };
+		if (a.cmd === "member_list") {
+			if (!caller.canListPeople) throw "only the owner can manage members and their devices: your role on this crew is operator";
+			return { members };
+		}
 		return {};
 	},
 }));
@@ -35,6 +41,7 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../../test/uiKit.ts");
 await uiKit.useRealKit(
 	"Button",
+	"Button/IconButton",
 	"Select",
 	"Switch",
 	"NumberField",
@@ -52,6 +59,7 @@ let done: (() => void) | undefined;
 beforeEach(() => {
 	policy = { rules: [{ id: "keep-me" }], notify: { window_min: 3 } };
 	members = PEOPLE;
+	caller = { owner: true, canListPeople: true };
 });
 afterEach(() => {
 	done?.();
@@ -174,4 +182,39 @@ test("a server with nobody who can answer says so instead of offering an empty l
 	const t = await render();
 	expect(t.textContent).toContain("No operator to add yet.");
 	expect(t.querySelector(".add")).toBeNull();
+});
+
+test("a member sees the wait and cannot change it; a server that hides the people says the order is the owner's, with no error", async () => {
+	caller = { owner: false, canListPeople: false };
+	policy.notify.escalation = { after_min: 20, order: ["m-ana", "m-vic"] };
+	const t = await render();
+	expect(t.textContent).not.toContain("Couldn't read");
+	expect(t.querySelector('[data-setting="crew-escalation"] input').checked).toBe(true);
+	expect(t.querySelector('[data-setting="crew-escalation"] input').disabled).toBe(true);
+	expect(t.querySelector(".ca-nf__input").value).toBe("20");
+	expect(t.querySelector(".ca-nf__input").disabled).toBe(true);
+	expect(t.querySelector(".add")).toBeNull();
+	expect(t.querySelector("ul")).toBeNull();
+	expect(t.textContent).toContain("The owner changes this. Who is asked first is theirs to see.");
+	expect(calls.some((c) => c.cmd === "crew_policy_set")).toBe(false);
+});
+
+test("a member of a server that lets members read the people sees the order by name, with no way to edit it", async () => {
+	caller = { owner: false, canListPeople: true };
+	policy.notify.escalation = { after_min: 15, order: ["m-ana", "m-vic", "m-bo"] };
+	const t = await render();
+	expect(order(t)).toEqual(["Ana", "Vic", "Bo"]);
+	expect(t.querySelector(".skipped").textContent).toBe("Skipped: no channel linked");
+	expect(t.querySelector(".add")).toBeNull();
+	expect(byLabel(t, "button", /Remove|Reorder|More actions/i)).toBeUndefined();
+	expect(t.textContent).toContain("The owner changes this.");
+	expect(t.textContent).not.toContain("Who is asked first is theirs to see.");
+});
+
+test("a member of a server with no escalation sees that cards go to everyone who can answer", async () => {
+	caller = { owner: false, canListPeople: false };
+	const t = await render();
+	expect(t.querySelector('[data-setting="crew-escalation"] input').checked).toBe(false);
+	expect(t.querySelector('[data-setting="crew-escalation"] input').disabled).toBe(true);
+	expect(t.querySelector(".ca-nf__input")).toBeNull();
 });

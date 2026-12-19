@@ -21,7 +21,7 @@
 
 {#if status?.isolated}
 	<Row
-		id="crew-toolchain-{hostKey}"
+		id="crew-toolchain"
 		label={m.crew_settings_toolchain_row_label()}
 		description={m.crew_settings_toolchain_row_description()}
 		stack

@@ -60,6 +60,8 @@
 	"settings_agents_crew_enabled": "Ativado",
 	"settings_agents_crew_memory_hint": "Os limites de memória dos agentes que podem rodar ao mesmo tempo, somados, ao lado da memória deste servidor.",
 	"settings_agents_crew_memory_label": "Limites de memória dos agentes",
+	"settings_agents_crew_memory_none": "Nenhum crewmate tem limite de memória",
+	"settings_agents_crew_memory_none_of": "Nenhum crewmate tem limite de memória. O servidor tem {total}.",
 	"settings_agents_crew_memory_over": "Mais do que o servidor tem. Os limites são por agente, então um agente fora de controle ainda é parado sozinho, mas agentes que crescem juntos podem levar o servidor ao swap ou a uma morte por falta de memória. Reduza um limite ou o número de agentes.",
 	"settings_agents_crew_memory_sum": "{sum} de {total}",
 	"settings_agents_crew_memory_sum_only": "{sum}",
@@ -67,12 +69,12 @@
 	"settings_agents_crew_onboarding": "Onboarding",
 	"settings_agents_crew_open_workspace": "Abrir workspace do crew",
 	"settings_agents_crew_pause_hint_paused": "Nada roda neste servidor: as tarefas da fila esperam e as automações são ignoradas.",
-	"settings_agents_crew_pause_hint_running": "Cancela todas as tarefas em execução e segura as filas até você retomar.",
+	"settings_agents_crew_pause_hint_running": "Cancela todas as tarefas em execução neste servidor e segura as filas dele até você retomar. Os outros servidores continuam rodando.",
 	"settings_agents_crew_pause_label": "Pausar o crew",
 	"settings_agents_crew_phones_empty": "Nenhum ainda",
 	"settings_agents_crew_remove_confirm": "Remover \"{name}\"? Os crewmates deste servidor deixam de ser gerenciados daqui.",
 	"settings_agents_crew_remove_hint": "Deixa de gerenciar os crewmates deste servidor.",
-	"settings_agents_crew_remove_server": "Remover crew server",
+	"settings_agents_crew_remove_server": "Remover deste computador",
 	"settings_agents_crew_removed": "{name} removido",
 	"settings_agents_crew_replay": "Repetir",
 	"settings_agents_crew_replay_description": "Mostra a introdução do Atlas Crew de novo, desde o primeiro passo.",
@@ -82,7 +84,6 @@
 	"settings_agents_crew_summary_model": "Modelo de resumo",
 	"settings_agents_crew_target": "Destino SSH",
 	"settings_agents_crew_target_description": "Rode `atlas crew install user@host` primeiro e depois adicione o servidor aqui.",
-	"settings_agents_crew_title": "Atlas Crew",
 	"settings_agents_mobile_description": [
 		{
 			"declarations": [

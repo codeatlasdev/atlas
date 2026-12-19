@@ -7,6 +7,7 @@
  */
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
+import { m } from "#lib/i18n/m.ts";
 import { deviceTitle, secondsLeft, type Device, type PairStart } from "#lib/settings/mobile.ts";
 import { inherits, livePhones, newcomer } from "./devices.ts";
 
@@ -49,7 +50,10 @@ export class CrewDevices {
 	async load() {
 		try {
 			const before = new Set(this.phones.map((d) => d.node_id));
-			const next = (await hostCall<{ devices: Device[] }>("mobile_devices", { host: this.hostKey })).devices;
+			const reply = await hostCall<{ devices?: Device[] }>("mobile_devices", { host: this.hostKey });
+			// A reply with no list (a server too old, or answering something else) is a failed read, never "no phones".
+			if (!Array.isArray(reply?.devices)) throw m.crew_access_bad_list();
+			const next = reply.devices;
 			const gained = this.loaded && this.pairing ? newcomer(before, next) : undefined;
 			this.all = next;
 			this.error = null;

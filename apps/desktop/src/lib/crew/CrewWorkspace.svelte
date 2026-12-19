@@ -54,6 +54,16 @@
 		untrack(() => crewNav.closePanel());
 	});
 
+	// A deep link or a search hit of Settings that names a crew server's page (`updates.openCrewServer`): shown here.
+	$effect(() => {
+		const request = updates.crewServer;
+		if (!request) return;
+		untrack(() => {
+			updates.crewServer = null;
+			crewNav.openSettings(request);
+		});
+	});
+
 	let catalogOpen = $state(false);
 	let catalogDetail = $state<string | null>(null);
 	// Once opened it stays mounted, so closing animates; before that its code and messages are not loaded.
@@ -114,6 +124,7 @@
 		const open = crew.selectedCrewmate;
 		const sel = crew.selected;
 		const reachable = crew.servers.find((h) => isCrewServerKey(h.key) && crew.connOf(h) === "ok");
+		const hasServer = crew.servers.some((h) => h.key !== "");
 		const cmds: PaletteCommand[] = [
 			{
 				id: "new",
@@ -127,7 +138,7 @@
 				id: "new-group",
 				name: m.crew_workspace_sidebar_new_group(),
 				icon: FolderPlus,
-				run: () => void newGroup(reachable.key),
+				run: () => void newGroup(),
 			});
 		if (open && sel) {
 			cmds.push(
@@ -182,7 +193,8 @@
 				id: "settings",
 				name: m.crew_workspace_sidebar_footer_crew_server_settings(),
 				icon: Settings,
-				run: () => updates.show("crew"),
+				// With no crew server there is no page: the app settings are where one is added.
+				run: () => (hasServer ? crewNav.openSettings() : updates.show("crew")),
 			},
 			{
 				id: "shortcuts",
@@ -215,7 +227,7 @@
 	<CrewSidebar
 		hidden={crewView.value === "board"}
 		onintegrations={openCatalog}
-		onsettings={() => updates.show("crew")}
+		onsettings={(hostKey) => crewNav.openSettings({ hostKey })}
 		onhelp={() => (crewOnboarding.open = true)}
 	/>
 
@@ -241,6 +253,12 @@
 			<Lazy
 				load={() => import("#lib/crew/recruit/RecruitPanel.svelte")}
 				props={{ seed: crewNav.panel, onclose: () => crewNav.closePanel() }}
+			/>
+		{:else if crewNav.panel?.kind === "settings"}
+			<!-- One crew server's settings, a page of the workspace (the footer menu, the palette and Settings search open it). -->
+			<Lazy
+				load={() => import("#lib/crew/settings/serverPage/ServerSettingsPage.svelte")}
+				props={{ panel: crewNav.panel }}
 			/>
 		{:else if crewView.value === "board"}
 			<CrewBoard />

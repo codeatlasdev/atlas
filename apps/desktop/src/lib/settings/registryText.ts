@@ -72,6 +72,10 @@ export const CATEGORY_TEXT: Readonly<Record<string, Text>> = {
 		label: () => m.settings_registry_crew_label(),
 		description: () => m.settings_registry_crew_description(),
 	},
+	"crew-server": {
+		label: () => m.crew_workspace_sidebar_footer_crew_server_settings(),
+		description: () => m.settings_registry_crew_server_description(),
+	},
 };
 
 /** Tab text by `<category>/<tab>`. */
@@ -99,6 +103,42 @@ export const PAGE_TEXT: Readonly<Record<string, Text>> = {
 	"integrations/mobile": {
 		label: () => m.settings_registry_integrations_tab_mobile_label(),
 		description: () => m.settings_registry_integrations_tab_mobile_description(),
+	},
+	"crew-server/overview": {
+		label: () => m.settings_registry_crew_server_tab_overview_label(),
+		description: () => m.settings_registry_crew_server_tab_overview_description(),
+	},
+	"crew-server/permissions": {
+		label: () => m.settings_registry_crew_server_tab_permissions_label(),
+		description: () => m.settings_registry_crew_server_tab_permissions_description(),
+	},
+	"crew-server/agents": {
+		label: () => m.settings_registry_crew_server_tab_agents_label(),
+		description: () => m.settings_registry_crew_server_tab_agents_description(),
+	},
+	"crew-server/integrations": {
+		label: () => m.settings_registry_crew_server_tab_integrations_label(),
+		description: () => m.settings_registry_crew_server_tab_integrations_description(),
+	},
+	"crew-server/notifications": {
+		label: () => m.settings_registry_crew_server_tab_notifications_label(),
+		description: () => m.settings_registry_crew_server_tab_notifications_description(),
+	},
+	"crew-server/resources": {
+		label: () => m.settings_registry_crew_server_tab_resources_label(),
+		description: () => m.settings_registry_crew_server_tab_resources_description(),
+	},
+	"crew-server/voice": {
+		label: () => m.settings_registry_crew_server_tab_voice_label(),
+		description: () => m.settings_registry_crew_server_tab_voice_description(),
+	},
+	"crew-server/knowledge": {
+		label: () => m.settings_registry_crew_server_tab_knowledge_label(),
+		description: () => m.settings_registry_crew_server_tab_knowledge_description(),
+	},
+	"crew-server/devices": {
+		label: () => m.settings_registry_crew_server_tab_devices_label(),
+		description: () => m.settings_registry_crew_server_tab_devices_description(),
 	},
 };
 
@@ -148,11 +188,28 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"integrations#3#0": () => m.settings_registry_integrations_group_pairing(),
 	"integrations#3#1": () => m.settings_registry_integrations_group_devices(),
 	"crew#0#0": () => m.settings_registry_crew_group_crew_servers(),
-	"crew#0#1": () => m.settings_registry_crew_group_github(),
-	"crew#0#2": () => m.crew_settings_behaviour_card_short_replies(),
+	"crew#0#1": () => m.settings_agents_crew_add_server(),
+	"crew#0#2": () => m.settings_registry_crew_group_github(),
 	"crew#0#3": () => m.crew_voice_settings_title(),
 	"crew#0#4": () => m.crew_settings_celebrations_title(),
 	"crew#0#5": () => m.settings_agents_crew_onboarding(),
+	"crew-server#0#0": () => m.settings_registry_crew_server_group_status(),
+	"crew-server#0#1": () => m.settings_registry_crew_server_group_danger(),
+	"crew-server#1#0": () => m.settings_registry_crew_server_group_new_crewmates(),
+	"crew-server#2#0": () => m.settings_registry_crew_server_group_engines(),
+	"crew-server#2#1": () => m.crew_settings_behaviour_card_short_replies(),
+	"crew-server#2#2": () => m.crew_settings_engine_section_custom_provider(),
+	"crew-server#3#0": () => m.settings_registry_crew_server_group_github_app(),
+	"crew-server#3#1": () => m.settings_registry_crew_server_group_channels(),
+	"crew-server#3#2": () => m.crew_capabilities_servers_title(),
+	"crew-server#4#0": () => m.settings_registry_crew_server_group_digests(),
+	"crew-server#5#0": () => m.settings_registry_crew_server_group_limits(),
+	"crew-server#5#1": () => m.settings_registry_crew_server_group_environment(),
+	"crew-server#6#0": () => m.crew_voice_settings_title(),
+	"crew-server#7#0": () => m.crew_knowledge_title(),
+	"crew-server#7#1": () => m.settings_registry_crew_server_group_audit(),
+	"crew-server#7#2": () => m.crew_dry_run_title(),
+	"crew-server#8#0": () => m.crew_access_devices_title(),
 };
 
 /** Row text by row id. */
@@ -847,6 +904,11 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		keywords:
 			"revoke unpair rename activity last seen permissions scopes terminal approve celulares pareados revogar desparear renomear atividade permissões",
 	},
+	"crew-servers": {
+		label: m.settings_registry_crew_group_crew_servers,
+		description: m.settings_registry_crew_servers_description,
+		keywords: "server list open settings servidor lista configurações abrir",
+	},
 	"crew-add": {
 		label: m.crew_onboarding_primary_add_crew_server,
 		description: m.settings_registry_crew_crew_add_description,
@@ -856,11 +918,6 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		label: m.settings_registry_crew_group_github,
 		description: m.settings_registry_crew_crew_github_description,
 		keywords: "git private repo token oauth pat github repositório privado",
-	},
-	"short-replies": {
-		label: m.crew_settings_behaviour_card_short_replies,
-		description: m.settings_registry_crew_short_replies_description,
-		keywords: "summary compact ai model cheap resumo respostas curtas modelo barato",
 	},
 	"crew-dictation-key": {
 		label: m.crew_voice_key,
@@ -878,6 +935,173 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		label: m.settings_agents_crew_replay_onboarding,
 		description: m.settings_agents_crew_replay_description,
 		keywords: "onboarding intro tour crew atlas crew introdução rever repetir",
+	},
+	// The rows of a crew server's own page (`crew-server`): the same ids serve every server, the page knows which.
+	"crew-server-version": {
+		label: m.crew_access_server_label,
+		description: m.settings_registry_crew_server_version_description,
+		keywords: "version update upgrade rollback atualizar atualização versão reverter",
+	},
+	"crew-paused": {
+		label: m.settings_agents_crew_pause_label,
+		description: m.settings_agents_crew_pause_hint_running,
+		keywords: "pause resume stop kill switch halt pausar retomar parar",
+	},
+	"crew-remove": {
+		label: m.settings_agents_crew_remove_server,
+		description: m.settings_agents_crew_remove_hint,
+		keywords: "delete forget disconnect server excluir esquecer desconectar servidor",
+	},
+	"crew-default-mode": {
+		label: m.crew_permission_default_label,
+		description: m.crew_permission_default_hint,
+		keywords: "permission mode ask accept edits bypass approval default permissão modo aprovação padrão",
+	},
+	"crew-allow-bypass": {
+		label: m.crew_permission_allow_bypass_label,
+		description: m.crew_permission_allow_bypass_hint,
+		keywords: "permission bypass approval auto permissão aprovação",
+	},
+	"crew-allow-full-bypass": {
+		label: m.fullbypass_allow_label,
+		description: m.fullbypass_allow_hint,
+		keywords: "permission full bypass approval danger permissão aprovação perigo",
+	},
+	"crew-policy": {
+		label: m.settings_registry_crew_server_policy_label,
+		description: m.settings_registry_crew_server_policy_description,
+		keywords: "policy rules guide docs política regras guia documentação",
+	},
+	"crew-engines": {
+		label: m.settings_agents_crew_agents,
+		description: m.settings_registry_crew_server_engines_description,
+		keywords: "engine agent sign in login claude codex omp motor agente entrar",
+	},
+	"short-replies": {
+		label: m.crew_settings_behaviour_card_short_replies,
+		description: m.settings_registry_crew_short_replies_description,
+		keywords: "summary compact ai model cheap resumo respostas curtas modelo barato",
+	},
+	"crew-provider": {
+		label: m.crew_settings_engine_section_custom_provider,
+		description: m.settings_registry_crew_server_provider_description,
+		keywords: "model provider openai compatible api base url key modelo provedor chave",
+	},
+	"crew-github-app": {
+		label: m.crew_github_app_title,
+		description: m.settings_registry_crew_server_github_app_description,
+		keywords:
+			"github app webhook installation private repo pull request aplicativo instalação repositório privado",
+	},
+	"crew-github-webhook": {
+		label: m.crew_github_app_webhook_title,
+		description: m.crew_github_app_webhook_hint,
+		keywords: "github webhook events secret eventos segredo",
+	},
+	"crew-telegram": {
+		label: m.crew_settings_telegram_row_telegram,
+		description: m.crew_settings_telegram_row_task_results_and_allow_deny,
+		keywords: "telegram bot botfather chat notify approve notificar aprovar",
+	},
+	"crew-agui": {
+		label: m.crew_agui_endpoint_title,
+		description: m.crew_agui_endpoint_description,
+		keywords: "ag-ui agui endpoint protocol sse http api ponto de acesso protocolo",
+	},
+	"crew-agui-listener": {
+		label: m.crew_agui_endpoint_address,
+		description: m.crew_agui_endpoint_serve_hint,
+		keywords: "ag-ui agui listen address port bind loopback remote endereço porta",
+	},
+	"crew-agui-tokens": {
+		label: m.crew_agui_tokens_title,
+		description: m.crew_agui_tokens_hint,
+		keywords: "ag-ui agui token key create revoke chave criar revogar",
+	},
+	"crew-capability-servers": {
+		label: m.crew_capabilities_owner_label,
+		description: m.crew_capabilities_owner_hint,
+		keywords: "mcp capability tool server external plugins ferramentas servidor externo",
+	},
+	"crew-digest": {
+		label: m.crew_digest_label,
+		description: m.crew_digest_description,
+		keywords: "digest report summary daily weekly email telegram resumo relatório diário semanal",
+	},
+	"crew-memory-budget": {
+		label: m.settings_agents_crew_memory_label,
+		description: m.settings_agents_crew_memory_hint,
+		keywords: "memory ram limit budget cap oom memória limite orçamento",
+	},
+	"crew-resources-cpu": {
+		label: m.crew_resources_cpu_label,
+		description: m.crew_resources_cpu_hint,
+		keywords: "cpu cores limit throttle processor limite núcleos processador",
+	},
+	"crew-resources-io": {
+		label: m.crew_resources_io_label,
+		description: m.crew_resources_io_hint,
+		keywords: "disk io read write limit throttle disco leitura escrita limite",
+	},
+	"crew-resources-heavy": {
+		label: m.crew_resources_heavy_label,
+		description: m.settings_registry_crew_server_heavy_description,
+		keywords: "heavy build test queue hold slot pesado fila espera",
+	},
+	"crew-browsers": {
+		label: m.crew_settings_browsers_row_screenshots_for_ui_work,
+		description: m.crew_settings_browsers_row_why,
+		keywords: "browser screenshot chrome chromium ui capture navegador captura",
+	},
+	"crew-toolchain": {
+		label: m.crew_settings_toolchain_row_label,
+		description: m.crew_settings_toolchain_row_description,
+		keywords: "toolchain rust node bun go python install sync ferramentas instalar",
+	},
+	"crew-voice": {
+		label: m.crew_voice_settings_status,
+		description: m.crew_voice_settings_status_hint,
+		keywords: "voice dictation speech whisper engine microphone voz ditado fala motor",
+	},
+	"crew-voice-switch": {
+		label: m.crew_voice_switch,
+		description: m.crew_voice_switch_hint,
+		keywords: "voice dictation speech on off enable voz ditado ligar desligar",
+	},
+	"crew-knowledge": {
+		label: m.crew_knowledge_title,
+		description: m.crew_knowledge_description,
+		keywords: "organization memory knowledge records facts conflicts memória organização conhecimento fatos",
+	},
+	"crew-knowledge-add": {
+		label: m.crew_knowledge_add_title,
+		description: m.settings_registry_crew_server_knowledge_add_description,
+		keywords: "organization memory add fact record scope memória adicionar fato escopo",
+	},
+	"crew-knowledge-policy": {
+		label: m.crew_knowledge_policy_label,
+		description: m.crew_knowledge_policy_hint,
+		keywords: "organization memory policy retention expire política retenção expirar",
+	},
+	"crew-audit": {
+		label: m.settings_registry_crew_server_audit_label,
+		description: m.settings_registry_crew_server_audit_description,
+		keywords: "audit log history chain verify tamper who did auditoria histórico cadeia verificar quem fez",
+	},
+	"crew-dry-run": {
+		label: m.crew_dry_run_title,
+		description: m.settings_registry_crew_server_dry_run_description,
+		keywords: "dry run preview rehearse policy change recording simulação prévia ensaio política gravação",
+	},
+	"crew-devices": {
+		label: m.crew_access_devices_title,
+		description: m.settings_registry_crew_server_devices_description,
+		keywords: "devices phone desktop paired iroh sign out revoke dispositivos celular pareados sair revogar",
+	},
+	"crew-devices-actions": {
+		label: m.crew_access_add_device,
+		description: m.settings_registry_crew_server_add_device_description,
+		keywords: "pair phone desktop qr code add device parear celular código adicionar dispositivo",
 	},
 	...Object.fromEntries(
 		SOUND_CATEGORIES.map((c): [string, ItemText] => [

@@ -66,7 +66,7 @@
 {#if crew.servers.find((h) => h.key === hostKey)?.capabilitiesCap}
 	<Group title={m.crew_capabilities_servers_title()}>
 		<Row
-			id="crew-capability-servers-{hostKey}"
+			id="crew-capability-servers"
 			label={m.crew_capabilities_owner_label()}
 			description={m.crew_capabilities_owner_hint()}
 		>

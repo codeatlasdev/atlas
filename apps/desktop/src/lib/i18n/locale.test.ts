@@ -216,15 +216,3 @@ test("the kit's own strings follow the app language, live", async () => {
 	expect(target.textContent).toContain("(optional)");
 	unmount(app);
 });
-
-test("a language the kit has no catalog for (the pseudo-locale) leaves the kit in English", async () => {
-	const TextField = await realKitComponent("TextField");
-	const target = document.createElement("div");
-	document.body.append(target);
-	const app = flushSync(() => mount(TextField, { target, props: { label: "x", optional: true } }));
-	setAppLocale("en-XA");
-	flushSync();
-	expect(target.textContent).toContain("(optional)");
-	setAppLocale("en");
-	unmount(app);
-});

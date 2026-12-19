@@ -173,7 +173,7 @@ class _PeopleState extends ConsumerState<_People> {
     if (left) navigator.maybePop();
   }
 
-  Future<void> _copyLink(PendingInvite i) async {
+  Future<void> _copyLink(InviteRecord i) async {
     final l = context.l10n;
     await _run(i.id, () async {
       final link = await renewInviteLink(ref, widget.device, i.id);
@@ -181,7 +181,7 @@ class _PeopleState extends ConsumerState<_People> {
     }, l.mobile_crew_people_invite_copied);
   }
 
-  Future<void> _revokeInvite(PendingInvite i) async {
+  Future<void> _revokeInvite(InviteRecord i) async {
     final l = context.l10n;
     if (!await _confirm(
       l.mobile_crew_people_invite_revoke_confirm,
@@ -206,7 +206,7 @@ class _PeopleState extends ConsumerState<_People> {
     final canInvite = owner && (info?.hasInvites ?? false);
     final invites = owner
         ? ref.watch(crewInvitesProvider(widget.device))
-        : const AsyncData<List<PendingInvite>>([]);
+        : const AsyncData<List<InviteRecord>>([]);
     final alone = owner && _p.members.length == 1;
     final body = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: c.muted, height: 1.4);
@@ -526,7 +526,7 @@ class _InviteCard extends StatelessWidget {
     required this.onCopy,
     required this.onRevoke,
   });
-  final PendingInvite invite;
+  final InviteRecord invite;
   final CrewPeople people;
   final bool busy;
   final VoidCallback onCopy;

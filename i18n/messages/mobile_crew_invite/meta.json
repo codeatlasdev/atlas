@@ -62,8 +62,6 @@
 	"mobile_crew_invite_qr_label": "Accessible name of the QR code on the finished invite.",
 	"mobile_crew_invite_retry": "Primary button of the invite sheet after a failure.",
 	"mobile_crew_invite_role_label": "Label of the role choice of the invite sheet.",
-	"mobile_crew_invite_role_operator": "Role choice: starts tasks and answers cards.",
-	"mobile_crew_invite_role_viewer": "Role choice: only reads.",
 	"mobile_crew_invite_server_id_label": "Label of the crew server's id, which goes with the code when joining without the link.",
 	"mobile_crew_invite_share": "Button that opens the system share sheet with the invite message.",
 	"mobile_crew_invite_share_subject": "Subject of the shared invite message. {server} the crew server's name.",

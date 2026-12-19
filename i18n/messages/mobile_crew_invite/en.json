@@ -62,8 +62,6 @@
 	"mobile_crew_invite_qr_label": "QR code of the invite link",
 	"mobile_crew_invite_retry": "Try again",
 	"mobile_crew_invite_role_label": "Role",
-	"mobile_crew_invite_role_operator": "Operator",
-	"mobile_crew_invite_role_viewer": "Viewer",
 	"mobile_crew_invite_server_id_label": "Server ID",
 	"mobile_crew_invite_share": "Share invite",
 	"mobile_crew_invite_share_subject": "Invitation to {server}",

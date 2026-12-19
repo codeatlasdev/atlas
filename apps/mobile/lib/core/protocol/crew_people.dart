@@ -201,8 +201,8 @@ class CrewPeople {
 }
 
 /// An invite nobody used yet (`invite_list`). The server keeps only a hash of the token: its link cannot be read back.
-class PendingInvite {
-  const PendingInvite({
+class InviteRecord {
+  const InviteRecord({
     required this.id,
     required this.role,
     required this.expiresAt,
@@ -222,14 +222,14 @@ class PendingInvite {
   /// Five wrong tries: it cannot be redeemed, only revoked.
   final bool locked;
 
-  static List<PendingInvite>? parseList(Object? raw) {
+  static List<InviteRecord>? parseList(Object? raw) {
     if (raw is! Map || raw['invites'] is! List) return null;
     return [
       for (final i in raw['invites'] as List)
         if (i is Map &&
             i['id'] is String &&
             (i['role'] == 'operator' || i['role'] == 'viewer'))
-          PendingInvite(
+          InviteRecord(
             id: i['id'] as String,
             role: CrewRole.tryParse(i['role'])!,
             name: (i['name'] as String?)?.isEmpty ?? true

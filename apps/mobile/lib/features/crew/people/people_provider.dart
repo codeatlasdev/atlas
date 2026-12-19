@@ -36,13 +36,13 @@ final crewRoleProvider = Provider.autoDispose.family<CrewRole?, MacDevice>(
 
 /// The owner's pending invites; empty for anyone else and for a server with no invites.
 final crewInvitesProvider = FutureProvider.autoDispose
-    .family<List<PendingInvite>, MacDevice>((ref, device) async {
+    .family<List<InviteRecord>, MacDevice>((ref, device) async {
       final people = await ref.watch(crewPeopleProvider(device).future);
       final info = await ref.watch(hostInfoProvider(device).future);
       if (people == null || !people.isOwner || !info.hasInvites) {
         return const [];
       }
-      final list = PendingInvite.parseList(
+      final list = InviteRecord.parseList(
         await callCrew(ref, device, 'invite_list'),
       );
       if (list == null) {

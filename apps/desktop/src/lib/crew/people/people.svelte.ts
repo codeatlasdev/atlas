@@ -5,13 +5,8 @@
  */
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
-import {
-	hasInvites,
-	listInvites,
-	renewInvite,
-	revokeInvite,
-	type PendingInvite,
-} from "#lib/crew/people/invitesWire.ts";
+import type { InviteRecord } from "#lib/crew/invite/invite.ts";
+import { hasInvites, listInvites, renewInvite, revokeInvite } from "#lib/crew/people/invitesWire.ts";
 import { myRole, parsePeople, type People, type RoleId } from "#lib/crew/people/people.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -44,7 +39,7 @@ export type PeopleSupport = "unknown" | "yes" | "no";
 
 export class PeopleStore {
 	people = $state<People | null>(null);
-	invites = $state<PendingInvite[] | null>(null);
+	invites = $state<InviteRecord[] | null>(null);
 	/** Whether the server has the invites commands (`crew_invites`). */
 	canInvite = $state(false);
 	support = $state<PeopleSupport>("unknown");

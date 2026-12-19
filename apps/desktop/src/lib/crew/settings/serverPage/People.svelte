@@ -20,7 +20,7 @@
 		type PersonDevice,
 		type RoleId,
 	} from "#lib/crew/people/people.ts";
-	import type { PendingInvite } from "#lib/crew/people/invitesWire.ts";
+	import type { InviteRecord } from "#lib/crew/invite/invite.ts";
 	import { memberRole } from "#lib/crew/people/roleText.ts";
 	import PendingRow from "#lib/crew/settings/serverPage/people/PendingRow.svelte";
 	import PersonRow from "#lib/crew/settings/serverPage/people/PersonRow.svelte";
@@ -142,7 +142,7 @@
 		crewNav.closePanel();
 	}
 
-	async function copyLink(i: PendingInvite) {
+	async function copyLink(i: InviteRecord) {
 		const r = await store.link(i.id);
 		if ("error" in r) return fail(r.error);
 		try {
@@ -154,7 +154,7 @@
 		}
 	}
 
-	async function revokeInvite(i: PendingInvite) {
+	async function revokeInvite(i: InviteRecord) {
 		const ok = await confirmDialog(m.crew_people_invite_revoke_confirm(), {
 			description: m.crew_people_invite_revoke_hint(),
 			confirmLabel: m.crew_people_invite_revoke(),

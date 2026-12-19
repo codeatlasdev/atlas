@@ -5,7 +5,7 @@
 	import { list, relative } from "#lib/i18n/fmt.ts";
 	import type { PeopleStore } from "#lib/crew/people/people.svelte.ts";
 	import { nameOf } from "#lib/crew/people/people.ts";
-	import type { PendingInvite } from "#lib/crew/people/invitesWire.ts";
+	import type { InviteRecord } from "#lib/crew/invite/invite.ts";
 	import { roleLabel } from "#lib/crew/people/roleText.ts";
 	import Row from "#lib/settings/Row.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -18,10 +18,10 @@
 		onrevoke,
 	}: {
 		store: PeopleStore;
-		invite: PendingInvite;
+		invite: InviteRecord;
 		now: number;
-		oncopy: (i: PendingInvite) => void;
-		onrevoke: (i: PendingInvite) => void;
+		oncopy: (i: InviteRecord) => void;
+		onrevoke: (i: InviteRecord) => void;
 	} = $props();
 
 	const busy = $derived(!!store.busy[invite.id]);

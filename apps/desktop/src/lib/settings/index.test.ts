@@ -100,6 +100,8 @@ describe("settings index", () => {
 		// A setting id is one row on one screen: the same id in two places would flash the wrong one.
 		expect(new Set(SETTINGS_INDEX.map((e) => e.id)).size).toBe(SETTINGS_INDEX.length);
 		for (const e of SETTINGS_INDEX) {
+			// A crew server's page is not a section of the dialog: its tabs are pinned by crewServerSearch.test.ts.
+			if (e.section === "crew-server") continue;
 			expect(
 				SECTIONS.some((s) => s.id === e.section),
 				e.id,

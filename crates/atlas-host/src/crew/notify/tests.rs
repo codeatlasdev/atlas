@@ -27,6 +27,7 @@ fn report(category: Category, crewmate: &str, key: &str) -> Report {
             result: Some("ok".into()),
             error: Some("boom".into()),
         },
+        addressed: None,
     }
 }
 

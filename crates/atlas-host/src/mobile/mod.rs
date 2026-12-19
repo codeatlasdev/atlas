@@ -85,6 +85,10 @@ pub struct Device {
     /// When the phone last connected or disconnected (unix seconds); absent until it first connects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen: Option<u64>,
+    /// The member of a crew server this device belongs to (`crew::members`, #1254). Absent: the owner's, as every device
+    /// paired before members existed. It stays on a revoked device, so what the device did is still named in the audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -282,6 +286,7 @@ impl Mobile {
             scopes: ALL_SCOPES.to_vec(),
             revoked: false,
             last_seen: None,
+            member: None,
         };
         // Trusted only once it is on disk: a phone told "failed" must not be paired.
         let mut all = self.devices.lock();
@@ -321,6 +326,33 @@ impl Mobile {
             c.close(1u32.into(), b"revoked");
         }
         saved
+    }
+
+    /// The member `node_id` belongs to, revoked or not; `None` for the owner's own devices and for a node never paired.
+    pub fn member_of(&self, node_id: &str) -> Option<String> {
+        self.devices
+            .lock()
+            .iter()
+            .find(|d| d.node_id == node_id)
+            .and_then(|d| d.member.clone())
+    }
+
+    /// Give the paired device `node_id` to `member` (`None`: the owner) with exactly `scopes`. Applies at once and reports a
+    /// failed save, like [`set_scopes`](Self::set_scopes): a request of the device is decided by what is in memory.
+    pub fn assign(
+        &self,
+        node_id: &str,
+        member: Option<String>,
+        scopes: Vec<Scope>,
+    ) -> Result<(), String> {
+        let mut all = self.devices.lock();
+        let d = all
+            .iter_mut()
+            .find(|d| d.node_id == node_id && !d.revoked)
+            .ok_or("unknown device")?;
+        d.member = member;
+        d.scopes = scopes;
+        self.save(&all)
     }
 
     /// Like [`revoke`](Self::revoke), applies at once and reports a failed save.
@@ -652,7 +684,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. } => Scope::Act,
         C::PushRegister { .. } | C::PushUnregister { .. } => Scope::Read,
-        C::CrewTelegramSet { .. } | C::CrewTelegramLink {} | C::CrewTelegramStatus {} => {
+        C::CrewTelegramSet { .. } | C::CrewTelegramLink { .. } | C::CrewTelegramStatus {} => {
             return Err("not available on mobile");
         }
         // The phone recognises speech on the phone and never sends audio to hostd; it only reads whether voice is on
@@ -741,6 +773,11 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // spends the owner's subscription.
         C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
+        // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
+        // member could hand out the reach it has (#1254).
+        C::MemberList {} => Scope::Read,
+        // What a person hears is theirs to read and set from their own phone, a viewer's included: it changes nothing but who is told.
+        C::MemberPrefs {} | C::MemberPrefsSet { .. } => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.
         C::CrewCall { cmd, args, .. } => {

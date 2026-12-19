@@ -17,7 +17,7 @@
 //! Wire contract: `docs/crew.md` ("GitHub App").
 
 mod api;
-mod env;
+pub(crate) mod env;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod gh_shim;
@@ -253,11 +253,18 @@ pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(Strin
     };
     #[cfg(not(unix))]
     let hooks: Option<String> = None;
-    let co_author = pane::task_id(pane_key, id)
-        .and_then(|t| hub.crew.store.task(id, t))
-        .and_then(|t| t.origin)
-        .and_then(|o| o.requester)
-        .map(|u| env::co_author(&u.login, u.id));
+    let task = pane::task_id(pane_key, id).and_then(|t| hub.crew.store.task(id, t));
+    let co_author = task.as_ref().and_then(|task| {
+        // The person a GitHub event set the task off for, then every member who steered it and linked a GitHub account.
+        let requester = task
+            .origin
+            .as_ref()
+            .and_then(|o| o.requester.as_ref())
+            .map(|u| env::co_author(&u.login, u.id));
+        let credit = crate::crew::members::credit(hub, task);
+        crate::crew::members::note_missing(hub, id, task, &credit);
+        env::co_authors(requester.into_iter().chain(credit.trailers))
+    });
     // A crewmate that is its own Linux user never gets the crew user's `gh` login as a fallback.
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut out = env::git_env(
@@ -288,10 +295,17 @@ pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(Strin
 
 /// What a task is told about commits when an app is set up: the identity is already in the environment, and the
 /// `Co-authored-by:` trailer of the requester is added by the `commit-msg` hook (`hooks`).
-pub(crate) fn commit_note() -> String {
-    "Commit with the git identity already configured (the GitHub App's bot); never change it. \
-     A hook adds the Co-authored-by trailer of the person who asked: do not write it yourself.\n"
-        .to_string()
+pub(crate) fn commit_note(missing: &[String]) -> String {
+    let mut note = "Commit with the git identity already configured (the GitHub App's bot); never change it. \
+     A hook adds the Co-authored-by trailer of each person who asked or steered the task: do not write it yourself.\n"
+        .to_string();
+    if !missing.is_empty() {
+        note.push_str(&format!(
+            "{} steered this task but has no GitHub account linked, so no trailer is added for them: do not add one.\n",
+            missing.join(", ")
+        ));
+    }
+    note
 }
 
 /// Whether crewmate `id`'s project is reached through the app, with nothing from the `gh` login: an isolated

@@ -1451,7 +1451,7 @@ async fn decide_call(
         f.insert("source".into(), json!(source));
         f.insert(
             "actor".into(),
-            Actor::of_decision(source, device, rule).to_value(),
+            Actor::decision(hub, source, device, rule).to_value(),
         );
         if let Some(d) = device {
             f.insert("device".into(), json!(d));
@@ -1849,7 +1849,7 @@ async fn decide_call(
                         &crewmate_id,
                         &held,
                         if a.allow { "allow" } else { "deny" },
-                        &Actor::of_decision(a.source, Some(&a.by), named),
+                        &Actor::decision(hub, a.source, Some(&a.by), named),
                         (a.source == "person").then_some(a.hash_bound),
                     );
                     hub.crew.runs.emit_for_task(
@@ -2179,7 +2179,7 @@ pub(crate) fn mode_changed(hub: &Hub, c: &Crewmate, from: Mode, device: &str) {
     hub.crew.audit.record(
         Some(&c.id),
         "approval_mode_changed",
-        json!({"from": from, "to": c.mode, "device": device, "actor": Actor::from_origin(device).to_value()}),
+        json!({"from": from, "to": c.mode, "device": device, "actor": Actor::of(hub, device).to_value()}),
     );
     hub.broadcast(events::crewmate_updated(&c.id));
     hub.crew.approvals.bump(device);

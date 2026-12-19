@@ -183,6 +183,7 @@ impl Rig {
             &self.hub,
             Report {
                 category: Category::Digest,
+                addressed: None,
                 task_id: String::new(),
                 crewmate_id: marker.clone(),
                 crewmate: marker.clone(),
@@ -562,6 +563,7 @@ async fn a_push_carries_its_kind_and_nothing_else_for_every_category() {
             &r.hub,
             Report {
                 category: *category,
+                addressed: None,
                 task_id: format!("secret-task-{secret}"),
                 crewmate_id: crewmate.clone(),
                 crewmate: secret.into(),
@@ -579,6 +581,7 @@ async fn a_push_carries_its_kind_and_nothing_else_for_every_category() {
         &r.hub,
         Report {
             category: Category::Quiet,
+            addressed: None,
             task_id: String::new(),
             crewmate_id: "cq".into(),
             crewmate: secret.into(),

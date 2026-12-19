@@ -282,6 +282,29 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const engine = s("engine");
 			return engine === undefined ? undefined : m.hostd_wire_recruit_unsupported_engine({ engine });
 		}
+		case "crew.member.forbidden": {
+			const role = memberRole(s("role"));
+			const needs = memberRole(s("needs"));
+			const ability = memberAbility(s("ability"));
+			return role === undefined || needs === undefined || ability === undefined
+				? undefined
+				: m.hostd_wire_member_forbidden({ role, needs, ability });
+		}
+		case "crew.member.unknown":
+			return m.hostd_wire_member_unknown();
+		case "crew.member.not_found":
+			return m.hostd_wire_member_not_found();
+		case "crew.member.owner_fixed":
+			return m.hostd_wire_member_owner_fixed();
+		case "crew.card.answered": {
+			const name = s("name");
+			const at = typeof args.at === "number" ? args.at : undefined;
+			if (name === undefined || at === undefined) return undefined;
+			const time = new Intl.DateTimeFormat(appLocale(), { hour: "2-digit", minute: "2-digit" }).format(
+				at * 1000,
+			);
+			return m.hostd_wire_card_answered({ name, time });
+		}
 		case "crew.trigger.not_found":
 			return m.hostd_wire_trigger_not_found();
 		case "crew.trigger.disabled":
@@ -304,6 +327,54 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				default:
 					return undefined;
 			}
+		default:
+			return undefined;
+	}
+}
+
+/** A role of a crew server's member in words (`member_list.roles`); `undefined` for one this app does not know. */
+function memberRole(role: string | undefined): string | undefined {
+	switch (role) {
+		case "owner":
+			return m.hostd_member_role_owner();
+		case "operator":
+			return m.hostd_member_role_operator();
+		case "viewer":
+			return m.hostd_member_role_viewer();
+		default:
+			return undefined;
+	}
+}
+
+/** What an ability of `member_list.abilities` lets a role do, worded to follow "To". */
+function memberAbility(ability: string | undefined): string | undefined {
+	switch (ability) {
+		case "see":
+			return m.hostd_member_ability_see();
+		case "task":
+			return m.hostd_member_ability_task();
+		case "answer":
+			return m.hostd_member_ability_answer();
+		case "mode":
+			return m.hostd_member_ability_mode();
+		case "rails":
+			return m.hostd_member_ability_rails();
+		case "policy":
+			return m.hostd_member_ability_policy();
+		case "budgets":
+			return m.hostd_member_ability_budgets();
+		case "secrets":
+			return m.hostd_member_ability_secrets();
+		case "bypass":
+			return m.hostd_member_ability_bypass();
+		case "settings":
+			return m.hostd_member_ability_settings();
+		case "crew":
+			return m.hostd_member_ability_crew();
+		case "members":
+			return m.hostd_member_ability_members();
+		case "computer":
+			return m.hostd_member_ability_computer();
 		default:
 			return undefined;
 	}

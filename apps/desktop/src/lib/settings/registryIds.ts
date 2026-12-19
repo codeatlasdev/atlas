@@ -43,6 +43,11 @@ export interface CategoryIds {
 	readonly aliases?: readonly string[];
 	/** The whole category is macOS only (capture): no sidebar entry, no search hits, deep links fall back. */
 	readonly macOnly?: true;
+	/**
+	 * Not a page of the Settings dialog: its rows live on a page of the Crew workspace (the crew server's settings,
+	 * one server at a time). No sidebar entry; search finds the rows and a deep link opens that page on the row's tab.
+	 */
+	readonly hidden?: true;
 	readonly pages: readonly PageIds[];
 }
 
@@ -445,13 +450,13 @@ export const IDS = [
 				files: ["components/CrewSettings.svelte"],
 				groups: [
 					{
+						items: [{ id: "crew-servers" }],
+					},
+					{
 						items: [{ id: "crew-add" }],
 					},
 					{
 						items: [{ id: "crew-github" }],
-					},
-					{
-						items: [{ id: "short-replies" }],
 					},
 					{
 						items: [{ id: "crew-dictation-key" }],
@@ -463,6 +468,127 @@ export const IDS = [
 						items: [{ id: "crew-onboarding" }],
 					},
 				],
+			},
+		],
+	},
+	{
+		// The settings of ONE crew server: a page of the Crew workspace, not of this dialog (`hidden`). The tab order is
+		// the page's left nav; `crew/settings/serverPage/sections.ts` lists the same ids.
+		id: "crew-server",
+		cluster: "connect",
+		hidden: true,
+		pages: [
+			{
+				id: "overview",
+				files: ["crew/settings/serverPage/Overview.svelte", "crew/settings/ServerRow.svelte"],
+				groups: [
+					{ items: [{ id: "crew-server-version" }, { id: "crew-paused" }] },
+					{ items: [{ id: "crew-remove" }] },
+				],
+			},
+			{
+				id: "permissions",
+				files: ["crew/settings/serverPage/Permissions.svelte"],
+				groups: [
+					{
+						items: [
+							{ id: "crew-default-mode" },
+							{ id: "crew-allow-bypass" },
+							{ id: "crew-allow-full-bypass" },
+							{ id: "crew-policy" },
+						],
+					},
+				],
+			},
+			{
+				id: "agents",
+				files: ["crew/settings/serverPage/Agents.svelte", "crew/settings/ProviderCard.svelte"],
+				groups: [
+					{ items: [{ id: "crew-engines" }] },
+					{ items: [{ id: "short-replies" }] },
+					{ items: [{ id: "crew-provider" }] },
+				],
+			},
+			{
+				id: "integrations",
+				files: [
+					"crew/settings/serverPage/Integrations.svelte",
+					"crew/settings/GithubAppCard.svelte",
+					"crew/settings/TelegramRow.svelte",
+					"crew/settings/AguiRows.svelte",
+					"crew/settings/CapabilityServersCard.svelte",
+				],
+				groups: [
+					{ items: [{ id: "crew-github-app" }, { id: "crew-github-webhook" }] },
+					{
+						items: [
+							{ id: "crew-telegram" },
+							{ id: "crew-agui" },
+							{ id: "crew-agui-listener" },
+							{ id: "crew-agui-tokens" },
+						],
+					},
+					{ items: [{ id: "crew-capability-servers" }] },
+				],
+			},
+			{
+				id: "notifications",
+				files: [
+					"crew/settings/serverPage/Notifications.svelte",
+					"crew/settings/serverPage/EscalationRow.svelte",
+					"crew/settings/serverPage/QuietHoursRow.svelte",
+					"crew/settings/DigestRow.svelte",
+				],
+				groups: [
+					{ items: [{ id: "crew-escalation" }, { id: "crew-quiet-hours" }] },
+					{ items: [{ id: "crew-digest" }] },
+				],
+			},
+			{
+				id: "resources",
+				files: [
+					"crew/settings/serverPage/Resources.svelte",
+					"crew/settings/ResourcesRows.svelte",
+					"crew/settings/BrowsersRow.svelte",
+					"crew/settings/ToolchainRow.svelte",
+				],
+				groups: [
+					{
+						items: [
+							{ id: "crew-memory-budget" },
+							{ id: "crew-resources-cpu" },
+							{ id: "crew-resources-io" },
+							{ id: "crew-resources-heavy" },
+						],
+					},
+					{ items: [{ id: "crew-browsers" }, { id: "crew-toolchain" }] },
+				],
+			},
+			{
+				id: "voice",
+				files: ["crew/settings/serverPage/Voice.svelte", "crew/settings/VoiceRows.svelte"],
+				groups: [{ items: [{ id: "crew-voice" }, { id: "crew-voice-switch" }] }],
+			},
+			{
+				id: "knowledge",
+				files: [
+					"crew/settings/serverPage/Knowledge.svelte",
+					"crew/settings/KnowledgeCard.svelte",
+					"crew/settings/CrewAuditCard.svelte",
+					"crew/settings/DryRunCard.svelte",
+				],
+				groups: [
+					{
+						items: [{ id: "crew-knowledge" }, { id: "crew-knowledge-add" }, { id: "crew-knowledge-policy" }],
+					},
+					{ items: [{ id: "crew-audit" }] },
+					{ items: [{ id: "crew-dry-run" }] },
+				],
+			},
+			{
+				id: "devices",
+				files: ["crew/settings/DevicesBlock.svelte"],
+				groups: [{ items: [{ id: "crew-devices" }, { id: "crew-devices-actions" }] }],
 			},
 		],
 	},

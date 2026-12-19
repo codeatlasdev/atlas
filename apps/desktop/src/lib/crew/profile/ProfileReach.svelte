@@ -17,8 +17,8 @@
 		hostKey: string;
 		/** Open the Automations section of the crewmate's settings. */
 		onautomations: () => void;
-		/** Open the Crew page of the app settings (Telegram and phones belong to the crew server). */
-		onserver: () => void;
+		/** Open that section of the crew server's settings page (Telegram and phones belong to the crew server). */
+		onserver: (section: "integrations" | "devices") => void;
 	} = $props();
 
 	/** An after-crewmate automation stores the crewmate's id: this turns it back into the name. */
@@ -55,7 +55,9 @@
 					{/if}
 				</span>
 			</div>
-			<Button size="sm" variant="ghost" onclick={onserver}>{m.crew_profile_reach_open_settings()}</Button>
+			<Button size="sm" variant="ghost" onclick={() => onserver("integrations")}>
+				{m.crew_profile_reach_open_settings()}
+			</Button>
 		</div>
 		<div class="row">
 			<div class="row-text">
@@ -72,7 +74,9 @@
 					{/if}
 				</span>
 			</div>
-			<Button size="sm" variant="ghost" onclick={onserver}>{m.crew_profile_reach_open_settings()}</Button>
+			<Button size="sm" variant="ghost" onclick={() => onserver("devices")}>
+				{m.crew_profile_reach_open_settings()}
+			</Button>
 		</div>
 		<div class="row">
 			<div class="row-text">

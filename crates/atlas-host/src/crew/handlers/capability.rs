@@ -326,7 +326,7 @@ pub(crate) fn set(
             "changed": changed,
             "replaced_unreadable": backup,
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
         }),
     );
     // A call waiting for a person is decided again under the new grants.
@@ -407,7 +407,7 @@ pub(crate) fn server_set(hub: &Hub, definition: Value, origin: &str) -> Result<V
             // Names, never values: the owner's own list of what the server may lease.
             "secrets": def.secrets,
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
         }),
     );
     hub.crew.approvals.bump(origin);
@@ -439,7 +439,7 @@ pub(crate) fn server_delete(hub: &Hub, name: &str, origin: &str) -> Result<Value
             "change": "deleted",
             "fields": [],
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
         }),
     );
     hub.crew.approvals.bump(origin);

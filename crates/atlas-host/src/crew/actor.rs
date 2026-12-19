@@ -3,11 +3,12 @@
 //! hostd knows no user directory: the computer has one owner, and every channel that can answer is the owner's
 //! (Desktop and the CLI over the socket, a paired phone, the one linked Telegram chat). So a **person** is always
 //! `id: "owner"` today, and the channel they used is the `device`: `desktop`, `phone:<node id>`,
-//! `telegram:<chat id>`. When hostd learns named users, `id` carries the name and nothing else changes.
+//! `telegram:<chat id>`. When hostd learns named users, `id` carries the name and nothing else changes: a crew server with
+//! members (`crew::members`, #1254) names the member behind a paired device by their id, and the owner stays `owner`.
 //!
 //! | `kind`    | `id`                                   | `device`                                          |
 //! |-----------|----------------------------------------|---------------------------------------------------|
-//! | `person`  | `owner`                                | the channel (`desktop`, `phone:<node>`, `telegram:<chat>`) |
+//! | `person`  | `owner`, or a member's id (`m-1a2b3c4d`) | the channel (`desktop`, `phone:<node>`, `telegram:<chat>`) |
 //! | `policy`  | the rule id (`default.destructive`)    | none                                              |
 //! | `system`  | what decided: `mode`, `grant`, `rail`, `full_bypass` | the channel of the person who set it, when known  |
 //! | `timeout` | `timeout`                              | none                                              |
@@ -16,9 +17,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::server::Hub;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Kind {
+pub enum Kind {
     Person,
     Policy,
     System,
@@ -27,7 +30,7 @@ pub(crate) enum Kind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Actor {
+pub struct Actor {
     pub kind: Kind,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,6 +108,26 @@ impl Actor {
             // A person, and the sources a person-less path never sets.
             _ => Self::from_origin(by.unwrap_or_default()),
         }
+    }
+
+    /// [`from_origin`](Self::from_origin), naming the member when the person is on a device or a Telegram chat that belongs to
+    /// one. The device record keeps its member after a revoke, so what a removed member did is still theirs in the audit.
+    pub(crate) fn of(hub: &Hub, origin: &str) -> Self {
+        Self::from_origin(origin).member(hub, origin)
+    }
+
+    /// [`of_decision`](Self::of_decision), naming the member behind `by` when a person decided.
+    pub(crate) fn decision(hub: &Hub, source: &str, by: Option<&str>, rule: Option<&str>) -> Self {
+        Self::of_decision(source, by, rule).member(hub, by.unwrap_or_default())
+    }
+
+    fn member(mut self, hub: &Hub, origin: &str) -> Self {
+        if self.kind == Kind::Person
+            && let Some(id) = crate::crew::members::member_of(hub, origin)
+        {
+            self.id = id;
+        }
+        self
     }
 
     pub(crate) fn to_value(&self) -> Value {

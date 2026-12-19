@@ -1,0 +1,464 @@
+//! `member_list`, `member_add`, `member_set`, `member_remove` and `member_assign` (#1254): the owner's commands on the people of
+//! a crew server. Every one of them needs `Ability::Members` (the owner), which [`super::authorize`] already decided; the
+//! owner is also the only one who can reach them from a phone's own request path (`mobile::required_scope` refuses the
+//! changing ones outright).
+
+use serde_json::{Value, json};
+
+use super::{Member, NOT_FOUND, OWNER, OWNER_FIXED, Role, abilities_view, roles_view};
+use crate::crew::actor::Actor;
+use crate::crew::now_s;
+use crate::crew::store::GithubUser;
+use crate::mobile::{ALL_SCOPES, Scope};
+use crate::protocol::{Failure, HostCmd, invalid_argument};
+use crate::server::Hub;
+use atlas_core::progress::Coded;
+
+/// The longest name a member has, in characters.
+const MAX_NAME: usize = 64;
+
+pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
+    if !hub.crew_host {
+        return Err("this computer is not a crew server (atlas crew install)".into());
+    }
+    match cmd {
+        HostCmd::MemberList {} => Ok(list(hub)),
+        HostCmd::MemberAdd { name, role, github } => add(hub, name, &role, github, origin),
+        HostCmd::MemberSet {
+            id,
+            name,
+            role,
+            github,
+        } => set(hub, &id, name, role.as_deref(), github, origin),
+        HostCmd::MemberRemove { id } => remove(hub, &id, origin),
+        HostCmd::MemberAssign { id, node_id } => assign(hub, &id, &node_id, origin),
+        HostCmd::MemberPrefs {} => Ok(prefs(hub, origin)),
+        HostCmd::MemberPrefsSet { notify, follows } => prefs_set(hub, origin, notify, follows),
+        _ => Err("not a member command".into()),
+    }
+}
+
+/// `crew.member.not_found`.
+pub(crate) fn not_found(id: &str) -> Coded {
+    Coded::new(
+        NOT_FOUND,
+        json!({"id": id}),
+        format!("member {id} not found"),
+    )
+}
+
+/// `crew.member.owner_fixed`: `what` is `role` or `membership`.
+pub(crate) fn owner_fixed(what: &str) -> Coded {
+    Coded::new(
+        OWNER_FIXED,
+        json!({"what": what}),
+        format!("the owner's {what} cannot be changed: a crew has one owner"),
+    )
+}
+
+/// A member as a client reads them: the record, and the devices that are theirs.
+fn view(hub: &Hub, m: &Member) -> Value {
+    let devices: Vec<Value> = hub
+        .mobile
+        .devices()
+        .into_iter()
+        .filter(|d| !d.revoked && d.member.as_deref().unwrap_or(OWNER) == m.id)
+        .map(|d| json!({"node_id": d.node_id, "name": d.name}))
+        .collect();
+    let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
+    v["devices"] = Value::Array(devices);
+    // How a person can be reached: nothing here and the owner reads "has no channel linked" (their cards are still in
+    // Needs you).
+    v["channels"] = channels(hub, &m.id);
+    v
+}
+
+/// How many Telegram chats and push phones tell `id` things.
+fn channels(hub: &Hub, id: &str) -> Value {
+    let push = hub
+        .crew
+        .push_tokens
+        .lock()
+        .iter()
+        .filter(|t| crate::crew::routing::person_of_node(hub, &t.node_id) == id)
+        .count();
+    json!({"telegram": hub.crew.telegram.chats_of(id).len(), "push": push})
+}
+
+/// `member_prefs`: what the caller hears and follows.
+fn prefs(hub: &Hub, origin: &str) -> Value {
+    let id = super::member_of(hub, origin).unwrap_or_else(|| OWNER.to_string());
+    let m = hub.crew.members.get(&id).unwrap_or_else(Member::owner);
+    json!({
+        "member": id,
+        "owner": id == OWNER,
+        "name": m.name,
+        "notify": m.notify,
+        "follows": m.follows,
+        "channels": channels(hub, &id),
+    })
+}
+
+/// The most things one person follows.
+const MAX_FOLLOWS: usize = 200;
+
+/// `member_prefs_set`: the caller's own `notify` and `follows`.
+fn prefs_set(
+    hub: &Hub,
+    origin: &str,
+    notify: Option<Option<Value>>,
+    follows: Option<Vec<String>>,
+) -> Result<Value, Failure> {
+    let id = super::member_of(hub, origin).unwrap_or_else(|| OWNER.to_string());
+    if id == OWNER {
+        return Err(invalid_argument(
+            "notify",
+            "owner",
+            "the owner's notifications are the server's: change them with crew_policy_set {notify}",
+        )
+        .into());
+    }
+    let notify = notify
+        .map(|n| {
+            n.map(|v| {
+                let p: crate::crew::notify::policy::Policy =
+                    serde_json::from_value(v).map_err(|e| {
+                        Failure::from(invalid_argument("notify", "invalid", e.to_string()))
+                    })?;
+                p.check_member()
+                    .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e)))?;
+                Ok::<_, Failure>(p)
+            })
+            .transpose()
+        })
+        .transpose()?;
+    let follows = follows
+        .map(|list| {
+            let valid = |f: &String| {
+                f.split_once(':').is_some_and(|(kind, rest)| {
+                    matches!(kind, "crewmate" | "task")
+                        && !rest.is_empty()
+                        && rest.len() <= 64
+                        && rest
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                })
+            };
+            if list.len() > MAX_FOLLOWS || !list.iter().all(valid) {
+                return Err(Failure::from(invalid_argument(
+                    "follows",
+                    "invalid",
+                    format!("follows is up to {MAX_FOLLOWS} entries of crewmate:<id> or task:<id>"),
+                )));
+            }
+            let mut seen = Vec::<String>::new();
+            for f in list {
+                if !seen.contains(&f) {
+                    seen.push(f);
+                }
+            }
+            Ok(seen)
+        })
+        .transpose()?;
+    let mut fields = vec![];
+    hub.crew.members.edit(|all| {
+        let m = all
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or_else(|| Failure::from(not_found(&id)))?;
+        if let Some(n) = notify {
+            if m.notify != n {
+                fields.push("notify");
+            }
+            m.notify = n;
+        }
+        if let Some(f) = follows {
+            if m.follows != f {
+                fields.push("follows");
+            }
+            m.follows = f;
+        }
+        Ok(())
+    })?;
+    if !fields.is_empty() {
+        audit(
+            hub,
+            "member_prefs_changed",
+            json!({"id": id, "fields": fields}),
+            origin,
+        );
+    }
+    Ok(prefs(hub, origin))
+}
+
+/// `member_list`: `{active, members, roles, abilities}`. `active` is whether any member is on record; `roles` and
+/// `abilities` are the one table hostd enforces, for whatever words "can" and "cannot".
+fn list(hub: &Hub) -> Value {
+    let members: Vec<Value> = hub
+        .crew
+        .members
+        .list()
+        .iter()
+        .map(|m| view(hub, m))
+        .collect();
+    json!({
+        "active": hub.crew.members.active(),
+        "members": members,
+        "roles": roles_view(),
+        "abilities": abilities_view(),
+    })
+}
+
+fn name_of(name: &str) -> Result<String, Failure> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(invalid_argument("name", "empty", "a member needs a name").into());
+    }
+    if name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+        return Err(invalid_argument(
+            "name",
+            "invalid",
+            format!("a name is at most {MAX_NAME} characters, on one line"),
+        )
+        .into());
+    }
+    Ok(name.to_string())
+}
+
+/// A GitHub identity as the noreply address needs it: a login GitHub could have given and its numeric id.
+fn github_of(g: &GithubUser) -> Result<(), Failure> {
+    let login_ok = !g.login.is_empty()
+        && g.login.len() <= 39
+        && !g.login.starts_with('-')
+        && !g.login.ends_with('-')
+        && g.login
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !login_ok || g.id == 0 {
+        return Err(invalid_argument(
+            "github",
+            "invalid",
+            "a GitHub identity is a login (letters, digits and hyphens) and its numeric id",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The role a client names for a member: `operator` or `viewer`. The one owner is not made.
+fn role_of(role: &str) -> Result<Role, Failure> {
+    match Role::parse(role) {
+        Some(Role::Owner) => Err(invalid_argument(
+            "role",
+            "invalid",
+            "a crew has one owner: choose operator or viewer",
+        )
+        .into()),
+        Some(r) => Ok(r),
+        None => Err(invalid_argument(
+            "role",
+            "invalid",
+            format!("unknown role {role}: operator or viewer"),
+        )
+        .into()),
+    }
+}
+
+/// Two members never share a GitHub account: a pull request would credit it twice.
+fn github_free(all: &[Member], id: &str, g: &GithubUser) -> Result<(), Failure> {
+    if all
+        .iter()
+        .any(|m| m.id != id && m.github.as_ref().is_some_and(|o| o.id == g.id))
+    {
+        return Err(invalid_argument(
+            "github",
+            "taken",
+            format!("{} is already linked to another member", g.login),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn audit(hub: &Hub, kind: &str, mut fields: Value, origin: &str) {
+    fields["actor"] = Actor::of(hub, origin).to_value();
+    hub.crew.audit.record(None, kind, fields);
+}
+
+fn add(
+    hub: &Hub,
+    name: String,
+    role: &str,
+    github: Option<GithubUser>,
+    origin: &str,
+) -> Result<Value, Failure> {
+    let name = name_of(&name)?;
+    let role = role_of(role)?;
+    if let Some(g) = &github {
+        github_of(g)?;
+    }
+    let invited_by = Actor::of(hub, origin).id;
+    let id = format!(
+        "m-{}",
+        crate::paths::random_hex(4).map_err(|e| e.to_string())?
+    );
+    let member = Member {
+        id,
+        name,
+        role,
+        github,
+        created_at: now_s(),
+        invited_by: Some(invited_by),
+        notify: None,
+        follows: vec![],
+    };
+    hub.crew.members.edit(|all| {
+        if let Some(g) = &member.github {
+            github_free(all, &member.id, g)?;
+        }
+        all.push(member.clone());
+        Ok(())
+    })?;
+    audit(
+        hub,
+        "member_added",
+        json!({"id": member.id, "name": member.name, "role": member.role, "github": member.github}),
+        origin,
+    );
+    Ok(json!({"member": view(hub, &member)}))
+}
+
+fn set(
+    hub: &Hub,
+    id: &str,
+    name: Option<String>,
+    role: Option<&str>,
+    github: Option<Option<GithubUser>>,
+    origin: &str,
+) -> Result<Value, Failure> {
+    let name = name.as_deref().map(name_of).transpose()?;
+    let role = role.map(role_of).transpose()?;
+    if let Some(Some(g)) = &github {
+        github_of(g)?;
+    }
+    if id == OWNER && role.is_some() {
+        return Err(owner_fixed("role").into());
+    }
+    let (before, after) = hub.crew.members.edit(|all| {
+        let at = match all.iter().position(|m| m.id == id) {
+            Some(at) => at,
+            // The owner is always a member; naming them or linking their GitHub account stores a record.
+            None if id == OWNER => {
+                all.push(Member::owner());
+                all.len() - 1
+            }
+            None => return Err(not_found(id).into()),
+        };
+        let before = all[at].clone();
+        if let Some(Some(g)) = &github {
+            github_free(all, id, g)?;
+        }
+        let m = &mut all[at];
+        if let Some(n) = name {
+            m.name = n;
+        }
+        if let Some(r) = role {
+            m.role = r;
+        }
+        if let Some(g) = github {
+            m.github = g;
+        }
+        Ok((before, m.clone()))
+    })?;
+    let mut fields = vec![];
+    if before.name != after.name {
+        fields.push("name");
+    }
+    if before.role != after.role {
+        fields.push("role");
+        // A role is what a device may reach: its scopes follow it at once (an older hostd, which does not know roles, then
+        // still stops at them), and the next request of the device is decided by the new role.
+        for d in hub.mobile.devices() {
+            if !d.revoked && d.member.as_deref() == Some(id) {
+                hub.mobile.assign(
+                    &d.node_id,
+                    Some(id.to_string()),
+                    after.role.ceiling().to_vec(),
+                )?;
+            }
+        }
+    }
+    if before.github != after.github {
+        fields.push("github");
+    }
+    if !fields.is_empty() {
+        audit(
+            hub,
+            "member_changed",
+            json!({"id": id, "fields": fields,
+                   "from": {"name": before.name, "role": before.role, "github": before.github},
+                   "to": {"name": after.name, "role": after.role, "github": after.github}}),
+            origin,
+        );
+    }
+    Ok(json!({"member": view(hub, &after)}))
+}
+
+fn remove(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
+    if id == OWNER {
+        return Err(owner_fixed("membership").into());
+    }
+    let gone = hub.crew.members.edit(|all| {
+        let at = all
+            .iter()
+            .position(|m| m.id == id)
+            .ok_or_else(|| Failure::from(not_found(id)))?;
+        Ok(all.remove(at))
+    })?;
+    // Their devices stop at once: the next request of a revoked device ends its connection, and the open ones are closed
+    // now. The records keep naming the member, so what they did stays attributed in the audit.
+    let mut nodes = vec![];
+    let mut saved = Ok(());
+    for d in hub.mobile.devices() {
+        if !d.revoked && d.member.as_deref() == Some(id) {
+            hub.crew.revoke_device_tokens(&d.node_id);
+            hub.crew_relay.forget_phone(&d.node_id);
+            if let Err(e) = hub.mobile.revoke(&d.node_id) {
+                saved = Err(e);
+            }
+            nodes.push(d.node_id);
+        }
+    }
+    audit(
+        hub,
+        "member_removed",
+        json!({"id": gone.id, "name": gone.name, "role": gone.role, "devices": nodes}),
+        origin,
+    );
+    // Their chats are unlinked, and what waited for them goes on to the next person.
+    crate::crew::routing::member_removed(hub, id);
+    saved?;
+    Ok(json!({"removed": gone.id, "devices": nodes}))
+}
+
+fn assign(hub: &Hub, id: &str, node_id: &str, origin: &str) -> Result<Value, Failure> {
+    let member = hub.crew.members.get(id).ok_or_else(|| not_found(id))?;
+    let device = hub
+        .mobile
+        .device(node_id)
+        .ok_or_else(|| Failure::from(format!("unknown device {node_id}")))?;
+    let scopes: Vec<Scope> = if id == OWNER {
+        ALL_SCOPES.to_vec()
+    } else {
+        member.role.ceiling().to_vec()
+    };
+    let to = (id != OWNER).then(|| id.to_string());
+    hub.mobile.assign(node_id, to, scopes)?;
+    audit(
+        hub,
+        "member_assigned",
+        json!({"id": id, "node_id": node_id, "device": device.name, "from": device.member.as_deref().unwrap_or(OWNER)}),
+        origin,
+    );
+    Ok(json!({"member": view(hub, &member)}))
+}

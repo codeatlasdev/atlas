@@ -176,6 +176,7 @@ pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
             decision_required: true,
             key: format!("containers:{id}"),
             body: crate::crew::notify::Body::None,
+            addressed: None,
         },
     );
 }

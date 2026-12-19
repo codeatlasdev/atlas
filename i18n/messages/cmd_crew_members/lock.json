@@ -1,0 +1,33 @@
+{
+  "pt-BR": {
+    "cmd_crew_members_ability_answer": "e6ee7ae49be4",
+    "cmd_crew_members_ability_budgets": "94f688337853",
+    "cmd_crew_members_ability_bypass": "7f1be8719902",
+    "cmd_crew_members_ability_computer": "f4011288ea25",
+    "cmd_crew_members_ability_crew": "9a40aaf3dea1",
+    "cmd_crew_members_ability_members": "7467e090a5e9",
+    "cmd_crew_members_ability_mode": "a10886645a1d",
+    "cmd_crew_members_ability_policy": "69b68c75c49c",
+    "cmd_crew_members_ability_rails": "e53fb61f4e32",
+    "cmd_crew_members_ability_secrets": "bf30352c5a96",
+    "cmd_crew_members_ability_see": "ed3884dc4805",
+    "cmd_crew_members_ability_settings": "d5a3a5faeb65",
+    "cmd_crew_members_ability_task": "496281527903",
+    "cmd_crew_members_assigned": "56c66a9241d2",
+    "cmd_crew_members_bad_reply": "909149147c98",
+    "cmd_crew_members_can": "bd80b3bd91ef",
+    "cmd_crew_members_cannot": "27ea0e01f6ac",
+    "cmd_crew_members_devices": "6be3066d338e",
+    "cmd_crew_members_failed": "29a76585bb0b",
+    "cmd_crew_members_link_code": "186f1ff59f43",
+    "cmd_crew_members_no_channel": "11ac64abf61e",
+    "cmd_crew_members_no_github": "e04f087204d5",
+    "cmd_crew_members_nothing_to_set": "738f51c713e3",
+    "cmd_crew_members_only_owner": "500b50dbbaf1",
+    "cmd_crew_members_removed": "d4eb3fd6415e",
+    "cmd_crew_members_role_operator": "28bffd10bd1c",
+    "cmd_crew_members_role_owner": "e05b9a91d584",
+    "cmd_crew_members_role_viewer": "e09fcbbf63c5",
+    "cmd_crew_members_saved": "400e5de5109e"
+  }
+}

@@ -209,7 +209,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewAuditAccept { .. }
         | C::CrewAuditKey {}
         | C::CrewTelegramSet { .. }
-        | C::CrewTelegramLink {}
+        | C::CrewTelegramLink { .. }
         | C::CrewVoiceStatus {}
         | C::CrewToolchainStatus {}
         | C::CrewToolchainRecord { .. }
@@ -259,6 +259,13 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewResourcesGet {}
         | C::CrewResourcesSet { .. }
         | C::CrewmateResources { .. }
+        | C::MemberList {}
+        | C::MemberAdd { .. }
+        | C::MemberSet { .. }
+        | C::MemberRemove { .. }
+        | C::MemberAssign { .. }
+        | C::MemberPrefs {}
+        | C::MemberPrefsSet { .. }
         | C::CrewSettingsSet { .. } => Route::Refuse("lab hostd does not run crewmates"),
     }
 }

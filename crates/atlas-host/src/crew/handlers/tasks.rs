@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::super::approval::owner_only;
 use super::super::attachments::{self, Sent};
 use super::super::budget;
+use super::super::members;
 use super::super::store::receipts::Done;
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, WaitingOn};
 use super::super::{events, now_s, runner, triggers};
@@ -27,6 +28,8 @@ pub(crate) struct Marks<'a> {
     /// The finished task this one follows up (`Task::follow_up_of`).
     pub follow_up_of: Option<&'a str>,
     pub command_id: Option<&'a str>,
+    /// Who sends it (`Hub::origin_of`), for the member a server with members records as its creator.
+    pub by: Option<&'a str>,
 }
 
 /// `CrewmateTask`
@@ -102,6 +105,10 @@ fn queue_task(
             Ok(()) => task.follow_up_of = Some(earlier.to_string()),
             Err(e) => return refuse(e.into()),
         }
+    }
+    // On a server with members the task names who made it, once; a follow-up carries on the people who steered the one it follows.
+    if let Some(origin) = marks.by {
+        members::made(hub, &mut task, id, origin);
     }
     let incoming = match attachments::resolve(store, id, images) {
         Ok(v) => v,
@@ -252,7 +259,7 @@ pub(crate) fn budget_raise(
                 hub,
                 &id,
                 budget::now(),
-                &crate::crew::actor::Actor::from_origin(origin),
+                &crate::crew::actor::Actor::of(hub, origin),
                 origin,
             );
             let list: Vec<Value> = raised
@@ -265,7 +272,8 @@ pub(crate) fn budget_raise(
     Ok(json!({"raised": match raised { Done::Acted(l) => l, Done::Repeat(_) => vec![] }}))
 }
 
-/// `CrewmateAnswer`
+/// `CrewmateAnswer`. `origin` is who answers (`Hub::origin_of`): on a server with members, what steers the task is
+/// recorded with them.
 pub(crate) fn answer(
     hub: &Hub,
     id: String,
@@ -273,11 +281,12 @@ pub(crate) fn answer(
     key: Option<String>,
     text: Option<String>,
     command_id: Option<&str>,
+    origin: &str,
 ) -> Result<Value, String> {
     hub.crew
         .store
         .once(&id, command_id, "crewmate_answer", || {
-            answer_ask(hub, &id, &ask_id, key, text).map(|()| ((), ask_id.clone()))
+            answer_ask(hub, &id, &ask_id, key, text, origin).map(|()| ((), ask_id.clone()))
         })?;
     Ok(json!({}))
 }
@@ -288,6 +297,7 @@ fn answer_ask(
     ask_id: &str,
     key: Option<String>,
     text: Option<String>,
+    origin: &str,
 ) -> Result<(), String> {
     let answer = if let Some(k) = key {
         AskAnswer::Key { value: k }
@@ -337,6 +347,10 @@ fn answer_ask(
     if !hub.crew.answer_ask(ask_id, answer) {
         return Err(format!("ask {ask_id}: the agent stopped waiting for it"));
     }
+    if let Some(task_id) = recorded.as_ref().map(|(t, ())| t.id.as_str()) {
+        members::answered(hub, id, task_id, "ask", origin, true);
+    }
+    crate::crew::routing::settled(hub, ask_id, origin);
     Ok(())
 }
 
@@ -351,18 +365,72 @@ pub(crate) fn action_answer(
     images: Vec<Sent>,
     command_id: Option<&str>,
     origin: &str,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
+    // What this card needs of a member on top of answering (a secret, a budget, a guard's override): decided before
+    // anything is stored, delivered or dropped.
+    let card = hub.crew.store.task(&id, &task_id).and_then(|t| t.action);
+    members::check_card(hub, origin, card.as_ref(), &value).inspect_err(|_| {
+        attachments::discard_uploads(&hub.crew.store, &id, &images);
+    })?;
+    let kind = card.as_ref().map(card_kind);
+    let steers = matches!(
+        card,
+        Some(TaskAction::Choose { .. } | TaskAction::Input { .. })
+    );
+    // Somebody was first: say who, as a coded refusal, rather than "this task is not waiting".
+    let first =
+        answer_card(hub, &id, &task_id, value, images, command_id, origin).map_err(|e| {
+            match crate::crew::routing::card_answered(hub, &task_id) {
+                Some(a) if e == NOT_WAITING || e.starts_with("no waiting-action task") => {
+                    Failure::from(a.coded())
+                }
+                _ => Failure::from(e),
+            }
+        })?;
+    if let Done::Acted(()) = first {
+        members::answered(
+            hub,
+            &id,
+            &task_id,
+            kind.as_deref().unwrap_or(""),
+            origin,
+            steers,
+        );
+    }
+    Ok(json!({}))
+}
+
+/// The wire name of a card's `kind`.
+fn card_kind(action: &TaskAction) -> String {
+    serde_json::to_value(action)
+        .ok()
+        .and_then(|v| v["kind"].as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Deliver the answer `value` to the card of `task_id`, once per `command_id`: what `crewmate_action_answer` does, without the
+/// record a server with members keeps of who answered (`members::answered`), which the caller owns.
+pub(crate) fn answer_card(
+    hub: &Hub,
+    id: &str,
+    task_id: &str,
+    value: String,
+    images: Vec<Sent>,
+    command_id: Option<&str>,
+    origin: &str,
+) -> Result<Done<()>, String> {
     let first = hub
         .crew
         .store
-        .once(&id, command_id, "crewmate_action_answer", || {
-            answer_action_card(hub, &id, &task_id, value, &images, origin)
-                .map(|()| ((), task_id.clone()))
+        .once(id, command_id, "crewmate_action_answer", || {
+            answer_action_card(hub, id, task_id, value, &images, origin)
+                .map(|()| ((), task_id.to_string()))
         })?;
-    if matches!(first, Done::Repeat(_)) {
-        attachments::discard_uploads(&hub.crew.store, &id, &images);
+    match first {
+        Done::Repeat(_) => attachments::discard_uploads(&hub.crew.store, id, &images),
+        Done::Acted(()) => crate::crew::routing::settled(hub, task_id, origin),
     }
-    Ok(json!({}))
+    Ok(first)
 }
 
 fn answer_action_card(
@@ -504,7 +572,7 @@ fn answer_action_card(
                     hub,
                     id,
                     budget::now(),
-                    &crate::crew::actor::Actor::from_origin(origin),
+                    &crate::crew::actor::Actor::of(hub, origin),
                     origin,
                 );
             }

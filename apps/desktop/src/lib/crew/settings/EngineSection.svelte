@@ -8,7 +8,7 @@
 	import type { Crewmate } from "#lib/crew.ts";
 	import AguiEngineCard from "#lib/crew/settings/AguiEngineCard.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
-	import { updates } from "#lib/stores/updates.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { crewmate, agentLabel }: { crewmate: Crewmate; agentLabel: string } = $props();
@@ -24,7 +24,12 @@
 			<Globe size={13} aria-hidden="true" />
 			{m.crew_settings_engine_section_custom_provider()}
 		</span>
-		<Button size="sm" variant="ghost" onclick={() => updates.show("crew")}>
+		<Button
+			size="sm"
+			variant="ghost"
+			onclick={() =>
+				crewNav.openSettings({ hostKey: crew.selected?.hostKey, section: "agents", item: "crew-provider" })}
+		>
 			{m.crew_settings_engine_section_open_server_settings()}
 		</Button>
 	</div>

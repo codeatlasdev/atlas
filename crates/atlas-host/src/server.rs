@@ -1478,6 +1478,11 @@ pub(crate) async fn answer_line(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64, id: 
         let _ = tx.force(protocol::reply_failure(id, answer(hub, cmd, conn_id).await));
         return;
     };
+    // The input of a call is read to answer it: what answering needs (`crew::members`).
+    if let Err(f) = crate::crew::members::authorize(hub, conn_id, &cmd) {
+        let _ = tx.force(protocol::reply_failure(id, Err(f)));
+        return;
+    }
     // Whoever may not answer a call may not read what it is for either (a crewmate's own process, above all).
     let input = crate::crew::approval::owner_only(&hub.origin_of(conn_id), "read a call's input")
         .map_err(Failure::from)
@@ -1524,6 +1529,8 @@ pub(crate) async fn answer(
     conn_id: u64,
 ) -> Result<Value, crate::protocol::Failure> {
     use crate::protocol::Failure;
+    // What the member behind a paired device may do, before anything runs (nothing for the owner's own clients).
+    crate::crew::members::authorize(hub, conn_id, &cmd)?;
     match cmd {
         HostCmd::Exec {
             cwd,
@@ -1565,8 +1572,10 @@ pub(crate) async fn answer(
         } => {
             // A crewmate's own process never answers a call: with its other tasks running while one is suspended, a command of
             // one task could otherwise answer the card of another (the owner's clients are not `crewmate:` connections).
-            crate::crew::approval::owner_only(&hub.origin_of(conn_id), "answer a call")
-                .map_err(Failure::from)?;
+            let origin = hub.origin_of(conn_id);
+            crate::crew::approval::owner_only(&origin, "answer a call").map_err(Failure::from)?;
+            // What a rail holds is the owner's to allow, not a member's.
+            crate::crew::members::check_approve(hub, &origin, &req, allow)?;
             // An answer for a call that is not the one waiting is refused; the call keeps waiting.
             hub.agents
                 .check_action_hash(&req, action_hash.as_deref())
@@ -1588,6 +1597,13 @@ pub(crate) async fn answer(
                         },
                     )
                     .map(|()| (json!({}), req.clone()))
+                    // Somebody was first: say who, so the client shows "Answered by Luan" instead of a missing request.
+                    .map_err(
+                        |e| match crate::crew::routing::approval_answered(hub, &req) {
+                            Some(a) => Failure::from(a.coded()),
+                            None => Failure::from(e),
+                        },
+                    )
             };
             // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
             match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
@@ -1598,9 +1614,8 @@ pub(crate) async fn answer(
                     .map(|done| match done {
                         crate::crew::store::receipts::Done::Acted(v) => v,
                         crate::crew::store::receipts::Done::Repeat(_) => json!({}),
-                    })
-                    .map_err(Failure::from),
-                None => answer().map(|(v, _)| v).map_err(Failure::from),
+                    }),
+                None => answer().map(|(v, _)| v),
             }
         }
         // Answered by [`answer_line`], which writes the input straight into the reply.
@@ -1633,6 +1648,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewmateActionAnswer { .. }
+        | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
@@ -1644,6 +1660,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateTriggerRun { .. }
+        | HostCmd::CrewTelegramLink { .. }
         | HostCmd::CrewmateRoutineSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
@@ -1675,6 +1692,17 @@ pub(crate) async fn answer(
         | HostCmd::CrewSecretModeSet { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::handlers::secrets::handle(hub, cmd, &origin)
+        }
+        // The people of the server and their roles (`crew.member.*`), owner only.
+        cmd @ (HostCmd::MemberList {}
+        | HostCmd::MemberPrefs {}
+        | HostCmd::MemberPrefsSet { .. }
+        | HostCmd::MemberAdd { .. }
+        | HostCmd::MemberSet { .. }
+        | HostCmd::MemberRemove { .. }
+        | HostCmd::MemberAssign { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::members::handle(hub, cmd, &origin)
         }
         // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
         cmd @ (HostCmd::KnowledgeList { .. }
@@ -2017,7 +2045,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAudit { .. }
         | HostCmd::EngineLimits {}
         | HostCmd::CrewTelegramSet { .. }
-        | HostCmd::CrewTelegramLink {}
         | HostCmd::CrewTelegramStatus {}
         | HostCmd::CrewGithubStatus {}
         | HostCmd::CrewGithubLoginStart {}
@@ -2155,6 +2182,14 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::TeamDelete { .. }
         | HostCmd::CrewmateOrgSet { .. }
         | HostCmd::CrewmateOrgAllowDelegation { .. }
+        | HostCmd::MemberList {}
+        | HostCmd::MemberPrefs {}
+        | HostCmd::MemberPrefsSet { .. }
+        | HostCmd::MemberAdd { .. }
+        | HostCmd::MemberSet { .. }
+        | HostCmd::MemberRemove { .. }
+        | HostCmd::MemberAssign { .. }
+        | HostCmd::CrewTelegramLink { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

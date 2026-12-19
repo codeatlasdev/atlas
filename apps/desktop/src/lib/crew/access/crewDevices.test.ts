@@ -8,6 +8,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 const HOST = "ssh:atlas-crew@srv";
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let devices: unknown[] = [];
+let noList = false;
 let down = false;
 let revokeFails = new Set<string>();
 const phone = (node_id: string, over = {}) => ({
@@ -26,7 +27,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (down) throw "ssh: connection refused";
 		switch (args.cmd) {
 			case "mobile_devices":
-				return { devices };
+				return noList ? {} : { devices };
 			case "mobile_pair_start":
 				return {
 					node_id: "srv",
@@ -63,6 +64,7 @@ beforeEach(() => {
 	calls.length = 0;
 	events = [];
 	down = false;
+	noList = false;
 	revokeFails = new Set();
 	devices = [phone("a", { name: "Ana's iPhone", scopes: ["read"], last_seen: 5 })];
 });
@@ -75,6 +77,16 @@ describe("the phones paired with a crew server", () => {
 		expect(d.phones.map((p) => p.node_id)).toEqual(["a"]);
 		expect(sent("mobile_devices")).toEqual([{ host: HOST }]);
 		expect(d.loaded).toBe(true);
+	});
+
+	test("a reply with no list is a failed read that keeps the last list, not an empty one", async () => {
+		const d = make();
+		await d.load();
+		noList = true;
+		await d.load();
+		expect(d.error).toContain("not with a list of phones");
+		expect(d.phones.map((p) => p.node_id)).toEqual(["a"]);
+		expect(d.stale).toBe(true);
 	});
 
 	test("a server that stops answering keeps its last list, marked as old with when it was read", async () => {

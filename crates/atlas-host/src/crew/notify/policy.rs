@@ -8,7 +8,8 @@
 //!     "channels": { "done": ["telegram"], "failed": ["telegram", "push"] },
 //!     "quiet_hours": { "from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo", "hold": ["done", "digest"] },
 //!     "window_min": 1,
-//!     "max_per_window": 10
+//!     "max_per_window": 10,
+//!     "escalation": { "after_min": 15, "order": ["m-1a2b3c4d"] }
 //!   }
 //! }
 //! ```
@@ -26,6 +27,13 @@
 //!   count.
 //! * `max_per_window`: how many messages one crewmate may send per window (default 10, `needs_you` excepted); the
 //!   reports past it wait for the window to end and are delivered as one message per key.
+//! * `escalation` (#1315, default none): on a server with members, a decision nobody answered in `after_min` minutes
+//!   (1 to 1440) goes to the next person of `order` (member ids) who can answer it and has a channel, and at the end to
+//!   the owner. With it, a card is offered to one person at a time (who asked for the work first); without it, to every
+//!   person whose role can answer it at once. The card's own `card_timeout_minutes` still ends the wait.
+//!
+//! A member has a section of their own (`Member::notify`): the same file's `channels` and `quiet_hours`, laid over this
+//! one for that person's messages ([`Policy::over`]). `window_min`, `max_per_window` and `escalation` stay the server's.
 //!
 //! The section is read when it is needed, apart from the rules: a section that cannot be used is reported by
 //! `crew_policy_get` (`notify_error`) and the defaults apply, and a tool call is never held because of it.
@@ -70,7 +78,24 @@ pub(crate) struct Policy {
     pub window_min: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_per_window: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalation: Option<Escalation>,
 }
+
+/// `escalation`: see the module docs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Escalation {
+    pub after_min: u32,
+    /// Member ids, in the order they are asked. The owner is always asked last.
+    #[serde(default)]
+    pub order: Vec<String>,
+}
+
+/// The longest wait before a card goes to the next person: a day.
+const ESCALATE_MIN_MAX: u32 = 1440;
+/// The most people an escalation order names.
+const ORDER_MAX: usize = 64;
 
 /// The burst window when the file names none: a minute.
 pub(crate) const WINDOW_MIN: u32 = 1;
@@ -109,6 +134,21 @@ impl Policy {
         {
             return Err(format!("max_per_window is 1 to {MAX_PER_WINDOW_MAX}"));
         }
+        if let Some(e) = &self.escalation {
+            if !(1..=ESCALATE_MIN_MAX).contains(&e.after_min) {
+                return Err(format!(
+                    "escalation.after_min is 1 to {ESCALATE_MIN_MAX} minutes"
+                ));
+            }
+            let mut seen = std::collections::HashSet::new();
+            if e.order.len() > ORDER_MAX
+                || e.order.iter().any(|id| id.is_empty() || !seen.insert(id))
+            {
+                return Err(format!(
+                    "escalation.order names each member once, at most {ORDER_MAX}"
+                ));
+            }
+        }
         if let Some(q) = &self.quiet_hours {
             let (from, to) = (clock(&q.from, "from")?, clock(&q.to, "to")?);
             if from == to {
@@ -127,6 +167,29 @@ impl Policy {
             }
         }
         Ok(())
+    }
+}
+
+impl Policy {
+    /// What a member may set for themselves: `channels` and `quiet_hours` only, checked like the server's.
+    pub(crate) fn check_member(&self) -> Result<(), String> {
+        if self.window_min.is_some() || self.max_per_window.is_some() || self.escalation.is_some() {
+            return Err(
+                "a member sets channels and quiet_hours; the window, the rate and the escalation are the server's"
+                    .into(),
+            );
+        }
+        self.check()
+    }
+
+    /// This server's section with a member's laid over it: the categories and the quiet hours they set win.
+    pub(crate) fn over(&self, member: &Policy) -> Policy {
+        let mut p = self.clone();
+        p.channels.extend(member.channels.clone());
+        if member.quiet_hours.is_some() {
+            p.quiet_hours = member.quiet_hours.clone();
+        }
+        p
     }
 }
 
@@ -162,6 +225,20 @@ impl Default for Settings {
 impl Settings {
     pub(crate) fn of(policy: Policy) -> Self {
         Self { policy }
+    }
+
+    /// These settings with `member`'s own `channels` and `quiet_hours` laid over them.
+    pub(crate) fn over(&self, member: &Policy) -> Self {
+        Self::of(self.policy.over(member))
+    }
+
+    /// How long a decision waits for one person before it goes to the next, and the order of the people (member ids).
+    /// `None`: no escalation, as it was.
+    pub(crate) fn escalation(&self) -> Option<(u64, &[String])> {
+        self.policy
+            .escalation
+            .as_ref()
+            .map(|e| (u64::from(e.after_min) * 60, e.order.as_slice()))
     }
 
     /// The channels that hear a report of `category`.

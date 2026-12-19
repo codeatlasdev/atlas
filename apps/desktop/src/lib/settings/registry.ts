@@ -64,6 +64,8 @@ export interface CategoryDef {
 	readonly aliases?: readonly string[];
 	/** The whole category is macOS only (capture): no sidebar entry, no search hits, deep links fall back. */
 	readonly macOnly?: true;
+	/** Not a page of the Settings dialog: its pages are shown elsewhere (a crew server's page in the Crew workspace). */
+	readonly hidden?: true;
 	readonly pages: readonly PageDef[];
 }
 
@@ -154,6 +156,7 @@ function category(c: CategoryIds): CategoryDef {
 		cluster: c.cluster,
 		...(c.aliases && { aliases: c.aliases }),
 		...(c.macOnly && { macOnly: c.macOnly }),
+		...(c.hidden && { hidden: c.hidden }),
 		pages: c.pages.map((p, pi) => page(c, p, pi)),
 	};
 }

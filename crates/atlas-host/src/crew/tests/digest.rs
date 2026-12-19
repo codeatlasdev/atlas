@@ -114,6 +114,7 @@ impl Rig {
             &self.hub,
             Report {
                 category: Category::Failed,
+                addressed: None,
                 task_id: String::new(),
                 crewmate_id: marker.clone(),
                 crewmate: "Settle".into(),

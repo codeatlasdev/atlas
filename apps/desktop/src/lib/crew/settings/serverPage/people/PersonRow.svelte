@@ -31,6 +31,7 @@
 		onremove,
 		onrevoke,
 		onleave,
+		ontelegram,
 	}: {
 		store: PeopleStore;
 		person: Person;
@@ -39,6 +40,7 @@
 		onremove: (p: Person) => void;
 		onrevoke: (p: Person, d: PersonDevice) => void;
 		onleave: () => void;
+		ontelegram: (p: Person) => void;
 	} = $props();
 
 	const people = $derived(store.people!);
@@ -59,6 +61,8 @@
 			const who = person.invited_by === people.me ? m.crew_people_you() : nameOf(people, person.invited_by);
 			out.push(m.crew_people_invited_by({ name: who ?? m.crew_people_someone_gone() }));
 		}
+		if (person.channels && person.channels.telegram + person.channels.push === 0)
+			out.push(m.crew_people_no_channel());
 		out.push(
 			person.last_active !== undefined
 				? m.crew_people_active({ time: relativeTime(person.last_active * 1000, now) })
@@ -92,6 +96,17 @@
 			<Badge tone={person.role === "owner" ? "info" : "neutral"} subtle size="sm">
 				{roleLabel(person.role)}
 			</Badge>
+		{/if}
+		{#if canChangeRole(people, person)}
+			<Button
+				size="sm"
+				variant="outlined"
+				disabled={!!store.busy[`tg-${person.id}`]}
+				aria-label={m.crew_people_telegram_named({ name: label })}
+				onclick={() => ontelegram(person)}
+			>
+				{m.crew_people_telegram()}
+			</Button>
 		{/if}
 		{#if canRemove(people, person)}
 			<Button size="sm" variant="ghost" tone="danger" disabled={busy} onclick={() => onremove(person)}>

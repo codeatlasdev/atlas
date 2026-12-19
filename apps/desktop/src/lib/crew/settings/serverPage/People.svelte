@@ -6,12 +6,13 @@
 -->
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { Alert, Button, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
+	import { Alert, Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
 	import { UserPlus } from "@lucide/svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import InviteDialog from "#lib/crew/invite/InviteDialog.svelte";
 	import { PeopleStore } from "#lib/crew/people/people.svelte.ts";
 	import {
+		displayName,
 		isOwner,
 		losesAnswering,
 		ordered,
@@ -45,6 +46,9 @@
 	const owner = $derived(people ? isOwner(people) : false);
 	const list = $derived(people ? ordered(people) : []);
 	let inviting = $state(false);
+	/** The Telegram code being shown for a person (`Link Telegram`). */
+	let linking = $state<{ name: string; code: string } | null>(null);
+	let linkOpen = $state(false);
 	// Set once this person left: every device of theirs is cut off, so nothing is read again (hostd would refuse it).
 	let left = $state(false);
 
@@ -113,6 +117,13 @@
 		const failed = await store.revokeDevice(d.node_id);
 		if (failed) fail(failed);
 		else toast.success(m.crew_people_device_revoked());
+	}
+
+	async function linkTelegram(p: Person) {
+		const r = await store.telegramCode(p.id);
+		if ("error" in r) return fail(r.error);
+		linking = { name: displayName(p), code: r.code };
+		linkOpen = true;
 	}
 
 	async function leave() {
@@ -206,6 +217,7 @@
 				onremove={(p) => void removePerson(p)}
 				onrevoke={(p, d) => void revokeDevice(p, d)}
 				onleave={() => void leave()}
+				ontelegram={(p) => void linkTelegram(p)}
 			/>
 		{/each}
 		<Row
@@ -248,6 +260,26 @@
 	{/if}
 {/if}
 
+<Dialog
+	bind:open={linkOpen}
+	title={m.crew_people_telegram_title({ name: linking?.name ?? "" })}
+	description={m.crew_people_telegram_hint({ code: linking?.code ?? "", name: linking?.name ?? "" })}
+>
+	<p class="code" aria-label={m.crew_people_telegram_code()}>{linking?.code}</p>
+	{#snippet actions()}
+		<Button variant="ghost" onclick={() => (linkOpen = false)}>{m.common_action_close()}</Button>
+	{/snippet}
+</Dialog>
+
 {#if owner}
 	<InviteDialog bind:open={inviting} server={hostKey} onCreated={() => void store.loadInvites()} />
 {/if}
+
+<style>
+	.code {
+		margin: 8px 0 0;
+		font: 600 28px/1 var(--ca-font-mono, monospace);
+		letter-spacing: 0.18em;
+		color: var(--ca-text-primary);
+	}
+</style>

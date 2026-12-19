@@ -34,6 +34,8 @@ export interface Person {
 	invited_by?: string;
 	/** Unix seconds: the latest of their devices' `last_seen`. Absent when none was ever seen. */
 	last_active?: number;
+	/** How many Telegram chats and push tokens reach them (`channels`); absent on a server that does not say. */
+	channels?: { telegram: number; push: number };
 	/**
 	 * Their devices still paired. ABSENT when the asker may not see them (a member sees only their own): "not shown",
 	 * which is not the same as "none".
@@ -100,6 +102,10 @@ function person(raw: unknown): Person | null {
 		created_at: num(raw.created_at) ?? 0,
 		invited_by: typeof raw.invited_by === "string" ? raw.invited_by : undefined,
 		last_active: num(raw.last_active),
+		channels:
+			isObj(raw.channels) && num(raw.channels.telegram) !== undefined && num(raw.channels.push) !== undefined
+				? { telegram: num(raw.channels.telegram)!, push: num(raw.channels.push)! }
+				: undefined,
 		devices: Array.isArray(raw.devices)
 			? raw.devices.map(device).filter((d): d is PersonDevice => d !== null)
 			: undefined,

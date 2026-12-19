@@ -29,6 +29,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 				return list;
 			case "invite_list":
 				return { invites };
+			case "crew_telegram_link":
+				return { code: "123456", member: a.args.member };
 			case "invite_renew":
 				return { invite: invites[0], link: "atlas://crew/join#new-token", code: "ABC-123" };
 			default:
@@ -299,4 +301,24 @@ test("a server that does not answer shows the error with a way to retry, never a
 	expect(t.textContent).toContain("ssh: connection refused");
 	expect(button(t, "Retry")).toBeDefined();
 	expect(labels(t)).not.toContain("Owner");
+});
+
+test("Link Telegram asks hostd for that member's code and shows what to send, and says who has no channel", async () => {
+	list = {
+		...fixture.as_owner,
+		members: fixture.as_owner.members.map((x) =>
+			x.id === "m-aaaaaaaa" ? { ...x, channels: { telegram: 0, push: 0 } } : x,
+		),
+	};
+	const t = await render();
+	expect(rowOf(t, "Ana").textContent).toContain("no Telegram or push channel linked");
+	expect(buttons(rowOf(t, "Owner"), "Link Telegram")).toHaveLength(0);
+	button(rowOf(t, "Ana"), "Link Telegram").click();
+	await settle();
+	expect(sent("crew_telegram_link")).toEqual([
+		{ cmd: "crew_telegram_link", args: { host: A, member: "m-aaaaaaaa" } },
+	]);
+	expect(document.body.textContent).toContain(
+		"Send /start 123456 to your Telegram bot from the chat of Ana, within 10 minutes.",
+	);
 });

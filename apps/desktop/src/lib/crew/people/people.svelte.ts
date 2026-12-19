@@ -168,6 +168,20 @@ export class PeopleStore {
 		}
 	}
 
+	/** A code for `member` to send to the server's Telegram bot (`/start <code>`, valid 10 minutes), or the reason it could not be made. */
+	async telegramCode(member: string): Promise<{ code: string } | { error: string }> {
+		this.busy[`tg-${member}`] = true;
+		try {
+			const r = await hostCall<{ code?: unknown }>("crew_telegram_link", { host: this.hostKey, member });
+			if (typeof r?.code !== "string" || r.code === "") throw new Error(m.crew_people_bad_list());
+			return { code: r.code };
+		} catch (e) {
+			return { error: errText(e) };
+		} finally {
+			delete this.busy[`tg-${member}`];
+		}
+	}
+
 	revokePending(id: string) {
 		return this.act(id, () => revokeInvite(this.hostKey, id));
 	}

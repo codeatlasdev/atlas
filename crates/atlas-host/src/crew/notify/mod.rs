@@ -15,6 +15,7 @@
 //! | `needs_you` | a decision: a held tool call, a parked card, an `ask_user`           | Telegram, push     |
 //! | `budget`    | a crewmate used up a daily limit (`crew::budget`), once per crewmate per day | Telegram, push |
 //! | `digest`    | a periodic summary                                                   | Telegram           |
+//! | `people`    | someone joined the crew with an invite (#1313)                      | Telegram, push     |
 //!
 //! # What [`State`] does with a report
 //!
@@ -64,6 +65,8 @@ pub(crate) enum Category {
     NeedsYou,
     Budget,
     Digest,
+    /// A person joined the crew with an invite (#1313).
+    People,
 }
 
 impl Category {
@@ -75,6 +78,7 @@ impl Category {
             Category::NeedsYou => "needs_you",
             Category::Budget => "budget",
             Category::Digest => "digest",
+            Category::People => "people",
         }
     }
 
@@ -86,6 +90,7 @@ impl Category {
             Category::NeedsYou => Some("needs_you"),
             Category::Budget => Some("budget"),
             Category::Digest => Some("digest"),
+            Category::People => Some("member_joined"),
             Category::Quiet => None,
         }
     }
@@ -329,6 +334,39 @@ impl Report {
             addressed: member.map(str::to_string),
         }
     }
+
+    /// A person joined the server with an invite. Never a decision (nothing waits on it), so quiet hours do not hold it
+    /// unless the policy says so; one piece of news per member.
+    pub(crate) fn joined(title: String, member: &str) -> Self {
+        Self {
+            category: Category::People,
+            task_id: String::new(),
+            crewmate_id: String::new(),
+            crewmate: String::new(),
+            title,
+            decision_required: false,
+            key: format!("joined:{member}"),
+            body: Body::None,
+            addressed: None,
+        }
+    }
+}
+
+/// Tell the owner who joined (and the operators who are connected hear it live: `events::member_joined`).
+pub(crate) fn member_joined(hub: &Hub, m: &crate::crew::members::Member) {
+    let lang = hub.crew.telegram.lang();
+    let role = match m.role {
+        crate::crew::members::Role::Viewer => atlas_i18n::t_in!(lang, "crew_telegram_role_viewer"),
+        _ => atlas_i18n::t_in!(lang, "crew_telegram_role_operator"),
+    };
+    let title = atlas_i18n::t_in!(
+        lang,
+        "crew_telegram_member_joined",
+        name = m.name.as_str(),
+        server = crate::server::hostname(),
+        role = role
+    );
+    notify(hub, Report::joined(title, &m.id));
 }
 
 /// What [`notify`] remembers: held reports, windows, rate and push cooldowns, for each person it tells (`owner`, or a

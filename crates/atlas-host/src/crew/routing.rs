@@ -203,7 +203,8 @@ pub(crate) fn route(hub: &Hub, settings: &Settings, r: &Report) -> Route {
         return only_owner();
     }
     match r.category {
-        Category::Budget | Category::Digest => only_owner(),
+        // Who joined is the owner's news (#1313).
+        Category::Budget | Category::Digest | Category::People => only_owner(),
         Category::NeedsYou if r.subject().is_none() => only_owner(),
         Category::NeedsYou => {
             let plan = plan(hub, settings, r);

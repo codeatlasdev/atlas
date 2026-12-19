@@ -24,6 +24,8 @@ pub(crate) mod shell;
 #[cfg(all(test, unix))]
 mod dial_tests;
 #[cfg(all(test, unix))]
+mod invite_tests;
+#[cfg(all(test, unix))]
 mod push_tests;
 #[cfg(all(test, unix))]
 pub(crate) mod tests;
@@ -266,6 +268,15 @@ impl Mobile {
                 self.save_invites(&invites);
             }
         }
+        let mut reach = self.reach();
+        reach["code"] = json!(code);
+        reach["expires_in_s"] = json!(CODE_TTL.as_secs());
+        Ok(reach)
+    }
+
+    /// Where a device finds this host: `{node_id, addrs, relay_url, hostname}`. What a pairing link and an invite link
+    /// carry; the addresses are the endpoint's as of now (empty until it is bound).
+    pub fn reach(&self) -> Value {
         let addr = self.endpoint.lock().as_ref().map(|e| e.addr());
         let direct: Vec<std::net::SocketAddr> =
             addr.iter().flat_map(|a| a.ip_addrs().copied()).collect();
@@ -276,14 +287,12 @@ impl Mobile {
         let relay = addr
             .as_ref()
             .and_then(|a| a.relay_urls().next().map(|u| u.to_string()));
-        Ok(json!({
+        json!({
             "node_id": self.node_id(),
-            "code": code,
-            "expires_in_s": CODE_TTL.as_secs(),
             "addrs": published,
             "relay_url": relay,
             "hostname": crate::server::hostname(),
-        }))
+        })
     }
 
     /// Check a code from an unpaired phone; on success it is paired with every scope.
@@ -312,19 +321,32 @@ impl Mobile {
             }
             *g = None;
         }
+        self.enroll(node_id, name, kind, None, ALL_SCOPES.to_vec())
+    }
+
+    /// Trust `node_id` from now on: a device with `scopes`, the member's when `member` is named. Trusted only once it is on
+    /// disk: a phone told "failed" must not be paired. A device already on record for this key is replaced (a revoked one
+    /// paired again is a new device).
+    pub(crate) fn enroll(
+        &self,
+        node_id: &str,
+        name: &str,
+        kind: Option<&str>,
+        member: Option<String>,
+        scopes: Vec<Scope>,
+    ) -> Result<Device, String> {
         let dev = Device {
             node_id: node_id.to_string(),
             name: name.chars().take(64).collect(),
             paired_at: now_s(),
-            scopes: ALL_SCOPES.to_vec(),
+            scopes,
             revoked: false,
             last_seen: None,
-            member: None,
+            member,
             kind: kind
                 .filter(|k| DEVICE_KINDS.contains(k))
                 .map(str::to_string),
         };
-        // Trusted only once it is on disk: a phone told "failed" must not be paired.
         let mut all = self.devices.lock();
         let mut next: Vec<Device> = all
             .iter()
@@ -814,6 +836,11 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::MemberList {} => Scope::Read,
         // What a person hears is theirs to read and set from their own phone, a viewer's included: it changes nothing but who is told.
         C::MemberPrefs {} | C::MemberPrefsSet { .. } => Scope::Read,
+        // The owner's phone invites through its share sheet (#1313); `members` is still the owner's ability, so a member's
+        // device with `act` is refused by the role, not by this scope.
+        C::InviteCreate { .. } | C::InviteList {} | C::InviteRenew { .. } | C::InviteRevoke { .. } => {
+            Scope::Act
+        }
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.
         C::CrewCall { cmd, args, .. } => {
@@ -841,12 +868,15 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
     })
 }
 
-/// Open the gateway for a daemon that already has phones; one with none stays off the
-/// network until a pairing starts ([`Mobile::ensure_endpoint`]). Spawned so that a slow or
+/// Open the gateway for a daemon that already has phones (or an invite waiting); one with none stays off the
+/// network until a pairing or an invite starts ([`Mobile::ensure_endpoint`]). Spawned so that a slow or
 /// offline network never delays the unix socket.
 pub(crate) fn start(hub: &Arc<Hub>) {
     let _ = hub.mobile.hub.set(Arc::downgrade(hub));
-    if hub.mobile.devices.lock().iter().any(|d| !d.revoked) {
+    // An invite nobody has redeemed yet needs the gateway as much as a paired phone does (#1313).
+    if hub.mobile.devices.lock().iter().any(|d| !d.revoked)
+        || hub.crew.members.invites.any_pending()
+    {
         let mobile = hub.mobile.clone();
         tokio::spawn(async move {
             if let Err(e) = mobile.ensure_endpoint().await {

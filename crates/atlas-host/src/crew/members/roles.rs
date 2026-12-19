@@ -369,7 +369,11 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::MemberAdd { .. }
         | C::MemberSet { .. }
         | C::MemberRemove { .. }
-        | C::MemberAssign { .. } => Ability::Members,
+        | C::MemberAssign { .. }
+        | C::InviteCreate { .. }
+        | C::InviteList {}
+        | C::InviteRenew { .. }
+        | C::InviteRevoke { .. } => Ability::Members,
 
         C::PtyCreate(..)
         | C::PtyAttach { .. }

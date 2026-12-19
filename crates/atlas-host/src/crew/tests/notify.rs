@@ -717,3 +717,46 @@ async fn the_notify_section_is_set_read_and_checked_through_the_policy_commands(
     );
     client.call("shutdown", json!({})).await.ok();
 }
+
+// Someone joining with an invite is news for the owner (#1313): Telegram says who and as what, a phone that is not
+// connected gets the `member_joined` kind and no name, and the policy decides like for every other category.
+#[tokio::test(flavor = "multi_thread")]
+async fn someone_joining_with_an_invite_tells_the_owner_by_the_policy() {
+    use crate::crew::members::invites::{Join, redeem};
+    let r = Rig::new(|_| "exit 0".to_string()).await;
+    for (n, (name, node)) in [("Luan", "node-luan"), ("Bia", "node-bia")]
+        .iter()
+        .enumerate()
+    {
+        let made = r
+            .client
+            .call("invite_create", json!({"role": "operator"}))
+            .await
+            .unwrap();
+        let join = Join {
+            token: made["token"].as_str().unwrap(),
+            name,
+            device: "Atlas Desktop",
+            kind: Some("desktop"),
+            github: None,
+        };
+        redeem(&r.hub, node, join).await.unwrap();
+        let told = r.telegram_has(&format!("{name} joined")).await;
+        assert!(told.contains("as operator"), "{told}");
+        if n == 0 {
+            // The push is the kind and nothing else: no name leaves the machine.
+            let kinds = r.pushed(1).await;
+            assert_eq!(kinds, ["member_joined"]);
+            assert!(
+                !r.pushes.lock()[0].to_string().contains("Luan"),
+                "{:?}",
+                r.pushes.lock()
+            );
+            // The owner turns the push off for this category: the next one is Telegram only.
+            r.policy(json!({"channels": {"people": ["telegram"]}}))
+                .await;
+        }
+    }
+    let _ = r.settled().await;
+    assert_eq!(r.pushes.lock().len(), 1, "{:?}", r.pushes.lock());
+}

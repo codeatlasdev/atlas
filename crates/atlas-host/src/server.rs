@@ -1704,6 +1704,14 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::members::handle(hub, cmd, &origin)
         }
+        // Invites: the owner makes, lists, renews and revokes them (`crew.invite.*`).
+        cmd @ (HostCmd::InviteCreate { .. }
+        | HostCmd::InviteList {}
+        | HostCmd::InviteRenew { .. }
+        | HostCmd::InviteRevoke { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::members::invites::handle(hub, cmd, &origin).await
+        }
         // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
         cmd @ (HostCmd::KnowledgeList { .. }
         | HostCmd::KnowledgeAdd { .. }
@@ -2190,6 +2198,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MemberRemove { .. }
         | HostCmd::MemberAssign { .. }
         | HostCmd::CrewTelegramLink { .. }
+        | HostCmd::InviteCreate { .. }
+        | HostCmd::InviteList {}
+        | HostCmd::InviteRenew { .. }
+        | HostCmd::InviteRevoke { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

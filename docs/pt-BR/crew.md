@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "052211f32aa7e746b39035715836796bb04d5e8f"
+source_sha: "b3b443ae71a800f4699383ad1dc455af81c3f80a"
 translation: machine
 ---
 
@@ -305,6 +305,8 @@ Um crew server tem um dono. Uma equipe pode compartilhá-lo: um **membro** é um
 - **Os pull requests os creditam** ([Autoria](#github-app)): cada membro que conduziu a tarefa e vinculou uma conta do GitHub ganha um trailer `Co-authored-by`; quem não tem conta não ganha, e a auditoria avisa uma vez (`co_author_skipped`) e o agente é instruído a não escrever um.
 - **Resultados, cards e Telegram por pessoa** estão em [Canais por pessoa](#canais-por-pessoa).
 - Capacidade `crew_members`; `member_list` devolve as pessoas, os dispositivos e as tabelas `roles` e `abilities` que o hostd aplica, então uma tela escreve "pode" e "não pode" a partir da mesma fonte. `atlas crew members <ssh-target> roles` as imprime; `--json` em qualquer `atlas crew members` imprime a resposta do hostd intacta.
+
+- **Convidar alguém com um link** (cap `crew_invites`). O dono faz um convite para **Operador** ou **Visualizador** (nunca Dono), por 24 horas por padrão e no máximo 7 dias, de uso único: no Desktop (People, Convidar alguém), no compartilhar do celular, ou com `atlas crew invite <ssh-target> --role operator --name Luan --expires 24h [--note TEXTO] [--json]`, que imprime o link, um código curto, o ID do servidor e o id do convite. `atlas crew invites <ssh-target> [--revoke ID | --renew ID] [--json]` lista os pendentes, revoga um ou dá a ele um link novo (o antigo para de funcionar: o hostd guarda só um hash com sal do token). A pessoa abre o link (`atlas://crew/join?...`, ou `https://atlas.codeatlas.com.br/join#...`, que mantém o convite no endereço depois do `#` e não o envia a nenhum servidor web), vê o servidor, quem convida, o papel e o que ele pode e não pode fazer (escrito a partir da mesma tabela de papéis que o hostd aplica), escolhe um nome e, se quiser, um login do GitHub, e entra por iroh: sem SSH. Cinco tokens errados bloqueiam o convite; um convite expirado, usado, revogado ou bloqueado diz qual e a quem pedir outro. O dono é avisado (`people` na [política de notificações](#política-de-notificações): Telegram e push, com o push levando só `member_joined`), e a auditoria tem `invite_created`, `invite_renewed`, `invite_redeemed`, `member_joined`, `invite_revoked`, `invite_expired` e `invite_locked`. Protocolo: `invite_create {role, name?, note?, expires_in_s?}`, `invite_list`, `invite_renew {id}`, `invite_revoke {id}` (só o dono, `crew.member.forbidden` para os outros); um dispositivo sem pareamento pode enviar `invite_preview {invite}` e `invite_redeem {invite, name, device?, kind?, github?}`; códigos `crew.invite.invalid`, `expired`, `used`, `revoked`, `locked`, `not_found`, `not_pending`, `github`.
 
 ## Tarefas e aprovações
 

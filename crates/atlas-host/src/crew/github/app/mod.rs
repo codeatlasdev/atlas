@@ -24,7 +24,7 @@ pub mod gh_shim;
 pub mod helper;
 #[cfg(unix)]
 mod hooks;
-mod http;
+pub(crate) mod http;
 mod jwt;
 mod manifest;
 mod record;

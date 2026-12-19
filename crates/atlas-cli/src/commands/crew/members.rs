@@ -140,7 +140,7 @@ pub fn call(action: &Action) -> Result<(&'static str, Value)> {
 }
 
 /// The word for a role.
-fn role_word(role: &str) -> String {
+pub(super) fn role_word(role: &str) -> String {
     match role {
         "owner" => t!("cmd_crew_members_role_owner"),
         "operator" => t!("cmd_crew_members_role_operator"),
@@ -150,7 +150,7 @@ fn role_word(role: &str) -> String {
 }
 
 /// The words of an ability: what a role "can" and "cannot" is worded here from hostd's own table.
-fn ability_word(ability: &str) -> String {
+pub(super) fn ability_word(ability: &str) -> String {
     match ability {
         "see" => t!("cmd_crew_members_ability_see"),
         "task" => t!("cmd_crew_members_ability_task"),

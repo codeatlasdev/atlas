@@ -111,7 +111,7 @@ pub(crate) mod telegram;
 #[cfg(test)]
 pub(crate) mod test_scope;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod toolchain;
 pub(crate) mod triggers;
 pub mod uigate;

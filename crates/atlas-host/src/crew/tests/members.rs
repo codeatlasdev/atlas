@@ -1073,6 +1073,37 @@ async fn a_member_reads_the_people_and_only_their_own_devices_and_the_owner_read
     );
 }
 
+// A screen shows "Owner" in its own language for an owner nobody named and the owner's own name otherwise: hostd says which,
+// because the placeholder's `created_at` is 0 on the stored record of an owner who named themselves too.
+#[tokio::test(flavor = "multi_thread")]
+async fn member_list_says_whether_the_owner_named_themselves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let owner = |list: &Value| list["members"][0].clone();
+
+    let before = owner(&client.call("member_list", json!({})).await.unwrap());
+    assert_eq!(before["id"], "owner");
+    assert_eq!(before["named"], false, "{before}");
+
+    client
+        .call("member_set", json!({"id": "owner", "name": "Dani Costa"}))
+        .await
+        .unwrap();
+    let after = owner(&client.call("member_list", json!({})).await.unwrap());
+    assert_eq!(after["name"], "Dani Costa");
+    assert_eq!(after["named"], true, "{after}");
+
+    // Only the owner's entry carries it.
+    client
+        .call("member_add", json!({"name": "Ana", "role": "viewer"}))
+        .await
+        .unwrap();
+    let list = client.call("member_list", json!({})).await.unwrap();
+    assert!(list["members"][1].get("named").is_none(), "{list}");
+    stop_daemon(client, &dir).await;
+}
+
 fn revoked(hub: &Hub, node: &str) -> bool {
     hub.mobile
         .devices()

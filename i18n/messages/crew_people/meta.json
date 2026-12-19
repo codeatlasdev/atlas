@@ -73,6 +73,7 @@
 	"crew_people_telegram_code": "Accessible name of the Telegram link code",
 	"crew_people_telegram_hint": "Body of the Link Telegram dialog",
 	"crew_people_telegram_named": "Accessible name of the Link Telegram button",
+	"crew_people_telegram_old": "Error when Link Telegram reaches a crew server that does not know the command",
 	"crew_people_telegram_title": "Title of the dialog that shows the Telegram link code",
 	"crew_people_unsupported_action": "Button that goes to Overview, where the server is updated",
 	"crew_people_unsupported_hint": "Hint of the empty state when the server is too old for People",

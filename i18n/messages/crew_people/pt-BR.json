@@ -90,6 +90,7 @@
 	"crew_people_telegram_code": "Código de vínculo",
 	"crew_people_telegram_hint": "Envie /start {code} ao seu bot do Telegram a partir do chat de {name}, em até 10 minutos.",
 	"crew_people_telegram_named": "Vincular Telegram de {name}",
+	"crew_people_telegram_old": "O Atlas deste servidor é antigo demais para vincular o Telegram. Atualize-o em Visão geral e tente de novo.",
 	"crew_people_telegram_title": "Vincular Telegram de {name}",
 	"crew_people_unsupported_action": "Abrir Visão geral",
 	"crew_people_unsupported_hint": "A versão do Atlas em {name} não lista pessoas. Atualize em Visão geral.",

@@ -17,7 +17,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_text.dart';
 import 'package:atlas_mobile/features/crew/invite/qr_view.dart';
-import 'package:atlas_mobile/features/crew/people/people_text.dart' show roleLabel;
+import 'package:atlas_mobile/features/crew/people/people_text.dart'
+    show roleLabel;
 
 /// The sheet of the crew server [device]: its crew server's name is [MacDevice.name].
 Future<void> showInviteSheet(

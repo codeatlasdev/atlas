@@ -28,8 +28,10 @@ export interface Person {
 	name: string;
 	role: RoleId;
 	github?: { login: string; id: number };
-	/** Unix seconds; 0 for an owner nobody named. */
+	/** Unix seconds; 0 for the owner. */
 	created_at: number;
+	/** The owner's entry only: they gave a name. `false`: "Owner" is hostd's placeholder, not a name. */
+	named?: boolean;
 	/** The id of whoever added them. */
 	invited_by?: string;
 	/** Unix seconds: the latest of their devices' `last_seen`. Absent when none was ever seen. */
@@ -100,6 +102,7 @@ function person(raw: unknown): Person | null {
 				? { login: gh.login, id: gh.id }
 				: undefined,
 		created_at: num(raw.created_at) ?? 0,
+		named: typeof raw.named === "boolean" ? raw.named : undefined,
 		invited_by: typeof raw.invited_by === "string" ? raw.invited_by : undefined,
 		last_active: num(raw.last_active),
 		channels:
@@ -154,8 +157,8 @@ export function ordered(p: People): Person[] {
 }
 
 /** The name to show: an owner nobody named has hostd's English placeholder, which is not shown in another language. */
-export function displayName(p: Pick<Person, "id" | "name" | "created_at">): string {
-	return p.id === "owner" && p.created_at === 0 ? m.crew_people_owner_name() : p.name;
+export function displayName(p: Pick<Person, "id" | "name" | "named">): string {
+	return p.id === "owner" && p.named === false ? m.crew_people_owner_name() : p.name;
 }
 
 /**

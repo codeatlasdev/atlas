@@ -62,6 +62,7 @@
         "created_at": 0,
         "id": "owner",
         "name": "Owner",
+        "named": false,
         "role": "owner"
       },
       {
@@ -226,6 +227,7 @@
         ],
         "id": "owner",
         "name": "Owner",
+        "named": false,
         "role": "owner"
       },
       {

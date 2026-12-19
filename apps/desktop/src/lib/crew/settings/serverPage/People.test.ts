@@ -322,3 +322,15 @@ test("Link Telegram asks hostd for that member's code and shows what to send, an
 		"Send /start 123456 to your Telegram bot from the chat of Ana, within 10 minutes.",
 	);
 });
+
+test("Link Telegram on a server whose Atlas does not know the command says so in words and what to do, not serde's list of commands", async () => {
+	refuse.crew_telegram_link =
+		"bad request: unknown variant `crew_telegram_link`, expected one of `pty_create`, `pty_attach`, `pty_write`";
+	const t = await render();
+	button(rowOf(t, "Ana"), "Link Telegram").click();
+	await settle();
+	expect(toasts).toEqual([
+		"error: This server's Atlas is too old to link Telegram. Update it from Overview, then try again.",
+	]);
+	expect(document.body.textContent).not.toContain("pty_create");
+});

@@ -108,19 +108,27 @@ fn caller(hub: &Hub, origin: &str) -> String {
     Actor::of(hub, origin).id
 }
 
-/// `member_list`: `{active, me, members, former, roles, abilities}`. `active` is whether any member is on record; `me` is the id
+/// `member_list`: `{active, me, members, former, roles, abilities}`; the owner's entry says `named` (they gave a name: otherwise "Owner" is
+/// only a placeholder a screen words in its own language). `active` is whether any member is on record; `me` is the id
 /// of whoever asked; `roles` and `abilities` are the one table hostd enforces, for whatever words "can" and "cannot".
 /// Everyone on the server is listed, with their role and when they were last active; the devices are the owner's to see,
 /// and a member sees their own. `former` names the people who were removed, so a record that still carries their id can say who it was.
 fn list(hub: &Hub, origin: &str) -> Value {
     let me = caller(hub, origin);
     let devices = hub.mobile.devices_view();
+    let owner_named = hub.crew.members.owner_named();
     let members: Vec<Value> = hub
         .crew
         .members
         .list()
         .iter()
-        .map(|m| view_of(&devices, m, me == OWNER || m.id == me))
+        .map(|m| {
+            let mut v = view_of(&devices, m, me == OWNER || m.id == me);
+            if m.id == OWNER {
+                v["named"] = json!(owner_named);
+            }
+            v
+        })
         .collect();
     json!({
         "active": hub.crew.members.active(),

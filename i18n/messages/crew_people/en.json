@@ -90,6 +90,7 @@
 	"crew_people_telegram_code": "Link code",
 	"crew_people_telegram_hint": "Send /start {code} to your Telegram bot from the chat of {name}, within 10 minutes.",
 	"crew_people_telegram_named": "Link Telegram for {name}",
+	"crew_people_telegram_old": "This server's Atlas is too old to link Telegram. Update it from Overview, then try again.",
 	"crew_people_telegram_title": "Link Telegram for {name}",
 	"crew_people_unsupported_action": "Open Overview",
 	"crew_people_unsupported_hint": "The version of Atlas on {name} does not list people. Update it from Overview.",

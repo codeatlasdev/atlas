@@ -6,9 +6,18 @@ import former from "../../../../../../testdata/crew/member_list_former.json" wit
 
 // The parser over the REAL replies of hostd (written by its serializer: `UPDATE_FIXTURES=1 cargo test -p atlas-host
 // crew::tests::members`), never a hand-made shape.
-const { canChangeRole, canRemove, canRevoke, isOwner, myRole, nameOf, ordered, parsePeople } =
+const { canChangeRole, canRemove, displayName, canRevoke, isOwner, myRole, nameOf, ordered, parsePeople } =
 	await import("#lib/crew/people/people.ts");
 const { canSentence, cannotSentence } = await import("#lib/crew/people/roleText.ts");
+
+test("an owner who named themselves is shown by their name: hostd's placeholder is the only one worded in the app's language", () => {
+	const named = structuredClone(people.as_owner);
+	named.members[0] = { ...named.members[0], name: "Dani Costa", named: true };
+	expect(displayName(parsePeople(named).members[0])).toBe("Dani Costa");
+	// The stored record of a named owner has `created_at` 0 as the placeholder does: only `named` tells them apart.
+	expect(parsePeople(named).members[0].created_at).toBe(0);
+	expect(displayName(parsePeople(people.as_owner).members[0])).toBe("Owner");
+});
 
 test("the owner's reply: everyone with their devices, the owner first, and who may do what", () => {
 	const p = parsePeople(people.as_owner);

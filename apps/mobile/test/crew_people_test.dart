@@ -115,6 +115,24 @@ void main() {
       ]);
     });
 
+    test('an owner who named themselves is shown by their name', () {
+      final raw = _fixture('member_list_people.json')['as_owner'] as Map;
+      Person owner(Map entry) => CrewPeople.parse({
+        ...raw,
+        'members': [entry, ...(raw['members'] as List).skip(1)],
+      })!.members.first;
+      final placeholder = (raw['members'] as List).first as Map;
+      expect(owner(placeholder).unnamedOwner, isTrue);
+      // The named owner's record has created_at 0 too: only `named` tells them apart.
+      final named = owner({
+        ...placeholder,
+        'name': 'Dani Costa',
+        'named': true,
+      });
+      expect(named.createdAt, 0);
+      expect(named.unnamedOwner, isFalse);
+    });
+
     test('a member sees their own entry first and only their own devices', () {
       final p = CrewPeople.parse(
         _fixture('member_list_people.json')['as_member'],

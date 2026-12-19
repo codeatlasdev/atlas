@@ -66,6 +66,7 @@ class Person {
     required this.name,
     required this.role,
     required this.createdAt,
+    this.named,
     this.githubLogin,
     this.invitedBy,
     this.lastActive,
@@ -77,8 +78,11 @@ class Person {
   final String name;
   final CrewRole role;
 
-  /// Unix seconds; 0 for an owner nobody named.
+  /// Unix seconds; 0 for the owner.
   final int createdAt;
+
+  /// The owner's entry only: they gave a name. `false`: "Owner" is hostd's placeholder, not a name.
+  final bool? named;
   final String? githubLogin;
   final String? invitedBy;
 
@@ -92,7 +96,7 @@ class Person {
   bool get isOwner => id == 'owner';
 
   /// An owner nobody named: hostd's English placeholder is not shown.
-  bool get unnamedOwner => isOwner && createdAt == 0;
+  bool get unnamedOwner => isOwner && named == false;
 
   static Person? from(Object? j) {
     if (j is! Map || j['id'] is! String || j['name'] is! String) return null;
@@ -105,6 +109,7 @@ class Person {
       name: j['name'] as String,
       role: role,
       createdAt: (j['created_at'] as num?)?.toInt() ?? 0,
+      named: j['named'] as bool?,
       githubLogin: gh is Map ? gh['login'] as String? : null,
       invitedBy: j['invited_by'] as String?,
       lastActive: (j['last_active'] as num?)?.toInt(),

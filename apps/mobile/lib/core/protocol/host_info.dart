@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         resourcesCap,
         secretsCap,
         crewSessionCap,
+        crewSessionSubjectCap,
         startGateCap;
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
     show capabilitiesCap;
@@ -67,6 +68,9 @@ class HostInfo {
 
   /// This crew server has `session: fresh | continue` on a crewmate and its automations (#1063).
   bool get hasSession => caps.contains(crewSessionCap);
+
+  /// This crew server also has `session: per_subject` (#1323).
+  bool get hasSessionSubject => caps.contains(crewSessionSubjectCap);
 
   /// This crew server hash-chains its audit and can verify it and sign heads (R14).
   bool get hasAuditChain => caps.contains(crewAuditChainCap);

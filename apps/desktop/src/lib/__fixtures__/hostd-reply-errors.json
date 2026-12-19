@@ -63,7 +63,8 @@
 		"crew.member.unknown",
 		"crew.member.not_found",
 		"crew.member.owner_fixed",
-		"crew.card.answered"
+		"crew.card.answered",
+		"device.forbidden"
 	],
 	"errors": [
 		{
@@ -583,6 +584,13 @@
 			},
 			"code": "crew.card.answered",
 			"message": "already answered by Ana"
+		},
+		{
+			"args": {
+				"scope": "term_write"
+			},
+			"code": "device.forbidden",
+			"message": "forbidden: term_write"
 		}
 	]
 }

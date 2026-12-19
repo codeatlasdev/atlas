@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "aeac1c5a8adeb123aa276da5ca3291819981ae0d"
+source_sha: "e73c21279b85549175cad7f4441c351f18379b49"
 translation: machine
 ---
 
@@ -136,7 +136,7 @@ Os crewmates vivem em crew servers (`atlas crew install`, veja [Atlas Crew](crew
 atlas crew pair user@server            # a QR code, a 6-digit code and the link; --port N for an SSH port other than 22
 ```
 
-De qualquer máquina que acesse o servidor por SSH (um laptop, um tablet com app de SSH), `atlas crew pair` pede um convite ao hostd do próprio crew server, como o usuário do crew (`atlas hostd --mobile-pair` no servidor: o mesmo `mobile_pair_start` que o desktop usa, um código, 120 segundos, cinco tentativas erradas), espera o endereço do relay para o link funcionar fora da LAN e imprime o QR (preto sobre branco, qualquer que seja o tema do terminal) com o código e o link. No Atlas Mobile: **Settings → Computers → Pair another computer** e escaneie. O celular pareia direto com o crew server e o mantém na lista de computadores pareados, então ele aparece mesmo com nenhum Mac ligado. Pareie quantos celulares quiser, um convite para cada.
+De qualquer máquina que acesse o servidor por SSH (um laptop, um tablet com app de SSH), `atlas crew pair` pede um convite ao hostd do próprio crew server, como o usuário do crew (`atlas hostd --mobile-pair` no servidor: o mesmo `mobile_pair_start` que o desktop usa, um código, 120 segundos, cinco tentativas erradas), espera o endereço do relay para o link funcionar fora da LAN e imprime o QR (preto sobre branco, qualquer que seja o tema do terminal) com o código e o link. No Atlas Mobile: **Settings → Computers → Pair another computer** e escaneie. O celular pareia direto com o crew server e o mantém na lista de computadores pareados, então ele aparece mesmo com nenhum Mac ligado. Pareie quantos celulares quiser, um convite para cada. O Atlas Desktop aceita o mesmo convite: **Adicionar um crew server → Entrar com código ou link** o pareia como dispositivo do servidor, sem SSH ([Entrar em um crew server com código ou link](crew.md#entrar-em-um-crew-server-com-código-ou-link-sem-ssh)); o `atlas crew pair` também mostra o ID do servidor para um desktop que digita os seis dígitos separados do link.
 
 **Convites perdidos.** O **Adicionar crew server** do desktop também envia um convite aos seus celulares (`computer_invite`) e o guarda no computador pela vida do código (`mobile_invites`, `read`). Agora o celular pergunta a cada computador que alcança quais convites estão pendentes quando se conecta, então um convite feito enquanto o celular estava desligado ou fora de alcance aparece na aba Crew como **New crew server**. Um convite dura o mesmo que o código (120 segundos) e é descartado quando um código mais novo o substitui (um segundo pareamento iniciado), já que o link dele responderia "bad code".
 

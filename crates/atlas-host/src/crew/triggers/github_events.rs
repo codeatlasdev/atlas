@@ -6,6 +6,8 @@
 //! text reaches the prompt is looked up through the REST objects instead; a lookup that fails is an
 //! error, never "allowed": the poller then leaves the event unseen and asks again.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 
 use super::github::created_at;
@@ -14,8 +16,12 @@ use super::{author_allowed, untrusted_event};
 use crate::crew::github::checks::{self, RequiredCache};
 use crate::crew::github::{GithubApi, REPLY_MARKER};
 use crate::crew::store::{
-    Crewmate, GithubFilter, GithubOrigin, GithubOriginKind, Trigger, TriggerKind,
+    CrewStore, Crewmate, DEFAULT_FOLLOW_DAYS, GithubFilter, GithubOrigin, GithubOriginKind,
+    TaskState, Trigger, TriggerKind,
 };
+
+/// The longest `follow_days` an automation may set.
+pub(crate) const MAX_FOLLOW_DAYS: u64 = 365;
 
 /// The log tail a failed check puts in the prompt: the end of the log, which is where the failure is.
 const LOG_LINES: usize = 200;
@@ -34,6 +40,9 @@ pub(crate) struct Cfg {
     pub filters: Vec<GithubFilter>,
     /// The login the crew writes as: its own comments never trigger it.
     pub own_login: String,
+    /// For `issue_comment`: the numbers of the issues and PRs of the repo that have a task of this crewmate, live or
+    /// ended within the automation's `follow_days` ([`followed`]). Empty for an automation that does not want the event.
+    pub followed: HashSet<u64>,
 }
 
 impl Cfg {
@@ -43,6 +52,7 @@ impl Cfg {
         crewmate: &Crewmate,
         trigger: &Trigger,
         own_login: String,
+        store: &CrewStore,
     ) -> Option<(String, Cfg)> {
         let TriggerKind::Github {
             repo,
@@ -51,10 +61,17 @@ impl Cfg {
             assignee,
             authors,
             filters,
+            follow_days,
             ..
         } = &trigger.kind
         else {
             return None;
+        };
+        let followed = if events.iter().any(|e| e == "issue_comment") {
+            let days = follow_days.unwrap_or(DEFAULT_FOLLOW_DAYS);
+            followed(store, &crewmate.id, repo, days, crate::crew::now_s())
+        } else {
+            HashSet::new()
         };
         Some((
             repo.clone(),
@@ -65,9 +82,62 @@ impl Cfg {
                 assignee: assignee.clone(),
                 filters: filters.clone(),
                 own_login,
+                followed,
             },
         ))
     }
+}
+
+/// The issues and PRs of `repo` a task of `crewmate_id` is about: the one its GitHub origin names, and the pull request
+/// the task opened (`review.pr_url`). A task counts while it is queued, running or waiting, and for `follow_days` after it
+/// ended (cancelled and failed ones too: the person who commented may be answering the failure).
+pub(crate) fn followed(
+    store: &CrewStore,
+    crewmate_id: &str,
+    repo: &str,
+    follow_days: u64,
+    now_s: u64,
+) -> HashSet<u64> {
+    let since = now_s.saturating_sub(follow_days.saturating_mul(86_400));
+    let mut numbers = HashSet::new();
+    store.scan_tasks(crewmate_id, |t| {
+        let live = matches!(
+            t.state,
+            TaskState::Queued | TaskState::Running | TaskState::WaitingAction
+        );
+        if !live && t.finished_at.unwrap_or(t.ts) < since {
+            return;
+        }
+        if let Some(o) = &t.origin
+            && o.repo.eq_ignore_ascii_case(repo)
+        {
+            numbers.extend(o.number);
+        }
+        if let Some(n) = t
+            .review
+            .as_ref()
+            .and_then(|r| r.pr_url.as_deref())
+            .and_then(|url| pr_number(url, repo))
+        {
+            numbers.insert(n);
+        }
+    });
+    numbers
+}
+
+/// `https://github.com/o/r/pull/12` -> 12, when it is a pull request of `repo`.
+fn pr_number(url: &str, repo: &str) -> Option<u64> {
+    let mut segs = url.strip_prefix("https://")?.split('/');
+    let (_host, owner, name, kind, number) = (
+        segs.next()?,
+        segs.next()?,
+        segs.next()?,
+        segs.next()?,
+        segs.next()?,
+    );
+    (kind == "pull" && format!("{owner}/{name}").eq_ignore_ascii_case(repo))
+        .then(|| number.parse().ok())
+        .flatten()
 }
 
 /// A task to start.
@@ -97,7 +167,7 @@ pub(crate) async fn decide(
     let wants = |name: &str| cfg.events.iter().any(|e| e == name);
 
     match (ev_type, action) {
-        ("IssueCommentEvent", "created") if wants("mention") => {
+        ("IssueCommentEvent", "created") if wants("mention") || wants("issue_comment") => {
             let number = p["issue"]["number"]
                 .as_u64()
                 .ok_or("comment without issue")?;
@@ -109,8 +179,16 @@ pub(crate) async fn decide(
                 return Ok(None);
             }
             let comment = api.issue_comment(repo, id).await?;
-            if is_ours_obj(&comment, cfg) || !mentions(body_of(&comment), &cfg.handle) {
+            if is_ours_obj(&comment, cfg) {
                 return Ok(None);
+            }
+            // A comment that mentions the crewmate is `mention`'s when the automation wants it: one comment, one task.
+            if !(wants("mention") && mentions(body_of(&comment), &cfg.handle)) {
+                return if wants("issue_comment") {
+                    commented(api, repo, number, &comment, cfg).await
+                } else {
+                    Ok(None)
+                };
             }
             let issue = api.issue(repo, number).await?;
             if !trusted(cfg, &[&issue, &comment]) || !filtered_in(cfg, &issue, None) {
@@ -414,6 +492,59 @@ pub(crate) async fn decide(
         }
         _ => Ok(None),
     }
+}
+
+/// `issue_comment`: a new comment, with no mention, on an issue or PR that has a task of this crewmate (`cfg.followed`),
+/// or that passes the automation's filters when it has any. The commenter must be an accepted author. The conversation
+/// of a followed issue skips the filters and the issue author's check (a labelled issue loses its label, a PR the crew
+/// opened is written by the crew's own account); an issue followed only through the filters needs both. A PR carries
+/// its branch and base, so the task works on the PR's branch like a review comment.
+async fn commented(
+    api: &dyn GithubApi,
+    repo: &str,
+    number: u64,
+    comment: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let followed = cfg.followed.contains(&number);
+    if (!followed && cfg.filters.is_empty()) || !trusted(cfg, &[comment]) {
+        return Ok(None);
+    }
+    let issue = api.issue(repo, number).await?;
+    let pr = if issue["pull_request"].is_object() {
+        Some(api.rest_get(repo, &format!("pulls/{number}")).await?)
+    } else {
+        None
+    };
+    let refs = pr.as_ref().map(Refs::of);
+    if !followed && (!trusted(cfg, &[&issue]) || !filtered_in(cfg, &issue, refs.as_ref())) {
+        return Ok(None);
+    }
+    let what = if pr.is_some() {
+        "pull request"
+    } else {
+        "issue"
+    };
+    let text = format!(
+        "New comment on {what} {repo}#{number} \"{}\"{}.\nBody of the {what}:\n{}\n\nThe new comment:\n{}",
+        title_of(&issue),
+        refs.as_ref().map_or(String::new(), Refs::describe),
+        cut(body_of(&issue)),
+        cut(body_of(comment)),
+    );
+    let id = comment["id"].as_u64();
+    let fired = fired(
+        text,
+        repo,
+        GithubOriginKind::IssueComment,
+        Some(number),
+        id,
+        refs.as_ref().and_then(Refs::branch),
+    );
+    Ok(Some(match &refs {
+        Some(r) => fired.base(r.base),
+        None => fired,
+    }))
 }
 
 /// An event the trigger wants that says "this happened to that PR": its number, branch and base from the event's
@@ -899,6 +1030,7 @@ pub(crate) fn pr_branch(origin: &GithubOrigin) -> Option<&str> {
             | GithubOriginKind::PrOpened
             | GithubOriginKind::CiPassed
             | GithubOriginKind::PrSynchronize
+            | GithubOriginKind::IssueComment
     ) {
         return None;
     }

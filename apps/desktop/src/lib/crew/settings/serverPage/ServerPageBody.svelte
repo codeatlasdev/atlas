@@ -35,6 +35,8 @@
 	import type { CrewPanel } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
+	import Group from "#lib/settings/Group.svelte";
 	import PageHead from "#lib/settings/PageHead.svelte";
 	import { REGISTRY } from "#lib/settings/index.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -217,13 +219,22 @@
 					{:else if section === "notifications"}
 						<Frozen frozen={!online}><Notifications {hostKey} /></Frozen>
 					{:else if section === "resources"}
-						<Frozen frozen={!online}><Resources {hostKey} /></Frozen>
+						<Frozen frozen={!online}><Resources {hostKey} name={server.name} /></Frozen>
 					{:else if section === "voice"}
 						<Frozen frozen={!online}><Voice {hostKey} /></Frozen>
 					{:else if section === "knowledge"}
 						<Frozen frozen={!online}><Knowledge {hostKey} /></Frozen>
 					{:else if section === "devices"}
-						<Frozen frozen={!online}><DevicesBlock {hostKey} name={server.name} /></Frozen>
+						<Frozen frozen={!online}>
+							<!-- Pairing and listing devices is the owner's: `mobile_*` is refused to a paired device. -->
+							{#if crew.isJoined(hostKey)}
+								<Group title={m.crew_access_devices_title()}>
+									<OwnerOnlyRow {hostKey} name={server.name} id="crew-devices" />
+								</Group>
+							{:else}
+								<DevicesBlock {hostKey} name={server.name} />
+							{/if}
+						</Frozen>
 					{/if}
 				{/key}
 			</div>

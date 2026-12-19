@@ -29,9 +29,15 @@ Map<String, dynamic> _fixture() => (jsonDecode(
 ) as Map).cast<String, dynamic>();
 
 /// The demo computer plus hostd's replies for channels per person. [asOwner] answers `member_prefs` as the owner's;
-/// [channels] false is a server from before the capability.
+/// [channels] false is a server from before the capability; [membersReadable] false is a hostd that still keeps `member_list`
+/// to the owner (a member's phone is then refused, as before #1357).
 class _Channels implements Transport {
-  _Channels(this.inner, {required this.asOwner, this.channels = true}) {
+  _Channels(
+    this.inner, {
+    required this.asOwner,
+    this.channels = true,
+    this.membersReadable = false,
+  }) {
     _sub = inner.incomingLines.listen(_in.add);
     final fx = _fixture();
     _prefs = ((asOwner ? fx['owner_prefs'] : fx['member_prefs']) as Map)
@@ -42,6 +48,7 @@ class _Channels implements Transport {
   final Transport inner;
   final bool asOwner;
   final bool channels;
+  final bool membersReadable;
   final sent = <Map<String, dynamic>>[];
   final _in = StreamController<String>.broadcast();
   late final StreamSubscription<String> _sub;
@@ -97,7 +104,10 @@ class _Channels implements Transport {
     final m = jsonDecode(line) as Map<String, dynamic>;
     sent.add(m);
     // Who is who is the owner's to read (hostd: `crew.member.forbidden`): a member's phone is refused.
-    if (channels && !asOwner && m['cmd'] == 'member_list') {
+    if (channels &&
+        !asOwner &&
+        !membersReadable &&
+        m['cmd'] == 'member_list') {
       scheduleMicrotask(
         () => _in.add(
           jsonEncode({
@@ -127,6 +137,7 @@ Future<void> _pump(
   Widget screen, {
   bool asOwner = false,
   bool channels = true,
+  bool membersReadable = false,
 }) async {
   await t.binding.setSurfaceSize(const Size(393, 2400));
   addTearDown(() => t.binding.setSurfaceSize(null));
@@ -138,6 +149,7 @@ Future<void> _pump(
         demoTransport(),
         asOwner: asOwner,
         channels: channels,
+        membersReadable: membersReadable,
       ),
     ),
   );
@@ -246,6 +258,22 @@ void main() {
         expect(find.text('Order they are asked in'), findsNothing);
         expect(find.text('Ana'), findsNothing);
         // Their own quiet hours are there all the same.
+        expect(find.text('Your quiet hours'), findsOneWidget);
+        await _unmount(t);
+      },
+    );
+
+    testWidgets(
+      'a member sees the order too when their server lets any member read the people',
+      (t) async {
+        await _pump(
+          t,
+          const CrewSettingsScreen(device: _mac),
+          membersReadable: true,
+        );
+        expect(find.text('Order they are asked in'), findsOneWidget);
+        expect(_top(t, 'Ana') < _top(t, 'Vic'), isTrue);
+        expect(find.text('Skipped: no channel linked'), findsOneWidget);
         expect(find.text('Your quiet hours'), findsOneWidget);
         await _unmount(t);
       },

@@ -166,6 +166,11 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       (ref.read(hostInfoProvider(widget.device)).value?.hasSession ?? false) &&
       const {'claude', 'omp', 'codex', 'opencode'}.contains(engineKind);
 
+  /// The server also has `session: per_subject` (`crew_session_subject`, #1323).
+  bool get _hasSessionSubject =>
+      ref.read(hostInfoProvider(widget.device)).value?.hasSessionSubject ??
+      false;
+
   Future<void> _saveTriggers(List<Trigger> triggers) async {
     final mux = await _mux();
     if (mux == null) return;
@@ -190,6 +195,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
             .firstOrNull
             ?.engineKind,
       ),
+      sessionSubject: _hasSessionSubject,
     );
     if (result == null) return;
     final crewmate = ref
@@ -210,6 +216,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       crewmateName: crewmate.name,
       limits: _hasStartGate,
       session: _canChooseSession(crewmate.engineKind),
+      sessionSubject: _hasSessionSubject,
     );
     if (result == null) return;
     await _saveTriggers([

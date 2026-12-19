@@ -107,3 +107,16 @@ test("the pill's dot is green only when every server answers, and a pause shows 
 	await settle();
 	expect(opened).toEqual([B]);
 });
+
+test("a server joined with a code counts and opens its page like the ssh ones", async () => {
+	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	crew.servers = [...crew.servers, srv(IROH, "Ship")];
+	const t = await render();
+	expect(t.querySelector(".footer-pill").textContent).toContain("2 servers");
+	t.querySelector(".footer-pill").click();
+	await settle();
+	expect(items().filter((x) => x.startsWith("Pause all servers (2)"))).toHaveLength(1);
+	item("Ship").click();
+	await settle();
+	expect(opened).toEqual([IROH]);
+});

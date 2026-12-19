@@ -1187,3 +1187,64 @@ async fn a_delivery_of_a_repository_outside_the_group_starts_no_task_and_is_audi
     assert_eq!((code, body.as_str()), (200, r#"{"duplicate":true}"#));
     assert_eq!(skipped_of().await.len(), 1);
 }
+
+// #1322 by webhook, through the real route: the mention's delivery starts the crewmate's task on issue 7, the reporter's
+// reply delivered there (no mention) starts a second one, and a comment on issue 9 starts none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivered_reply_on_an_issue_the_crewmate_worked_on_starts_a_task_and_one_elsewhere_does_not()
+ {
+    let (rig, id) = rig(
+        Some(URL),
+        &["o/r"],
+        json!({"events": ["mention", "issue_comment"]}),
+    )
+    .await;
+    rig.deliver("issue_comment", "guid-m", "issue_comment_created", |_| {})
+        .await;
+    until("the mention's task", async || {
+        task_for(&rig.tasks(&id).await, 100).cloned()
+    })
+    .await;
+
+    let (code, _) = rig
+        .deliver(
+            "issue_comment",
+            "guid-o",
+            "issue_comment_created_reply",
+            |p| {
+                p["issue"]["number"] = json!(9);
+                p["comment"]["id"] = json!(103);
+            },
+        )
+        .await;
+    assert_eq!(code, 202);
+    let (code, _) = rig
+        .deliver(
+            "issue_comment",
+            "guid-r",
+            "issue_comment_created_reply",
+            |_| {},
+        )
+        .await;
+    assert_eq!(code, 202);
+    let task = until("the reply's task", async || {
+        task_for(&rig.tasks(&id).await, 101).cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "issue_comment", "{task}");
+    assert_eq!(task["origin"]["number"], 7);
+    assert_eq!(task["origin"]["requester"]["login"], "reporter");
+    assert_eq!(task["no_auto"], true, "text from GitHub runs as ask");
+    assert!(
+        task["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Still happens on the second label.")
+    );
+
+    settle().await;
+    assert!(
+        task_for(&rig.tasks(&id).await, 103).is_none(),
+        "issue 9 has no task of this crewmate"
+    );
+}

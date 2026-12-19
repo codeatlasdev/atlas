@@ -213,6 +213,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `session: fresh | continue` on `crewmate_update` and on a trigger, `session` on a listed crewmate: a new task carries on
         // the conversation of the crewmate's (or the automation's) last task, in a session file of its own (#1063).
         v.push("crew_session");
+        // `session: per_subject` (#1323), on a crewmate and on a trigger: a new task carries on the conversation of the latest
+        // task about the same GitHub issue or pull request, or the same Telegram chat. A server without it refuses the word.
+        v.push("crew_session_subject");
         // `member_list`, `member_add`, `member_set`, `member_remove`, `member_assign` (owner only), `creator` and `steered_by` on
         // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
         // server. Absent on a server whose owner never added one, nothing about it changes.
@@ -850,7 +853,9 @@ pub enum HostCmd {
         #[serde(default)]
         spoken_replies: Option<bool>,
         /// `fresh` (the default): every task starts a conversation of its own. `continue`: a new task carries on the last
-        /// one's, in a session file of its own (#1063). Owner only; an automation can say it for itself (`session` of a trigger).
+        /// one's, in a session file of its own (#1063). `per_subject`: it carries on the latest task about the same GitHub
+        /// issue or pull request, or Telegram chat (#1323, cap `crew_session_subject`). Owner only; an automation can say it
+        /// for itself (`session` of a trigger).
         #[serde(default)]
         session: Option<crate::crew::store::SessionMode>,
     },
@@ -2133,6 +2138,7 @@ impl From<Failure> for String {
 /// | `crew.trigger.disabled` | `id`, `trigger` | the automation is off: turn it on first |
 /// | `crew.trigger.held` | none | the server, the crewmate's group or the crewmate is paused or archived |
 /// | `crew.trigger.skipped` | `reason` (`duplicate`, `cooldown`, `rate`, `budget`, `cap`, `already_queued`, ... as `trigger_skipped` audits it) | the start gate refused this start |
+/// | `device.forbidden` | `scope` (`read`, `act`, `approve`, `term_read`, `term_write`) | `forbidden: <scope>`: a paired device (a phone, or an Atlas Desktop paired over iroh) asked for something its scopes do not include |
 /// | `crew.recruit.engine_failed` | `engine`, `why` | `<engine> could not answer: <why>` (`crew_recruit_turn`: it did not start, took over 45 s, exited with an error, or printed no usable reply) |
 /// | `crew.recruit.unsupported_engine` | `engine` | `<engine> cannot speak for a crewmate being recruited` (`crew_recruit_turn` drives `claude` and `omp` only) |
 /// | `crew.member.forbidden` | `role` (the caller's), `ability` (`see`, `task`, `answer`, `mode`, `rails`, `policy`, `budgets`, `secrets`, `bypass`, `settings`, `crew`, `members`, `computer`), `needs` (the least role that may) | `only the owner can <what>: your role on this crew is <role>` (or `to <what> you need the <needs> role: ...`): a member's device used a command above its role (`member_list.roles` is the table) |
@@ -2208,6 +2214,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::NOT_FOUND,
     crate::crew::members::OWNER_FIXED,
     crate::crew::routing::ANSWERED,
+    crate::mobile::FORBIDDEN,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2541,6 +2548,7 @@ mod tests {
                 at: 1_772_452_920,
             }
             .coded(),
+            crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
         ];
         let errors: Vec<Value> = samples
             .iter()

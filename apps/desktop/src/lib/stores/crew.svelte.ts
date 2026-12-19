@@ -31,6 +31,8 @@ import {
 import { hasRecruitTurn } from "#lib/crew/recruit/recruitTurn.ts";
 import { hasTriggerRun } from "#lib/crew/settings/triggers.ts";
 import { hasSync, mergeRows, mergeTasks, parseSync } from "#lib/crew/syncMerge.ts";
+import { toast } from "@codeatlasdev/ui";
+import { m } from "#lib/i18n/m.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
@@ -75,7 +77,17 @@ import {
 } from "#lib/crew/permissionMode.ts";
 import { isUnread, lastActivity, loadSeen, saveSeen } from "#lib/crew/unread.ts";
 import { loadLastOpen, saveLastOpen } from "#lib/crew/lastOpen.ts";
+import { serverVersionOf } from "#lib/crew/access/serverVersion.ts";
 import { pairUrl, type PairStart } from "#lib/settings/mobile.ts";
+import {
+	holds,
+	hostOfKey,
+	missingScopeReason,
+	serverKey,
+	transportOf,
+	type DeviceRecord,
+	type DeviceScope,
+} from "#lib/crew/join/join.ts";
 import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 import type {
 	Crewmate,
@@ -111,9 +123,13 @@ export interface ServerEntry {
 	name: string;
 	/** The admin address the server was installed with (`crew-servers.json`), when known. */
 	admin?: AdminAddress;
+	/** What the server lets this computer do, when it was joined with a code (`iroh:` keys); absent over ssh. */
+	device?: DeviceRecord;
 	crewmates: Crewmate[];
 	/** The crew server is paused (`crewmate_list.paused`, `crew_paused`): nothing runs, queues are held. */
 	paused?: boolean;
+	/** The Atlas version the server runs (`info.version`); absent until read or from a hostd that does not say. */
+	version?: string;
 	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
 	statusCap?: boolean;
 	/** The server lists `approval_records` in `info.caps`: an answer carries the hash of the call it was given for. */
@@ -139,6 +155,8 @@ export interface ServerEntry {
 	auditChainCap?: boolean;
 	/** The server has `session: fresh | continue` on a crewmate and its automations (`crew_session`, #1063). */
 	sessionCap?: boolean;
+	/** The server has `session: per_subject` (`crew_session_subject`, #1323): one conversation per issue, pull request or chat. */
+	sessionSubjectCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -251,7 +269,7 @@ class CrewStore {
 		this.servers = [
 			{ key: "", name: "This computer", crewmates: [] as Crewmate[], ok: true, conn: "loading" },
 			...remote.map((h) => ({
-				key: `ssh:${h.host}`,
+				key: serverKey(h),
 				name: h.name,
 				admin: h.admin,
 				crewmates: [] as Crewmate[],
@@ -276,6 +294,22 @@ class CrewStore {
 				tool_name?: string;
 			}>("host://event", (e) => void this.onHostEvent(e.payload)),
 		);
+		// A server this computer joined with a code can take the access away: the entry goes, and the person is told.
+		this.off.push(
+			await listen<{ host: string; name: string }>("crew://removed", (e) => this.#removedBy(e.payload)),
+			await listen<{ host: string; device: DeviceRecord }>("crew://device", (e) =>
+				this.#patchServer(e.payload.host, { device: e.payload.device }),
+			),
+		);
+		// A removal that happened while the app was closed, or before this listened.
+		void invoke<{ host: string; name: string }[]>("crew_servers_take_removed")
+			.then((gone) => gone.forEach((g) => this.#removedBy(g)))
+			.catch(() => {});
+		for (const h of this.servers.filter((s) => transportOf(s.key) === "iroh" && s.key !== "")) {
+			void invoke<DeviceRecord | null>("crew_servers_device", { host: h.key }).then((d) => {
+				if (d) this.#patchServer(h.key, { device: d });
+			});
+		}
 		// A server that failed is read again when the window comes back to the front and when the network returns.
 		if (typeof window !== "undefined") {
 			const again = () => void this.retryFailed();
@@ -329,6 +363,11 @@ class CrewStore {
 		// add the crewmate server without a QR code. Non-critical; ignore failures.
 		try {
 			const p = await hostCall<PairStart>("mobile_pair_start", { host: key });
+			// One server reached both ways is one entry: the node id says whether it is already here over iroh.
+			const twin = await invoke<string | null>("crew_servers_set_node", { host, node: p.node_id }).catch(
+				() => null,
+			);
+			if (twin) this.servers = this.servers.filter((h) => h.key !== twin);
 			const url = pairUrl(p);
 			await hostCall("mobile_invite", { url, name });
 		} catch {
@@ -336,16 +375,69 @@ class CrewStore {
 		}
 	}
 
+	/**
+	 * Join a crew server with the pairing link of `atlas crew pair`, or its six digits and the server's id: this computer
+	 * becomes a paired device of that server, with no ssh. A rejection is `{kind, detail}` (`parseJoinError`). `already`:
+	 * the server was in the list (over ssh or iroh) and nothing was paired.
+	 */
+	async joinServer(
+		input: string,
+		node?: string,
+		name?: string,
+	): Promise<{ key: string; name: string; already: boolean }> {
+		const joined = await invoke<{ key: string; name: string; already: boolean }>("crew_servers_join", {
+			input,
+			node: node?.trim() || null,
+			name: name?.trim() || null,
+		});
+		if (!this.servers.some((h) => h.key === joined.key)) {
+			this.servers = [
+				...this.servers,
+				{ key: joined.key, name: joined.name, crewmates: [], ok: true, conn: "loading" },
+			];
+			void invoke<DeviceRecord | null>("crew_servers_device", { host: joined.key }).then((d) => {
+				if (d) this.#patchServer(joined.key, { device: d });
+			});
+		}
+		await this.refreshHost(joined.key);
+		return joined;
+	}
+
+	/** A server took this computer's access away (or the app learns it did): it leaves the list, with a notice. */
+	#removedBy(g: { host: string; name: string }) {
+		const had = this.servers.some((h) => h.key === g.host);
+		this.servers = this.servers.filter((h) => h.key !== g.host);
+		if (this.selected?.hostKey === g.host) this.selected = null;
+		if (had || transportOf(g.host) === "iroh") toast.error(m.crew_join_removed({ server: g.name }));
+	}
+
+	/** Whether the server is one this computer joined with a code: no ssh, so no install, update or browsers. */
+	isJoined(key: string): boolean {
+		return key !== "" && transportOf(key) === "iroh";
+	}
+
+	/** Why an ssh-only action (install, update, browsers, engine sign-in) is off for `key`; `null` when it is available. */
+	ownerOnlyReason(key: string): string | null {
+		if (!this.isJoined(key)) return null;
+		return m.crew_join_owner_only({ server: this.servers.find((h) => h.key === key)?.name ?? "" });
+	}
+
+	/** Why an action that needs `scope` is off for `key`: the device does not hold it. `null` when it may be tried. */
+	scopeReason(key: string, scope: DeviceScope): string | null {
+		const device = this.servers.find((h) => h.key === key)?.device;
+		return holds(device, scope) ? null : missingScopeReason(scope);
+	}
+
 	/** Keep (or with `null` forget) the admin address of a crew server, in the registry file. */
 	async setAdmin(key: string, admin: AdminAddress | null): Promise<void> {
-		await invoke("crew_servers_set_admin", { host: key.replace(/^ssh:/, ""), admin });
+		await invoke("crew_servers_set_admin", { host: hostOfKey(key), admin });
 		const entry = this.servers.find((h) => h.key === key);
 		if (entry) entry.admin = admin ?? undefined;
 	}
 
 	async removeServer(key: string): Promise<void> {
 		if (!key) return; // never remove local
-		await invoke("crew_servers_remove", { host: key.replace(/^ssh:/, "") });
+		await invoke("crew_servers_remove", { host: hostOfKey(key) });
 		this.servers = this.servers.filter((h) => h.key !== key);
 		if (this.selected?.hostKey === key) this.selected = null;
 	}
@@ -1407,6 +1499,7 @@ class CrewStore {
 				triggerRunCap: undefined,
 				auditChainCap: undefined,
 				sessionCap: undefined,
+				sessionSubjectCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1464,8 +1557,12 @@ class CrewStore {
 		let triggerRunCap: boolean;
 		let auditChainCap: boolean;
 		let sessionCap: boolean;
+		let sessionSubjectCap: boolean;
+		let version: string | undefined;
 		try {
-			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			const info = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			const { caps } = info;
+			version = serverVersionOf(info) ?? undefined;
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
@@ -1477,6 +1574,7 @@ class CrewStore {
 			triggerRunCap = hasTriggerRun(caps);
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
+			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
 		} catch {
 			return;
 		}
@@ -1495,6 +1593,8 @@ class CrewStore {
 			triggerRunCap,
 			auditChainCap,
 			sessionCap,
+			sessionSubjectCap,
+			version,
 		};
 		if (runCap) void this.loadAttention(key);
 		// Back after a restart or a failure with a cursor: ask what changed. The first time: take one, then read.

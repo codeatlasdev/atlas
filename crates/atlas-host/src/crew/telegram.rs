@@ -1567,6 +1567,8 @@ impl TelegramBridge {
             "crewmate_task",
             || {
                 let mut task = crate::crew::store::Task::new("telegram", prompt);
+                // The chat is the subject of `session: per_subject`: what is said in it carries on one conversation.
+                task.subject = Some(format!("telegram:{chat_id}"));
                 task.ui = marks.ui;
                 task.dictated = marks.dictated;
                 // On a server with members the task names the person behind this chat.

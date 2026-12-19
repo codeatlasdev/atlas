@@ -508,3 +508,351 @@ async fn two_continue_tasks_running_at_once_never_share_a_session_file_and_the_s
         "the fork marker is gone with the turn"
     );
 }
+
+// ---- `session: per_subject` (#1323) ----
+
+fn github_automation(id: &str, allow_auto: bool, session: Option<&str>) -> Value {
+    let mut t = json!({"id": id, "kind": {"type": "github", "repo": "o/r", "events": ["mention"],
+                                          "handle": "nami", "authors": ["anyone"], "allow_auto": allow_auto},
+                       "enabled": true, "prompt": "{{event}}"});
+    if let Some(s) = session {
+        t["session"] = json!(s);
+    }
+    t
+}
+
+impl Rig {
+    /// A GitHub mention on `o/r#number` that starts a task of automation `trigger` (through the real start gate).
+    async fn mention(&self, trigger: &str, number: u64) -> String {
+        use crate::crew::store::{GithubOrigin, GithubOriginKind};
+        use crate::crew::triggers::gate::{Event, Verdict, gate};
+        let hub = hub_of(&self.dir).await;
+        let origin = GithubOrigin {
+            repo: "o/r".into(),
+            kind: GithubOriginKind::Mention,
+            number: Some(number),
+            comment_id: None,
+            branch: None,
+            base: None,
+            reply_comment_id: None,
+            requester: None,
+        };
+        match gate(
+            &hub,
+            &self.id,
+            trigger,
+            crate::crew::now_s(),
+            Event::github(&format!("o/r#{number}"), "o/r", Some(origin)),
+        ) {
+            Verdict::Fired(id) => id,
+            other => panic!("the mention on #{number} started no task: {other:?}"),
+        }
+    }
+}
+
+// Acceptance: two issues handled in alternation keep two conversations; the engine's session ids prove which was resumed. Both
+// kinds of GitHub automation: one a stranger's text can reach (no `allow_auto`, every task of it untrusted) and one the owner
+// opted in.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_issues_in_alternation_each_resume_their_own_conversation() {
+    for allow_auto in [false, true] {
+        let rig = rig(Some("per_subject"), false, None).await;
+        rig.automations(json!([github_automation("gh", allow_auto, None)]))
+            .await;
+        let mut order = Vec::new();
+        for n in [54, 58, 54, 58, 54] {
+            let t = rig.mention("gh", n).await;
+            rig.wait(&t, "done").await;
+            order.push((n, t));
+        }
+        let [(_, a1), (_, b1), (_, a2), (_, b2), (_, a3)] = &order[..] else {
+            unreachable!()
+        };
+        assert_eq!(rig.resumed(a1, 1), None, "#54 has no earlier task");
+        assert_eq!(
+            rig.resumed(b1, 1),
+            None,
+            "#58 has none either: #54's conversation is not its"
+        );
+        assert_eq!(
+            rig.resumed(a2, 1),
+            Some(format!("sess-{a1}-1")),
+            "allow_auto={allow_auto}"
+        );
+        assert_eq!(
+            rig.resumed(b2, 1),
+            Some(format!("sess-{b1}-1")),
+            "allow_auto={allow_auto}"
+        );
+        assert_eq!(
+            rig.resumed(a3, 1),
+            Some(format!("sess-{a2}-1")),
+            "allow_auto={allow_auto}"
+        );
+        // Each task still writes a session file of its own.
+        for t in [a1, b1, a2, b2, a3] {
+            assert_eq!(
+                rig.session_of(t).unwrap()["session_id"],
+                format!("sess-{t}-1")
+            );
+        }
+    }
+}
+
+// A task with no subject (a manual task, a schedule) has no conversation to carry on and is nobody's base.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_with_no_subject_starts_fresh_and_is_not_a_base_for_one_with_a_subject() {
+    let rig = rig(Some("per_subject"), false, None).await;
+    rig.automations(json!([github_automation("gh", true, None)]))
+        .await;
+    let manual = rig.send("manual").await;
+    rig.wait(&manual, "done").await;
+    let manual2 = rig.send("again").await;
+    rig.wait(&manual2, "done").await;
+    let first = rig.mention("gh", 7).await;
+    rig.wait(&first, "done").await;
+    assert_eq!(
+        rig.resumed(&manual2, 1),
+        None,
+        "no subject: nothing to carry on"
+    );
+    assert_eq!(
+        rig.resumed(&first, 1),
+        None,
+        "the manual tasks are not #7's"
+    );
+}
+
+// An automation says it for itself, and `fresh` beats a crewmate that follows its subjects.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automation_chooses_per_subject_or_fresh_over_its_crewmate() {
+    let rig = rig(None, false, None).await;
+    rig.automations(json!([
+        github_automation("subject", true, Some("per_subject")),
+        github_automation("plain", true, None),
+    ]))
+    .await;
+    let a = rig.mention("subject", 9).await;
+    rig.wait(&a, "done").await;
+    let b = rig.mention("subject", 9).await;
+    rig.wait(&b, "done").await;
+    assert_eq!(rig.resumed(&b, 1), Some(format!("sess-{a}-1")));
+    // The automation that names nothing follows its crewmate, which is `fresh`.
+    let c = rig.mention("plain", 9).await;
+    rig.wait(&c, "done").await;
+    assert_eq!(rig.resumed(&c, 1), None);
+
+    rig.client
+        .call(
+            "crewmate_update",
+            json!({"id": rig.id, "session": "per_subject"}),
+        )
+        .await
+        .unwrap();
+    rig.automations(json!([
+        github_automation("subject", true, Some("fresh")),
+        github_automation("plain", true, None),
+    ]))
+    .await;
+    let d = rig.mention("subject", 9).await;
+    rig.wait(&d, "done").await;
+    assert_eq!(rig.resumed(&d, 1), None, "`fresh` on the automation wins");
+    // The subject is the crewmate's, whichever automation handled it: `plain` carries on the last task on #9.
+    let e = rig.mention("plain", 9).await;
+    rig.wait(&e, "done").await;
+    assert_eq!(rig.resumed(&e, 1), Some(format!("sess-{d}-1")));
+}
+
+// The conversation a stranger's text went into is never carried into a task the owner opted in: it would run with the bypass
+// flags on a context a stranger wrote.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trusted_task_never_continues_a_conversation_an_untrusted_one_had() {
+    let rig = rig(Some("per_subject"), false, None).await;
+    rig.automations(json!([
+        github_automation("strangers", false, None),
+        github_automation("opted-in", true, None),
+    ]))
+    .await;
+    let s = rig.mention("strangers", 3).await;
+    rig.wait(&s, "done").await;
+    let t = rig.mention("opted-in", 3).await;
+    rig.wait(&t, "done").await;
+    assert_eq!(rig.resumed(&t, 1), None);
+    // The other way round is fine: the task is untrusted whatever it continues from.
+    let u = rig.mention("strangers", 3).await;
+    rig.wait(&u, "done").await;
+    assert_eq!(rig.resumed(&u, 1), Some(format!("sess-{t}-1")));
+}
+
+// The setting is on the wire as `per_subject`, listed with the crewmate and its automations; it needs a conversation to carry on.
+#[tokio::test(flavor = "multi_thread")]
+async fn per_subject_is_listed_and_refused_where_there_is_no_conversation() {
+    let rig = rig(Some("per_subject"), false, None).await;
+    rig.automations(json!([github_automation("gh", true, Some("per_subject"))]))
+        .await;
+    let list = rig.client.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(list["crewmates"][0]["session"], "per_subject");
+    assert_eq!(
+        list["crewmates"][0]["triggers"][0]["session"],
+        "per_subject"
+    );
+
+    let terminal = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Term", "role": "r", "agent": "claude", "mode": "ask",
+                   "workdir": rig.tmp.path().join("work")}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let e = rig
+        .client
+        .call(
+            "crewmate_update",
+            json!({"id": terminal, "session": "per_subject"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("headless"), "{e}");
+    let e = rig
+        .client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": terminal, "triggers": [github_automation("gh", true, Some("per_subject"))]}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("headless"), "{e}");
+    // An unknown word is refused and the refusal names the ones there are.
+    let e = rig
+        .client
+        .call(
+            "crewmate_update",
+            json!({"id": rig.id, "session": "per_issue"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("per_subject"), "{e}");
+}
+
+// An automation that is not about an issue or pull request has no subject: `per_subject` on it is refused with what to use instead
+// (the crewmate-wide setting is fine: it applies to the tasks that have one).
+#[tokio::test(flavor = "multi_thread")]
+async fn per_subject_on_an_automation_with_no_subject_is_refused_and_says_what_to_use() {
+    let rig = rig(None, false, None).await;
+    let e = rig
+        .client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": rig.id, "triggers": [nightly("n", Some("per_subject"))]}),
+        )
+        .await
+        .unwrap_err();
+    let e = e.to_string();
+    assert!(
+        e.contains("GitHub") && e.contains("fresh or continue"),
+        "{e}"
+    );
+    rig.client
+        .call(
+            "crewmate_update",
+            json!({"id": rig.id, "session": "per_subject"}),
+        )
+        .await
+        .unwrap();
+    rig.automations(json!([nightly("n", None)])).await;
+}
+
+// A Telegram chat is a subject too: two chats talking to one crewmate keep two conversations, and a task made in no chat is
+// nobody's. The tasks are made by the real bridge from the messages a (fake) Telegram delivers.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_telegram_chat_carries_on_its_own_conversation() {
+    use super::attachments::{daemon_with_telegram_chats, fake_telegram, wait_for};
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, work, fake) = (
+        tmp.path().join("hostd"),
+        tmp.path().join("work"),
+        tmp.path().join("fake"),
+    );
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&fake).unwrap();
+    let bin = fake_claude(&fake);
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+        }
+    }
+    let _reset = Reset;
+
+    let first = daemon(&dir).await;
+    let id = first
+        .call(
+            "crewmate_create",
+            json!({"name": "Pat", "role": "r", "agent": "claude", "mode": "ask",
+                   "engine": {"kind": "claude"}, "workdir": work}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    first
+        .call(
+            "crewmate_update",
+            json!({"id": id, "session": "per_subject"}),
+        )
+        .await
+        .unwrap();
+    first.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let msg = |n: i64, chat: i64, text: &str| json!({"update_id": n, "message": {"message_id": n, "chat": {"id": chat}, "text": text}});
+    let (base, _paths, _sent) = fake_telegram(
+        json!([
+            msg(1, 42, "one"),
+            msg(2, 43, "two"),
+            msg(3, 42, "three"),
+            msg(4, 43, "four")
+        ]),
+        vec![],
+        0,
+    )
+    .await;
+    let client = daemon_with_telegram_chats(&dir, &base, "en", &[42, 43]).await;
+    let store = CrewStore::new(&dir);
+    let tasks = wait_for("four finished tasks", || {
+        let t = store.read_tasks(&id, usize::MAX);
+        (t.len() == 4
+            && t.iter()
+                .all(|t| t.state == crate::crew::store::TaskState::Done))
+        .then_some(t)
+    })
+    .await;
+    let by = |prompt: &str| {
+        tasks
+            .iter()
+            .find(|t| t.prompt == prompt)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (one, two, three, four) = (by("one"), by("two"), by("three"), by("four"));
+    let resumed = |task: &str| {
+        std::fs::read_to_string(fake.join(format!("resume-{task}-1")))
+            .ok()
+            .filter(|s| !s.is_empty())
+    };
+    assert_eq!(resumed(&one), None);
+    assert_eq!(resumed(&two), None, "chat 43 has none of chat 42's");
+    assert_eq!(resumed(&three), Some(format!("sess-{one}-1")));
+    assert_eq!(resumed(&four), Some(format!("sess-{two}-1")));
+    client.call("shutdown", json!({})).await.ok();
+}

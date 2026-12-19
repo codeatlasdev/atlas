@@ -323,11 +323,21 @@ class CrewStore {
 		this.off = [];
 	}
 
+	/** How many scheduled re-reads of a server are waiting: a test file that ends with any left is a leak (test/setup.ts). */
+	pendingTimers(): number {
+		return this.refreshTimers.size;
+	}
+
+	/** Drop the scheduled re-reads of failed servers (a test that must not leave one for the next file). */
+	cancelRetries() {
+		this.refreshTimers.forEach((t) => clearTimeout(t));
+		this.refreshTimers.clear();
+	}
+
 	dispose() {
 		this.#restored = false;
 		this.#unlisten();
-		this.refreshTimers.forEach((t) => clearTimeout(t));
-		this.refreshTimers.clear();
+		this.cancelRetries();
 		this.#taskCache.clear();
 	}
 

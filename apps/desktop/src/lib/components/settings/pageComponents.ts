@@ -24,13 +24,18 @@ import GeneralPage from "./GeneralPage.svelte";
 import NotificationsPage from "./NotificationsPage.svelte";
 import ShellLinks from "./ShellLinks.svelte";
 
-/** The key of a page: a single-page section's id, or `section/tab` for each tab of a tabbed one. */
+/**
+ * The key of a page: a single-page section's id, or `section/tab` for each tab of a tabbed one. A `hidden` category
+ * (a crew server's settings) has no page here: the Crew workspace shows it.
+ */
 export type PageKey = RegistryDefs[number] extends infer C
-	? C extends { id: infer S extends string; pages: readonly (infer P)[] }
-		? P extends { id: infer T extends string }
-			? `${S}/${T}`
-			: S
-		: never
+	? C extends { hidden: true }
+		? never
+		: C extends { id: infer S extends string; pages: readonly (infer P)[] }
+			? P extends { id: infer T extends string }
+				? `${S}/${T}`
+				: S
+			: never
 	: never;
 
 export const PAGE_COMPONENTS: Record<PageKey, Component> = {

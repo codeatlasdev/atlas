@@ -12,6 +12,7 @@ export const CREW_ANCHORS = {
 	fix: "add-a-crew-server-fails",
 	agents: "sign-agents-in",
 	crewmates: "crewmates",
+	policy: "policy",
 } as const;
 
 export type DocsStep = "intro" | "how" | "connect" | "engine" | "ready";

@@ -17,11 +17,12 @@
 		SquareTerminal,
 	} from "@lucide/svelte";
 	import SearchField from "#lib/components/SearchField.svelte";
-	import { CLUSTERS, SECTIONS, openSection, type SettingsSection } from "#lib/settings/index.ts";
+	import { CLUSTERS, SECTIONS, openSection, type DialogSection } from "#lib/settings/index.ts";
 	import { updates as u } from "#lib/stores/updates.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	const ICONS: Record<SettingsSection, typeof Download> = {
+	// A crew server's page (`crew-server`) is not a section of this dialog: no entry, no icon.
+	const ICONS: Record<DialogSection, typeof Download> = {
 		general: SlidersHorizontal,
 		appearance: Palette,
 		notifications: Bell,

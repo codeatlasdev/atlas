@@ -1,5 +1,6 @@
 <!-- The Crew's chimes on this computer: off, every chime, or only the one that asks for you. -->
 <script lang="ts">
+	import { Select } from "@codeatlasdev/ui";
 	import Row from "#lib/settings/Row.svelte";
 	import { setSoundPref, soundPref } from "#lib/crew/sound.svelte.ts";
 	import type { SoundPref } from "#lib/crew/sound.ts";
@@ -7,21 +8,23 @@
 </script>
 
 <Row id="crew-sounds" label={m.crew_settings_sounds()} description={m.crew_settings_sounds_hint()}>
-	<select
-		class="input sounds-select"
-		value={soundPref.value}
-		aria-label={m.crew_settings_sounds()}
-		onchange={(e) => setSoundPref((e.currentTarget as HTMLSelectElement).value as SoundPref)}
-	>
-		<option value="off">{m.crew_settings_sounds_off()}</option>
-		<option value="all">{m.crew_settings_sounds_all()}</option>
-		<option value="needs_you">{m.crew_settings_sounds_needs_you()}</option>
-	</select>
+	<div class="sounds-select">
+		<Select
+			size="sm"
+			aria-label={m.crew_settings_sounds()}
+			value={soundPref.value}
+			options={[
+				{ value: "off", label: m.crew_settings_sounds_off() },
+				{ value: "all", label: m.crew_settings_sounds_all() },
+				{ value: "needs_you", label: m.crew_settings_sounds_needs_you() },
+			]}
+			onchange={(v) => setSoundPref(v as SoundPref)}
+		/>
+	</div>
 </Row>
 
 <style>
 	.sounds-select {
-		flex: none;
-		min-width: 0;
+		width: 200px;
 	}
 </style>

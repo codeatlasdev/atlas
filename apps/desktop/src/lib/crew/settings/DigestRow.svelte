@@ -1,7 +1,7 @@
 <!-- The digest of one crew server: off, every day or every Monday at a time, a preview of the report, and the digests made. -->
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, Switch, toast } from "@codeatlasdev/ui";
+	import { Button, Select, Switch, Time, TimeField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import DigestReport from "#lib/crew/settings/DigestReport.svelte";
 	import {
@@ -20,12 +20,15 @@
 		type ValueReport,
 	} from "#lib/crew/settings/digest.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { appLocale } from "#lib/i18n/locale.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import Row from "#lib/settings/Row.svelte";
 
 	let { hostKey }: { hostKey: string } = $props();
 
-	let available = $state(false);
+	/** `null` until the server answered whether it sends digests; `false` for a server too old to. */
+	let available = $state<boolean | null>(null);
+	let loadError = $state("");
 	let config = $state<DigestConfig | null>(null);
 	let history = $state<DigestEntryMade[]>([]);
 	let preview = $state<ValueReport | null>(null);
@@ -44,10 +47,22 @@
 	}
 
 	onMount(() => {
-		void serverHasDigests(hostKey).then(async (has) => {
-			available = has;
-			if (has) await refresh().catch(() => {});
-		});
+		serverHasDigests(hostKey).then(
+			async (has) => {
+				available = has;
+				if (has) await refresh().catch((e) => (loadError = errText(e)));
+			},
+			(e) => {
+				available = false;
+				loadError = errText(e);
+			},
+		);
+	});
+
+	/** The time field's value: the kit's `Time` of the "HH:MM" the digest keeps. */
+	const timeValue = $derived.by(() => {
+		const [h, min] = time.split(":").map(Number);
+		return new Time(h ?? 8, min ?? 0);
 	});
 
 	async function run(work: () => Promise<void>) {
@@ -79,33 +94,48 @@
 		});
 </script>
 
-{#if available && config}
+{#if available === null}
+	<Row id="crew-digest" label={m.crew_digest_label()} description={m.common_state_loading()} />
+{:else if !available || !config}
 	<Row
-		id="crew-digest-{hostKey}"
+		id="crew-digest"
 		label={m.crew_digest_label()}
-		description={m.crew_digest_description()}
-		stack
-	>
+		description={loadError
+			? m.crew_server_page_digest_unreadable({ reason: loadError })
+			: m.crew_server_page_digest_unsupported()}
+	/>
+{:else}
+	<Row id="crew-digest" label={m.crew_digest_label()} description={m.crew_digest_description()} stack>
 		<div class="controls">
-			<select
-				class="input"
-				value={current}
-				disabled={busy}
-				aria-label={m.crew_digest_label()}
-				onchange={(e) => void choose((e.currentTarget as HTMLSelectElement).value as Preset | "off")}
-			>
-				<option value="off">{m.crew_digest_off()}</option>
-				<option value="daily">{m.crew_digest_daily()}</option>
-				<option value="weekly">{m.crew_digest_weekly()}</option>
-			</select>
-			<input
-				class="input"
-				type="time"
-				bind:value={time}
-				disabled={busy || current === "off"}
-				aria-label={m.crew_digest_time()}
-				onchange={() => current !== "off" && void choose(current)}
-			/>
+			<div class="preset">
+				<Select
+					size="sm"
+					aria-label={m.crew_digest_label()}
+					value={current}
+					disabled={busy}
+					options={[
+						{ value: "off", label: m.crew_digest_off() },
+						{ value: "daily", label: m.crew_digest_daily() },
+						{ value: "weekly", label: m.crew_digest_weekly() },
+					]}
+					onchange={(v) => void choose(v as Preset | "off")}
+				/>
+			</div>
+			<div class="at">
+				<TimeField
+					size="sm"
+					label={m.crew_digest_time()}
+					hideLabel
+					locale={appLocale()}
+					value={timeValue}
+					disabled={busy || current === "off"}
+					onchange={(v) => {
+						if (!v) return;
+						time = `${String(v.hour).padStart(2, "0")}:${String(v.minute).padStart(2, "0")}`;
+						if (current !== "off") void choose(current);
+					}}
+				/>
+			</div>
 		</div>
 		{#snippet below()}
 			{#if config?.error}
@@ -148,6 +178,12 @@
 {/if}
 
 <style>
+	.preset {
+		width: 160px;
+	}
+	.at {
+		width: 130px;
+	}
 	.controls {
 		display: flex;
 		gap: 8px;

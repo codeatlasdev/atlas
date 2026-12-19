@@ -478,8 +478,8 @@ test("the footer has no dead user button; its menu lists every crew server with 
 		expect(items).toContain("one Online");
 		expect(items).toContain("two Can't reach");
 		expect(items).toContain("Add a crew server");
-		// A server that answers lets you make a group on it; the one that is down does not.
-		expect(items.filter((t) => t.startsWith("New group"))).toEqual(["New group · one"]);
+		// One New group (it asks which server when several answer): it is there because one answers.
+		expect(items.filter((t) => t.startsWith("New group"))).toEqual(["New group…"]);
 		const retry = [...document.querySelectorAll("[role=menuitem]")].find(
 			(e) => e.textContent.trim() === "Retry",
 		);

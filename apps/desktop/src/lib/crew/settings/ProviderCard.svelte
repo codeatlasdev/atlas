@@ -45,13 +45,15 @@
 
 <Group title={m.crew_settings_engine_section_custom_provider()}>
 	<Row
-		id="crew-provider-{hostKey}"
+		id="crew-provider"
+		stack
 		label={m.crew_settings_crewmate_dialog_engine()}
 		description={m.crew_settings_provider_scope({ engine: label(agentId), server: serverName })}
 	>
 		<div class="select">
 			<Select
 				size="sm"
+				width="full"
 				value={agentId}
 				options={engines.map((id) => ({ value: id, label: label(id) }))}
 				onchange={(v) => (agentId = String(v))}
@@ -83,13 +85,15 @@
 				bind:value={form.baseUrl}
 			/>
 			{#if agentId !== "claude"}
-				<label class="field">
-					<span>{m.crew_settings_engine_section_api_format()}</span>
-					<select class="select-native" bind:value={form.format}>
-						<option value="openai">{m.crew_settings_engine_section_openai_compatible()}</option>
-						<option value="anthropic">{m.crew_settings_engine_section_anthropic_compatible()}</option>
-					</select>
-				</label>
+				<Select
+					label={m.crew_settings_engine_section_api_format()}
+					value={form.format}
+					onchange={(v) => (form.format = v as typeof form.format)}
+					options={[
+						{ value: "openai", label: m.crew_settings_engine_section_openai_compatible() },
+						{ value: "anthropic", label: m.crew_settings_engine_section_anthropic_compatible() },
+					]}
+				/>
 			{/if}
 			<!-- i18n-ignore: the prefix of an API key, not prose -->
 			<TextField
@@ -122,7 +126,7 @@
 
 <style>
 	.select {
-		width: 160px;
+		width: 100%;
 	}
 	.form {
 		display: flex;
@@ -136,15 +140,6 @@
 		gap: 4px;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
-	}
-	.select-native {
-		font: inherit;
-		font-size: 13px;
-		padding: 7px 10px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
 	}
 	.hint {
 		margin: 0;

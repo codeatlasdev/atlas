@@ -1,4 +1,5 @@
 {
+	"settings_updates_whats_new_all_notes": "Button and footer link of the Crew What's new sheet that switches it to the release notes of every area, not only the Crew.",
 	"settings_updates_whats_new_badge_installed": {
 		"description": "Badge on the release header of the What's new sheet: this is the version that runs now. The subject is a release (feminine in Portuguese), unlike the channel tag of Settings.",
 		"distinct": "A release badge (feminine in Portuguese); the channel selector tag with the same English word is a different key."
@@ -9,6 +10,8 @@
 		"distinct": "A release badge (feminine in Portuguese, Nova); the chat divider with the same English word is another thing."
 	},
 	"settings_updates_whats_new_collapse_aria": "Accessible name of the button that folds one release's notes in the What's new sheet. {version} is the release version.",
+	"settings_updates_whats_new_crew_empty_body": "Body of the empty state of the Crew What's new sheet, under the title; the button below opens the notes of every area.",
+	"settings_updates_whats_new_crew_empty_title": "Title of the What's new sheet opened from the Crew footer item when no release after the last version seen has an entry about the Crew. {version} is that last seen version.",
 	"settings_updates_whats_new_dev_note": "Hint in the footer of the What's new sheet when the app is a dev build and an update is on offer.",
 	"settings_updates_whats_new_download_progress": "Progress line under the download bar of the install footer. {percent} is a whole number 0 to 100, {total} the size of the download as text (12.4 MB).",
 	"settings_updates_whats_new_empty_body": "Body of the empty state of the What's new sheet: the changelog has no section for the version named in the title.",

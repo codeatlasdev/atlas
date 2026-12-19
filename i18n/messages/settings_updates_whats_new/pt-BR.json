@@ -1,8 +1,11 @@
 {
+	"settings_updates_whats_new_all_notes": "Todas as notas de versão do Atlas",
 	"settings_updates_whats_new_badge_installed": "Instalada",
 	"settings_updates_whats_new_badge_latest": "Mais recente",
 	"settings_updates_whats_new_badge_new": "Nova",
 	"settings_updates_whats_new_collapse_aria": "Recolher {version}",
+	"settings_updates_whats_new_crew_empty_body": "Nenhuma versão desde então muda como os crewmates trabalham. Tudo o mais que mudou no Atlas está nas notas completas.",
+	"settings_updates_whats_new_crew_empty_title": "Nada novo no Crew desde {version}",
 	"settings_updates_whats_new_dev_note": "Este é um build de desenvolvimento; o Atlas não o substitui por uma versão publicada.",
 	"settings_updates_whats_new_download_progress": "{percent}% de {total}",
 	"settings_updates_whats_new_empty_body": "O changelog ainda não tem uma entrada para ela.",

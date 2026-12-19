@@ -4,6 +4,8 @@
 	 * changed, a way back to the piece's own colour. Hovering a swatch previews it on the stage (`onhover`); a swatch click
 	 * or the end of a picker drag is a `final` pick (the stage reacts), a drag in progress is not (it only recolours).
 	 */
+	import { Popover } from "@codeatlasdev/ui";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { RotateCcw } from "@lucide/svelte";
 	import { SWATCHES } from "#lib/crew/editor/palette.ts";
 	import { roving } from "#lib/crew/editor/roving.ts";
@@ -28,6 +30,18 @@
 
 	const current = $derived(value.toLowerCase());
 	const inPalette = $derived(SWATCHES.some((s) => s.hex === current));
+
+	// The custom colour is picked in a popover: a drag recolours as it goes, the last colour is the final pick when it closes.
+	let dragged = $state<string | null>(null);
+	function picked(hex: string) {
+		dragged = hex;
+		onpick(hex, false);
+	}
+	function settle(open: boolean) {
+		if (open || dragged === null) return;
+		onpick(dragged, true);
+		dragged = null;
+	}
 </script>
 
 <div class="color">
@@ -65,15 +79,27 @@
 				onpointerleave={() => onhover?.(null)}
 			></button>
 		{/each}
-		<label class="sw custom" class:on={!inPalette} title={m.crew_workspace_crewmate_editor_custom_color()}>
-			<input
-				type="color"
-				aria-label={m.crew_workspace_crewmate_editor_custom_color()}
-				{value}
-				oninput={(e) => onpick(e.currentTarget.value, false)}
-				onchange={(e) => onpick(e.currentTarget.value, true)}
+		<Popover
+			side="bottom"
+			align="start"
+			label={m.crew_workspace_crewmate_editor_custom_color()}
+			onOpenChange={settle}
+		>
+			{#snippet triggerChild(props)}
+				<button
+					type="button"
+					{...props}
+					class="sw custom"
+					class:on={!inPalette}
+					aria-label={m.crew_workspace_crewmate_editor_custom_color()}
+					title={m.crew_workspace_crewmate_editor_custom_color()}
+				></button>
+			{/snippet}
+			<Lazy
+				load={() => import("./CustomColorPicker.svelte")}
+				props={{ label: m.crew_workspace_crewmate_editor_custom_color(), value: current, onchange: picked }}
 			/>
-		</label>
+		</Popover>
 	</div>
 </div>
 
@@ -144,8 +170,7 @@
 	.sw:hover {
 		transform: scale(1.18);
 	}
-	.sw:focus-visible,
-	.custom:focus-within {
+	.sw:focus-visible {
 		outline: 2px solid var(--ca-brand-main);
 		outline-offset: 2px;
 	}
@@ -157,14 +182,6 @@
 	.custom {
 		overflow: hidden;
 		background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
-	}
-	.custom input {
-		position: absolute;
-		inset: -4px;
-		width: 30px;
-		height: 30px;
-		opacity: 0;
-		cursor: pointer;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.sw,

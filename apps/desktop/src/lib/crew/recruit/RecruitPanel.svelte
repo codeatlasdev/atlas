@@ -19,7 +19,7 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
-	import OfferCard from "./OfferCard.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { RecruitFlow, type RecruitSeed } from "./recruit.svelte.ts";
 
 	let { seed, onclose }: { seed: RecruitSeed; onclose: () => void } = $props();
@@ -303,7 +303,10 @@
 							{/if}
 						</div>
 					{/if}
-					{#if q.step === "offer"}<OfferCard {flow} oncancel={onclose} />{/if}
+					{#if q.step === "offer"}<Lazy
+							load={() => import("./OfferCard.svelte")}
+							props={{ flow, oncancel: onclose }}
+						/>{/if}
 				</div>
 			</div>
 		{/if}

@@ -2,7 +2,7 @@
      approvals and who answered, tasks, setting changes. Filter by group; Copy puts the whole entry (nothing shortened,
      secrets already replaced by hostd) on the clipboard. -->
 <script lang="ts">
-	import { toast } from "@codeatlasdev/ui";
+	import { Select, toast } from "@codeatlasdev/ui";
 	import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from "@lucide/svelte";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
@@ -83,16 +83,18 @@
 	<div class="card-head">
 		<span class="row-label">{m.crew_settings_audit_section_what_name_did({ name: crewmate.name })}</span>
 		<span class="head-actions">
-			<select
-				class="field-select compact"
-				bind:value={group}
-				aria-label={m.crew_settings_audit_section_filter_by_kind()}
-			>
-				<option value={null}>{m.crew_settings_audit_section_everything()}</option>
-				{#each AUDIT_GROUPS as g (g)}
-					<option value={g}>{auditGroupLabel(g)}</option>
-				{/each}
-			</select>
+			<Select
+				size="sm"
+				width="180px"
+				hideLabel
+				label={m.crew_settings_audit_section_filter_by_kind()}
+				value={group ?? ""}
+				options={[
+					{ value: "", label: m.crew_settings_audit_section_everything() },
+					...AUDIT_GROUPS.map((g) => ({ value: g, label: auditGroupLabel(g) })),
+				]}
+				onchange={(v) => (group = v === "" ? null : (v as AuditGroup))}
+			/>
 			<button
 				class="icon-btn"
 				aria-label={m.crew_settings_audit_section_refresh()}

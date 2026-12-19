@@ -59,6 +59,9 @@ const KIT_COMPONENTS = [
 	// A crew server's settings page (AppSettings nav) and the number and time fields of the rows it holds.
 	"AppSettings",
 	"NumberField",
+	"RadioGroup",
+	"ChipGroup",
+	"ColorPicker",
 	"TimeField",
 	"Time",
 	"EmptyState",

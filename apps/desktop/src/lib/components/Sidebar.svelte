@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** Left sidebar: filter, fixed views, the active project and the collapsible list of the others. */
-	import { IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
+	import { Checkbox, IconButton, Kbd, Skeleton, Spinner, toast } from "@codeatlasdev/ui";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import {
 		Bot,
@@ -266,10 +266,9 @@
 		{/if}
 	</nav>
 	{#if hasArchived}
-		<label class="archived">
-			<input type="checkbox" bind:checked={sidebar.showArchived} />
-			{m.sidebar_show_archived()}
-		</label>
+		<div class="archived">
+			<Checkbox bind:checked={sidebar.showArchived} label={m.sidebar_show_archived()} />
+		</div>
 	{/if}
 	<SidebarFooter onDiscover={showDiscover} />
 </aside>
@@ -418,12 +417,7 @@
 		transform: rotate(90deg);
 	}
 	.archived {
-		display: flex;
-		align-items: center;
-		gap: 6px;
 		padding: 6px 18px;
-		font-size: 11px;
-		color: var(--ca-text-secondary);
 	}
 
 	/* Row base shared by the fixed views, "creating" placeholders and the worktree rows. */

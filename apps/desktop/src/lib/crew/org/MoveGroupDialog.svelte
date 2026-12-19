@@ -4,7 +4,7 @@
 	 * `moveToGroup` and gone once closed. Moving into a paused group holds the crewmate (hostd's rule), which the dialog
 	 * says before it is chosen.
 	 */
-	import { Button, Dialog, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, RadioGroup, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import { setGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -53,26 +53,19 @@
 	title={m.crew_org_group_move_title({ name: crewmate?.name ?? "" })}
 	size="sm"
 >
-	<fieldset class="choices" disabled={busy}>
-		<legend class="sr">{m.crew_org_group_move_legend()}</legend>
-		<label class="choice">
-			<input type="radio" name="group" value="" checked={choice === ""} onchange={() => (picked = "")} />
-			<span>{m.crew_org_group_default()}</span>
-		</label>
-		{#each groups as g (g.id)}
-			<label class="choice">
-				<input
-					type="radio"
-					name="group"
-					value={g.id}
-					checked={choice === g.id}
-					onchange={() => (picked = g.id)}
-				/>
-				<span>{g.name}</span>
-				{#if g.status === "paused"}<span class="hint">{m.crew_status_paused()}</span>{/if}
-			</label>
-		{/each}
-	</fieldset>
+	<RadioGroup
+		aria-label={m.crew_org_group_move_legend()}
+		value={choice}
+		disabled={busy}
+		items={[
+			{ value: "", label: m.crew_org_group_default() },
+			...groups.map((g) => ({
+				value: g.id,
+				label: g.status === "paused" ? `${g.name} · ${m.crew_status_paused()}` : g.name,
+			})),
+		]}
+		onchange={(id) => (picked = id)}
+	/>
 	{#if groups.length === 0}
 		<p class="hint">{m.crew_org_group_move_none()}</p>
 	{/if}
@@ -85,31 +78,9 @@
 </Dialog>
 
 <style>
-	.choices {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		border: none;
-		margin: 0;
-		padding: 0;
-	}
-	.choice {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 13px;
-		color: var(--ca-text-primary);
-	}
 	.hint {
 		margin: 0;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
-	}
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
 	}
 </style>

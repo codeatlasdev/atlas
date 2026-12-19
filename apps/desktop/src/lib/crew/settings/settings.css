@@ -37,6 +37,10 @@ dialog.ca-dialog.crewmate-settings {
 	gap: 24px;
 	padding: 14px 0;
 }
+/* A kit control keeps the width it was given: the words on the left shrink and wrap, never the field ("As / k"). */
+.crewmate-settings .row > :is(.ca-sel, .ca-nf, .ca-date) {
+	flex: none;
+}
 .crewmate-settings .row + .row {
 	border-top: 0.5px solid var(--ca-outline-subtle);
 }
@@ -85,31 +89,6 @@ dialog.ca-dialog.crewmate-settings {
 	line-height: 1.4;
 	font-family: inherit;
 }
-.crewmate-settings .field-select {
-	appearance: none;
-	font: inherit;
-	font-size: 13px;
-	height: 36px;
-	padding: 0 32px 0 10px;
-	border-radius: 8px;
-	border: 0.5px solid var(--ca-outline-subtle);
-	background: var(--ca-surface-sunken)
-		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa3b5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
-		no-repeat right 12px center;
-	color: var(--ca-text-primary);
-	width: 100%;
-	box-sizing: border-box;
-	cursor: pointer;
-}
-.crewmate-settings .field-select:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
-.crewmate-settings .field-select.compact {
-	width: auto;
-	min-width: 160px;
-	flex: none;
-}
 .crewmate-settings .field-input {
 	width: 100%;
 	font: inherit;
@@ -122,7 +101,6 @@ dialog.ca-dialog.crewmate-settings {
 	box-sizing: border-box;
 }
 .crewmate-settings .field-textarea:focus,
-.crewmate-settings .field-select:focus,
 .crewmate-settings .field-input:focus {
 	outline: none;
 	border-color: var(--ca-action-focus, var(--ca-brand-main));

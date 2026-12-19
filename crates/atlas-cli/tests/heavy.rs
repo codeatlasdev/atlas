@@ -119,12 +119,15 @@ fn job_script(log: &Path, id: &str, ms: u32) -> String {
     )
 }
 
-/// Like [`job_script`], but the job holds its slot until the test creates `release`: no timing.
+/// Like [`job_script`], but the job holds its slot until the test creates `release`: no timing. It
+/// also ends when the test's temp dir is gone: a test that panics before it writes `release` drops the
+/// dir, and the job must not loop for ever after it (eight such jobs were left running on 2026-12-18).
 fn held_script(log: &Path, id: &str, release: &Path) -> String {
     format!(
-        "echo start {id} >> {log}; while [ ! -e {release} ]; do sleep 0.05; done; echo end {id} >> {log}",
+        "echo start {id} >> {log}; while [ ! -e {release} ] && [ -d {dir} ]; do sleep 0.05; done; echo end {id} >> {log}",
         log = log.display(),
-        release = release.display()
+        release = release.display(),
+        dir = release.parent().unwrap().display()
     )
 }
 
@@ -674,6 +677,9 @@ fn crew_heavy(cm_root: &Path, home: &Path, slots: usize) -> Command {
         .env("ATLAS_HEAVY_MAXLOAD", "0")
         .env("ATLAS_HEAVY_MINMEM", "0")
         .env("HOME", home)
+        // Like `heavy()`: the suite may run inside a heavy job (the gate runs `atlas run --heavy -- bun run
+        // check`), and a nested job runs at once without taking a slot, so the holder would never be listed.
+        .env_remove("ATLAS_HEAVY_JOB")
         .stdin(Stdio::null());
     c
 }

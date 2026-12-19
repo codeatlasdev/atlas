@@ -14,6 +14,7 @@
 	import { describeConnectError, type ConnectAction } from "./connectError.ts";
 	import type { Onboarding } from "./onboarding.svelte.ts";
 	import SshHostPicker from "./SshHostPicker.svelte";
+	import JoinStep from "./JoinStep.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { ob }: { ob: Onboarding } = $props();
@@ -63,7 +64,23 @@
 </script>
 
 <div class="form-block" style:--stagger={3}>
-	{#if !ob.keyChecked}
+	<!-- Two ways in: the owner's (ssh, installs the server) or a pairing link of a server someone else runs. -->
+	<div class="group">
+		<span class="group-label">{m.crew_join_mode_label()}</span>
+		<SegmentedControl
+			aria-label={m.crew_join_mode_label()}
+			value={ob.mode}
+			items={[
+				{ value: "ssh", label: m.crew_join_mode_ssh() },
+				{ value: "join", label: m.crew_join_mode_join() },
+			]}
+			disabled={locked || ob.join.busy}
+			onchange={(v) => (ob.mode = v as "ssh" | "join")}
+		/>
+	</div>
+	{#if ob.mode === "join"}
+		<JoinStep join={ob.join} />
+	{:else if !ob.keyChecked}
 		<div class="key-checking">
 			<span class="spin-dot" aria-hidden="true"></span>
 			<span>{m.crew_onboarding_connect_step_looking_for_your_ssh_key()}</span>

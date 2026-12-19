@@ -20,7 +20,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({
-	listen: async (_n: string, fn: typeof handler) => ((handler = fn), () => {}),
+	// Only the host stream feeds these tests; the store also listens for a server taking this computer's access away.
+	listen: async (n: string, fn: typeof handler) => (n === "host://event" && (handler = fn), () => {}),
 }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 const { crew } = await import("./crew.svelte.ts");

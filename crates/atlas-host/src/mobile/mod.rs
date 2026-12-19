@@ -17,9 +17,12 @@
 //! (`ATLAS_MOBILE_LOOPBACK=1`) binds loopback only: tests, so a Mac's firewall never asks about them.
 
 mod addrs;
+pub mod dial;
 mod session;
 pub(crate) mod shell;
 // Unix like the daemon's other end-to-end tests: they spawn `sh` and `cat` in ptys.
+#[cfg(all(test, unix))]
+mod dial_tests;
 #[cfg(all(test, unix))]
 mod push_tests;
 #[cfg(all(test, unix))]
@@ -85,6 +88,34 @@ pub struct Device {
     /// When the phone last connected or disconnected (unix seconds); absent until it first connects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen: Option<u64>,
+    /// The member of a crew server this device belongs to (`crew::members`, #1254). Absent: the owner's, as every device
+    /// paired before members existed. It stays on a revoked device, so what the device did is still named in the audit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<String>,
+    /// What the device is when it is not a phone: `desktop` (an Atlas Desktop paired over iroh, `dial`). Absent for a
+    /// phone, so an existing `devices.json` and a phone's record are exactly what they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The kinds of device a `pair` request may name (`Device::kind`); anything else is a phone.
+pub const DEVICE_KINDS: [&str; 1] = ["desktop"];
+
+/// `device.forbidden` (`args: {scope}`): the device's scopes do not include the one the request needs. `error` is
+/// `forbidden: <scope>`, as it always was.
+pub const FORBIDDEN: &str = "device.forbidden";
+
+/// The refusal of a request that needs `scope` from a device that does not hold it.
+pub fn forbidden(scope: Scope) -> atlas_core::progress::Coded {
+    let name = serde_json::to_value(scope)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    atlas_core::progress::Coded::new(
+        FORBIDDEN,
+        json!({"scope": name}),
+        format!("forbidden: {name}"),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,7 +287,13 @@ impl Mobile {
     }
 
     /// Check a code from an unpaired phone; on success it is paired with every scope.
-    pub fn pair(&self, node_id: &str, code: &str, name: &str) -> Result<Device, String> {
+    pub fn pair(
+        &self,
+        node_id: &str,
+        code: &str,
+        name: &str,
+        kind: Option<&str>,
+    ) -> Result<Device, String> {
         {
             let mut g = self.pair.lock();
             let Some(p) = g.as_mut() else {
@@ -282,6 +319,10 @@ impl Mobile {
             scopes: ALL_SCOPES.to_vec(),
             revoked: false,
             last_seen: None,
+            member: None,
+            kind: kind
+                .filter(|k| DEVICE_KINDS.contains(k))
+                .map(str::to_string),
         };
         // Trusted only once it is on disk: a phone told "failed" must not be paired.
         let mut all = self.devices.lock();
@@ -318,9 +359,36 @@ impl Mobile {
             self.save(&all)
         };
         for c in self.live.lock().remove(node_id).unwrap_or_default() {
-            c.close(1u32.into(), b"revoked");
+            c.close(dial::REVOKED.into(), b"revoked");
         }
         saved
+    }
+
+    /// The member `node_id` belongs to, revoked or not; `None` for the owner's own devices and for a node never paired.
+    pub fn member_of(&self, node_id: &str) -> Option<String> {
+        self.devices
+            .lock()
+            .iter()
+            .find(|d| d.node_id == node_id)
+            .and_then(|d| d.member.clone())
+    }
+
+    /// Give the paired device `node_id` to `member` (`None`: the owner) with exactly `scopes`. Applies at once and reports a
+    /// failed save, like [`set_scopes`](Self::set_scopes): a request of the device is decided by what is in memory.
+    pub fn assign(
+        &self,
+        node_id: &str,
+        member: Option<String>,
+        scopes: Vec<Scope>,
+    ) -> Result<(), String> {
+        let mut all = self.devices.lock();
+        let d = all
+            .iter_mut()
+            .find(|d| d.node_id == node_id && !d.revoked)
+            .ok_or("unknown device")?;
+        d.member = member;
+        d.scopes = scopes;
+        self.save(&all)
     }
 
     /// Like [`revoke`](Self::revoke), applies at once and reports a failed save.
@@ -741,6 +809,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // spends the owner's subscription.
         C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
+        // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
+        // member could hand out the reach it has (#1254).
+        C::MemberList {} => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.
         C::CrewCall { cmd, args, .. } => {

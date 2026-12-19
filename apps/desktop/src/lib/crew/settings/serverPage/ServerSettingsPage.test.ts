@@ -280,3 +280,53 @@ test("Overview's pause acts on this server only and says so; a paused server off
 		"Resume this server",
 	);
 });
+
+// A server this computer joined with a code (transport iroh): no ssh, a device with scopes the owner chose.
+const NODE = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+const IROH = `iroh:${NODE}`;
+
+test("a joined server is in the switcher; its ssh-only rows say they are the owner's, and Pause says what the device lacks", async () => {
+	crew.servers = [
+		...crew.servers,
+		server(IROH, "Ship", { device: { scopes: ["read"], name: "Atlas Desktop", kind: "desktop" } }),
+	];
+	const t = await render({ hostKey: IROH });
+	expect(t.querySelector("h1").textContent.trim()).toBe("Ship");
+	// The switcher lists it next to the ssh servers.
+	t.querySelector(".switcher button").click();
+	await settle();
+	expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent.trim())).toEqual([
+		"north",
+		"south",
+		"Ship",
+	]);
+	document.body.click();
+
+	// Overview: the version row is the owner's (no Update button), Pause is off with the missing permission as the reason.
+	const version = t.querySelector('[data-setting="crew-server-version"]');
+	expect(version.textContent).toContain("owner");
+	expect(version.textContent).toContain("Ship");
+	expect(version.querySelector("button")).toBeNull();
+	const pause = t.querySelector('[data-setting="crew-paused"]');
+	expect(pause.textContent).toContain("making changes");
+	expect(pause.querySelector("button").disabled).toBe(true);
+
+	// Resources and Devices: browsers, toolchains and pairing are over ssh or the owner's.
+	crewNav.openSettings({ hostKey: IROH, section: "resources" });
+	await settle();
+	expect(t.querySelector('[data-setting="crew-browsers"]').textContent).toContain("owner");
+	expect(t.querySelector('[data-setting="crew-toolchain"]')).toBeNull();
+	crewNav.openSettings({ hostKey: IROH, section: "devices" });
+	await settle();
+	expect(t.querySelector('[data-setting="crew-devices"]').textContent).toContain("owner");
+	expect(t.querySelector('[data-setting="crew-devices-actions"]')).toBeNull();
+	// Nothing was asked of the server over ssh-only commands.
+	expect(calls.some((c) => c.cmd === "mobile_devices" || c.cmd === "crew_server_update")).toBe(false);
+});
+
+test("a joined server whose device may act can pause", async () => {
+	crew.servers = [...crew.servers, server(IROH, "Ship", { device: { scopes: ["read", "act"] } })];
+	const t = await render({ hostKey: IROH });
+	const button = t.querySelector('[data-setting="crew-paused"] button');
+	expect(button.disabled).toBe(false);
+});

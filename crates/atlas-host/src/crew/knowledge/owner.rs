@@ -104,7 +104,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
     if origin.starts_with("crewmate:") {
         return Err(forbidden().into());
     }
-    let actor = Actor::from_origin(origin);
+    let actor = Actor::of(hub, origin);
     match cmd {
         HostCmd::KnowledgeList {
             scope,

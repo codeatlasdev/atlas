@@ -71,9 +71,12 @@ function parsePort(target: string, portStr: string): ParseResult {
 export const CREW_USERS = ["atlas-crew", "atlas-bot"] as const;
 export const DEFAULT_CREW_USER = CREW_USERS[0];
 
-/** Whether a hostd routing key (`ssh:user@host`) points at a crew server, i.e. at one of the crew service users. */
+/**
+ * Whether a hostd routing key points at a crew server: `ssh:user@host` of one of the crew service users, or `iroh:<node id>`
+ * (a server this computer joined with a code, which is a crew server by what it answered when it was joined).
+ */
 export function isCrewServerKey(key: string): boolean {
-	return CREW_USERS.some((u) => key.startsWith(`ssh:${u}@`));
+	return key.startsWith("iroh:") || CREW_USERS.some((u) => key.startsWith(`ssh:${u}@`));
 }
 
 /** A crew server's display name: its SSH target without the service user. */

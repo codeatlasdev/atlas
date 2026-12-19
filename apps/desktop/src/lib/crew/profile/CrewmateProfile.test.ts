@@ -50,7 +50,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "Select");
 Element.prototype.animate = () => ({
 	cancel() {},
 	finish() {},
@@ -109,6 +109,20 @@ async function open(over = {}, props = {}) {
 }
 
 const field = (t, label) => t.querySelector(`[aria-label="${label}"]`);
+// The kit's select: its trigger is named by a hidden span holding the label; the options list opens in the document.
+const trigger = (t, label) =>
+	[...t.querySelectorAll(".ca-sel")]
+		.find((w) => w.querySelector("span[hidden]")?.textContent === label)
+		?.querySelector("button");
+const optionsOf = async (t, label) => {
+	trigger(t, label).click();
+	await settle();
+	return [...document.querySelectorAll('[role="option"]')];
+};
+const choose = async (t, label, text) => {
+	(await optionsOf(t, label)).find((o) => o.textContent.trim() === text).click();
+	await settle();
+};
 const type = async (el, text) => {
 	el.focus();
 	el.value = text;
@@ -279,12 +293,11 @@ describe("the thinking level (#1064)", () => {
 
 	test("it shows the level the crewmate runs at and saves a new one with the rest of the engine, not what the list computes", async () => {
 		const t = await open(omp);
-		const select = field(t, "Thinking level");
-		expect([...select.options].map((o) => o.value)).toEqual(["", "off", "low", "high"]);
-		expect(select.value).toBe("low");
+		expect(trigger(t, "Thinking level").textContent).toContain("low");
+		const options = await optionsOf(t, "Thinking level");
+		expect(options.map((o) => o.textContent.trim())).toEqual(["Engine default", "off", "low", "high"]);
 		expect(t.textContent).toContain("Running at low.");
-		select.value = "high";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
+		options.find((o) => o.textContent.trim() === "high").click();
 		await settle();
 		expect(updates()).toEqual([
 			{
@@ -304,16 +317,13 @@ describe("the thinking level (#1064)", () => {
 			engine: { ...omp.engine, thinking: "high", observed: { thinking: "low" } },
 		});
 		expect(t.textContent).toContain("The engine runs it at low: its model does not take high.");
-		const select = field(t, "Thinking level");
-		select.value = "";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
-		await settle();
+		await choose(t, "Thinking level", "Engine default");
 		expect(updates()[0].args.engine).not.toHaveProperty("thinking");
 	});
 
 	test("an engine with no level to set shows no row", async () => {
 		const t = await open({ agent: "opencode", engine: { kind: "opencode" } });
-		expect(field(t, "Thinking level")).toBeNull();
+		expect(trigger(t, "Thinking level")).toBeUndefined();
 	});
 });
 
@@ -360,10 +370,9 @@ describe("two crewmates with one name", () => {
 describe("the engine", () => {
 	test("is chosen among the engines ready on its server and saved with its own (blank) model", async () => {
 		const t = await open({ agent: "claude", engine: { kind: "claude" } });
-		const select = field(t, "Engine");
-		expect([...select.options].map((o) => o.value)).toEqual(["claude", "omp"]);
-		select.value = "omp";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
+		const options = await optionsOf(t, "Engine");
+		expect(options).toHaveLength(2);
+		options[1].click();
 		await settle();
 		expect(updates()).toEqual([
 			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", agent: "omp", engine: { kind: "omp" } } },
@@ -417,11 +426,13 @@ describe("the conversation of its tasks (#1063)", () => {
 
 	test("a server that has the setting shows it and saves it with crewmate_update", async () => {
 		const t = await withCap({ agent: "claude", engine: { kind: "claude" }, session: "fresh" });
-		const select = field(t, "Conversation");
-		expect([...select.options].map((o) => o.value)).toEqual(["fresh", "continue"]);
-		expect(select.value).toBe("fresh");
-		select.value = "continue";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
+		expect(trigger(t, "Conversation").textContent).toContain("A new conversation for each task");
+		const options = await optionsOf(t, "Conversation");
+		expect(options.map((o) => o.textContent.trim())).toEqual([
+			"A new conversation for each task",
+			"Carry on the last conversation",
+		]);
+		options[1].click();
 		await settle();
 		expect(updates()).toEqual([
 			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", session: "continue" } },
@@ -430,8 +441,8 @@ describe("the conversation of its tasks (#1063)", () => {
 
 	test("an older server, or an engine with no conversation to continue, shows nothing", async () => {
 		const old = await open({ agent: "claude", engine: { kind: "claude" } });
-		expect(field(old, "Conversation")).toBeNull();
+		expect(trigger(old, "Conversation")).toBeUndefined();
 		const remote = await withCap({ agent: "x", engine: { kind: "agui" } });
-		expect(field(remote, "Conversation")).toBeNull();
+		expect(trigger(remote, "Conversation")).toBeUndefined();
 	});
 });

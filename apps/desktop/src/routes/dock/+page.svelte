@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { colorScheme } from "@codeatlasdev/ui";
+	import { colorScheme, Select } from "@codeatlasdev/ui";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -228,22 +228,25 @@
 		<div class="card">
 			<div class="to">
 				<Bot size={14} aria-hidden="true" />
-				<label for="dock-to">{m.tray_dock_page_to()}</label>
-				<select
-					id="dock-to"
+				<span class="to-label" aria-hidden="true">{m.tray_dock_page_to()}</span>
+				<Select
+					class="to-pick"
+					size="sm"
+					hideLabel
+					label={m.tray_dock_page_to()}
 					value={st.chip ?? ""}
-					onchange={(e) => dispatch({ type: "pin", tabId: e.currentTarget.value || null })}
 					disabled={agents.length === 0}
-				>
-					<option value="">
-						{current
-							? m.tray_dock_page_auto_agent({ agent: agentLabel(current) })
-							: m.tray_dock_page_no_agent_running()}
-					</option>
-					{#each agents as a (a.tabId)}
-						<option value={a.tabId}>{agentLabel(a)}</option>
-					{/each}
-				</select>
+					options={[
+						{
+							value: "",
+							label: current
+								? m.tray_dock_page_auto_agent({ agent: agentLabel(current) })
+								: m.tray_dock_page_no_agent_running(),
+						},
+						...agents.map((a) => ({ value: a.tabId, label: agentLabel(a) })),
+					]}
+					onchange={(tabId) => dispatch({ type: "pin", tabId: tabId || null })}
+				/>
 				<button class="x" onclick={() => dispatch({ type: "esc" })} aria-label={m.common_action_close()}>
 					<X size={14} />
 				</button>
@@ -461,13 +464,9 @@
 		align-items: center;
 		gap: 8px;
 	}
-	.to select {
+	.to :global(.to-pick) {
 		flex: 1;
 		min-width: 0;
-		color: inherit;
-		font: inherit;
-		background: transparent;
-		border: 0;
 	}
 	.to .x,
 	.link,

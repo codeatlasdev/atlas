@@ -4,6 +4,9 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+const uiKit = await import("../../../../test/uiKit.ts");
+await uiKit.useRealKit("NumberField", "Select", "Checkbox", "Button", "Date/TimeField");
+
 const { flushSync, mount, unmount } = await import("svelte");
 const { AutomationForm } = await import("./automationForm.svelte.ts");
 const { default: AutomationFields } = await import("./AutomationFields.svelte");
@@ -22,7 +25,14 @@ function render(form, t) {
 	return { target, done: () => (unmount(app), target.remove()) };
 }
 
-const field = (target) => target.querySelector("#limit-queued");
+const field = (target) => target.querySelector('[data-testid="limit-queued"] input');
+// What an empty field means is said next to it (the kit's number field has no placeholder).
+const note = (target) =>
+	target
+		.querySelector('[data-testid="limit-queued"]')
+		.closest(".field-row")
+		.querySelector(".none")
+		?.textContent.trim() ?? "";
 
 test("the field shows the limit the automation has, and typing or clearing it is what the form sends", () => {
 	const form = new AutomationForm();
@@ -47,7 +57,7 @@ test("an empty field says what hostd does for the kind: 1 for a clock or a chain
 	form.load(trigger("plain"));
 	const { target, done } = render(form, trigger("plain"));
 	expect(field(target).value).toBe("");
-	const placeholder = () => field(target).getAttribute("placeholder");
+	const placeholder = note.bind(null, target);
 
 	// `plain` is an interval.
 	const one = placeholder();
@@ -78,4 +88,19 @@ test("a server without the limits has no field", () => {
 	expect(field(target)).toBeNull();
 	unmount(app);
 	target.remove();
+});
+
+test("an interval cleared in its number field is a problem the form names, not 0 typed for the person", () => {
+	const form = new AutomationForm();
+	form.load(trigger("plain"));
+	const { target, done } = render(form, trigger("plain"));
+	const input = target.querySelector(".ca-nf input");
+	expect(input.value).toBe(String(form.intervalValue));
+
+	input.value = "";
+	flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true })));
+	expect(form.intervalValue).toBeNull();
+	expect(form.problem).toBe("interval");
+	expect(input.value).toBe("");
+	done();
 });

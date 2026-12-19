@@ -19,6 +19,8 @@
 	"git_diff_table_comment_c": "Comment (c)",
 	"git_diff_view_binary_file": "Binary file",
 	"git_diff_view_branch_base": "branch base",
+	"git_diff_view_compare": "Compare",
+	"git_diff_view_compare_base": "Compare with",
 	"git_diff_view_diff_layout": "Diff layout",
 	"git_diff_view_head": "HEAD",
 	"git_diff_view_image_changed_open_the_file": "Image changed (open the file to view).",

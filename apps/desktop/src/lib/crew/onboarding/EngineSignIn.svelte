@@ -1,6 +1,6 @@
 <!-- Engine step right panel while an engine is being signed in: own-provider form, API key form or sign-in terminal. -->
 <script lang="ts">
-	import { Skeleton } from "@codeatlasdev/ui";
+	import { Select, Skeleton } from "@codeatlasdev/ui";
 	import { Globe } from "@lucide/svelte";
 	import ModelPicker from "#lib/crew/ModelPicker.svelte";
 	import { AGENT_AUTH_TYPE } from "#lib/crew/remoteAgent.ts";
@@ -30,16 +30,15 @@
 				aria-label={m.crew_onboarding_engine_sign_in_gateway_base_url()}
 			/>
 			{#if agentId !== "claude"}
-				<label class="field-label" for="prov-fmt">{m.crew_onboarding_engine_sign_in_api_format()}</label>
-				<select
+				<Select
 					id="prov-fmt"
-					class="provider-select"
+					label={m.crew_onboarding_engine_sign_in_api_format()}
 					bind:value={ob.provider.format}
-					aria-label={m.crew_onboarding_engine_sign_in_api_format()}
-				>
-					<option value="openai">{m.crew_onboarding_engine_sign_in_format_openai()}</option>
-					<option value="anthropic">{m.crew_onboarding_engine_sign_in_format_anthropic()}</option>
-				</select>
+					options={[
+						{ value: "openai", label: m.crew_onboarding_engine_sign_in_format_openai() },
+						{ value: "anthropic", label: m.crew_onboarding_engine_sign_in_format_anthropic() },
+					]}
+				/>
 				{#if agentId === "codex"}
 					<p class="field-hint">
 						{m.crew_onboarding_engine_sign_in_codex_gateway_hint()}
@@ -239,22 +238,6 @@
 	}
 	.provider-form {
 		gap: 8px;
-	}
-	.provider-select {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 9px 12px;
-		border-radius: 8px;
-		border: 1.5px solid var(--ca-border-subtle);
-		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
-		font-size: 14px;
-		outline: none;
-		transition: border-color 150ms;
-		appearance: auto;
-	}
-	.provider-select:focus {
-		border-color: var(--ca-accent, #4f8ef7);
 	}
 	.provider-actions {
 		display: flex;

@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { clock } from "#lib/clock.svelte.ts";
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { Button, Switch, toast } from "@codeatlasdev/ui";
 	import type { Crewmate, Trigger, TriggerKind } from "#lib/crew.ts";
 	import { describeNext, describeTrigger, isEditableTrigger } from "#lib/crew/automations.ts";
 	import { optionIn } from "#lib/crew/motion.ts";
@@ -88,12 +88,15 @@
 
 	/** The switches being saved: a switch waits for the server's answer and shows what it says. */
 	let toggling = $state<string[]>([]);
-	async function toggle(trig: Trigger, el: HTMLInputElement) {
-		const on = el.checked;
+	/** What a switch shows while its save is out, and after a refusal: the kit's switch keeps its own position. */
+	let shown = $state<Record<string, boolean>>({});
+	async function toggle(trig: Trigger, on: boolean) {
+		shown[trig.id] = on;
 		toggling = [...toggling, trig.id];
 		try {
 			// A refused save toasts; the row still holds the old value, so the switch goes back to it.
-			if (!(await settings.toggleTrigger(triggers, trig.id, on))) el.checked = !on;
+			if (await settings.toggleTrigger(triggers, trig.id, on)) delete shown[trig.id];
+			else shown[trig.id] = !on;
 		} finally {
 			toggling = toggling.filter((id) => id !== trig.id);
 		}
@@ -151,17 +154,14 @@
 						{m.crew_settings_automations_section_run_now()}
 					</Button>
 				{/if}
-				<!-- A switch, not a checkbox: on/off is the one thing to do from the row. -->
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<input
-					class="switch"
-					type="checkbox"
-					role="switch"
-					checked={trig.enabled}
+				<Switch
+					size="sm"
+					checked={shown[trig.id] ?? trig.enabled}
 					disabled={!editable || toggling.includes(trig.id)}
 					aria-label={m.crew_settings_automations_section_automation_on()}
 					onclick={(e) => e.stopPropagation()}
-					onchange={(e) => void toggle(trig, e.currentTarget as HTMLInputElement)}
+					onkeydown={(e) => e.stopPropagation()}
+					onchange={(on) => void toggle(trig, on)}
 				/>
 			</div>
 		{/each}
@@ -231,41 +231,5 @@
 	}
 	.empty-card {
 		align-items: flex-start;
-	}
-
-	/* iOS-style switch on a native checkbox (keeps keyboard and screen-reader behaviour). */
-	.switch {
-		appearance: none;
-		flex: none;
-		position: relative;
-		width: 34px;
-		height: 20px;
-		margin: 0;
-		border-radius: 999px;
-		background: color-mix(in oklab, var(--ca-text-primary) 18%, transparent);
-		cursor: default;
-		transition: background 140ms;
-	}
-	.switch::after {
-		content: "";
-		position: absolute;
-		top: 2px;
-		left: 2px;
-		width: 16px;
-		height: 16px;
-		border-radius: 50%;
-		background: #fff;
-		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-		transition: transform 140ms;
-	}
-	.switch:checked {
-		background: var(--ca-semantic-success);
-	}
-	.switch:checked::after {
-		transform: translateX(14px);
-	}
-	.switch:focus-visible {
-		outline: 2px solid var(--ca-focus-ring);
-		outline-offset: 2px;
 	}
 </style>

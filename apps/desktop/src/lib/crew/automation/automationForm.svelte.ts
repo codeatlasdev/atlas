@@ -65,7 +65,7 @@ export class AutomationForm {
 	customCronMode = $state(false);
 	customCron = $state("");
 
-	intervalValue = $state(30);
+	intervalValue = $state<number | null>(30);
 	intervalUnit = $state<IntervalUnit>("minutes");
 
 	githubRepo = $state("");
@@ -196,7 +196,7 @@ export class AutomationForm {
 			case "schedule":
 				return this.scheduleCron ? null : "schedule";
 			case "interval":
-				return this.intervalValue >= 1 ? null : "interval";
+				return (this.intervalValue ?? 0) >= 1 ? null : "interval";
 			case "github":
 				if (!this.githubRepo.trim()) return "repo";
 				if (this.githubEvents.size === 0) return "events";
@@ -378,7 +378,7 @@ export class AutomationForm {
 			case "schedule":
 				return { type: "schedule", cron: this.scheduleCron };
 			case "interval":
-				return { type: "interval", every_secs: intervalToSecs(this.intervalValue, this.intervalUnit) };
+				return { type: "interval", every_secs: intervalToSecs(this.intervalValue ?? 0, this.intervalUnit) };
 			case "github":
 				return {
 					...this.githubExtra,

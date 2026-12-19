@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Button, SegmentedControl, Spinner, Switch, toast } from "@codeatlasdev/ui";
+	import { Button, Checkbox, SegmentedControl, Spinner, Switch, toast } from "@codeatlasdev/ui";
 	import { onMount } from "svelte";
 	import { api, errText, type WorktreeStats } from "#lib/api.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
@@ -236,8 +236,8 @@
 	</Row>
 	{#each linked as p (p.id)}
 		{@const s = stats[p.id]}
-		<label class="wt">
-			<input type="checkbox" bind:checked={picked[p.id]} />
+		<div class="wt">
+			<Checkbox bind:checked={picked[p.id]} hideLabel label={ws.worktree(p.id)?.name ?? p.root} />
 			<span class="name">{ws.worktree(p.id)?.name ?? p.root}</span>
 			<span class="mono">{p.branch ?? ""}</span>
 			{#if s === "loading"}<Spinner size={11} />{:else if s}
@@ -250,7 +250,7 @@
 						· ↑{s.ahead} ↓{s.behind}{/if}
 				</span>
 			{/if}
-		</label>
+		</div>
 	{:else}
 		<p class="empty">{m.settings_general_workspace_no_linked_worktrees_yet_create()}</p>
 	{/each}

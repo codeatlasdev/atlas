@@ -27,6 +27,14 @@ for tool in rustup cargo bun; do
   command -v "$tool" >/dev/null || die "$tool not found ($(hint "$tool"))"
 done
 
+# One Bun for everyone (.bun-version, which every setup-bun step in CI reads): the startup bundle's gzip size depends on
+# the zlib the running Bun ships, so another Bun gives a different bundle budget. Warn, never change the user's Bun.
+bun_pin="$(tr -d '[:space:]' < .bun-version)"
+bun_have="$(bun --version)"
+if [[ $bun_have != "$bun_pin" ]]; then
+  echo "⚠ bun $bun_have is installed but this repo pins $bun_pin (.bun-version, the one CI runs): the bundle budget in 'bun run check' can fail on a gain or a loss that is not in the code. Install it: curl -fsSL https://bun.sh/install | bash -s \"bun-v$bun_pin\"" >&2
+fi
+
 # Linux: Atlas Desktop (Tauri) links WebKitGTK; say which packages provide it instead of failing deep in cargo.
 if [[ "$(uname -s)" == Linux ]] && ! pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
   die "WebKitGTK 4.1 development files not found (needed by Atlas Desktop). Install them:

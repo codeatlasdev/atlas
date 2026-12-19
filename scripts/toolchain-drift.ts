@@ -1,6 +1,6 @@
 // Toolchains that Dependabot never moves, against their latest stable release (docs/contributing.md, "Updating
-// dependencies"): Rust (rust-toolchain.toml), Go (the push relay's go.mod), Flutter (apps/mobile/pubspec.yaml) and
-// tauri-cli (scripts/setup.sh). Each new release waits 7 days before it is offered, like Dependabot's cooldown
+// dependencies"): Rust (rust-toolchain.toml), Go (the push relay's go.mod), Flutter (apps/mobile/pubspec.yaml),
+// tauri-cli (scripts/setup.sh) and Bun (.bun-version). Each new release waits 7 days before it is offered, like Dependabot's cooldown
 // (.github/dependabot.yml), so a yanked or compromised release is caught upstream first.
 //   bun scripts/toolchain-drift.ts               print the table (also `scripts/deps.sh toolchains`)
 //   bun scripts/toolchain-drift.ts --sync-issue  the same, then keep ONE open issue labelled `dependencies` in step with
@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 export const MARKER = "<!-- toolchain-drift -->";
 export const TITLE = "Toolchains behind their latest stable release";
 
-export type Toolchain = "rust" | "go" | "flutter" | "tauri-cli";
+export type Toolchain = "rust" | "go" | "flutter" | "tauri-cli" | "bun";
 export type Input = { name: string; pinned: string; latest: string; releasedAt: string | null; where: string; note?: string };
 export type Row = Input & {
   status: "current" | "behind" | "cooldown";
@@ -108,6 +108,11 @@ export function latestFlutter(json: string): { version: string; releasedAt: stri
   const r = j.releases.find((x) => x.hash === j.current_release.stable)!;
   return { version: r.version, releasedAt: r.release_date };
 }
+/** GitHub's `releases/latest` never returns a pre-release or the canary build: its tag is `bun-v1.5.0`. */
+export function latestBun(json: string): { version: string; releasedAt: string } {
+  const r: { tag_name: string; published_at: string } = JSON.parse(json);
+  return { version: r.tag_name.replace(/^bun-v/, ""), releasedAt: r.published_at };
+}
 /** crates.io lists 3.0.0-alpha first: the newest version without a pre-release tag that is not yanked. */
 export function latestCrate(json: string): { version: string; releasedAt: string } {
   const listed: { versions: { num: string; created_at: string; yanked: boolean }[] } = JSON.parse(json);
@@ -132,11 +137,14 @@ export function pinned(root: string): Record<Toolchain, string> {
     go: file(root, "services/push-relay/go.mod").match(/^go (\S+)/m)![1],
     flutter: file(root, "apps/mobile/pubspec.yaml").match(/^ {2}flutter: *(\S+)/m)![1],
     "tauri-cli": file(root, "scripts/setup.sh").match(/^TAURI_CLI_VERSION=(\S+)/m)![1],
+    bun: file(root, ".bun-version").trim(),
   };
 }
 
 async function get(url: string): Promise<string> {
-  const r = await fetch(url, { headers: { "User-Agent": "atlas-toolchain-drift" } });
+  // api.github.com answers 60 requests an hour per address without a token; the workflow has one.
+  const token = url.startsWith("https://api.github.com/") ? process.env.GH_TOKEN : undefined;
+  const r = await fetch(url, { headers: { "User-Agent": "atlas-toolchain-drift", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.text();
 }
@@ -160,12 +168,17 @@ const LATEST: Record<Toolchain, (root: string) => Promise<Latest>> = {
     const tauri = file(root, "Cargo.lock").match(/name = "tauri"\nversion = "([^"]+)"/)![1];
     return { latest: c.version, releasedAt: c.releasedAt, note: crateMinorNote(tauri, c.version) };
   },
+  async bun() {
+    const b = latestBun(await get("https://api.github.com/repos/oven-sh/bun/releases/latest"));
+    return { latest: b.version, releasedAt: b.releasedAt, note: "moves the bundle budget (apps/desktop/bundle-budget.json): bump with it" };
+  },
 };
 const WHERE: Record<Toolchain, string> = {
   rust: "rust-toolchain.toml",
   go: "services/push-relay/go.mod",
   flutter: "apps/mobile/pubspec.yaml",
   "tauri-cli": "scripts/setup.sh",
+  bun: ".bun-version",
 };
 
 /** Every toolchain against upstream; a toolchain whose upstream cannot be read is in `errors`, never silently current. */

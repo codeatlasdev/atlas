@@ -512,7 +512,7 @@ pub(crate) fn set(
             "delegation_changed": file.delegation != was_delegation,
             "approvals_changed": new_approvals != was_approvals,
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
     });
     // Who set what a crewmate may spend is the first thing asked after a bill: the limits, as they are now.
     if file.budget != was_budget {

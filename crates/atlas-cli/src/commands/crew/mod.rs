@@ -11,6 +11,7 @@
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
+//! - `members`   the people of a server and their roles (owner, operator, viewer)
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
 //! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
 //! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
@@ -30,6 +31,7 @@ pub mod install;
 mod install_tests;
 mod isolation;
 mod layout;
+mod members;
 mod pair;
 mod privileged;
 mod resources;
@@ -93,6 +95,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
     Resources(Box<resources::ResourcesArgs>),
+    /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
+    Members(Box<members::MembersArgs>),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
     /// List, revoke, restore or move the secrets of a crew server (names and state, never a value)
@@ -199,6 +203,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Containers(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
+            CrewCommands::Members(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::Audit(a) => a.run().await,
             CrewCommands::DryRun(a) => a.run().await,

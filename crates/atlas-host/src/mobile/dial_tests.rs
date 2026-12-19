@@ -169,6 +169,51 @@ async fn a_desktop_pairs_calls_is_refused_by_scope_and_is_removed() {
     owner.call("shutdown", json!({})).await.ok();
 }
 
+/// A desktop paired over iroh is a device like a phone: handed to a member, it is that member's role. A viewer's desktop
+/// reads the crew and is refused a change, by the role table or its scopes, never let through.
+#[tokio::test]
+async fn a_members_desktop_gets_that_members_role() {
+    let tmp = tempfile::tempdir().unwrap();
+    let owner = daemon(tmp.path()).await;
+    let start = pair_start(&owner).await;
+    let dialer = Dialer::throwaway();
+    let node = dialer.node_id();
+    let l = dialer.pair(&link_of(&start), "Atlas Desktop on luan").await.unwrap();
+
+    // Unassigned it is the owner's (a server's own desktop keeps working as it did).
+    let id = owner
+        .call("member_add", json!({"name": "Luan", "role": "viewer"}))
+        .await
+        .unwrap()["member"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    owner
+        .call("member_assign", json!({"id": id, "node_id": node}))
+        .await
+        .unwrap();
+
+    let d = device_of(&owner, &node).await;
+    assert_eq!(d["kind"], "desktop");
+    assert_eq!(d["member"], id.as_str(), "{d}");
+
+    l.client.call("crewmate_list", json!({})).await.unwrap();
+    let e = l
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "n", "role": "r", "agent": "claude"}),
+        )
+        .await
+        .unwrap_err();
+    let coded = e.downcast_ref::<atlas_core::progress::Coded>().expect("a coded refusal");
+    assert!(
+        coded.code == "crew.member.forbidden" || coded.code == "device.forbidden",
+        "a viewer's desktop changed the crew: {coded:?}"
+    );
+    owner.call("shutdown", json!({})).await.ok();
+}
+
 /// A server that is not there is "can't reach"; a connection that ends for any reason but the revoke is "lost", never
 /// "removed" (the desktop retries the one and gives up the other).
 #[tokio::test]

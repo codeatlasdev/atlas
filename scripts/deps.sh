@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every dependency of the repo, one command per job (docs/contributing.md, "Updating dependencies"):
 #   scripts/deps.sh outdated   read-only: what is behind its latest release, per ecosystem
-#   scripts/deps.sh toolchains  read-only: only the pinned toolchains (Rust, Go, Flutter, tauri-cli) against their latest stable
+#   scripts/deps.sh toolchains  read-only: only the pinned toolchains (Rust, Go, Flutter, tauri-cli, Bun) against their latest stable
 #   scripts/deps.sh update     move everything to its latest release (majors included), minus the holds below
 # The set of manifests is the same as .github/dependabot.yml. A missing tool skips its ecosystem with a note.
 # After `update`: `bun run check:changed`, fix what a major broke, or add a hold here with its reason.
@@ -34,7 +34,7 @@ outdated() {
   echo "github actions: Dependabot (.github/dependabot.yml) moves the SHA pins"
 }
 
-# Rust, Go, Flutter and tauri-cli against their latest stable, each with its release date and the 7-day cooldown
+# Rust, Go, Flutter, tauri-cli and Bun against their latest stable, each with its release date and the 7-day cooldown
 # (scripts/toolchain-drift.ts). `--sync-issue` is the weekly workflow's: it keeps the one issue in step.
 toolchains() {
   head_ "toolchains (pinned -> latest stable)"

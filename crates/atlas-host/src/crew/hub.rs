@@ -143,6 +143,8 @@ pub(crate) struct CrewHub {
     pub(crate) knowledge: super::knowledge::Knowledge,
     /// What the last reply summary of each engine came to (`runner::summary`), for `crew_settings_get`.
     pub(crate) summaries: runner::SummaryHealth,
+    /// The people of this server and their roles (`members`): `<hostd dir>/members/`. Empty on a server that never added one.
+    pub(crate) members: super::members::Members,
 }
 
 impl CrewHub {
@@ -210,6 +212,7 @@ impl CrewHub {
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),
             summaries: Default::default(),
+            members: super::members::Members::new(dir),
         })
     }
 

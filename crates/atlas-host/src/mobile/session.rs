@@ -75,11 +75,15 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     // so a scope taken away on the desktop stops them at once; replies go straight out.
     let (push, mut pushes) = crate::pty::out_channel();
     let filter = {
-        let (m, node, tx) = (m.clone(), node.clone(), tx.clone());
+        let (m, node, tx, hub) = (m.clone(), node.clone(), tx.clone(), hub.clone());
         tokio::spawn(async move {
             while let Some(line) = pushes.recv().await {
                 let Some(dev) = m.device(&node) else { break };
-                let allowed = line_scope(&line).is_some_and(|s| dev.scopes.contains(&s));
+                // The scopes the owner gave the device, within what the role of its member may be pushed (a viewer's phone
+                // never hears a held call's input or a terminal, whatever its scopes say).
+                let allowed = line_scope(&line).is_some_and(|s| {
+                    dev.scopes.contains(&s) && crate::crew::members::scope_allowed(&hub, &node, s)
+                });
                 if !allowed {
                     continue;
                 }

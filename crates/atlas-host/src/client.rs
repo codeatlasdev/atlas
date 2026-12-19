@@ -252,6 +252,12 @@ const QUICK: &[&str] = &[
     "mobile_rename",
     "mobile_revoke",
     "mobile_set_scopes",
+    // The member file is small and read or written whole by hostd.
+    "member_add",
+    "member_assign",
+    "member_list",
+    "member_remove",
+    "member_set",
     "pty_attach",
     "pty_attach_raw",
     "pty_clear",

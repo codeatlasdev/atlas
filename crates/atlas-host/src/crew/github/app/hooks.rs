@@ -31,14 +31,27 @@ const HOOKS: [&str; 17] = [
     "post-index-change",
 ];
 
-/// The dispatcher. `ATLAS_CO_AUTHOR` is `Name <email>` of the requester (not a secret); the repository's own
-/// configuration is read with git's `GIT_CONFIG_COUNT` override switched off, which is what hides it from `git` here.
+/// The dispatcher. `ATLAS_CO_AUTHOR` is `Name <email>` of the requester and of every member who steered the task, joined by
+/// commas (not a secret: a GitHub login and its noreply address hold none); each gets a trailer the message lacks. The
+/// repository's own configuration is read with git's `GIT_CONFIG_COUNT` override switched off, which is what hides it from
+/// `git` here.
 pub(crate) const DISPATCHER: &str = r#"#!/bin/sh
 # Atlas Crew git hook dispatcher: see crates/atlas-host/src/crew/github/app/hooks.rs
 hook=${0##*/}
 if [ "$hook" = commit-msg ] && [ -n "$ATLAS_CO_AUTHOR" ]; then
-  line="Co-authored-by: $ATLAS_CO_AUTHOR"
-  grep -qxF -- "$line" "$1" || git interpret-trailers --in-place --if-exists addIfDifferent --trailer "$line" "$1" || exit 1
+  set -f
+  old_ifs=$IFS
+  IFS=,
+  set -- "$1" $ATLAS_CO_AUTHOR
+  IFS=$old_ifs
+  msg=$1
+  shift
+  for who in "$@"; do
+    line="Co-authored-by: $who"
+    grep -qxF -- "$line" "$msg" || git interpret-trailers --in-place --if-exists addIfDifferent --trailer "$line" "$msg" || exit 1
+  done
+  set +f
+  set -- "$msg"
 fi
 own=$(GIT_CONFIG_COUNT=0 git config --get core.hooksPath 2>/dev/null)
 [ -n "$own" ] || own=$(GIT_CONFIG_COUNT=0 git rev-parse --git-path hooks 2>/dev/null)

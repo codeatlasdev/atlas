@@ -5,7 +5,6 @@
  */
 import { list, upperFirst } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
-import type { RoleRow } from "#lib/crew/people/people.ts";
 
 /** A role of a crew server's member in words (`member_list.roles`); `undefined` for one this app does not know. */
 export function memberRole(role: string | undefined): string | undefined {
@@ -61,12 +60,12 @@ function words(names: string[]): string[] {
 }
 
 /** "see crewmates, tasks and the audit, start and cancel tasks…": what `role` can do, to follow "can". Empty when none. */
-export function canSentence(role: RoleRow): string {
+export function canSentence(role: { can: string[] }): string {
 	return list(words(role.can), "unit");
 }
 
 /** What `role` cannot do, to follow "cannot". Empty for the owner. */
-export function cannotSentence(role: RoleRow): string {
+export function cannotSentence(role: { cannot: string[] }): string {
 	return list(words(role.cannot), "unit");
 }
 

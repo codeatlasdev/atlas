@@ -1,0 +1,14 @@
+{
+	"cmd_crew_invite_bad_expiry": "`{value}` não é um prazo. Use um número e m, h ou d, de 1m a 7d: 30m, 24h, 7d.",
+	"cmd_crew_invite_code": "Código",
+	"cmd_crew_invite_link": "Link",
+	"cmd_crew_invite_list_lasts": "dura {span}",
+	"cmd_crew_invite_list_none": "Nenhum convite pendente.",
+	"cmd_crew_invite_list_revoked": "Convite {id} revogado: o link não funciona mais",
+	"cmd_crew_invite_list_state_locked": "bloqueado após 5 tentativas erradas",
+	"cmd_crew_invite_list_state_pending": "pendente",
+	"cmd_crew_invite_made": "Convite {id} como {role}: vale uma vez, expira em {expires}",
+	"cmd_crew_invite_made_named": "Convite {id} para {name} como {role}: vale uma vez, expira em {expires}",
+	"cmd_crew_invite_server_id": "ID do servidor",
+	"cmd_crew_invite_single_use": "Compartilhe só com a pessoa convidada: quem tiver o link pode entrar até ele ser usado ou revogado."
+}

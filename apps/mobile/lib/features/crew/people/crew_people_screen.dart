@@ -16,7 +16,7 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
-import 'package:atlas_mobile/crew/invite/invite_sheet.dart';
+import 'package:atlas_mobile/features/crew/invite/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/people/people_text.dart';
 

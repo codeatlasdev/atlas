@@ -132,7 +132,7 @@ fn list(hub: &Hub, origin: &str) -> Value {
     })
 }
 
-fn name_of(name: &str) -> Result<String, Failure> {
+pub(super) fn name_of(name: &str) -> Result<String, Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(invalid_argument("name", "empty", "a member needs a name").into());
@@ -149,7 +149,7 @@ fn name_of(name: &str) -> Result<String, Failure> {
 }
 
 /// A GitHub identity as the noreply address needs it: a login GitHub could have given and its numeric id.
-fn github_of(g: &GithubUser) -> Result<(), Failure> {
+pub(super) fn github_of(g: &GithubUser) -> Result<(), Failure> {
     let login_ok = !g.login.is_empty()
         && g.login.len() <= 39
         && !g.login.starts_with('-')
@@ -169,7 +169,7 @@ fn github_of(g: &GithubUser) -> Result<(), Failure> {
 }
 
 /// The role a client names for a member: `operator` or `viewer`. The one owner is not made.
-fn role_of(role: &str) -> Result<Role, Failure> {
+pub(super) fn role_of(role: &str) -> Result<Role, Failure> {
     match Role::parse(role) {
         Some(Role::Owner) => Err(invalid_argument(
             "role",
@@ -188,7 +188,7 @@ fn role_of(role: &str) -> Result<Role, Failure> {
 }
 
 /// Two members never share a GitHub account: a pull request would credit it twice.
-fn github_free(all: &[Member], id: &str, g: &GithubUser) -> Result<(), Failure> {
+pub(super) fn github_free(all: &[Member], id: &str, g: &GithubUser) -> Result<(), Failure> {
     if all
         .iter()
         .any(|m| m.id != id && m.github.as_ref().is_some_and(|o| o.id == g.id))

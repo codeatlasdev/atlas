@@ -1085,6 +1085,32 @@
       "optional": [],
       "required": []
     },
+    "invite_create": {
+      "optional": [
+        "expires_in_s",
+        "name",
+        "note"
+      ],
+      "required": [
+        "role"
+      ]
+    },
+    "invite_list": {
+      "optional": [],
+      "required": []
+    },
+    "invite_renew": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "invite_revoke": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "knowledge_add": {
       "optional": [
         "confidence",

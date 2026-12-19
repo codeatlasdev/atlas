@@ -1,0 +1,56 @@
+---
+// The page a crew server invite links to (#1313): `https://atlas.codeatlas.com.br/join#node=…&invite=…`. The invite lives in the
+// URL fragment, which a browser never sends to a web server, so this page is static and never sees it: a script reads it in the
+// visitor's browser and builds the `atlas://crew/join?…` link that opens Atlas. Without Atlas the page offers the download and
+// keeps the fragment, so coming back to it after installing continues the join. Not indexed, not in the sitemap.
+import Base from "../../layouts/Base.astro";
+import { m } from "../../lib/paraglide/messages.js";
+import { localeOfAstro, localizePath } from "../../lib/i18n";
+
+const locale = localeOfAstro(Astro.currentLocale);
+const download = localizePath("/download/", locale);
+---
+<Base ground="paper" noindex title={m.page_join_title()} description={m.page_join_description()}>
+	<div class="wrap page">
+		<section id="invite" hidden>
+			<h1 class="display">{m.page_join_heading()}</h1>
+			<p class="lead">{m.page_join_lead()}</p>
+			<p><a id="open" class="btn" href="atlas://crew/join">{m.page_join_open()}</a></p>
+			<p class="muted">{m.page_join_no_app()} <a href={download}>{m.page_join_download()}</a></p>
+			<p class="muted">{m.page_join_after_install()}</p>
+			<p class="muted">{m.page_join_private()}</p>
+		</section>
+		<section id="empty" hidden>
+			<h1 class="display">{m.page_join_empty_heading()}</h1>
+			<p class="lead">{m.page_join_empty_body()}</p>
+			<p><a href={download}>{m.page_join_download()}</a></p>
+		</section>
+	</div>
+</Base>
+<script is:inline define:vars={{ locale }}>
+	// A visitor whose browser speaks Portuguese gets the Portuguese page, with the fragment kept.
+	var pt = /^pt\b/i.test(navigator.language || "");
+	var onPt = location.pathname.indexOf("/pt-br/") === 0;
+	if (pt && !onPt && locale === "en") location.replace("/pt-br/join/" + location.hash);
+	var q = location.hash.replace(/^#/, "");
+	var has = /(^|&)invite=/.test(q) && /(^|&)node=/.test(q);
+	document.getElementById(has ? "invite" : "empty").hidden = false;
+	if (has) {
+		var href = "atlas://crew/join?" + q;
+		document.getElementById("open").setAttribute("href", href);
+		// Once, when the page opens: with Atlas installed this is the whole join; without it nothing happens and the page stays.
+		setTimeout(function () {
+			if (!document.hidden) location.href = href;
+		}, 400);
+	}
+</script>
+<style>
+	.page { max-width: 720px; padding: 7rem 0 4rem; }
+	h1 { font-family: var(--font); font-weight: 800; font-stretch: 68%; letter-spacing: -0.012em; line-height: 0.95; text-wrap: balance; font-size: clamp(2.4rem, 6vw, 4rem); margin: 0 0 1.2rem; }
+	.lead { color: var(--fg-2); font-size: 1.125rem; line-height: 1.55; margin: 0 0 1.6rem; }
+	.muted { color: var(--fg-2); font-size: 0.9375rem; line-height: 1.6; }
+	.btn { display: inline-block; padding: 0.85em 1.4em; background: var(--fg); color: var(--bg, #fff); font-weight: 700; text-decoration: none; }
+	a { color: var(--fg); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; }
+	.btn { text-decoration: none; }
+	@media (max-width: 760px) { .page { padding: calc(5.5rem + env(safe-area-inset-top)) 0 3rem; } .btn { padding: 1em 1.4em; } }
+</style>

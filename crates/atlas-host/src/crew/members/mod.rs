@@ -20,6 +20,7 @@
 
 mod credit;
 mod handlers;
+pub(crate) mod invites;
 mod roles;
 
 use std::collections::HashSet;
@@ -115,6 +116,8 @@ pub(crate) struct Members {
     state: Mutex<State>,
     /// `(task, member)` pairs whose missing GitHub link the audit already said (`note_missing`).
     reported: Mutex<HashSet<(String, String)>>,
+    /// The invites that make members without the owner at a computer (#1313).
+    pub(crate) invites: invites::Invites,
 }
 
 impl Members {
@@ -145,12 +148,18 @@ impl Members {
             path,
             state: Mutex::new(state),
             reported: Mutex::new(HashSet::new()),
+            invites: invites::Invites::new(hostd_dir),
         }
     }
 
     /// Whether any member is on record: until then the server is the owner's alone and nothing about people is recorded.
     pub(crate) fn active(&self) -> bool {
         !self.state.lock().members.is_empty()
+    }
+
+    /// Whether the owner has a record: they have named themselves (or linked GitHub). Until then "Owner" is not a name.
+    pub(crate) fn owner_named(&self) -> bool {
+        self.state.lock().members.iter().any(|m| m.id == OWNER)
     }
 
     /// Member `id`: `owner` is always there.

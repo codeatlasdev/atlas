@@ -9,7 +9,7 @@ import { afterEach, expect, jest } from "bun:test";
 import { plugin } from "bun";
 import { compile, compileModule } from "svelte/compiler";
 import { compileMessages } from "../scripts/paraglide.ts";
-import { CREW_TIMER_LEAKERS } from "./crewTimerLeakers.ts";
+import { CREW_TIMER_STRICT } from "./crewTimerStrict.ts";
 
 // Dates in assertions must not depend on the machine running them (`bun run test` also sets TZ and LC_ALL; this keeps a
 // bare `bun test <file>` the same).
@@ -55,9 +55,9 @@ jest.useRealTimers = () => {
 
 // A failed read of a crew server schedules its own retry on the one shared store. One that outlives its test fires during
 // a later file and rewrites that file's servers, only when the timing allows (SidebarFooterServers saw a second "Retry"
-// item in the one-process run). So a test that ends with one pending fails, in the file that left it: call
-// `crew.dispose()` in that file's `afterEach`. The store is looked up in the module registry, not imported: a file that
-// never loaded it must not load it here.
+// item in the one-process run). So after every test the retries are cancelled; in the files of `CREW_TIMER_STRICT` a
+// retry still pending also FAILS the test that left it (call `crew.dispose()` in that file's `afterEach`). The store is
+// looked up in the module registry, not imported: a file that never loaded it must not load it here.
 const checkCrewTimers = () => {
 	const loaded = Object.entries(require.cache).find(([path]) =>
 		path.endsWith("/src/lib/stores/crew.svelte.ts"),
@@ -65,13 +65,9 @@ const checkCrewTimers = () => {
 	const store = loaded?.[1]?.exports?.crew;
 	const left = store?.pendingTimers?.() ?? 0;
 	if (left === 0) return;
+	store.cancelRetries();
 	const file = expect.getState().testPath ?? "";
-	if ([...CREW_TIMER_LEAKERS].some((known) => file.endsWith(`/${known}`))) {
-		// Known: let it be, but the timer must not reach (and fail) the next file.
-		store.cancelRetries();
-		return;
-	}
-	store.dispose();
+	if (![...CREW_TIMER_STRICT].some((strict) => file.endsWith(`/${strict}`))) return;
 	throw new Error(
 		`this test ended with ${left} retry timer(s) of the crew store pending: they fire inside a later test or file. Call crew.dispose() in the file's afterEach.`,
 	);

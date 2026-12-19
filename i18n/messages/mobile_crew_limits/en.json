@@ -22,5 +22,7 @@
 	"mobile_crew_limits_session_fresh": "New each time",
 	"mobile_crew_limits_session_hint": "Carrying on resumes the conversation of this automation's last task, not of the crewmate's other tasks.",
 	"mobile_crew_limits_session_inherit": "Same as the crewmate",
+	"mobile_crew_limits_session_per_subject": "One per issue",
+	"mobile_crew_limits_session_subject_hint": "One per issue gives each GitHub issue or pull request its own conversation, whichever automation of the crewmate handles it.",
 	"mobile_crew_limits_title": "Limits"
 }

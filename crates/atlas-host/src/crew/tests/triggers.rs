@@ -147,6 +147,7 @@ fn trigger_validation() {
             handle: None,
             assignee: None,
             filters: Vec::new(),
+            follow_days: None,
         }))
         .is_ok()
     );
@@ -159,6 +160,7 @@ fn trigger_validation() {
             handle: None,
             assignee: None,
             filters: Vec::new(),
+            follow_days: None,
         }))
         .is_err()
     );

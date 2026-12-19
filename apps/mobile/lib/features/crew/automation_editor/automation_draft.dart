@@ -112,6 +112,11 @@ class AutomationDraft {
         GithubTrigger(:final extra) => extra['filters'],
         _ => null,
       };
+      final days = switch (ex.kind) {
+        GithubTrigger(:final extra) => extra['follow_days'],
+        _ => null,
+      };
+      if (days is int) githubFollowDays.text = '$days';
       if (rules is List) {
         githubRules.addAll([
           for (final r in rules)
@@ -171,6 +176,9 @@ class AutomationDraft {
   final githubEvents = <String>{'pr_opened'};
   final githubRules = <GithubRuleDraft>[];
 
+  /// Days a finished task's issue or PR keeps starting tasks (`issue_comment`); empty is the server's 7.
+  final githubFollowDays = TextEditingController();
+
   // File
   final filePath = TextEditingController();
   final fileGlob = TextEditingController();
@@ -193,7 +201,7 @@ class AutomationDraft {
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
 
-  /// `fresh`, `continue` or null (as the crewmate), and whether the server takes it (`crew_session`).
+  /// `fresh`, `continue`, `per_subject` or null (as the crewmate), and whether the server takes it (`crew_session`).
   String? session;
   bool sessionEnabled = false;
 
@@ -210,6 +218,7 @@ class AutomationDraft {
     customCron.dispose();
     intervalMinutes.dispose();
     githubRepo.dispose();
+    githubFollowDays.dispose();
     for (final r in githubRules) {
       r.value.dispose();
     }
@@ -296,12 +305,18 @@ class AutomationDraft {
         repo: githubRepo.text.trim(),
         events: githubEvents.toList(),
         // What the sheet has no control for comes back untouched (see GithubTrigger.extra).
-        extra: {
-          ...switch (existing?.kind) {
-            GithubTrigger(:final extra) => extra,
-            _ => const <String, dynamic>{},
-          },
-        }..remove('filters'),
+        extra:
+            {
+                ...switch (existing?.kind) {
+                  GithubTrigger(:final extra) => extra,
+                  _ => const <String, dynamic>{},
+                },
+              }
+              ..remove('filters')
+              ..remove('follow_days')
+              ..addAll({
+                'follow_days': ?int.tryParse(githubFollowDays.text.trim()),
+              }),
         filters: [for (final r in githubRules) r.toJson()],
       ),
       AutomationKind.file => FileTrigger(
@@ -320,6 +335,13 @@ class AutomationDraft {
     };
   }
 
+  /// The reply window is empty or a whole number of days up to a year (hostd refuses more).
+  bool get followDaysValid {
+    final t = githubFollowDays.text.trim();
+    final d = int.tryParse(t);
+    return t.isEmpty || (d != null && d >= 0 && d <= 365);
+  }
+
   /// A prompt and the fields of the picked kind are filled in.
   bool get valid {
     if (prompt.text.trim().isEmpty || !limitsValid) return false;
@@ -330,7 +352,8 @@ class AutomationDraft {
       AutomationKind.github =>
         githubRepo.text.trim().isNotEmpty &&
             githubEvents.isNotEmpty &&
-            githubRules.every((r) => r.valid),
+            githubRules.every((r) => r.valid) &&
+            followDaysValid,
       AutomationKind.file => filePath.text.trim().isNotEmpty,
       AutomationKind.crewmate => fromCrewmate.text.trim().isNotEmpty,
       AutomationKind.service => service.text.trim().isNotEmpty,

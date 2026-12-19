@@ -341,7 +341,7 @@ pub(crate) fn archive(hub: &Hub, crewmate_id: &str, by: &By<'_>) -> Result<Moved
         archive_bytes: store.memory_archive_len(crewmate_id),
     };
     let actor = match by {
-        By::Owner(origin) => Actor::from_origin(origin),
+        By::Owner(origin) => Actor::of(hub, origin),
         By::Auto { .. } => Actor::system("memory_archive", None),
     };
     let mut fields = moved.to_json();

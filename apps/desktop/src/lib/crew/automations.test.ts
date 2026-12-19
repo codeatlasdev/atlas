@@ -151,6 +151,7 @@ describe("describeTrigger", () => {
 		expect(d(["mention"])).toBe("When you are mentioned in owner/repo");
 		expect(d(["issue_assigned"])).toBe("When an issue is assigned to you in owner/repo");
 		expect(d(["pr_review_comment"])).toBe("When a PR gets a review comment in owner/repo");
+		expect(d(["issue_comment"])).toBe("When someone comments on an issue or PR in owner/repo");
 	});
 
 	test("file with glob", () => {

@@ -21,6 +21,7 @@ mod origin;
 pub(crate) mod receipts;
 pub(crate) mod review;
 pub(crate) mod run;
+mod session_subject;
 mod trigger_gate;
 pub use review::Review;
 pub use run::{Inherited, Level, Run, Taint, WaitKind, WaitingOn};
@@ -127,6 +128,10 @@ impl EngineSettings {
     }
 }
 
+/// How long after a task ended a comment on its issue or PR still starts one (`issue_comment`), unless the automation
+/// says otherwise (`follow_days`).
+pub(crate) const DEFAULT_FOLLOW_DAYS: u64 = 7;
+
 /// Who may fire a GitHub trigger unless it says otherwise.
 pub(crate) fn default_authors() -> Vec<String> {
     ["owner", "member", "collaborator"]
@@ -195,6 +200,10 @@ pub enum TriggerKind {
         /// Applied before anything is queued, so what they refuse costs no model turn.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         filters: Vec<GithubFilter>,
+        /// For `issue_comment`: how many days after a task of this crewmate ended a comment on its issue or PR still
+        /// starts one (a task still queued, running or waiting always counts). Unset: [`DEFAULT_FOLLOW_DAYS`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        follow_days: Option<u64>,
     },
     File {
         path: String,
@@ -233,8 +242,9 @@ pub struct Trigger {
     /// Unix seconds of the next scheduled fire; computed on list, never persisted.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub next_fire: Option<u64>,
-    /// `continue`: a task of this automation resumes the conversation of the automation's last task. `fresh`: it starts a new
-    /// one. Absent: as its crewmate's `session`.
+    /// `continue`: a task of this automation resumes the conversation of the automation's last task. `per_subject`: it resumes
+    /// the latest task about the same subject, whichever automation handled it. `fresh`: it starts a new one. Absent: as its
+    /// crewmate's `session`. `per_subject` is kept in a file of its own on disk (`session_subject`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionMode>,
     /// The optional limits (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok`): fields of the trigger on the wire,
@@ -275,6 +285,10 @@ pub enum SessionMode {
     /// A new task resumes the conversation of the most recent task that has one (of the same automation, when the automation
     /// says `continue`), in a session file of its own.
     Continue,
+    /// A new task resumes the conversation of the most recent task with the same subject ([`Task::subject`]: a GitHub issue or
+    /// pull request, a Telegram chat), whichever automation handled it; a task with no subject, or a subject with no earlier
+    /// task, starts a new one (#1323).
+    PerSubject,
 }
 
 impl SessionMode {
@@ -791,6 +805,11 @@ pub struct Task {
     /// never from the prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_up_of: Option<String>,
+    /// What this task is about when that is more than one conversation of its own: `telegram:<chat id>`, or what a channel
+    /// that keeps a thread per person names (an AG-UI end user). Set by hostd where the task is made, never from anything the
+    /// task says. A GitHub task has none stored: its subject is its `origin` ([`Task::subject`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
     /// The task changes what people see: it only ends `done` with at least `PROOF_IMAGES` images the agent
     /// attached (captures), else it parks on `TaskAction::ProveUi`. Set by the sender (`crewmate_task`, the
     /// `/ui` prefix on Telegram) or by the agent (`set_ui`).
@@ -826,6 +845,16 @@ pub struct Task {
     /// When the wait in progress began; absent while the task is not waiting for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_since: Option<u64>,
+    /// Who made the task, when it was a person on a server with members (`crew::members`, #1254): set where the task is made
+    /// and never changed (`TaskLog::push_task` keeps the stored one over any copy). Absent: a task from before members, or
+    /// one no person made (a trigger, a schedule, Telegram's one linked chat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<super::actor::Actor>,
+    /// The members whose words steered the task, by id, in the order they did: its creator, whoever answered a question or a
+    /// card the agent works from, and everyone who steered the task it follows up. Only grows. Their linked GitHub accounts are
+    /// the `Co-authored-by` trailers of the commits the crewmate makes (`members::credit`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steered_by: Vec<String>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -870,6 +899,16 @@ impl Task {
             hide_resume_state(&mut v["action"]);
         }
         v
+    }
+
+    /// What this task is about, for `session: per_subject`: the subject hostd stamped on it, else the GitHub issue or pull
+    /// request it answers (`github:<owner/repo>#<number>`; a failed check on a branch with no pull request names none).
+    /// `None`: a task of no particular subject (a manual task, a schedule).
+    pub fn subject(&self) -> Option<String> {
+        self.subject.clone().or_else(|| {
+            let o = self.origin.as_ref()?;
+            Some(format!("github:{}#{}", o.repo, o.number?))
+        })
     }
 
     /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
@@ -918,6 +957,7 @@ impl Task {
             resumed: false,
             attachments: vec![],
             follow_up_of: None,
+            subject: None,
             ui: false,
             dictated: false,
             chain: vec![],
@@ -926,6 +966,8 @@ impl Task {
             review: None,
             waited_s: Some(0),
             waiting_since: None,
+            creator: None,
+            steered_by: vec![],
         }
     }
 }
@@ -1224,10 +1266,12 @@ impl CrewStore {
     pub fn save_crewmate(&self, crewmate: &Crewmate) -> io::Result<()> {
         let dir = self.writable_dir(&crewmate.id)?;
         let (bare, gates) = trigger_gate::split(crewmate);
+        let (bare, per_subject) = session_subject::split(bare);
         let data = serde_json::to_vec_pretty(&bare)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         paths::write_private(&dir.join(FILE), &data)?;
         trigger_gate::write(&dir, &gates)?;
+        session_subject::write(&dir, &per_subject)?;
         // The pre-Crew name must not shadow what was just written.
         let _ = std::fs::remove_file(dir.join(LEGACY_FILE));
         Ok(())
@@ -1242,6 +1286,7 @@ impl CrewStore {
         let mut crewmate: Crewmate = serde_json::from_slice(&data)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         trigger_gate::merge(&dir, &mut crewmate);
+        session_subject::merge(&dir, &mut crewmate);
         Ok(crewmate)
     }
 

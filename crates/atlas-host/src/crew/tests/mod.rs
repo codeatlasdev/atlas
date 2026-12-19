@@ -8,6 +8,7 @@
 //! | `capabilities` | the capability registry (#704): an owner-added MCP server, grants, the route guard, owner-only writes, taint of an external result |
 //! | `capabilities_engines` | the registry against the real claude and omp (skipped when absent): the agent is shown the granted server only, an ungranted call is denied by name |
 //! | `capabilities_secrets` | an external MCP server that needs a secret (#991): wrapped by `secret exec`, the value leased at start and in no file, reply or audit line; revoked or missing leaves it unrendered |
+//! | `members`     | members and roles (#1254): the role table per command, a removed member cut off, who the audit names, the trailers of a task steered by two |
 //! | `capture`     | the `capture` tool through a real hostd with a fake runner                |
 //! | `locate`      | the `locate` tool through a real hostd with a fake runner                 |
 //! | `uigate`      | the `ui_gate` tool through a real hostd: plan, cache hit, regression replay |
@@ -62,6 +63,7 @@
 //! | `github_pr_events` | pull request events: the origin of pr_opened, ci_passed once per head commit, pr_synchronize, webhook and poll |
 //! | `github_fake` | the `GithubApi` fake both of those run against                           |
 //! | `github_e2e`  | a real hostd polling the fake: mention -> task -> reply -> PR link       |
+//! | `github_issue_comment` | the `issue_comment` event: a reply on an issue the crewmate worked on, the window, filters, a PR's branch, poll and webhook |
 //! | `github_hook_events` | GitHub webhook deliveries to tasks: the same task the poll makes, authors, the actions the poll never sees |
 //! | `github_webhook` | `POST /github/webhook` through a real hostd: signature, replays, audit, polling handover, the public URL setting |
 //! | `hook_fairness` | the hook server's limits shared fairly (#1174): the webhook's body budget apart from the hook calls', a crewmate's calls in flight counted by task |
@@ -101,6 +103,7 @@ pub(crate) mod github_fake;
 mod github_filters;
 mod github_hook_events;
 mod github_in;
+mod github_issue_comment;
 #[cfg(unix)]
 mod github_login;
 mod github_out;
@@ -239,6 +242,8 @@ mod knowledge;
 mod limits;
 #[cfg(unix)]
 mod locate;
+#[cfg(unix)]
+mod members;
 #[cfg(unix)]
 mod memory_archive;
 #[cfg(unix)]

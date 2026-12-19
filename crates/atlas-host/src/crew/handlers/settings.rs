@@ -69,7 +69,7 @@ pub(crate) fn set_memory(
         &id,
         None,
         &hub.crew.store.read_memory(&id),
-        &Actor::from_origin(origin),
+        &Actor::of(hub, origin),
     );
     Ok(json!({}))
 }
@@ -233,6 +233,12 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
                     crewmate.engine.as_ref().map(|e| e.kind.as_str()),
                     mode,
                 )?;
+                // Only a GitHub event is about an issue or pull request: any other automation has no subject to carry on.
+                if mode == crate::crew::store::SessionMode::PerSubject
+                    && !matches!(t.kind, TriggerKind::Github { .. })
+                {
+                    return Err("session per_subject needs an automation that starts from GitHub events (an issue or pull request is its subject): use fresh or continue here".into());
+                }
             }
             if !unchanged {
                 // Validate tz before anything else.

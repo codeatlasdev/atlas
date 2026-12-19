@@ -65,4 +65,66 @@ void main() {
     await t.pump();
     expect(draft.session, 'continue');
   });
+
+  // One conversation per issue (#1323): only a GitHub automation has an issue or pull request, and only a server that has the
+  // capability takes the word.
+  Future<AppLocalizations> pumpField(
+    WidgetTester t,
+    AutomationDraft draft, {
+    required bool subject,
+  }) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: atlasTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, set) => SessionField(
+              draft: draft,
+              subject: subject,
+              onChanged: () => set(() {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    return AppLocalizations.of(t.element(find.byType(SessionField)));
+  }
+
+  testWidgets(
+    'a GitHub automation on a server that has it can choose one per issue',
+    (t) async {
+      final draft = AutomationDraft(null)
+        ..sessionEnabled = true
+        ..kind = AutomationKind.github;
+      addTearDown(draft.dispose);
+      final l = await pumpField(t, draft, subject: true);
+      await t.tap(find.text(l.mobile_crew_limits_session_per_subject));
+      await t.pump();
+      expect(draft.session, 'per_subject');
+      expect(draft.toTrigger().toJson()['session'], 'per_subject');
+      expect(
+        find.text(l.mobile_crew_limits_session_subject_hint),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'a schedule, or a server without it, never offers one per issue',
+    (t) async {
+      final schedule = AutomationDraft(null)..sessionEnabled = true;
+      addTearDown(schedule.dispose);
+      var l = await pumpField(t, schedule, subject: true);
+      expect(find.text(l.mobile_crew_limits_session_per_subject), findsNothing);
+
+      final github = AutomationDraft(null)
+        ..sessionEnabled = true
+        ..kind = AutomationKind.github;
+      addTearDown(github.dispose);
+      l = await pumpField(t, github, subject: false);
+      expect(find.text(l.mobile_crew_limits_session_per_subject), findsNothing);
+    },
+  );
 }

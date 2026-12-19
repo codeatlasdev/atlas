@@ -6,6 +6,7 @@
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import type { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
+	import OwnerOnlyRow from "#lib/crew/join/OwnerOnlyRow.svelte";
 	import ServerRow from "#lib/crew/settings/ServerRow.svelte";
 	import Frozen from "#lib/crew/settings/serverPage/Frozen.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
@@ -20,6 +21,8 @@
 
 	const online = $derived(crew.serverOk(hostKey));
 	const paused = $derived(crew.isPaused(hostKey));
+	// A device that joined with a code may not hold the scope that pauses: the row says why instead of failing on a click.
+	const pauseReason = $derived(crew.scopeReason(hostKey, "act"));
 	let pausing = $state(false);
 
 	async function togglePause() {
@@ -52,18 +55,22 @@
 
 <Frozen frozen={!online}>
 	<Group title={m.settings_registry_crew_server_group_status()}>
-		<ServerRow {hostKey} {name} {update} />
+		<!-- A server joined with a code has no ssh: the version and its update are the owner's, and the row says so. -->
+		{#if crew.isJoined(hostKey)}
+			<OwnerOnlyRow {hostKey} {name} id="crew-server-version" />
+		{:else}
+			<ServerRow {hostKey} {name} {update} />
+		{/if}
 		<Row
 			id="crew-paused"
 			label={paused ? m.crew_workspace_sidebar_footer_paused() : m.settings_agents_crew_pause_label()}
-			description={paused
-				? m.settings_agents_crew_pause_hint_paused()
-				: m.settings_agents_crew_pause_hint_running()}
+			description={pauseReason ??
+				(paused ? m.settings_agents_crew_pause_hint_paused() : m.settings_agents_crew_pause_hint_running())}
 		>
 			<Button
 				size="sm"
 				variant={paused ? "filled" : "ghost"}
-				disabled={pausing}
+				disabled={pausing || pauseReason !== null}
 				onclick={() => void togglePause()}
 			>
 				{paused ? m.crew_server_page_resume_this() : m.crew_server_page_pause_this()}

@@ -27,7 +27,7 @@ fn assert_all_loopback(socks: &[std::net::SocketAddr]) {
     );
 }
 
-async fn daemon(dir: &Path) -> HostClient {
+pub(crate) async fn daemon(dir: &Path) -> HostClient {
     // No desktop, whatever runs on the machine: a socket that is never there (`agent_launch` tries it first).
     daemon_with(dir, dir.join("no-desktop.sock")).await
 }
@@ -474,7 +474,7 @@ fn a_pairing_that_cannot_be_saved_does_not_pair() {
         .to_string();
     let d = tmp.path().join("mobile");
     std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let r = m.pair("n1", &code, "iPhone");
+    let r = m.pair("n1", &code, "iPhone", None);
     std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(r.is_err(), "{r:?}");
     assert!(m.device("n1").is_none(), "trusted without being saved");
@@ -693,7 +693,7 @@ async fn settings_fixtures_are_the_real_payloads() {
     let mut start = m.pair_start().unwrap();
     let code = start["code"].as_str().unwrap().to_string();
     // The name the real app sends (`pair_screen.dart`): the same for every phone.
-    m.pair("n1", &code, "Atlas Mobile").unwrap();
+    m.pair("n1", &code, "Atlas Mobile", None).unwrap();
     m.set_scopes("n1", vec![super::Scope::Read, super::Scope::TermRead])
         .unwrap();
     start["node_id"] = json!("NODE");
@@ -2616,7 +2616,7 @@ async fn last_seen_falls_back_to_the_audit_log_and_a_long_log_is_read_from_its_e
         .as_str()
         .unwrap()
         .to_string();
-    m.pair("n1", &code, "Atlas Mobile").unwrap();
+    m.pair("n1", &code, "Atlas Mobile", None).unwrap();
     assert!(m.devices_view()[0].get("last_seen").is_none(), "never seen");
     m.audit("n1", "project_service", &json!({"op": "stop"}));
     let seen = m.devices_view()[0]["last_seen"].as_u64().unwrap();

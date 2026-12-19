@@ -9,7 +9,7 @@ use super::record::Identity;
 /// The environment variables of one crewmate's agent. `exe` is the `atlas` binary that answers as the helper;
 /// `gh_fallback` keeps `gh` as the second helper (a crewmate that is not its own Linux user, whose `gh` login is the
 /// crew user's: the setup that worked before the app). `hooks` is the hook dispatcher directory (`hooks`), and
-/// `co_author` (`Name <email>`) is whom its `commit-msg` hook credits.
+/// `co_author` (`Name <email>`, several joined by [`CO_AUTHOR_SEP`]) is whom its `commit-msg` hook credits.
 pub(crate) fn git_env(
     exe: &str,
     who: Option<&Identity>,
@@ -54,10 +54,26 @@ pub(crate) fn git_env(
     env
 }
 
+/// What separates the `Name <email>` entries of `ATLAS_CO_AUTHOR` when more than one person is credited. A GitHub login and
+/// its noreply address never hold a comma.
+pub(crate) const CO_AUTHOR_SEP: &str = ",";
+
 /// `Name <email>` of the person who asked for the work, with the noreply email GitHub links to their profile: what
 /// follows `Co-authored-by: ` in the trailer the `commit-msg` hook adds.
 pub(crate) fn co_author(login: &str, id: u64) -> String {
     format!("{login} <{id}+{login}@users.noreply.github.com>")
+}
+
+/// The value of `ATLAS_CO_AUTHOR` for the people of a task: each `Name <email>` once, in order, joined by [`CO_AUTHOR_SEP`].
+/// `None` when nobody is credited (the variable is then not set at all).
+pub(crate) fn co_authors(people: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut all: Vec<String> = Vec::new();
+    for p in people {
+        if !all.contains(&p) {
+            all.push(p);
+        }
+    }
+    (!all.is_empty()).then(|| all.join(CO_AUTHOR_SEP))
 }
 
 fn sh_quote(s: &str) -> String {
@@ -144,6 +160,17 @@ mod tests {
             get(&env, "GIT_CONFIG_VALUE_2"),
             Some(r"!'/tmp/it'\''s/atlas' crew git-credential")
         );
+    }
+
+    #[test]
+    fn every_person_of_a_task_is_credited_once_and_nobody_sets_nothing() {
+        let a = co_author("octocat", 583231);
+        let b = co_author("hubot", 99);
+        assert_eq!(
+            co_authors([a.clone(), b.clone(), a.clone()]),
+            Some(format!("{a},{b}"))
+        );
+        assert_eq!(co_authors(Vec::<String>::new()), None);
     }
 
     #[test]

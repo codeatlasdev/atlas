@@ -1,6 +1,6 @@
 <!-- The engine a crewmate runs on and, where the engine takes one, its model: chosen here, saved when the field is left. -->
 <script lang="ts">
-	import { Skeleton } from "@codeatlasdev/ui";
+	import { Select, Skeleton } from "@codeatlasdev/ui";
 	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, SessionMode } from "#lib/crew.ts";
@@ -13,6 +13,7 @@
 		thinkingClamped,
 		thinkingLevels,
 	} from "#lib/crew/profile/engine.ts";
+	import { sessionOptions } from "#lib/crew/profile/sessionOptions.ts";
 	import { readyEngines } from "#lib/crew/readyEngines.ts";
 	import { readProviderConfig } from "#lib/crew/remoteAgent.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
@@ -35,6 +36,10 @@
 	const switchable = $derived(builtinAgent(kind) !== undefined);
 	const levels = $derived(thinkingLevels(crewmate));
 	const sessionCap = $derived(crew.servers.find((h) => h.key === hostKey)?.sessionCap === true);
+	const subjectCap = $derived(crew.servers.find((h) => h.key === hostKey)?.sessionSubjectCap === true);
+	// What the select shows: the choice just made until the server answers (a refusal puts the saved one back).
+	let picked = $state<SessionMode | null>(null);
+	const sessionMode = $derived<SessionMode>(picked ?? crewmate.session ?? "fresh");
 
 	/** null while the server is asked; an unreachable server leaves only the current engine. */
 	let ready = $state<string[] | null>(null);
@@ -182,20 +187,24 @@
 					{m.crew_profile_session_label()}
 					<SaveStatus field={settings.sessionField} />
 				</span>
-				<span class="row-hint">{m.crew_profile_session_hint()}</span>
+				<span class="row-hint">
+					{sessionMode === "per_subject"
+						? m.crew_profile_session_subject_hint()
+						: m.crew_profile_session_hint()}
+				</span>
 			</div>
-			<SavedSelect
-				size="sm"
-				width="200px"
-				aria-label={m.crew_profile_session_label()}
-				value={crewmate.session ?? "fresh"}
-				disabled={settings.sessionField.status === "saving"}
-				options={[
-					{ value: "fresh", label: m.crew_profile_session_fresh() },
-					{ value: "continue", label: m.crew_profile_session_continue() },
-				]}
-				save={(mode) => settings.saveSession(crewmate, mode as SessionMode)}
-			/>
+			<div class="session-select">
+				<Select
+					size="sm"
+					aria-label={m.crew_profile_session_label()}
+					options={sessionOptions({ subject: subjectCap || crewmate.session === "per_subject" })}
+					bind:value={() => sessionMode, (v) => (picked = v as SessionMode)}
+					disabled={settings.sessionField.status === "saving"}
+					onchange={(v) => {
+						void settings.saveSession(crewmate, v as SessionMode).then(() => (picked = null));
+					}}
+				/>
+			</div>
 		</div>
 	{/if}
 </section>
@@ -225,5 +234,9 @@
 	.suggest:focus-visible {
 		outline: 2px solid var(--ca-brand-main);
 		outline-offset: 1px;
+	}
+	.session-select {
+		flex: none;
+		width: 300px;
 	}
 </style>

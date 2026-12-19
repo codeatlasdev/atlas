@@ -1,5 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
 	CHECK_EVERY_MS,
 	CHANNELS,
@@ -26,6 +27,10 @@ import {
 	isSkipped,
 	justUpdated,
 	parseNotes,
+	inScope,
+	releasesWith,
+	scopeGroups,
+	takeAreas,
 	parsePrefs,
 	percent,
 	phaseFromLog,
@@ -547,6 +552,90 @@ describe("parseNotes", () => {
 	test("a bold lead with nothing after it is not a title", () => {
 		expect(splitItem("**Only bold**")).toEqual({ title: "", body: "**Only bold**" });
 		expect(splitItem("**T** — body")).toEqual({ title: "T", body: "body" });
+	});
+});
+
+// #1320: the notes sheet takes a scope; an entry says what it is about with `<!-- areas: a, b -->` on its first line.
+describe("areas of an entry", () => {
+	const md = [
+		"## [1.5.0-alpha.31] - 2026-12-17",
+		"",
+		"### Added",
+		"",
+		"- **Desktop: a crewmate creator.** Every piece has its own colours. <!-- areas: crew, desktop -->",
+		"- **Terminal: faster scrollback.** Nothing about the crew. <!-- areas: terminal -->",
+		"- **Crew: a marked entry says what it says.** The prefix is not read when areas exist. <!-- areas: cli -->",
+		"- Crew: an old entry with a prefix and no marker.",
+		"- **Desktop: the crewmate list sorts by activity.** An old titled entry with the keyword.",
+		"- **Windows: a new installer.** Old entry, no crew in it.",
+		"  - a nested crew point does not make the entry about the crew",
+	].join("\n");
+	const items = parseNotes(md).groups[0].items;
+
+	test("the marker is read from the first line and is not text", () => {
+		expect(items[0].areas).toEqual(["crew", "desktop"]);
+		expect(items[0].body).toBe("Every piece has its own colours.");
+		expect(items.map((i) => i.title + i.body).join("")).not.toContain("<!--");
+	});
+	test("an entry without a marker has no areas", () => {
+		expect(items[3].areas).toBeUndefined();
+		expect(items[3].body).toBe("Crew: an old entry with a prefix and no marker.");
+	});
+	test("takeAreas ignores names that are not areas and reports a marker that names none", () => {
+		expect(takeAreas("x <!-- areas: crew, nonsense -->")).toEqual({ line: "x", areas: ["crew"] });
+		expect(takeAreas("x <!-- areas: nonsense -->").areas).toBeNull();
+		expect(takeAreas("x").areas).toBeNull();
+	});
+	test("the Crew scope keeps what the areas say, whatever the prefix", () => {
+		expect(items.map((i) => inScope(i, "crew"))).toEqual([true, false, false, true, true, false]);
+	});
+	test("scopeGroups drops the entries of other areas and a group left empty", () => {
+		const g = scopeGroups(parseNotes(md).groups, "crew");
+		expect(g[0].items.map((i) => i.title || i.body)).toEqual([
+			"Desktop: a crewmate creator",
+			"Crew: an old entry with a prefix and no marker.",
+			"Desktop: the crewmate list sorts by activity",
+		]);
+		expect(scopeGroups(parseNotes("### Fixed\n- **A.** b <!-- areas: cli -->").groups, "crew")).toEqual([]);
+	});
+});
+
+describe("releasesWith", () => {
+	const rel = (version, body) => ({
+		version,
+		url: "",
+		published_at: "2026-12-01",
+		notes: `### Added\n${body}`,
+	});
+	const all = [
+		rel("1.5.0-alpha.31", "- **A.** crew <!-- areas: crew -->"),
+		rel("1.5.0-alpha.30", "- **B.** terminal only <!-- areas: terminal, desktop -->"),
+		rel("1.5.0-alpha.29", "- Crew: an entry from before the marker."),
+	];
+	test("a release with no entry about the scope is left out, order kept (skipped versions list each, newest first)", () => {
+		expect(releasesWith(all, "crew").map((r) => r.version)).toEqual(["1.5.0-alpha.31", "1.5.0-alpha.29"]);
+	});
+	test("no release about the scope gives an empty list", () => {
+		expect(releasesWith(all.slice(1, 2), "crew")).toEqual([]);
+	});
+});
+
+// The releases before the marker have to show something in the Crew sheet: the real changelog, the real fallback.
+describe("the Crew scope on the changelog as released", () => {
+	const text = readFileSync(`${import.meta.dir}/../../../../CHANGELOG.md`, "utf8");
+	const section = (v) => text.split(/^## \[/m).find((s) => s.startsWith(`${v}]`)) ?? "";
+	const crew = (v) => scopeGroups(parseNotes(section(v)).groups, "crew").flatMap((g) => g.items);
+
+	test("1.5.0-alpha.30 (a Crew release) lists its Crew entries, not the one about atlas run --heavy", () => {
+		const titles = crew("1.5.0-alpha.30").map((i) => i.title || i.body);
+		expect(titles.length).toBeGreaterThan(10);
+		expect(titles.some((t) => t.startsWith("Crew: Full bypass"))).toBe(true);
+		expect(titles.some((t) => t.includes("atlas run --heavy"))).toBe(false);
+	});
+	test("1.5.0-alpha.31 lists the crewmate creator, which is written 'Desktop: …'", () => {
+		expect(crew("1.5.0-alpha.31").map((i) => i.title)).toContain(
+			"Desktop: a crewmate creator where every piece has its own colours, and two rubber ducks",
+		);
 	});
 });
 

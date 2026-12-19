@@ -70,6 +70,7 @@ pub(crate) mod hook_binding;
 pub(crate) mod journal;
 pub(crate) mod knowledge;
 pub(crate) mod leftovers;
+pub(crate) mod members;
 pub(crate) mod rails;
 pub use audit::tool as audit_tool;
 pub(crate) use handlers::audit_chain;
@@ -272,6 +273,7 @@ pub(crate) async fn handle_coded(
                     dictated,
                     follow_up_of: follow_up_of.as_deref(),
                     command_id: command_id.as_deref(),
+                    by: Some(origin),
                 },
             )
         }
@@ -289,8 +291,16 @@ pub(crate) async fn handle_coded(
             attachments,
             command_id.as_deref(),
             origin,
-        )
-        .map_err(Into::into),
+        ),
+        HostCmd::CrewmateAnswer {
+            id,
+            ask_id,
+            key,
+            text,
+            command_id,
+        } => {
+            t::answer(hub, id, ask_id, key, text, command_id.as_deref(), origin).map_err(Into::into)
+        }
         HostCmd::CrewmateBudgetRaise { id, command_id } => {
             t::budget_raise(hub, id, command_id.as_deref(), origin)
         }
@@ -643,13 +653,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             command_id,
         } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewAttentionDismiss { id, task } => t::attention_dismiss(hub, &id, &task),
-        HostCmd::CrewmateAnswer {
-            id,
-            ask_id,
-            key,
-            text,
-            command_id,
-        } => t::answer(hub, id, ask_id, key, text, command_id.as_deref()),
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,

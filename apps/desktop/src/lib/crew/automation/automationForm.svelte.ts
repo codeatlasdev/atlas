@@ -19,7 +19,16 @@ const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 
 /** The field of the chosen kind that is missing or wrong: the dialog says so under it. */
 export type FormProblem =
-	"schedule" | "interval" | "repo" | "events" | "assignee" | "filters" | "path" | "crewmate" | "service";
+	| "schedule"
+	| "interval"
+	| "repo"
+	| "events"
+	| "assignee"
+	| "filters"
+	| "follow_days"
+	| "path"
+	| "crewmate"
+	| "service";
 
 /** The fields a filter rule can test and the operators each takes (`triggers/github_filter.rs`, which refuses any other). */
 export const FILTER_FIELDS: Record<string, string[]> = {
@@ -74,6 +83,8 @@ export class AutomationForm {
 	githubAssignee = $state("");
 	/** The rules of the GitHub automation, as typed. A rule of a field this build does not know is kept in `githubExtra`. */
 	githubFilters = $state<FilterRow[]>([]);
+	/** For `issue_comment`: days a finished task's issue or PR keeps starting tasks (`null`: empty, the server's 7). */
+	githubFollowDays = $state<number | null>(null);
 	/** The loaded GitHub automation's other fields, handed back untouched by `toKind`. */
 	githubExtra: Record<string, unknown> = {};
 
@@ -181,6 +192,12 @@ export class AutomationForm {
 		});
 	}
 
+	/** Empty (the server's 7 days) or a whole number of days up to a year, which hostd refuses beyond. */
+	private get followDaysValid(): boolean {
+		const d = this.githubFollowDays;
+		return d === null || (Number.isInteger(d) && d >= 0 && d <= 365);
+	}
+
 	/** The assignee as hostd will get it: no `@`, no spaces around. */
 	private get assignee(): string {
 		return this.githubAssignee.trim().replace(/^@/, "");
@@ -202,6 +219,7 @@ export class AutomationForm {
 				if (this.githubEvents.size === 0) return "events";
 				if (this.githubEvents.has("issue_assigned") && !LOGIN.test(this.assignee)) return "assignee";
 				if (!this.filtersValid) return "filters";
+				if (this.githubEvents.has("issue_comment") && !this.followDaysValid) return "follow_days";
 				return null;
 			case "file":
 				return this.filePath.trim() ? null : "path";
@@ -286,7 +304,8 @@ export class AutomationForm {
 			this.githubAssignee = typeof k.assignee === "string" ? k.assignee : "";
 			// Fields the form has no control for (authors, allow_auto, handle, ...): saving the edit
 			// replaces the whole automation, so dropping them here would reset them on the server.
-			const { type: _t, repo: _r, events: _e, assignee: _a, filters, ...extra } = k;
+			const { type: _t, repo: _r, events: _e, assignee: _a, filters, follow_days, ...extra } = k;
+			this.githubFollowDays = follow_days ?? null;
 			this.githubFilters = (filters ?? []).map((f: GithubFilter) => ({
 				field: f.field,
 				op: f.op,
@@ -322,6 +341,7 @@ export class AutomationForm {
 		this.githubEvents = new Set();
 		this.githubAssignee = "";
 		this.githubFilters = [];
+		this.githubFollowDays = null;
 		this.githubExtra = {};
 		this.filePath = "";
 		this.fileGlob = "";
@@ -387,6 +407,8 @@ export class AutomationForm {
 					events: [...this.githubEvents],
 					// Kept while there is one (an edit hands back what it loaded); required only by `issue_assigned`.
 					...(this.assignee ? { assignee: this.assignee } : {}),
+					// Empty sends none, so the server's default holds; kept (hidden) when the event is unticked, like the assignee.
+					...(this.githubFollowDays !== null ? { follow_days: this.githubFollowDays } : {}),
 					// None typed: none sent, so hostd stores no `filters` and an older client sees the shape it knows.
 					...(this.githubFilters.length
 						? {

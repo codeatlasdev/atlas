@@ -116,6 +116,8 @@ function githubEventPhrase(event: string): string {
 			return m.crew_automation_describe_github_issue_assigned();
 		case "pr_review_comment":
 			return m.crew_automation_describe_github_review_comment();
+		case "issue_comment":
+			return m.crew_automation_describe_github_issue_comment();
 		default:
 			// An event a newer crew server added: the list it came in is kept whole, only the words are neutral (#680).
 			return m.crew_unknown_update();

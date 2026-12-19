@@ -60,7 +60,7 @@ pub(crate) fn answer(
             "from_crewmate": from,
             "decision": value,
             "by": origin,
-            "actor": Actor::from_origin(origin).to_value(),
+            "actor": Actor::of(hub, origin).to_value(),
         }),
     );
     if allowed {

@@ -1222,6 +1222,42 @@
         "name"
       ]
     },
+    "member_add": {
+      "optional": [
+        "github"
+      ],
+      "required": [
+        "name",
+        "role"
+      ]
+    },
+    "member_assign": {
+      "optional": [],
+      "required": [
+        "id",
+        "node_id"
+      ]
+    },
+    "member_list": {
+      "optional": [],
+      "required": []
+    },
+    "member_remove": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "member_set": {
+      "optional": [
+        "github",
+        "name",
+        "role"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "mobile_activity": {
       "optional": [
         "limit"

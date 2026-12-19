@@ -201,6 +201,10 @@ pub(super) async fn wait_for_outcome(
 /// prompt excerpt when it enters, its end state and error when it leaves.
 pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) {
     let mut f = serde_json::json!({"task_id": task.id, "source": task.source});
+    // The member who made the task, on a server with members.
+    if let Some(creator) = &task.creator {
+        f["actor"] = creator.to_value();
+    }
     match kind {
         "task_finished" => {
             f["state"] = serde_json::json!(task.state);

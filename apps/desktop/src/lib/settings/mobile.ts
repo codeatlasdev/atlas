@@ -28,6 +28,8 @@ export interface Device {
 	connected: boolean;
 	/** Unix seconds: when the phone last connected, disconnected or acted. Absent until it first connects. */
 	last_seen?: number;
+	/** `desktop`: an Atlas Desktop paired over iroh (a crew server's member); absent for a phone. */
+	kind?: string;
 }
 
 /** One entry of `mobile_activity`: a line of `audit.log` (typed text is only a length in `args`). */

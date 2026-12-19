@@ -27,7 +27,7 @@ fn pair_device(hub: &Hub, node: &str, name: &str) {
         .as_str()
         .unwrap()
         .to_string();
-    hub.mobile.pair(node, &code, name).unwrap();
+    hub.mobile.pair(node, &code, name, None).unwrap();
 }
 
 /// A connection whose origin is the device `node`: what its session registers (`mobile::session`).

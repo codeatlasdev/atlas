@@ -12,6 +12,12 @@
 	"mobile_crew_role_ability_see": "What the ability `see` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_settings": "What the ability `settings` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
 	"mobile_crew_role_ability_task": "What the ability `task` of a role lets someone do, worded to follow 'You can' or 'You cannot'.",
+	"mobile_crew_role_group_guards": "What a role cannot do, grouped: change a crewmate's rules, answer what a guard holds, allow Bypass. Follows You cannot.",
+	"mobile_crew_role_group_money": "What a role cannot do, grouped: secrets and budgets. Follows You cannot.",
+	"mobile_crew_role_group_server": "What a role cannot do, grouped: the server's settings, crewmates, members and its computer. Follows You cannot.",
+	"mobile_crew_role_group_work": "What a role cannot do, grouped: start and cancel tasks, answer cards and approvals, switch a crewmate's mode. Follows You cannot.",
+	"mobile_crew_role_or_last": "Three or more things a role cannot do: the first ones already joined by commas, then the last one.",
+	"mobile_crew_role_or_two": "Two things a role cannot do, joined: 'manage secrets and budgets or manage the server'.",
 	"mobile_crew_role_word_operator": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_operator)",
 	"mobile_crew_role_word_owner": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_owner)",
 	"mobile_crew_role_word_viewer": "A role of a crew server member inside a sentence (the same word as the desktop's hostd_member_role_viewer)"

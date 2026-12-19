@@ -14,11 +14,10 @@
 
 <p class="join-intro">{m.crew_join_intro()}</p>
 
-<!-- i18n-ignore: an example link and code, not prose -->
 <TextField
 	name="join-input"
 	label={m.crew_join_field_input()}
-	placeholder="atlas-mobile://pair?node=…  or  123 456"
+	placeholder={m.crew_join_field_input_placeholder()}
 	bind:value={join.input}
 	oninput={join.edited}
 	disabled={join.busy}

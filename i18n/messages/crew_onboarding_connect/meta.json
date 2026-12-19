@@ -77,7 +77,7 @@
 	"crew_onboarding_connect_step_method_password": "Segment of the Sign in with control: sign in with the account password.",
 	"crew_onboarding_connect_step_no_key": "Line shown when ssh finds no private key on this computer.",
 	"crew_onboarding_connect_step_password_creates_key": "Hint when no key exists: signing in with the password makes Atlas create one.",
-	"crew_onboarding_connect_step_password_of": {
+	"crew_onboarding_connect_step_password_for": {
 		"description": "Label and placeholder of the password field; {user} is the account name typed in the address.",
 		"maxLength": 40
 	},

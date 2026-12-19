@@ -218,11 +218,20 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
     }
   }
 
-  String _ask(AppLocalizations l, InviteRefusal? r, String? owner) {
+  String _ask(
+    AppLocalizations l,
+    InviteRefusal? r,
+    String? owner,
+    String server,
+  ) {
     final who = r?.owner ?? owner;
-    return who == null || who.isEmpty
+    if (who != null && who.isNotEmpty) {
+      return l.mobile_crew_invite_join_ask_owner(who);
+    }
+    final named = r?.args['server'] as String? ?? server;
+    return named.isEmpty
         ? l.mobile_crew_invite_join_ask_the_owner
-        : l.mobile_crew_invite_join_ask_owner(who);
+        : l.mobile_crew_invite_join_ask_owner_of(named);
   }
 
   @override
@@ -274,12 +283,12 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
       case JoinStep.ready || JoinStep.joining:
         final busy = s.step == JoinStep.joining;
         final can = abilityPhrases(l, p!.can);
-        final cannot = abilityPhrases(l, p.cannot);
+        final cannot = cannotPhrases(l, p.cannot);
         body = ListView(
           children: [
             Text(
               p.who == null
-                  ? l.mobile_crew_invite_join_invited(role)
+                  ? l.mobile_crew_invite_join_invited_by_owner(server, role)
                   : l.mobile_crew_invite_join_invited_by(p.who!, role),
               style: TextStyle(color: c.muted),
             ),
@@ -401,7 +410,7 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
           _ghost(l.common_action_close, _close),
         ];
       case JoinStep.ended:
-        body = Text(_ask(l, s.refusal, p?.ownerName));
+        body = Text(_ask(l, s.refusal, p?.ownerName, server));
         actions = [_ghost(l.common_action_close, _close)];
       case JoinStep.unreachable:
         body = _withDetail(

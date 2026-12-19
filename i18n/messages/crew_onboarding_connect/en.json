@@ -60,7 +60,7 @@
 	"crew_onboarding_connect_step_method_password": "Password",
 	"crew_onboarding_connect_step_no_key": "No SSH key on this computer.",
 	"crew_onboarding_connect_step_password_creates_key": "Or sign in with the password: Atlas creates the key for you.",
-	"crew_onboarding_connect_step_password_of": "Password of {user}",
+	"crew_onboarding_connect_step_password_for": "Password for {user}",
 	"crew_onboarding_connect_step_password_used_once": "Used once to add this computer's key; never stored.",
 	"crew_onboarding_connect_step_port": "Port",
 	"crew_onboarding_connect_step_port_invalid": "A port is a number from 1 to 65535.",

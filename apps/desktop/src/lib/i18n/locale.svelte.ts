@@ -11,6 +11,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import {
 	baseLocale,
 	defineCustomClientStrategy,
@@ -27,13 +28,23 @@ const store = $state<{ locale: Locale; preference: Locale | null; source: Locale
 	source: "default",
 });
 
+/**
+ * The one place the language changes. The kit has its own catalog for the strings it owns ("(optional)", "Show
+ * password", the calendar, pagination) and only learns the language from here: a tag it has no catalog for (the
+ * pseudo-locale) falls back to English inside the kit.
+ */
+function commit(locale: Locale): void {
+	if (store.locale === locale) return;
+	store.locale = locale;
+	setKitLocale(locale);
+}
+
 defineCustomClientStrategy("custom-atlas", {
 	getLocale: () => store.locale,
-	// The guard is REQUIRED. Paraglide calls `setLocale(resolved)` the first time `getLocale()` runs, which is inside the
-	// first template that renders a message, and writing a `$state` there throws `state_unsafe_mutation`.
-	setLocale: (locale) => {
-		if (store.locale !== locale) store.locale = locale as Locale;
-	},
+	// The changed-only guard (in `commit`) is REQUIRED. Paraglide calls `setLocale(resolved)` the first time
+	// `getLocale()` runs, which is inside the first template that renders a message, and writing a `$state` there
+	// throws `state_unsafe_mutation`.
+	setLocale: (locale) => commit(locale as Locale),
 });
 
 /** The language the UI renders in now. Reactive: read it inside a template, `$derived` or `$effect`. */
@@ -47,7 +58,7 @@ export const localeSource = (): LocaleSource => store.source;
 
 /** Render in `tag` right now, without saving it. Re-renders every message and formatted value on screen. */
 export function setAppLocale(tag: Locale): void {
-	if (store.locale !== tag) store.locale = tag;
+	commit(tag);
 }
 
 function apply(s: LocaleState): void {

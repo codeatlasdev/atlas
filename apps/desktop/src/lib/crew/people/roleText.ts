@@ -64,9 +64,33 @@ export function canSentence(role: { can: string[] }): string {
 	return list(words(role.can), "unit");
 }
 
-/** What `role` cannot do, to follow "cannot". Empty for the owner. */
+/**
+ * What a person who has never seen the owner's settings reads as "cannot": the abilities a role lacks, said in a few
+ * groups instead of one by one (the owner's nine abilities were six lines of text). A group is said only when the role
+ * lacks every ability in it; the rest are said alone. Only the wording lives here: which abilities a role lacks is hostd's.
+ */
+const GROUPS: { abilities: readonly string[]; say: () => string }[] = [
+	{ abilities: ["task", "answer", "mode"], say: () => m.hostd_member_group_work() },
+	{ abilities: ["rails", "policy", "bypass"], say: () => m.hostd_member_group_guards() },
+	{ abilities: ["secrets", "budgets"], say: () => m.hostd_member_group_money() },
+	{ abilities: ["settings", "crew", "members", "computer"], say: () => m.hostd_member_group_server() },
+];
+
+/** What `role` cannot do, to follow "cannot": groups where it lacks the whole group, else the single abilities. Empty for the owner. */
 export function cannotSentence(role: { cannot: string[] }): string {
-	return list(words(role.cannot), "unit");
+	const known = role.cannot.filter((a) => memberAbility(a) !== undefined);
+	const grouped = new Set<string>();
+	const said: { at: number; text: string }[] = [];
+	for (const g of GROUPS) {
+		if (!g.abilities.every((a) => known.includes(a))) continue;
+		g.abilities.forEach((a) => grouped.add(a));
+		said.push({ at: Math.min(...g.abilities.map((a) => known.indexOf(a))), text: g.say() });
+	}
+	known.forEach((a, at) => grouped.has(a) || said.push({ at, text: memberAbility(a) ?? "" }));
+	return list(
+		said.sort((a, b) => a.at - b.at).map((x) => x.text),
+		"disjunction",
+	);
 }
 
 /** The role as a label (a badge, a picker option, a column): "Operator". In a sentence use `memberRole`. */

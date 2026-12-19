@@ -5,7 +5,7 @@
   own words and a next step; the first screen after joining is the crew with a hello from each crewmate.
 -->
 <script lang="ts">
-	import { CircleAlert, CircleCheck, Clock, RefreshCw } from "@lucide/svelte";
+	import { Ban, CircleAlert, CircleCheck, Clock, Lock, RefreshCw, TicketCheck } from "@lucide/svelte";
 	import { Alert, Button, Dialog, Skeleton, TextField } from "@codeatlasdev/ui";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { joinSheet as s } from "#lib/crew/invite/joinSheet.svelte.ts";
@@ -55,19 +55,16 @@
 		}
 	}
 
-	function endedBody(): string {
-		const o = owner;
-		switch (s.ended) {
-			case "expired":
-				return o ? m.hostd_wire_invite_expired_owner({ owner: o }) : m.hostd_wire_invite_expired();
-			case "used":
-				return o ? m.hostd_wire_invite_used_owner({ owner: o }) : m.hostd_wire_invite_used();
-			case "revoked":
-				return o ? m.hostd_wire_invite_revoked_owner({ owner: o }) : m.hostd_wire_invite_revoked();
-			default:
-				return o ? m.hostd_wire_invite_locked_owner({ owner: o }) : m.hostd_wire_invite_locked();
-		}
+	/** The next step, and the only text under the title: what happened is the title. */
+	function endedAsk(): string {
+		if (owner) return m.crew_invite_join_ask_owner({ owner });
+		return server ? m.crew_invite_join_ask_owner_of({ server }) : m.crew_invite_join_ask_the_owner();
 	}
+
+	/** The mark of each way an invite ends: a clock for time, a ban for the owner's decision, a ticket for use, a lock. */
+	const EndedIcon = $derived(
+		{ expired: Clock, revoked: Ban, used: TicketCheck, locked: Lock }[s.ended ?? "locked"],
+	);
 
 	function update() {
 		void updates.check();
@@ -76,7 +73,17 @@
 		updates.open = true;
 	}
 
-	const invitedBy = $derived(p?.owner.named && p.owner.name ? p.owner.name : (p?.invited_by?.name ?? null));
+	/**
+	 * Who invites, by a name a person gave: the owner's display name, else the member who made the invite when it is
+	 * not the owner. An owner who never gave a name is `Owner` in `invited_by`, a placeholder and not a person.
+	 */
+	const invitedBy = $derived(
+		p?.owner.named && p.owner.name
+			? p.owner.name
+			: p?.invited_by && p.invited_by.id !== "owner"
+				? p.invited_by.name
+				: null,
+	);
 </script>
 
 <Dialog
@@ -86,7 +93,7 @@
 	description={s.step === "ready" && p
 		? invitedBy
 			? m.crew_invite_join_invited_by({ who: invitedBy, role: roleWord(p.role) })
-			: m.crew_invite_join_invited({ role: roleWord(p.role) })
+			: m.crew_invite_join_invited_by_owner({ server, role: roleWord(p.role) })
 		: undefined}
 	size="md"
 >
@@ -172,8 +179,8 @@
 			<p class="body">{m.crew_invite_join_already_body({ server: s.here?.name ?? "" })}</p>
 		{:else if s.step === "ended"}
 			<div class="problem" role="alert">
-				<Clock size={18} aria-hidden="true" />
-				<p class="body">{endedBody()}</p>
+				<EndedIcon size={18} aria-hidden="true" />
+				<p class="body">{endedAsk()}</p>
 			</div>
 		{:else if s.step === "unreachable"}
 			<div class="problem" role="alert">
@@ -247,7 +254,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-		min-height: 120px;
 	}
 	.loading {
 		display: flex;

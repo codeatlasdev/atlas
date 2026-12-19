@@ -25,6 +25,7 @@ const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: CrewOnboarding } = await import("./CrewOnboarding.svelte");
 const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { inLocale } = await import("../../../../test/locale.ts");
 
 let done: (() => void) | undefined;
 afterEach(() => {
@@ -89,4 +90,60 @@ test("joining has its own subtitle and illustration, and nothing of the SSH inst
 	await settle();
 	expect(el.querySelector('[data-testid="connect-scene"]')).not.toBeNull();
 	expect(bar(el)).toBe(60);
+});
+
+/** The smallest ancestor of `input` that also holds its label text: the field as a person sees it. */
+function fieldOf(el, name: string, label: string) {
+	let node = el.querySelector(`input[name="${name}"]`);
+	while (node && !node.textContent.includes(label)) node = node.parentElement;
+	return node;
+}
+
+test("the join field shows the invite link a person is given, and the code, in the language of the app", async () => {
+	const { ob, el } = await connectScreen();
+	ob.mode = "join";
+	await settle();
+	const input = () => el.querySelector('input[name="join-input"]');
+	// Not the phone's `atlas-mobile://pair` scheme: what an invite gives is `atlas://crew/join` and a code like ABCD-EFGH.
+	expect(input().placeholder).toBe("atlas://crew/join?…  or  ABCD-EFGH-JKMN-PQRS");
+	await inLocale("pt-BR", async () => {
+		await settle();
+		expect(input().placeholder).toBe("atlas://crew/join?…  ou  ABCD-EFGH-JKMN-PQRS");
+	});
+});
+
+test("the join name field says optional once, never in the label and again in the hint", async () => {
+	const { ob, el } = await connectScreen();
+	ob.mode = "join";
+	await settle();
+	const optionals = (t: string) => t.match(/optional|opcional/gi)?.length ?? 0;
+	expect(optionals(fieldOf(el, "join-name", "Name in your list").textContent)).toBe(1);
+	await inLocale("pt-BR", async () => {
+		await settle();
+		// The kit's "(opcional)" follows the app language too: no "(optional)" left in a Portuguese screen.
+		const text = fieldOf(el, "join-name", "Nome na sua lista").textContent;
+		expect(optionals(text)).toBe(1);
+		expect(text).not.toContain("optional");
+	});
+});
+
+test("the SSH password field names the account when there is one, else just says Password", async () => {
+	const { ob, el } = await connectScreen();
+	ob.chooseMethod("password");
+	const field = () => el.querySelector('input[name="ssh-password"]');
+	ob.sshTarget = "ubuntu@my-server.com";
+	await settle();
+	expect(field().placeholder).toBe("Password for ubuntu");
+	// A bare host has no user part: "Password of my-server.com" would name the machine as the account.
+	ob.sshTarget = "my-server.com";
+	await settle();
+	expect(field().placeholder).toBe("Password");
+	ob.sshTarget = "";
+	await settle();
+	expect(field().placeholder).toBe("Password");
+	ob.sshTarget = "ubuntu@my-server.com";
+	await inLocale("pt-BR", async () => {
+		await settle();
+		expect(field().placeholder).toBe("Senha de ubuntu");
+	});
 });

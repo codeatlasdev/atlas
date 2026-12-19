@@ -40,6 +40,7 @@ const {
 	syncDocumentLocale,
 } = await import("./locale.svelte.ts");
 const { default: Harness } = await import("../../../test/MessageHarness.svelte");
+const { realKitComponent } = await import("../../../test/uiKit.ts");
 const { inLocale } = await import("../../../test/locale.ts");
 
 beforeEach(() => {
@@ -192,4 +193,38 @@ test("a choice Rust refuses leaves the language as it was and rejects with the r
 	reply = new Error('unsupported language "fr"; supported: en, pt-BR');
 	await expect(chooseLocale("pt-BR")).rejects.toThrow("unsupported language");
 	expect(appLocale()).toBe("en");
+});
+
+// Incident: nobody told the kit the app's language, so every string the kit owns ("(optional)", the calendar,
+// pagination) stayed English in pt-BR next to our own translated labels.
+test("the kit's own strings follow the app language, live", async () => {
+	const TextField = await realKitComponent("TextField");
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(TextField, { target, props: { label: "Nome", optional: true, value: "" } }),
+	);
+	expect(target.textContent).toContain("(optional)");
+
+	setAppLocale("pt-BR");
+	flushSync();
+	expect(target.textContent).toContain("(opcional)");
+	expect(target.textContent).not.toContain("(optional)");
+
+	setAppLocale("en");
+	flushSync();
+	expect(target.textContent).toContain("(optional)");
+	unmount(app);
+});
+
+test("a language the kit has no catalog for (the pseudo-locale) leaves the kit in English", async () => {
+	const TextField = await realKitComponent("TextField");
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(TextField, { target, props: { label: "x", optional: true } }));
+	setAppLocale("en-XA");
+	flushSync();
+	expect(target.textContent).toContain("(optional)");
+	setAppLocale("en");
+	unmount(app);
 });

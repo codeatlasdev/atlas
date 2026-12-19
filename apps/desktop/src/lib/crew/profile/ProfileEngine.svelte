@@ -18,6 +18,7 @@
 	import { readProviderConfig } from "#lib/crew/remoteAgent.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
+	import SavedSelect from "#lib/settings/SavedSelect.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -99,20 +100,15 @@
 		{:else if ready === null}
 			<Skeleton variant="rounded" height={28} width={120} />
 		{:else}
-			<select
-				class="field-select"
+			<SavedSelect
+				size="sm"
+				width="200px"
 				aria-label={m.crew_settings_crewmate_dialog_engine()}
 				value={kind}
 				disabled={options.length < 2 || settings.engineField.status === "saving"}
-				onchange={(e) => {
-					const el = e.currentTarget;
-					void settings.saveEngine(crewmate, hostKey, el.value).then((ok) => {
-						if (!ok) el.value = kind;
-					});
-				}}
-			>
-				{#each options as o (o.id)}<option value={o.id}>{o.label}</option>{/each}
-			</select>
+				options={options.map((o) => ({ value: o.id, label: o.label }))}
+				save={(id) => settings.saveEngine(crewmate, hostKey, id)}
+			/>
 		{/if}
 	</div>
 	<div class="row">
@@ -170,21 +166,18 @@
 					{/if}
 				</span>
 			</div>
-			<select
-				class="field-select"
+			<SavedSelect
+				size="sm"
+				width="200px"
 				aria-label={m.crew_profile_thinking_label()}
 				value={crewmate.engine?.thinking ?? ""}
 				disabled={settings.thinkingField.status === "saving"}
-				onchange={(e) => {
-					const el = e.currentTarget;
-					void settings.saveThinking(crewmate, el.value).then((ok) => {
-						if (!ok) el.value = crewmate.engine?.thinking ?? "";
-					});
-				}}
-			>
-				<option value="">{m.crew_profile_thinking_default()}</option>
-				{#each levels as level (level)}<option value={level}>{level}</option>{/each}
-			</select>
+				options={[
+					{ value: "", label: m.crew_profile_thinking_default() },
+					...levels.map((level) => ({ value: level, label: level })),
+				]}
+				save={(level) => settings.saveThinking(crewmate, level)}
+			/>
 		</div>
 	{/if}
 	{#if sessionCap && continues(crewmate)}
@@ -245,14 +238,5 @@
 	.session-select {
 		flex: none;
 		width: 300px;
-	}
-	.field-select {
-		font: inherit;
-		font-size: 13px;
-		padding: 5px 8px;
-		border-radius: 8px;
-		border: 0.5px solid var(--ca-outline-subtle);
-		background: var(--ca-surface-base);
-		color: var(--ca-text-primary);
 	}
 </style>

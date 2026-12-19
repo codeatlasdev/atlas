@@ -1,6 +1,6 @@
 <!-- Behaviour: one row per setting (permission mode, short replies), words on the left, the select on the right. -->
 <script lang="ts">
-	import { Switch } from "@codeatlasdev/ui";
+	import { Select, Switch } from "@codeatlasdev/ui";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import SaveStatus from "#lib/crew/settings/SaveStatus.svelte";
@@ -43,20 +43,18 @@
 				<span class="row-hint warn">{m.crew_permission_hook_unbound_warning()}</span>
 			{/if}
 		</div>
-		<select
-			class="field-select compact"
+		<Select
+			size="sm"
+			width="200px"
+			aria-label={m.crew_permission_settings_mode()}
 			bind:value={settings.mode}
 			disabled={locked}
-			aria-label={m.crew_permission_settings_mode()}
+			options={[
+				...modes.map((option) => ({ value: option, label: modeLabel(option) })),
+				...(modes.includes(settings.mode) ? [] : [{ value: settings.mode, label: modeLabel(settings.mode) }]),
+			]}
 			onchange={() => void settings.saveMode(crewmate)}
-		>
-			{#each modes as option (option)}
-				<option value={option}>{modeLabel(option)}</option>
-			{/each}
-			{#if !modes.includes(settings.mode)}
-				<option value={settings.mode}>{modeLabel(settings.mode)}</option>
-			{/if}
-		</select>
+		/>
 	</div>
 	<div class="row">
 		<div class="row-text">
@@ -66,16 +64,18 @@
 			</span>
 			<span class="row-hint">{m.crew_settings_behaviour_card_summarize_long_replies_with_a()}</span>
 		</div>
-		<select
-			class="field-select compact"
-			bind:value={settings.shortReplies}
+		<Select
+			size="sm"
+			width="200px"
 			aria-label={m.crew_settings_behaviour_card_short_replies_mode()}
+			bind:value={settings.shortReplies}
+			options={[
+				{ value: "crew", label: m.crew_settings_behaviour_card_crew_setting() },
+				{ value: "on", label: m.crew_settings_behaviour_card_always() },
+				{ value: "off", label: m.crew_settings_behaviour_card_never() },
+			]}
 			onchange={() => void settings.saveShortReplies(crewmate)}
-		>
-			<option value="crew">{m.crew_settings_behaviour_card_crew_setting()}</option>
-			<option value="on">{m.crew_settings_behaviour_card_always()}</option>
-			<option value="off">{m.crew_settings_behaviour_card_never()}</option>
-		</select>
+		/>
 	</div>
 	<div class="row">
 		<div class="row-text">

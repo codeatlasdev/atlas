@@ -3,13 +3,14 @@
   GitHub, file, after-crewmate, service, webhook). State is the AutomationForm the dialog owns.
 -->
 <script lang="ts">
-	import { Button, NumberField, Select, toast } from "@codeatlasdev/ui";
+	import { Button, Checkbox, NumberField, Select, Time, TimeField, toast } from "@codeatlasdev/ui";
 	import { Check, Copy } from "@lucide/svelte";
 	import type { Trigger } from "#lib/crew.ts";
 	import { webhookUrl } from "#lib/crew/automations.ts";
 	import { sessionOptions } from "#lib/crew/profile/sessionOptions.ts";
 	import { FILTER_FIELDS, type AutomationForm } from "#lib/crew/automation/automationForm.svelte.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { appLocale } from "#lib/i18n/locale.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let {
@@ -72,6 +73,12 @@
 		starts_with: m.crew_automation_filters_op_starts_with(),
 		is: m.crew_automation_filters_op_is(),
 	});
+
+	const UNITS = $derived([
+		{ value: "minutes", label: m.crew_automation_fields_unit_minutes() },
+		{ value: "hours", label: m.crew_automation_fields_unit_hours() },
+		{ value: "days", label: m.crew_automation_fields_unit_days() },
+	]);
 
 	const GITHUB_EVENTS = $derived([
 		{ ev: "pr_opened", label: m.crew_automation_fields_github_pr_opened() },
@@ -140,18 +147,18 @@
 
 			<!-- Time -->
 			<div class="field-row">
-				<label class="field-label" for="schedule-time">{m.crew_automation_fields_time()}</label>
-				<input
-					id="schedule-time"
-					class="time-input"
-					type="time"
-					value={`${String(form.scheduleHour).padStart(2, "0")}:${String(form.scheduleMinute).padStart(2, "0")}`}
-					onchange={(e) => {
-						const [h, min] = (e.currentTarget as HTMLInputElement).value.split(":").map(Number);
-						if (!isNaN(h) && !isNaN(min)) {
-							form.scheduleHour = h;
-							form.scheduleMinute = min;
-						}
+				<span class="field-label" aria-hidden="true">{m.crew_automation_fields_time()}</span>
+				<TimeField
+					size="sm"
+					width="240px"
+					hideLabel
+					label={m.crew_automation_fields_time()}
+					locale={appLocale()}
+					value={new Time(form.scheduleHour, form.scheduleMinute)}
+					onchange={(t) => {
+						if (!t) return;
+						form.scheduleHour = t.hour;
+						form.scheduleMinute = t.minute;
 					}}
 				/>
 			</div>
@@ -183,26 +190,26 @@
 		</button>
 	{:else if form.kind === "interval"}
 		<div class="field-row">
-			<label class="field-label" for="interval-val">{m.crew_automation_fields_every()}</label>
-			<div class="inline-row">
-				<input
-					id="interval-val"
-					class="num-input"
-					type="number"
-					min="1"
-					bind:value={form.intervalValue}
-					aria-label={m.crew_automation_fields_interval_amount()}
-				/>
-				<select
-					class="unit-select"
-					bind:value={form.intervalUnit}
-					aria-label={m.crew_automation_fields_interval_unit()}
-				>
-					<option value="minutes">{m.crew_automation_fields_unit_minutes()}</option>
-					<option value="hours">{m.crew_automation_fields_unit_hours()}</option>
-					<option value="days">{m.crew_automation_fields_unit_days()}</option>
-				</select>
-			</div>
+			<span class="field-label" aria-hidden="true">{m.crew_automation_fields_every()}</span>
+			<NumberField
+				size="sm"
+				width="240px"
+				hideLabel
+				label={m.crew_automation_fields_interval_amount()}
+				min={1}
+				bind:value={form.intervalValue}
+			>
+				{#snippet suffix()}
+					<Select
+						size="sm"
+						width="110px"
+						hideLabel
+						label={m.crew_automation_fields_interval_unit()}
+						bind:value={form.intervalUnit}
+						options={UNITS}
+					/>
+				{/snippet}
+			</NumberField>
 		</div>
 	{:else if form.kind === "github"}
 		<div class="field-row">
@@ -222,15 +229,11 @@
 			<span class="field-label">{m.crew_automation_fields_events()}</span>
 			<div class="check-list">
 				{#each GITHUB_EVENTS as ev}
-					<label class="check-item">
-						<input
-							type="checkbox"
-							checked={form.githubEvents.has(ev.ev)}
-							onchange={(e) => form.toggleGithubEvent(ev.ev, (e.currentTarget as HTMLInputElement).checked)}
-							aria-label={ev.label}
-						/>
-						{ev.label}
-					</label>
+					<Checkbox
+						label={ev.label}
+						checked={form.githubEvents.has(ev.ev)}
+						onchange={(on) => form.toggleGithubEvent(ev.ev, on)}
+					/>
 				{/each}
 			</div>
 		</div>
@@ -278,21 +281,26 @@
 			<div class="filters">
 				{#each form.githubFilters as row, i}
 					<div class="filter-row">
-						<select
-							class="unit-select"
+						<Select
+							size="sm"
+							width="130px"
+							hideLabel
+							label={m.crew_automation_fields_filters()}
 							value={row.field}
-							aria-label={m.crew_automation_fields_filters()}
-							onchange={(e) => form.setFilterField(i, (e.currentTarget as HTMLSelectElement).value)}
-						>
-							{#each Object.keys(FILTER_FIELDS) as f}
-								<option value={f}>{FILTER_LABELS[f]}</option>
-							{/each}
-						</select>
-						<select class="unit-select" bind:value={row.op} aria-label={m.crew_automation_fields_filters()}>
-							{#each FILTER_FIELDS[row.field] ?? [row.op] as op}
-								<option value={op}>{OP_LABELS[op] ?? op}</option>
-							{/each}
-						</select>
+							options={Object.keys(FILTER_FIELDS).map((f) => ({ value: f, label: FILTER_LABELS[f] }))}
+							onchange={(f) => form.setFilterField(i, f)}
+						/>
+						<Select
+							size="sm"
+							width="150px"
+							hideLabel
+							label={m.crew_automation_fields_filters()}
+							bind:value={row.op}
+							options={(FILTER_FIELDS[row.field] ?? [row.op]).map((op) => ({
+								value: op,
+								label: OP_LABELS[op] ?? op,
+							}))}
+						/>
 						<input
 							class="text-input"
 							bind:value={row.value}
@@ -346,19 +354,17 @@
 		</div>
 	{:else if form.kind === "crewmate"}
 		<div class="field-row">
-			<label class="field-label" for="crewmate-from">{m.crew_automation_fields_source_crewmate()}</label>
-			<select
-				id="crewmate-from"
-				class="text-input"
+			<span class="field-label" aria-hidden="true">{m.crew_automation_fields_source_crewmate()}</span>
+			<Select
+				size="sm"
+				width="240px"
+				hideLabel
+				label={m.crew_automation_fields_source_crewmate()}
+				placeholder={m.crew_automation_fields_choose_crewmate()}
 				bind:value={form.crewmateChainFrom}
 				disabled={crewmates.length === 0}
-				aria-invalid={form.problem === "crewmate"}
-			>
-				<option value="" disabled>{m.crew_automation_fields_choose_crewmate()}</option>
-				{#each crewmates as c (c.id)}
-					<option value={c.id}>{c.name}</option>
-				{/each}
-			</select>
+				options={crewmates.map((c) => ({ value: c.id, label: c.name }))}
+			/>
 		</div>
 		{#if crewmates.length === 0}
 			<p class="problem" role="status">{m.crew_automation_problem_no_other_crewmate()}</p>
@@ -366,16 +372,18 @@
 			<p class="problem" role="status">{m.crew_automation_problem_crewmate()}</p>
 		{/if}
 		<div class="field-row">
-			<label class="field-label" for="crewmate-on">{m.crew_automation_fields_when()}</label>
-			<select
-				id="crewmate-on"
-				class="unit-select"
+			<span class="field-label" aria-hidden="true">{m.crew_automation_fields_when()}</span>
+			<Select
+				size="sm"
+				width="240px"
+				hideLabel
+				label={m.crew_automation_fields_when_to_trigger()}
 				bind:value={form.crewmateChainOn}
-				aria-label={m.crew_automation_fields_when_to_trigger()}
-			>
-				<option value="done">{m.crew_automation_fields_finishes()}</option>
-				<option value="failed">{m.crew_automation_fields_fails()}</option>
-			</select>
+				options={[
+					{ value: "done", label: m.crew_automation_fields_finishes() },
+					{ value: "failed", label: m.crew_automation_fields_fails() },
+				]}
+			/>
 		</div>
 	{:else if form.kind === "service"}
 		<div class="field-row">
@@ -404,16 +412,18 @@
 			/>
 		</div>
 		<div class="field-row">
-			<label class="field-label" for="svc-on">{m.crew_automation_fields_when()}</label>
-			<select
-				id="svc-on"
-				class="unit-select"
+			<span class="field-label" aria-hidden="true">{m.crew_automation_fields_when()}</span>
+			<Select
+				size="sm"
+				width="240px"
+				hideLabel
+				label={m.crew_automation_fields_when_to_trigger()}
 				bind:value={form.serviceOn}
-				aria-label={m.crew_automation_fields_when_to_trigger()}
-			>
-				<option value="failed">{m.crew_automation_fields_fails()}</option>
-				<option value="recovered">{m.crew_automation_fields_recovers()}</option>
-			</select>
+				options={[
+					{ value: "failed", label: m.crew_automation_fields_fails() },
+					{ value: "recovered", label: m.crew_automation_fields_recovers() },
+				]}
+			/>
 		</div>
 	{:else if form.kind === "webhook"}
 		<p class="hint">{m.crew_automation_fields_webhook_hint()}</p>
@@ -454,90 +464,96 @@
 	{#if limits}
 		<div class="limits">
 			<span class="limits-title">{m.crew_automation_limits_title()}</span>
+			<p class="hint">{m.crew_automation_limits_empty_hint()}</p>
 			<div class="field-row">
-				<label class="field-label wide" for="limit-cooldown">{m.crew_automation_limits_cooldown()}</label>
-				<div class="inline-row">
-					<input
-						id="limit-cooldown"
-						class="num-input"
-						type="number"
-						min="1"
-						placeholder={m.crew_automation_limits_none()}
-						bind:value={form.cooldownValue}
-						aria-label={m.crew_automation_limits_cooldown_amount()}
-					/>
-					<select
-						class="unit-select"
-						bind:value={form.cooldownUnit}
-						aria-label={m.crew_automation_limits_cooldown_unit()}
-					>
-						<option value="minutes">{m.crew_automation_fields_unit_minutes()}</option>
-						<option value="hours">{m.crew_automation_fields_unit_hours()}</option>
-						<option value="days">{m.crew_automation_fields_unit_days()}</option>
-					</select>
-				</div>
+				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_cooldown()}</span>
+				<NumberField
+					data-testid="limit-cooldown"
+					size="sm"
+					width="240px"
+					hideLabel
+					label={m.crew_automation_limits_cooldown_amount()}
+					min={1}
+					bind:value={form.cooldownValue}
+				>
+					{#snippet suffix()}
+						<Select
+							size="sm"
+							width="110px"
+							hideLabel
+							label={m.crew_automation_limits_cooldown_unit()}
+							bind:value={form.cooldownUnit}
+							options={UNITS}
+						/>
+					{/snippet}
+				</NumberField>
 			</div>
 			<div class="field-row">
-				<label class="field-label wide" for="limit-per-hour">{m.crew_automation_limits_per_hour()}</label>
-				<input
-					id="limit-per-hour"
-					class="num-input"
-					type="number"
-					min="1"
-					placeholder={m.crew_automation_limits_none()}
+				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_per_hour()}</span>
+				<NumberField
+					data-testid="limit-per-hour"
+					size="sm"
+					width="240px"
+					hideLabel
+					label={m.crew_automation_limits_per_hour_amount()}
+					min={1}
 					bind:value={form.maxPerHour}
-					aria-label={m.crew_automation_limits_per_hour_amount()}
-				/>
+				></NumberField>
 			</div>
 			<div class="field-row">
-				<label class="field-label wide" for="limit-queued">{m.crew_automation_limits_queued()}</label>
-				<input
-					id="limit-queued"
-					class="num-input"
-					type="number"
-					min="1"
-					placeholder={form.defaultQueued === null
-						? m.crew_automation_limits_queued_default_none()
-						: m.crew_automation_limits_queued_default_one()}
+				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_queued()}</span>
+				<NumberField
+					data-testid="limit-queued"
+					size="sm"
+					width="240px"
+					hideLabel
+					label={m.crew_automation_limits_queued_amount()}
+					description={form.maxQueued === null
+						? form.defaultQueued === null
+							? m.crew_automation_limits_queued_default_none()
+							: m.crew_automation_limits_queued_default_one()
+						: undefined}
+					min={1}
 					bind:value={form.maxQueued}
-					aria-label={m.crew_automation_limits_queued_amount()}
-				/>
+				></NumberField>
 			</div>
 			<p class="hint">{m.crew_automation_limits_queued_hint()}</p>
 			{#if form.hasMissedPolicy}
 				<div class="field-row">
-					<label class="field-label wide" for="limit-missed">{m.crew_automation_limits_missed()}</label>
-					<select id="limit-missed" class="unit-select wide-select" bind:value={form.missed}>
-						<option value="run_once">{m.crew_automation_limits_missed_run_once()}</option>
-						<option value="skip">{m.crew_automation_limits_missed_skip()}</option>
-						<option value="catch_up">{m.crew_automation_limits_missed_catch_up()}</option>
-					</select>
+					<span class="field-label" aria-hidden="true">{m.crew_automation_limits_missed()}</span>
+					<Select
+						size="sm"
+						width="240px"
+						hideLabel
+						label={m.crew_automation_limits_missed()}
+						bind:value={form.missed}
+						options={[
+							{ value: "run_once", label: m.crew_automation_limits_missed_run_once() },
+							{ value: "skip", label: m.crew_automation_limits_missed_skip() },
+							{ value: "catch_up", label: m.crew_automation_limits_missed_catch_up() },
+						]}
+					/>
 				</div>
 			{/if}
-			<label class="check-item">
-				<input type="checkbox" bind:checked={form.quietOk} />
-				{m.crew_automation_limits_quiet()}
-			</label>
+			<Checkbox bind:checked={form.quietOk} label={m.crew_automation_limits_quiet()} />
 			<p class="hint">{m.crew_automation_limits_quiet_hint()}</p>
-			<label class="check-item">
-				<input type="checkbox" bind:checked={form.agentMayAsk} />
-				{m.crew_automation_limits_may_ask()}
-			</label>
+			<Checkbox bind:checked={form.agentMayAsk} label={m.crew_automation_limits_may_ask()} />
 			<p class="hint">{m.crew_automation_limits_may_ask_hint()}</p>
 			{#if form.agentMayAsk}
 				<div class="field-row">
-					<label class="field-label wide" for="limit-card-timeout">
-						{m.crew_automation_limits_card_timeout()}
-					</label>
-					<input
-						id="limit-card-timeout"
-						class="num-input"
-						type="number"
-						min="0"
-						placeholder={m.crew_automation_limits_card_timeout_default()}
+					<span class="field-label" aria-hidden="true">{m.crew_automation_limits_card_timeout()}</span>
+					<NumberField
+						data-testid="limit-card-timeout"
+						size="sm"
+						width="240px"
+						hideLabel
+						label={m.crew_automation_limits_card_timeout_amount()}
+						description={form.cardTimeout === null
+							? m.crew_automation_limits_card_timeout_default()
+							: undefined}
+						min={0}
 						bind:value={form.cardTimeout}
-						aria-label={m.crew_automation_limits_card_timeout_amount()}
-					/>
+					></NumberField>
 				</div>
 				<p class="hint">{m.crew_automation_limits_card_timeout_hint()}</p>
 			{/if}
@@ -560,7 +576,7 @@
 	}
 
 	.field-label {
-		width: 80px;
+		width: 140px;
 		flex: none;
 		font-size: 12px;
 		color: var(--ca-text-secondary);
@@ -656,12 +672,10 @@
 	}
 
 	/* ── Inputs ─────────────────────────────────────────────────────────────── */
-	.time-input,
 	.cron-input,
-	.num-input,
-	.text-input,
-	.unit-select {
-		height: 32px;
+	.text-input {
+		/* As tall as the kit's small Select and NumberField beside them. */
+		height: var(--ca-control-height-sm);
 		padding: 0 8px;
 		border-radius: 7px;
 		border: 0.5px solid var(--ca-outline-subtle);
@@ -672,16 +686,9 @@
 		outline: none;
 	}
 
-	.time-input:focus,
 	.cron-input:focus,
-	.num-input:focus,
-	.text-input:focus,
-	.unit-select:focus {
+	.text-input:focus {
 		border-color: var(--ca-action-focus);
-	}
-
-	.time-input {
-		width: 120px;
 	}
 
 	.cron-input {
@@ -690,29 +697,10 @@
 		font-size: 12px;
 	}
 
-	.num-input {
-		width: 72px;
-	}
-
 	.text-input {
 		flex: 1;
 		min-width: 0;
 		width: 100%;
-	}
-
-	.unit-select {
-		appearance: none;
-		padding-right: 28px;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa3b5' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-		background-repeat: no-repeat;
-		background-position: right 8px center;
-		cursor: pointer;
-	}
-
-	.inline-row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
 	}
 
 	/* ── GitHub events ───────────────────────────────────────────────────────── */
@@ -736,25 +724,16 @@
 		width: 100%;
 	}
 
-	.check-list {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 14px;
-	}
-
-	.check-item {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		font-size: 12px;
-		color: var(--ca-text-primary);
-		cursor: pointer;
-	}
-
 	.session-select {
 		flex: 1;
 		min-width: 0;
 		max-width: 340px;
+	}
+
+	.check-list {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 14px;
 	}
 
 	/* ── Limits ─────────────────────────────────────────────────────────────── */
@@ -770,14 +749,6 @@
 		font-size: 12px;
 		font-weight: 600;
 		color: var(--ca-text-secondary);
-	}
-
-	.field-label.wide {
-		width: 140px;
-	}
-
-	.wide-select {
-		width: 240px;
 	}
 
 	/* ── Hint / token ────────────────────────────────────────────────────────── */

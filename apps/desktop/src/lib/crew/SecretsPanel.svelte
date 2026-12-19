@@ -4,7 +4,7 @@
 	 * or the environment), whether the owner revoked it, and the buttons that change that. Hostd sends names and state, never
 	 * a value; a server from before leases sends no `secrets` list and the controls stay out (`secrets.ts`).
 	 */
-	import { Button, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Checkbox, TextField, toast } from "@codeatlasdev/ui";
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import {
@@ -181,11 +181,8 @@
 		bind:value={newDescription}
 		aria-label={m.crew_secrets_description()}
 	/>
-	<label class="check"><input type="checkbox" bind:checked={asEnv} /> {m.crew_secrets_env_option()}</label>
-	<label class="check">
-		<input type="checkbox" bind:checked={allowPrint} />
-		{m.crew_secrets_print_option()}
-	</label>
+	<Checkbox bind:checked={asEnv} label={m.crew_secrets_env_option()} />
+	<Checkbox bind:checked={allowPrint} label={m.crew_secrets_print_option()} />
 	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>
 		{m.crew_group_config_secret_set()}
 	</Button>
@@ -259,12 +256,6 @@
 		grid-template-columns: 1fr 1fr;
 		gap: 8px;
 		align-items: center;
-	}
-	.check {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 12.5px;
 	}
 	.icon {
 		display: inline-flex;

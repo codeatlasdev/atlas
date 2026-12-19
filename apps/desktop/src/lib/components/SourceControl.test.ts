@@ -92,7 +92,15 @@ await mockModule("#lib/stores/gitStatus.ts", () => ({
 }));
 await (
 	await import("../../../test/uiKit.ts")
-).useRealKit("Button", "Spinner", "TextArea", "EmptyState", "DropdownMenu", "DropdownMenu/DropdownMenuItem");
+).useRealKit(
+	"Button",
+	"Spinner",
+	"TextArea",
+	"EmptyState",
+	"DropdownMenu",
+	"DropdownMenu/DropdownMenuItem",
+	"RadioGroup",
+);
 const { toast } = await import("@codeatlasdev/ui");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { gitStatus } = await import("#lib/stores/gitStatus.ts");

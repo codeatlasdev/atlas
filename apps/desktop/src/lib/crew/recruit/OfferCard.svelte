@@ -4,20 +4,16 @@
 	 * editable in place, "Change look", and Recruit (or Finish setup for a crewmate an older client left half set up).
 	 * Recruit is the only thing that creates anything; a failure shows under the card and the card stays.
 	 */
-	import { Button, Spinner } from "@codeatlasdev/ui";
+	import { Button, ChipGroup, RadioGroup, Spinner } from "@codeatlasdev/ui";
 	import {
 		CircleAlert,
 		Cpu,
-		FilePen,
 		FolderGit2,
 		GitBranch,
-		Hand,
 		Palette,
 		Pencil,
 		Server,
-		ShieldAlert,
 		ShieldCheck,
-		Zap,
 	} from "@lucide/svelte";
 	import AgentLogo from "#lib/components/AgentLogo.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
@@ -25,7 +21,7 @@
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import CrewmateEditor from "#lib/crew/CrewmateEditor.svelte";
 	import { NAME_MAX, ROLE_MAX, charCount, projectLabel } from "#lib/crew/crewSetup.ts";
-	import { modeHint, modeIsAmber, modeIsRed, modeLabel } from "#lib/crew/permissionMode.ts";
+	import { modeHint, modeLabel } from "#lib/crew/permissionMode.ts";
 	import type { PermissionMode } from "#lib/crew.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import type { RecruitFlow } from "./recruit.svelte.ts";
@@ -80,14 +76,6 @@
 			void commit();
 		}
 	}
-
-	/** One picture per mode, the same on every surface that offers them. */
-	const modeIcon: Record<PermissionMode, typeof Hand> = {
-		ask: Hand,
-		edits: FilePen,
-		bypass: Zap,
-		full: ShieldAlert,
-	};
 
 	// An engine that cannot ask first runs in Bypass: the one card shown says why.
 	const shownModes = $derived<PermissionMode[]>(flow.canAsk ? flow.modes : ["bypass"]);
@@ -193,25 +181,17 @@
 
 		{#if !finishing && servers.length > 1}
 			<div class="fact">
-				<span class="fact-label" id="offer-server-label">
+				<span class="fact-label">
 					<Server size={14} aria-hidden="true" />{m.crew_recruit_field_server()}
 				</span>
-				<div class="chips" role="radiogroup" aria-labelledby="offer-server-label">
-					{#each servers as h (h.key)}
-						<label class="chip" class:on={flow.hostKey === h.key}>
-							<input
-								type="radio"
-								name="offer-server"
-								value={h.key}
-								checked={flow.hostKey === h.key}
-								disabled={flow.busy || flow.switching}
-								onchange={() => void flow.setServer(h.key)}
-							/>
-							<span class="dot" class:ok={h.ok} aria-hidden="true"></span>
-							{crewServerLabel(h.name)}
-						</label>
-					{/each}
-				</div>
+				<ChipGroup
+					size="sm"
+					aria-label={m.crew_recruit_field_server()}
+					value={flow.hostKey}
+					disabled={flow.busy || flow.switching}
+					items={servers.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
+					onchange={(key) => void flow.setServer(key)}
+				/>
 				{#if flow.switching}
 					<span class="hint" role="status">
 						<Spinner size={12} />
@@ -228,22 +208,14 @@
 				<Cpu size={14} aria-hidden="true" />{m.crew_recruit_field_engine()}
 			</span>
 			{#if flow.engines.length > 1}
-				<div class="chips" role="radiogroup" aria-labelledby="offer-engine-label">
-					{#each flow.engines as e (e.id)}
-						<label class="chip" class:on={d.agent === e.id}>
-							<input
-								type="radio"
-								name="offer-engine"
-								value={e.id}
-								checked={d.agent === e.id}
-								disabled={flow.busy}
-								onchange={() => flow.setEngine(e.id)}
-							/>
-							<AgentLogo agent={e.id} size={14} />
-							{e.label}
-						</label>
-					{/each}
-				</div>
+				<ChipGroup
+					size="sm"
+					aria-label={m.crew_recruit_field_engine()}
+					value={d.agent}
+					disabled={flow.busy}
+					items={flow.engines.map((e) => ({ value: e.id, label: e.label }))}
+					onchange={(id) => flow.setEngine(id)}
+				/>
 			{:else}
 				<span class="chip on static" aria-labelledby="offer-engine-label">
 					<AgentLogo agent={d.agent} size={14} />
@@ -253,28 +225,24 @@
 		</div>
 	</div>
 
-	<fieldset class="modes" disabled={flow.busy}>
-		<legend class="fact-label">
+	<div class="modes">
+		<span class="fact-label" id="offer-mode-label">
 			<ShieldCheck size={14} aria-hidden="true" />{m.crew_recruit_field_mode()}
-		</legend>
-		<div class="mode-grid">
-			{#each shownModes as mode (mode)}
-				{@const Icon = modeIcon[mode]}
-				<label class="mode" class:on={d.mode === mode} class:amber={modeIsAmber(mode) || modeIsRed(mode)}>
-					<input
-						type="radio"
-						name="offer-mode"
-						value={mode}
-						checked={d.mode === mode}
-						onchange={() => flow.setMode(mode)}
-					/>
-					<span class="mode-icon" aria-hidden="true"><Icon size={16} /></span>
-					<span class="mode-name">{modeLabel(mode)}</span>
-					<span class="mode-hint">{flow.canAsk ? modeHint(mode) : m.crew_recruit_mode_fixed()}</span>
-				</label>
-			{/each}
-		</div>
-	</fieldset>
+		</span>
+		<RadioGroup
+			variant="cards"
+			columns={1}
+			aria-labelledby="offer-mode-label"
+			value={d.mode}
+			disabled={flow.busy}
+			items={shownModes.map((mode) => ({
+				value: mode,
+				label: modeLabel(mode),
+				description: flow.canAsk ? modeHint(mode) : m.crew_recruit_mode_fixed(),
+			}))}
+			onchange={(mode) => flow.setMode(mode as PermissionMode)}
+		/>
+	</div>
 
 	{#if flow.notice}<p class="notice" role="status">{flow.notice}</p>{/if}
 	{#if flow.error}
@@ -518,11 +486,6 @@
 		font-size: 12px;
 		color: var(--ca-text-secondary);
 	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
 	.chip {
 		position: relative;
 		display: inline-flex;
@@ -548,97 +511,12 @@
 		border-color: color-mix(in oklab, var(--ring) 55%, transparent);
 		background: color-mix(in oklab, var(--ring) 14%, transparent);
 	}
-	.chip:has(input:focus-visible),
-	.mode:has(input:focus-visible) {
-		outline: 2px solid var(--ring);
-		outline-offset: 2px;
-	}
-	.chip input,
-	.mode input {
-		position: absolute;
-		opacity: 0;
-		pointer-events: none;
-	}
-	.dot {
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: var(--ca-text-secondary);
-	}
-	.dot.ok {
-		background: var(--ca-semantic-success, #22c55e);
-	}
-
 	/* ── mode cards ─────────────────────────────────────────────── */
 	.modes {
-		margin: 0;
-		padding: 0;
-		border: 0;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-	}
-	.modes legend {
-		padding: 0;
-		margin-bottom: 8px;
-	}
-	.mode-grid {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-	.mode {
-		--tone: var(--ring);
-		position: relative;
-		display: grid;
-		grid-template-columns: auto auto 1fr;
-		column-gap: 10px;
-		align-items: center;
-		padding: 9px 12px;
-		border-radius: 12px;
-		border: 1px solid color-mix(in oklab, var(--ca-text-primary) 10%, transparent);
-		background: color-mix(in oklab, var(--ca-text-primary) 3%, transparent);
-		cursor: default;
-		transition:
-			border-color 140ms ease,
-			background 140ms ease;
-	}
-	.mode.amber {
-		--tone: var(--ca-semantic-warning, #f59e0b);
-	}
-	.mode:hover {
-		background: color-mix(in oklab, var(--ca-text-primary) 6%, transparent);
-	}
-	.mode.on {
-		border-color: color-mix(in oklab, var(--tone) 60%, transparent);
-		background: color-mix(in oklab, var(--tone) 12%, transparent);
-	}
-	.mode-icon {
-		display: grid;
-		place-items: center;
-		width: 26px;
-		height: 26px;
-		border-radius: 8px;
-		background: color-mix(in oklab, var(--tone) 18%, transparent);
-		color: color-mix(in oklab, var(--tone) 80%, var(--ca-text-primary));
-	}
-	.mode-name {
-		font-size: 13.5px;
-		font-weight: 600;
-		color: var(--ca-text-primary);
-	}
-	.mode-name {
-		min-width: 9ch;
-	}
-	.mode-hint {
-		min-width: 0;
-		font-size: 12px;
-		line-height: 1.4;
-		color: var(--ca-text-secondary);
-	}
-	.modes:disabled .mode {
-		opacity: 0.6;
 	}
 
 	/* ── outcome ────────────────────────────────────────────────── */
@@ -721,7 +599,6 @@
 		.face,
 		.face-badge,
 		.recruit,
-		.mode,
 		.input {
 			transition: none;
 		}

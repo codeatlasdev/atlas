@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** BoardToolbar — the board's filters: crewmate chips, source, search, and the done column's range. */
+	import { Checkbox } from "@codeatlasdev/ui";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { faceOf } from "#lib/crew/crewmateFace.ts";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
@@ -59,10 +60,7 @@
 			aria-label={m.crew_workspace_board_toolbar_search_tasks()}
 		/>
 
-		<label class="show-done">
-			<input type="checkbox" bind:checked={filters.showDone} />
-			{m.crew_workspace_board_toolbar_show_done()}
-		</label>
+		<Checkbox bind:checked={filters.showDone} label={m.crew_workspace_board_toolbar_show_done()} />
 
 		{#if filters.showDone}
 			<div class="seg" role="group" aria-label={m.crew_workspace_board_toolbar_done_range()}>
@@ -201,21 +199,5 @@
 
 	.toolbar-search::placeholder {
 		color: var(--ca-text-disabled);
-	}
-
-	.show-done {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		font-size: 11.5px;
-		font-weight: 500;
-		color: var(--ca-text-secondary);
-		cursor: default;
-		white-space: nowrap;
-		user-select: none;
-	}
-
-	.show-done input[type="checkbox"] {
-		cursor: default;
 	}
 </style>

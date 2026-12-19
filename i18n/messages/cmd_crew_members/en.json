@@ -1,0 +1,63 @@
+{
+	"cmd_crew_members_ability_answer": "answer cards and approvals",
+	"cmd_crew_members_ability_budgets": "change or raise a budget",
+	"cmd_crew_members_ability_bypass": "allow Bypass or Full bypass",
+	"cmd_crew_members_ability_computer": "use the server's terminals, files and updates",
+	"cmd_crew_members_ability_crew": "manage crewmates, groups and automations",
+	"cmd_crew_members_ability_members": "manage members and their devices",
+	"cmd_crew_members_ability_mode": "switch a crewmate between Ask and Edits",
+	"cmd_crew_members_ability_policy": "change the rules a crewmate works under",
+	"cmd_crew_members_ability_rails": "answer what a rail or a guard holds",
+	"cmd_crew_members_ability_secrets": "manage secrets",
+	"cmd_crew_members_ability_see": "see crewmates, tasks and the audit",
+	"cmd_crew_members_ability_settings": "change the server's settings",
+	"cmd_crew_members_ability_task": "start and cancel tasks",
+	"cmd_crew_members_assigned": "{node} now belongs to {name}.",
+	"cmd_crew_members_bad_reply": "The server answered with something that is not JSON: {reply}",
+	"cmd_crew_members_can": "can",
+	"cmd_crew_members_cannot": "cannot",
+	"cmd_crew_members_devices": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "no devices",
+				"countExact=*, countPlural=one": "{count} device",
+				"countExact=*, countPlural=*": "{count} devices"
+			}
+		}
+	],
+	"cmd_crew_members_failed": "Couldn't change the members on {target}: {reason}",
+	"cmd_crew_members_no_github": "no GitHub account",
+	"cmd_crew_members_nothing_to_set": "Nothing to change: give --name, --role, --github with --github-id, or --no-github.",
+	"cmd_crew_members_only_owner": "Only the owner is on this crew yet.",
+	"cmd_crew_members_removed": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Removed {id}; they had no devices.",
+				"countExact=*, countPlural=one": "Removed {id}; {count} device cut off.",
+				"countExact=*, countPlural=*": "Removed {id}; {count} devices cut off."
+			}
+		}
+	],
+	"cmd_crew_members_role_operator": "Operator",
+	"cmd_crew_members_role_owner": "Owner",
+	"cmd_crew_members_role_viewer": "Viewer",
+	"cmd_crew_members_saved": "Saved {name} ({id})."
+}

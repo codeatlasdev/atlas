@@ -137,8 +137,8 @@
 				<TextField
 					label={m.crew_invite_join_github_label()}
 					optional
-					description={s.githubError || m.crew_invite_join_github_hint()}
-					error={s.githubError !== ""}
+					description={s.githubError ? undefined : m.crew_invite_join_github_hint()}
+					error={s.githubError || undefined}
 					bind:value={s.github}
 					autocomplete="off"
 					spellcheck={false}

@@ -471,7 +471,8 @@ class _JoinInviteScreenState extends ConsumerState<JoinInviteScreen> {
         const SizedBox(height: Space.sm),
         SelectableText(
           r.message,
-          style: TextStyle(color: AtlasColors.of(context).muted, fontSize: 12),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: AtlasColors.of(context).muted),
         ),
       ],
     ],

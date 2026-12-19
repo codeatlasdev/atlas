@@ -43,6 +43,8 @@ afterEach(() => {
 	done?.();
 	done = undefined;
 	u.whatsNewOpen = false;
+	u.whatsNewScope = null;
+	u.whatsNewSince = null;
 	u.notes = [];
 	u.channelState = null;
 });
@@ -286,4 +288,108 @@ test("a change group is headed by the catalog's word for its kind, and by the ch
 		);
 		expect(heads).toEqual([m.settings_updates_whats_new_kind_changed(), "Experiments"]);
 	});
+});
+
+// #1320: the Crew footer item opens this sheet scoped to the Crew, from the entries' areas; the app's own sheet lists all.
+const MIXED = [
+	"Release story that is not about the crew.",
+	"",
+	"### Added",
+	"",
+	"- **Desktop: a crewmate creator.** Every piece has its own colours. <!-- areas: crew, desktop -->",
+	"- **Terminal: faster scrollback.** Only the terminal. <!-- areas: terminal -->",
+	"",
+	"### Fixed",
+	"",
+	"- **Windows: the installer.** Not the crew. <!-- areas: windows -->",
+].join("\n");
+const TERMINAL_ONLY = "### Added\n\n- **Terminal: a new font.** body <!-- areas: terminal -->";
+const titles = (body) => [...body.querySelectorAll("li .title")].map((t) => t.textContent);
+
+async function openScoped(notesBySince, since = "1.5.0-alpha.28", version = "1.5.0-alpha.30") {
+	u.info = running(version);
+	u.release = null;
+	u.notesError = null;
+	invokeImpl = async (cmd, a) => (cmd === "releases_between" ? notesBySince(a) : {});
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(WhatsNew, { target, props: {} }));
+	done = () => (unmount(app), target.remove());
+	u.showScopedNews("crew", since);
+	for (let i = 0; i < 50 && u.notesLoading; i++) await tick();
+	await tick();
+	flushSync();
+	return document.body;
+}
+
+test("the Crew sheet lists only the entries about the Crew and no release that has none; the app's sheet still lists all", async () => {
+	const all = [
+		release("1.5.0-alpha.30", MIXED),
+		release("1.5.0-alpha.29", TERMINAL_ONLY),
+		release("1.5.0-alpha.28", "### Added\n\n- **Crew: an older Crew entry.** body <!-- areas: crew -->"),
+	];
+	const body = await openScoped(() => all.slice(0, 3));
+	// Versions after the one last seen (alpha.28), newest first; alpha.29 has nothing for the Crew.
+	expect([...body.querySelectorAll(".num")].map((n) => n.textContent)).toEqual(["1.5.0-alpha.30"]);
+	expect(titles(body)).toEqual(["Desktop: a crewmate creator"]);
+	expect(body.querySelector(".summary")).toBeNull();
+	expect(body.textContent).toContain("What's new in the Crew");
+	// No install from a scoped sheet; the way to the rest of the notes is there.
+	expect(body.textContent).not.toContain("and relaunch");
+
+	// The app's What's new on the same releases shows everything.
+	u.showWhatsNew();
+	for (let i = 0; i < 50 && u.notesLoading; i++) await tick();
+	await tick();
+	flushSync();
+	expect(u.whatsNewScope).toBeNull();
+	expect(titles(body)).toEqual([
+		"Desktop: a crewmate creator",
+		"Terminal: faster scrollback",
+		"Windows: the installer",
+	]);
+	expect(body.querySelector(".summary")).not.toBeNull();
+});
+
+test("two skipped versions with Crew entries list both, newest first", async () => {
+	const body = await openScoped(() => [
+		release("1.5.0-alpha.30", "### Added\n\n- **B.** x <!-- areas: crew -->"),
+		release("1.5.0-alpha.29", "### Fixed\n\n- **A.** y <!-- areas: crew -->"),
+	]);
+	expect([...body.querySelectorAll(".num")].map((n) => n.textContent)).toEqual([
+		"1.5.0-alpha.30",
+		"1.5.0-alpha.29",
+	]);
+	expect(titles(body)).toEqual(["B", "A"]);
+});
+
+test("nothing about the Crew since the last version seen: the empty state names it and links to the full notes", async () => {
+	const body = await openScoped(() => [release("1.5.0-alpha.30", TERMINAL_ONLY)]);
+	const state = body.querySelector(".state");
+	expect(state?.textContent).toContain("Nothing new in the Crew since 1.5.0-alpha.28");
+	expect(body.querySelectorAll("li").length).toBe(0);
+	const link = [...state.querySelectorAll("button")].find((b) =>
+		b.textContent.includes("All Atlas release notes"),
+	);
+	expect(link).toBeTruthy();
+	link.click();
+	await tick();
+	expect(u.whatsNewScope).toBeNull();
+});
+
+test("opened with nothing newer than the version seen, the Crew sheet is empty at once, without reading GitHub", async () => {
+	let reads = 0;
+	const body = await openScoped(() => (reads++, [release("1.5.0-alpha.30", MIXED)]), "1.5.0-alpha.30");
+	expect(body.querySelector(".state")?.textContent).toContain("Nothing new in the Crew since 1.5.0-alpha.30");
+	expect(reads).toBe(0);
+});
+
+test("an old entry without areas shows in the Crew sheet by its prefix", async () => {
+	const body = await openScoped(() => [
+		release(
+			"1.5.0-alpha.30",
+			"### Added\n\n- **Crew: an entry from before the marker.** body\n- **Windows: old.** body",
+		),
+	]);
+	expect(titles(body)).toEqual(["Crew: an entry from before the marker"]);
 });

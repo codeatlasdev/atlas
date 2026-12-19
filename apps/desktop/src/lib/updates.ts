@@ -372,6 +372,43 @@ export interface ChangeItem {
 	title: string;
 	/** The rest of the bullet, markdown. */
 	body: string;
+	/** The areas the entry names (`<!-- areas: crew, desktop -->` ends its first line); absent for an entry written before the marker. */
+	areas?: Area[];
+}
+
+/**
+ * What an entry of CHANGELOG.md can be about (`scripts/changelog-areas.ts` holds the same list; `changelog-lint.test.ts`
+ * keeps them equal). The marker is the way a notes view filters: a prefix says who wrote the line, not what it touches.
+ */
+export const AREAS = [
+	"crew",
+	"desktop",
+	"mobile",
+	"cli",
+	"runtime",
+	"terminal",
+	"editor",
+	"mcp",
+	"site",
+	"docs",
+	"windows",
+	"linux",
+	"macos",
+	"security",
+	"contributors",
+] as const;
+export type Area = (typeof AREAS)[number];
+
+/** A scope of the notes sheet: only the entries about that area. */
+export type Scope = "crew";
+
+const AREAS_MARKER = /[ \t]*<!--\s*areas:([^>]*?)-->/g;
+
+/** A line without its areas marker, and the known areas it named (`null` when it has no marker or names none). */
+export function takeAreas(line: string): { line: string; areas: Area[] | null } {
+	const names = [...line.matchAll(AREAS_MARKER)].flatMap((m) => m[1].split(",").map((n) => n.trim()));
+	const areas = AREAS.filter((a) => names.includes(a));
+	return { line: line.replace(AREAS_MARKER, ""), areas: areas.length ? areas : null };
 }
 
 export interface ChangeGroup {
@@ -423,6 +460,32 @@ export function kindLabel(kind: GroupKind, heading: string): string {
 	}
 }
 
+/**
+ * Entries released before the areas marker, for the Crew scope: a lead that starts "Crew:" or "Atlas Crew:" (128 and 43
+ * of the entries before the marker), or whose title (else its first sentence) names the crew or a crewmate, as
+ * "Desktop: a crewmate creator" does. A marked entry never uses this: its areas say.
+ */
+const CREW_PREFIX = /^(?:atlas\s+)?crew\s*:/i;
+const CREW_WORD = /\bcrew(?:mates?)?\b/i;
+
+/** Whether an entry is about `scope`: by its areas when it has them, else by the Crew keywords above. */
+export function inScope(item: ChangeItem, scope: Scope): boolean {
+	if (item.areas) return item.areas.includes(scope);
+	const lead = plainText(item.title || item.body.split(/\.\s/)[0]).slice(0, 200);
+	return CREW_PREFIX.test(lead) || CREW_WORD.test(lead);
+}
+
+/** The groups of a release with only the entries about `scope`; a group left empty is dropped. */
+export function scopeGroups(groups: ChangeGroup[], scope: Scope): ChangeGroup[] {
+	return groups
+		.map((g) => ({ ...g, items: g.items.filter((i) => inScope(i, scope)) }))
+		.filter((g) => g.items.length > 0);
+}
+
+/** The releases that have at least one entry about `scope`, in the order given. */
+export const releasesWith = (releases: ReleaseNotes[], scope: Scope): ReleaseNotes[] =>
+	releases.filter((r) => scopeGroups(parseNotes(r.notes).groups, scope).length > 0);
+
 const ALPHA = /\balpha\b/i;
 
 /** `**Title.** body` / `**Title:** body` / `**Title** — body` → title + body; otherwise no title. */
@@ -446,10 +509,19 @@ export function parseNotes(markdown: string): ParsedNotes {
 	const intro: string[] = [];
 	const groups: ChangeGroup[] = [];
 	let group: ChangeGroup | null = null;
-	let item: string[] | null = null;
+	let item = null as string[] | null;
+	let areas = null as Area[] | null;
 	const flush = () => {
-		if (group && item) group.items.push(splitItem(item.join("\n")));
+		if (group && item)
+			group.items.push(areas ? { ...splitItem(item.join("\n")), areas } : splitItem(item.join("\n")));
 		item = null;
+		areas = null;
+	};
+	/** Start an entry: its first line carries the areas marker, which is not text. */
+	const begin = (text: string) => {
+		const t = takeAreas(text);
+		areas = t.areas;
+		item = [t.line];
 	};
 	for (const line of lines) {
 		const h = /^#{3}\s+(.+?)\s*$/.exec(line);
@@ -461,13 +533,13 @@ export function parseNotes(markdown: string): ParsedNotes {
 			intro.push(line);
 		} else if (/^[-*]\s+/.test(line)) {
 			flush();
-			item = [line.replace(/^[-*]\s+/, "")];
+			begin(line.replace(/^[-*]\s+/, ""));
 		} else if (item && line.trim()) {
 			// Continuation (indented or lazy); an indented bullet stays a nested list line.
 			item.push(/^\s+[-*]\s+/.test(line) ? `\n- ${line.replace(/^\s+[-*]\s+/, "")}` : line.trim());
 		} else if (!item && line.trim()) {
 			// Prose under a heading without bullets becomes an item of its own.
-			item = [line.trim()];
+			begin(line.trim());
 		}
 	}
 	flush();

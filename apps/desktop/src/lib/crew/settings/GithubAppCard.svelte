@@ -60,12 +60,12 @@
 
 <Group title={m.crew_github_app_group_title({ server: serverName })}>
 	{#if flow.phase === "loading"}
-		<Row id="crew-github-app-{hostKey}" label={m.crew_github_app_loading()}>
+		<Row id="crew-github-app" label={m.crew_github_app_loading()}>
 			<Spinner size={14} />
 		</Row>
 	{:else if flow.app}
 		{@const app = flow.app}
-		<Row id="crew-github-app-{hostKey}" label={m.crew_github_app_app_name()}>
+		<Row id="crew-github-app" label={m.crew_github_app_app_name()}>
 			<a
 				class="app-link"
 				href={`https://github.com/apps/${encodeURIComponent(app.slug)}`}
@@ -139,7 +139,7 @@
 			{/snippet}
 		</Row>
 		<Row
-			id="crew-github-webhook-{hostKey}"
+			id="crew-github-webhook"
 			label={m.crew_github_app_webhook_title()}
 			description={m.crew_github_app_webhook_hint()}
 			stack
@@ -180,7 +180,7 @@
 		</Row>
 	{:else}
 		<Row
-			id="crew-github-app-{hostKey}"
+			id="crew-github-app"
 			label={m.crew_github_app_title()}
 			description={m.crew_github_app_intro({ server: serverName })}
 			stack

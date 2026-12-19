@@ -2,7 +2,7 @@
      pairing: QR and one-time code, the phone appears by itself), replace a phone, sign out every phone. -->
 <script lang="ts">
 	import { onDestroy, untrack } from "svelte";
-	import { Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, Skeleton, toast } from "@codeatlasdev/ui";
 	import { Laptop, Smartphone } from "@lucide/svelte";
 	import { usePoll, useNow } from "#lib/clock.svelte.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
@@ -87,9 +87,9 @@
 	}
 </script>
 
-<Group title={m.crew_access_devices_title()} description={m.crew_access_devices_description({ name })}>
+<Group>
 	<Row
-		id="crew-devices-{hostKey}"
+		id="crew-devices"
 		label={m.crew_access_this_computer()}
 		description={online ? m.crew_access_this_computer_online() : m.crew_access_this_computer_offline()}
 	>
@@ -120,18 +120,16 @@
 			/>
 		{:else}
 			{#if !list.error}
-				<div data-setting="crew-devices-empty-{hostKey}">
-					<EmptyState
-						icon={Smartphone}
-						title={m.crew_access_empty_title()}
-						description={m.crew_access_empty_body()}
-					/>
-				</div>
+				<Row label={m.crew_access_empty_title()} description={m.crew_access_empty_body()}>
+					{#snippet lead()}
+						<span class="icon"><Smartphone size={18} /></span>
+					{/snippet}
+				</Row>
 			{/if}
 		{/each}
 	{/if}
 
-	<Row id="crew-devices-actions-{hostKey}" label="">
+	<Row id="crew-devices-actions" label="">
 		<Button size="sm" disabled={!online} onclick={add}>{m.crew_access_add_device()}</Button>
 		{#if list.phones.length > 0}
 			<Button size="sm" variant="ghost" tone="neutral" disabled={!online} onclick={signOutAll}>

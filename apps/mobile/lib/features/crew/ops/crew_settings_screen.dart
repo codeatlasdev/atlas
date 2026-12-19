@@ -105,79 +105,16 @@ class _FormState extends ConsumerState<_Form> {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     final l = context.l10n;
+    final toolchain = ref.watch(crewToolchainProvider(widget.device)).value;
     return ListView(
       padding: const EdgeInsets.all(Space.lg),
       children: [
-        _EngineSignin(device: widget.device),
-        _ToolchainCard(device: widget.device),
+        // The same sections, in the same order, as a crew server's settings page on the desktop.
+        _SectionHeader(l.mobile_crew_settings_permissions_title),
         AtlasCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Short replies',
-                      style: Theme.of(context).textTheme.bodyLarge!
-                          .copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Switch(
-                    key: const Key('crew-short-replies'),
-                    value: _short,
-                    onChanged: _busy
-                        ? null
-                        : (v) {
-                            setState(() => _short = v);
-                            _save();
-                          },
-                  ),
-                ],
-              ),
-              Text(
-                'Summarize long crewmate replies with a cheap model. A crewmate can override this on its own profile.',
-                style: Theme.of(context).textTheme.bodyMedium!
-                    .copyWith(color: c.muted, height: 1.4),
-              ),
-            ],
-          ),
-        ),
-        AtlasCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Summary model',
-                style: Theme.of(context).textTheme.bodyLarge!
-                    .copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: Space.sm),
-              TextField(
-                key: const Key('crew-model'),
-                controller: _model,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  hintText: 'Empty uses the server default',
-                ),
-              ),
-            ],
-          ),
-        ),
-        AtlasCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  l.mobile_crew_settings_permissions_title,
-                  style: Theme.of(context).textTheme.bodyLarge!
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(height: Space.md),
               Text(
                 l.mobile_crew_settings_default_mode_title,
                 style: Theme.of(context).textTheme.bodyMedium!
@@ -224,10 +161,13 @@ class _FormState extends ConsumerState<_Form> {
                           .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  Switch(
-                    key: const Key('crew-allow-bypass'),
-                    value: _allowBypass,
-                    onChanged: _busy ? null : _setAllowBypass,
+                  Semantics(
+                    label: l.mobile_crew_settings_allow_bypass_title,
+                    child: Switch(
+                      key: const Key('crew-allow-bypass'),
+                      value: _allowBypass,
+                      onChanged: _busy ? null : _setAllowBypass,
+                    ),
                   ),
                 ],
               ),
@@ -247,6 +187,74 @@ class _FormState extends ConsumerState<_Form> {
             ],
           ),
         ),
+        _SectionHeader(l.mobile_crew_settings_section_agents),
+        _EngineSignin(device: widget.device),
+        AtlasCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Short replies',
+                      style: Theme.of(context).textTheme.bodyLarge!
+                          .copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Semantics(
+                    label: 'Short replies',
+                    child: Switch(
+                      key: const Key('crew-short-replies'),
+                      value: _short,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => _short = v);
+                              _save();
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                'Summarize long crewmate replies with a cheap model. A crewmate can override this on its own profile.',
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: c.muted, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+        AtlasCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Summary model',
+                style: Theme.of(context).textTheme.bodyLarge!
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: Space.sm),
+              TextField(
+                key: const Key('crew-model'),
+                controller: _model,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  hintText: 'Empty uses the server default',
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Only on a crew server that has AG-UI: no extra child of the list otherwise.
+        if (ref.watch(aguiProvider(widget.device)).value != null) ...[
+          _SectionHeader(l.mobile_crew_settings_section_integrations),
+          AguiCard(device: widget.device),
+        ],
+        if (widget.initial.memoryBudget != null ||
+            (toolchain?.isolated ?? false))
+          _SectionHeader(l.mobile_crew_settings_section_resources),
         if (widget.initial.memoryBudget case final b?)
           AtlasCard(
             child: Column(
@@ -293,9 +301,7 @@ class _FormState extends ConsumerState<_Form> {
               ],
             ),
           ),
-        // Only on a crew server that has AG-UI: no extra child of the list otherwise.
-        if (ref.watch(aguiProvider(widget.device)).value != null)
-          AguiCard(device: widget.device),
+        _ToolchainCard(device: widget.device),
         const SizedBox(height: Space.sm),
         Row(
           children: [
@@ -316,6 +322,27 @@ class _FormState extends ConsumerState<_Form> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A section of this screen, named and ordered like the sections of a crew server's settings page on the desktop.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: Space.md, bottom: Space.xs),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.titleMedium!
+              .copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
     );
   }
 }

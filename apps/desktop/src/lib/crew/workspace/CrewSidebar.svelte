@@ -34,7 +34,12 @@
 		onintegrations,
 		onsettings,
 		onhelp,
-	}: { hidden?: boolean; onintegrations: () => void; onsettings: () => void; onhelp: () => void } = $props();
+	}: {
+		hidden?: boolean;
+		onintegrations: () => void;
+		onsettings: (hostKey: string) => void;
+		onhelp: () => void;
+	} = $props();
 
 	const favoriteEntry = $derived(firstMate.hero);
 	// Archived crewmates are kept out of the list, the deck, the first mate and ⌘1…⌘9: they wait in their own section.

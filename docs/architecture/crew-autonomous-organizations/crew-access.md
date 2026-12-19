@@ -2,6 +2,8 @@
 
 Design note for one **Access** surface per crew server: who and what can reach a crew. The server block (version and update) and the devices list (phones and this computer) are built on what exists, in the same change as this note. This note designs the two pieces that change the trust model and are built after it: **another computer of yours** and **people**. Same fields as the other notes in this folder.
 
+> **Superseded in part.** The data model, roles and wire of **People** are in [crew-members.md](crew-members.md) (#1254): `members/members.json`, `member_*` commands, roles decided by one command-to-ability table instead of bundles of phone scopes, and no terminal for a member. The Access screen, devices and invite flow below still describe the surfaces built on it.
+
 ## Decisions
 
 - **One Access screen per crew server**, three blocks: Server (version, update, roll back), Devices (computers and phones in one list) and People (later). The desktop shows it in Settings → Atlas Crew → *server*; the phone shows the same lists read-only, with approve and unpair.

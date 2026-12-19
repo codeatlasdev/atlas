@@ -1,0 +1,63 @@
+{
+	"cmd_crew_members_ability_answer": "responder cards e aprovações",
+	"cmd_crew_members_ability_budgets": "alterar ou aumentar um orçamento",
+	"cmd_crew_members_ability_bypass": "permitir Bypass ou Full bypass",
+	"cmd_crew_members_ability_computer": "usar terminais, arquivos e atualizações do servidor",
+	"cmd_crew_members_ability_crew": "gerenciar crewmates, grupos e automações",
+	"cmd_crew_members_ability_members": "gerenciar membros e seus dispositivos",
+	"cmd_crew_members_ability_mode": "alternar um crewmate entre Ask e Edits",
+	"cmd_crew_members_ability_policy": "alterar as regras sob as quais um crewmate trabalha",
+	"cmd_crew_members_ability_rails": "responder o que um rail ou uma proteção retém",
+	"cmd_crew_members_ability_secrets": "gerenciar segredos",
+	"cmd_crew_members_ability_see": "ver crewmates, tarefas e a auditoria",
+	"cmd_crew_members_ability_settings": "alterar as configurações do servidor",
+	"cmd_crew_members_ability_task": "iniciar e cancelar tarefas",
+	"cmd_crew_members_assigned": "{node} agora pertence a {name}.",
+	"cmd_crew_members_bad_reply": "O servidor respondeu algo que não é JSON: {reply}",
+	"cmd_crew_members_can": "pode",
+	"cmd_crew_members_cannot": "não pode",
+	"cmd_crew_members_devices": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "nenhum dispositivo",
+				"countExact=*, countPlural=one": "{count} dispositivo",
+				"countExact=*, countPlural=*": "{count} dispositivos"
+			}
+		}
+	],
+	"cmd_crew_members_failed": "Não foi possível alterar os membros em {target}: {reason}",
+	"cmd_crew_members_no_github": "sem conta do GitHub",
+	"cmd_crew_members_nothing_to_set": "Nada para alterar: informe --name, --role, --github com --github-id, ou --no-github.",
+	"cmd_crew_members_only_owner": "Só o dono está neste crew por enquanto.",
+	"cmd_crew_members_removed": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "{id} removido; não tinha dispositivos.",
+				"countExact=*, countPlural=one": "{id} removido; {count} dispositivo desconectado.",
+				"countExact=*, countPlural=*": "{id} removido; {count} dispositivos desconectados."
+			}
+		}
+	],
+	"cmd_crew_members_role_operator": "Operador",
+	"cmd_crew_members_role_owner": "Dono",
+	"cmd_crew_members_role_viewer": "Visualizador",
+	"cmd_crew_members_saved": "{name} ({id}) salvo."
+}

@@ -175,21 +175,15 @@ pub(crate) fn answer_action(
         return Ok(json!({"verdict": "unclear"}));
     };
     let choice = options[picked].clone();
-    super::handlers::tasks::action_answer(
-        hub,
-        id.to_string(),
-        task_id.to_string(),
-        choice.clone(),
-        vec![],
-        None,
-        origin,
-    )?;
-    hub.crew.audit.record(
-        Some(id),
-        "card_answered",
-        json!({"task_id": task_id, "card": "choose", "choice": choice, "via": "voice",
-               "device": origin, "transcript": clip(transcript)}),
-    );
+    super::handlers::tasks::answer_card(hub, id, task_id, choice.clone(), vec![], None, origin)?;
+    let mut line = json!({"task_id": task_id, "card": "choose", "choice": choice, "via": "voice",
+                          "device": origin, "transcript": clip(transcript)});
+    // On a server with members the line names the person, and they are among the people who steered the task.
+    if hub.crew.members.active() {
+        line["actor"] = super::actor::Actor::of(hub, origin).to_value();
+        super::members::steer(hub, id, task_id, origin);
+    }
+    hub.crew.audit.record(Some(id), "card_answered", line);
     Ok(json!({"verdict": "choice", "choice": choice}))
 }
 

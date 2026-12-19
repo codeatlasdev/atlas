@@ -25,6 +25,8 @@
 	"crew_resources_source_group": "o grupo dele",
 	"crew_resources_source_server": "o servidor",
 	"crew_resources_unavailable_computer": "Indisponível neste computador. Limites de CPU e disco precisam de um servidor Linux que executa crewmates.",
+	"crew_resources_unavailable_detail": "Detalhe: {reason}",
+	"crew_resources_unavailable_one_user": "Este servidor executa todos os crewmates sob um único usuário, então os limites de CPU e disco não podem ser aplicados. Rode atlas crew install nele para dar a cada crewmate o seu usuário e depois defina os limites aqui.",
 	"crew_resources_unavailable_server": "Indisponível neste servidor. Limites de CPU e disco precisam de um servidor Linux preparado com atlas crew install.",
 	"crew_resources_unit_cores": "núcleos",
 	"crew_resources_unit_minutes": "minutos",

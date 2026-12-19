@@ -1,0 +1,307 @@
+<!--
+  The settings page of ONE crew server (#1318): its name, status and version, a switcher when there are several, and
+  the sections in a left nav (the kit's AppSettings). The section names and order are the registry's (`crew-server`);
+  every row keeps its registry id, so search and deep links arrive on the right row. A server that does not answer
+  shows what this computer last read with every control off, and says why once, above the section.
+-->
+<script lang="ts">
+	import { tick, untrack } from "svelte";
+	import { AppSettings, Alert, Button, EmptyState, Select } from "@codeatlasdev/ui";
+	import {
+		ArrowLeft,
+		Bell,
+		Bot,
+		BookOpen,
+		Cpu,
+		Mic,
+		Plug,
+		RotateCw,
+		ServerCog,
+		ShieldCheck,
+		Smartphone,
+	} from "@lucide/svelte";
+	import { ServerUpdate } from "#lib/crew/access/serverUpdate.svelte.ts";
+	import Agents from "#lib/crew/settings/serverPage/Agents.svelte";
+	import DevicesBlock from "#lib/crew/settings/DevicesBlock.svelte";
+	import Frozen from "#lib/crew/settings/serverPage/Frozen.svelte";
+	import Integrations from "#lib/crew/settings/serverPage/Integrations.svelte";
+	import Knowledge from "#lib/crew/settings/serverPage/Knowledge.svelte";
+	import Notifications from "#lib/crew/settings/serverPage/Notifications.svelte";
+	import Overview from "#lib/crew/settings/serverPage/Overview.svelte";
+	import Permissions from "#lib/crew/settings/serverPage/Permissions.svelte";
+	import Resources from "#lib/crew/settings/serverPage/Resources.svelte";
+	import Voice from "#lib/crew/settings/serverPage/Voice.svelte";
+	import { SERVER_SECTIONS, type ServerSection } from "#lib/crew/settings/serverPage/sections.ts";
+	import type { CrewPanel } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
+	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import PageHead from "#lib/settings/PageHead.svelte";
+	import { REGISTRY } from "#lib/settings/index.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { updates } from "#lib/stores/updates.svelte.ts";
+
+	let { panel }: { panel: Extract<CrewPanel, { kind: "settings" }> } = $props();
+
+	// svelte-ignore state_referenced_locally
+	const hostKey = panel.hostKey;
+	const server = $derived(crew.servers.find((h) => h.key === hostKey)!);
+	const name = $derived(crewServerLabel(server.name));
+	const conn = $derived(crew.connOf(server));
+	const online = $derived(conn === "ok");
+	const servers = $derived(crew.servers.filter((h) => h.key !== ""));
+
+	// Made once per page (see ServerRow): it reads the version the header and the Overview row show.
+	const update = new ServerUpdate(hostKey, { app: () => updates.info?.app.version ?? null });
+	$effect(() => {
+		if (online) untrack(() => void update.readVersion());
+	});
+
+	// ─── sections, from the registry ──────────────────────────────────────────────────────────────────────────────
+	const category = REGISTRY.find((c) => c.id === "crew-server")!;
+	const ICONS: Record<ServerSection, typeof Bot> = {
+		overview: ServerCog,
+		permissions: ShieldCheck,
+		agents: Bot,
+		integrations: Plug,
+		notifications: Bell,
+		resources: Cpu,
+		voice: Mic,
+		knowledge: BookOpen,
+		devices: Smartphone,
+	};
+	const tabs = $derived(
+		SERVER_SECTIONS.map((id) => ({
+			value: id,
+			label: category.pages.find((p) => p.id === id)!.label!,
+			icon: ICONS[id],
+		})),
+	);
+	const section = $derived(panel.section);
+	const page = $derived(category.pages.find((p) => p.id === section)!);
+
+	// ─── a server that does not answer ────────────────────────────────────────────────────────────────────────────
+	// What this page showed while the server answered stays (frozen) when it stops; what it never read is not made up.
+	const seen = $state<Record<string, true>>({});
+	/** Bumped each time the server comes back after having dropped: the sections read their values again. */
+	let epoch = $state(0);
+	let dropped = false;
+	$effect(() => {
+		const ok = online;
+		const key = section;
+		untrack(() => {
+			if (ok) {
+				seen[key] = true;
+				if (dropped) {
+					dropped = false;
+					epoch++;
+				}
+			} else if (seen[key]) dropped = true;
+		});
+	});
+	// The sections whose values live in this computer's store show them even when nothing was read from the server.
+	const fromStore = (s: ServerSection) => s === "overview" || s === "permissions";
+	const readable = $derived(online || seen[section] || fromStore(section));
+
+	// ─── deep link: reveal the row a search hit or a link names ───────────────────────────────────────────────────
+	let paneEl = $state<HTMLElement>();
+	$effect(() => {
+		const id = panel.item;
+		if (!id) return;
+		void section;
+		void (async () => {
+			await tick();
+			await new Promise((r) => requestAnimationFrame(r));
+			const row = paneEl?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
+			crewNav.revealed();
+			if (!row) return;
+			row.scrollIntoView({ block: "center", behavior: "smooth" });
+			row.classList.add("flash");
+			setTimeout(() => row.classList.remove("flash"), 1500);
+		})();
+	});
+
+	function keydown(e: KeyboardEvent) {
+		if (e.key === "Escape" && !e.defaultPrevented) crewNav.closePanel();
+	}
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="server-page" aria-label={m.crew_server_page_label({ name })} onkeydown={keydown}>
+	<header class="bar">
+		<Button size="sm" variant="ghost" onclick={() => crewNav.closePanel()}>
+			<ArrowLeft size={14} aria-hidden="true" />
+			{m.common_action_back()}
+		</Button>
+	</header>
+	<div class="head">
+		<div class="ident">
+			<h1>
+				<span class="dot" class:ok={online} aria-hidden="true"></span>
+				{name}
+			</h1>
+			<p class="facts">
+				{conn === "ok"
+					? m.crew_workspace_sidebar_footer_server_online()
+					: conn === "unreachable"
+						? m.crew_workspace_sidebar_footer_server_unreachable()
+						: m.crew_workspace_sidebar_footer_server_connecting()}
+				{#if update.version}· {m.crew_server_page_version({ version: update.version })}{/if}
+				{#if server.paused}· {m.crew_workspace_sidebar_footer_paused()}{/if}
+			</p>
+		</div>
+		{#if servers.length > 1}
+			<div class="switcher">
+				<Select
+					size="sm"
+					label={m.crew_server_page_switch()}
+					hideLabel
+					value={hostKey}
+					options={servers.map((h) => ({ value: h.key, label: crewServerLabel(h.name) }))}
+					onchange={(v) => crewNav.openSettings({ hostKey: v, section })}
+				/>
+			</div>
+		{/if}
+	</div>
+
+	<AppSettings
+		embedded
+		{tabs}
+		activeTab={section}
+		onTabChange={(v) => crewNav.openSettings({ hostKey, section: v })}
+	>
+		{#snippet children()}
+			<div class="pane" bind:this={paneEl}>
+				{#if !online}
+					<Alert
+						severity={conn === "unreachable" ? "warning" : "info"}
+						title={conn === "unreachable"
+							? m.crew_server_page_offline_title({ name })
+							: m.crew_server_page_connecting_title({ name })}
+					>
+						{conn === "unreachable"
+							? m.crew_server_page_offline_hint({
+									reason: server.error ?? m.crew_server_page_offline_no_reason(),
+								})
+							: m.crew_server_page_connecting_hint()}
+						{#if conn === "unreachable"}
+							<Button
+								size="sm"
+								variant="outlined"
+								disabled={server.retrying}
+								onclick={() => void crew.retryServer(hostKey)}
+							>
+								<RotateCw size={13} aria-hidden="true" />
+								{m.common_action_retry()}
+							</Button>
+						{/if}
+					</Alert>
+				{/if}
+
+				<PageHead title={page.label!} description={page.description} />
+
+				{#key `${section}:${epoch}`}
+					{#if !readable}
+						<EmptyState
+							title={m.crew_server_page_not_read_title()}
+							description={m.crew_server_page_not_read_hint({ name })}
+						/>
+					{:else if section === "overview"}
+						<Overview {hostKey} name={server.name} {update} />
+					{:else if section === "permissions"}
+						<Frozen frozen={!online}><Permissions {hostKey} /></Frozen>
+					{:else if section === "agents"}
+						<Frozen frozen={!online}><Agents {hostKey} name={server.name} /></Frozen>
+					{:else if section === "integrations"}
+						<Frozen frozen={!online}><Integrations {hostKey} name={server.name} /></Frozen>
+					{:else if section === "notifications"}
+						<Frozen frozen={!online}><Notifications {hostKey} /></Frozen>
+					{:else if section === "resources"}
+						<Frozen frozen={!online}><Resources {hostKey} /></Frozen>
+					{:else if section === "voice"}
+						<Frozen frozen={!online}><Voice {hostKey} /></Frozen>
+					{:else if section === "knowledge"}
+						<Frozen frozen={!online}><Knowledge {hostKey} /></Frozen>
+					{:else if section === "devices"}
+						<Frozen frozen={!online}><DevicesBlock {hostKey} name={server.name} /></Frozen>
+					{/if}
+				{/key}
+			</div>
+		{/snippet}
+	</AppSettings>
+</section>
+
+<style>
+	.server-page {
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		background: var(--ca-surface-base);
+	}
+	.bar {
+		flex: none;
+		display: flex;
+		align-items: center;
+		padding: 8px 12px 0;
+	}
+	.head {
+		flex: none;
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 4px 28px 14px;
+	}
+	.ident {
+		min-width: 0;
+	}
+	h1 {
+		margin: 0;
+		/* As tall as the switcher beside it, so the name and the control sit on one line. */
+		min-height: 32px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 20px;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+		color: var(--ca-text-primary);
+		overflow-wrap: anywhere;
+	}
+	.dot {
+		flex: none;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--ca-semantic-warning, #e8a33d);
+	}
+	.dot.ok {
+		background: var(--ca-semantic-success, #2f9e44);
+	}
+	.facts {
+		margin: 2px 0 0;
+		font-size: 12.5px;
+		color: var(--ca-text-secondary);
+	}
+	.switcher {
+		flex: none;
+		width: 200px;
+	}
+	.server-page :global(.ca-app-settings) {
+		border-top: 0.5px solid var(--ca-outline-subtle);
+	}
+	/* One reading column, like the Settings dialog: rows keep a comfortable measure on a wide window. */
+	.pane {
+		max-width: 780px;
+		width: 100%;
+		padding: 0 28px;
+		display: flex;
+		flex-direction: column;
+		gap: 22px;
+	}
+	.pane > :global(*) {
+		flex-shrink: 0;
+	}
+</style>

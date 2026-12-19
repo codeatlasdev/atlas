@@ -38,6 +38,7 @@ const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: ServerRow } = await import("./ServerRow.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
+const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { rollbackPoints } = await import("#lib/crew/access/serverUpdate.svelte.ts");
 
 const HOST = "ssh:atlas-crew@srv";
@@ -53,6 +54,7 @@ beforeEach(() => {
 	delete rollbackPoints[HOST];
 });
 afterEach(() => {
+	crewNav.closePanel();
 	done?.();
 	done = undefined;
 	calls.length = 0;
@@ -70,12 +72,24 @@ async function render() {
 	await settle();
 	return target;
 }
+/** The label/value pairs of the status block, in the order shown. */
+const facts = (root: ParentNode) =>
+	Object.fromEntries(
+		[...root.querySelectorAll("[data-testid=crew-server] dt")].map((dt) => [
+			dt.textContent.trim(),
+			dt.nextElementSibling.textContent.replace(/\s+/g, " ").trim(),
+		]),
+	);
 const button = (root: ParentNode, text: string) =>
 	[...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
 
 test("an older server says so, with both versions, and offers the update to this app's version", async () => {
 	const t = await render();
-	expect(t.textContent).toContain("Atlas 1.5.0-alpha.25 · this app 1.5.0-alpha.28");
+	expect(facts(t)).toEqual({
+		"Server version": "1.5.0-alpha.25",
+		"This app": "1.5.0-alpha.28",
+		Status: "Online Update available",
+	});
 	expect(t.textContent).toContain("Update available");
 	expect(button(t, "Update to 1.5.0-alpha.28")).toBeTruthy();
 });
@@ -96,6 +110,7 @@ test("an up to date server has nothing to update; a newer one says to update the
 test("a server that does not report its version is 'Can't read the version', not up to date", async () => {
 	serverVersion = null;
 	const t = await render();
+	expect(facts(t)["Server version"]).toBe("Unknown");
 	expect(t.textContent).toContain("Can't read the version");
 	expect(t.textContent).not.toContain("Up to date");
 });
@@ -104,8 +119,24 @@ test("no admin address: the update is explained and not offered, with a way to s
 	server({ admin: undefined });
 	const t = await render();
 	expect(t.textContent).toContain("Updating needs the admin address");
+	// The row it points to is on another page: the text says where, never "below".
+	expect(t.textContent).not.toContain("below");
+	expect(t.textContent).toContain("Resources page");
 	expect(button(t, "Update to 1.5.0-alpha.28").disabled).toBe(true);
 	expect(button(t, "Set the address")).toBeTruthy();
+});
+
+test("Set the address goes to the browsers row of that server's Resources section", async () => {
+	server({ admin: undefined });
+	const t = await render();
+	button(t, "Set the address").click();
+	await settle();
+	expect(crewNav.panel).toMatchObject({
+		kind: "settings",
+		hostKey: HOST,
+		section: "resources",
+		item: "crew-browsers",
+	});
 });
 
 test("a server that went offline is explained and its update is disabled", async () => {

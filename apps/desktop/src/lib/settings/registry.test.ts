@@ -41,7 +41,8 @@ describe("registry shape", () => {
 				REGISTRY.some((c) => c.cluster === k.id),
 				k.id,
 			).toBe(true);
-		expect(SECTIONS.map((s) => s.id)).toEqual(REGISTRY.map((c) => c.id));
+		// A hidden category (a crew server's own page) has no sidebar entry of this dialog.
+		expect(SECTIONS.map((s) => s.id)).toEqual(REGISTRY.filter((c) => !c.hidden).map((c) => c.id));
 	});
 
 	test("a tabbed category names and describes every tab; a single page has no tab", () => {
@@ -55,6 +56,7 @@ describe("registry shape", () => {
 					expect(p.label, `${c.id}/${p.id}`).toBeTruthy();
 					expect(p.description, `${c.id}/${p.id}`).toMatch(/^[A-Z].*[.]$/);
 				}
+				if (c.hidden) continue;
 				expect(SECTION_TABS[c.id].map((t) => t.id)).toEqual(c.pages.map((p) => p.id));
 			}
 		}
@@ -220,7 +222,9 @@ describe("pages have components, components have pages", () => {
 	// The Svelte map is plain TS, so read it as text: importing every page here would load the whole app.
 	const map = src("components/settings/pageComponents.ts");
 	const keys = [...map.matchAll(/^\s*"?([a-z][a-z/-]*)"?:\s*[A-Z]\w+,?\s*$/gm)].map((m) => m[1]);
-	const want = REGISTRY.flatMap((c) => c.pages.map((p) => (p.id ? `${c.id}/${p.id}` : c.id)));
+	const want = REGISTRY.filter((c) => !c.hidden).flatMap((c) =>
+		c.pages.map((p) => (p.id ? `${c.id}/${p.id}` : c.id)),
+	);
 
 	test("one component per registry page, none extra", () => {
 		expect(keys.sort()).toEqual(want.sort());

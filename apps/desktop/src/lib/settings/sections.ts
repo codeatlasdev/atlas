@@ -13,10 +13,13 @@ export type { SettingsSection, SettingsTab, SettingsTarget } from "./targets.ts"
 /** What this platform has: macOS-only pages and rows are not in the sidebar or the index. */
 const CATEGORIES = forPlatform(REGISTRY, IS_MAC);
 
+/** A section of the Settings dialog: every category but a crew server's page, which the Crew workspace shows. */
+export type DialogSection = Exclude<SettingsSection, "crew-server">;
+
 /** Label and description are getters over the registry's: they follow the display language, never a copy. */
-export const SECTIONS: { id: SettingsSection; label: string; description: string; cluster: string }[] =
-	CATEGORIES.map((c) => ({
-		id: c.id as SettingsSection,
+export const SECTIONS: { id: DialogSection; label: string; description: string; cluster: string }[] =
+	CATEGORIES.filter((c) => !c.hidden).map((c) => ({
+		id: c.id as DialogSection,
 		get label() {
 			return c.label;
 		},
@@ -30,7 +33,7 @@ export const SECTIONS: { id: SettingsSection; label: string; description: string
 export const SECTION_TABS: Partial<
 	Record<SettingsSection, { id: SettingsTab; label: string; description: string }[]>
 > = Object.fromEntries(
-	CATEGORIES.filter((c) => c.pages.length > 1).map((c) => [
+	CATEGORIES.filter((c) => !c.hidden && c.pages.length > 1).map((c) => [
 		c.id,
 		c.pages.map((p) => ({
 			id: p.id!,

@@ -10,17 +10,24 @@
 		SECTIONS,
 		SECTION_TABS,
 		searchSettings,
+		withServers,
 		type SettingEntry,
 		type SettingsTab,
 	} from "#lib/settings/index.ts";
 	import PageHead from "#lib/settings/PageHead.svelte";
+	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { updates as u } from "#lib/stores/updates.svelte.ts";
 	import { PAGE_COMPONENTS, type PageKey } from "./settings/pageComponents.ts";
 	import SearchResults from "./settings/SearchResults.svelte";
 	import SettingsNav from "./settings/SettingsNav.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
-	let results = $derived(searchSettings(u.query));
+	// A crew server's settings are a page of the Crew workspace, once per server: with several the hit is listed per server.
+	const crewServers = $derived(
+		crew.servers.filter((h) => h.key !== "").map((h) => ({ key: h.key, name: crewServerLabel(h.name) })),
+	);
+	let results = $derived(withServers(searchSettings(u.query), crewServers));
 	let searching = $derived(u.query.trim() !== "");
 	let paneEl: HTMLDivElement | undefined = $state();
 
@@ -67,7 +74,10 @@
 					<SearchResults
 						{results}
 						query={u.query}
-						onpick={(e: SettingEntry) => u.select({ ...e, item: e.id })}
+						onpick={(e: SettingEntry) =>
+							e.section === "crew-server"
+								? u.openCrewServer({ hostKey: e.server?.key, section: e.tab, item: e.id })
+								: u.select({ ...e, item: e.id })}
 					/>
 				{:else}
 					<PageHead title={section.label} description={section.description} />

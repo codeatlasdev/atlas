@@ -58,7 +58,11 @@
 		"crew.trigger.not_found",
 		"crew.trigger.disabled",
 		"crew.trigger.held",
-		"crew.trigger.skipped"
+		"crew.trigger.skipped",
+		"crew.member.forbidden",
+		"crew.member.unknown",
+		"crew.member.not_found",
+		"crew.member.owner_fixed"
 	],
 	"errors": [
 		{
@@ -530,6 +534,45 @@
 			},
 			"code": "crew.trigger.skipped",
 			"message": "the automation did not start: cooldown"
+		},
+		{
+			"args": {
+				"ability": "secrets",
+				"needs": "owner",
+				"role": "viewer"
+			},
+			"code": "crew.member.forbidden",
+			"message": "only the owner can manage secrets: your role on this crew is viewer"
+		},
+		{
+			"args": {
+				"ability": "task",
+				"needs": "operator",
+				"role": "viewer"
+			},
+			"code": "crew.member.forbidden",
+			"message": "to send or cancel tasks you need the operator role: yours on this crew is viewer"
+		},
+		{
+			"args": {
+				"member": "m-1a2b3c4d"
+			},
+			"code": "crew.member.unknown",
+			"message": "this device belongs to a member this crew no longer has: the owner has to assign it again"
+		},
+		{
+			"args": {
+				"id": "m-1a2b3c4d"
+			},
+			"code": "crew.member.not_found",
+			"message": "member m-1a2b3c4d not found"
+		},
+		{
+			"args": {
+				"what": "role"
+			},
+			"code": "crew.member.owner_fixed",
+			"message": "the owner's role cannot be changed: a crew has one owner"
 		}
 	]
 }

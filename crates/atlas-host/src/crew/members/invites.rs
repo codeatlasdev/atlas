@@ -379,6 +379,11 @@ pub(crate) fn invalid() -> Coded {
 }
 
 fn ended_failure(hub: &Hub, state: State) -> Coded {
+    ended_coded(state, ended_args(hub))
+}
+
+/// The refusal of an invite that is over (`state`), with `args` (`server`, `owner?`).
+pub(crate) fn ended_coded(state: State, args: Value) -> Coded {
     let (code, why) = match state {
         State::Expired => (EXPIRED, "has expired"),
         State::Redeemed => (USED, "was already used"),
@@ -388,13 +393,13 @@ fn ended_failure(hub: &Hub, state: State) -> Coded {
     };
     Coded::new(
         code,
-        ended_args(hub),
+        args,
         format!("this invite {why}: ask the owner for a new one"),
     )
 }
 
 /// `crew.invite.not_found`.
-fn not_found(id: &str) -> Coded {
+pub(crate) fn not_found(id: &str) -> Coded {
     Coded::new(
         NOT_FOUND,
         json!({"id": id}),
@@ -403,7 +408,7 @@ fn not_found(id: &str) -> Coded {
 }
 
 /// `crew.invite.not_pending`: an invite that was used, revoked or has expired cannot be revoked or renewed.
-fn not_pending(id: &str, state: State) -> Coded {
+pub(crate) fn not_pending(id: &str, state: State) -> Coded {
     Coded::new(
         NOT_PENDING,
         json!({"id": id, "state": state.name()}),
@@ -411,7 +416,7 @@ fn not_pending(id: &str, state: State) -> Coded {
     )
 }
 
-fn github_failure(login: &str, why: &str) -> Coded {
+pub(crate) fn github_failure(login: &str, why: &str) -> Coded {
     Coded::new(
         GITHUB,
         json!({"login": login, "why": why}),

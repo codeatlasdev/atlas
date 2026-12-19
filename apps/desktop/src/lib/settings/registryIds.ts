@@ -533,8 +533,16 @@ export const IDS = [
 			},
 			{
 				id: "notifications",
-				files: ["crew/settings/serverPage/Notifications.svelte", "crew/settings/DigestRow.svelte"],
-				groups: [{ items: [{ id: "crew-digest" }] }],
+				files: [
+					"crew/settings/serverPage/Notifications.svelte",
+					"crew/settings/serverPage/EscalationRow.svelte",
+					"crew/settings/serverPage/QuietHoursRow.svelte",
+					"crew/settings/DigestRow.svelte",
+				],
+				groups: [
+					{ items: [{ id: "crew-escalation" }, { id: "crew-quiet-hours" }] },
+					{ items: [{ id: "crew-digest" }] },
+				],
 			},
 			{
 				id: "resources",

@@ -983,8 +983,8 @@ impl Mobile {
         self.touch(node);
     }
 
-    /// A device seen at `at`, for a test that needs a last-active time it cannot wait for.
-    #[cfg(test)]
+    /// A device seen at `at`, for a test that needs a last-active time it cannot wait for (the members tests are unix-only).
+    #[cfg(all(test, unix))]
     pub(crate) fn mark_seen(&self, node: &str, at: u64) {
         let mut all = self.devices.lock();
         if let Some(d) = all.iter_mut().find(|d| d.node_id == node) {

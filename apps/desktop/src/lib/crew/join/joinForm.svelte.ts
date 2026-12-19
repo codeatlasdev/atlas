@@ -12,6 +12,8 @@ import {
 	type InputKind,
 	type JoinFailure,
 } from "#lib/crew/join/join.ts";
+import { isInviteInput } from "#lib/crew/invite/invite.ts";
+import { joinSheet } from "#lib/crew/invite/joinSheet.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 
 export class JoinForm {
@@ -27,13 +29,13 @@ export class JoinForm {
 
 	readonly kind = $derived<InputKind>(inputKind(this.input));
 	/** The server id field shows for a bare code. */
-	readonly needsNode = $derived(this.kind === "code");
+	readonly needsNode = $derived(this.kind === "code" || this.kind === "invite_code");
 
 	/** Why Join is off, or "" when it is on. */
 	readonly reason = $derived.by(() => {
 		if (this.kind === "empty") return m.crew_join_reason_empty();
 		if (this.kind === "other") return m.crew_join_reason_unknown();
-		if (this.kind === "code" && this.node.trim() === "") return m.crew_join_reason_server();
+		if (this.needsNode && this.node.trim() === "") return m.crew_join_reason_server();
 		return "";
 	});
 	readonly canSubmit = $derived(!this.busy && this.reason === "");
@@ -45,6 +47,11 @@ export class JoinForm {
 
 	submit = async () => {
 		if (!this.canSubmit) return;
+		// An invite is read and joined on its own sheet (what the role allows, a display name), not by this form.
+		if (isInviteInput(this.input) || this.kind === "invite_code") {
+			joinSheet.show(this.input, this.ondone, this.needsNode ? this.node : undefined);
+			return;
+		}
 		this.busy = true;
 		this.failure = null;
 		try {

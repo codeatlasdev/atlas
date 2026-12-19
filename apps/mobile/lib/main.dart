@@ -19,6 +19,8 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/list/crew_screen.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/core/protocol/invite_link.dart';
+import 'package:atlas_mobile/features/crew/invite/join_invite.dart';
 import 'package:atlas_mobile/features/crew/org/org_screen.dart';
 import 'package:atlas_mobile/features/crew/run/attention_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
@@ -87,6 +89,26 @@ GoRouter buildRouter() {
         path: '/pair',
         pageBuilder: (context, state) =>
             routePage(context, state, const PairScreen()),
+      ),
+      // An invite link (#1313): the app's scheme arrives as `atlas://crew/join?node=…&invite=…` (the router sees `/join?…`),
+      // the scanner pushes `/join?link=<the whole link>`.
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/join',
+        pageBuilder: (context, state) {
+          final q = state.uri.queryParameters;
+          InviteLink? link;
+          try {
+            link = InviteLink.parse(q['link'] ?? 'atlas://crew/join?${state.uri.query}');
+          } on FormatException {
+            link = null;
+          }
+          return routePage(
+            context,
+            state,
+            link == null ? const PairScreen() : JoinInviteScreen(link: link),
+          );
+        },
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,

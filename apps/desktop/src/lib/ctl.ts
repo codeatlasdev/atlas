@@ -434,9 +434,37 @@ async function drainOpenRequests() {
 	}
 }
 
+/**
+ * An invite link a launch or the system handed over (`atlas://crew/join?...`, #1313): the join sheet reads it. The sheet
+ * and the crew code behind it load on the first one.
+ */
+async function drainInviteLinks() {
+	const links = await invoke<string[]>("invite_links_pending");
+	if (!links.length) return;
+	const { joinSheet } = await import("#lib/crew/invite/joinSheet.svelte.ts");
+	// Several links at once is one person pressing a link twice: the last one is the one they want.
+	joinSheet.show(links[links.length - 1]);
+}
+
+/** An invite that waited for an update (the sheet said so) opens again once this version runs. */
+async function resumeInvite() {
+	let pending: string | null = null;
+	try {
+		pending = localStorage.getItem("atlas.invite.pending");
+	} catch {
+		return;
+	}
+	if (!pending) return;
+	const { joinSheet } = await import("#lib/crew/invite/joinSheet.svelte.ts");
+	joinSheet.resume();
+}
+
 /** Serve `atlas wt|term|browser|file|project|path` requests forwarded by ctl.rs, and path opens from launches. */
 export async function startCtl() {
 	const stopOpen = await listen("open://request", () => void drainOpenRequests());
+	const stopInvite = await listen("open://invite", () => void drainInviteLinks().catch(() => {}));
+	void drainInviteLinks().catch(() => {});
+	void resumeInvite().catch(() => {});
 	// A cold start queued its path before the page existed.
 	void drainOpenRequests().catch(() => {});
 	const stopCtl = await listen<{ id: number; cmd: string; args: Args }>("ctl://request", async (e) => {
@@ -452,6 +480,7 @@ export async function startCtl() {
 	});
 	return () => {
 		stopOpen();
+		stopInvite();
 		stopCtl();
 	};
 }

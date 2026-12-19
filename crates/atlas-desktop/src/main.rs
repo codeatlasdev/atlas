@@ -192,6 +192,7 @@ macro_rules! handlers {
             cmds::project_init,
             cmds::project_save_config,
             open_path::open_pending,
+            open_path::invite_links_pending,
             loose_fs::loose_stat,
             loose_fs::loose_read,
             loose_fs::loose_write,
@@ -287,6 +288,8 @@ macro_rules! handlers {
             crew::crew_servers_set_admin,
             crew::crew_servers_set_node,
             crew_iroh::crew_servers_join,
+            crew_iroh::crew_invite_preview,
+            crew_iroh::crew_invite_join,
             crew_iroh::crew_servers_device,
             crew_iroh::crew_servers_take_removed,
             crew::crew_server_install,
@@ -689,6 +692,7 @@ fn main() {
                 app,
                 open_path::paths_from_argv(&argv, std::path::Path::new(&cwd)),
             );
+            open_path::open_links(app, open_path::links_from_argv(&argv));
             show_main(app)
         }))
     } else {
@@ -746,6 +750,7 @@ fn main() {
             app.manage(std::sync::Arc::new(ctl::Ctl::default()));
             app.manage(agent::send::Sends::default());
             app.manage(open_path::Pending::default());
+            app.manage(open_path::Links::default());
             app.manage(voice::Voice::new(&handle));
             app.manage(speech::Speech::new(&handle));
             // `atlas-desktop <path>` on a cold start: the page opens it once its stores are loaded.
@@ -755,6 +760,11 @@ fn main() {
                     &std::env::args().collect::<Vec<_>>(),
                     &std::env::current_dir().unwrap_or_default(),
                 ),
+            );
+            // The same for an invite link (`atlas://crew/join?...`): the page shows the join sheet.
+            open_path::open_links(
+                &handle,
+                open_path::links_from_argv(&std::env::args().collect::<Vec<_>>()),
             );
             ctl::start(&handle);
             app.manage(std::sync::Arc::new(remote::Remotes::default()));
@@ -871,6 +881,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &ev {
                 open_path::open(app, open_path::paths_from_urls(urls));
+                open_path::open_links(app, open_path::links_from_urls(urls));
             }
             // An exit the user did not ask for (the last window going away) is held while the tray can reopen the
             // app; an explicit `exit(code)` (tray Quit, ⌘Q, the updater's restart) always goes through.

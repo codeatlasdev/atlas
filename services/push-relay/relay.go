@@ -40,6 +40,7 @@ var kindBody = map[string]string{
 	"needs_you":       "A crewmate needs you",
 	"budget":          "A crewmate hit its budget",
 	"digest":          "Your crew has a summary",
+	"member_joined":   "Someone joined your crew",
 	"agent_done":      "An agent finished",
 	"agent_needs_you": "An agent needs you",
 }

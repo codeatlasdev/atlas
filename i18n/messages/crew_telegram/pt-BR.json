@@ -89,6 +89,7 @@
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",
+	"crew_telegram_member_joined": "{name} entrou em {server} como {role}",
 	"crew_telegram_more_held": "{text}\n\nE mais {others} do mesmo tipo, retidas pelo horário silencioso.",
 	"crew_telegram_more_in_window": [
 		{
@@ -123,6 +124,8 @@
 	"crew_telegram_refusal_gone": "Esta tarefa não está mais esperando.",
 	"crew_telegram_refusal_overridden": "Trabalho aceito mesmo assim.",
 	"crew_telegram_refusal_retrying": "Nova tentativa com os motivos.",
+	"crew_telegram_role_operator": "operador",
+	"crew_telegram_role_viewer": "visualizador",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",
 	"crew_telegram_task_failed": "{name}: tarefa com falha: {error}",

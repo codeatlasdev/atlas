@@ -1,0 +1,14 @@
+{
+	"cmd_crew_invite_bad_expiry": "Error of `atlas crew invite --expires` for a value that is not a time within 1 minute to 7 days. {value} what was typed.",
+	"cmd_crew_invite_code": "Label of the invite code line in `atlas crew invite`.",
+	"cmd_crew_invite_link": "Label of the invite link line in `atlas crew invite`.",
+	"cmd_crew_invite_list_lasts": "Column of the pending invites list. {span} such as 24 h.",
+	"cmd_crew_invite_list_none": "Output of `atlas crew invites` when nothing is pending.",
+	"cmd_crew_invite_list_revoked": "Output of `atlas crew invites --revoke`. {id} the invite id.",
+	"cmd_crew_invite_list_state_locked": "State column of the pending invites list for a locked invite.",
+	"cmd_crew_invite_list_state_pending": "State column of the pending invites list.",
+	"cmd_crew_invite_made": "First line of `atlas crew invite` when no name was given. Placeholders as cmd_crew_invite_made_named.",
+	"cmd_crew_invite_made_named": "First line of `atlas crew invite`. {id} the invite id, {name} the person, {role} the role word, {expires} a span such as 24 h.",
+	"cmd_crew_invite_server_id": "Label of the server id line in `atlas crew invite`: it goes with the code when joining without the link.",
+	"cmd_crew_invite_single_use": "Closing line of `atlas crew invite`."
+}

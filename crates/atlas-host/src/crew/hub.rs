@@ -346,6 +346,7 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        super::members::invites::start(hub.clone());
         super::digest::job::start(hub.clone());
         self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {

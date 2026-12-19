@@ -329,7 +329,7 @@ pub(super) fn register_turn(dir: &Path, task: &str) {
     }
 }
 
-pub(super) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
+pub(crate) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
     for _ in 0..200 {
         let found = crate::crew::hub::TEST_HUBS
             .lock()

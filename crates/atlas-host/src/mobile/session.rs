@@ -18,6 +18,9 @@ use crate::server::{Hub, LongLine, read_line};
 pub(super) static TEST_PAUSE_AFTER_PAIR_REPLY: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
+/// The requests a connection that is not paired may send before it is: a preview, then the redemption (or a pairing).
+const MAX_UNPAIRED_REQUESTS: u32 = 4;
+
 pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     let node = conn.remote_id().to_string();
     let Ok((send, recv)) = conn.accept_bi().await else {
@@ -29,24 +32,69 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
     let m = hub.mobile.clone();
 
     if m.device(&node).is_none() {
-        let line = read_line(&mut lines, LongLine::Close)
-            .await
-            .unwrap_or_default();
-        let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-        let id = v["id"].as_u64().unwrap_or(0);
-        let res = if v["cmd"] == "pair" {
-            m.pair(
-                &node,
-                v["args"]["code"].as_str().unwrap_or_default(),
-                v["args"]["name"].as_str().unwrap_or("phone"),
-                v["args"]["kind"].as_str(),
-            )
-            .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
-        } else {
-            Err("not paired".into())
+        // A device with no pairing may preview an invite before it redeems it (the join sheet shows the server, the role
+        // and what it can do first), so it gets a few requests; anything that does not pair it ends the connection.
+        let mut asked = 0;
+        let (id, res, how) = loop {
+            if asked >= MAX_UNPAIRED_REQUESTS {
+                break (0, Err("not paired".into()), "pair");
+            }
+            let line = read_line(&mut lines, LongLine::Close)
+                .await
+                .unwrap_or_default();
+            let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            let id = v["id"].as_u64().unwrap_or(0);
+            let a = &v["args"];
+            asked += 1;
+            let res: Result<Value, protocol::Failure> = match v["cmd"].as_str() {
+                Some("pair") => m
+                    .pair(
+                        &node,
+                        a["code"].as_str().unwrap_or_default(),
+                        a["name"].as_str().unwrap_or("phone"),
+                        a["kind"].as_str(),
+                    )
+                    .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
+                    .map_err(Into::into),
+                Some("invite_preview") => {
+                    let r = crate::crew::members::invites::preview(
+                        &hub,
+                        a["invite"].as_str().unwrap_or_default(),
+                    );
+                    if r.is_ok() {
+                        let _ = tx.force(protocol::reply_failure(id, r));
+                        continue;
+                    }
+                    r
+                }
+                Some("invite_redeem") => crate::crew::members::invites::redeem(
+                    &hub,
+                    &node,
+                    crate::crew::members::invites::Join {
+                        token: a["invite"].as_str().unwrap_or_default(),
+                        name: a["name"].as_str().unwrap_or_default(),
+                        device: a["device"].as_str().unwrap_or_default(),
+                        kind: a["kind"].as_str(),
+                        github: a["github"].as_str(),
+                    },
+                )
+                .await
+                .map(|mut d| {
+                    d["hostname"] = json!(crate::server::hostname());
+                    d
+                }),
+                _ => Err("not paired".into()),
+            };
+            let how = if v["cmd"] == "invite_redeem" {
+                "invite_redeem"
+            } else {
+                "pair"
+            };
+            break (id, res, how);
         };
-        if res.is_err() {
-            let _ = tx.force(protocol::reply(id, res));
+        let res_ok = res.is_ok();
+        if !res_ok {
+            let _ = tx.force(protocol::reply_failure(id, res));
             drop(tx);
             if let Ok(mut send) = writer.await {
                 let _ = send.finish();
@@ -56,11 +104,11 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             conn.close(2u32.into(), b"not paired");
             return;
         }
-        m.audit(&node, "pair", &json!({}));
+        m.audit(&node, how, &json!({}));
         // Connected BEFORE the phone reads "paired": a permission prompt that arrives right after its pairing is
         // held for it, instead of answered `null` in the gap between the reply and `track`.
         m.track(&node, &conn);
-        let _ = tx.force(protocol::reply(id, res));
+        let _ = tx.force(protocol::reply_failure(id, res));
         #[cfg(test)]
         {
             let ms = TEST_PAUSE_AFTER_PAIR_REPLY.load(std::sync::atomic::Ordering::SeqCst);

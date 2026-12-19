@@ -1,0 +1,16 @@
+{
+  "pt-BR": {
+    "cmd_crew_invite_bad_expiry": "4582b2d5bcee",
+    "cmd_crew_invite_code": "39d73d8014fa",
+    "cmd_crew_invite_link": "ba77c0610a63",
+    "cmd_crew_invite_list_lasts": "fb0c9ff4a247",
+    "cmd_crew_invite_list_none": "847323b96494",
+    "cmd_crew_invite_list_revoked": "74daebb85824",
+    "cmd_crew_invite_list_state_locked": "6088c530bf0d",
+    "cmd_crew_invite_list_state_pending": "12adac54ac6f",
+    "cmd_crew_invite_made": "f8453f4ad347",
+    "cmd_crew_invite_made_named": "cab4c2e8ee59",
+    "cmd_crew_invite_server_id": "172fe8f21978",
+    "cmd_crew_invite_single_use": "14a84adbe2a9"
+  }
+}

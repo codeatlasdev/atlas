@@ -293,6 +293,33 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		}
 		case "crew.member.unknown":
 			return m.hostd_wire_member_unknown();
+		case "crew.invite.invalid":
+			return m.hostd_wire_invite_invalid();
+		case "crew.invite.expired":
+			return s("owner")
+				? m.hostd_wire_invite_expired_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_expired();
+		case "crew.invite.used":
+			return s("owner") ? m.hostd_wire_invite_used_owner({ owner: s("owner")! }) : m.hostd_wire_invite_used();
+		case "crew.invite.revoked":
+			return s("owner")
+				? m.hostd_wire_invite_revoked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_revoked();
+		case "crew.invite.locked":
+			return s("owner")
+				? m.hostd_wire_invite_locked_owner({ owner: s("owner")! })
+				: m.hostd_wire_invite_locked();
+		case "crew.invite.not_found":
+			return m.hostd_wire_invite_not_found();
+		case "crew.invite.not_pending":
+			return m.hostd_wire_invite_not_pending();
+		case "crew.invite.github": {
+			const login = s("login");
+			if (login === undefined) return undefined;
+			return s("why") === "unknown"
+				? m.hostd_wire_invite_github_unknown({ login })
+				: m.hostd_wire_invite_github_unreachable({ login });
+		}
 		case "crew.member.not_found":
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
@@ -330,7 +357,7 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 }
 
 /** A role of a crew server's member in words (`member_list.roles`); `undefined` for one this app does not know. */
-function memberRole(role: string | undefined): string | undefined {
+export function memberRole(role: string | undefined): string | undefined {
 	switch (role) {
 		case "owner":
 			return m.hostd_member_role_owner();
@@ -344,7 +371,7 @@ function memberRole(role: string | undefined): string | undefined {
 }
 
 /** What an ability of `member_list.abilities` lets a role do, worded to follow "To". */
-function memberAbility(ability: string | undefined): string | undefined {
+export function memberAbility(ability: string | undefined): string | undefined {
 	switch (ability) {
 		case "see":
 			return m.hostd_member_ability_see();

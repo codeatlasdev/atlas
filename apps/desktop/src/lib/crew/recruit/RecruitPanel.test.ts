@@ -26,7 +26,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-await (await import("../../../../test/uiKit.ts")).useRealKit("Button", "Dialog");
+await (await import("../../../../test/uiKit.ts")).useRealKit("Button", "Dialog", "ChipGroup", "RadioGroup");
 Element.prototype.animate = () => ({
 	cancel() {},
 	finish() {},

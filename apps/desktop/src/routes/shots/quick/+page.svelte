@@ -5,6 +5,7 @@
 	// `shots_quick_*`, `shots_pin_open`, `shots_gif_*`). Keyboard: Esc closes a GIF sheet, then a pending Discard
 	// confirmation, then the newest card (the reducer decides). The stack is pointer-driven, but buttons keep
 	// `:focus-visible` rings for the keyboard. A card is a capture or a text read from an image (OCR).
+	import { RadioGroup } from "@codeatlasdev/ui";
 	import { invoke } from "@tauri-apps/api/core";
 	import { listen } from "@tauri-apps/api/event";
 	import {
@@ -314,20 +315,14 @@
 				{#if c.sheet === "gif"}
 					<div class="sheet" role="group" aria-label={m.capture_quick_page_make_gif()}>
 						{#if presets.length > 0}
-							<div class="presets" role="radiogroup" aria-label={m.capture_quick_page_gif_quality()}>
-								{#each presets as p (p.id)}
-									<label class="preset">
-										<input
-											type="radio"
-											name="gif-preset"
-											value={p.id}
-											bind:group={preset}
-											disabled={exporting}
-										/>
-										<span>{p.label}</span>
-									</label>
-								{/each}
-							</div>
+							<RadioGroup
+								class="presets"
+								orientation="horizontal"
+								aria-label={m.capture_quick_page_gif_quality()}
+								bind:value={preset}
+								disabled={exporting}
+								items={presets.map((p) => ({ value: p.id, label: p.label }))}
+							/>
 						{/if}
 						<p class="est" aria-live="polite">
 							{estimateText || (presets.length > 0 && !sheetError ? m.capture_quick_page_estimating() : "")}
@@ -624,8 +619,7 @@
 	}
 	.btn:focus-visible,
 	.item:focus-visible,
-	.confirm:focus-visible,
-	.preset:has(input:focus-visible) {
+	.confirm:focus-visible {
 		outline: 2px solid var(--ca-accent, #3b82f6);
 		outline-offset: 1px;
 	}
@@ -690,19 +684,6 @@
 		flex-direction: column;
 		gap: 4px;
 		min-height: 0;
-	}
-	.presets {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 6px;
-	}
-	.preset {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		padding: 2px 4px;
-		border-radius: 5px;
-		cursor: pointer;
 	}
 	.est {
 		display: flex;

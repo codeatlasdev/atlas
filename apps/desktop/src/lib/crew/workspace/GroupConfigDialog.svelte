@@ -5,7 +5,7 @@
 	 * created in the group starts from. Instructions and defaults are saved with the button, a secret on its own
 	 * row. Existing members keep their own settings: the defaults only apply to a crewmate created later.
 	 */
-	import { Button, Dialog, TextField, toast } from "@codeatlasdev/ui";
+	import { Button, Dialog, Select, TextField, toast } from "@codeatlasdev/ui";
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
@@ -264,27 +264,39 @@
 		<section>
 			<h4>{m.crew_group_config_defaults()}</h4>
 			<p class="hint">{m.crew_group_config_defaults_hint()}</p>
-			<label class="row">
+			<div class="row">
 				<span>{m.crew_permission_settings_mode()}</span>
-				<select class="field compact" bind:value={mode}>
-					<option value="">{m.crew_group_config_default_none()}</option>
-					<option value="ask">{m.crew_permission_mode_ask()}</option>
-					<option value="edits">{m.crew_permission_mode_edits()}</option>
-					<option value="bypass">{m.crew_permission_mode_bypass()}</option>
-					{#if crew.policyOf(hostKey).allow_full_bypass || mode === "full"}
-						<option value="full">{m.fullbypass_mode_name()}</option>
-					{/if}
-				</select>
-			</label>
-			<label class="row">
+				<Select
+					size="sm"
+					width="220px"
+					hideLabel
+					label={m.crew_permission_settings_mode()}
+					bind:value={mode}
+					options={[
+						{ value: "", label: m.crew_group_config_default_none() },
+						{ value: "ask", label: m.crew_permission_mode_ask() },
+						{ value: "edits", label: m.crew_permission_mode_edits() },
+						{ value: "bypass", label: m.crew_permission_mode_bypass() },
+						...(crew.policyOf(hostKey).allow_full_bypass || mode === "full"
+							? [{ value: "full", label: m.fullbypass_mode_name() }]
+							: []),
+					]}
+				/>
+			</div>
+			<div class="row">
 				<span>{m.crew_group_config_engine()}</span>
-				<select class="field compact" bind:value={engineKind}>
-					<option value="">{m.crew_group_config_default_none()}</option>
-					{#each BUILTIN_AGENTS as a (a.id)}
-						<option value={a.id}>{a.label}</option>
-					{/each}
-				</select>
-			</label>
+				<Select
+					size="sm"
+					width="220px"
+					hideLabel
+					label={m.crew_group_config_engine()}
+					bind:value={engineKind}
+					options={[
+						{ value: "", label: m.crew_group_config_default_none() },
+						...BUILTIN_AGENTS.map((a) => ({ value: a.id, label: a.label })),
+					]}
+				/>
+			</div>
 			<label class="row">
 				<span>{m.crew_group_config_model()}</span>
 				<input class="field compact" bind:value={model} disabled={!engineKind} autocomplete="off" />
@@ -314,7 +326,10 @@
 		display: flex;
 		flex-direction: column;
 		gap: 22px;
-		width: min(560px, 86vw);
+		/* The dialog is 480 px wide (kit `md`): a fixed 560 px body ran 100 px past its right edge. */
+		width: 100%;
+		max-width: 560px;
+		box-sizing: border-box;
 		max-height: 70vh;
 		overflow-y: auto;
 		padding: 2px 4px;
@@ -358,6 +373,9 @@
 	.field.compact {
 		width: 220px;
 		flex: none;
+		/* As tall as the small kit Selects in the rows around it. */
+		height: var(--ca-control-height-sm);
+		padding-block: 0;
 	}
 	.field[aria-invalid="true"] {
 		border-color: var(--ca-semantic-danger, var(--ca-semantic-warning));

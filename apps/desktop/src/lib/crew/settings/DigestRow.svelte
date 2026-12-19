@@ -121,21 +121,24 @@
 					onchange={(v) => void choose(v as Preset | "off")}
 				/>
 			</div>
-			<div class="at">
-				<TimeField
-					size="sm"
-					label={m.crew_digest_time()}
-					hideLabel
-					locale={appLocale()}
-					value={timeValue}
-					disabled={busy || current === "off"}
-					onchange={(v) => {
-						if (!v) return;
-						time = `${String(v.hour).padStart(2, "0")}:${String(v.minute).padStart(2, "0")}`;
-						if (current !== "off") void choose(current);
-					}}
-				/>
-			</div>
+			<!-- Off has no time of day: the field is not drawn rather than shown disabled. -->
+			{#if current !== "off"}
+				<div class="at">
+					<TimeField
+						size="sm"
+						label={m.crew_digest_time()}
+						hideLabel
+						locale={appLocale()}
+						value={timeValue}
+						disabled={busy}
+						onchange={(v) => {
+							if (!v) return;
+							time = `${String(v.hour).padStart(2, "0")}:${String(v.minute).padStart(2, "0")}`;
+							void choose(current);
+						}}
+					/>
+				</div>
+			{/if}
 		</div>
 		{#snippet below()}
 			{#if config?.error}
@@ -182,7 +185,7 @@
 		width: 160px;
 	}
 	.at {
-		width: 130px;
+		min-width: 150px;
 	}
 	.controls {
 		display: flex;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
+	import { Checkbox, DropdownMenu, DropdownMenuItem, Select, toast } from "@codeatlasdev/ui";
 	import { Plus, Minus, Send, RefreshCw } from "@lucide/svelte";
 	import { git, errText, type FileDiff, type DiffHunk } from "#lib/api.ts";
 	import { hunkPatch, reviewPrompt } from "#lib/review.ts";
@@ -172,30 +172,48 @@
 	{:else}
 		{#if !only}
 			<div class="toolbar">
-				<select bind:value={curMode}>
-					<option value="base">
-						{base ? m.git_diff_view_vs_base_ref({ base }) : m.git_diff_view_vs_base()}
-					</option>
-					<option value="working">{m.git_diff_view_unstaged()}</option>
-					<option value="staged">{m.git_diff_view_staged()}</option>
-				</select>
+				<Select
+					size="sm"
+					width="auto"
+					hideLabel
+					label={m.git_diff_view_compare()}
+					bind:value={curMode}
+					options={[
+						{
+							value: "base",
+							label: base ? m.git_diff_view_vs_base_ref({ base }) : m.git_diff_view_vs_base(),
+						},
+						{ value: "working", label: m.git_diff_view_unstaged() },
+						{ value: "staged", label: m.git_diff_view_staged() },
+					]}
+				/>
 				{#if curMode === "base"}
-					<select bind:value={baseRef}>
-						<option value="">{m.git_diff_view_branch_base()}</option>
-						<option value="HEAD">{m.git_diff_view_head()}</option>
-						{#each commits as c (c)}<option value={c.split(" ")[0]}>{c}</option>{/each}
-					</select>
+					<Select
+						size="sm"
+						width="auto"
+						hideLabel
+						label={m.git_diff_view_compare_base()}
+						bind:value={baseRef}
+						options={[
+							{ value: "", label: m.git_diff_view_branch_base() },
+							{ value: "HEAD", label: m.git_diff_view_head() },
+							...commits.map((c) => ({ value: c.split(" ")[0], label: c })),
+						]}
+					/>
 				{/if}
-				<select
-					aria-label={m.git_diff_view_diff_layout()}
+				<Select
+					size="sm"
+					width="auto"
+					hideLabel
+					label={m.git_diff_view_diff_layout()}
 					value={view}
-					onchange={(e) =>
-						savePref("diff", { view: e.currentTarget.value === "split" ? "split" : "unified" })}
-				>
-					<option value="unified">{m.git_diff_view_unified()}</option>
-					<option value="split">{m.git_diff_view_split()}</option>
-				</select>
-				<label><input type="checkbox" bind:checked={wrap} /> {m.git_diff_view_wrap()}</label>
+					options={[
+						{ value: "unified", label: m.git_diff_view_unified() },
+						{ value: "split", label: m.git_diff_view_split() },
+					]}
+					onchange={(v) => savePref("diff", { view: v === "split" ? "split" : "unified" })}
+				/>
+				<Checkbox bind:checked={wrap} label={m.git_diff_view_wrap()} />
 				<button title={m.git_diff_view_refresh()} onclick={load}><RefreshCw size={12} /></button>
 				<span class="spacer"></span>
 				{#if open.length}
@@ -326,11 +344,6 @@
 		gap: 8px;
 		padding: 6px 10px;
 		border-bottom: 0.5px solid var(--ca-outline-subtle);
-	}
-	.toolbar select,
-	.toolbar label {
-		font: inherit;
-		font-size: 12px;
 	}
 	.toolbar button {
 		border: 0;

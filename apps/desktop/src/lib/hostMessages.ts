@@ -13,6 +13,7 @@
 import type { Wire } from "#lib/hostText.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
+import { scopeWords } from "#lib/crew/join/join.ts";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
@@ -296,6 +297,11 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
 			return m.hostd_wire_member_owner_fixed();
+		case "device.forbidden": {
+			// A device paired over iroh asked for what its scopes do not include: the sentence names what is missing.
+			const scope = s("scope");
+			return scope === undefined ? undefined : m.crew_join_scope_missing({ scope: scopeWords(scope) });
+		}
 		case "crew.trigger.not_found":
 			return m.hostd_wire_trigger_not_found();
 		case "crew.trigger.disabled":

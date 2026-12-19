@@ -26,6 +26,7 @@
 	import type { ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	interface Props {
@@ -90,7 +91,9 @@
 	 */
 	const headline = $derived(omitted ? null : approvalHeadline(pa.tool_name ?? "", pa.tool_input));
 	const failed = $derived(loadError?.req === pa.req ? loadError : undefined);
-	const canAllow = $derived(!omitted || full !== undefined);
+	/** Why nothing can be answered here: this computer's device on the server may not answer approvals (`null`: it may). */
+	const noApprove = $derived(crew.scopeReason(hostKey, "approve"));
+	const canAllow = $derived((!omitted || full !== undefined) && noApprove === null);
 	/**
 	 * Only the transcript leaves (`agent_approve_voice`). A verdict that decided closes the prompt; a `comment`
 	 * becomes the note for the person to confirm with a tap; anything else says why and decides nothing.
@@ -106,6 +109,7 @@
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
 		// Only an Allow of an input that is on screen names its digest: hostd refuses one that does not.
+		noApprove === null &&
 		onanswer(
 			pa.pane_key,
 			pa.req,
@@ -220,6 +224,7 @@
 				<VoiceMic session={voice} unsupported={!!voiceStatus.loaded[hostKey] && !voiceStatus.of(hostKey)} />
 			</div>
 		{/if}
+		{#if noApprove}<p class="approval-off" role="note">{noApprove}</p>{/if}
 		<div class="approval-btns">
 			<Button
 				size="sm"
@@ -238,6 +243,7 @@
 				size="sm"
 				variant="ghost"
 				onclick={() => answer(false)}
+				disabled={noApprove !== null}
 				title={m.crew_permission_deny_title({ key: kbd("escape") })}
 			>
 				{m.crew_permission_deny()}
@@ -247,6 +253,11 @@
 {/if}
 
 <style>
+	.approval-off {
+		margin: 0;
+		font-size: 12px;
+		color: var(--ca-text-muted, #888);
+	}
 	.approval-bubble {
 		max-width: 72%;
 		padding: 10px 14px;

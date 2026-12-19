@@ -537,7 +537,30 @@ impl HostClient {
             });
         }
         let lab = !v["data"]["lab"].is_null();
+        Ok(Self::spawn(lines, w, lab, log))
+    }
 
+    /// A client over a stream that needs no hello: the first line sent is already a request. A paired device of
+    /// hostd's iroh gateway (`mobile::dial`) is served that way, and is told by its scopes, not by a token.
+    pub fn over<R, W>(r: R, w: W) -> Self
+    where
+        R: tokio::io::AsyncRead + Unpin + Send + 'static,
+        W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
+        Self::spawn(BufReader::new(r).lines(), w, false, None)
+    }
+
+    /// The writer task, the reader task and the client around them, once the stream is ready for requests.
+    fn spawn<R, W>(
+        mut lines: tokio::io::Lines<BufReader<R>>,
+        w: W,
+        lab: bool,
+        log: Option<Arc<Path>>,
+    ) -> Self
+    where
+        R: tokio::io::AsyncRead + Unpin + Send + 'static,
+        W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
         let (tx, rx) = crate::pty::out_channel();
         tokio::spawn(crate::protocol::write_lines(rx, w));
         let pending: Pending = Arc::new(Mutex::new(Some(HashMap::new())));
@@ -575,7 +598,7 @@ impl HostClient {
             cl.notify_waiters();
             let _ = ev.send(Arc::new(json!({"ev": "disconnected"})));
         });
-        Ok(Self {
+        Self {
             tx,
             pending,
             next: Arc::new(AtomicU64::new(1)),
@@ -585,7 +608,7 @@ impl HostClient {
             probe: (!lab).then_some((PROBE_EVERY, PROBE_DEADLINE)),
             probe_misses: PROBE_MISSES,
             received,
-        })
+        }
     }
 
     /// Send a command and wait for its reply, at most [`deadline_for`] it.

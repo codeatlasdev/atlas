@@ -10,13 +10,6 @@ use super::{Scope, line_scope, required_scope};
 use crate::protocol::{self, HostCmd, Request};
 use crate::server::{Hub, LongLine, read_line};
 
-fn scope_name(s: Scope) -> String {
-    serde_json::to_value(s)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default()
-}
-
 /// Test hook: a pause right after the reply to a successful `pair`, which widens any window in which the phone
 /// already reads "paired" while hostd does not count it as connected yet. Process-wide: under nextest every test is
 /// its own process; under `cargo test` another test pairing meanwhile is only delayed, since the connection is live
@@ -46,6 +39,7 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
                 &node,
                 v["args"]["code"].as_str().unwrap_or_default(),
                 v["args"]["name"].as_str().unwrap_or("phone"),
+                v["args"]["kind"].as_str(),
             )
             .map(|d| json!({"device": d, "hostname": crate::server::hostname()}))
         } else {
@@ -135,9 +129,9 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
             }
         };
         if !dev.scopes.contains(&scope) {
-            let _ = tx.force(protocol::reply(
+            let _ = tx.force(protocol::reply_failure(
                 id,
-                Err(format!("forbidden: {}", scope_name(scope))),
+                Err(super::forbidden(scope).into()),
             ));
             continue;
         }

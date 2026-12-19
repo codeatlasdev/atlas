@@ -62,7 +62,8 @@
 		"crew.member.forbidden",
 		"crew.member.unknown",
 		"crew.member.not_found",
-		"crew.member.owner_fixed"
+		"crew.member.owner_fixed",
+		"device.forbidden"
 	],
 	"errors": [
 		{
@@ -573,6 +574,13 @@
 			},
 			"code": "crew.member.owner_fixed",
 			"message": "the owner's role cannot be changed: a crew has one owner"
+		},
+		{
+			"args": {
+				"scope": "term_write"
+			},
+			"code": "device.forbidden",
+			"message": "forbidden: term_write"
 		}
 	]
 }

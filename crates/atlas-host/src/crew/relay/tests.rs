@@ -72,6 +72,8 @@ impl Rig {
                 // reading an entry that has it.
                 {"host": "atlas-crew@box", "name": "Ship", "admin": {"target": "ubuntu@box", "port": 2222}},
                 {"host": "-oProxyCommand=evil", "name": "never dialled"},
+                // A server the desktop joined over iroh: its `host` is a node id. The phone pairs with it itself.
+                {"host": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809", "name": "Luan's", "transport": "iroh"},
             ])
             .to_string(),
         )
@@ -113,7 +115,7 @@ async fn the_mac_runs_a_phone_s_crewmate_command_on_the_crew_server() {
     assert_eq!(
         servers["servers"],
         json!([{"id": "atlas-crew@box", "name": "Ship", "state": "connecting"}]),
-        "an ssh-unsafe entry is never listed: {servers}"
+        "an ssh-unsafe entry and an iroh one are never listed: {servers}"
     );
     let list = r
         .mac

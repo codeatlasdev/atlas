@@ -10,6 +10,7 @@ const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let record: Record<string, unknown>;
 let rejectUpdate: string | null = null;
 let rejectMemory: string | null = null;
+let infoCaps: string[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_c: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		// The engine checks of the Engine row: claude and omp are ready on this server, codex is not installed.
@@ -37,7 +38,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "crewmate_tasks":
 				return { tasks: [] };
 			case "info":
-				return { caps: [] };
+				return { caps: infoCaps };
 			case "crew_telegram_status":
 				return { configured: false, chats: 0 };
 			case "mobile_devices":
@@ -50,7 +51,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "Select");
 Element.prototype.animate = () => ({
 	cancel() {},
 	finish() {},
@@ -70,6 +71,7 @@ beforeEach(() => {
 	calls.length = 0;
 	rejectUpdate = null;
 	rejectMemory = null;
+	infoCaps = [];
 });
 afterEach(() => {
 	done?.();
@@ -407,31 +409,73 @@ describe("forgetting what it learned", () => {
 	});
 });
 
-describe("the conversation of its tasks (#1063)", () => {
-	const withCap = async (over = {}) => {
+describe("the conversation of its tasks (#1063, #1323)", () => {
+	const withCap = async (over = {}, caps = {}) => {
+		// What the server's `info` says is what a refresh after a save keeps.
+		infoCaps = ["crew_session", ...(caps.sessionSubjectCap ? ["crew_session_subject"] : [])];
 		const t = await open(over);
-		crew.servers = [{ ...crew.servers[0], sessionCap: true }];
+		crew.servers = [{ ...crew.servers[0], sessionCap: true, ...caps }];
 		await settle();
 		return t;
+	};
+	// The kit Select: a trigger button showing the current choice (named "Conversation" by its aria-label), and the options in a listbox on the page.
+	const trigger = (t) => t.querySelector(".session-select button");
+	const choices = async (t) => {
+		trigger(t).click();
+		await settle();
+		return [...document.querySelectorAll('[role="option"]')];
+	};
+	const pick = async (t, label) => {
+		const item = (await choices(t)).find((o) => o.textContent.trim() === label);
+		expect(item, `no choice ${label}`).toBeDefined();
+		item.click();
+		await settle();
 	};
 
 	test("a server that has the setting shows it and saves it with crewmate_update", async () => {
 		const t = await withCap({ agent: "claude", engine: { kind: "claude" }, session: "fresh" });
-		const select = field(t, "Conversation");
-		expect([...select.options].map((o) => o.value)).toEqual(["fresh", "continue"]);
-		expect(select.value).toBe("fresh");
-		select.value = "continue";
-		select.dispatchEvent(new Event("change", { bubbles: true }));
-		await settle();
+		expect(trigger(t).textContent).toContain("A new conversation for each task");
+		expect((await choices(t)).map((o) => o.textContent.trim())).toEqual([
+			"A new conversation for each task",
+			"Carry on the last conversation",
+		]);
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await pick(t, "Carry on the last conversation");
 		expect(updates()).toEqual([
 			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", session: "continue" } },
 		]);
 	});
 
+	test("a server with one conversation per subject offers it and says what it does", async () => {
+		const t = await withCap(
+			{ agent: "claude", engine: { kind: "claude" }, session: "fresh" },
+			{ sessionSubjectCap: true },
+		);
+		expect((await choices(t)).map((o) => o.textContent.trim())).toContain(
+			"One conversation per issue or chat",
+		);
+		document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await pick(t, "One conversation per issue or chat");
+		expect(updates()).toEqual([
+			{ cmd: "crewmate_update", args: { host: HOST, id: "c1", session: "per_subject" } },
+		]);
+		expect(t.textContent).toContain("never lands in the conversation of issue 58");
+	});
+
+	test("a refusal puts the saved choice back", async () => {
+		const t = await withCap(
+			{ agent: "claude", engine: { kind: "claude" }, session: "fresh" },
+			{ sessionSubjectCap: true },
+		);
+		rejectUpdate = "claude keeps no conversation";
+		await pick(t, "One conversation per issue or chat");
+		expect(trigger(t).textContent).toContain("A new conversation for each task");
+	});
+
 	test("an older server, or an engine with no conversation to continue, shows nothing", async () => {
 		const old = await open({ agent: "claude", engine: { kind: "claude" } });
-		expect(field(old, "Conversation")).toBeNull();
+		expect(trigger(old)).toBeNull();
 		const remote = await withCap({ agent: "x", engine: { kind: "agui" } });
-		expect(field(remote, "Conversation")).toBeNull();
+		expect(trigger(remote)).toBeNull();
 	});
 });

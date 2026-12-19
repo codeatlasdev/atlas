@@ -180,8 +180,8 @@ class Trigger {
   /// every limit off at the first edit.
   final Limits limits;
 
-  /// `fresh` or `continue` (#1063): a task of this automation starts a conversation of its own, or resumes the one of its
-  /// last task. Null: it follows its crewmate. A word this build does not know is kept and sent back as it was.
+  /// `fresh`, `continue` or `per_subject` (#1063, #1323): a task of this automation starts a conversation of its own, or
+  /// resumes the one of its last task, or of the latest task about the same issue. Null: it follows its crewmate. A word this build does not know is kept and sent back as it was.
   final String? session;
 
   /// The editor showed the session choice (the server has `crew_session`): [session] goes with the trigger even when it is

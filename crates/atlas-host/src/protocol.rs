@@ -213,6 +213,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `session: fresh | continue` on `crewmate_update` and on a trigger, `session` on a listed crewmate: a new task carries on
         // the conversation of the crewmate's (or the automation's) last task, in a session file of its own (#1063).
         v.push("crew_session");
+        // `session: per_subject` (#1323), on a crewmate and on a trigger: a new task carries on the conversation of the latest
+        // task about the same GitHub issue or pull request, or the same Telegram chat. A server without it refuses the word.
+        v.push("crew_session_subject");
         // `member_list`, `member_add`, `member_set`, `member_remove`, `member_assign` (owner only), `creator` and `steered_by` on
         // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
         // server. Absent on a server whose owner never added one, nothing about it changes.
@@ -846,7 +849,9 @@ pub enum HostCmd {
         #[serde(default)]
         spoken_replies: Option<bool>,
         /// `fresh` (the default): every task starts a conversation of its own. `continue`: a new task carries on the last
-        /// one's, in a session file of its own (#1063). Owner only; an automation can say it for itself (`session` of a trigger).
+        /// one's, in a session file of its own (#1063). `per_subject`: it carries on the latest task about the same GitHub
+        /// issue or pull request, or Telegram chat (#1323, cap `crew_session_subject`). Owner only; an automation can say it
+        /// for itself (`session` of a trigger).
         #[serde(default)]
         session: Option<crate::crew::store::SessionMode>,
     },

@@ -201,7 +201,7 @@ class AutomationDraft {
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
 
-  /// `fresh`, `continue` or null (as the crewmate), and whether the server takes it (`crew_session`).
+  /// `fresh`, `continue`, `per_subject` or null (as the crewmate), and whether the server takes it (`crew_session`).
   String? session;
   bool sessionEnabled = false;
 

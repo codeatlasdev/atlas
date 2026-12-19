@@ -25,6 +25,7 @@ Future<Trigger?> showAutomationEditor(
   required String crewmateName,
   bool limits = false,
   bool session = false,
+  bool sessionSubject = false,
 }) {
   return showModalBottomSheet<Trigger>(
     context: context,
@@ -35,6 +36,7 @@ Future<Trigger?> showAutomationEditor(
       crewmateName: crewmateName,
       limits: limits,
       session: session,
+      sessionSubject: sessionSubject,
     ),
   );
 }
@@ -45,12 +47,16 @@ class _AutomationEditorSheet extends StatefulWidget {
     required this.crewmateName,
     required this.limits,
     required this.session,
+    required this.sessionSubject,
   });
   final Trigger? existing;
   final bool limits;
 
   /// The server has `crew_session` and the crewmate's engine keeps a conversation: the choice shows and is sent.
   final bool session;
+
+  /// The server also has `crew_session_subject`: a GitHub automation can choose one conversation per issue.
+  final bool sessionSubject;
   final String crewmateName;
 
   @override
@@ -166,7 +172,11 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
 
             // Limits, on a crew server that has them
             if (widget.session) ...[
-              SessionField(draft: _draft, onChanged: _refresh),
+              SessionField(
+                draft: _draft,
+                onChanged: _refresh,
+                subject: widget.sessionSubject,
+              ),
               const SizedBox(height: Space.lg),
             ],
             if (widget.limits) ...[

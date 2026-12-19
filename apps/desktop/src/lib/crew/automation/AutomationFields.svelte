@@ -439,6 +439,7 @@
 	{#if limits}
 		<div class="limits">
 			<span class="limits-title">{m.crew_automation_limits_title()}</span>
+			<p class="hint">{m.crew_automation_limits_empty_hint()}</p>
 			<div class="field-row">
 				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_cooldown()}</span>
 				<NumberField
@@ -461,7 +462,6 @@
 						/>
 					{/snippet}
 				</NumberField>
-				{@render none(form.cooldownValue, m.crew_automation_limits_none())}
 			</div>
 			<div class="field-row">
 				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_per_hour()}</span>
@@ -474,7 +474,6 @@
 					min={1}
 					bind:value={form.maxPerHour}
 				></NumberField>
-				{@render none(form.maxPerHour, m.crew_automation_limits_none())}
 			</div>
 			<div class="field-row">
 				<span class="field-label" aria-hidden="true">{m.crew_automation_limits_queued()}</span>
@@ -484,15 +483,14 @@
 					width="240px"
 					hideLabel
 					label={m.crew_automation_limits_queued_amount()}
+					description={form.maxQueued === null
+						? form.defaultQueued === null
+							? m.crew_automation_limits_queued_default_none()
+							: m.crew_automation_limits_queued_default_one()
+						: undefined}
 					min={1}
 					bind:value={form.maxQueued}
 				></NumberField>
-				{@render none(
-					form.maxQueued,
-					form.defaultQueued === null
-						? m.crew_automation_limits_queued_default_none()
-						: m.crew_automation_limits_queued_default_one(),
-				)}
 			</div>
 			<p class="hint">{m.crew_automation_limits_queued_hint()}</p>
 			{#if form.hasMissedPolicy}
@@ -525,21 +523,18 @@
 						width="240px"
 						hideLabel
 						label={m.crew_automation_limits_card_timeout_amount()}
+						description={form.cardTimeout === null
+							? m.crew_automation_limits_card_timeout_default()
+							: undefined}
 						min={0}
 						bind:value={form.cardTimeout}
 					></NumberField>
-					{@render none(form.cardTimeout, m.crew_automation_limits_card_timeout_default())}
 				</div>
 				<p class="hint">{m.crew_automation_limits_card_timeout_hint()}</p>
 			{/if}
 		</div>
 	{/if}
 </div>
-
-<!-- What an empty number means, next to the field: the kit's number field has no placeholder. -->
-{#snippet none(value: number | null, text: string)}
-	{#if value === null}<span class="none">{text}</span>{/if}
-{/snippet}
 
 <style>
 	/* ── Fields ─────────────────────────────────────────────────────────────── */
@@ -680,14 +675,6 @@
 		flex: 1;
 		min-width: 0;
 		width: 100%;
-	}
-
-	/* What an empty number field means ("No limit"), at the end of its row. */
-	.none {
-		align-self: center;
-		font-size: 12px;
-		color: var(--ca-text-secondary);
-		white-space: nowrap;
 	}
 
 	/* ── GitHub events ───────────────────────────────────────────────────────── */

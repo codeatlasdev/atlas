@@ -26,13 +26,9 @@ function render(form, t) {
 }
 
 const field = (target) => target.querySelector('[data-testid="limit-queued"] input');
-// What an empty field means is said next to it (the kit's number field has no placeholder).
+// What an empty field means is said under it (the kit's number field has no placeholder).
 const note = (target) =>
-	target
-		.querySelector('[data-testid="limit-queued"]')
-		.closest(".field-row")
-		.querySelector(".none")
-		?.textContent.trim() ?? "";
+	target.querySelector('[data-testid="limit-queued"] .ca-nf__hint')?.textContent.trim() ?? "";
 
 test("the field shows the limit the automation has, and typing or clearing it is what the form sends", () => {
 	const form = new AutomationForm();

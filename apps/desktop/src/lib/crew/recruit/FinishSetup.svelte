@@ -10,7 +10,7 @@
 	import "#lib/crew/chat/chat.css";
 	import { msgIn } from "#lib/crew/motion.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import OfferCard from "./OfferCard.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { RecruitFlow } from "./recruit.svelte.ts";
 
 	let { crewmate, hostKey }: { crewmate: Crewmate; hostKey: string } = $props();
@@ -34,7 +34,7 @@
 	<div class="msg-in" in:msgIn>
 		<div class="msg-in-body">
 			<div class="bubble in">{m.crew_recruit_finish_intro()}</div>
-			<OfferCard {flow} />
+			<Lazy load={() => import("./OfferCard.svelte")} props={{ flow }} />
 		</div>
 	</div>
 </div>

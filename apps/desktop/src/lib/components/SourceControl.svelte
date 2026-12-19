@@ -27,6 +27,7 @@
 		type IdentityScope,
 	} from "#lib/gitIdentity.ts";
 	import VirtualList from "#lib/components/VirtualList.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { pr } from "#lib/stores/pr.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { statusGroups } from "#lib/stores/tree.ts";
@@ -444,13 +445,14 @@
 					/>
 				</label>
 				<span class="dim" id="who-scope-label">{m.git_source_control_save_it_for()}</span>
-				<RadioGroup
-					aria-labelledby="who-scope-label"
-					bind:value={who.scope}
-					items={[
-						{ value: "global", label: m.git_source_control_all_repositories_global() },
-						{ value: "local", label: m.git_source_control_this_repository_only() },
-					]}
+				<Lazy
+					load={() => import("./WhoScope.svelte")}
+					props={{
+						get value() {
+							return who!.scope;
+						},
+						onchange: (scope: IdentityScope) => (who!.scope = scope),
+					}}
 				/>
 				{#if who.error}<span class="err" role="alert">{who.error}</span>{/if}
 				<div class="row-btns">

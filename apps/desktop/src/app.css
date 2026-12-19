@@ -471,6 +471,7 @@ html[data-resting] *::after {
 /* Text in fields (#1321). The window's root font size is the UI size (13 px, `html` above), and the kit sizes its type in
    `rem`: `Select size="sm"` read 0.75rem = 9.75 px next to 13 px native controls, and under 900 px the kit's iOS zoom
    guard raised it to 16 px. A desktop window has no iOS zoom, so every field reads at the one UI size at any width.
+   Upstream: codeatlasdev/ui#1903; drop this override when the kit can take the size from the theme.
    Unlayered, so it wins over the kit's `ca.tokens` layer and its narrow-window media query. */
 :root {
 	--ca-input-font-size: var(--atlas-ui-font-size, 13px);

@@ -4,7 +4,8 @@
 	 * changed, a way back to the piece's own colour. Hovering a swatch previews it on the stage (`onhover`); a swatch click
 	 * or the end of a picker drag is a `final` pick (the stage reacts), a drag in progress is not (it only recolours).
 	 */
-	import { ColorPicker, Popover } from "@codeatlasdev/ui";
+	import { Popover } from "@codeatlasdev/ui";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { RotateCcw } from "@lucide/svelte";
 	import { SWATCHES } from "#lib/crew/editor/palette.ts";
 	import { roving } from "#lib/crew/editor/roving.ts";
@@ -94,11 +95,9 @@
 					title={m.crew_workspace_crewmate_editor_custom_color()}
 				></button>
 			{/snippet}
-			<ColorPicker
-				format="hex"
-				label={m.crew_workspace_crewmate_editor_custom_color()}
-				value={current}
-				onchange={picked}
+			<Lazy
+				load={() => import("./CustomColorPicker.svelte")}
+				props={{ label: m.crew_workspace_crewmate_editor_custom_color(), value: current, onchange: picked }}
 			/>
 		</Popover>
 	</div>

@@ -87,7 +87,7 @@
 	async function removePerson(p: Person) {
 		const devices = p.devices?.length ?? 0;
 		const ok = await confirmDialog(m.crew_people_remove_confirm({ name: p.name, server: label }), {
-			description: m.crew_people_remove_hint({ name: p.name, count: devices }),
+			description: m.crew_people_remove_hint({ count: devices }),
 			confirmLabel: m.crew_people_remove(),
 			destructive: true,
 		});

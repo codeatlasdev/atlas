@@ -17,7 +17,7 @@
 	"crew_people_devices_title": "Dispositivos do servidor",
 	"crew_people_empty_hint": "Só você está em {server}. Adicione as pessoas com quem você trabalha: elas recebem um link, um papel e seus próprios dispositivos, e o que fazem leva o nome delas.",
 	"crew_people_error_title": "Não foi possível ler as pessoas de {name}",
-	"crew_people_github": "GitHub @{login}",
+	"crew_people_github": "GitHub: {login}",
 	"crew_people_invite_action": "Convidar alguém",
 	"crew_people_invite_as": "Convite como {role}",
 	"crew_people_invite_by": "feito por {name}",

@@ -126,7 +126,7 @@ test("two members on a fixture server: both are listed with their devices, and t
 	expect(labels(t).filter((l) => ["Owner", "Ana", "Vi"].includes(l))).toEqual(["Owner", "Ana", "Vi"]);
 	const ana = rowOf(t, "Ana");
 	// Name, GitHub login, joined, invited by, last active; and under it her device with when it was last seen.
-	expect(ana.textContent).toContain("GitHub @octocat");
+	expect(ana.textContent).toContain("GitHub: octocat");
 	// The owner reads "You" for what they did themselves.
 	expect(ana.textContent).toContain("invited by You");
 	expect(ana.textContent).toMatch(/joined /);

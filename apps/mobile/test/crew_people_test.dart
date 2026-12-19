@@ -169,7 +169,7 @@ void main() {
         for (final name in ['Owner', 'Ana', 'Vi']) {
           expect(find.text(name), findsWidgets);
         }
-        expect(find.textContaining('GitHub @octocat'), findsOneWidget);
+        expect(find.textContaining('GitHub: octocat'), findsOneWidget);
         // The owner has no GitHub login on record either: two people say so.
         expect(
           find.textContaining('No GitHub login: no trailer on pull requests'),

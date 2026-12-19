@@ -27,7 +27,7 @@
 	"mobile_crew_people_device_seen": "Last seen {time}",
 	"mobile_crew_people_empty_hint": "Only you are on {server}. Add the people you work with: they get a link, a role and their own devices, and what they do carries their name.",
 	"mobile_crew_people_error_title": "Couldn't read the people",
-	"mobile_crew_people_github": "GitHub @{login}",
+	"mobile_crew_people_github": "GitHub: {login}",
 	"mobile_crew_people_invite_action": "Invite someone",
 	"mobile_crew_people_invite_as": "Invite as {role}",
 	"mobile_crew_people_invite_by": "made by {name}",

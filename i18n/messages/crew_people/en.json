@@ -17,7 +17,7 @@
 	"crew_people_devices_title": "Devices of this server",
 	"crew_people_empty_hint": "Only you are on {server}. Add the people you work with: they get a link, a role and their own devices, and what they do carries their name.",
 	"crew_people_error_title": "Could not read the people of {name}",
-	"crew_people_github": "GitHub @{login}",
+	"crew_people_github": "GitHub: {login}",
 	"crew_people_invite_action": "Invite someone",
 	"crew_people_invite_as": "Invite as {role}",
 	"crew_people_invite_by": "made by {name}",

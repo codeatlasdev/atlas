@@ -2,7 +2,15 @@
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onMount, tick, untrack } from "svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
-	import { Button, DropdownMenu, DropdownMenuItem, Spinner, TextArea, toast } from "@codeatlasdev/ui";
+	import {
+		Button,
+		DropdownMenu,
+		DropdownMenuItem,
+		RadioGroup,
+		Spinner,
+		TextArea,
+		toast,
+	} from "@codeatlasdev/ui";
 	import { Plus, Minus, Undo2, Sparkles, Ellipsis, GitPullRequest, Square, RefreshCw } from "@lucide/svelte";
 	import { git, errText, type GitEntry, type GitStatus } from "#lib/api.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -19,6 +27,7 @@
 		type IdentityScope,
 	} from "#lib/gitIdentity.ts";
 	import VirtualList from "#lib/components/VirtualList.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import { pr } from "#lib/stores/pr.svelte.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { statusGroups } from "#lib/stores/tree.ts";
@@ -435,17 +444,16 @@
 						bind:value={who.email}
 					/>
 				</label>
-				<fieldset>
-					<legend class="dim">{m.git_source_control_save_it_for()}</legend>
-					<label class="radio">
-						<input type="radio" name="who-scope" value="global" bind:group={who.scope} />
-						{m.git_source_control_all_repositories_global()}
-					</label>
-					<label class="radio">
-						<input type="radio" name="who-scope" value="local" bind:group={who.scope} />
-						{m.git_source_control_this_repository_only()}
-					</label>
-				</fieldset>
+				<span class="dim" id="who-scope-label">{m.git_source_control_save_it_for()}</span>
+				<Lazy
+					load={() => import("./WhoScope.svelte")}
+					props={{
+						get value() {
+							return who!.scope;
+						},
+						onchange: (scope: IdentityScope) => (who!.scope = scope),
+					}}
+				/>
 				{#if who.error}<span class="err" role="alert">{who.error}</span>{/if}
 				<div class="row-btns">
 					<Button size="sm" type="submit" disabled={who.saving}>
@@ -588,20 +596,6 @@
 		gap: 3px;
 		font-size: 11.5px;
 		color: var(--ca-text-secondary);
-	}
-	.who fieldset {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-	.who .radio {
-		flex-direction: row;
-		align-items: center;
-		gap: 6px;
-		color: var(--ca-text-primary);
 	}
 	.conflict {
 		padding-top: 8px;

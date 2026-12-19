@@ -20,6 +20,8 @@
     "git_diff_table_comment_c": "9d454bf03d51",
     "git_diff_view_binary_file": "a1e737b674f6",
     "git_diff_view_branch_base": "27739f4a52ab",
+    "git_diff_view_compare": "9ddaebc0fd8f",
+    "git_diff_view_compare_base": "7bebb2cd0db5",
     "git_diff_view_diff_layout": "a36f8a585f04",
     "git_diff_view_head": "dee4f10b8c56",
     "git_diff_view_image_changed_open_the_file": "c3227ec8ac57",

@@ -182,7 +182,7 @@ test("the discard button says it needs a second click while armed", () => {
 });
 
 test("the GIF sheet: presets radio group, estimate refetched on preset change, export with progress", () => {
-	expect(page).toContain('type="radio"');
+	expect(page).toContain("<RadioGroup");
 	expect(page).toMatch(/shots_gif_estimate",\s*\{\s*path/);
 	expect(page).toMatch(/shots_gif_export",\s*\{\s*path/);
 	expect(page).toContain("≈");

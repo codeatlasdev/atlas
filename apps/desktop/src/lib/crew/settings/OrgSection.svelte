@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
+	import SavedSelect from "#lib/settings/SavedSelect.svelte";
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate } from "#lib/crew.ts";
 	import {
@@ -60,12 +61,15 @@
 		void loadTeamPolicy();
 	});
 
+	/** Whether the work was done: a refused change puts its select back on the saved value. */
 	async function run(work: () => Promise<void>) {
 		busy = true;
 		try {
 			await work();
+			return true;
 		} catch (e) {
 			toast.error(errText(e));
+			return false;
 		} finally {
 			busy = false;
 		}
@@ -123,36 +127,36 @@
 					<span class="row-hint">{m.crew_org_settings_no_teams_hint({ group: group?.name ?? "" })}</span>
 				{/if}
 			</div>
-			<select
-				class="field-select compact"
+			<SavedSelect
+				size="sm"
+				width="200px"
+				aria-label={m.crew_org_settings_team()}
 				value={crewmate.org?.team ?? ""}
 				disabled={busy || teams.length === 0}
-				aria-label={m.crew_org_settings_team()}
-				onchange={(e) => void setTeam(e.currentTarget.value)}
-			>
-				<option value="">{m.crew_org_no_team()}</option>
-				{#each teams as t (t.id)}
-					<option value={t.id}>{t.name}</option>
-				{/each}
-			</select>
+				options={[
+					{ value: "", label: m.crew_org_no_team() },
+					...teams.map((t) => ({ value: t.id, label: t.name })),
+				]}
+				save={setTeam}
+			/>
 		</div>
 		<div class="row">
 			<div class="row-text">
 				<span class="row-label">{m.crew_org_settings_reports_to()}</span>
 				<span class="row-hint">{m.crew_org_settings_reports_hint()}</span>
 			</div>
-			<select
-				class="field-select compact"
+			<SavedSelect
+				size="sm"
+				width="200px"
+				aria-label={m.crew_org_settings_reports_to()}
 				value={crewmate.org?.reports_to ?? ""}
 				disabled={busy}
-				aria-label={m.crew_org_settings_reports_to()}
-				onchange={(e) => void setManager(e.currentTarget.value)}
-			>
-				<option value="">{m.crew_org_settings_nobody()}</option>
-				{#each managers as c (c.id)}
-					<option value={c.id}>{c.name}</option>
-				{/each}
-			</select>
+				options={[
+					{ value: "", label: m.crew_org_settings_nobody() },
+					...managers.map((c) => ({ value: c.id, label: c.name })),
+				]}
+				save={setManager}
+			/>
 		</div>
 		{#if manager || reports.length > 0}
 			<div class="row">

@@ -103,9 +103,9 @@ pub fn list_call(a: &InvitesArgs) -> (&'static str, Value) {
 
 /// A span as the shortest exact `1d`, `24h` or `30m`.
 fn span(seconds: u64) -> String {
-    if seconds % 86_400 == 0 {
+    if seconds.is_multiple_of(86_400) {
         format!("{} d", seconds / 86_400)
-    } else if seconds % 3600 == 0 {
+    } else if seconds.is_multiple_of(3600) {
         format!("{} h", seconds / 3600)
     } else {
         format!("{} min", seconds.div_ceil(60))

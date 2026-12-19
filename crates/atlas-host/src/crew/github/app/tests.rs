@@ -1114,6 +1114,60 @@ mod hooks_with_real_git {
         );
     }
 
+    // Members (#1254): everyone who steered the task is in `ATLAS_CO_AUTHOR`, comma separated, and each gets one trailer.
+    #[test]
+    fn every_person_in_the_list_gets_a_trailer_and_none_is_added_twice() {
+        const WHO2: &str = "hubot <99+hubot@users.noreply.github.com>";
+        const TRAILER2: &str = "Co-authored-by: hubot <99+hubot@users.noreply.github.com>";
+        let (_t, repo, hooks) = rig();
+        let both = format!("{WHO},{WHO2}");
+        let out = git(
+            &repo,
+            &hooks,
+            Some(both.as_str()),
+            &["commit", "-q", "--allow-empty", "-m", "fix the parser"],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            message(&repo, &hooks).trim_end(),
+            format!("fix the parser\n\n{TRAILER}\n{TRAILER2}")
+        );
+        // One of them is in the message already (the agent wrote it, or an amend): only the other is added.
+        let msg = format!("y\n\n{TRAILER2}");
+        assert!(
+            git(
+                &repo,
+                &hooks,
+                Some(both.as_str()),
+                &["commit", "-q", "--allow-empty", "-m", &msg]
+            )
+            .status
+            .success()
+        );
+        let got = message(&repo, &hooks);
+        assert_eq!(got.matches("Co-authored-by").count(), 2, "{got}");
+        assert!(got.contains(TRAILER) && got.contains(TRAILER2), "{got}");
+        // The repository's own commit-msg hook still runs after them, with the message file it was given.
+        own_hook(&repo.join(".git/hooks/commit-msg"), "echo own >> \"$1\"");
+        assert!(
+            git(
+                &repo,
+                &hooks,
+                Some(both.as_str()),
+                &["commit", "-q", "--allow-empty", "-m", "z"]
+            )
+            .status
+            .success()
+        );
+        let got = message(&repo, &hooks);
+        assert!(got.trim_end().ends_with("own"), "{got}");
+        assert_eq!(got.matches("Co-authored-by").count(), 2, "{got}");
+    }
+
     #[test]
     fn without_a_requester_nothing_is_added() {
         let (_t, repo, hooks) = rig();

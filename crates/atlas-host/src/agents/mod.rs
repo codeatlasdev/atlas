@@ -730,6 +730,15 @@ impl AgentHub {
         }
     }
 
+    /// The rail that holds the pending call `req` (`rail` of its `agent_approval` event), `None` when no rail does or it is not
+    /// waiting: what a member's Allow needs the owner for (`crew::members::check_approve`).
+    pub fn rail_of(&self, req: &str) -> Option<String> {
+        self.pending
+            .lock()
+            .get(req)
+            .and_then(|(_, ev, _, _)| ev["rail"].as_str().map(str::to_string))
+    }
+
     /// Whether the call `req` waits on has an input its event left out (`tool_input_omitted`): a person who cannot read it
     /// (Telegram, a voice) must not allow it.
     pub fn input_omitted(&self, req: &str) -> bool {

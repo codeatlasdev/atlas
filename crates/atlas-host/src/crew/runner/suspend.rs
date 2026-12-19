@@ -803,7 +803,7 @@ fn audit_decision(
     f.insert("source".into(), json!(d.source));
     f.insert(
         "actor".into(),
-        Actor::of_decision(&d.source, Some(&d.by), d.rule.as_deref()).to_value(),
+        Actor::decision(hub, &d.source, Some(&d.by), d.rule.as_deref()).to_value(),
     );
     if !d.by.is_empty() {
         f.insert("device".into(), json!(d.by));
@@ -947,7 +947,7 @@ fn answered(
         crewmate_id,
         &card.held(&task.id),
         if allow { "allow" } else { "deny" },
-        &Actor::of_decision(&source, Some(&a.by), rule.as_deref()),
+        &Actor::decision(hub, &source, Some(&a.by), rule.as_deref()),
         (a.source == "person").then_some(a.hash_bound),
     );
     hub.agents.finish(prompt, &Some(a));

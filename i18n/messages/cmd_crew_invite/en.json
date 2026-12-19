@@ -1,0 +1,14 @@
+{
+	"cmd_crew_invite_bad_expiry": "`{value}` is not a time. Use a number and m, h or d, from 1m to 7d: 30m, 24h, 7d.",
+	"cmd_crew_invite_code": "Code",
+	"cmd_crew_invite_link": "Link",
+	"cmd_crew_invite_list_lasts": "lasts {span}",
+	"cmd_crew_invite_list_none": "No pending invites.",
+	"cmd_crew_invite_list_revoked": "Invite {id} revoked: its link no longer works",
+	"cmd_crew_invite_list_state_locked": "locked after 5 wrong tries",
+	"cmd_crew_invite_list_state_pending": "pending",
+	"cmd_crew_invite_made": "Invite {id} as {role}: works once, expires in {expires}",
+	"cmd_crew_invite_made_named": "Invite {id} for {name} as {role}: works once, expires in {expires}",
+	"cmd_crew_invite_server_id": "Server ID",
+	"cmd_crew_invite_single_use": "Share it only with the person it is for: whoever holds the link can join until it is used or revoked."
+}

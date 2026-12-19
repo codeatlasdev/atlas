@@ -1,0 +1,18 @@
+{
+	"mobile_crew_role_ability_answer": "answer cards and approvals",
+	"mobile_crew_role_ability_budgets": "change or raise a budget",
+	"mobile_crew_role_ability_bypass": "allow Bypass or Full bypass",
+	"mobile_crew_role_ability_computer": "use the server's terminals, files and updates",
+	"mobile_crew_role_ability_crew": "manage crewmates, groups and automations",
+	"mobile_crew_role_ability_members": "manage members and their devices",
+	"mobile_crew_role_ability_mode": "switch a crewmate between Ask and Edits",
+	"mobile_crew_role_ability_policy": "change the rules a crewmate works under",
+	"mobile_crew_role_ability_rails": "answer what a rail or a guard holds",
+	"mobile_crew_role_ability_secrets": "manage secrets",
+	"mobile_crew_role_ability_see": "see crewmates, tasks and the audit",
+	"mobile_crew_role_ability_settings": "change the server's settings",
+	"mobile_crew_role_ability_task": "start and cancel tasks",
+	"mobile_crew_role_word_operator": "operator",
+	"mobile_crew_role_word_owner": "owner",
+	"mobile_crew_role_word_viewer": "viewer"
+}

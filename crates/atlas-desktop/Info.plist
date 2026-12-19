@@ -26,6 +26,19 @@
 			</dict>
 		</dict>
 	</dict>
+	<!-- atlas://crew/join?... opens the join sheet for a crew server invite (#1313). Only that path is acted on
+	     (crates/atlas-desktop/src/open_path.rs). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Atlas crew invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>atlas</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Atlas records your microphone only when you turn on Microphone in Settings › Capture and start a screen recording.</string>
 </dict>

@@ -63,6 +63,14 @@
 		"crew.member.unknown",
 		"crew.member.not_found",
 		"crew.member.owner_fixed",
+		"crew.invite.invalid",
+		"crew.invite.expired",
+		"crew.invite.used",
+		"crew.invite.revoked",
+		"crew.invite.locked",
+		"crew.invite.not_found",
+		"crew.invite.not_pending",
+		"crew.invite.github",
 		"device.forbidden"
 	],
 	"errors": [
@@ -581,6 +589,73 @@
 			},
 			"code": "device.forbidden",
 			"message": "forbidden: term_write"
+		},
+		{
+			"args": {},
+			"code": "crew.invite.invalid",
+			"message": "this invite is not valid: check the link or the code, or ask for a new invite"
+		},
+		{
+			"args": {
+				"owner": "Ana",
+				"server": "box"
+			},
+			"code": "crew.invite.expired",
+			"message": "this invite has expired: ask the owner for a new one"
+		},
+		{
+			"args": {
+				"server": "box"
+			},
+			"code": "crew.invite.used",
+			"message": "this invite was already used: ask the owner for a new one"
+		},
+		{
+			"args": {
+				"owner": "Ana",
+				"server": "box"
+			},
+			"code": "crew.invite.revoked",
+			"message": "this invite was revoked: ask the owner for a new one"
+		},
+		{
+			"args": {
+				"owner": "Ana",
+				"server": "box"
+			},
+			"code": "crew.invite.locked",
+			"message": "this invite is locked after five wrong tries: ask the owner for a new one"
+		},
+		{
+			"args": {
+				"id": "i-1a2b3c4d"
+			},
+			"code": "crew.invite.not_found",
+			"message": "invite i-1a2b3c4d not found"
+		},
+		{
+			"args": {
+				"id": "i-1a2b3c4d",
+				"state": "redeemed"
+			},
+			"code": "crew.invite.not_pending",
+			"message": "invite i-1a2b3c4d is redeemed: make a new invite"
+		},
+		{
+			"args": {
+				"login": "luan-dev",
+				"why": "unknown"
+			},
+			"code": "crew.invite.github",
+			"message": "GitHub has no account named luan-dev: check the spelling, or leave it empty"
+		},
+		{
+			"args": {
+				"login": "luan-dev",
+				"why": "unreachable"
+			},
+			"code": "crew.invite.github",
+			"message": "cannot reach GitHub to check luan-dev: try again, or leave the account empty and add it later"
 		}
 	]
 }

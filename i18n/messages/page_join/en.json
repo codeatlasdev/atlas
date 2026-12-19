@@ -1,0 +1,13 @@
+{
+	"page_join_after_install": "After installing, come back to this page and choose Open the invite in Atlas. Or, in Atlas, choose Add a crew server, then Join with a code or link, and paste this page's address.",
+	"page_join_description": "Open an invite to a crew server in Atlas, or download Atlas first.",
+	"page_join_download": "Download Atlas",
+	"page_join_empty_body": "Ask the person who invited you to send the link again, whole.",
+	"page_join_empty_heading": "This link has no invite",
+	"page_join_heading": "You're invited to a crew server",
+	"page_join_lead": "Atlas shows who invites you, your role and what it can do before you join.",
+	"page_join_no_app": "Don't have Atlas yet?",
+	"page_join_open": "Open the invite in Atlas",
+	"page_join_private": "The invite stays in this page's address, after the #. Your browser never sends that part to a web server.",
+	"page_join_title": "Join a crew server"
+}

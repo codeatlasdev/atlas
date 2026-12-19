@@ -72,7 +72,7 @@
 {#if follows.offered(hostKey)}
 	<DropdownMenuItem onclick={() => void follows.toggle(hostKey, followKey)}>
 		{#snippet icon()}<Bell size={14} />{/snippet}
-		{follows.has(hostKey, followKey) ? m.crew_follow_off() : m.crew_follow_on()}
+		{follows.has(hostKey, followKey) ? m.crew_chat_follow_off() : m.crew_chat_follow_on()}
 	</DropdownMenuItem>
 {/if}
 <DropdownMenuSub disabled={modeLocked(crewmate)}>

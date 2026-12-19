@@ -84,8 +84,6 @@
 	"crew_dry_run_step": "A step of the preview whose decision did not change",
 	"crew_dry_run_step_changed": "A step of the preview whose decision changed; {what} is the tool and its input",
 	"crew_dry_run_title": "Title of the settings section that tries a policy change on a recorded task",
-	"crew_follow_off": "Menu item that undoes Follow how it ends",
-	"crew_follow_on": "Menu item of a crewmate or a task, for a member of a crew server: their own chats and phones are told when the crewmate's tasks (or this task) end",
 	"crew_group_config_authors": "Label of the default authors field in the group dialog; it takes words such as owner, member, collaborator.",
 	"crew_group_config_default_none": "Option of a select in the group dialog meaning the group sets no default for this field: the crew server's own rule applies.",
 	"crew_group_config_defaults": "Heading of the defaults section in the group dialog.",

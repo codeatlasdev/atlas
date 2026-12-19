@@ -63,6 +63,8 @@
 	"crew_chat_composer_send": "Send",
 	"crew_chat_composer_stop_following_up": "Stop following up",
 	"crew_chat_composer_ui_usage": "Add a message after /ui, for example: /ui restyle the header",
+	"crew_chat_follow_off": "Stop following how it ends",
+	"crew_chat_follow_on": "Follow how it ends",
 	"crew_chat_header_needs_you": "Needs you",
 	"crew_chat_header_server_offline": "{server} is offline",
 	"crew_chat_header_server_offline_unnamed": "The crew server is offline",

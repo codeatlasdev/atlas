@@ -55,7 +55,7 @@ impl Answered {
         Coded::new(
             ANSWERED,
             json!({"member": self.member, "name": self.name, "at": self.at}),
-            format!("already answered by {} at {}", self.name, clock(self.at)),
+            format!("already answered by {}", self.name),
         )
     }
 

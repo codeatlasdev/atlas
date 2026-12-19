@@ -473,7 +473,7 @@
 			{#if follows.offered(hostKey) && !settled}
 				<DropdownMenuItem onclick={() => void follows.toggle(hostKey, `task:${t.id}`)}>
 					{#snippet icon()}<Bell />{/snippet}
-					{follows.has(hostKey, `task:${t.id}`) ? m.crew_follow_off() : m.crew_follow_on()}
+					{follows.has(hostKey, `task:${t.id}`) ? m.crew_chat_follow_off() : m.crew_chat_follow_on()}
 				</DropdownMenuItem>
 			{/if}
 			{#if settled}

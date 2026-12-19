@@ -2139,7 +2139,7 @@ impl From<Failure> for String {
 /// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
 /// | `crew.member.not_found` | `id` | no member with this id |
 /// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |
-/// | `crew.card.answered` | `member` (id), `name`, `at` (unix seconds) | another person answered this approval or card first (a crew with members): `already answered by <name> at <HH:MM>` |
+/// | `crew.card.answered` | `member` (id), `name`, `at` (unix seconds) | another person answered this approval or card first (a crew with members): `already answered by <name>` |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.

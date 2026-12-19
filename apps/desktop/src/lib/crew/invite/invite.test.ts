@@ -7,7 +7,8 @@ tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => undefined }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
-const { inviteMessage, isInviteInput, endedOf, firstSentence, roleSentences, expiryLabel } = await import("./invite.ts");
+const { inviteMessage, isInviteInput, endedOf, firstSentence, roleSentences, expiryLabel } =
+	await import("./invite.ts");
 const roleText = await import("../people/roleText.ts");
 
 // What `invite_create` answers for an operator: ability ids from hostd's role table, never words.
@@ -55,7 +56,9 @@ test("the join sheet and the invite message say what People says: one wording, f
 	expect(said.cannot).toBe(`You cannot ${roleText.cannotSentence(row)}.`);
 	expect(inviteMessage({ ...created(), can: row.can, cannot: row.cannot }, "Ship")).toContain(said.can);
 	// An ability this app does not know is left out instead of printed as an id, and nothing is said when none is left.
-	expect(roleSentences("operator", ["see", "teleport"], []).can).toBe(`You can ${roleText.canSentence({ can: ["see"] })}.`);
+	expect(roleSentences("operator", ["see", "teleport"], []).can).toBe(
+		`You can ${roleText.canSentence({ can: ["see"] })}.`,
+	);
 	expect(roleSentences("operator", ["teleport"], []).can).toBe("");
 });
 

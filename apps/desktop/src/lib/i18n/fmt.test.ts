@@ -1,7 +1,16 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { expect, test } from "bun:test";
-import { dateTime, formatNumber, languageName, list, relative, relativeTime, timeUntil, upperFirst } from "./fmt.ts";
+import {
+	dateTime,
+	formatNumber,
+	languageName,
+	list,
+	relative,
+	relativeTime,
+	timeUntil,
+	upperFirst,
+} from "./fmt.ts";
 import { inLocale } from "../../../test/locale.ts";
 
 const NOW = Date.UTC(2026, 0, 10, 12, 0, 0);
@@ -45,7 +54,13 @@ test("a time in the future reads 'now', never 'in 3 sec'", () => {
 
 test("an expiry reads how long is left, in the largest whole unit, and 'now' once it has passed", () => {
 	const left = (seconds: number) => timeUntil(NOW + seconds * 1000, NOW);
-	expect([30, 90, 23 * 3600, 86_400, 3 * 86_400].map(left)).toEqual(["now", "in 1 min", "in 23 hr", "tomorrow", "in 3 days"]);
+	expect([30, 90, 23 * 3600, 86_400, 3 * 86_400].map(left)).toEqual([
+		"now",
+		"in 1 min",
+		"in 23 hr",
+		"tomorrow",
+		"in 3 days",
+	]);
 	expect(timeUntil(NOW - 5_000, NOW)).toBe("now");
 });
 

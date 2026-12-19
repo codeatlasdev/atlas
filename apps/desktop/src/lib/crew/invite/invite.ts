@@ -4,7 +4,11 @@
  * (`can`, `cannot`) comes from hostd with every reply, so the sentences here are written from the one table hostd
  * enforces; this module never lists what a role may do.
  */
-import { cannotSentence as roleCannot, canSentence as roleCan, memberRole } from "#lib/crew/people/roleText.ts";
+import {
+	cannotSentence as roleCannot,
+	canSentence as roleCan,
+	memberRole,
+} from "#lib/crew/people/roleText.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 

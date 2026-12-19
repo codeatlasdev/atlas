@@ -248,9 +248,9 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                 ),
                 SelectableText(
                   made.code,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 20,
+                  style: Theme.of(context).textTheme.titleLarge!.copyWith(
+                    fontFamily: monoFamily,
+                    fontFamilyFallback: monoFallback,
                     letterSpacing: 1,
                   ),
                 ),
@@ -261,7 +261,10 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                 ),
                 SelectableText(
                   made.node,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  style: Theme.of(context).textTheme.labelSmall!.copyWith(
+                    fontFamily: monoFamily,
+                    fontFamilyFallback: monoFallback,
+                  ),
                 ),
                 const SizedBox(height: Space.lg),
                 FilledButton(

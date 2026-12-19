@@ -2,6 +2,7 @@
 	"crew_access_add_description": "Pair a phone with this crew server. It appears in the list by itself.",
 	"crew_access_add_device": "Add a device",
 	"crew_access_add_title": "Add a device to {name}",
+	"crew_access_bad_list": "The server answered, but not with a list of phones. Update it and try again.",
 	"crew_access_devices_title": "Devices",
 	"crew_access_done": "Updated to {version}",
 	"crew_access_done_plain": "The update finished",

@@ -2,6 +2,7 @@
 	"crew_access_add_description": "Description of the pairing dialog.",
 	"crew_access_add_device": "Button of the Devices block: opens the pairing of a phone.",
 	"crew_access_add_title": "Title of the pairing dialog. {name} is the crew server's name.",
+	"crew_access_bad_list": "Why the phones of a crew server cannot be listed when its reply has no list",
 	"crew_access_devices_title": "Title of the block listing the computers and phones that can reach a crew server.",
 	"crew_access_done": "Outcome of an update (also its toast): the crew server now runs {version}.",
 	"crew_access_done_plain": "Outcome of an update when the new version could not be read back yet.",

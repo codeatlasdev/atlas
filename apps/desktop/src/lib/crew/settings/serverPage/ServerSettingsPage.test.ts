@@ -75,6 +75,8 @@ beforeEach(() => {
 	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
 });
 afterEach(() => {
+	// A read of a server that failed schedules its own retry on the store: it must not outlive the file.
+	crew.dispose();
 	done?.();
 	done = undefined;
 	crewNav.closePanel();

@@ -30,6 +30,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 				};
 			case "crew_settings_get":
 				return { short_replies: false, memory_budget: budget };
+			case "mobile_devices":
+				return { devices: [] };
 			case "crew_voice_status":
 				return voice;
 			default:
@@ -68,6 +70,8 @@ beforeEach(() => {
 	voiceStatus.loaded = {};
 });
 afterEach(() => {
+	// A read of a server that failed schedules its own retry on the store: it must not outlive the file.
+	crew.dispose();
 	done?.();
 	done = undefined;
 	calls.length = 0;

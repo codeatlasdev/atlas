@@ -41,6 +41,11 @@ pub enum Action {
         /// The member's id (see `list`)
         id: String,
     },
+    /// Link a Telegram chat to a member: prints the code their chat sends to the bot (`/start <code>`)
+    LinkTelegram {
+        /// The member's id (see `list`), or `owner`
+        id: String,
+    },
     /// Give a paired device to a member (`owner` gives it back to the owner)
     Assign {
         /// The member's id, or `owner`
@@ -129,6 +134,7 @@ pub fn call(action: &Action) -> Result<(&'static str, Value)> {
             ("member_set", v)
         }
         Action::Remove { id } => ("member_remove", json!({"id": id})),
+        Action::LinkTelegram { id } => ("crew_telegram_link", json!({"member": id})),
         Action::Assign { id, node_id } => ("member_assign", json!({"id": id, "node_id": node_id})),
     })
 }
@@ -169,13 +175,19 @@ fn member_line(m: &Value) -> String {
         .as_str()
         .map_or_else(|| t!("cmd_crew_members_no_github"), |l| format!("@{l}"));
     let devices = m["devices"].as_array().map_or(0, Vec::len);
+    let silent = m["channels"]["telegram"] == json!(0) && m["channels"]["push"] == json!(0);
     format!(
-        "{}  {}  {}  {}  {}",
+        "{}  {}  {}  {}  {}{}",
         m["id"].as_str().unwrap_or_default(),
         m["name"].as_str().unwrap_or_default(),
         role_word(m["role"].as_str().unwrap_or_default()),
         github,
-        t!("cmd_crew_members_devices", count = devices)
+        t!("cmd_crew_members_devices", count = devices),
+        if silent {
+            format!("  ({})", t!("cmd_crew_members_no_channel"))
+        } else {
+            String::new()
+        }
     )
 }
 
@@ -256,6 +268,11 @@ impl AtlasCommand for MembersArgs {
                     name = reply["member"]["name"].as_str().unwrap_or_default(),
                     id = reply["member"]["id"].as_str().unwrap_or_default()
                 )
+            )],
+            Action::LinkTelegram { id } => vec![t!(
+                "cmd_crew_members_link_code",
+                code = reply["code"].as_str().unwrap_or_default(),
+                name = id.as_str()
             )],
             Action::Remove { id } => vec![format!(
                 "\x1b[32m✓\x1b[0m {}",
@@ -347,5 +364,22 @@ mod tests {
                 .any(|l| l.contains(&t!("cmd_crew_members_cannot"))),
             "{lines:?}"
         );
+    }
+
+    #[test]
+    fn a_telegram_link_is_asked_for_one_member_and_the_list_says_who_cannot_be_reached() {
+        let (cmd, v) = call(&Action::LinkTelegram { id: "m-1".into() }).unwrap();
+        assert_eq!((cmd, v), ("crew_telegram_link", json!({"member": "m-1"})));
+        let member = |telegram: u32, push: u32| {
+            json!({"id": "m-1", "name": "Ana", "role": "operator", "devices": [],
+                   "channels": {"telegram": telegram, "push": push}})
+        };
+        let says = |m: Value| {
+            list_lines(&json!({"active": true, "members": [m]}))[0]
+                .contains(&t!("cmd_crew_members_no_channel"))
+        };
+        assert!(says(member(0, 0)));
+        assert!(!says(member(1, 0)));
+        assert!(!says(member(0, 2)));
     }
 }

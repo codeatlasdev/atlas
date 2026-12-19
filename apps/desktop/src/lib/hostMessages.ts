@@ -296,6 +296,13 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
 			return m.hostd_wire_member_owner_fixed();
+		case "crew.card.answered": {
+			const name = s("name");
+			const at = typeof args.at === "number" ? args.at : undefined;
+			if (name === undefined || at === undefined) return undefined;
+			const time = new Intl.DateTimeFormat(appLocale(), { hour: "2-digit", minute: "2-digit" }).format(at * 1000);
+			return m.hostd_wire_card_answered({ name, time });
+		}
 		case "crew.trigger.not_found":
 			return m.hostd_wire_trigger_not_found();
 		case "crew.trigger.disabled":

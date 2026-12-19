@@ -62,7 +62,8 @@
 		"crew.member.forbidden",
 		"crew.member.unknown",
 		"crew.member.not_found",
-		"crew.member.owner_fixed"
+		"crew.member.owner_fixed",
+		"crew.card.answered"
 	],
 	"errors": [
 		{
@@ -573,6 +574,15 @@
 			},
 			"code": "crew.member.owner_fixed",
 			"message": "the owner's role cannot be changed: a crew has one owner"
+		},
+		{
+			"args": {
+				"at": 1772452920,
+				"member": "m-1a2b3c4d",
+				"name": "Ana"
+			},
+			"code": "crew.card.answered",
+			"message": "already answered by Ana at 09:02"
 		}
 	]
 }

@@ -217,6 +217,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
         // server. Absent on a server whose owner never added one, nothing about it changes.
         v.push("crew_members");
+        // Channels per person (#1315): `crew_telegram_link {member}`, `member_prefs`, `member_prefs_set`, `follows` and `notify` on a
+        // member, `channels` on a member of `member_list`, `escalation` in the notify policy, `ask_user {member}`, and
+        // `crew.card.answered` for a second answer. A server with no member sends results and cards to the owner, as it did.
+        v.push("crew_channels");
     }
     v
 }
@@ -1217,7 +1221,12 @@ pub enum HostCmd {
         #[serde(default)]
         token: Option<String>,
     },
-    CrewTelegramLink {},
+    /// A 6-digit code for the next `/start <code>` a chat sends: the chat becomes a channel of `member` (a member's id; absent or
+    /// `owner`: the owner's). Replies `{code, member}`. Owner only; desktop only.
+    CrewTelegramLink {
+        #[serde(default)]
+        member: Option<String>,
+    },
     /// Dictation on this crew server: whether it is on, the engine in use, the cap, the effective replacements
     /// (`crew::voice`).
     CrewVoiceStatus {},
@@ -1975,6 +1984,19 @@ pub enum HostCmd {
         id: String,
         node_id: String,
     },
+    /// What the caller hears and follows (cap `crew_channels`, #1315): `{member, owner, name, notify, follows, channels}`.
+    /// `notify` is the member's own `channels` and `quiet_hours` laid over the server's (absent: the server's), `follows` the
+    /// `crewmate:<id>` and `task:<id>` whose end they are told of, `channels` how many chats and phones reach them. The owner's
+    /// settings are the server's (`crew_policy_set {notify}`). Any role (`see`): it is the caller's own.
+    MemberPrefs {},
+    /// Change the caller's own notification settings: `notify` (`null` goes back to the server's) and `follows`. What is absent
+    /// stays. Replies like `member_prefs`. A member only: the owner's are the server's.
+    MemberPrefsSet {
+        #[serde(default, deserialize_with = "present")]
+        notify: Option<Option<Value>>,
+        #[serde(default)]
+        follows: Option<Vec<String>>,
+    },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which
     /// Atlas Mobile reaches through this hostd (`crate::crew`).
     CrewServers {},
@@ -2117,6 +2139,7 @@ impl From<Failure> for String {
 /// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
 /// | `crew.member.not_found` | `id` | no member with this id |
 /// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |
+/// | `crew.card.answered` | `member` (id), `name`, `at` (unix seconds) | another person answered this approval or card first (a crew with members): `already answered by <name> at <HH:MM>` |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2184,6 +2207,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::UNKNOWN,
     crate::crew::members::NOT_FOUND,
     crate::crew::members::OWNER_FIXED,
+    crate::crew::routing::ANSWERED,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2511,6 +2535,12 @@ mod tests {
             crate::crew::members::unknown("m-1a2b3c4d"),
             crate::crew::members::not_found("m-1a2b3c4d"),
             crate::crew::members::owner_fixed("role"),
+            crate::crew::routing::Answered {
+                member: "m-1a2b3c4d".into(),
+                name: "Ana".into(),
+                at: 1_772_452_920,
+            }
+            .coded(),
         ];
         let errors: Vec<Value> = samples
             .iter()

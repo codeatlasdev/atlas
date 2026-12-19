@@ -684,7 +684,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. } => Scope::Act,
         C::PushRegister { .. } | C::PushUnregister { .. } => Scope::Read,
-        C::CrewTelegramSet { .. } | C::CrewTelegramLink {} | C::CrewTelegramStatus {} => {
+        C::CrewTelegramSet { .. } | C::CrewTelegramLink { .. } | C::CrewTelegramStatus {} => {
             return Err("not available on mobile");
         }
         // The phone recognises speech on the phone and never sends audio to hostd; it only reads whether voice is on
@@ -776,6 +776,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
         // member could hand out the reach it has (#1254).
         C::MemberList {} => Scope::Read,
+        // What a person hears is theirs to read and set from their own phone, a viewer's included: it changes nothing but who is told.
+        C::MemberPrefs {} | C::MemberPrefsSet { .. } => Scope::Read,
         // What the relayed command needs here. Terminals stay out: their output streams to the
         // relaying connection, not to one phone.
         C::CrewCall { cmd, args, .. } => {

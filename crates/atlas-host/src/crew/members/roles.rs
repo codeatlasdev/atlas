@@ -203,6 +203,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewDryRun { .. }
         | C::CrewReplays { .. }
         | C::CrewTelegramStatus {}
+        | C::MemberPrefs {}
+        | C::MemberPrefsSet { .. }
         | C::CrewVoiceStatus {}
         | C::EngineLimits {}
         | C::CrewGithubStatus {}
@@ -306,7 +308,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         C::CrewResourcesSet { .. }
         | C::CrewmateLimitsSet { .. }
         | C::CrewTelegramSet { .. }
-        | C::CrewTelegramLink {}
+        | C::CrewTelegramLink { .. }
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }

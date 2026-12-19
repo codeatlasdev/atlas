@@ -95,6 +95,7 @@ pub mod record;
 pub(crate) mod recruit;
 pub mod relay;
 pub(crate) mod resources;
+pub(crate) mod routing;
 pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod run_plan;
@@ -183,6 +184,7 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewTelegramLink { member } => s::telegram_link(hub, member),
         HostCmd::CrewAguiSet {
             enabled,
             bind,
@@ -664,7 +666,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
 
         HostCmd::CrewmateMemory { id, archive } => s::memory(hub, id, archive),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
-        HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),
         HostCmd::CrewSettingsGet {} => s::get(hub),
         HostCmd::CrewResourcesGet {} => handlers::resources::get(hub).await,

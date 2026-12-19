@@ -1,6 +1,7 @@
 {
 	"mobile_crew_approval_allow_once": "Primary button of a tool approval: allows this one call only.",
 	"mobile_crew_approval_allow_task": "Allows the same kind of call for the rest of this task only. The next task asks again.",
+	"mobile_crew_approval_answered_by": "Shown on the phone when an approval or a card was answered first by another person; {name} is their name, {time} the clock time (HH:MM)",
 	"mobile_crew_approval_card_body": "Body of the suspended tool-call card: what happens next and when it expires",
 	"mobile_crew_approval_card_title": "Title of the card of a task suspended at a tool call that waits for the owner",
 	"mobile_crew_approval_comment_hint": "Hint inside the comment field of the answer sheet.",

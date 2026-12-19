@@ -361,6 +361,9 @@ pub struct AskRequest {
     pub allow_text: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<AskAnswer>,
+    /// The member the question is for (`ask_user {member}`, #1315), by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<String>,
 }
 
 /// Avatar the user picks in the crewmate editor. Clients own the catalogue of eye styles, hats,

@@ -350,6 +350,7 @@ fn answer_ask(
     if let Some(task_id) = recorded.as_ref().map(|(t, ())| t.id.as_str()) {
         members::answered(hub, id, task_id, "ask", origin, true);
     }
+    crate::crew::routing::settled(hub, ask_id, origin);
     Ok(())
 }
 
@@ -376,7 +377,17 @@ pub(crate) fn action_answer(
         card,
         Some(TaskAction::Choose { .. } | TaskAction::Input { .. })
     );
-    if let Done::Acted(()) = answer_card(hub, &id, &task_id, value, images, command_id, origin)? {
+    // Somebody was first: say who, as a coded refusal, rather than "this task is not waiting".
+    let first =
+        answer_card(hub, &id, &task_id, value, images, command_id, origin).map_err(|e| {
+            match crate::crew::routing::card_answered(hub, &task_id) {
+                Some(a) if e == NOT_WAITING || e.starts_with("no waiting-action task") => {
+                    Failure::from(a.coded())
+                }
+                _ => Failure::from(e),
+            }
+        })?;
+    if let Done::Acted(()) = first {
         members::answered(
             hub,
             &id,
@@ -415,8 +426,9 @@ pub(crate) fn answer_card(
             answer_action_card(hub, id, task_id, value, &images, origin)
                 .map(|()| ((), task_id.to_string()))
         })?;
-    if matches!(first, Done::Repeat(_)) {
-        attachments::discard_uploads(&hub.crew.store, id, &images);
+    match first {
+        Done::Repeat(_) => attachments::discard_uploads(&hub.crew.store, id, &images),
+        Done::Acted(()) => crate::crew::routing::settled(hub, task_id, origin),
     }
     Ok(first)
 }

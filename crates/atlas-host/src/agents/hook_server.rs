@@ -1882,12 +1882,34 @@ async fn handle_ask(
         );
     }
 
+    // A question for a person of a crew with members: they are asked first. A name that is nobody's is the agent's to fix.
+    let member = match v["member"].as_str().filter(|m| !m.trim().is_empty()) {
+        None => None,
+        Some(name) => match crate::crew::routing::member_named(hub, name) {
+            Some(id) if hub.crew.members.active() => Some(id),
+            Some(_) => None,
+            None => {
+                let known: Vec<String> = hub
+                    .crew
+                    .members
+                    .list()
+                    .into_iter()
+                    .map(|m| m.name)
+                    .collect();
+                return tool_reply(Err(format!(
+                    "nobody on this crew is called {name:?}: the people are {}. Ask again with one of those names, or leave member out",
+                    known.join(", ")
+                )));
+            }
+        },
+    };
     let ask = AskRequest {
         id: ask_id.clone(),
         question,
         options,
         allow_text,
         answered: None,
+        member,
     };
 
     // The call is waiting, and the task says what it waits on, before any client can see the question: a question
@@ -1924,7 +1946,14 @@ async fn handle_ask(
     {
         crate::crew::notify::notify(
             hub,
-            crate::crew::notify::Report::ask(crewmate_id, &c.name, task_id, &ask_id, &ask.question),
+            crate::crew::notify::Report::ask(
+                crewmate_id,
+                &c.name,
+                task_id,
+                &ask_id,
+                &ask.question,
+                ask.member.as_deref(),
+            ),
         );
     }
     match tokio::time::timeout(wait, rx).await {

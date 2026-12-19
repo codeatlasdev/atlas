@@ -1597,6 +1597,13 @@ pub(crate) async fn answer(
                         },
                     )
                     .map(|()| (json!({}), req.clone()))
+                    // Somebody was first: say who, so the client shows "Answered by Luan" instead of a missing request.
+                    .map_err(
+                        |e| match crate::crew::routing::approval_answered(hub, &req) {
+                            Some(a) => Failure::from(a.coded()),
+                            None => Failure::from(e),
+                        },
+                    )
             };
             // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
             match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
@@ -1654,6 +1661,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateMemoryArchive { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateTriggerRun { .. }
+        | HostCmd::CrewTelegramLink { .. }
         | HostCmd::CrewmateRoutineSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
@@ -1688,6 +1696,8 @@ pub(crate) async fn answer(
         }
         // The people of the server and their roles (`crew.member.*`), owner only.
         cmd @ (HostCmd::MemberList {}
+        | HostCmd::MemberPrefs {}
+        | HostCmd::MemberPrefsSet { .. }
         | HostCmd::MemberAdd { .. }
         | HostCmd::MemberSet { .. }
         | HostCmd::MemberRemove { .. }
@@ -2036,7 +2046,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAudit { .. }
         | HostCmd::EngineLimits {}
         | HostCmd::CrewTelegramSet { .. }
-        | HostCmd::CrewTelegramLink {}
         | HostCmd::CrewTelegramStatus {}
         | HostCmd::CrewGithubStatus {}
         | HostCmd::CrewGithubLoginStart {}
@@ -2175,10 +2184,13 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateOrgSet { .. }
         | HostCmd::CrewmateOrgAllowDelegation { .. }
         | HostCmd::MemberList {}
+        | HostCmd::MemberPrefs {}
+        | HostCmd::MemberPrefsSet { .. }
         | HostCmd::MemberAdd { .. }
         | HostCmd::MemberSet { .. }
         | HostCmd::MemberRemove { .. }
         | HostCmd::MemberAssign { .. }
+        | HostCmd::CrewTelegramLink { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

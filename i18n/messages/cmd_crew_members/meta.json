@@ -18,6 +18,8 @@
 	"cmd_crew_members_cannot": "Label before what a role cannot do in atlas crew members roles.",
 	"cmd_crew_members_devices": "Column of atlas crew members list: how many paired devices the member has.",
 	"cmd_crew_members_failed": "Error of atlas crew members. {reason} is the server's own message.",
+	"cmd_crew_members_link_code": "Printed by atlas crew members link-telegram: the code that links one Telegram chat to a member; /start is the command typed in Telegram, {name} the member",
+	"cmd_crew_members_no_channel": "In the members list: this person has no Telegram chat and no phone registered for push, so only the desktop's Needs you reaches them",
 	"cmd_crew_members_no_github": "Column of atlas crew members list: the member linked no GitHub account.",
 	"cmd_crew_members_nothing_to_set": "Error of atlas crew members set when no change was named. The flags are literal.",
 	"cmd_crew_members_only_owner": "Last line of atlas crew members list on a server with no member besides the owner.",

@@ -311,9 +311,21 @@ pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, St
 }
 
 /// `CrewTelegramLink`
-pub(crate) fn telegram_link(hub: &Hub) -> Result<Value, String> {
-    let code = hub.crew.telegram.start_link();
-    Ok(json!({ "code": code }))
+pub(crate) fn telegram_link(
+    hub: &Hub,
+    member: Option<String>,
+) -> Result<Value, crate::protocol::Failure> {
+    // The chat that sends the code becomes a channel of this member; none (or the owner) is the owner's, as it always was.
+    let member = member.filter(|m| m != crate::crew::members::OWNER);
+    if let Some(id) = &member
+        && hub.crew.members.get(id).is_none()
+    {
+        return Err(crate::crew::members::not_found(id).into());
+    }
+    let code = hub.crew.telegram.start_link(member.as_deref());
+    Ok(
+        json!({ "code": code, "member": member.unwrap_or_else(|| crate::crew::members::OWNER.to_string()) }),
+    )
 }
 
 /// `CrewTelegramStatus`: `{configured, chats}`; the token itself never leaves the server.

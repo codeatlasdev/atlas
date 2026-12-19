@@ -32,6 +32,8 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
         } => set(hub, &id, name, role.as_deref(), github, origin),
         HostCmd::MemberRemove { id } => remove(hub, &id, origin),
         HostCmd::MemberAssign { id, node_id } => assign(hub, &id, &node_id, origin),
+        HostCmd::MemberPrefs {} => Ok(prefs(hub, origin)),
+        HostCmd::MemberPrefsSet { notify, follows } => prefs_set(hub, origin, notify, follows),
         _ => Err("not a member command".into()),
     }
 }
@@ -65,7 +67,128 @@ fn view(hub: &Hub, m: &Member) -> Value {
         .collect();
     let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
     v["devices"] = Value::Array(devices);
+    // How a person can be reached: nothing here and the owner reads "has no channel linked" (their cards are still in
+    // Needs you).
+    v["channels"] = channels(hub, &m.id);
     v
+}
+
+/// How many Telegram chats and push phones tell `id` things.
+fn channels(hub: &Hub, id: &str) -> Value {
+    let push = hub
+        .crew
+        .push_tokens
+        .lock()
+        .iter()
+        .filter(|t| crate::crew::routing::person_of_node(hub, &t.node_id) == id)
+        .count();
+    json!({"telegram": hub.crew.telegram.chats_of(id).len(), "push": push})
+}
+
+/// `member_prefs`: what the caller hears and follows.
+fn prefs(hub: &Hub, origin: &str) -> Value {
+    let id = super::member_of(hub, origin).unwrap_or_else(|| OWNER.to_string());
+    let m = hub.crew.members.get(&id).unwrap_or_else(Member::owner);
+    json!({
+        "member": id,
+        "owner": id == OWNER,
+        "name": m.name,
+        "notify": m.notify,
+        "follows": m.follows,
+        "channels": channels(hub, &id),
+    })
+}
+
+/// The most things one person follows.
+const MAX_FOLLOWS: usize = 200;
+
+/// `member_prefs_set`: the caller's own `notify` and `follows`.
+fn prefs_set(
+    hub: &Hub,
+    origin: &str,
+    notify: Option<Option<Value>>,
+    follows: Option<Vec<String>>,
+) -> Result<Value, Failure> {
+    let id = super::member_of(hub, origin).unwrap_or_else(|| OWNER.to_string());
+    if id == OWNER {
+        return Err(invalid_argument(
+            "notify",
+            "owner",
+            "the owner's notifications are the server's: change them with crew_policy_set {notify}",
+        )
+        .into());
+    }
+    let notify = notify
+        .map(|n| {
+            n.map(|v| {
+                let p: crate::crew::notify::policy::Policy =
+                    serde_json::from_value(v).map_err(|e| {
+                        Failure::from(invalid_argument("notify", "invalid", e.to_string()))
+                    })?;
+                p.check_member()
+                    .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e)))?;
+                Ok::<_, Failure>(p)
+            })
+            .transpose()
+        })
+        .transpose()?;
+    let follows = follows
+        .map(|list| {
+            let valid = |f: &String| {
+                f.split_once(':').is_some_and(|(kind, rest)| {
+                    matches!(kind, "crewmate" | "task")
+                        && !rest.is_empty()
+                        && rest.len() <= 64
+                        && rest
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                })
+            };
+            if list.len() > MAX_FOLLOWS || !list.iter().all(valid) {
+                return Err(Failure::from(invalid_argument(
+                    "follows",
+                    "invalid",
+                    format!("follows is up to {MAX_FOLLOWS} entries of crewmate:<id> or task:<id>"),
+                )));
+            }
+            let mut seen = Vec::<String>::new();
+            for f in list {
+                if !seen.contains(&f) {
+                    seen.push(f);
+                }
+            }
+            Ok(seen)
+        })
+        .transpose()?;
+    let mut fields = vec![];
+    hub.crew.members.edit(|all| {
+        let m = all
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or_else(|| Failure::from(not_found(&id)))?;
+        if let Some(n) = notify {
+            if m.notify != n {
+                fields.push("notify");
+            }
+            m.notify = n;
+        }
+        if let Some(f) = follows {
+            if m.follows != f {
+                fields.push("follows");
+            }
+            m.follows = f;
+        }
+        Ok(())
+    })?;
+    if !fields.is_empty() {
+        audit(
+            hub,
+            "member_prefs_changed",
+            json!({"id": id, "fields": fields}),
+            origin,
+        );
+    }
+    Ok(prefs(hub, origin))
 }
 
 /// `member_list`: `{active, members, roles, abilities}`. `active` is whether any member is on record; `roles` and
@@ -186,6 +309,8 @@ fn add(
         github,
         created_at: now_s(),
         invited_by: Some(invited_by),
+        notify: None,
+        follows: vec![],
     };
     hub.crew.members.edit(|all| {
         if let Some(g) = &member.github {
@@ -310,6 +435,8 @@ fn remove(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
         json!({"id": gone.id, "name": gone.name, "role": gone.role, "devices": nodes}),
         origin,
     );
+    // Their chats are unlinked, and what waited for them goes on to the next person.
+    crate::crew::routing::member_removed(hub, id);
     saved?;
     Ok(json!({"removed": gone.id, "devices": nodes}))
 }

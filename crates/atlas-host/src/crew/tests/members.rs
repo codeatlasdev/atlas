@@ -22,7 +22,7 @@ use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
 
 /// A paired device of the server `hub`, with every scope (what a pairing gives): the node id stands for the phone.
-fn pair_device(hub: &Hub, node: &str, name: &str) {
+pub(super) fn pair_device(hub: &Hub, node: &str, name: &str) {
     let code = hub.mobile.pair_start().unwrap()["code"]
         .as_str()
         .unwrap()
@@ -31,14 +31,19 @@ fn pair_device(hub: &Hub, node: &str, name: &str) {
 }
 
 /// A connection whose origin is the device `node`: what its session registers (`mobile::session`).
-fn connection_of(hub: &Hub, node: &str) -> u64 {
+pub(super) fn connection_of(hub: &Hub, node: &str) -> u64 {
     let conn = hub.fresh_conn_id();
     hub.set_origin(conn, format!("phone:{node}"));
     conn
 }
 
 /// `cmd` as the gateway answers it for connection `conn`.
-async fn run(hub: &Arc<Hub>, conn: u64, cmd: &str, args: Value) -> Result<Value, Failure> {
+pub(super) async fn run(
+    hub: &Arc<Hub>,
+    conn: u64,
+    cmd: &str,
+    args: Value,
+) -> Result<Value, Failure> {
     let cmd: HostCmd = serde_json::from_value(json!({"cmd": cmd, "args": args}))
         .unwrap_or_else(|e| panic!("{cmd}: {e}"));
     crate::server::answer(hub, cmd, conn).await
@@ -52,7 +57,7 @@ fn refused(r: &Result<Value, Failure>) -> Option<&atlas_core::progress::Coded> {
 }
 
 /// The code of a failure, or `""` for one without (a success has none either).
-fn code(r: &Result<Value, Failure>) -> &str {
+pub(super) fn code(r: &Result<Value, Failure>) -> &str {
     refused(r).map_or("", |c| c.code)
 }
 
@@ -61,7 +66,7 @@ fn github(login: &str, id: u64) -> Value {
 }
 
 /// Add a member and give them the device `node`: their id.
-async fn member(
+pub(super) async fn member(
     client: &HostClient,
     hub: &Hub,
     name: &str,

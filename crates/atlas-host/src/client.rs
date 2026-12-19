@@ -256,6 +256,8 @@ const QUICK: &[&str] = &[
     "member_add",
     "member_assign",
     "member_list",
+    "member_prefs",
+    "member_prefs_set",
     "member_remove",
     "member_set",
     "pty_attach",

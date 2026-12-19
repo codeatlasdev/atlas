@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { Snippet } from "svelte";
+	import { getContext, type Snippet } from "svelte";
+	import { OWNER_ONLY, type OwnerOnly } from "#lib/settings/ownerOnly.ts";
 
 	let {
 		label,
@@ -22,6 +23,9 @@
 		/** Full-width content under the row (previews, notices). */
 		below?: Snippet;
 	} = $props();
+
+	// Inside a section only the owner may change: say so under the row's own text (the control is off).
+	const ownerOnly = getContext<OwnerOnly | undefined>(OWNER_ONLY);
 </script>
 
 <div class="row" class:stack data-setting={id}>
@@ -31,6 +35,7 @@
 			<div class="text">
 				<span class="label">{label}</span>
 				{#if description}<span class="desc">{description}</span>{/if}
+				{#if ownerOnly?.reason}<span class="desc reason">{ownerOnly.reason}</span>{/if}
 			</div>
 		</div>
 		{#if children}<div class="control">{@render children()}</div>{/if}

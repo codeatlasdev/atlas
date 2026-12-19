@@ -7,6 +7,7 @@
 	import { ChevronLeft, ChevronRight } from "@lucide/svelte";
 	import { onMount, type Snippet } from "svelte";
 	import AskDialog from "#lib/components/AskDialog.svelte";
+	import { joinGate } from "#lib/crew/invite/joinGate.svelte.ts";
 	import CrashProbe from "#lib/errors/CrashProbe.svelte";
 	import Contain from "#lib/errors/Contain.svelte";
 	import ErrorToasts from "#lib/errors/ErrorToasts.svelte";
@@ -168,6 +169,7 @@
 <DevLine />
 {#if ws.appMode !== "crew"}<Onboarding />{/if}
 <AskDialog />
+<LazyOpen when={joinGate.wanted} load={() => import("#lib/crew/invite/JoinSheet.svelte")} />
 <TabSwitcher />
 <CornerStack />
 <ErrorToasts />

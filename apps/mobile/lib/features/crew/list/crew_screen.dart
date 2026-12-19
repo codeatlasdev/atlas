@@ -38,6 +38,7 @@ import 'package:atlas_mobile/features/crew/new_crewmate_sheet.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_knowledge_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
+import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 
 /// A crew server with crewmates: what its pause control needs.
@@ -673,6 +674,7 @@ class _CrewOpsMenu extends StatelessWidget {
         'org' => context.push('/crew/org'),
         _ => pushScreen<void>(context, switch (v) {
           'settings' => CrewSettingsScreen(device: device),
+          'people' => CrewPeopleScreen(device: device, serverName: serverName),
           'memory' => CrewKnowledgeScreen(device: device),
           'digests' => DigestsScreen(device: device),
           _ => CrewAuditScreen(device: device, title: serverName),
@@ -680,6 +682,10 @@ class _CrewOpsMenu extends StatelessWidget {
       },
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
+        PopupMenuItem(
+          value: 'people',
+          child: Text(context.l10n.mobile_crew_people_title),
+        ),
         PopupMenuItem(
           value: 'memory',
           child: Text(context.l10n.mobile_crew_knowledge_title),

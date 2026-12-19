@@ -207,7 +207,7 @@ mod engines;
 #[cfg(unix)]
 mod file_watch;
 #[cfg(unix)]
-mod fixture;
+pub(crate) mod fixture;
 #[cfg(unix)]
 mod follow_up;
 #[cfg(unix)]

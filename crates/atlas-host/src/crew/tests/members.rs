@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::answers::{Engine, choosing_omp};
+use super::contract;
 use super::fixture::{create_crewmate, daemon, hub_of, stop_daemon, wait_task_state};
 use super::permissions::{code_of, rig};
 use crate::HostClient;
@@ -58,6 +59,35 @@ fn code(r: &Result<Value, Failure>) -> &str {
 
 fn github(login: &str, id: u64) -> Value {
     json!({"login": login, "id": id})
+}
+
+/// `list` as a client fixture: the random member ids named `(id, placeholder)` and every clock value fixed, so the file is the
+/// same on every run and still the real shape.
+fn stable(list: &Value, ids: &[(&str, &str)]) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                for (k, x) in o.iter_mut() {
+                    match k.as_str() {
+                        "created_at" | "paired_at" if x.as_u64().is_some_and(|t| t > 0) => {
+                            *x = json!(1_700_000_000u64)
+                        }
+                        "last_seen" | "last_active" | "removed_at" => *x = json!(1_700_003_600u64),
+                        _ => walk(x),
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut text = list.to_string();
+    for (id, to) in ids {
+        text = text.replace(id, to);
+    }
+    let mut v: Value = serde_json::from_str(&text).unwrap();
+    walk(&mut v);
+    v
 }
 
 /// Add a member and give them the device `node`: their id.
@@ -228,7 +258,7 @@ async fn the_role_table_decides_every_command_and_the_refusal_names_the_role() {
             Ability::Bypass,
         ),
         ("group_create", json!({"name": "g"}), Ability::Crew),
-        ("member_list", json!({}), Ability::Members),
+        ("member_list", json!({}), Ability::See),
         (
             "member_add",
             json!({"name": "Z", "role": "viewer"}),
@@ -614,6 +644,12 @@ async fn the_member_commands_refuse_what_cannot_be_and_survive_a_restart() {
             .unwrap()
             .contains(&json!({"id": "secrets", "min_role": "owner"}))
     );
+    // The role table as hostd sends it: the phone words it from these ids, and its test reads this file to
+    // prove no ability is missing a phrase (and no phrase is for an ability hostd lacks).
+    super::contract::check(
+        "member_list_roles.json",
+        &json!({"roles": after["roles"], "abilities": after["abilities"]}),
+    );
 }
 
 // A members.json the server cannot read is never written over: the owner looks first.
@@ -955,4 +991,271 @@ async fn a_member_may_deny_a_call_a_rail_holds_and_only_the_owner_may_allow_it()
         json!({"kind": "person", "id": ana, "device": "phone:node-a"}),
         "{decided:?}"
     );
+}
+
+// The People screen (#1314). A member reads the people and the roles, sees their own devices and nobody else's, and every
+// member has a "last active". The owner sees every device.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_reads_the_people_and_only_their_own_devices_and_the_owner_reads_every_device() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let ana = member(
+        &client,
+        &hub,
+        "Ana",
+        "operator",
+        Some(("octocat", 5)),
+        "node-a",
+    )
+    .await;
+    let vi = member(&client, &hub, "Vi", "viewer", None, "node-v").await;
+    pair_device(&hub, "node-owner", "Mac mini");
+    let seen = crate::crew::now_s() - 3600;
+    // Ana's phone was last here an hour ago, Vi's never.
+    hub.mobile.mark_seen("node-a", seen);
+    let (ca, cv) = (connection_of(&hub, "node-a"), connection_of(&hub, "node-v"));
+
+    let by_ana = run(&hub, ca, "member_list", json!({})).await.unwrap();
+    assert_eq!(by_ana["me"], ana, "{by_ana}");
+    let ids: Vec<&str> = by_ana["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["owner", ana.as_str(), vi.as_str()], "{by_ana}");
+    let of = |list: &Value, id: &str| -> Value {
+        list["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    // Her own devices, with when each was last seen; none of anyone else's, not even the owner's.
+    assert_eq!(of(&by_ana, &ana)["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(of(&by_ana, &ana)["devices"][0]["node_id"], "node-a");
+    assert!(of(&by_ana, &ana)["last_active"].is_u64(), "{by_ana}");
+    // Not hidden as "none": the key is absent, so a screen can tell "not yours to see" from "no devices".
+    assert!(of(&by_ana, &vi).get("devices").is_none(), "{by_ana}");
+    assert!(of(&by_ana, "owner").get("devices").is_none(), "{by_ana}");
+    // The roles table every screen words "can" and "cannot" from.
+    assert_eq!(by_ana["roles"].as_array().unwrap().len(), 3);
+    // A viewer reads the same list.
+    let by_vi = run(&hub, cv, "member_list", json!({})).await.unwrap();
+    assert_eq!(by_vi["me"], vi);
+    assert_eq!(of(&by_vi, &vi)["devices"][0]["node_id"], "node-v");
+    assert!(of(&by_vi, &ana).get("devices").is_none());
+
+    // The owner sees every device, theirs included.
+    let by_owner = client.call("member_list", json!({})).await.unwrap();
+    assert_eq!(by_owner["me"], "owner");
+    assert_eq!(
+        of(&by_owner, "owner")["devices"][0]["node_id"],
+        "node-owner"
+    );
+    assert_eq!(of(&by_owner, &ana)["devices"][0]["node_id"], "node-a");
+    assert_eq!(of(&by_owner, &vi)["devices"][0]["node_id"], "node-v");
+    assert_eq!(of(&by_owner, &ana)["last_active"], seen, "{by_owner}");
+    // Vi's phone never connected and never acted: no time is made up.
+    assert!(
+        of(&by_owner, &vi).get("last_active").is_none(),
+        "{by_owner}"
+    );
+    // What the desktop and the phone parse in their own tests: these two replies, as hostd wrote them.
+    let ids = [(ana.as_str(), "m-aaaaaaaa"), (vi.as_str(), "m-bbbbbbbb")];
+    contract::check(
+        "member_list_people.json",
+        &json!({"as_owner": stable(&by_owner, &ids), "as_member": stable(&by_ana, &ids)}),
+    );
+}
+
+fn revoked(hub: &Hub, node: &str) -> bool {
+    hub.mobile
+        .devices()
+        .iter()
+        .find(|d| d.node_id == node)
+        .is_some_and(|d| d.revoked)
+}
+
+// A member gives back a device of their own and no one else's; the owner gives back any. Revoking cuts the device at once and the
+// audit says who did it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_revokes_their_own_devices_and_the_owner_any() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let ana = member(&client, &hub, "Ana", "viewer", None, "node-a").await;
+    member(&client, &hub, "Bo", "operator", None, "node-b").await;
+    pair_device(&hub, "node-a2", "Ana's tablet");
+    client
+        .call("member_assign", json!({"id": ana, "node_id": "node-a2"}))
+        .await
+        .unwrap();
+    let ca = connection_of(&hub, "node-a");
+
+    // Not Bo's, not the owner's: refused with the code a screen words its own sentence from.
+    for node in ["node-b", "node-owner"] {
+        if node == "node-owner" {
+            pair_device(&hub, node, "Mac mini");
+        }
+        let r = run(&hub, ca, "member_device_revoke", json!({"node_id": node})).await;
+        assert_eq!(code(&r), members::FORBIDDEN, "{node}: {r:?}");
+        assert!(!revoked(&hub, node), "{node} was revoked");
+    }
+    // Her tablet, from her phone: revoked at once, the phone stays.
+    let r = run(
+        &hub,
+        ca,
+        "member_device_revoke",
+        json!({"node_id": "node-a2"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["revoked"], "node-a2");
+    assert!(revoked(&hub, "node-a2"));
+    assert!(!revoked(&hub, "node-a"));
+    let r = run(&hub, ca, "member_device_revoke", json!({"node_id": "nope"})).await;
+    assert!(r.is_err() && code(&r).is_empty(), "{r:?}");
+
+    // The owner gives back Bo's.
+    client
+        .call("member_device_revoke", json!({"node_id": "node-b"}))
+        .await
+        .unwrap();
+    assert!(revoked(&hub, "node-b"));
+
+    let lines = client
+        .call("crew_audit", json!({"kind": "device_revoked", "limit": 10}))
+        .await
+        .unwrap();
+    let lines = lines["entries"].as_array().unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let by = |node: &str| lines.iter().find(|l| l["node_id"] == node).unwrap();
+    assert_eq!(by("node-a2")["actor"]["id"], ana);
+    assert_eq!(by("node-a2")["member"], ana);
+    assert_eq!(by("node-b")["actor"]["id"], "owner");
+}
+
+// A member leaves: they are off the list, every device of theirs is cut off (the one they asked on included), what they did
+// keeps their name through `former`, the chain verifies. The owner has nobody to hand the server to and cannot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_who_leaves_is_cut_off_keeps_their_name_on_past_work_and_the_owner_cannot_leave() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let hub = hub_of(&dir).await;
+    let ana = member(&client, &hub, "Ana", "operator", None, "node-a").await;
+    pair_device(&hub, "node-a2", "Ana's tablet");
+    client
+        .call("member_assign", json!({"id": ana, "node_id": "node-a2"}))
+        .await
+        .unwrap();
+    let ca = connection_of(&hub, "node-a");
+
+    let r = client.call("member_leave", json!({})).await;
+    let c = r.unwrap_err();
+    let c = c.downcast_ref::<atlas_core::progress::Coded>().unwrap();
+    assert_eq!(
+        (c.code, c.args["what"].as_str()),
+        (members::OWNER_FIXED, Some("membership"))
+    );
+
+    let left = run(&hub, ca, "member_leave", json!({})).await.unwrap();
+    assert_eq!(left["removed"], ana);
+    let mut nodes: Vec<&str> = left["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d.as_str().unwrap())
+        .collect();
+    nodes.sort();
+    assert_eq!(nodes, ["node-a", "node-a2"]);
+    assert!(hub.mobile.devices().iter().all(|d| d.revoked));
+    // Her next request, on a connection that was already open, is refused as an unknown member, not served.
+    let r = run(&hub, ca, "crewmate_list", json!({})).await;
+    assert_eq!(code(&r), members::UNKNOWN, "{r:?}");
+
+    let list = client.call("member_list", json!({})).await.unwrap();
+    assert_eq!(list["members"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["former"][0]["id"], ana, "{list}");
+    assert_eq!(list["former"][0]["name"], "Ana");
+    assert_eq!(list["former"][0]["role"], "operator");
+    assert!(list["former"][0]["removed_at"].is_u64());
+    contract::check(
+        "member_list_former.json",
+        &stable(&list, &[(ana.as_str(), "m-aaaaaaaa")]),
+    );
+    // The name survives a restart of hostd (it is in the member file, not in memory).
+    let again = members::Members::new(&dir);
+    assert_eq!(again.former()[0].name, "Ana");
+
+    let removed = client
+        .call("crew_audit", json!({"kind": "member_removed", "limit": 5}))
+        .await
+        .unwrap();
+    let line = &removed["entries"][0];
+    assert_eq!(
+        (line["id"].as_str(), line["left"].as_bool()),
+        (Some(ana.as_str()), Some(true))
+    );
+    assert_eq!(line["actor"]["id"], ana, "{line}");
+    let verify = client.call("crew_audit_verify", json!({})).await.unwrap();
+    for log in verify["logs"].as_array().unwrap() {
+        let status = log["report"]["status"].as_str().unwrap();
+        assert!(matches!(status, "ok" | "empty"), "{log}");
+    }
+}
+
+// A removed member's desktop, connected over iroh with no ssh, is cut off within 2 s and told it was removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_member_s_desktop_over_iroh_is_disconnected_within_two_seconds() {
+    use crate::mobile::dial::{Dialer, Ended, PairLink};
+    use crate::mobile::tests::pair_start;
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let start = pair_start(&client).await;
+    let dialer = Dialer::new(iroh::SecretKey::generate()).offline();
+    let node = dialer.node_id();
+    let link = PairLink::parse(&crate::mobile::pair_url(&start).unwrap()).unwrap();
+    let live = dialer.pair(&link, "Luan's Mac").await.unwrap();
+    let luan = client
+        .call("member_add", json!({"name": "Luan", "role": "operator"}))
+        .await
+        .unwrap()["member"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    client
+        .call("member_assign", json!({"id": luan, "node_id": node}))
+        .await
+        .unwrap();
+    live.client.call("crewmate_list", json!({})).await.unwrap();
+    let listed = client.call("member_list", json!({})).await.unwrap();
+    let luan_row = listed["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == luan.as_str())
+        .unwrap();
+    assert_eq!(luan_row["devices"][0]["kind"], "desktop", "{luan_row}");
+    assert_eq!(luan_row["devices"][0]["connected"], true, "{luan_row}");
+
+    let started = Instant::now();
+    client
+        .call("member_remove", json!({"id": luan}))
+        .await
+        .unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(2), live.ended())
+        .await
+        .expect("the desktop is cut off within 2 s of the removal");
+    assert_eq!(ended, Ended::Removed);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(live.client.call("crewmate_list", json!({})).await.is_err());
 }

@@ -17,7 +17,12 @@
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 
-	let { hostKey, name, update }: { hostKey: string; name: string; update: ServerUpdate } = $props();
+	let {
+		hostKey,
+		name,
+		update,
+		ownerOnly = null,
+	}: { hostKey: string; name: string; update: ServerUpdate; ownerOnly?: string | null } = $props();
 
 	const online = $derived(crew.serverOk(hostKey));
 	const paused = $derived(crew.isPaused(hostKey));
@@ -53,7 +58,7 @@
 	}
 </script>
 
-<Frozen frozen={!online}>
+<Frozen frozen={!online} {ownerOnly}>
 	<Group title={m.settings_registry_crew_server_group_status()}>
 		<!-- A server joined with a code has no ssh: the version and its update are the owner's, and the row says so. -->
 		{#if crew.isJoined(hostKey)}

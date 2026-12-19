@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_people.dart' show CrewRole;
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
@@ -15,6 +16,9 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/engine_signin.dart';
+import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
+import 'package:atlas_mobile/features/crew/people/people_provider.dart';
+import 'package:atlas_mobile/core/ui/route_page.dart' show pushScreen;
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
 
@@ -106,10 +110,47 @@ class _FormState extends ConsumerState<_Form> {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final toolchain = ref.watch(crewToolchainProvider(widget.device)).value;
+    // Only the owner changes these: for anyone else every control stays, off, and the page says who can use it (#1314).
+    final role = ref.watch(crewRoleProvider(widget.device));
+    final locked = role != null && role != CrewRole.owner;
+    final off = _busy || locked;
     return ListView(
       padding: const EdgeInsets.all(Space.lg),
       children: [
         // The same sections, in the same order, as a crew server's settings page on the desktop.
+        _SectionHeader(l.mobile_crew_people_title),
+        AtlasCard(
+          key: const Key('crew-settings-people'),
+          onTap: () => pushScreen<void>(
+            context,
+            CrewPeopleScreen(
+              device: widget.device,
+              serverName: widget.device.name,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l.mobile_crew_people_settings_row,
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(color: c.muted, height: 1.4),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: c.muted),
+            ],
+          ),
+        ),
+        if (locked)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Text(
+              l.mobile_crew_people_owner_only(widget.device.name),
+              key: const Key('crew-settings-owner-only'),
+              style: Theme.of(context).textTheme.bodyMedium!
+                  .copyWith(color: c.muted, height: 1.4),
+            ),
+          ),
         _SectionHeader(l.mobile_crew_settings_permissions_title),
         AtlasCard(
           child: Column(
@@ -136,7 +177,7 @@ class _FormState extends ConsumerState<_Form> {
                       (m.wire, m.label(l)),
                 ],
                 value: _defaultMode.wire,
-                onChanged: _busy
+                onChanged: off
                     ? null
                     : (v) {
                         setState(
@@ -166,7 +207,7 @@ class _FormState extends ConsumerState<_Form> {
                     child: Switch(
                       key: const Key('crew-allow-bypass'),
                       value: _allowBypass,
-                      onChanged: _busy ? null : _setAllowBypass,
+                      onChanged: off ? null : _setAllowBypass,
                     ),
                   ),
                 ],
@@ -207,7 +248,7 @@ class _FormState extends ConsumerState<_Form> {
                     child: Switch(
                       key: const Key('crew-short-replies'),
                       value: _short,
-                      onChanged: _busy
+                      onChanged: off
                           ? null
                           : (v) {
                               setState(() => _short = v);
@@ -238,6 +279,7 @@ class _FormState extends ConsumerState<_Form> {
               TextField(
                 key: const Key('crew-model'),
                 controller: _model,
+                enabled: !locked,
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: const InputDecoration(
@@ -316,7 +358,7 @@ class _FormState extends ConsumerState<_Form> {
               ),
             ),
             FilledButton(
-              onPressed: _busy ? null : _save,
+              onPressed: off ? null : _save,
               child: const Text('Save'),
             ),
           ],

@@ -220,6 +220,12 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // a task a member made, `Device::member` in `mobile_devices`, `crew.member.*` codes (#1254): people with a role on one
         // server. Absent on a server whose owner never added one, nothing about it changes.
         v.push("crew_members");
+        // `member_leave`, `member_device_revoke`, `me`, `last_active` and `former` on `member_list`, and `member_list` for every
+        // member (#1314): the People screen of a server.
+        v.push("crew_people");
+        // `invite_create`, `invite_list`, `invite_renew`, `invite_revoke` (owner only) and, for a device that is not paired yet,
+        // `invite_preview` and `invite_redeem`, `crew.invite.*` codes, the `member_joined` push (#1313): join with a link.
+        v.push("crew_invites");
     }
     v
 }
@@ -1943,10 +1949,12 @@ pub enum HostCmd {
         draft: RecruitDraft,
         history: Vec<RecruitLine>,
     },
-    /// The people of this crew server (cap `crew_members`, #1254): `{active, members: [{id, name, role, github?, created_at,
-    /// invited_by?, devices: [{node_id, name}]}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first.
-    /// `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
-    /// (`crew::members::roles`). Owner only (`crew.member.forbidden` names the role of anyone else).
+    /// The people of this crew server (cap `crew_members`, #1254): `{active, me, members: [{id, name, role, github?, created_at,
+    /// invited_by?, last_active?, devices: [{node_id, name, paired_at, connected, kind?, last_seen?}]}], former: [{id, name,
+    /// role, removed_at}], roles: [{role, can, cannot}], abilities: [{id, min_role}]}`, the owner first. `me` is the id of who
+    /// asked. `active` is whether any member is on record; `roles` and `abilities` are the one table hostd enforces
+    /// (`crew::members::roles`). Any member may read it (#1314): the owner sees every device, a member the people and only
+    /// their own devices. `former` names the people removed, for a record that still carries their id.
     MemberList {},
     /// Add a member: `name` (1 to 64 characters), `role` (`operator` or `viewer`; a crew has one owner) and the GitHub account
     /// they linked (`github: {login, id}`), whose noreply address credits them on a pull request. Replies `{member}`. They
@@ -1979,6 +1987,44 @@ pub enum HostCmd {
     MemberAssign {
         id: String,
         node_id: String,
+    },
+    /// Leave this crew server (cap `crew_people`, #1314): the caller's own member record is removed and every device of theirs is
+    /// revoked at once, the one the request came on included (the connection ends before any answer is read; the reply is
+    /// `{removed, devices}`). What they did stays in the audit and in the tasks under their id. The owner cannot
+    /// (`crew.member.owner_fixed`: a crew has one owner). Any member.
+    MemberLeave {},
+    /// Revoke a device of a member (cap `crew_people`, #1314): the owner's own and anyone's, a member's only their own
+    /// (`crew.member.forbidden` otherwise). Replies `{revoked}`. Revoking only narrows trust, so a viewer may.
+    MemberDeviceRevoke {
+        node_id: String,
+    },
+    /// Invite a person (cap `crew_invites`, #1313): `role` (`operator` or `viewer`), `name?` (what the join sheet prefills as
+    /// their display name), `note?` (up to 280 characters, shown when they join) and `expires_in_s?` (60 to 604800; 24 h
+    /// by default). Single use. Replies `{invite: {id, role, name?, note?, created_at, expires_at, created_by, state},
+    /// token, code, link, app_link, can, cannot}`: `can` and `cannot` are the ability ids of the role (`member_list.roles`), `owner` is `{name, named}`, `node` the server's id (what a typed `code` needs beside it);
+    /// `token` is shown here and never again (hostd keeps a salted hash), `code` is it grouped
+    /// for reading aloud, `link` the join page with the invite in its `#` fragment, `app_link` the `atlas://crew/join` one.
+    /// Owner only.
+    InviteCreate {
+        role: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        expires_in_s: Option<u64>,
+    },
+    /// The invites that can still be redeemed: `{invites: [{id, role, name?, note?, created_at, expires_at, created_by,
+    /// state: pending|locked}]}`, newest first. No token, no link. Owner only.
+    InviteList {},
+    /// A new token for the pending invite `id`, with the same role and expiry: the link that was shown stops working.
+    /// Replies like `invite_create`. Owner only.
+    InviteRenew {
+        id: String,
+    },
+    /// Take an invite back (pending or locked). Replies `{revoked}`. Owner only.
+    InviteRevoke {
+        id: String,
     },
     /// The crew servers this Mac's desktop knows (`~/.atlas/desktop/crew-servers.json`), which
     /// Atlas Mobile reaches through this hostd (`crate::crew`).
@@ -2123,6 +2169,14 @@ impl From<Failure> for String {
 /// | `crew.member.unknown` | `member` | the device belongs to a member this crew no longer has: assign it again |
 /// | `crew.member.not_found` | `id` | no member with this id |
 /// | `crew.member.owner_fixed` | `what` (`role`, `membership`) | a crew has one owner: their role cannot change and they cannot be removed |
+/// | `crew.invite.invalid` | none | `invite_preview` or `invite_redeem`: the token names no invite, or its secret is wrong (five wrong ones lock the invite it names) |
+/// | `crew.invite.expired` | `server`, `owner?` | the invite is past its expiry: ask the owner for a new one |
+/// | `crew.invite.used` | `server`, `owner?` | the invite was already redeemed |
+/// | `crew.invite.revoked` | `server`, `owner?` | the owner took the invite back |
+/// | `crew.invite.locked` | `server`, `owner?` | five wrong tokens locked it |
+/// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
+/// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
+/// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2190,6 +2244,14 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::UNKNOWN,
     crate::crew::members::NOT_FOUND,
     crate::crew::members::OWNER_FIXED,
+    crate::crew::members::invites::INVALID,
+    crate::crew::members::invites::EXPIRED,
+    crate::crew::members::invites::USED,
+    crate::crew::members::invites::REVOKED,
+    crate::crew::members::invites::LOCKED,
+    crate::crew::members::invites::NOT_FOUND,
+    crate::crew::members::invites::NOT_PENDING,
+    crate::crew::members::invites::GITHUB,
     crate::mobile::FORBIDDEN,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
@@ -2519,6 +2581,30 @@ mod tests {
             crate::crew::members::not_found("m-1a2b3c4d"),
             crate::crew::members::owner_fixed("role"),
             crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
+            crate::crew::members::invites::invalid(),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Expired,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Redeemed,
+                serde_json::json!({"server": "box"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Revoked,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Locked,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::not_found("i-1a2b3c4d"),
+            crate::crew::members::invites::not_pending(
+                "i-1a2b3c4d",
+                crate::crew::members::invites::State::Redeemed,
+            ),
+            crate::crew::members::invites::github_failure("luan-dev", "unknown"),
+            crate::crew::members::invites::github_failure("luan-dev", "unreachable"),
         ];
         let errors: Vec<Value> = samples
             .iter()

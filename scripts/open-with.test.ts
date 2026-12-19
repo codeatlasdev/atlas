@@ -119,9 +119,11 @@ describe("Linux: the .desktop file of the deb, rpm, AppImage and Arch package", 
 		expect(read("packaging/arch/PKGBUILD.in")).toContain("bsdtar -xf data.tar");
 	});
 
-	test("it keeps every field Tauri fills in and takes files from the file manager (%F, several at once)", () => {
+	test("it keeps every field Tauri fills in and takes files and atlas:// invite links from the file manager and the browser (%U: a list of URLs, so several files at once; the app reads file:// URLs as paths)", () => {
 		for (const v of ["{{categories}}", "{{icon}}", "{{name}}"]) expect(tpl).toContain(v);
-		expect(field("Exec")).toBe("Exec={{exec}} %F");
+		expect(field("Exec")).toBe("Exec={{exec}} %U");
+		// The scheme handler of crew server invites (#1313).
+		expect(field("MimeType")).toContain("x-scheme-handler/atlas;");
 		expect(field("Type")).toBe("Type=Application");
 		expect(field("Terminal")).toBe("Terminal=false");
 	});

@@ -1,0 +1,330 @@
+{
+  "as_member": {
+    "abilities": [
+      {
+        "id": "see",
+        "min_role": "viewer"
+      },
+      {
+        "id": "task",
+        "min_role": "operator"
+      },
+      {
+        "id": "answer",
+        "min_role": "operator"
+      },
+      {
+        "id": "mode",
+        "min_role": "operator"
+      },
+      {
+        "id": "rails",
+        "min_role": "owner"
+      },
+      {
+        "id": "policy",
+        "min_role": "owner"
+      },
+      {
+        "id": "budgets",
+        "min_role": "owner"
+      },
+      {
+        "id": "secrets",
+        "min_role": "owner"
+      },
+      {
+        "id": "bypass",
+        "min_role": "owner"
+      },
+      {
+        "id": "settings",
+        "min_role": "owner"
+      },
+      {
+        "id": "crew",
+        "min_role": "owner"
+      },
+      {
+        "id": "members",
+        "min_role": "owner"
+      },
+      {
+        "id": "computer",
+        "min_role": "owner"
+      }
+    ],
+    "active": true,
+    "former": [],
+    "me": "m-aaaaaaaa",
+    "members": [
+      {
+        "created_at": 0,
+        "id": "owner",
+        "name": "Owner",
+        "role": "owner"
+      },
+      {
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "last_seen": 1700003600,
+            "name": "Ana's phone",
+            "node_id": "node-a",
+            "paired_at": 1700000000
+          }
+        ],
+        "github": {
+          "id": 5,
+          "login": "octocat"
+        },
+        "id": "m-aaaaaaaa",
+        "invited_by": "owner",
+        "last_active": 1700003600,
+        "name": "Ana",
+        "role": "operator"
+      },
+      {
+        "created_at": 1700000000,
+        "id": "m-bbbbbbbb",
+        "invited_by": "owner",
+        "name": "Vi",
+        "role": "viewer"
+      }
+    ],
+    "roles": [
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "cannot": [],
+        "role": "owner"
+      },
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode"
+        ],
+        "cannot": [
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "role": "operator"
+      },
+      {
+        "can": [
+          "see"
+        ],
+        "cannot": [
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "role": "viewer"
+      }
+    ]
+  },
+  "as_owner": {
+    "abilities": [
+      {
+        "id": "see",
+        "min_role": "viewer"
+      },
+      {
+        "id": "task",
+        "min_role": "operator"
+      },
+      {
+        "id": "answer",
+        "min_role": "operator"
+      },
+      {
+        "id": "mode",
+        "min_role": "operator"
+      },
+      {
+        "id": "rails",
+        "min_role": "owner"
+      },
+      {
+        "id": "policy",
+        "min_role": "owner"
+      },
+      {
+        "id": "budgets",
+        "min_role": "owner"
+      },
+      {
+        "id": "secrets",
+        "min_role": "owner"
+      },
+      {
+        "id": "bypass",
+        "min_role": "owner"
+      },
+      {
+        "id": "settings",
+        "min_role": "owner"
+      },
+      {
+        "id": "crew",
+        "min_role": "owner"
+      },
+      {
+        "id": "members",
+        "min_role": "owner"
+      },
+      {
+        "id": "computer",
+        "min_role": "owner"
+      }
+    ],
+    "active": true,
+    "former": [],
+    "me": "owner",
+    "members": [
+      {
+        "created_at": 0,
+        "devices": [
+          {
+            "connected": false,
+            "name": "Mac mini",
+            "node_id": "node-owner",
+            "paired_at": 1700000000
+          }
+        ],
+        "id": "owner",
+        "name": "Owner",
+        "role": "owner"
+      },
+      {
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "last_seen": 1700003600,
+            "name": "Ana's phone",
+            "node_id": "node-a",
+            "paired_at": 1700000000
+          }
+        ],
+        "github": {
+          "id": 5,
+          "login": "octocat"
+        },
+        "id": "m-aaaaaaaa",
+        "invited_by": "owner",
+        "last_active": 1700003600,
+        "name": "Ana",
+        "role": "operator"
+      },
+      {
+        "created_at": 1700000000,
+        "devices": [
+          {
+            "connected": false,
+            "name": "Vi's phone",
+            "node_id": "node-v",
+            "paired_at": 1700000000
+          }
+        ],
+        "id": "m-bbbbbbbb",
+        "invited_by": "owner",
+        "name": "Vi",
+        "role": "viewer"
+      }
+    ],
+    "roles": [
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "cannot": [],
+        "role": "owner"
+      },
+      {
+        "can": [
+          "see",
+          "task",
+          "answer",
+          "mode"
+        ],
+        "cannot": [
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "role": "operator"
+      },
+      {
+        "can": [
+          "see"
+        ],
+        "cannot": [
+          "task",
+          "answer",
+          "mode",
+          "rails",
+          "policy",
+          "budgets",
+          "secrets",
+          "bypass",
+          "settings",
+          "crew",
+          "members",
+          "computer"
+        ],
+        "role": "viewer"
+      }
+    ]
+  }
+}

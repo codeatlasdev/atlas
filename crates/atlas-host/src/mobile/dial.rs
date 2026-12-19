@@ -42,14 +42,29 @@ pub enum DialKind {
     /// The server took the pairing but is a computer's hostd, not a crew server (no `crew` in its `info.caps`). Set by
     /// the caller that knows what it wanted; [`Dialer`] itself pairs with any hostd.
     NotCrew,
+    /// An invite (#1313) that names no invite, or with a wrong secret (five wrong ones lock it).
+    InviteInvalid,
+    /// The invite ran out, was used, was taken back, or is locked: `detail` has hostd's words, `server` and `owner` the
+    /// error's arguments so the sheet can say who to ask.
+    InviteExpired,
+    InviteUsed,
+    InviteRevoked,
+    InviteLocked,
+    /// The GitHub login given with an invite could not be resolved: nothing was spent.
+    InviteGithub,
+    /// The link is from a newer Atlas (`v` above [`INVITE_LINK_VERSION`]): update first, the join continues after.
+    InviteNewer,
     Other,
 }
 
 /// A failed dial: `kind` for the screen, `detail` what the transport or the server said (kept under "Details").
+/// `args` carry the server's coded arguments when it coded the failure (`crew.invite.expired`: `server`, `owner`).
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DialError {
     pub kind: DialKind,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub args: Value,
 }
 
 impl DialError {
@@ -57,6 +72,7 @@ impl DialError {
         Self {
             kind,
             detail: detail.into(),
+            args: Value::Null,
         }
     }
 }
@@ -170,6 +186,101 @@ impl PairLink {
             name: None,
         })
     }
+}
+
+/// What a person opens or pastes to join with an invite (#1313): the link of `crew::members::invites::links`
+/// (`atlas://crew/join?node=…&invite=…[&addr=…][&relay=…][&name=…][&v=N]`), the same query behind the `#` of the join page,
+/// or a server id and the code typed apart ([`InviteLink::from_code`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteLink {
+    pub target: Target,
+    /// The 16 characters, as hostd reads them (`invites::normalize`).
+    pub token: String,
+    /// The server's own name for itself, absent when typed by hand.
+    pub name: Option<String>,
+}
+
+/// The version of the link a client of this build understands (`invites::LINK_VERSION`).
+pub const INVITE_LINK_VERSION: u32 = crate::crew::members::invites::LINK_VERSION;
+
+impl InviteLink {
+    /// A link, however it arrived: the app's scheme, the join page with the invite in its fragment, or the bare query.
+    pub fn parse(input: &str) -> Result<Self, DialError> {
+        let input = input.trim();
+        let bad = |why: &str| DialError::new(DialKind::BadLink, why.to_string());
+        let query = if let Some(rest) = input.strip_prefix("atlas://crew/join") {
+            rest.trim_start_matches('?')
+        } else if let Some((page, frag)) = input.split_once('#') {
+            if !page.contains("/join") {
+                return Err(bad("not an invite link (it starts with atlas://crew/join)"));
+            }
+            frag
+        } else if input.contains("invite=") && !input.contains("://") {
+            input.trim_start_matches('?')
+        } else {
+            return Err(bad("not an invite link (it starts with atlas://crew/join)"));
+        };
+        let (mut node, mut token, mut name, mut relay, mut version) = (None, None, None, None, 1);
+        let mut addrs = Vec::new();
+        for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+            match &*k {
+                "node" => node = Some(v.into_owned()),
+                "invite" => token = Some(v.into_owned()),
+                "name" => name = Some(v.into_owned()).filter(|n| !n.is_empty()),
+                "addr" => addrs.push(v.into_owned()),
+                "relay" => relay = Some(v.into_owned()),
+                "v" => version = v.parse().unwrap_or(1),
+                _ => {}
+            }
+        }
+        let node = node.ok_or_else(|| bad("the link has no server id"))?;
+        let token = token.ok_or_else(|| bad("the link has no invite"))?;
+        let mut link = Self::from_code(&node, &token)?;
+        link.target.addrs = addrs;
+        link.target.relay = relay;
+        link.name = name;
+        if version > INVITE_LINK_VERSION {
+            return Err(DialError::new(
+                DialKind::InviteNewer,
+                format!(
+                    "this link is version {version}; this Atlas reads up to {INVITE_LINK_VERSION}"
+                ),
+            ));
+        }
+        Ok(link)
+    }
+
+    /// A server id and an invite code typed apart.
+    pub fn from_code(node: &str, code: &str) -> Result<Self, DialError> {
+        let node = node.trim().to_ascii_lowercase();
+        node.parse::<PublicKey>().map_err(|_| bad_node(&node))?;
+        let token = crate::crew::members::invites::normalize(code).ok_or_else(|| {
+            DialError::new(
+                DialKind::BadLink,
+                "an invite code is 16 letters and digits, like ABCD-EFGH-JKMN-PQRS",
+            )
+        })?;
+        Ok(Self {
+            target: Target {
+                node,
+                addrs: Vec::new(),
+                relay: None,
+            },
+            token,
+            name: None,
+        })
+    }
+}
+
+/// What a person gives when joining with an invite.
+#[derive(Debug, Clone, Default)]
+pub struct Joining<'a> {
+    /// The display name the person chose.
+    pub name: &'a str,
+    /// A GitHub login, optional.
+    pub github: Option<&'a str>,
+    /// How the owner sees this device in their list.
+    pub device: &'a str,
 }
 
 /// This computer's side: its key and whether it may use n0's relays (off: the addresses of the link only, for tests
@@ -301,6 +412,42 @@ impl Dialer {
         Ok(l)
     }
 
+    /// What the join sheet shows before anyone joins (`invite_preview`): the server, the owner, the role, what it can do. A
+    /// wrong code counts against the invite it names. Nothing is paired.
+    pub async fn invite_preview(&self, link: &InviteLink) -> Result<Value, DialError> {
+        let l = self.open(&link.target).await?;
+        l.client
+            .call("invite_preview", json!({"invite": link.token}))
+            .await
+            .map_err(|e| refusal(&e))
+    }
+
+    /// Join with the invite (`invite_redeem`): the server makes a member of the person and pairs this key as their device,
+    /// with the role's scopes. Single use.
+    pub async fn invite_redeem(
+        &self,
+        link: &InviteLink,
+        joining: &Joining<'_>,
+    ) -> Result<(Link, Value), DialError> {
+        let mut l = self.open(&link.target).await?;
+        let reply = l
+            .client
+            .call(
+                "invite_redeem",
+                json!({"invite": link.token, "name": joining.name, "github": joining.github,
+                       "device": joining.device, "kind": "desktop"}),
+            )
+            .await
+            .map_err(|e| refusal(&e))?;
+        l.device = Some(reply["device"].clone()).filter(|d| !d.is_null());
+        l.info = l
+            .client
+            .call("info", json!({}))
+            .await
+            .map_err(|e| refusal(&e))?;
+        Ok((l, reply))
+    }
+
     /// Reconnect to a server this key is paired with. A revoked key is answered `not paired`: [`DialKind::Removed`].
     pub async fn connect(&self, target: &Target) -> Result<Link, DialError> {
         let mut l = self.open(target).await?;
@@ -330,9 +477,36 @@ fn refusal(e: &anyhow::Error) -> DialError {
         {
             DialKind::Unreachable
         }
-        _ => DialKind::Other,
+        _ => match e.downcast_ref::<atlas_core::progress::Coded>() {
+            Some(c) => {
+                let kind = invite_kind(c.code);
+                if kind != DialKind::Other {
+                    return DialError {
+                        kind,
+                        detail: text,
+                        args: Value::Object(c.args.clone()),
+                    };
+                }
+                kind
+            }
+            None => DialKind::Other,
+        },
     };
     DialError::new(kind, text)
+}
+
+/// What an invite refusal of hostd (`crew.invite.*`) means to the join sheet.
+fn invite_kind(code: &str) -> DialKind {
+    use crate::crew::members::invites as i;
+    match code {
+        i::INVALID => DialKind::InviteInvalid,
+        i::EXPIRED => DialKind::InviteExpired,
+        i::USED => DialKind::InviteUsed,
+        i::REVOKED => DialKind::InviteRevoked,
+        i::LOCKED => DialKind::InviteLocked,
+        i::GITHUB => DialKind::InviteGithub,
+        _ => DialKind::Other,
+    }
 }
 
 /// How a live link ended.

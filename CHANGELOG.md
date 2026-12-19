@@ -6,6 +6,12 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Crew: people with a role on one server.** A crew server can now have members besides its owner, each with a role: a viewer reads, an operator starts and cancels tasks and answers cards, and only the owner changes rules, budgets, secrets, Bypass, settings and members. Add them with `atlas crew members <server> add`, give each a paired phone with `assign`, and hostd decides every request by the role of the person behind the device, at once: lower a role or remove a member and their phone stops on the next request. A refusal names the role ("only the owner can manage secrets: your role on this crew is operator"). Tasks record who made them, the audit names the member who made a task or answered a card (and still verifies), and a pull request from a task several members steered gets a `Co-authored-by` trailer for each one who linked a GitHub account. A server with no member behaves exactly as before. <!-- areas: crew, cli, mobile, security -->
+### Fixed
+
+- **Proxy: a request during a restart no longer fails with a `502` when the service comes up just after a refused connection.** A request that has already waited more than a second gets a fresh grace each time the run reports a new state, still bounded by the 30 s hold ([#1337](https://github.com/codeatlasdev/atlas/issues/1337)). <!-- areas: runtime, cli -->
 - Bun is pinned in `.bun-version` (1.5.0): every CI step installs that version, `scripts/setup.sh` warns when your Bun differs, and the weekly toolchain report proposes a new Bun instead of adopting it. The desktop bundle budget no longer depends on which Bun is latest; it moved to 630.0 KiB because Bun 1.5.0 gzips the same bundle smaller, not because of code. <!-- areas: contributors -->
 ### Added
 

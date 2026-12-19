@@ -478,6 +478,13 @@ html[data-resting] *::after {
 	--ca-input-font-size-sm: var(--atlas-ui-font-size, 13px);
 }
 
+/* A TimeField is as tall as a Select beside it (#1321). The kit pads the segment row by 6 px above and below 24 px
+   segments, so `size="sm"` drew 38 px next to a 30 px Select and `md` 38 px next to 36 px. The shell's own
+   `min-height` already sets the height; only the padding is dropped. Upstream: codeatlasdev/ui#1903. */
+.ca-date__input {
+	padding-block: 0;
+}
+
 /* Scrollbars: thin pill thumb from the theme, transparent track (overrides the kit's). */
 * {
 	scrollbar-width: thin;

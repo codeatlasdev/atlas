@@ -37,6 +37,10 @@ dialog.ca-dialog.crewmate-settings {
 	gap: 24px;
 	padding: 14px 0;
 }
+/* A kit control keeps the width it was given: the words on the left shrink and wrap, never the field ("As / k"). */
+.crewmate-settings .row > :is(.ca-sel, .ca-nf, .ca-date) {
+	flex: none;
+}
 .crewmate-settings .row + .row {
 	border-top: 0.5px solid var(--ca-outline-subtle);
 }

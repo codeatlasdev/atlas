@@ -674,7 +674,8 @@
 	/* ── Inputs ─────────────────────────────────────────────────────────────── */
 	.cron-input,
 	.text-input {
-		height: 32px;
+		/* As tall as the kit's small Select and NumberField beside them. */
+		height: var(--ca-control-height-sm);
 		padding: 0 8px;
 		border-radius: 7px;
 		border: 0.5px solid var(--ca-outline-subtle);

@@ -6,6 +6,8 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+- Bun is pinned in `.bun-version` (1.5.0): every CI step installs that version, `scripts/setup.sh` warns when your Bun differs, and the weekly toolchain report proposes a new Bun instead of adopting it. The desktop bundle budget no longer depends on which Bun is latest; it moved to 630.0 KiB because Bun 1.5.0 gzips the same bundle smaller, not because of code. <!-- areas: contributors -->
+
 ## [1.5.0-alpha.31] - 2026-12-17
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

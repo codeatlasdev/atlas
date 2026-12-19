@@ -105,6 +105,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # Developer ID signing and notarization (docs/release.md, "macOS signing and notarization"). On when all six
@@ -352,6 +353,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Build CLI
@@ -509,6 +511,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       - name: Build CLI
@@ -1122,6 +1125,7 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          bun-version-file: .bun-version
           no-cache: true
 
       # prerelease / make_latest come from the tag's channel against the default channel

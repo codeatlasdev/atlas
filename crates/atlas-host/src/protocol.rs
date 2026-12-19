@@ -2561,6 +2561,30 @@ mod tests {
             crate::crew::members::not_found("m-1a2b3c4d"),
             crate::crew::members::owner_fixed("role"),
             crate::mobile::forbidden(crate::mobile::Scope::TermWrite),
+            crate::crew::members::invites::invalid(),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Expired,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Redeemed,
+                serde_json::json!({"server": "box"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Revoked,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::ended_coded(
+                crate::crew::members::invites::State::Locked,
+                serde_json::json!({"server": "box", "owner": "Ana"}),
+            ),
+            crate::crew::members::invites::not_found("i-1a2b3c4d"),
+            crate::crew::members::invites::not_pending(
+                "i-1a2b3c4d",
+                crate::crew::members::invites::State::Redeemed,
+            ),
+            crate::crew::members::invites::github_failure("luan-dev", "unknown"),
+            crate::crew::members::invites::github_failure("luan-dev", "unreachable"),
         ];
         let errors: Vec<Value> = samples
             .iter()

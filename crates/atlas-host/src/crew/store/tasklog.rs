@@ -429,11 +429,7 @@ fn people(stored: Option<&Task>, task: &Task) -> Option<People> {
         .steered_by
         .iter()
         .any(|id| !task.steered_by.contains(id));
-    if creator == task.creator
-        && author == task.author
-        && answer_by == task.answer_by
-        && !missing
-    {
+    if creator == task.creator && author == task.author && answer_by == task.answer_by && !missing {
         return None;
     }
     let mut steered_by = task.steered_by.clone();

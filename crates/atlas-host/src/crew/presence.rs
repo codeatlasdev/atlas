@@ -182,7 +182,10 @@ fn publish(hub: &Hub, crewmate_id: &str, now: u64) {
     let people = p.people(crewmate_id, now);
     {
         let mut pushed = p.pushed.lock();
-        let last = pushed.get(crewmate_id).map(Vec::as_slice).unwrap_or_default();
+        let last = pushed
+            .get(crewmate_id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         if last == people.as_slice() {
             return;
         }

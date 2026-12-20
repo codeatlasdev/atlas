@@ -43,7 +43,10 @@ async fn a_task_names_its_author_and_a_choice_names_who_made_it_and_from_where()
         .call("member_assign", json!({"id": vi, "node_id": "node-vd"}))
         .await
         .unwrap();
-    let (ca, cb) = (connection_of(&hub, "node-a"), connection_of(&hub, "node-vd"));
+    let (ca, cb) = (
+        connection_of(&hub, "node-a"),
+        connection_of(&hub, "node-vd"),
+    );
 
     let sent = run(
         &hub,
@@ -76,7 +79,11 @@ async fn a_task_names_its_author_and_a_choice_names_who_made_it_and_from_where()
     assert_eq!(entry["for"], ana.as_str(), "{attention}");
     assert_eq!(entry["asked_by"]["name"], "Ana", "{attention}");
     let mut fixture = attention.clone();
-    let text = fixture.to_string().replace(&ana, "m-aaaaaaaa").replace(&id, "crewmate-1").replace(&task, "t1");
+    let text = fixture
+        .to_string()
+        .replace(&ana, "m-aaaaaaaa")
+        .replace(&id, "crewmate-1")
+        .replace(&task, "t1");
     fixture = serde_json::from_str(&text).unwrap();
     for e in fixture["entries"].as_array_mut().unwrap() {
         e["since"] = json!(1_772_452_800u64);
@@ -155,7 +162,19 @@ fn pin(task: &mut Value, ids: &[(&str, &str)]) {
     }
     task["id"] = json!("t1");
     task["answer_by"]["at"] = json!(1_772_452_800u64);
-    for k in ["steps", "run", "tz", "session", "waited_s", "waiting_since", "summary", "usage", "title", "reply_full", "result"] {
+    for k in [
+        "steps",
+        "run",
+        "tz",
+        "session",
+        "waited_s",
+        "waiting_since",
+        "summary",
+        "usage",
+        "title",
+        "reply_full",
+        "result",
+    ] {
         task.as_object_mut().unwrap().remove(k);
     }
 }
@@ -190,8 +209,14 @@ async fn an_answer_says_the_device_it_came_from() {
         );
     }
     let a = crate::crew::routing::answerer(&hub, "phone:node-a", 5);
-    assert_eq!((a.name.as_str(), a.device.as_deref()), ("Ana", Some("phone")));
+    assert_eq!(
+        (a.name.as_str(), a.device.as_deref()),
+        ("Ana", Some("phone"))
+    );
     pair_device(&hub, "node-x", "X");
     let owner = crate::crew::routing::answerer(&hub, "desktop", 5);
-    assert_eq!((owner.member.as_str(), owner.device.as_deref()), ("owner", Some("desktop")));
+    assert_eq!(
+        (owner.member.as_str(), owner.device.as_deref()),
+        ("owner", Some("desktop"))
+    );
 }

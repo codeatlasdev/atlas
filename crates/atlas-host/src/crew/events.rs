@@ -173,7 +173,8 @@ pub(crate) fn member_joined(m: &crate::crew::members::Member) -> String {
 /// `{"ev":"crew_presence","crewmate_id":…,"people":[{id,name,device,typing}]}`: everyone who has this crewmate's chat open now
 /// (empty when the last one left).
 pub(crate) fn presence(crewmate_id: &str, people: &[crate::crew::presence::Person]) -> String {
-    json!({"ev": CrewEvent::CrewPresence.name(), "crewmate_id": crewmate_id, "people": people}).to_string()
+    json!({"ev": CrewEvent::CrewPresence.name(), "crewmate_id": crewmate_id, "people": people})
+        .to_string()
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).

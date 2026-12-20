@@ -29,7 +29,12 @@ fn names(ev: &Value) -> Vec<(String, bool)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p["name"].as_str().unwrap().to_string(), p["typing"] == json!(true)))
+        .map(|p| {
+            (
+                p["name"].as_str().unwrap().to_string(),
+                p["typing"] == json!(true),
+            )
+        })
         .collect()
 }
 
@@ -51,7 +56,9 @@ async fn a_member_opening_a_chat_is_seen_within_two_seconds_typing_ends_and_leav
         .await
         .unwrap();
     assert_eq!(names(&reply), vec![("Luan".to_string(), false)], "{reply}");
-    let ev = presence(&mut rx, Duration::from_secs(2)).await.expect("a crew_presence push");
+    let ev = presence(&mut rx, Duration::from_secs(2))
+        .await
+        .expect("a crew_presence push");
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(ev["crewmate_id"], pat.as_str());
     assert_eq!(names(&ev), vec![("Luan".to_string(), false)], "{ev}");
@@ -61,12 +68,21 @@ async fn a_member_opening_a_chat_is_seen_within_two_seconds_typing_ends_and_leav
     run(&hub, conn, "crew_presence_set", json!({"crewmate_id": pat}))
         .await
         .unwrap();
-    assert!(presence(&mut rx, Duration::from_millis(300)).await.is_none());
+    assert!(
+        presence(&mut rx, Duration::from_millis(300))
+            .await
+            .is_none()
+    );
 
     // Typing.
-    run(&hub, conn, "crew_presence_set", json!({"crewmate_id": pat, "typing": true}))
-        .await
-        .unwrap();
+    run(
+        &hub,
+        conn,
+        "crew_presence_set",
+        json!({"crewmate_id": pat, "typing": true}),
+    )
+    .await
+    .unwrap();
     let ev = presence(&mut rx, Duration::from_secs(2)).await.unwrap();
     assert_eq!(names(&ev), vec![("Luan".to_string(), true)], "{ev}");
     // It was not repeated: at the end of its time it is over, and he is still in the chat.
@@ -87,7 +103,10 @@ async fn a_member_opening_a_chat_is_seen_within_two_seconds_typing_ends_and_leav
     hub.remove_subscriber(conn);
     let ev = presence(&mut rx, Duration::from_secs(2)).await.unwrap();
     assert!(ev["people"].as_array().unwrap().is_empty(), "{ev}");
-    assert_eq!(client.call("crew_presence", json!({})).await.unwrap()["rooms"], json!([]));
+    assert_eq!(
+        client.call("crew_presence", json!({})).await.unwrap()["rooms"],
+        json!([])
+    );
 }
 
 // A client that is still connected but stopped saying where it is (its phone was lost behind a relay) is gone after the heartbeat
@@ -105,20 +124,32 @@ async fn a_silent_client_is_dropped_and_moving_to_another_chat_leaves_the_first(
     let mut rx = client.events();
     let (cl, ca) = (connection_of(&hub, "node-l"), connection_of(&hub, "node-a"));
 
-    run(&hub, cl, "crew_presence_set", json!({"crewmate_id": pat})).await.unwrap();
-    run(&hub, ca, "crew_presence_set", json!({"crewmate_id": pat})).await.unwrap();
+    run(&hub, cl, "crew_presence_set", json!({"crewmate_id": pat}))
+        .await
+        .unwrap();
+    run(&hub, ca, "crew_presence_set", json!({"crewmate_id": pat}))
+        .await
+        .unwrap();
     presence(&mut rx, Duration::from_secs(2)).await.unwrap();
     let both = presence(&mut rx, Duration::from_secs(2)).await.unwrap();
     assert_eq!(names(&both).len(), 2, "{both}");
 
     // Ana opens another crewmate: the first chat reads Luan alone, the second Ana.
-    run(&hub, ca, "crew_presence_set", json!({"crewmate_id": kit})).await.unwrap();
+    run(&hub, ca, "crew_presence_set", json!({"crewmate_id": kit}))
+        .await
+        .unwrap();
     let mut seen = vec![];
     while let Some(ev) = presence(&mut rx, Duration::from_millis(500)).await {
         seen.push((ev["crewmate_id"].as_str().unwrap().to_string(), names(&ev)));
     }
-    assert!(seen.contains(&(kit.clone(), vec![("Ana".to_string(), false)])), "{seen:?}");
-    assert!(seen.contains(&(pat.clone(), vec![("Luan".to_string(), false)])), "{seen:?}");
+    assert!(
+        seen.contains(&(kit.clone(), vec![("Ana".to_string(), false)])),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&(pat.clone(), vec![("Luan".to_string(), false)])),
+        "{seen:?}"
+    );
 
     // Luan says nothing for longer than the time a client has.
     let later = std::time::SystemTime::now()
@@ -129,7 +160,10 @@ async fn a_silent_client_is_dropped_and_moving_to_another_chat_leaves_the_first(
     crate::crew::presence::sweep(&hub, later);
     let mut seen = vec![];
     while let Some(ev) = presence(&mut rx, Duration::from_millis(500)).await {
-        seen.push((ev["crewmate_id"].as_str().unwrap().to_string(), ev["people"].as_array().unwrap().len()));
+        seen.push((
+            ev["crewmate_id"].as_str().unwrap().to_string(),
+            ev["people"].as_array().unwrap().len(),
+        ));
     }
     assert!(seen.contains(&(pat, 0)), "{seen:?}");
 }
@@ -143,12 +177,22 @@ async fn a_server_with_no_members_pushes_no_presence() {
     let pat = create_crewmate(&client, "Pat").await;
     let mut rx = client.events();
     let reply = client
-        .call("crew_presence_set", json!({"crewmate_id": pat, "typing": true}))
+        .call(
+            "crew_presence_set",
+            json!({"crewmate_id": pat, "typing": true}),
+        )
         .await
         .unwrap();
     assert_eq!(reply["people"], json!([]), "{reply}");
-    assert!(presence(&mut rx, Duration::from_millis(500)).await.is_none());
-    assert_eq!(client.call("crew_presence", json!({})).await.unwrap()["rooms"], json!([]));
+    assert!(
+        presence(&mut rx, Duration::from_millis(500))
+            .await
+            .is_none()
+    );
+    assert_eq!(
+        client.call("crew_presence", json!({})).await.unwrap()["rooms"],
+        json!([])
+    );
 }
 
 // A chat that does not exist is refused, with the cause.
@@ -160,8 +204,13 @@ async fn presence_in_a_chat_that_does_not_exist_is_refused() {
     let hub = hub_of(&dir).await;
     let _luan = member(&client, &hub, "Luan", "operator", None, "node-l").await;
     let conn = connection_of(&hub, "node-l");
-    let e = run(&hub, conn, "crew_presence_set", json!({"crewmate_id": "nope"}))
-        .await
-        .unwrap_err();
+    let e = run(
+        &hub,
+        conn,
+        "crew_presence_set",
+        json!({"crewmate_id": "nope"}),
+    )
+    .await
+    .unwrap_err();
     assert!(format!("{e:?}").contains("not found"), "{e:?}");
 }

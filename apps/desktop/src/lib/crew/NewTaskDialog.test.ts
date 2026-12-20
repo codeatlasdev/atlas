@@ -7,7 +7,9 @@ import { tauriMock } from "../../../test/tauri.ts";
 
 // "New task" (⌘K, #1259) over the real reply of hostd (testdata/crew/first_mate.json, written by its tests) and the real kit
 // Dialog, Select and TextArea: the recipient is the first mate and says so, it can be changed, and the words go to the one chosen.
-const real = JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew/first_mate.json"), "utf8"));
+const real = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/first_mate.json"), "utf8"),
+);
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let marked = true;
 tauriMock("@tauri-apps/api/core", () => ({
@@ -76,7 +78,9 @@ async function open() {
 	const target = document.createElement("div");
 	document.body.append(target);
 	let closed = 0;
-	const app = flushSync(() => mount(NewTaskDialog, { target, props: { open: true, onclose: () => closed++ } }));
+	const app = flushSync(() =>
+		mount(NewTaskDialog, { target, props: { open: true, onclose: () => closed++ } }),
+	);
 	done = () => unmount(app);
 	for (let i = 0; i < 5; i++) await tick();
 	flushSync();
@@ -84,7 +88,8 @@ async function open() {
 }
 const select = () => document.querySelector(".ca-sel button");
 const area = () => document.querySelector("textarea");
-const sendButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Send task");
+const sendButton = () =>
+	[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Send task");
 async function type(text: string) {
 	area().value = text;
 	area().dispatchEvent(new Event("input", { bubbles: true }));
@@ -132,7 +137,10 @@ describe("New task", () => {
 	test("with nobody marked the recipient is not guessed: Send stays off until one is chosen", async () => {
 		marked = false;
 		await crew.refreshHost("ssh:new");
-		await until(() => !crew.servers.find((h) => h.key === "ssh:new").crewmates.some((c) => c.first_mate), "the list no longer marks anybody");
+		await until(
+			() => !crew.servers.find((h) => h.key === "ssh:new").crewmates.some((c) => c.first_mate),
+			"the list no longer marks anybody",
+		);
 		await open();
 		await type("hello");
 		expect(select().textContent).not.toContain("(first mate)");

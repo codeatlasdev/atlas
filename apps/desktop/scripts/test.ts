@@ -15,8 +15,10 @@
  * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
  * always the suite's own.
  */
+import { existsSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
-import { queueWith, workers } from "./testWorkers.ts";
+import { join } from "node:path";
+import { preflightProblem, queueWith, workers } from "./testWorkers.ts";
 
 async function run(argv: string[], env?: Record<string, string>): Promise<number> {
 	const p = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...env } });
@@ -25,6 +27,12 @@ async function run(argv: string[], env?: Record<string, string>): Promise<number
 
 if (import.meta.main) {
 	const args = process.argv.slice(2);
+	// Before the queue: a missing install or icons would otherwise surface only after the wait for a slot.
+	const problem = preflightProblem((rel) => existsSync(join(import.meta.dir, "..", rel)));
+	if (problem) {
+		console.error(problem);
+		process.exit(1);
+	}
 	const atlas = queueWith(process.env, (b) => Bun.which(b));
 	if (atlas) {
 		// The marker goes in by hand too: an atlas older than ATLAS_HEAVY_JOB would otherwise queue this run again, for ever.

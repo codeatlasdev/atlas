@@ -187,7 +187,7 @@ async fn the_progress_comment_of_a_pr_opened_task_goes_to_the_pr() {
     .unwrap()
     .unwrap();
     let api = Arc::new(FakeGithub::new("nami-bot"));
-    let mut reporter = Reporter::new(api.clone(), fired.origin.unwrap());
+    let mut reporter = Reporter::new(api.clone(), fired.origin.unwrap(), "en");
     reporter.start().await.expect("a comment was posted");
     let Write::Create { number, .. } = &api.writes()[0] else {
         panic!("{:?}", api.writes())

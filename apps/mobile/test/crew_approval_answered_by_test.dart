@@ -17,9 +17,9 @@ import 'support/demo_harness.dart';
 
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
-Map<String, dynamic> _json(String name) => (jsonDecode(
-  File('../../testdata/crew/$name').readAsStringSync(),
-) as Map).cast<String, dynamic>();
+Map<String, dynamic> _json(String name) =>
+    (jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as Map)
+        .cast<String, dynamic>();
 
 /// The event as hostd sent it, with what the test changes.
 Map<String, dynamic> _done([Map<String, dynamic> change = const {}]) => {
@@ -112,11 +112,9 @@ Future<_Server> _open(WidgetTester t) async {
   addTearDown(() => t.binding.setSurfaceSize(null));
   final server = _Server();
   await t.pumpWidget(
-    demoWrap(
-      const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-1'),
-      [_mac],
-      transport: () => server,
-    ),
+    demoWrap(const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-1'), [
+      _mac,
+    ], transport: () => server),
   );
   await settle(t);
   expect(find.text('Allow once'), findsOneWidget);
@@ -124,7 +122,8 @@ Future<_Server> _open(WidgetTester t) async {
 }
 
 void main() {
-  final at = _json('approval_done_answered_by.json')['answered_by']['at'] as int;
+  final at =
+      _json('approval_done_answered_by.json')['answered_by']['at'] as int;
 
   testWidgets('the call Ana answered stays in the thread, resolved', (t) async {
     final server = await _open(t);

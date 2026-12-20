@@ -91,7 +91,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   final Set<String> _mine = {};
 
   /// Calls another person answered first, by task: they stay in the thread, resolved (#1315).
-  final Map<String, (CrewmatePendingApproval, ApprovalAnswered)> _answeredBy = {};
+  final Map<String, (CrewmatePendingApproval, ApprovalAnswered)> _answeredBy =
+      {};
 
   /// Which finished tasks are new to this chat: only those are read aloud, never the history.
   final _spokenReplies = SpokenReplies();

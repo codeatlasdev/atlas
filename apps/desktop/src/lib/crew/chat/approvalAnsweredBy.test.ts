@@ -95,7 +95,10 @@ describe("the line a call keeps in the thread once another person answered it", 
 		const target = document.createElement("div");
 		document.body.append(target);
 		const app = flushSync(() =>
-			mount(ApprovalRow, { target, props: { tool: "Bash", decision: "allow", source: "person", at: 1772452800000 } }),
+			mount(ApprovalRow, {
+				target,
+				props: { tool: "Bash", decision: "allow", source: "person", at: 1772452800000 },
+			}),
 		);
 		done = () => (unmount(app), target.remove());
 		expect(target.textContent).toContain("by you");

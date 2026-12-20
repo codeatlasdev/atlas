@@ -30,7 +30,10 @@
 	const allowed = $derived(decision === "allow");
 	const answeredBy = $derived(
 		by && source === "person"
-			? (allowed ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({ name: by, time: fmtTime(at) })
+			? (allowed ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
+					name: by,
+					time: fmtTime(at),
+				})
 			: "",
 	);
 	const title = $derived(

@@ -179,9 +179,8 @@ class CrewmateAnsweredApprovalBubble extends StatelessWidget {
                             answered.name,
                             time,
                           ),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall!.copyWith(color: c.muted),
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.muted),
                   ),
                 ],
               ),

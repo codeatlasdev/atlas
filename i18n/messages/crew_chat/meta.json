@@ -68,7 +68,7 @@
 	"crew_chat_phase_starting": "Label of the working line while a running task has heard nothing yet from its engine",
 	"crew_chat_phase_usage_limit": "Working line: the subscription's usage limit is reached; time is when it resets",
 	"crew_chat_read_only_label": "Name of the chip on a task that only looks, and of the composer switch that makes the next task read-only. Glossary: read-only stays as a state word.",
-	"crew_chat_read_only_refused": "Card under a finished read-only task that hostd refused calls; {count} is how many. hostd is the crew server process.",
+	"crew_chat_read_only_refused": "Card under a finished read-only task that hostd refused calls; {count} is how many. hostd is the crew server process. i18n-allow pt-zero: the card is shown only when hostd refused at least one call (task.read_only_refused > 0, TaskMessage.svelte)",
 	"crew_chat_read_only_run_again": "Button on the card under a read-only task that was refused calls: sends the same request as a new task that may change things.",
 	"crew_chat_read_only_tip": "Tooltip of the Read-only chip and switch. hostd is the crew server process.",
 	"crew_chat_setup_conversation_thinking": "Label of the typing indicator while the crewmate prepares its next setup question.",

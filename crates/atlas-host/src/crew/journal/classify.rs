@@ -285,6 +285,14 @@ fn curl_saves(a: &str) -> bool {
             | "--remote-name-all"
             | "--cookie-jar"
             | "--dump-header"
+            // Files curl writes besides the answer, and files that bring options this reading cannot see.
+            | "--trace"
+            | "--trace-ascii"
+            | "--libcurl"
+            | "--stderr"
+            | "-K"
+            | "--config"
+            | "--next"
     ) || a.starts_with("--output=")
         || a.starts_with("--cookie-jar=")
         || a.starts_with("--dump-header=")

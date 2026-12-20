@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "7891dd0b9b140a5244b7b30ad857fc24063f9f3b"
+source_sha: "9c5b09044bae0a9288aba6dd17e0808d1fbcf22b"
 translation: machine
 ---
 

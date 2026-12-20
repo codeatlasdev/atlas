@@ -65,6 +65,7 @@ export const AREAS: Record<string, string[]> = {
 		".codex/**",
 		".omp/**",
 		"CHANGELOG.md",
+		"i18n/messages/crew_news/**", // scripts/crew-news.test.ts keeps the Crew headlines' catalog equal to CHANGELOG.md
 		"testdata/**",
 		"packaging/**",
 		".github/workflows/**",

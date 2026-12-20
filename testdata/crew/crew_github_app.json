@@ -18,12 +18,14 @@
         "pull_request_review_comment",
         "check_run",
         "workflow_run",
+        "deployment_status",
         "release"
       ],
       "default_permissions": {
         "actions": "read",
         "checks": "read",
         "contents": "write",
+        "deployments": "read",
         "issues": "write",
         "metadata": "read",
         "pull_requests": "write",
@@ -51,12 +53,14 @@
         "pull_request_review_comment",
         "check_run",
         "workflow_run",
+        "deployment_status",
         "release"
       ],
       "default_permissions": {
         "actions": "read",
         "checks": "read",
         "contents": "write",
+        "deployments": "read",
         "issues": "write",
         "metadata": "read",
         "pull_requests": "write",

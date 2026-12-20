@@ -73,15 +73,11 @@ const KIT_COMPONENTS = [
 	// The automation dialog's reply window (AutomationFields.queued.test.ts mounts the fields).
 	"NumberField",
 ];
-const { setLocale } = await realKitModule("i18n/state.svelte.js");
 const Stub = () => {};
 const kit = {
 	toast: { error() {}, info() {}, success() {} },
 	// The shell store reads the theme from it at import time (steadyMotionProject.test.ts mounts sidebar rows).
 	colorScheme: { preset: "", setPreset() {} },
-	// The locale store tells the kit the app's language (`locale.svelte.ts`). The real function: a real kit component a
-	// test mounts reads that same state, so a switch must reach it.
-	setLocale,
 	...Object.fromEntries(KIT_COMPONENTS.map((n) => [n, Stub])),
 };
 const base = { ...kit };

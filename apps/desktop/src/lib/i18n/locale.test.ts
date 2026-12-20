@@ -38,9 +38,10 @@ const {
 	localeSource,
 	setAppLocale,
 	syncDocumentLocale,
+	followLocale,
 } = await import("./locale.svelte.ts");
 const { default: Harness } = await import("../../../test/MessageHarness.svelte");
-const { realKitComponent } = await import("../../../test/uiKit.ts");
+const { realKitComponent, realKitModule } = await import("../../../test/uiKit.ts");
 const { inLocale } = await import("../../../test/locale.ts");
 
 beforeEach(() => {
@@ -199,6 +200,8 @@ test("a choice Rust refuses leaves the language as it was and rejects with the r
 // pagination) stayed English in pt-BR next to our own translated labels.
 test("the kit's own strings follow the app language, live", async () => {
 	const TextField = await realKitComponent("TextField");
+	const { setLocale: setKitLocale } = await realKitModule("i18n/state.svelte.js");
+	const stop = followLocale(setKitLocale);
 	const target = document.createElement("div");
 	document.body.append(target);
 	const app = flushSync(() =>
@@ -215,4 +218,5 @@ test("the kit's own strings follow the app language, live", async () => {
 	flushSync();
 	expect(target.textContent).toContain("(optional)");
 	unmount(app);
+	stop();
 });

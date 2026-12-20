@@ -11,7 +11,6 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { setLocale as setKitLocale } from "@codeatlasdev/ui";
 import {
 	baseLocale,
 	defineCustomClientStrategy,
@@ -28,23 +27,13 @@ const store = $state<{ locale: Locale; preference: Locale | null; source: Locale
 	source: "default",
 });
 
-/**
- * The one place the language changes. The kit has its own catalog for the strings it owns ("(optional)", "Show
- * password", the calendar, pagination) and only learns the language from here: a tag it has no catalog for (the
- * pseudo-locale) falls back to English inside the kit.
- */
-function commit(locale: Locale): void {
-	if (store.locale === locale) return;
-	store.locale = locale;
-	setKitLocale(locale);
-}
-
 defineCustomClientStrategy("custom-atlas", {
 	getLocale: () => store.locale,
-	// The changed-only guard (in `commit`) is REQUIRED. Paraglide calls `setLocale(resolved)` the first time
-	// `getLocale()` runs, which is inside the first template that renders a message, and writing a `$state` there
-	// throws `state_unsafe_mutation`.
-	setLocale: (locale) => commit(locale as Locale),
+	// The guard is REQUIRED. Paraglide calls `setLocale(resolved)` the first time `getLocale()` runs, which is inside the
+	// first template that renders a message, and writing a `$state` there throws `state_unsafe_mutation`.
+	setLocale: (locale) => {
+		if (store.locale !== locale) store.locale = locale as Locale;
+	},
 });
 
 /** The language the UI renders in now. Reactive: read it inside a template, `$derived` or `$effect`. */
@@ -58,7 +47,7 @@ export const localeSource = (): LocaleSource => store.source;
 
 /** Render in `tag` right now, without saving it. Re-renders every message and formatted value on screen. */
 export function setAppLocale(tag: Locale): void {
-	commit(tag);
+	if (store.locale !== tag) store.locale = tag;
 }
 
 function apply(s: LocaleState): void {
@@ -90,6 +79,17 @@ export function syncDocumentLocale(): () => void {
 		});
 	});
 	return stopSync;
+}
+
+/**
+ * Call `fn(language)` now and after every change of the language; returns the stop function. For what has its own
+ * language state and must learn ours: the UI kit's strings ("(optional)", the calendar, pagination). The entry wires
+ * it (`hooks.client.ts`), because this module is read by every message and must not pull the kit's whole entry in.
+ */
+export function followLocale(fn: (locale: Locale) => void): () => void {
+	return $effect.root(() => {
+		$effect(() => fn(store.locale));
+	});
 }
 
 /**

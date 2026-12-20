@@ -5,7 +5,7 @@ import { ogKeyOf, ogPathOf, ogSegment, ogTree, titleSize, type OgCard } from "./
 
 test("every localized page has its own image key, in both languages", () => {
 	const keys = LOCALIZED_PAGES.map((p) => ogKeyOf(p));
-	expect(keys).toEqual(["home", "download", "changelog", "privacy", "code-signing-policy"]);
+	expect(keys).toEqual(["home", "download", "changelog", "changelog/crew", "privacy", "code-signing-policy"]);
 	expect(new Set(keys).size).toBe(keys.length);
 	expect(ogPathOf("/download/")).toBe("/og/en/download.png");
 	expect(ogPathOf(localizePath("/download/", "pt-BR"))).toBe("/og/pt-br/download.png");

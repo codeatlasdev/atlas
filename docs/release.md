@@ -57,7 +57,7 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lists files a
 - `bun`, `cargo` and `git`. Nothing is built on your machine.
 - A **green `CI` run on `HEAD`**: push the branch (or merge the pull request) and let CI finish first. `--skip-checks` skips this requirement.
 - **A full run, not a skipped one.** On a push, CI skips what the change does not touch: a docs-only `HEAD` (the release-notes commit) reports success with every job skipped, and a run on `main` is cancelled when the next push arrives, so the code merged just before may never have had a full run on `main`. Before releasing, run `gh workflow run CI --ref main` (a dispatch has no base, so every job runs on every OS) and read every job. On 2026-11-15 this found three bugs that per-PR runs had missed (#375).
-- Write the `## [X.Y.Z[-pre.N]]` section of `CHANGELOG.md` **before** you run the command: the release notes come from it.
+- Write the `## [X.Y.Z[-pre.N]]` section of `CHANGELOG.md` **before** you run the command: the release notes come from it. Every Added or Changed Crew line of it has a `Try:` line under it or `<!-- internal -->` (*What's new in the Crew* is built from them; `bun scripts/crew-news.ts check <version>` names the lines that do not, and the preflight and the release workflow's gate run it).
 
 ## What `bun run release` does
 

@@ -336,10 +336,14 @@ class CrewStore {
 		return this.refreshTimers.size;
 	}
 
-	/** Drop the scheduled re-reads of failed servers (a test that must not leave one for the next file). */
+	/**
+	 * Drop the scheduled re-reads of failed servers, and make the reads still in flight inert: one that fails after this
+	 * would schedule a retry that outlives whoever cancelled (a test that must not leave one for the next file).
+	 */
 	cancelRetries() {
 		this.refreshTimers.forEach((t) => clearTimeout(t));
 		this.refreshTimers.clear();
+		for (const [key, seq] of this.#readSeq) this.#readSeq.set(key, seq + 1);
 	}
 
 	dispose() {

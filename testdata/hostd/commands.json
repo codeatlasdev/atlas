@@ -272,8 +272,24 @@
         "crewmate"
       ]
     },
+    "crew_engine_account_add": {
+      "optional": [
+        "api_key"
+      ],
+      "required": [
+        "engine",
+        "label"
+      ]
+    },
+    "crew_engine_account_remove": {
+      "optional": [],
+      "required": [
+        "account"
+      ]
+    },
     "crew_engine_login": {
       "optional": [
+        "account",
         "crewmate"
       ],
       "required": [
@@ -282,6 +298,7 @@
     },
     "crew_engine_status": {
       "optional": [
+        "account",
         "crewmate",
         "engine",
         "refresh"

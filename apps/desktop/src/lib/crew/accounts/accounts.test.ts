@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
@@ -137,8 +137,11 @@ describe("the crewmate's Accounts row", () => {
 	beforeEach(() => {
 		calls.length = 0;
 		status = fx.status;
+		// The fixture's holds end shortly after its own clock: the page judges them against its own.
+		setSystemTime(new Date(NOW * 1000));
 	});
 	afterEach(() => {
+		setSystemTime();
 		done?.();
 		done = undefined;
 		crew.selected = null;

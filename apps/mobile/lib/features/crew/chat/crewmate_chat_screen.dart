@@ -33,6 +33,7 @@ import 'package:atlas_mobile/core/voice/read_aloud.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/features/crew/chat/measured_height.dart';
 import 'package:atlas_mobile/features/crew/chat/presence.dart';
 import 'package:atlas_mobile/features/crew/chat/presence_row.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
@@ -73,7 +74,8 @@ class CrewmateChatScreen extends ConsumerStatefulWidget {
 }
 
 class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
-  static const _workingRow = 40.0;
+  /// The composer's height as laid out, safe area and all: at the largest text sizes it is more than twice its usual 68 dp.
+  double? _composerHeight;
 
   /// The header's row: back, who you talk to, stop (below the status bar).
   static const _headerRow = 64.0;
@@ -678,12 +680,12 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
 
                       Space.md,
                       // Room for the composer floating over the end of the thread.
-                      // The working row's 40 dp is always reserved: it shows up and goes away without the
+                      // The working row's height is always reserved: it shows up and goes away without the
                       // thread moving under the reader.
                       Space.sm +
-                          68 +
-                          MediaQuery.paddingOf(context).bottom +
-                          _workingRow +
+                          (_composerHeight ??
+                              68 + MediaQuery.paddingOf(context).bottom) +
+                          workingRowHeight(context) +
                           ((people?.shared ?? false)
                               ? presenceRowHeight(context)
                               : 0),
@@ -825,21 +827,24 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                     SpeakingIndicator(speech: speech),
 
                     // ── composer ──────────────────────────────────────────────────
-                    ChatComposer(
-                      controller: _msg,
-                      sending: _sending,
-                      online: online,
-                      queued: queued,
-                      voice: voiceOn,
-                      enabled: !(crewmate?.isArchived ?? false),
-                      hint: switch (crewmate?.status) {
-                        'archived' =>
-                          context.l10n.mobile_crew_status_composer_archived,
-                        'paused' =>
-                          context.l10n.mobile_crew_status_composer_paused,
-                        _ => null,
-                      },
-                      onSend: _send,
+                    MeasuredHeight(
+                      onHeight: (h) => setState(() => _composerHeight = h),
+                      child: ChatComposer(
+                        controller: _msg,
+                        sending: _sending,
+                        online: online,
+                        queued: queued,
+                        voice: voiceOn,
+                        enabled: !(crewmate?.isArchived ?? false),
+                        hint: switch (crewmate?.status) {
+                          'archived' =>
+                            context.l10n.mobile_crew_status_composer_archived,
+                          'paused' =>
+                            context.l10n.mobile_crew_status_composer_paused,
+                          _ => null,
+                        },
+                        onSend: _send,
+                      ),
                     ),
                   ],
                 ),

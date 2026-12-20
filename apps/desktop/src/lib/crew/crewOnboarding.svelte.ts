@@ -13,9 +13,12 @@ export const crewOnboarding = $state({
 	open: false,
 	/** The step the next opening starts on; the onboarding takes it when it mounts. */
 	start: "intro" as OnboardingStart,
-	/** Show the onboarding in the Atlas Crew workspace, on `step` ("connect" is "Add a crew server": no tour first). */
-	openAt(step: OnboardingStart) {
+	/** The way in the connect step opens on: the owner's SSH, or "Join with a code or link". */
+	mode: "ssh" as "ssh" | "join",
+	/** Show the onboarding in the Atlas Crew workspace, on `step` ("connect" is "Add a crew server": no tour first), on the join way in when `mode` says so. */
+	openAt(step: OnboardingStart, mode: "ssh" | "join" = "ssh") {
 		this.start = step;
+		this.mode = mode;
 		ws.appMode = "crew";
 		this.open = true;
 	},

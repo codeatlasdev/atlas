@@ -19,8 +19,14 @@ export interface Parsed {
 	entries: Entry[];
 }
 
-/** `<!-- areas: crew, desktop -->` ends the first line of an entry (scripts/changelog-lint.ts requires it): a note for the apps' filters, never text on the page. */
-const AREAS_MARKER = /[ \t]*<!--\s*areas:[^>]*-->/g;
+/**
+ * `<!-- areas: crew, desktop -->` ends the first line of an entry (scripts/changelog-lint.ts requires it): a note for the apps' filters,
+ * never text on the page. So are `<!-- show: id -->` (ends the `Try:` line under a Crew headline, scripts/crew-news.ts) and
+ * `<!-- internal -->`.
+ */
+const AREAS_MARKER = /[ \t]*<!--\s*(?:areas:[^>]*|show:[^>]*|internal\s*)-->/g;
+/** The `<!-- internal -->` line under an entry goes whole, newline included: left as a blank line it would spread the list's items apart. */
+const INTERNAL_LINE = /\n[ \t]*<!--\s*internal\s*-->[ \t]*(?=\n|$)/g;
 
 const HEADING = /^## \[([^\]]+)\](?:\s*[—–-]\s*(\d{4}-\d{2}-\d{2}))?[^\n]*$/gm;
 
@@ -63,7 +69,7 @@ export function parseChangelog(md: string): Parsed {
 		if (/^unreleased$/i.test(version)) return;
 		const start = (m.index ?? 0) + m[0].length;
 		const end = i + 1 < marks.length ? marks[i + 1].index : text.length;
-		entries.push({ version, date: m[2] ?? "", id: versionId(version), body: text.slice(start, end).replace(AREAS_MARKER, "").trim() });
+		entries.push({ version, date: m[2] ?? "", id: versionId(version), body: text.slice(start, end).replace(INTERNAL_LINE, "").replace(AREAS_MARKER, "").trim() });
 	});
 	return { intro, entries };
 }

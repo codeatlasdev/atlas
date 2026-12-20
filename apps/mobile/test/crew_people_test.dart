@@ -10,6 +10,8 @@ import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
+import 'package:atlas_mobile/core/ui/components.dart' show AtlasCard;
+import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 
@@ -421,5 +423,61 @@ void main() {
         await t.pumpWidget(const SizedBox());
       },
     );
+  });
+
+  group('under the floating tab bar', () {
+    // The tab bar floats over every screen pushed inside a tab (it hides only under a sheet): the end of the list has to
+    // scroll clear of it, or the last role card is read through the bar.
+    testWidgets('the last role card scrolls above the bar', (t) async {
+      final s = _Server(
+        list:
+            _fixture('member_list_people.json')['as_owner']
+                as Map<String, dynamic>,
+      );
+      await _open(t, s);
+      await t.binding.setSurfaceSize(const Size(393, 700));
+      await settle(t);
+      final position = t
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      // A lazy list learns its real length as it builds: jump until the end stops moving.
+      for (var i = 0; i < 4; i++) {
+        position.jumpTo(position.maxScrollExtent);
+        await settle(t);
+      }
+      final bottom = t.getBottomLeft(find.byType(AtlasCard).last).dy;
+      expect(
+        bottom,
+        lessThanOrEqualTo(700 - kFloatingBarScrollPad),
+        reason: 'the last card ends under the floating bar',
+      );
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('at the largest text size', () {
+    // Dynamic type at its largest: the name of a person is a whole word per line, never a column of two letters squeezed
+    // between the avatar and the role chips.
+    testWidgets('a name stays on one line beside its chips', (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      final s = _Server(
+        list:
+            _fixture('member_list_people.json')['as_owner']
+                as Map<String, dynamic>,
+      );
+      await _open(t, s);
+      // The owner is first and always built: its name and its chip both say "Owner", neither may wrap.
+      final owners = find.text('Owner');
+      expect(owners, findsNWidgets(2));
+      for (final e in owners.evaluate()) {
+        expect(
+          t.getSize(find.byWidget(e.widget)).height,
+          lessThan(3 * 16 * 1.6),
+          reason: 'the name or its chip wraps letter by letter',
+        );
+      }
+      await t.pumpWidget(const SizedBox());
+    });
   });
 }

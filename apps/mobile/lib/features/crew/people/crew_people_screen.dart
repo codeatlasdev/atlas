@@ -15,6 +15,8 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/floating_tab_bar.dart'
+    show kFloatingBarScrollPad;
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
@@ -211,7 +213,13 @@ class _PeopleState extends ConsumerState<_People> {
     final body = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: c.muted, height: 1.4);
     return ListView(
-      padding: const EdgeInsets.all(Space.lg),
+      // The tab bar floats over this screen: the last card scrolls clear of it.
+      padding: const EdgeInsets.fromLTRB(
+        Space.lg,
+        Space.lg,
+        Space.lg,
+        Space.lg + kFloatingBarScrollPad,
+      ),
       children: [
         Text(
           owner
@@ -371,11 +379,27 @@ class _PersonCard extends StatelessWidget {
           : l.mobile_crew_people_never_active,
     ];
     final devices = person.devices;
+    // At the larger text sizes the chips go under the name: beside it they leave the name a column of two letters.
+    final large = _largeText(context);
+    final nameText = Text(
+      name,
+      style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+    );
+    final chips = <Widget>[
+      if (me) AtlasChip(l.mobile_crew_people_you, tone: c.accent),
+      AtlasChip(
+        roleLabel(l, person.role),
+        tone: person.role == CrewRole.owner ? c.accent : c.muted,
+      ),
+    ];
     return AtlasCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: large
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
               ExcludeSemantics(
                 child: CircleAvatar(
@@ -394,19 +418,27 @@ class _PersonCard extends StatelessWidget {
               ),
               const SizedBox(width: Space.md),
               Expanded(
-                child: Text(
-                  name,
-                  style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
-                ),
+                child: large
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          nameText,
+                          const SizedBox(height: Space.xs),
+                          Wrap(
+                            spacing: Space.xs,
+                            runSpacing: Space.xs,
+                            children: chips,
+                          ),
+                        ],
+                      )
+                    : nameText,
               ),
-              if (me) ...[
-                AtlasChip(l.mobile_crew_people_you, tone: c.accent),
-                const SizedBox(width: Space.xs),
+              if (!large) ...[
+                for (var i = 0; i < chips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: Space.xs),
+                  chips[i],
+                ],
               ],
-              AtlasChip(
-                roleLabel(l, person.role),
-                tone: person.role == CrewRole.owner ? c.accent : c.muted,
-              ),
             ],
           ),
           const SizedBox(height: Space.xs),
@@ -445,6 +477,10 @@ class _PersonCard extends StatelessWidget {
   }
 }
 
+/// Text scaled past what a row of avatar, name and chips holds side by side (Dynamic Type's accessibility sizes).
+bool _largeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
+
 String _initials(String name) {
   final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
   final letters = [
@@ -478,14 +514,35 @@ class _DeviceLine extends StatelessWidget {
         : device.lastSeen != null
         ? l.mobile_crew_people_device_seen(_when(context, device.lastSeen!))
         : l.mobile_crew_people_device_never;
+    final revoke = canRevoke
+        ? Semantics(
+            label: l.mobile_crew_people_device_revoke_named(title),
+            button: true,
+            excludeSemantics: true,
+            child: TextButton(
+              key: Key('people-revoke-${device.nodeId}'),
+              onPressed: busy ? null : onRevoke,
+              style: TextButton.styleFrom(foregroundColor: c.error),
+              child: Text(l.mobile_crew_people_device_revoke),
+            ),
+          )
+        : null;
+    // At the larger text sizes the button goes under the device: beside it the device is left a few letters a line.
+    final large = _largeText(context);
     return Padding(
       padding: const EdgeInsets.only(top: Space.xs),
       child: Row(
+        crossAxisAlignment: large
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
-          Icon(
-            device.desktop ? Icons.laptop_mac : Icons.smartphone,
-            size: 18,
-            color: c.muted,
+          Padding(
+            padding: EdgeInsets.only(top: large ? Space.xs : 0),
+            child: Icon(
+              device.desktop ? Icons.laptop_mac : Icons.smartphone,
+              size: 18,
+              color: c.muted,
+            ),
           ),
           const SizedBox(width: Space.sm),
           Expanded(
@@ -497,21 +554,11 @@ class _DeviceLine extends StatelessWidget {
                   '${device.desktop ? l.mobile_crew_people_device_desktop : l.mobile_crew_people_device_phone} · $seen',
                   style: text.bodySmall!.copyWith(color: c.muted),
                 ),
+                if (large && revoke != null) revoke,
               ],
             ),
           ),
-          if (canRevoke)
-            Semantics(
-              label: l.mobile_crew_people_device_revoke_named(title),
-              button: true,
-              excludeSemantics: true,
-              child: TextButton(
-                key: Key('people-revoke-${device.nodeId}'),
-                onPressed: busy ? null : onRevoke,
-                style: TextButton.styleFrom(foregroundColor: c.error),
-                child: Text(l.mobile_crew_people_device_revoke),
-              ),
-            ),
+          if (!large && revoke != null) revoke,
         ],
       ),
     );

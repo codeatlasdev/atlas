@@ -104,9 +104,11 @@
 						{#if a}
 							{@const view = viewOf(a, now)}
 							<div class="account">
-								<span class="name">{accountName(a)}</span>
-								<span class="state" class:ok={view === "ready"} class:bad={view === "needs_signin"}>
-									{stateText(a, now)}
+								<span class="text">
+									<span class="name">{accountName(a)}</span>
+									<span class="state" class:ok={view === "ready"} class:bad={view === "needs_signin"}>
+										{stateText(a, now)}
+									</span>
 								</span>
 								{#if a.kind === "subscription" && view === "needs_signin"}
 									<Button
@@ -177,13 +179,18 @@
 	}
 	.account {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px 8px;
+		gap: 8px;
+		min-width: 0;
 	}
-	.name {
+	.text {
 		flex: 1;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.name {
 		font-size: 13px;
 		color: var(--ca-text-primary);
 		overflow-wrap: anywhere;

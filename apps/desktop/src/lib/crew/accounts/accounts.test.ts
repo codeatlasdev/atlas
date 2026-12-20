@@ -53,7 +53,7 @@ describe("what the server says of its accounts", () => {
 		const held = claude().find((a) => a.id === "acc-work");
 		expect(held.hold.until).toBeGreaterThan(NOW);
 		expect(accounts.viewOf(held, NOW)).toBe("at_limit");
-		expect(accounts.stateText(held, NOW)).toMatch(/^At its limit (until|, back around)/i);
+		expect(accounts.stateText(held, NOW)).toMatch(/^At its limit, back around \d{1,2}:\d{2}/);
 		expect(accounts.viewOf(held, held.hold.until + 1)).not.toBe("at_limit");
 	});
 

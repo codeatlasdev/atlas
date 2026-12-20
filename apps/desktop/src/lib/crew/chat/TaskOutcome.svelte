@@ -58,8 +58,8 @@
 	{:else if failed}
 		<div class="bubble in error ca-selectable">{failureSentence(t)}</div>
 		<div class="facts">
-			<span>{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}</span>
-			{#if ranOn}<span>{m.crew_accounts_task_ran_on({ name: ranOn })}</span>{/if}
+			{done > 0 ? m.crew_live_failed_done_before({ count: done }) : m.crew_live_failed_none()}{#if ranOn}
+				{" · "}{m.crew_accounts_task_ran_on({ name: ranOn })}{/if}
 		</div>
 	{/if}
 	{#if failed}<PartialReply taskId={t.id} {chat} />{/if}

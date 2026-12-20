@@ -36,7 +36,14 @@ describe("a merge held by conditions that did not hold", () => {
 		const app = flushSync(() =>
 			mount(ApprovalPrompt, {
 				target,
-				props: { approval: fx, name: "Ana", chat: new ChatState(), hostKey: "", answered: undefined, onanswer: () => {} },
+				props: {
+					approval: fx,
+					name: "Ana",
+					chat: new ChatState(),
+					hostKey: "",
+					answered: undefined,
+					onanswer: () => {},
+				},
 			}),
 		);
 		done = () => (unmount(app), target.remove());

@@ -230,7 +230,11 @@ impl Hit {
             self.effect = Effect::Allow;
         } else {
             let reason = self.reason.trim_end();
-            let stop = if reason.ends_with(['.', '!', '?']) { "" } else { "." };
+            let stop = if reason.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
             self.reason = format!("{reason}{stop} Conditions not met: {}.", failed.join("; "));
         }
         self

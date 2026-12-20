@@ -16,6 +16,9 @@ use crate::crew::github::TEST_GITHUB_API;
 const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const MERGE: &str = "gh pr merge 7 --repo acme/app --squash";
 
+/// How a test makes the green pull request fail one condition.
+type Spoil = Box<dyn Fn(&FakeGithub)>;
+
 /// Clears the process-wide fake when a test ends, however it ends.
 struct Fake;
 impl Drop for Fake {
@@ -134,7 +137,7 @@ async fn a_merge_runs_when_every_condition_holds_and_the_audit_says_which_passed
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that_names_it() {
-    let cases: [(&str, Box<dyn Fn(&FakeGithub)>, &str); 6] = [
+    let cases: [(&str, Spoil, &str); 6] = [
         (
             "labels",
             Box::new(|api| {
@@ -208,7 +211,7 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
     ];
     for (name, spoil, text) in cases {
         let (rig, api, _fake, _lock) = setup().await;
-        spoil(&*api);
+        spoil(&api);
         let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
         assert_eq!(ev["rule"]["id"], "merge-when-proven", "{name}: {ev}");
         let reason = ev["rule"]["reason"].as_str().unwrap();

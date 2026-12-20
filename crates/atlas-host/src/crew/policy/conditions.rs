@@ -655,14 +655,14 @@ async fn judge(
         Some("GitHub's answer for the pull request has no head commit or base branch".to_string())
     } else if state != "open" {
         Some(format!("the pull request is {state}, not open"))
-    } else if let Some(said) = t.head.as_deref().filter(|said| *said != head) {
-        Some(format!(
-            "the call merges {} but the head of the pull request is {}",
-            short(said),
-            short(&head)
-        ))
     } else {
-        None
+        t.head.as_deref().filter(|said| *said != head).map(|said| {
+            format!(
+                "the call merges {} but the head of the pull request is {}",
+                short(said),
+                short(&head)
+            )
+        })
     };
     if let Some(why) = unusable {
         ev.failed = conditions

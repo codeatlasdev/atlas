@@ -78,6 +78,8 @@ printf '%s\n' "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,
 
 struct Rig {
     _bin: tokio::sync::MutexGuard<'static, ()>,
+    /// The fake `claude` is also the one the status check runs.
+    _path: crate::crew::engine_login::TestPath,
     tmp: tempfile::TempDir,
     dir: PathBuf,
     client: HostClient,
@@ -106,6 +108,7 @@ impl Rig {
         let hub = hub_of(&dir).await;
         Self {
             _bin: bin,
+            _path: crate::crew::engine_login::TestPath::set(prog.parent().unwrap().to_path_buf()),
             tmp,
             dir,
             client,

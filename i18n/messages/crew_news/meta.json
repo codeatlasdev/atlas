@@ -19,6 +19,8 @@
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_people_with_a_role_on_one_server_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_people_with_a_role_on_one_server_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
+	"crew_news_several_claude_and_codex_accounts_on_one_crew_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_several_claude_and_codex_accounts_on_one_crew_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",

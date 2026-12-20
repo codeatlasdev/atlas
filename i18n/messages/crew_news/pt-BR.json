@@ -19,6 +19,8 @@
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Abra as configurações de um crewmate, escolha Uma conversa por issue ou chat em Conversa e peça a ele duas issues diferentes: cada uma mantém a própria conversa.",
 	"crew_news_people_with_a_role_on_one_server_title": "Pessoas com um papel em um servidor",
 	"crew_news_people_with_a_role_on_one_server_try": "Abra as configurações de um crew server, escolha Pessoas e leia o que cada papel pode fazer.",
+	"crew_news_several_claude_and_codex_accounts_on_one_crew_title": "Várias contas Claude e Codex em um crew server, escolhidas por crewmate, com troca automática",
+	"crew_news_several_claude_and_codex_accounts_on_one_crew_try": "Abra as configurações de um crew server, escolha Agentes e modelos e toque em Adicionar conta em Claude Code.",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "O menu do rodapé do Crew funciona com vários servidores",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Adicione um segundo crew server e abra o menu do rodapé do Crew: o botão conta os servidores e cada linha abre a própria página.",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "O comentário de progresso no GitHub fala o idioma do projeto",

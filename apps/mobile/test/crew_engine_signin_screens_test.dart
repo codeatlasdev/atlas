@@ -149,6 +149,9 @@ void main() {
       // Nothing to sign in for an engine that is not installed.
       expect(find.byKey(const Key('engine-signin-opencode')), findsNothing);
 
+      // The People row sits above the engines now: bring the button into reach, as a thumb would.
+      await t.ensureVisible(find.byKey(const Key('engine-signin-codex')));
+      await settle(t);
       await t.tap(find.byKey(const Key('engine-signin-codex')));
       await settle(t);
       expect(opened.single['pty'], 'pty-signin-codex');

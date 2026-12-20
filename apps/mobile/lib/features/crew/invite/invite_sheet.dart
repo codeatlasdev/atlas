@@ -10,12 +10,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_people.dart' show CrewRole;
 import 'package:atlas_mobile/core/protocol/invite_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_text.dart';
 import 'package:atlas_mobile/features/crew/invite/qr_view.dart';
+import 'package:atlas_mobile/features/crew/people/people_text.dart'
+    show roleLabel;
 
 /// The sheet of the crew server [device]: its crew server's name is [MacDevice.name].
 Future<void> showInviteSheet(
@@ -152,11 +155,11 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
                   segments: [
                     ButtonSegment(
                       value: 'operator',
-                      label: Text(l.mobile_crew_invite_role_operator),
+                      label: Text(roleLabel(l, CrewRole.operator)),
                     ),
                     ButtonSegment(
                       value: 'viewer',
-                      label: Text(l.mobile_crew_invite_role_viewer),
+                      label: Text(roleLabel(l, CrewRole.viewer)),
                     ),
                   ],
                   selected: {_role},

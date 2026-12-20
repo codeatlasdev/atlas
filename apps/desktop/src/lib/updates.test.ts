@@ -28,7 +28,6 @@ import {
 	justUpdated,
 	parseNotes,
 	inScope,
-	releasesWith,
 	scopeGroups,
 	takeAreas,
 	parsePrefs,
@@ -600,27 +599,27 @@ describe("areas of an entry", () => {
 	});
 });
 
-describe("releasesWith", () => {
-	const rel = (version, body) => ({
-		version,
-		url: "",
-		published_at: "2026-12-01",
-		notes: `### Added\n${body}`,
-	});
-	const all = [
-		rel("1.5.0-alpha.31", "- **A.** crew <!-- areas: crew -->"),
-		rel("1.5.0-alpha.30", "- **B.** terminal only <!-- areas: terminal, desktop -->"),
-		rel("1.5.0-alpha.29", "- Crew: an entry from before the marker."),
-	];
-	test("a release with no entry about the scope is left out, order kept (skipped versions list each, newest first)", () => {
-		expect(releasesWith(all, "crew").map((r) => r.version)).toEqual(["1.5.0-alpha.31", "1.5.0-alpha.29"]);
-	});
-	test("no release about the scope gives an empty list", () => {
-		expect(releasesWith(all.slice(1, 2), "crew")).toEqual([]);
+// The releases before the marker have to show something in the Crew sheet: the real changelog, the real fallback.
+// #1224: a Crew headline's `Try:` line and its `<!-- show: id -->` / `<!-- internal -->` markers sit under the entry; the sheet
+// shows the Try sentence as part of the entry and never the markers.
+describe("a Try line under an entry", () => {
+	test("is part of the entry's body, the markers are not text", () => {
+		const parsed = parseNotes(
+			[
+				"### Added",
+				"- **Crew: invite.** The owner invites. <!-- areas: crew -->",
+				"  Try: Press Invite someone. <!-- show: server-people -->",
+				"- **Crew: audit.** internals <!-- areas: crew -->",
+				"  <!-- internal -->",
+			].join("\n"),
+		);
+		const [invite, audit] = parsed.groups[0].items;
+		expect(invite.body).toBe("The owner invites.\nTry: Press Invite someone.");
+		expect(invite.areas).toEqual(["crew"]);
+		expect(audit.body).toBe("internals");
 	});
 });
 
-// The releases before the marker have to show something in the Crew sheet: the real changelog, the real fallback.
 describe("the Crew scope on the changelog as released", () => {
 	const text = readFileSync(`${import.meta.dir}/../../../../CHANGELOG.md`, "utf8");
 	const section = (v) => text.split(/^## \[/m).find((s) => s.startsWith(`${v}]`)) ?? "";

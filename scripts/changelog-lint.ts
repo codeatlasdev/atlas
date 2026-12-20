@@ -7,6 +7,7 @@
 // row" twice; one copy also linked `[#437](…/issues/443)`.
 
 import { AREAS, readAreas } from "./changelog-areas.ts";
+import { newsProblems } from "./crew-news-data.ts";
 
 export type Problem = { line: number; message: string };
 
@@ -17,6 +18,8 @@ export type Problem = { line: number; message: string };
  * - an entry of `[Unreleased]` whose first line does not end in `<!-- areas: a, b -->` with known areas (the
  *   Crew's What's new reads them; see `changelog-areas.ts`). Released sections predate the marker;
  * - a link whose label is `#N` while its URL points to another issue or pull request number.
+ *
+ * Run as a script it also judges the `Try:` lines under Crew headlines (`crew-news.ts`, "What's new in the Crew").
  */
 export function changelogProblems(text: string): Problem[] {
   const problems: Problem[] = [];
@@ -70,7 +73,9 @@ function areasProblem(line: string): string | null {
 
 if (import.meta.main) {
   const path = process.argv[2] ?? "CHANGELOG.md";
-  const problems = changelogProblems(await Bun.file(path).text());
+  const text = await Bun.file(path).text();
+  // The Try lines under a Crew headline (the syntax, everywhere; a release also needs every headline to have one: crew-news.ts check).
+  const problems = [...changelogProblems(text), ...newsProblems(text)];
   for (const p of problems) console.error(`${path}:${p.line}: ${p.message}`);
   process.exit(problems.length ? 1 : 0);
 }

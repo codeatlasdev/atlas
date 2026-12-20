@@ -7,15 +7,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { preflightProblem } from "../scripts/testWorkers.ts";
 
-if (!existsSync(join(import.meta.dir, "../node_modules/@inlang/paraglide-js/package.json"))) {
-	throw new Error(
-		"apps/desktop has no usable node_modules: run `bun install --frozen-lockfile --cwd apps/desktop` (or `bun run desktop:test` from the repo root, which does it) and run the tests again.",
-	);
-}
-
-if (!existsSync(join(import.meta.dir, "../src/lib/icon-data/icons.json"))) {
-	throw new Error(
-		"apps/desktop has no src/lib/icon-data/icons.json (generated, not committed): run `bun run --cwd apps/desktop icons` (or `bun run desktop:test` from the repo root, which does it) and run the tests again.",
-	);
-}
+const problem = preflightProblem((rel) => existsSync(join(import.meta.dir, "..", rel)));
+if (problem) throw new Error(problem);

@@ -192,7 +192,7 @@ pub(super) async fn start(
             Ok(None) => None,
         };
         let Some(blocked) = blocked else {
-            return Some(adopt(hub, crewmate, task, read.ok().flatten(), work_dir));
+            return Some(adopt(hub, crewmate, task, read.ok().flatten(), work_dir).await);
         };
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -200,7 +200,7 @@ pub(super) async fn start(
             with_task(task, blocked.audit()),
         );
         if on_other_card {
-            return Some(adopt(hub, crewmate, task, None, work_dir));
+            return Some(adopt(hub, crewmate, task, None, work_dir).await);
         }
         match ask(hub, crewmate, task, &blocked).await {
             Answer::Retry => continue,
@@ -217,7 +217,7 @@ pub(super) async fn start(
                     Blocked::Gate(_) => read.ok().flatten().map(|p| Profile { gate: None, ..p }),
                     Blocked::Invalid(_) => None,
                 };
-                return Some(adopt(hub, crewmate, task, profile, work_dir));
+                return Some(adopt(hub, crewmate, task, profile, work_dir).await);
             }
             Answer::Ended => return None,
         }
@@ -237,7 +237,7 @@ fn on_profile_card(task: &Task) -> bool {
 }
 
 /// Put the profile's rules in force for the task and answer with its prompt section. The task is running again.
-fn adopt(
+async fn adopt(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &mut Task,
@@ -253,6 +253,8 @@ fn adopt(
         clear_card(hub, crewmate, task);
         return String::new();
     };
+    // The comment a GitHub task answers in speaks the language this profile names.
+    super::reporting::set_language(hub, &task.id, p.language.as_deref()).await;
     for ignored in &p.ignored {
         hub.crew.audit.record(
             Some(&crewmate.id),

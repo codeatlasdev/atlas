@@ -17,6 +17,8 @@ const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 const group: Record<string, string | undefined> = { a: undefined, b: undefined, g1: "grp", g2: "grp" };
 let marks: Record<string, string> = {};
 let refuse = false;
+// The list is the real reply of hostd instead of the made-up crew.
+let realList = false;
 const entry = (id: string, key: string) => ({
 	id,
 	name: `Crew ${id}`,
@@ -37,7 +39,6 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return [
 				{ host: "new", name: "New" },
 				{ host: "old", name: "Old" },
-				{ host: "fx", name: "Real" },
 			];
 		if (cmd !== "host_call") return undefined;
 		calls.push({ cmd: a.cmd, args: a.args });
@@ -46,10 +47,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "info":
 				return {
 					version: "1.5.0",
-					caps: key === "ssh:new" || key === "ssh:fx" ? ["pty_attach_raw", "crewmate_status", "first_mate"] : ["pty_attach_raw"],
+					caps: key === "ssh:new" ? ["pty_attach_raw", "crewmate_status", "first_mate"] : ["pty_attach_raw"],
 				};
 			case "crewmate_list":
-				if (key === "ssh:fx")
+				if (realList)
 					return {
 						crewmates: real.crewmate_list.map((c) => ({
 							role: "",
@@ -98,6 +99,7 @@ beforeEach(async () => {
 	calls.length = 0;
 	marks = {};
 	refuse = false;
+	realList = false;
 	await crew.refreshHost("ssh:new");
 });
 
@@ -153,18 +155,19 @@ describe("the server decides who is the first mate", () => {
 
 describe("the real reply of hostd", () => {
 	test("the crewmate the list marks is the first mate; the entries that omit the key are not", async () => {
-		await crew.refreshHost("ssh:fx");
-		expect(crew.servers.find((h) => h.key === "ssh:fx").firstMateCap).toBe(true);
-		expect(firstMate.is("ssh:fx", "<ana>")).toBe(true);
-		expect(firstMate.is("ssh:fx", "<bruno>")).toBe(false);
-		expect(firstMate.is("ssh:fx", "<pat>")).toBe(false);
+		realList = true;
+		await crew.refreshHost("ssh:new");
+		expect(firstMate.is("ssh:new", "<ana>")).toBe(true);
+		expect(firstMate.is("ssh:new", "<bruno>")).toBe(false);
+		expect(firstMate.is("ssh:new", "<pat>")).toBe(false);
 		expect(firstMate.hero.crewmate.name).toBe("Ana");
 	});
 
 	test("choosing the first mate again takes the mark off with the key the server expects", async () => {
-		await crew.refreshHost("ssh:fx");
-		await firstMate.toggle("ssh:fx", "<ana>");
-		expect(sent("crewmate_set_first_mate")[0].args).toEqual({ host: "ssh:fx", id: null, group: null });
+		realList = true;
+		await crew.refreshHost("ssh:new");
+		await firstMate.toggle("ssh:new", "<ana>");
+		expect(sent("crewmate_set_first_mate")[0].args).toEqual({ host: "ssh:new", id: null, group: null });
 	});
 });
 

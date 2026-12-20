@@ -137,7 +137,7 @@ void main() {
     server.emit(_done());
     await settle(t);
     expect(
-      find.text('Answered by Ana · ${_clock(at)} · Allowed'),
+      find.text('Answered by Ana · ${_clock(at)} · Telegram · Allowed'),
       findsOneWidget,
     );
     // Resolved: nothing left to press, and the call itself is still on the card.
@@ -154,7 +154,21 @@ void main() {
     server.emit(_done({'decision': 'deny'}));
     await settle(t);
     expect(
-      find.text('Answered by Ana · ${_clock(at)} · Denied'),
+      find.text('Answered by Ana · ${_clock(at)} · Telegram · Denied'),
+      findsOneWidget,
+    );
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+  });
+
+  testWidgets('a hostd from before the device says who and when only', (t) async {
+    final server = await _open(t);
+    server.pending = false;
+    final by = {...(_done()['answered_by'] as Map)}..remove('device');
+    server.emit(_done({'answered_by': by}));
+    await settle(t);
+    expect(
+      find.text('Answered by Ana · ${_clock(at)} · Allowed'),
       findsOneWidget,
     );
     await t.pumpWidget(const SizedBox());

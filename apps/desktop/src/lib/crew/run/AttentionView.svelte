@@ -52,8 +52,10 @@
 <section class="attention" aria-labelledby="attention-title">
 	<ViewHeader>
 		{#snippet start()}<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>{/snippet}
-		{#snippet end()}
-			{#if owned}
+	</ViewHeader>
+	<div class="body">
+		{#if owned}
+			<div class="scope">
 				<SegmentedControl
 					size="sm"
 					aria-label={m.crew_chat_people_filter_label()}
@@ -64,10 +66,8 @@
 					]}
 					onchange={(v) => (picked = v)}
 				/>
-			{/if}
-		{/snippet}
-	</ViewHeader>
-	<div class="body">
+			</div>
+		{/if}
 		{#if error && entries.length === 0}
 			<div class="state" role="alert">
 				<p>{m.crew_run_attention_error()}</p>
@@ -166,6 +166,10 @@
 		gap: 8px;
 		font-size: 12.5px;
 		color: var(--ca-semantic-warning);
+	}
+	.scope {
+		display: flex;
+		justify-content: flex-end;
 	}
 	.state {
 		display: flex;

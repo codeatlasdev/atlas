@@ -131,8 +131,9 @@
 				</span>
 			</span>
 		</button>
+		<!-- Who else is here sits on the free side of the centred name, cut to the room beside it. -->
+		<div class="header-left"><PresenceFaces {here} {people} /></div>
 		<div class="header-right">
-			<PresenceFaces {here} {people} />
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
 				<!-- A headless engine has no terminal at all (no button); a terminal task that has not started its pty yet says so. -->
@@ -234,6 +235,17 @@
 		margin-left: 6px;
 		padding-left: 8px;
 		border-left: 0.5px solid var(--ca-outline-subtle);
+	}
+	.header-left {
+		position: absolute;
+		left: 12px;
+		top: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		max-width: calc(50% - 150px);
+		overflow: hidden;
 	}
 	.header-right {
 		position: absolute;

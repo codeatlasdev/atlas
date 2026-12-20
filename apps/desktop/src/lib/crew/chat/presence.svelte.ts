@@ -3,6 +3,7 @@
  * open, says "typing" as the person types, and says nothing at all when it closes; what hostd pushes about the other people of
  * a chat is kept by crewmate. Nothing is sent to a server that has one person, or one whose hostd has no presence.
  */
+import { clock } from "#lib/clock.svelte.ts";
 import { hostCall } from "#lib/host.ts";
 import { isUnknownCommand } from "#lib/crew/voice/status.svelte.ts";
 import { HEARTBEAT_MS, TYPING_EVERY_MS, TYPING_HOLD_MS, parseHere, type Here } from "./presence.ts";
@@ -13,7 +14,8 @@ class RoomPresence {
 	/** Servers whose hostd has no presence: never asked again. */
 	#none = new Set<string>();
 	#open: { hostKey: string; crewmateId: string } | null = null;
-	#beat: ReturnType<typeof setInterval> | undefined;
+	/** Stops the heartbeat. It rides the app's clock, so a window left behind stops saying it is here and hostd lets it go. */
+	#beat: (() => void) | undefined;
 	#lastTyping = 0;
 
 	/** A `crew_presence` push. */
@@ -53,7 +55,7 @@ class RoomPresence {
 	}
 
 	close() {
-		clearInterval(this.#beat);
+		this.#beat?.();
 		this.#beat = undefined;
 		const was = this.#open;
 		this.#open = null;
@@ -83,9 +85,9 @@ class RoomPresence {
 				const every =
 					typeof r?.heartbeat_s === "number" && r.heartbeat_s > 0 ? r.heartbeat_s * 1000 : HEARTBEAT_MS;
 				// A heartbeat in the middle of typing must not end it.
-				this.#beat = setInterval(
-					() => void this.#say(this.#lastTyping > 0 && Date.now() - this.#lastTyping < TYPING_HOLD_MS),
+				this.#beat = clock.every(
 					every,
+					() => void this.#say(this.#lastTyping > 0 && Date.now() - this.#lastTyping < TYPING_HOLD_MS),
 				);
 			}
 		} catch (e) {

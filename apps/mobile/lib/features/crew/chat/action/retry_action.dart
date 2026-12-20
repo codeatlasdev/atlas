@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
@@ -80,21 +81,25 @@ class RetryAction extends StatelessWidget {
                         .copyWith(color: c.text),
                   ),
                   onDeleted: busy ? null : () => onRemoveImage(i),
-                  deleteButtonTooltipMessage: 'Remove ${images[i].name}',
+                  deleteButtonTooltipMessage: context.l10n
+                      .mobile_crew_chat_remove_image(images[i].name),
                 ),
             ],
           ),
         OutlinePillButton(
-          label: 'Add a screenshot',
+          label: context.l10n.mobile_crew_chat_action_add_screenshot,
           onPressed: busy ? null : onAddImage,
         ),
         const SizedBox(height: Space.sm),
         Row(
           children: [
-            WarnPillButton(label: 'Retry', onPressed: busy ? null : onRetry),
+            WarnPillButton(
+              label: context.l10n.common_action_retry,
+              onPressed: busy ? null : onRetry,
+            ),
             const SizedBox(width: Space.sm),
             OutlinePillButton(
-              label: 'Override',
+              label: context.l10n.mobile_crew_chat_action_override,
               onPressed: busy ? null : onOverride,
             ),
           ],

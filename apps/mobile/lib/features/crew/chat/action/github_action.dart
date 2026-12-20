@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 
@@ -31,12 +32,14 @@ class ConnectGithubAction extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ActionTitle('Connect GitHub to continue'),
+        ActionTitle(context.l10n.mobile_crew_chat_github_connect_title),
         ...actionReason(context, action),
         const SizedBox(height: Space.md),
         if (flow != null) ...[
           Text(
-            'Enter this code at ${flow.verificationUri}',
+            context.l10n.mobile_crew_chat_github_enter_code(
+              flow.verificationUri,
+            ),
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
@@ -70,7 +73,7 @@ class ConnectGithubAction extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  'Copy',
+                  context.l10n.common_action_copy,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.text),
                 ),
@@ -80,14 +83,14 @@ class ConnectGithubAction extends StatelessWidget {
           if (polling) ...[
             const SizedBox(height: Space.sm),
             Text(
-              'Waiting for authorization…',
+              context.l10n.mobile_crew_chat_github_waiting,
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.muted),
             ),
           ],
           const SizedBox(height: Space.sm),
           OutlinePillButton(
-            label: 'Cancel',
+            label: context.l10n.common_action_cancel,
             hPad: 12,
             vPad: 4,
             onPressed: onCancelFlow,

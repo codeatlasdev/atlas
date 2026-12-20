@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// [images] of task [taskId], as thumbnails. [alignEnd] puts them under the owner's bubble (right, indented
@@ -71,7 +72,7 @@ class _TaskImage extends ConsumerWidget {
     return image.when(
       loading: () => Semantics(
         container: true,
-        label: 'Loading ${attachment.name}',
+        label: context.l10n.mobile_crew_chat_image_loading(attachment.name),
         child: frame(
           ColoredBox(
             color: c.overlay,
@@ -103,7 +104,7 @@ class _TaskImage extends ConsumerWidget {
                   const SizedBox(height: Space.xs),
                   ExcludeSemantics(
                     child: Text(
-                      'Tap to retry',
+                      context.l10n.mobile_crew_chat_image_retry,
                       style: Theme.of(context).textTheme.labelSmall!
                           .copyWith(color: c.muted),
                     ),

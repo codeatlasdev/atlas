@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart'
     show kFloatingBarScrollPad;
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/invite/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/people/people_text.dart';
@@ -380,7 +381,7 @@ class _PersonCard extends StatelessWidget {
     ];
     final devices = person.devices;
     // At the larger text sizes the chips go under the name: beside it they leave the name a column of two letters.
-    final large = _largeText(context);
+    final large = isLargeText(context);
     final nameText = Text(
       name,
       style: text.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
@@ -477,10 +478,6 @@ class _PersonCard extends StatelessWidget {
   }
 }
 
-/// Text scaled past what a row of avatar, name and chips holds side by side (Dynamic Type's accessibility sizes).
-bool _largeText(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(16) / 16 > 1.3;
-
 String _initials(String name) {
   final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
   final letters = [
@@ -528,7 +525,7 @@ class _DeviceLine extends StatelessWidget {
           )
         : null;
     // At the larger text sizes the button goes under the device: beside it the device is left a few letters a line.
-    final large = _largeText(context);
+    final large = isLargeText(context);
     return Padding(
       padding: const EdgeInsets.only(top: Space.xs),
       child: Row(

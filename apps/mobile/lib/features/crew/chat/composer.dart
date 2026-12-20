@@ -250,7 +250,15 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       picked = await pickPhotos(context, ref, source);
     } on Object catch (e) {
       // No camera, or a picker that failed: say so, never a silent nothing.
-      if (mounted) _fail('Could not open the ${source.name}: $e');
+      if (mounted) {
+        final l = context.l10n;
+        _fail(
+          l.mobile_crew_chat_composer_picker_failed(switch (source) {
+            PhotoSource.camera => l.mobile_crew_chat_composer_source_camera,
+            PhotoSource.gallery => l.mobile_crew_chat_composer_source_library,
+          }, '$e'),
+        );
+      }
       return;
     }
     final got = picked;
@@ -365,10 +373,14 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                           off: !widget.enabled,
                           child: GlassRoundButton(
                             icon: Icons.add_photo_alternate_outlined,
-                            label: 'Attach image',
+                            label:
+                                context.l10n.mobile_crew_chat_composer_attach,
                             onTap: _images.length >= maxAttachments
                                 ? () => _fail(
-                                    'A task takes at most $maxAttachments images',
+                                    context.l10n
+                                        .mobile_crew_chat_composer_too_many(
+                                          maxAttachments,
+                                        ),
                                   )
                                 : _chooseSource,
                           ),
@@ -393,8 +405,12 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                               hintText:
                                   widget.hint ??
                                   (online
-                                      ? 'Message'
-                                      : 'Offline — queued when back'),
+                                      ? context
+                                            .l10n
+                                            .mobile_crew_chat_composer_hint
+                                      : context
+                                            .l10n
+                                            .mobile_crew_chat_composer_hint_offline),
                               hintStyle: Theme.of(context)
                                   .textTheme
                                   .titleMedium!
@@ -435,7 +451,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                         fieldColor: c.overlay.withValues(alpha: .82),
                         child: Semantics(
                           button: true,
-                          label: 'Send',
+                          label: context.l10n.mobile_crew_chat_composer_send,
                           child: Pressable(
                             onTap: ready
                                 ? () {
@@ -529,7 +545,7 @@ class _PendingThumb extends StatelessWidget {
             child: Semantics(
               container: true,
               button: true,
-              label: 'Remove ${image.name}',
+              label: context.l10n.mobile_crew_chat_remove_image(image.name),
               child: Pressable(
                 onTap: onRemove,
                 child: SizedBox.square(

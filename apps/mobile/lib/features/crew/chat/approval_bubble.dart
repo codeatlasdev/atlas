@@ -9,6 +9,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
@@ -121,73 +122,76 @@ class CrewmateAnsweredApprovalBubble extends StatelessWidget {
     final l = context.l10n;
     final command = approvalCommand(approval);
     final time = answeredClock(answered.at);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Space.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+    // At the larger text sizes the face goes above the card: beside it the card is left too narrow and each line holds one
+    // or two words.
+    final large = isLargeText(context);
+    final face = Crewmate(
+      seed: approval.paneKey,
+      look: look,
+      state: CrewState.idle,
+      size: 30,
+    );
+    final card = AttentionCard(
+      bubble: true,
+      tone: AttentionTone.info,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Crewmate(
-            seed: approval.paneKey,
-            look: look,
-            state: CrewState.idle,
-            size: 30,
-          ),
-          const SizedBox(width: Space.sm),
-          Flexible(
-            child: AttentionCard(
-              bubble: true,
-              tone: AttentionTone.info,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        answered.allow
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.block_rounded,
-                        size: 14,
-                        color: answered.allow ? c.success : c.error,
-                      ),
-                      const SizedBox(width: Space.xs),
-                      Flexible(
-                        child: Text(
-                          approval.toolName ??
-                              l.mobile_crew_approval_wants_to_run_unknown,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium!
-                              .copyWith(
-                                color: c.text,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (command != null) ...[
-                    const SizedBox(height: Space.sm),
-                    ApprovalCommandPreview(command, maxHeight: 96),
-                  ],
-                  const SizedBox(height: Space.sm),
-                  Text(
-                    answered.allow
-                        ? l.mobile_crew_approval_resolved_allow(
-                            answered.name,
-                            time,
-                          )
-                        : l.mobile_crew_approval_resolved_deny(
-                            answered.name,
-                            time,
-                          ),
-                    style: Theme.of(context).textTheme.bodySmall!
-                        .copyWith(color: c.muted),
-                  ),
-                ],
+          Row(
+            children: [
+              Icon(
+                answered.allow
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.block_rounded,
+                size: 14,
+                color: answered.allow ? c.success : c.error,
               ),
-            ),
+              const SizedBox(width: Space.xs),
+              Flexible(
+                child: Text(
+                  approval.toolName ??
+                      l.mobile_crew_approval_wants_to_run_unknown,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(color: c.text, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          if (command != null) ...[
+            const SizedBox(height: Space.sm),
+            ApprovalCommandPreview(command, maxHeight: 96),
+          ],
+          const SizedBox(height: Space.sm),
+          Text(
+            answered.allow
+                ? l.mobile_crew_approval_resolved_allow(answered.name, time)
+                : l.mobile_crew_approval_resolved_deny(answered.name, time),
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
           ),
         ],
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                face,
+                const SizedBox(height: Space.xs),
+                card,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                face,
+                const SizedBox(width: Space.sm),
+                Flexible(child: card),
+              ],
+            ),
     );
   }
 }

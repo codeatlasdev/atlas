@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 
@@ -30,12 +31,16 @@ class SignInEngineAction extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ActionTitle('Sign in to ${engineLabels[engine] ?? engine}'),
+        ActionTitle(
+          context.l10n.mobile_crew_chat_engine_sign_in_title(
+            engineLabels[engine] ?? engine,
+          ),
+        ),
         const SizedBox(height: Space.xs),
         Text(
           canSignInHere
-              ? 'Tap Sign in here to open its sign-in on the crew server, finish it, then tap Done.'
-              : 'Sign in to $engine on the crew server, then tap Done.',
+              ? context.l10n.mobile_crew_chat_engine_sign_in_here_hint
+              : context.l10n.mobile_crew_chat_engine_sign_in_other_hint(engine),
           style: Theme.of(context).textTheme.bodySmall!
               .copyWith(color: AtlasColors.of(context).muted),
         ),
@@ -43,7 +48,7 @@ class SignInEngineAction extends StatelessWidget {
         if (canSignInHere) ...[
           WarnPillButton(
             key: const Key('sign-in-here'),
-            label: 'Sign in here',
+            label: context.l10n.mobile_crew_chat_engine_sign_in_here,
             onPressed: busy ? null : () => onSignIn(engine),
           ),
           const SizedBox(height: Space.sm),

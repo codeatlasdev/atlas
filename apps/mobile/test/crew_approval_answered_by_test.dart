@@ -11,9 +11,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
+import 'package:atlas_mobile/core/ui/atlas_theme.dart' show Space;
+import 'package:atlas_mobile/core/ui/attention_card.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
 
 import 'support/demo_harness.dart';
+import 'support/not_clipped.dart';
 
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
@@ -107,9 +111,11 @@ String _clock(int unixSeconds) {
   return '${two(t.hour)}:${two(t.minute)}';
 }
 
-Future<_Server> _open(WidgetTester t) async {
+Future<_Server> _open(WidgetTester t, {double scale = 1}) async {
   await t.binding.setSurfaceSize(const Size(393, 852));
   addTearDown(() => t.binding.setSurfaceSize(null));
+  t.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(t.platformDispatcher.clearAllTestValues);
   final server = _Server();
   await t.pumpWidget(
     demoWrap(const CrewmateChatScreen(device: _mac, crewmateId: 'crewmate-1'), [
@@ -180,5 +186,46 @@ void main() {
     expect(find.textContaining('Answered by'), findsNothing);
     await t.pumpWidget(const SizedBox());
     await settle(t);
+  });
+
+  group('at the largest text size', () {
+    testWidgets('the header pill and the mode pill hold their text', (t) async {
+      await _open(t, scale: 3);
+      final name = find.text(
+        ((_json('crewmate_list.json')['crewmates'] as List).first
+                as Map)['name']
+            as String,
+      );
+      expectNotClipped(t, name, reason: 'the crewmate name is cut off');
+      expectNotClipped(
+        t,
+        find.descendant(
+          of: find.byType(ModeButton),
+          matching: find.byType(Text),
+        ),
+        reason: 'the permission mode is cut off',
+      );
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+    });
+
+    testWidgets('the answered card is as wide as the thread, its face above', (
+      t,
+    ) async {
+      final server = await _open(t, scale: 3);
+      server.pending = false;
+      server.emit(_done());
+      await settle(t);
+      final card = find.byType(AttentionCard);
+      expect(card, findsOneWidget);
+      // Beside the face the card gives up its width to it: at this size its words wrap one or two a line.
+      expect(
+        t.getSize(card).width,
+        greaterThanOrEqualTo(393 - 2 * Space.lg - 1),
+        reason: 'the card is squeezed beside the crewmate face',
+      );
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+    });
   });
 }

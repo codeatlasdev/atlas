@@ -40,7 +40,7 @@ class ActionButtons extends StatelessWidget {
     required this.primary,
     required this.onPrimary,
     required this.onCancel,
-    this.cancel = 'Cancel',
+    required this.cancel,
   });
 
   final String primary;

@@ -78,13 +78,14 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       _submitting = true;
       _error = null;
     });
+    final l = context.l10n;
     try {
       final mux = await requireMuxOf(ref, widget.device);
       // A secret is typed on the phone and stored on the crew server for good: prove it is the owner first,
       // and send nothing when they do not (or the device cannot ask).
       final action = widget.task.action;
       if (action?.kind == 'provide_secret' && !await _confirmSecret(action!)) {
-        throw 'Face ID is needed to send a secret';
+        throw l.mobile_crew_chat_secret_needs_face_id;
       }
       // Images only ride on a retry (hostd refuses them on an override); big ones go up in pieces first.
       var n = 0;
@@ -126,19 +127,21 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       return await confirmItsYou(
         context,
         ref,
-        'Send ${action.name ?? 'this secret'} to your crew server',
+        context.l10n.mobile_crew_chat_secret_confirm_reason(
+          action.name ?? context.l10n.mobile_crew_chat_secret_this_secret,
+        ),
       );
     } on DeviceAuthUnavailable catch (e) {
-      throw '${e.message} The secret was not sent.';
+      throw context.l10n.mobile_crew_chat_secret_not_sent(e.message);
     } on Object catch (e) {
-      throw 'Face ID is unavailable ($e): the secret was not sent';
+      throw context.l10n.mobile_crew_chat_secret_face_id_unavailable('$e');
     }
   }
 
   Future<void> _addImages() async {
     final source = await askPhotoSource(
       context,
-      libraryLabel: 'Choose from library',
+      libraryLabel: context.l10n.mobile_crew_chat_photo_choose_library,
     );
     if (source == null || !mounted) return;
     List<PickedImage>? picked;
@@ -200,16 +203,13 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
   }
 
   /// Primary + Cancel, the row every kind but `choose` ends with.
-  Widget _buttons(
-    String primary,
-    VoidCallback? onPrimary, {
-    String cancel = 'Cancel',
-  }) => ActionButtons(
-    primary: primary,
-    onPrimary: onPrimary,
-    cancel: cancel,
-    onCancel: _submitting ? null : _cancel,
-  );
+  Widget _buttons(String primary, VoidCallback? onPrimary, {String? cancel}) =>
+      ActionButtons(
+        primary: primary,
+        onPrimary: onPrimary,
+        cancel: cancel ?? context.l10n.common_action_cancel,
+        onCancel: _submitting ? null : _cancel,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +224,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         polling: _login.polling,
         onCancelFlow: _login.cancel,
         buttons: _buttons(
-          'Connect',
+          context.l10n.mobile_crew_chat_action_connect,
           busy ? null : _startGithubLogin,
           cancel: context.l10n.mobile_crew_uncertain_cancel_task,
         ),
@@ -232,15 +232,16 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       'provide_secret' => _text(
         action,
         busy,
-        title: action.label ?? 'Secret required',
+        title:
+            action.label ?? context.l10n.mobile_crew_chat_action_secret_title,
         reason: true,
-        hint: 'Enter value',
+        hint: context.l10n.mobile_crew_chat_action_secret_hint,
         obscure: true,
       ),
       'input' => _text(
         action,
         busy,
-        title: action.label ?? 'Input required',
+        title: action.label ?? context.l10n.mobile_crew_chat_action_input_title,
         reason: true,
         hint: action.placeholder ?? '',
         submitOnEnter: true,
@@ -267,7 +268,10 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         busy: busy,
         onSignIn: (engine) =>
             openEngineSignin(context, ref, widget.device, engine),
-        buttons: _buttons('Done', busy ? null : () => _submit('done')),
+        buttons: _buttons(
+          context.l10n.common_action_done,
+          busy ? null : () => _submit('done'),
+        ),
       ),
       'add_trigger' => AddTriggerAction(
         action: action,
@@ -278,12 +282,12 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       ),
       'refused' => _retry(
         busy,
-        title: 'This work was refused',
+        title: context.l10n.mobile_crew_chat_action_refused_title,
         reasons: action.reasons,
       ),
       'prove_ui' => _retry(
         busy,
-        title: 'Could not prove this UI work',
+        title: context.l10n.mobile_crew_chat_action_prove_ui_title,
         reasons: [if (action.reason != null) action.reason!],
       ),
       'uncertain_call' => Column(
@@ -434,7 +438,10 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
             if (v.trim().isNotEmpty) _submit(v.trim());
           }
         : null,
-    buttons: _buttons('Submit', busy ? null : _submitText),
+    buttons: _buttons(
+      context.l10n.mobile_crew_chat_action_submit,
+      busy ? null : _submitText,
+    ),
   );
 
   /// Another crewmate asked this one to do something and the policy holds it: allow it or deny it. What it asked is the
@@ -595,7 +602,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         ),
         const SizedBox(height: Space.md),
         _buttons(
-          'Retry',
+          context.l10n.common_action_retry,
           busy ? null : () => _submit('retry'),
           cancel: context.l10n.mobile_crew_uncertain_cancel_task,
         ),

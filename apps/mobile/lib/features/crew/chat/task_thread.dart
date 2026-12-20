@@ -258,8 +258,8 @@ class _CrewmateBubble extends StatelessWidget {
       case 'queued':
         content = Text(
           task.preparing != null
-              ? 'Downloading ${task.preparing}…'
-              : '${task.queuedLabel}…',
+              ? context.l10n.mobile_crew_chat_task_downloading(task.preparing!)
+              : '${task.queuedLabel(context.l10n)}…',
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.muted),
         );
@@ -311,7 +311,8 @@ class _CrewmateBubble extends StatelessWidget {
 
       case 'failed':
         content = Text(
-          taskErrorText(context.l10n, task) ?? 'Task failed',
+          taskErrorText(context.l10n, task) ??
+              context.l10n.mobile_crew_chat_task_failed,
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.error),
         );
@@ -320,14 +321,14 @@ class _CrewmateBubble extends StatelessWidget {
         content = Text(
           task.errorCode == stoppedCode
               ? taskErrorText(context.l10n, task)!
-              : 'Cancelled',
+              : context.l10n.mobile_crew_chat_task_cancelled,
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.muted),
         );
 
       case 'waiting_action':
         content = Text(
-          'Waiting for input…',
+          context.l10n.mobile_crew_chat_task_waiting_input,
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.muted),
         );
@@ -504,7 +505,9 @@ class _CrewmateBubbleResultState extends State<_CrewmateBubbleResult> {
           GestureDetector(
             onTap: () => setState(() => _showFull = !_showFull),
             child: Text(
-              _showFull ? 'Show summary' : 'See full reply',
+              _showFull
+                  ? context.l10n.mobile_crew_chat_task_show_summary
+                  : context.l10n.mobile_crew_chat_task_see_full_reply,
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.accent),
             ),
@@ -535,7 +538,9 @@ class _AddTriggerNote extends StatelessWidget {
           ),
           const SizedBox(width: Space.xs),
           Text(
-            added ? 'Automation added' : 'Not added',
+            added
+                ? context.l10n.mobile_crew_chat_task_automation_added
+                : context.l10n.mobile_crew_chat_task_automation_not_added,
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: added ? c.success : c.muted),
           ),

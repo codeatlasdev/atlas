@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/widgets/other_choice.dart';
@@ -97,7 +98,7 @@ class ChooseAction extends StatelessWidget {
           ),
         const SizedBox(height: Space.sm),
         OutlinePillButton(
-          label: 'Cancel task',
+          label: context.l10n.mobile_crew_uncertain_cancel_task,
           onPressed: busy ? null : onCancel,
         ),
       ],

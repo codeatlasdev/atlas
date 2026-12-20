@@ -4,6 +4,7 @@ library;
 import 'package:atlas_mobile/core/protocol/ask_request.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart' show AppLocalizations;
 
 /// A crew action that blocks a task, sent when state is `waiting_action`.
 class TaskAction {
@@ -376,8 +377,9 @@ class CrewmateTask {
   bool get stateKnown => knownStates.contains(state);
 
   /// The line of a queued task: a bare "Queued", or why it is not starting ("Queued · server busy").
-  String get queuedLabel =>
-      waitingFor == null ? 'Queued' : 'Queued · $waitingFor';
+  String queuedLabel(AppLocalizations l) => waitingFor == null
+      ? l.mobile_crew_chat_task_queued
+      : l.mobile_crew_chat_task_queued_waiting(waitingFor!);
 
   /// The images the owner sent with the prompt (shown under it).
   List<TaskAttachment> get ownerImages => [

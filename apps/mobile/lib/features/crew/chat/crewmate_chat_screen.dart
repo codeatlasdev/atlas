@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -77,8 +78,17 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   /// The row under it: the crewmate's permission mode, one tap from changing it.
   static const _modeRow = 48.0;
 
-  /// The whole header, below the status bar: what the thread and the banners clear.
-  static const _chrome = _headerRow + _modeRow;
+  /// The header's two rows at the text size of the phone: never less than the rows above, and tall enough for the pills'
+  /// own text (Dynamic Type's accessibility sizes), or the name and the mode are cut off. Sizes the thread clears too.
+  static ({double header, double mode}) _rows(BuildContext context) {
+    final text = MediaQuery.textScalerOf(context);
+    return (
+      // The name pill: a line of the title, its padding, and the row's own.
+      header: math.max(_headerRow, text.scale(24) + Space.xs * 2 + Space.md),
+      // The mode pill: a line of body text and its padding.
+      mode: math.max(_modeRow, text.scale(20) + Space.sm * 2),
+    );
+  }
 
   final _msg = TextEditingController();
   bool _sending = false;
@@ -423,6 +433,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
 
     final crewmateName = crewmate?.name ?? '';
     final hostName = crewData?.hostName ?? widget.device.name;
+    final rows = _rows(context);
+    final chrome = rows.header + rows.mode;
 
     final state = CrewState.of(crewmate?.state ?? 'idle', online: online);
     final running = tasks.where((t) => t.state == 'running').firstOrNull;
@@ -430,7 +442,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       backgroundColor: c.ground,
       extendBodyBehindAppBar: true,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(_chrome),
+        preferredSize: Size.fromHeight(chrome),
         // The thread scrolls under the header: its own ground, from the very top (the status bar included).
         child: Stack(
           fit: StackFit.expand,
@@ -441,7 +453,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
               child: Column(
                 children: [
                   SizedBox(
-                    height: _headerRow,
+                    height: rows.header,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
                         Space.md,
@@ -453,20 +465,34 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         children: [
                           GlassRoundButton(
                             icon: Icons.arrow_back_ios_new_rounded,
-                            label: 'Back',
+                            label: context.l10n.common_action_back,
                             onTap: () => Navigator.of(context).maybePop(),
                           ),
                           const Spacer(),
                           // Who you are talking to: face and name in one floating pill.
                           Semantics(
                             button: true,
-                            label:
-                                '$crewmateName, ${switch (state) {
-                                  CrewState.working => 'working',
-                                  CrewState.needsYou => 'needs you',
-                                  CrewState.offline => 'offline',
-                                  CrewState.idle => 'on deck',
-                                }}',
+                            label: switch (state) {
+                              CrewState.working =>
+                                context.l10n
+                                    .mobile_crew_chat_header_state_working(
+                                      crewmateName,
+                                    ),
+                              CrewState.needsYou =>
+                                context.l10n
+                                    .mobile_crew_chat_header_state_needs_you(
+                                      crewmateName,
+                                    ),
+                              CrewState.offline =>
+                                context.l10n
+                                    .mobile_crew_chat_header_state_offline(
+                                      crewmateName,
+                                    ),
+                              CrewState.idle =>
+                                context.l10n.mobile_crew_chat_header_state_idle(
+                                  crewmateName,
+                                ),
+                            },
                             child: Pressable(
                               onTap: crewmate != null
                                   ? () => _openProfile(crewmate, hostName)
@@ -494,6 +520,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                                       ),
                                       child: Text(
                                         crewmateName,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
                                             .textTheme
@@ -521,7 +548,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                                 ? GlassRoundButton(
                                     key: const ValueKey('stop'),
                                     icon: Icons.stop_rounded,
-                                    label: 'Stop $crewmateName',
+                                    label: context.l10n
+                                        .mobile_crew_chat_header_stop(
+                                          crewmateName,
+                                        ),
                                     onTap: () => _cancel(running.id),
                                   )
                                 : const SizedBox.square(
@@ -534,7 +564,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                     ),
                   ),
                   SizedBox(
-                    height: _modeRow,
+                    height: rows.mode,
                     child: crewmate == null
                         ? null
                         : Stack(
@@ -593,9 +623,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                       size: 96,
                     ),
                     title: crewmateName.isEmpty
-                        ? 'New crewmate'
-                        : 'Say hi to $crewmateName',
-                    message: 'Give it a job. It works on its computer and tells you when it is done.',
+                        ? context.l10n.mobile_crew_chat_empty_title_new
+                        : context.l10n.mobile_crew_chat_empty_title(
+                            crewmateName,
+                          ),
+                    message: context.l10n.mobile_crew_chat_empty_message,
                   )
                 : ListView.builder(
                     reverse: true,
@@ -605,7 +637,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                     ),
                     padding: EdgeInsets.fromLTRB(
                       Space.md,
-                      MediaQuery.paddingOf(context).top + _chrome + Space.sm,
+                      MediaQuery.paddingOf(context).top + chrome + Space.sm,
 
                       Space.md,
                       // Room for the composer floating over the end of the thread.
@@ -662,7 +694,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
 
           // The computer's state under the header, over the thread: it comes and goes without moving it.
           Positioned(
-            top: MediaQuery.paddingOf(context).top + _chrome,
+            top: MediaQuery.paddingOf(context).top + chrome,
             left: 0,
             right: 0,
             child: ColoredBox(

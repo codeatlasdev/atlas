@@ -3,6 +3,8 @@
  * person across every crewmate, oldest first, and what answering each means. Pure (no Svelte, no Tauri).
  */
 
+import { parseAuthor, type Author } from "#lib/crew/chat/authors.ts";
+
 /** `approval` (a held call), `question` (`ask_user`), `card` (a parked task), `budget` (a budget stop), `failed`. */
 export type AttentionKind = "approval" | "question" | "card" | "budget" | "failed" | "unknown";
 
@@ -33,6 +35,9 @@ export interface AttentionEntry {
 	ageS: number;
 	errorCode?: string;
 	answer: AttentionAnswer;
+	/** On a server with members (#1316): the member it is for, who answers it (`for` of hostd's entry), and who asked for the work. */
+	forMember?: string;
+	askedBy?: Author;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -56,6 +61,8 @@ export function parseAttention(reply: unknown): AttentionEntry[] | null {
 			ageS: typeof e.age_s === "number" ? e.age_s : 0,
 			...(typeof e.error_code === "string" ? { errorCode: e.error_code } : {}),
 			answer: ((e.answer as AttentionAnswer | undefined) ?? { via: "" }) as AttentionAnswer,
+			...(typeof e.for === "string" ? { forMember: e.for } : {}),
+			...(parseAuthor(e.asked_by) ? { askedBy: parseAuthor(e.asked_by)! } : {}),
 		};
 	});
 }
@@ -70,3 +77,13 @@ export function parseAttentionPush(ev: unknown): number | null {
 export function ageMs(e: AttentionEntry, readAt: number, now: number): number {
 	return e.ageS * 1000 + Math.max(0, now - readAt);
 }
+
+/** Whether the list is shared: hostd said whose each entry is (a server with members), so "Mine" means something. */
+export const hasOwners = (entries: Pick<AttentionEntry, "forMember">[]): boolean =>
+	entries.some((e) => e.forMember !== undefined);
+
+/** What is for `me` among `entries` of one server; an entry that says nobody's (an older server) is everybody's. */
+export const mineOf = <T extends Pick<AttentionEntry, "forMember">>(
+	entries: T[],
+	me: string | undefined,
+): T[] => entries.filter((e) => e.forMember === undefined || e.forMember === me);

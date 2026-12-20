@@ -23,9 +23,11 @@
 use std::collections::{HashMap, VecDeque};
 
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::actor::Kind;
+use super::author::{Author, AuthorKind, device_of};
 use super::members::{Ability, OWNER, card_ability};
 use super::notify::policy::Settings;
 use super::notify::{Body, Category, Report};
@@ -41,12 +43,19 @@ const OFFER_KEPT_S: u64 = 6 * 3600;
 /// How many answers [`card_answered`] remembers.
 const ANSWERED_KEPT: usize = 1024;
 
-/// Who answered and when (unix seconds).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Answered {
+/// Who answered and when (unix seconds), and from where (`device`: `desktop`, `phone`, `telegram`). `kind` and `via` say an
+/// `end_user` (#1317) answered, through an app; they are absent for a member, so a member's record is what it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
     pub member: String,
     pub name: String,
     pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "AuthorKind::is_member")]
+    pub kind: AuthorKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 impl Answered {
@@ -64,6 +73,9 @@ impl Answered {
             member: c.args.get("member")?.as_str()?.to_string(),
             name: c.args.get("name")?.as_str()?.to_string(),
             at: c.args.get("at")?.as_u64()?,
+            device: None,
+            kind: AuthorKind::Member,
+            via: None,
         })
     }
 }
@@ -394,17 +406,15 @@ pub(crate) fn note_message(hub: &Hub, subject: &str, chat: i64, message: i64) {
 }
 
 /// Who `origin` is, as the person who answered at `at`.
-fn answerer(hub: &Hub, origin: &str, at: u64) -> Answered {
-    let id = super::members::member_of(hub, origin).unwrap_or_else(|| OWNER.to_string());
-    let name = hub
-        .crew
-        .members
-        .get(&id)
-        .map_or_else(|| id.clone(), |m| m.name);
+pub(crate) fn answerer(hub: &Hub, origin: &str, at: u64) -> Answered {
+    let who = Author::member(hub, origin);
     Answered {
-        member: id,
-        name,
+        member: who.id,
+        name: who.name,
         at,
+        device: device_of(hub, origin).map(str::to_string),
+        kind: AuthorKind::Member,
+        via: None,
     }
 }
 

@@ -26,10 +26,13 @@
 	import TaskTools from "#lib/crew/run/TaskTools.svelte";
 	import WorkedFold from "#lib/crew/run/WorkedFold.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import ReadOnlyChip from "./ReadOnlyChip.svelte";
 	import ReadOnlyRefused from "./ReadOnlyRefused.svelte";
 	import AskCard from "./AskCard.svelte";
+	import AuthorLine from "./AuthorLine.svelte";
+	import { answererAsAuthor, isShared } from "./authors.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import Foldable from "./Foldable.svelte";
 	import PartialReply from "./PartialReply.svelte";
@@ -59,6 +62,9 @@
 
 	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
 
+	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
+	const shared = $derived(isShared(people));
 	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
 	const lookup = $derived(
 		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
@@ -134,9 +140,26 @@
 
 	// ─── what it does right now ───
 	const run = $derived(crew.runs[t.id]);
+	/**
+	 * The run as this view reads it: a call that somebody answered (here, or another person: hostd's `agent_approval_done`
+	 * comes before the run's `approval_resolved`) is decided, so the thread never waits for an OK that was given.
+	 */
+	const viewRun = $derived.by(() => {
+		if (!run || !run.approvals.some((a) => a.decision === undefined && answeredOf(a.req))) return run;
+		const approvals = run.approvals.map((a) => {
+			const answer = a.decision === undefined ? answeredOf(a.req) : undefined;
+			return answer
+				? { ...a, decision: answer.allow ? "allow" : "deny", source: "person", resolvedAt: answer.at }
+				: a;
+		});
+		const stillHeld = approvals.some((a) => a.decision === undefined);
+		return run.phase === "waiting" && run.waitingOn === "call" && !stillHeld
+			? { ...run, approvals, phase: "running" as const, waitingOn: undefined }
+			: { ...run, approvals };
+	});
 	const line = $derived(
 		workingLine({
-			run,
+			run: viewRun,
 			heldTool: decided ? undefined : approval?.tool_name,
 			asking,
 			step: t.steps?.at(-1)?.text,
@@ -146,7 +169,7 @@
 		}),
 	);
 	/** Calls the run events say are held for you before the prompt itself has arrived (`pending_approval` follows). */
-	const heldAhead = $derived(approval ? [] : pendingApprovals(run));
+	const heldAhead = $derived(approval ? [] : pendingApprovals(viewRun));
 	/** Calls answered from this view (an older server sends no run events): kept as rows once the prompt is gone. */
 	let promptedTools = $state<Record<string, string>>({});
 	$effect(() => {
@@ -241,6 +264,7 @@
 		</div>
 	{/if}
 	<div class="msg-out" in:msgOut>
+		{#if shared && t.author}<AuthorLine author={t.author} {people} asked />{/if}
 		<div class="bubble out ca-selectable">
 			<Foldable
 				open={chat.expandedResults.has(expandKey.prompt(t.id))}
@@ -301,6 +325,9 @@
 			</div>
 		{/if}
 		<div class="msg-out" in:msgOut>
+			{#if shared && t.answer_by}
+				<AuthorLine author={answererAsAuthor(t.answer_by)} {people} device={t.answer_by.device} />
+			{/if}
 			<div class="bubble out ca-selectable">{card.pick}</div>
 		</div>
 	{/if}
@@ -314,6 +341,9 @@
 			</div>
 		</div>
 		<div class="msg-out" in:msgOut>
+			{#if shared && ask.answered_by}
+				<AuthorLine author={answererAsAuthor(ask.answered_by)} {people} device={ask.answered_by.device} />
+			{/if}
 			<div class="bubble out ca-selectable">{answerText}</div>
 		</div>
 	{/if}
@@ -353,6 +383,7 @@
 						source="person"
 						at={answeredOf(req).at}
 						by={answeredOf(req).by}
+						device={answeredOf(req).device}
 					/>
 				{/each}
 				{#if waitingFor}

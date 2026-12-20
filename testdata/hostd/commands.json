@@ -365,6 +365,17 @@
         "scope"
       ]
     },
+    "crew_presence": {
+      "optional": [],
+      "required": []
+    },
+    "crew_presence_set": {
+      "optional": [
+        "crewmate_id",
+        "typing"
+      ],
+      "required": []
+    },
     "crew_recruit_turn": {
       "optional": [
         "draft"

@@ -2,6 +2,7 @@
 library;
 
 import 'package:atlas_mobile/core/protocol/ask_request.dart';
+import 'package:atlas_mobile/core/protocol/crew_author.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart' show AppLocalizations;
@@ -336,6 +337,12 @@ class CrewmateTask {
   /// older crew server sends none).
   final TaskReview? review;
 
+  /// Who wrote the prompt, on a server with members (#1316); null on a server with none.
+  final CrewAuthor? author;
+
+  /// Who picked or typed the answer of a `choose` or `input` card, and from where (#1316).
+  final CrewAnswerer? answerBy;
+
   const CrewmateTask({
     required this.id,
     required this.ts,
@@ -371,6 +378,8 @@ class CrewmateTask {
     this.ask,
     this.spoken = '',
     this.review,
+    this.author,
+    this.answerBy,
   });
 
   /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
@@ -456,6 +465,8 @@ class CrewmateTask {
     review: j['review'] == null
         ? null
         : TaskReview.fromJson((j['review'] as Map).cast<String, dynamic>()),
+    author: CrewAuthor.tryParse(j['author']),
+    answerBy: CrewAnswerer.tryParse(j['answer_by']),
   );
 }
 

@@ -37,6 +37,8 @@ export interface AnsweredApproval extends ApprovalAnswer {
 	at: number;
 	/** Who answered, when it was another person (`answered_by` of hostd's `agent_approval_done`): the card says so. */
 	by?: string;
+	/** From where they answered (`answered_by.device`), when hostd says. */
+	device?: import("./authors.ts").Device;
 }
 
 /** A message on its way to the crewmate, shown in the thread as the person's bubble until hostd has made the task. */

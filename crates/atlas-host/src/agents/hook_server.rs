@@ -1909,6 +1909,7 @@ async fn handle_ask(
         options,
         allow_text,
         answered: None,
+        answered_by: None,
         member,
     };
 

@@ -316,6 +316,12 @@ fn answer_ask(
             "ask {ask_id} is not waiting for an answer (it already got one, or the agent stopped waiting)"
         ));
     }
+    // Who answers, and from where, on a server with members.
+    let by = hub
+        .crew
+        .members
+        .active()
+        .then(|| crate::crew::routing::answerer(hub, origin, now_s()));
     let holder = hub
         .crew
         .store
@@ -334,6 +340,7 @@ fn answer_ask(
                 }
                 Some(ask) if ask.id == ask_id => {
                     ask.answered = Some(answer.clone());
+                    ask.answered_by = by.clone();
                     // The answer is what it waited on: both change in the one write.
                     if t.run.waiting_on == Some(WaitingOn::input(ask_id)) {
                         t.run.waiting_on = None;
@@ -399,6 +406,15 @@ pub(crate) fn action_answer(
             origin,
             steers,
         );
+        // What a person picks or types is their message in the chat: say whose and from where. The task log keeps it against
+        // the runner's own copy, which never knew (`tasklog::people`).
+        if steers && hub.crew.members.active() {
+            let by = crate::crew::routing::answerer(hub, origin, now_s());
+            let _ = hub.crew.store.update_task(&id, &task_id, |t| {
+                t.answer_by = Some(by.clone());
+                Ok(())
+            });
+        }
     }
     Ok(json!({}))
 }

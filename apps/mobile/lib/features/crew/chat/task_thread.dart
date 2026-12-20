@@ -8,13 +8,17 @@ import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
+import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
+import 'package:atlas_mobile/features/crew/chat/presence_row.dart'
+    show initialsOf;
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
@@ -55,6 +59,7 @@ class CrewmateTaskPair extends StatelessWidget {
     this.recent = false,
     this.crewmates = const [],
     this.onRunAgain,
+    this.people,
   });
 
   final CrewmateTask task;
@@ -62,6 +67,9 @@ class CrewmateTaskPair extends StatelessWidget {
   /// Sends the task again as a new one that may change things (the card under a read-only task that was refused calls).
   /// Null: the card is not offered (a view that cannot send).
   final void Function(CrewmateTask task)? onRunAgain;
+
+  /// The people of the server: with more than one of them the thread names who wrote each message (#1316).
+  final CrewPeople? people;
 
   /// One of the newest few exchanges: its tool rows are read back when the phone did not see them run.
   final bool recent;
@@ -111,7 +119,12 @@ class CrewmateTaskPair extends StatelessWidget {
               ),
             ),
           ),
-        _UserBubble(task: task, enter: enter, crewmates: crewmates),
+        _UserBubble(
+          task: task,
+          enter: enter,
+          crewmates: crewmates,
+          people: people,
+        ),
         if (task.readOnly)
           const Padding(
             padding: EdgeInsets.only(top: Space.xs),
@@ -215,10 +228,12 @@ class _UserBubble extends StatelessWidget {
     required this.task,
     this.enter = false,
     this.crewmates = const [],
+    this.people,
   });
   final CrewmateTask task;
   final bool enter;
   final List<CrewmateEntry> crewmates;
+  final CrewPeople? people;
 
   @override
   Widget build(BuildContext context) {
@@ -230,21 +245,76 @@ class _UserBubble extends StatelessWidget {
         child: ChatAppear(
           fromRight: true,
           play: enter,
-          child: _Bubble(
-            mine: true,
-            tag:
-                delegatedByText(context.l10n, task, crewmates) ??
-                (task.source == 'mobile' ? null : _sourceLabel(task.source)),
-            child: Text(
-              task.prompt,
-              style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                color: c.onAccent,
-                height: 1.4,
-                fontWeight: FontWeight.w400,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (people != null && people!.shared && task.author != null)
+                AuthorLine(
+                  text: askedLine(context.l10n, task.author!, people),
+                  initials: initialsOf(
+                    authorNamed(context.l10n, task.author!, people),
+                  ),
+                ),
+              _Bubble(
+                mine: true,
+                tag:
+                    delegatedByText(context.l10n, task, crewmates) ??
+                    (task.source == 'mobile'
+                        ? null
+                        : _sourceLabel(task.source)),
+                child: Text(
+                  task.prompt,
+                  style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                    color: c.onAccent,
+                    height: 1.4,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Who wrote the message under it, in a chat shared by several people (#1316): initials and the line ("Asked by Luan").
+class AuthorLine extends StatelessWidget {
+  const AuthorLine({super.key, required this.text, required this.initials});
+
+  final String text;
+  final String initials;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.xs, right: Space.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 10,
+            backgroundColor: c.raised,
+            child: Text(
+              initials,
+              style: Theme.of(context).textTheme.labelSmall!
+                  .copyWith(color: c.text, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: Space.xs),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }

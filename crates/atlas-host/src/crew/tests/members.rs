@@ -161,10 +161,11 @@ async fn a_server_with_no_members_is_as_it_was() {
     .unwrap();
     assert!(sent["task"].get("creator").is_none(), "{sent}");
     assert!(sent["task"].get("steered_by").is_none(), "{sent}");
+    assert!(sent["task"].get("author").is_none(), "{sent}");
     let store = CrewStore::new(&dir);
     let raw = std::fs::read_to_string(store.crewmate_dir(&id).join("tasks.jsonl")).unwrap();
     assert!(
-        !raw.contains("creator") && !raw.contains("steered_by"),
+        !raw.contains("creator") && !raw.contains("steered_by") && !raw.contains("author"),
         "{raw}"
     );
     let queued = client

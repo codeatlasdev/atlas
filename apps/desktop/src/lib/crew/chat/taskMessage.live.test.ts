@@ -17,6 +17,7 @@ const question = fixture("crew_run_question.json");
 const terminal = fixture("crew_run_terminal.json");
 const approvals = fixture("crew_run_approval.json");
 const chunks = fixture("crew_text_chunks.json");
+const answeredByFx = fixture("approval_done_answered_by.json");
 
 const motion = await import("#lib/crew/motion.ts");
 const instant = (transition) => (node, params) => ({ ...transition(node, params), delay: 0, duration: 0 });
@@ -297,6 +298,71 @@ describe("the honest working line (AGUI F2)", () => {
 		expect(rows[0].textContent).toContain("by you");
 		expect(rows[0].textContent).toMatch(/\d{2}:\d{2}/);
 		expect(rows[1].textContent).toContain("Denied Bash");
+	});
+
+	// #1316: the call was held BEFORE the chat opened and another member answers it (hostd's `agent_approval_done` with
+	// `answered_by`, the payload of testdata/crew): whichever of the three ways the rest of the state follows, the thread says
+	// who answered, when, from where and what: "Answered by Ana · 12:00 · Telegram · Allowed".
+	describe("a call held before the chat opened, answered by another member", () => {
+		const held = {
+			req: "req-1",
+			pane_key: "crew:crewmate-fixture:task-asking",
+			tool_name: "Bash",
+			tool_input: { command: "ls" },
+		};
+		const answeredLines = (t) =>
+			[...t.querySelectorAll(".approval-answered, .approval-row")]
+				.filter((r) => !r.parentElement.closest(".approval-row"))
+				.map((r) => r.textContent.replace(/\s+/g, " ").trim());
+		beforeEach(() => {
+			crew.settledBy = {};
+			crewmate = { ...crewmate, running_task: { id: "task-asking", pane: "p" }, pending_approval: held };
+		});
+		afterEach(() => {
+			crew.settledBy = {};
+		});
+
+		test("the crewmate record still holds the call: the prompt becomes the answered line", async () => {
+			const t = show(running(), {}, Harness);
+			await settle();
+			expect(t.querySelector(".approval-bubble")).not.toBeNull();
+			await crew["onHostEvent"](answeredByFx);
+			await settle();
+			expect(answeredLines(t)).toEqual([expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed/)]);
+			expect(t.querySelector(".approval-bubble button")).toBeNull();
+		});
+
+		test("the run says it is decided: the row names the person and the device", async () => {
+			crew.runs = { "task-asking": runOf(approvals.slice(0, 3)) };
+			const t = show(running(), {}, Harness);
+			await settle();
+			await crew["onHostEvent"](answeredByFx);
+			await settle();
+			expect(answeredLines(t)).toEqual([expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/)]);
+		});
+
+		// hostd sends `agent_approval_done` before the run's `approval_resolved`: for that moment the thread said "answered by Ana"
+		// and "Waiting for your OK" together.
+		test("the run still says held when the answer arrives: the thread does not also wait for an OK", async () => {
+			crew.runs = { "task-asking": runOf(approvals.slice(0, 2)) };
+			const t = show(running(), {}, Harness);
+			await settle();
+			expect(t.textContent).toContain("Waiting for your OK to run Bash");
+			t.app.setCrewmate({ ...crewmate, pending_approval: undefined });
+			await crew["onHostEvent"](answeredByFx);
+			await settle();
+			expect(t.textContent).not.toContain("Waiting for your OK");
+			expect(t.textContent).toMatch(/Answered by Ana · .+ · Telegram · Allowed/);
+		});
+
+		test("the crewmate record let go of the call and no run events came: the row stays", async () => {
+			const t = show(running(), {}, Harness);
+			await settle();
+			t.app.setCrewmate({ ...crewmate, pending_approval: undefined });
+			await crew["onHostEvent"](answeredByFx);
+			await settle();
+			expect(answeredLines(t)).toEqual([expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/)]);
+		});
 	});
 
 	test("an approval answered here on a server without run events stays as a row once its prompt is gone", async () => {

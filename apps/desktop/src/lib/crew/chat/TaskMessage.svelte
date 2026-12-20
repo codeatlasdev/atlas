@@ -138,9 +138,26 @@
 
 	// ─── what it does right now ───
 	const run = $derived(crew.runs[t.id]);
+	/**
+	 * The run as this view reads it: a call that somebody answered (here, or another person: hostd's `agent_approval_done`
+	 * comes before the run's `approval_resolved`) is decided, so the thread never waits for an OK that was given.
+	 */
+	const viewRun = $derived.by(() => {
+		if (!run || !run.approvals.some((a) => a.decision === undefined && answeredOf(a.req))) return run;
+		const approvals = run.approvals.map((a) => {
+			const answer = a.decision === undefined ? answeredOf(a.req) : undefined;
+			return answer
+				? { ...a, decision: answer.allow ? "allow" : "deny", source: "person", resolvedAt: answer.at }
+				: a;
+		});
+		const stillHeld = approvals.some((a) => a.decision === undefined);
+		return run.phase === "waiting" && run.waitingOn === "call" && !stillHeld
+			? { ...run, approvals, phase: "running" as const, waitingOn: undefined }
+			: { ...run, approvals };
+	});
 	const line = $derived(
 		workingLine({
-			run,
+			run: viewRun,
 			heldTool: decided ? undefined : approval?.tool_name,
 			asking,
 			step: t.steps?.at(-1)?.text,
@@ -150,7 +167,7 @@
 		}),
 	);
 	/** Calls the run events say are held for you before the prompt itself has arrived (`pending_approval` follows). */
-	const heldAhead = $derived(approval ? [] : pendingApprovals(run));
+	const heldAhead = $derived(approval ? [] : pendingApprovals(viewRun));
 	/** Calls answered from this view (an older server sends no run events): kept as rows once the prompt is gone. */
 	let promptedTools = $state<Record<string, string>>({});
 	$effect(() => {

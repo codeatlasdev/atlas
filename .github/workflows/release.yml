@@ -66,6 +66,29 @@ jobs:
           REPO: ${{ github.repository }}
         run: scripts/ci-passed.sh "$REPO" "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)"
 
+      # The Crew's "What's new" page is built from the Crew headlines of this version's CHANGELOG.md section: each one a person
+      # can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog. `bun run release` checks the
+      # same before it tags; this is the gate for a tag pushed any other way. The checker comes from the workflow's ref, the
+      # CHANGELOG.md and the catalogs it judges from the tagged commit.
+      - name: Check out the tagged commit
+        if: ${{ !inputs.build_only }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          path: tagged
+          persist-credentials: false
+
+      - name: Install Bun
+        if: ${{ !inputs.build_only }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Every Crew headline has a Try line
+        if: ${{ !inputs.build_only }}
+        run: bun scripts/crew-news.ts check "$TAG" --root tagged
+
   build:
     name: Build (aarch64-apple-darwin)
     needs: gate

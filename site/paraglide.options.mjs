@@ -8,6 +8,10 @@ export function generateMessages() {
 	const repo = fileURLToPath(new URL("../", import.meta.url));
 	const r = spawnSync("bun", ["scripts/i18n/generate.ts", "--surface", "site"], { cwd: repo, encoding: "utf8" });
 	if (r.status !== 0) throw new Error(`i18n:generate failed: ${r.stderr || r.stdout}`);
+	// The Crew news page (src/components/pages/CrewNews.astro) reads the Crew headlines of CHANGELOG.md, with their Try lines and both
+	// languages of each, from this file (scripts/crew-news.ts).
+	const news = spawnSync("bun", ["scripts/crew-news.ts", "build", "--out", "site/src/data/crew-news.gen.json"], { cwd: repo, encoding: "utf8" });
+	if (news.status !== 0) throw new Error(`crew-news build failed: ${news.stderr || news.stdout}`);
 }
 
 export const paraglideOptions = {

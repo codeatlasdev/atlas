@@ -21,6 +21,7 @@ function pageCards(locale: Locale): [string, string, string, string | undefined,
 		["/", m.home_hero_title({}, o), m.seo_og_home_subtitle({}, o), undefined, "cobalt"],
 		["/download/", m.page_download_h1({}, o), m.seo_og_download_subtitle({ platforms: platformList(locale) }, o), undefined, "cobalt"],
 		["/changelog/", m.nav_changelog({}, o), m.seo_og_changelog_subtitle({}, o), undefined, "paper"],
+		["/changelog/crew/", m.changelog_crew_title({}, o), m.seo_og_changelog_crew_subtitle({}, o), undefined, "paper"],
 		["/privacy/", m.footer_privacy({}, o), m.seo_og_privacy_subtitle({}, o), undefined, "paper"],
 		["/code-signing-policy/", m.footer_code_signing({}, o), m.seo_og_signing_subtitle({}, o), undefined, "paper"],
 	];

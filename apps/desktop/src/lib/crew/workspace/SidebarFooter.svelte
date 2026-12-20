@@ -29,6 +29,7 @@
 	import { readRole } from "#lib/crew/people/people.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
+	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -181,6 +182,8 @@
 		{/if}
 	</div>
 </div>
+<!-- The page of What's new in the Crew: its code is fetched the first time the item is opened. -->
+<LazyOpen when={whatsNew.pageOpen} load={() => import("#lib/crew/CrewNews.svelte")} />
 
 <style>
 	/* ─── Footer: user + crew server pill ────────────────────────────── */

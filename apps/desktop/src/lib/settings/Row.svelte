@@ -52,7 +52,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 24px;
+		flex-wrap: wrap;
+		gap: 10px 24px;
 	}
 	/* The icon and the text are one group: the free width of the row goes between the group and the control, never
 	   between an icon and the name it belongs to. */
@@ -60,7 +61,8 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		flex: 1;
+		/* A label never gets a column under 20ch: when the control would take it, the control goes under the text. */
+		flex: 1 1 24ch;
 		min-width: 0;
 	}
 	.lead {
@@ -72,9 +74,13 @@
 		color: var(--ca-text-secondary);
 	}
 	.stack .main {
+		flex-wrap: nowrap;
 		flex-direction: column;
 		align-items: stretch;
 		gap: 10px;
+	}
+	.stack .ident {
+		flex: none;
 	}
 	.stack .text {
 		flex: 1;
@@ -100,6 +106,7 @@
 	}
 	.control {
 		flex-shrink: 0;
+		margin-left: auto;
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
@@ -107,6 +114,7 @@
 		min-width: 0;
 	}
 	.stack .control {
+		margin-left: 0;
 		flex-shrink: 1;
 		flex-wrap: wrap;
 		justify-content: flex-start;

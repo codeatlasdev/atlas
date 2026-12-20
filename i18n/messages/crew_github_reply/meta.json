@@ -1,0 +1,10 @@
+{
+	"crew_github_reply_cancelled": "The reason in 'Failed: {error}' of the final GitHub comment when the task was cancelled.",
+	"crew_github_reply_done": {
+		"description": "First line of the crewmate's final comment on a GitHub issue or PR when the task ended well; the agent's own result follows it, untranslated. A sentence with a period, not the Done button.",
+		"distinct": "a full sentence heading a comment, not a button label"
+	},
+	"crew_github_reply_failed": "Final comment on a GitHub issue or PR when the task failed. {error} is why: the engine's or agent's own text, untranslated.",
+	"crew_github_reply_pull_request": "Line of the crewmate's final GitHub comment that links the pull request it opened; {url} is its address.",
+	"crew_github_reply_working": "First line of the comment a crewmate posts on a GitHub issue or PR when its task starts, kept while it works. The comment follows the language of the project's .atlas/crew.yaml, not the server's."
+}

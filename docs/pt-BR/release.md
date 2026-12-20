@@ -1,7 +1,7 @@
 ---
 title: "Publicar uma versão"
 source: release.md
-source_sha: "b05330889f2c69253477a2659b5490424b464ee7"
+source_sha: "58479136aa906f3bcd7f9d7b802027781be8a7ec"
 translation: machine
 ---
 
@@ -59,7 +59,7 @@ bun scripts/release-version.ts diff-guard --from v1.4.0-beta.2   # lista os arqu
 - `bun`, `cargo` e `git`. Nada é compilado na sua máquina.
 - Uma **execução verde do `CI` em `HEAD`**: envie a branch (ou faça merge do pull request) e deixe o CI terminar antes. O `--skip-checks` dispensa essa exigência.
 - **Uma execução completa, não uma pulada.** Em um push, o CI pula o que a mudança não toca: um `HEAD` só de docs (o commit das notas da versão) informa sucesso com todos os jobs pulados, e uma execução em `main` é cancelada quando chega o próximo push, então o código que entrou logo antes pode nunca ter tido uma execução completa na `main`. Antes de publicar, rode `gh workflow run CI --ref main` (um dispatch não tem base, então todo job roda em todo sistema operacional) e leia cada job. Em 2026-11-15 isso encontrou três bugs que as execuções por PR tinham deixado passar (#375).
-- Escreva a seção `## [X.Y.Z[-pre.N]]` do `CHANGELOG.md` **antes** de rodar o comando: as notas da versão saem dela.
+- Escreva a seção `## [X.Y.Z[-pre.N]]` do `CHANGELOG.md` **antes** de rodar o comando: as notas da versão saem dela. Toda linha de Crew em Added ou Changed dela tem uma linha `Try:` embaixo ou `<!-- internal -->` (as *Novidades do Crew* são montadas a partir delas; `bun scripts/crew-news.ts check <versão>` diz quais faltam, e o preflight e o portão do workflow de release o rodam).
 
 ## O que o `bun run release` faz
 

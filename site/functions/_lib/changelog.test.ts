@@ -64,6 +64,26 @@ describe("parseChangelog", () => {
 		expect(JSON.stringify(renderChangelog(md))).not.toContain("areas");
 		expect(JSON.stringify(renderChangelog(md))).toContain("a thing");
 	});
+	// #1224: a Crew headline's Try line is part of its entry; the show marker and the internal line are notes for the apps.
+	test("a Try line stays in the entry and its show and internal markers are not part of the page", () => {
+		const md = [
+			"## [1.0.0] — 2026-10-12",
+			"",
+			"### Added",
+			"",
+			"- **Crew: a thing.** body <!-- areas: crew -->",
+			"  Try: Open the app. <!-- show: server-people -->",
+			"- **Crew: internals.** body <!-- areas: crew -->",
+			"  <!-- internal -->",
+			"- **Other.** body <!-- areas: cli -->",
+		].join("\n");
+		const html = renderChangelog(md).entries[0].html;
+		expect(html).toContain("Try: Open the app.");
+		expect(html).not.toMatch(/show:|&lt;!--|>\s*internal/);
+		// One list, tight: the line the internal marker leaves is not a blank line that spreads the items apart.
+		expect(html.match(/<ul>/g)).toHaveLength(1);
+		expect(html).not.toContain("<li><p>");
+	});
 	test("handles CRLF and an empty file", () => {
 		expect(parseChangelog(MD.replace(/\n/g, "\r\n")).entries).toHaveLength(4);
 		expect(parseChangelog("")).toEqual({ intro: "", entries: [] });

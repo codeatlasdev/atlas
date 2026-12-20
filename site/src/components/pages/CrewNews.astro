@@ -1,0 +1,64 @@
+---
+// /changelog/crew/ and /pt-br/changelog/crew/: "What's new in the Crew", the same page the desktop app ships. The Crew headlines of
+// CHANGELOG.md that carry a `Try:` line, one thing to do for each, in the page's language. The data is built from the changelog and the
+// crew_news catalog by `bun scripts/crew-news.ts build` (written to src/data/crew-news.gen.json whenever the messages are generated),
+// so a release that adds a headline adds it here at the next site build.
+import data from "../../data/crew-news.gen.json";
+import type { NewsData } from "../../../../scripts/crew-news-data";
+import Base from "../../layouts/Base.astro";
+import { renderInline, versionId } from "../../../functions/_lib/changelog";
+import { m } from "../../lib/paraglide/messages.js";
+import { localeOfAstro, localizePath } from "../../lib/i18n";
+
+// An empty page is `{ "releases": [] }`, which JSON typing reads as `never[]`: say what it is.
+const news: NewsData = data;
+const locale = localeOfAstro(Astro.currentLocale);
+const path = "/changelog/crew/";
+const date = (iso: string) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString(m.changelog_date_locale(), { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }) : "");
+const releases = news.releases.map((r) => ({
+	version: r.version,
+	id: versionId(r.version),
+	date: date(r.date),
+	entries: r.entries.map((e) => ({ id: e.id, title: e.title[locale], html: renderInline(e.try[locale]) })),
+}));
+---
+<Base ground="paper" title={m.changelog_crew_meta_title()} description={m.changelog_crew_meta_description()} alternates={{ en: path, "pt-BR": localizePath(path, "pt-BR") }}>
+	<div class="wrap page">
+		<header class="head">
+			<h1 class="display">{m.changelog_crew_title()}</h1>
+			<p class="intro">{m.changelog_crew_intro()}</p>
+		</header>
+		{releases.length === 0 && <p class="empty">{m.changelog_crew_empty()}</p>}
+		{releases.map((r) => (
+			<section class="release" id={r.id} aria-labelledby={`${r.id}-h`}>
+				<h2 id={`${r.id}-h`}>{r.version}{r.date && <time>{r.date}</time>}</h2>
+				<ul>
+					{r.entries.map((e) => (
+						<li>
+							<h3>{e.title}</h3>
+							<p><span class="label">{m.changelog_crew_try()}</span> <Fragment set:html={e.html} /></p>
+						</li>
+					))}
+				</ul>
+				<a class="all" href={`${localizePath("/changelog/", locale)}#${r.id}`}>{m.changelog_all_changes()}</a>
+			</section>
+		))}
+	</div>
+</Base>
+<style>
+	.page { max-width: 52rem; padding: 7rem 0 4rem; }
+	.head { margin: 0 0 2rem; }
+	.head h1 { font-size: clamp(2.8rem, 7vw, 5rem); margin: 0 0 1rem; }
+	.intro { font-size: clamp(1.1rem, 2vw, 1.3rem); line-height: 1.45; color: var(--fg); max-width: 44ch; margin: 0; text-wrap: pretty; }
+	.empty { color: var(--fg-2); }
+	.release { margin: 3rem 0 0; padding-top: 1rem; border-top: 2px solid var(--fg); scroll-margin-top: 5rem; }
+	.release h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1rem; margin: 0 0 1rem; font-weight: 800; font-stretch: 75%; font-size: 2rem; line-height: 1.05; }
+	.release time { font: 500 0.9rem/1.3 var(--mono); color: var(--fg-2); }
+	ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.6rem; }
+	h3 { margin: 0 0 0.35rem; font-weight: 800; font-stretch: 80%; font-size: 1.15rem; line-height: 1.25; }
+	p { margin: 0; max-width: 66ch; color: var(--fg-2); font-size: 1rem; line-height: 1.65; }
+	.label { font-weight: 700; color: var(--blue); }
+	p :global(code) { background: rgb(12 16 56 / 0.08); color: var(--fg); padding: 0.1em 0.38em; font-size: 0.86em; overflow-wrap: anywhere; }
+	.all { display: inline-flex; align-items: center; min-height: 44px; margin-top: 1rem; color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; }
+	@media (max-width: 760px) { .page { padding: calc(5.5rem + env(safe-area-inset-top)) 0 3rem; } .release h2 { font-size: 1.75rem; } }
+</style>

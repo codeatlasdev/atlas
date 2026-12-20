@@ -150,6 +150,13 @@ if ! grep -q "^## \[$next\]" CHANGELOG.md; then
   if [[ $dry == 1 ]]; then echo "⚠ $msg (a real run stops here)"; else die "$msg"; fi
 fi
 
+# A Crew headline a person can use has a `Try:` line (or says `<!-- internal -->`), with its words in the pt-BR catalog:
+# the Crew's "What's new" page is built from them (scripts/crew-news.ts; the release workflow checks the tagged commit again).
+if grep -q "^## \[$next\]" CHANGELOG.md && ! news="$(bun scripts/crew-news.ts check "$next" 2>&1)"; then
+  msg="the Crew headlines of '## [$next]' are not ready for What's new in the Crew:"$'\n'"$news"
+  if [[ $dry == 1 ]]; then echo "⚠ $msg"$'\n'"(a real run stops here)"; else die "$msg"; fi
+fi
+
 # Everyone who worked on it is credited on the release page: stop before tagging if a commit identity maps to nobody
 # (the release workflow runs the same script to write the Contributors section). Reads the pushed HEAD on GitHub.
 if ! bun scripts/release-contributors.ts "$next" "$(git rev-parse HEAD)" --check; then

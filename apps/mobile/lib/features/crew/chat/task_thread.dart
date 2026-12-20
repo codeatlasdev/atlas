@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
+import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -45,6 +46,7 @@ class CrewmateTaskPair extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.pendingApproval,
+    this.answeredApproval,
     this.onAnswer,
     this.voiceAnswer,
     this.loadInput,
@@ -70,6 +72,9 @@ class CrewmateTaskPair extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final CrewmatePendingApproval? pendingApproval;
+
+  /// A call of this task that another person answered first, kept as a resolved card (#1315).
+  final (CrewmatePendingApproval, ApprovalAnswered)? answeredApproval;
   final ApprovalAnswerer? onAnswer;
 
   /// Voice answer to [pendingApproval], null when the crew has voice off.
@@ -142,6 +147,15 @@ class CrewmateTaskPair extends StatelessWidget {
             onAnswer: onAnswer ?? (_) async {},
             voiceAnswer: voiceAnswer,
             loadInput: loadInput,
+          ),
+        ],
+
+        if (answeredApproval != null) ...[
+          const SizedBox(height: Space.xs),
+          CrewmateAnsweredApprovalBubble(
+            look: look,
+            approval: answeredApproval!.$1,
+            answered: answeredApproval!.$2,
           ),
         ],
 

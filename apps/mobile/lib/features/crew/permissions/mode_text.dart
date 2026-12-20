@@ -78,9 +78,14 @@ String? _answeredBy(AppLocalizations l, HostRefusal error) {
   final name = error.args['name'];
   final at = error.args['at'];
   if (name is! String || at is! int) return null;
-  final t = DateTime.fromMillisecondsSinceEpoch(at * 1000);
+  return l.mobile_crew_approval_answered_by(name, answeredClock(at));
+}
+
+/// The clock time (HH:MM) of a unix-seconds moment, as "Answered by Luan · 14:02" says it.
+String answeredClock(int unixSeconds) {
+  final t = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
   String two(int n) => n.toString().padLeft(2, '0');
-  return l.mobile_crew_approval_answered_by(name, '${two(t.hour)}:${two(t.minute)}');
+  return '${two(t.hour)}:${two(t.minute)}';
 }
 
 /// The words for a failure of `crewmate_action_answer`: who was first when somebody was, else the server's own text.

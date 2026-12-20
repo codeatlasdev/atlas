@@ -15,6 +15,7 @@ await uiKit.useRealKit("Button");
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
 const { answeredByOther } = await import("./answeredBy.ts");
+const { default: ApprovalRow } = await import("../run/ApprovalRow.svelte");
 
 const event = JSON.parse(
 	readFileSync(
@@ -69,5 +70,35 @@ describe("the card another person answered", () => {
 		expect(line).toMatch(/^Answered by Ana · .+ · Allowed$/);
 		// It is a resolved card: nothing left to press.
 		expect(target.querySelector("button")).toBeNull();
+	});
+});
+
+describe("the line a call keeps in the thread once another person answered it", () => {
+	test("names who answered instead of 'by you'", () => {
+		const target = document.createElement("div");
+		document.body.append(target);
+		const answered = answeredByOther(event).answer;
+		const row = (by) =>
+			flushSync(() =>
+				mount(ApprovalRow, {
+					target,
+					props: { tool: "Bash", decision: "allow", source: "person", at: answered.at, by },
+				}),
+			);
+		const app = row(answered.by);
+		done = () => (unmount(app), target.remove());
+		expect(target.textContent.replace(/\s+/g, " ").trim()).toMatch(/^Answered by Ana · .+ · Allowed · Bash$/);
+		expect(target.textContent).not.toContain("by you");
+	});
+
+	test("an answer given on this desktop still reads 'by you'", () => {
+		const target = document.createElement("div");
+		document.body.append(target);
+		const app = flushSync(() =>
+			mount(ApprovalRow, { target, props: { tool: "Bash", decision: "allow", source: "person", at: 1772452800000 } }),
+		);
+		done = () => (unmount(app), target.remove());
+		expect(target.textContent).toContain("by you");
+		expect(target.textContent).not.toContain("Answered by");
 	});
 });

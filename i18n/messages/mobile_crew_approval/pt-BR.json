@@ -20,6 +20,8 @@
 	"mobile_crew_approval_rail_no_auto": "Esta tarefa pergunta em todos os modos e só pode ser permitida uma vez.",
 	"mobile_crew_approval_rail_protected_path": "Caminho protegido: pergunta em todos os modos e só pode ser permitido uma vez.",
 	"mobile_crew_approval_reasked": "Perguntado de novo após um reinício: o servidor reiniciou enquanto esta chamada esperava.",
+	"mobile_crew_approval_resolved_allow": "Respondido por {name} · {time} · Permitido",
+	"mobile_crew_approval_resolved_deny": "Respondido por {name} · {time} · Negado",
 	"mobile_crew_approval_sheet_title": "Responder a {name}",
 	"mobile_crew_approval_stale": "Esta aprovação é de uma chamada que mudou. Veja a chamada de novo.",
 	"mobile_crew_approval_suspended": "O agente não está rodando enquanto isso espera. Ele continua quando você responder. Expira em {time}.",

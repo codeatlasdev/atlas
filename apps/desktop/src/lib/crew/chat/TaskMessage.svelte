@@ -336,6 +336,7 @@
 						decision={answeredOf(req).allow ? "allow" : "deny"}
 						source="person"
 						at={answeredOf(req).at}
+						by={answeredOf(req).by}
 					/>
 				{/each}
 				{#if waitingFor}

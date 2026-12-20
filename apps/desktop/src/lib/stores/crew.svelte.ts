@@ -1,11 +1,10 @@
-import { answeredByOther } from "#lib/crew/chat/answeredBy.ts";
-import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 /**
  * Atlas Crew store: crew servers, each server's crewmates, the selected crewmate, its tasks and event-driven refresh.
  *
  * Every hostd crewmate/crew command routes through `hostCall` with the server's host key in args; the local
  * daemon (key `""`) takes no host arg.
  */
+import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 import { approvalNotification, noticeSound, taskNotification, type CrewNotice } from "#lib/crew/notify.ts";
 import { shouldNotify } from "#lib/termNotice.ts";
 import { crewSounds } from "#lib/crew/sound.svelte.ts";
@@ -1696,8 +1695,11 @@ class CrewStore {
 		answered_by?: { name?: string; at?: number };
 	}) {
 		// A call another person answered first: its card stays, resolved, with their name (`answered_by`, #1315).
-		const other = answeredByOther(payload);
-		if (other) this.settledBy = { ...this.settledBy, [other.req]: other.answer };
+		// The reading of it loads with the thread, not at startup.
+		if (payload.ev === "agent_approval_done" && payload.answered_by) {
+			const other = (await import("#lib/crew/chat/answeredBy.ts")).answeredByOther(payload);
+			if (other) this.settledBy = { ...this.settledBy, [other.req]: other.answer };
+		}
 		if (payload.ev === "crew_run") {
 			await this.onRun(payload);
 			return;

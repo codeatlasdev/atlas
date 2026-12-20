@@ -114,7 +114,7 @@
 							value={escalation.after_min}
 							min={1}
 							max={MAX_AFTER_MIN}
-							width="220px"
+							width="160px"
 							label={m.crew_server_page_escalation_minutes()}
 							disabled={busy || !owner}
 							onchange={(v) => {
@@ -199,7 +199,7 @@
 {/if}
 
 <style>
-	/* One column, 12 px between its parts; the fields share one width (220 px), so the kit audit finds their edges aligned. */
+	/* One column, 12 px between its parts; the fields are as wide as the digest's select (160 px), so every field of the page ends at one edge. */
 	.stack {
 		display: flex;
 		flex-direction: column;
@@ -208,7 +208,7 @@
 	}
 	.form,
 	.add {
-		width: 220px;
+		width: 160px;
 	}
 	.person {
 		display: flex;

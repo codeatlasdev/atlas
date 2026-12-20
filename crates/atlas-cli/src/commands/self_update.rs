@@ -239,6 +239,10 @@ fn cached_available(cache: &UpdateCache, on: Channel) -> Option<String> {
 /// The TUI reads it via `atlas_tui::update_notice`; `print_update_notice`
 /// prints the exit banner.
 pub fn spawn_background_check() {
+    // A command that returned while the check of an earlier one was between creating the cache's temp file and renaming
+    // it leaves that temp file (the cache itself stays whole). Here and not in the thread: a short command ends before
+    // the thread runs, and the sweep is one directory read.
+    atlas_core::fs::remove_orphan_tmps(&cache::path());
     if let Some(v) = cached_available(&load_cache(), channel::current()) {
         atlas_tui::update_notice::publish(v);
     }

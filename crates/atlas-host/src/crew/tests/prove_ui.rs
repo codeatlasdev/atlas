@@ -996,7 +996,10 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     let answered = |sent: &parking_lot::Mutex<Vec<String>>| {
         let t = sent.lock();
         let hints = t.iter().filter(|x| x.starts_with("Usage: ")).count();
-        let queued = t.iter().filter(|x| x.ends_with("queued (read-only).")).count();
+        let queued = t
+            .iter()
+            .filter(|x| x.ends_with("queued (read-only)."))
+            .count();
         (hints == 3 && queued == 3).then_some(())
     };
     wait_for("all six answers", || answered(&sent)).await;

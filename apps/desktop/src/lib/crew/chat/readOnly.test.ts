@@ -40,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
 	done?.();
 	done = undefined;
+	crew.dispose();
 });
 const settle = async () => {
 	for (let i = 0; i < 20; i++) {

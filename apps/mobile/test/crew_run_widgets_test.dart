@@ -276,6 +276,29 @@ void main() {
     },
   );
 
+  testWidgets(
+    'the strip at the largest text size keeps its chip on the screen (no overflow)',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      t.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        scaffold(
+          CrewRunStrip(entries: const [], onOpen: (_) {}),
+          overrides: [
+            crewAttentionAllProvider.overrideWithValue(
+              attention('crew_attention_mixed.json'),
+            ),
+          ],
+        ),
+      );
+      await settle(t);
+      expect(find.text('Needs you · 2'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: 'a RenderFlex overflow');
+    },
+  );
+
   testWidgets('the strip shows nothing while nobody works and nothing waits', (
     t,
   ) async {

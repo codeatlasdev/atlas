@@ -15,6 +15,9 @@ use crate::crew::triggers::github_events::{Cfg, Fired, deployment_claim_key, run
 use crate::crew::triggers::github_hook::decide_delivery;
 use crate::crew::triggers::validate_trigger;
 
+/// What a case changes in the recorded delivery.
+type Edit = fn(&mut Value);
+
 const REPO: &str = "o/r";
 const SHA: &str = "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
 
@@ -134,7 +137,7 @@ async fn a_completed_deploy_run_on_main_makes_a_task_with_the_run_the_commit_and
 #[tokio::test]
 async fn a_run_of_another_workflow_branch_or_conclusion_or_one_not_finished_makes_no_task() {
     let c = deploy_on_main();
-    let cases: [(&str, fn(&mut Value)); 6] = [
+    let cases: [(&str, Edit); 6] = [
         ("failure", |p| {
             p["workflow_run"]["conclusion"] = json!("failure")
         }),

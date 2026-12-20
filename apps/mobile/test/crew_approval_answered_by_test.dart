@@ -14,7 +14,9 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart' show Space;
 import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_button.dart';
+import 'package:atlas_mobile/features/crew/chat/composer.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
+import 'package:atlas_mobile/features/crew/chat/working_row.dart';
 
 import 'support/demo_harness.dart';
 import 'support/not_clipped.dart';
@@ -137,7 +139,7 @@ void main() {
     server.emit(_done());
     await settle(t);
     expect(
-      find.text('Answered by Ana · ${_clock(at)} · Allowed'),
+      find.text('Answered by Ana · ${_clock(at)} · Telegram · Allowed'),
       findsOneWidget,
     );
     // Resolved: nothing left to press, and the call itself is still on the card.
@@ -154,7 +156,23 @@ void main() {
     server.emit(_done({'decision': 'deny'}));
     await settle(t);
     expect(
-      find.text('Answered by Ana · ${_clock(at)} · Denied'),
+      find.text('Answered by Ana · ${_clock(at)} · Telegram · Denied'),
+      findsOneWidget,
+    );
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+  });
+
+  testWidgets('a hostd from before the device says who and when only', (
+    t,
+  ) async {
+    final server = await _open(t);
+    server.pending = false;
+    final by = {...(_done()['answered_by'] as Map)}..remove('device');
+    server.emit(_done({'answered_by': by}));
+    await settle(t);
+    expect(
+      find.text('Answered by Ana · ${_clock(at)} · Allowed'),
       findsOneWidget,
     );
     await t.pumpWidget(const SizedBox());
@@ -227,5 +245,31 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await settle(t);
     });
+
+    // The thread reserves room under its last card for the working row and the composer floating over it: reserved as
+    // dp, not as text, so the pending call ran under both once the text grew.
+    for (final scale in [1.0, 1.7, 3.0]) {
+      testWidgets(
+        'the pending call ends above the working row and the composer at text scale $scale',
+        (t) async {
+          await _open(t, scale: scale);
+          final card = t.getRect(find.text('Comment or more options')).bottom;
+          final working = find.byType(CrewmateWorkingRow);
+          expect(working, findsOneWidget);
+          expect(
+            card,
+            lessThanOrEqualTo(t.getRect(working).top),
+            reason: 'the call runs under "is working"',
+          );
+          expect(
+            t.getRect(working).bottom,
+            lessThanOrEqualTo(t.getRect(find.byType(ChatComposer)).top + 0.5),
+            reason: 'the working row runs under the composer',
+          );
+          await t.pumpWidget(const SizedBox());
+          await settle(t);
+        },
+      );
+    }
   });
 }

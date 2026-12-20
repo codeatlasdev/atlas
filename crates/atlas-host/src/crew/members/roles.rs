@@ -230,7 +230,10 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         // theirs to do is decided in `handlers`, by who asks; none of it widens anyone's reach.
         | C::MemberList {}
         | C::MemberLeave {}
-        | C::MemberDeviceRevoke { .. } => Ability::See,
+        | C::MemberDeviceRevoke { .. }
+        // Who has a chat open: a viewer looks at the crew too.
+        | C::CrewPresenceSet { .. }
+        | C::CrewPresence {} => Ability::See,
 
         // Work.
         C::CrewmateTask { .. }

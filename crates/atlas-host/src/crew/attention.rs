@@ -132,6 +132,12 @@ impl Attention {
             held_calls(&c, &pending, &mut items);
             tasks_of(hub, &c, now / 1000, &mut items);
         }
+        // On a server with members each entry says who asked for the work and whose it is to answer (#1316).
+        if hub.crew.members.active() {
+            for i in &mut items {
+                whose(hub, i);
+            }
+        }
         let mut first = self.first_seen.lock();
         let live: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
         first.retain(|id, _| live.contains(id.as_str()));
@@ -189,6 +195,44 @@ impl Attention {
             pushed.clone_from(&ids);
         }
         hub.broadcast_cap(PUSH_RUN_EVENTS, events::attention(ids.len()));
+    }
+}
+
+/// Say on `item` who asked for the task (`asked_by`, the task's author) and whose it is to answer (`for`, a member id): the member
+/// a question is addressed to, else whoever made the task, else the owner (a task nobody made, or by someone who is gone). The
+/// People screen and the chat filter **Mine** by it.
+fn whose(hub: &Hub, item: &mut Item) {
+    let (Some(crewmate), Some(task)) = (
+        item.body.get("crewmate_id").and_then(Value::as_str),
+        item.body.get("task_id").and_then(Value::as_str),
+    ) else {
+        return;
+    };
+    let Some(t) = hub.crew.store.task(crewmate, task) else {
+        return;
+    };
+    let addressed = item
+        .id
+        .starts_with("question:")
+        .then(|| t.ask.as_ref().and_then(|a| a.member.clone()))
+        .flatten();
+    let creator = t
+        .creator
+        .as_ref()
+        .filter(|a| a.kind == super::actor::Kind::Person)
+        .map(|a| a.id.clone());
+    let owner = || super::members::OWNER.to_string();
+    let target = addressed
+        .into_iter()
+        .chain(creator)
+        .find(|id| hub.crew.members.get(id).is_some())
+        .unwrap_or_else(owner);
+    item.body.insert("for".into(), json!(target));
+    if let Some(a) = &t.author {
+        item.body.insert(
+            "asked_by".into(),
+            serde_json::to_value(a).unwrap_or_default(),
+        );
     }
 }
 

@@ -1,0 +1,42 @@
+{
+  "action": {
+    "kind": "choose",
+    "options": [
+      "A",
+      "B"
+    ],
+    "question": "Which?"
+  },
+  "answer": "A",
+  "answer_by": {
+    "at": 1772452800,
+    "device": "desktop",
+    "member": "m-bbbbbbbb",
+    "name": "Vi"
+  },
+  "author": {
+    "id": "m-aaaaaaaa",
+    "kind": "member",
+    "name": "Ana"
+  },
+  "creator": {
+    "device": "phone:node-a",
+    "id": "m-aaaaaaaa",
+    "kind": "person"
+  },
+  "finished_at": 1772452800,
+  "id": "t1",
+  "pane": "crew:crewmate-1:t1",
+  "prompt": "pick",
+  "reply": "went with it",
+  "source": "phone",
+  "spoken": "went with it",
+  "started_at": 1772452800,
+  "state": "done",
+  "steered_by": [
+    "m-aaaaaaaa",
+    "m-bbbbbbbb"
+  ],
+  "summarized": false,
+  "ts": 1772452800
+}

@@ -230,6 +230,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `invite_create`, `invite_list`, `invite_renew`, `invite_revoke` (owner only) and, for a device that is not paired yet,
         // `invite_preview` and `invite_redeem`, `crew.invite.*` codes, the `member_joined` push (#1313): join with a link.
         v.push("crew_invites");
+        // `crew_presence_set`, `crew_presence` and the `crew_presence` push, `author` and `answer_by` on a task, `answered_by` on a
+        // question and `device` on every `answered_by` (#1316): who wrote what and who is looking, on a server with members.
+        v.push("crew_presence");
     }
     v
 }
@@ -2037,6 +2040,18 @@ pub enum HostCmd {
     MemberDeviceRevoke {
         node_id: String,
     },
+    /// Say which crewmate's chat this connection has open (`null`: none) and whether the person is typing in it (cap
+    /// `crew_presence`, #1316). Repeat it every few seconds while the chat is open (`crew::presence::HEARTBEAT_S`): a
+    /// client that goes quiet is dropped. hostd pushes `crew_presence {crewmate_id, people}` to every connection when the
+    /// people of a chat change, and replies `{people, heartbeat_s}` for the chat just opened. Any role (`see`): it changes nothing but
+    /// who sees whom. Nothing is kept or pushed on a server with no member.
+    CrewPresenceSet {
+        crewmate_id: Option<String>,
+        #[serde(default)]
+        typing: bool,
+    },
+    /// Every chat somebody has open and who is in it (cap `crew_presence`): `{rooms: [{crewmate_id, people}]}`.
+    CrewPresence {},
     /// What the caller hears and follows (cap `crew_channels`, #1315): `{member, owner, name, notify, follows, channels}`.
     /// `notify` is the member's own `channels` and `quiet_hours` laid over the server's (absent: the server's), `follows` the
     /// `crewmate:<id>` and `task:<id>` whose end they are told of, `channels` how many chats and phones reach them. The owner's
@@ -2658,6 +2673,9 @@ mod tests {
                 member: "m-1a2b3c4d".into(),
                 name: "Ana".into(),
                 at: 1_772_452_920,
+                device: None,
+                kind: Default::default(),
+                via: None,
             }
             .coded(),
             crate::mobile::forbidden(crate::mobile::Scope::TermWrite),

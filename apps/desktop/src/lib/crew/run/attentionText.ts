@@ -3,6 +3,8 @@
  * One static `m.*` call per phrase, so each message stays in the chunk of the screen that uses it.
  */
 import type { AttentionEntry } from "#lib/crew/attention.ts";
+import { authorNamed } from "#lib/crew/chat/authors.ts";
+import { displayName, type People } from "#lib/crew/people/people.ts";
 import { m } from "#lib/i18n/m.ts";
 
 /** What is wrong or asked: "Wants to run Bash", "Needs a choice"... */
@@ -70,4 +72,18 @@ export function answerMeaning(e: AttentionEntry): string | undefined {
 	if (values.length > 0) return m.crew_run_answer_pick();
 	if (input === "text") return m.crew_run_answer_text();
 	return undefined;
+}
+
+/**
+ * On a server with members (#1316): who asked for the work and, when the list shows everyone's, who it is for ("Asked by Luan ·
+ * For Ana"). Empty on a server that says neither.
+ */
+export function whoLine(e: AttentionEntry, people: People | null | undefined, everyone: boolean): string {
+	const parts: string[] = [];
+	if (e.askedBy) parts.push(m.crew_chat_people_author_asked_by({ name: authorNamed(e.askedBy, people) }));
+	if (everyone && e.forMember && e.forMember !== people?.me) {
+		const who = people?.members.find((x) => x.id === e.forMember);
+		parts.push(m.crew_chat_people_for({ name: who ? displayName(who) : e.forMember }));
+	}
+	return parts.join(" · ");
 }

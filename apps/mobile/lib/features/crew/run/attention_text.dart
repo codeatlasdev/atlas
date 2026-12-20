@@ -1,7 +1,9 @@
 /// The words of the attention list, from what an entry is (`kind`, the card's kind) and what answering it takes.
 library;
 
+import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
+import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
 /// What is wrong or asked: "Wants to run Bash", "Needs a choice"...
@@ -62,4 +64,21 @@ String attentionAge(Duration d) {
   if (d.inSeconds < 60) return '${d.inSeconds}s';
   if (d.inMinutes < 60) return '${d.inMinutes}m';
   return '${d.inHours}h ${d.inMinutes % 60}m';
+}
+
+/// On a server with members (#1316): who asked for the work and, when the list shows everyone's, who it is for ("Asked by Luan ·
+/// For Ana"). Null on a server that says neither.
+String? attentionWho(
+  AppLocalizations l,
+  AttentionEntry e,
+  CrewPeople? people,
+  bool everyone,
+) {
+  final parts = [
+    if (e.askedBy != null)
+      l.mobile_crew_people_author_asked_by(authorNamed(l, e.askedBy!, people)),
+    if (everyone && e.forMember != null && e.forMember != people?.me)
+      l.mobile_crew_people_for(people?.nameOf(e.forMember!) ?? e.forMember!),
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
 }

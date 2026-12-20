@@ -187,3 +187,30 @@ export class PeopleStore {
 		return this.act(id, () => revokeInvite(this.hostKey, id));
 	}
 }
+
+/** One store of the people of each server for the screens that only read it (the chat names authors by it). */
+const shared = $state<Record<string, PeopleStore>>({});
+
+/**
+ * The shared people of `hostKey`, or `undefined` before anything asked for them. It only reads: it is called from `$derived`
+ * and templates, where making the store would make its state belong to that derived (a read finishing later is then refused as
+ * `state_unsafe_mutation`, and no other screen sees it). The store is made by [`loadSharedPeople`], from an effect or a handler.
+ */
+export function sharedPeople(hostKey: string): PeopleStore | undefined {
+	return shared[hostKey];
+}
+
+/** Make (once) and read the people of `hostKey`; call it from an effect or an event handler, never from a `$derived`. */
+export function loadSharedPeople(hostKey: string): Promise<void> {
+	let store = shared[hostKey];
+	if (!store) {
+		store = new PeopleStore(hostKey);
+		shared[hostKey] = store;
+	}
+	return store.load();
+}
+
+/** Forget the shared stores (a test that read one must not leave it to the next file). */
+export function forgetSharedPeople(): void {
+	for (const k of Object.keys(shared)) delete shared[k];
+}

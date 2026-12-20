@@ -312,6 +312,7 @@ impl Hub {
         self.wants.lock().remove(&id);
         self.lost.lock().remove(&id);
         self.conn_origins.lock().remove(&id);
+        crate::crew::presence::gone(self, id);
     }
 
     /// Connection `id` asks to be pushed `caps` (`push_wants`): the ones this hostd knows are kept, and the reply says
@@ -1009,7 +1010,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                         .as_str()
                         .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
                 {
-                    ev["answered_by"] = json!({"member": a.member, "name": a.name, "at": a.at});
+                    ev["answered_by"] = serde_json::to_value(&a).unwrap_or_default();
                 }
                 hub.broadcast(ev.to_string());
             }
@@ -1719,6 +1720,24 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::members::handle(hub, cmd, &origin)
         }
+        // Who has a chat open and who is typing (#1316): hostd keeps it per connection and pushes the changes.
+        HostCmd::CrewPresenceSet {
+            crewmate_id,
+            typing,
+        } => {
+            if !hub.crew_host {
+                return Err("this computer is not a crew server (atlas crew install)".into());
+            }
+            let origin = hub.origin_of(conn_id);
+            crate::crew::presence::set(hub, conn_id, &origin, crewmate_id, typing)
+                .map_err(Failure::from)
+        }
+        HostCmd::CrewPresence {} => {
+            if !hub.crew_host {
+                return Err("this computer is not a crew server (atlas crew install)".into());
+            }
+            Ok(crate::crew::presence::read(hub))
+        }
         // Invites: the owner makes, lists, renews and revokes them (`crew.invite.*`).
         cmd @ (HostCmd::InviteCreate { .. }
         | HostCmd::InviteList {}
@@ -2228,6 +2247,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewTelegramLink { .. }
         | HostCmd::MemberLeave {}
         | HostCmd::MemberDeviceRevoke { .. }
+        | HostCmd::CrewPresenceSet { .. }
+        | HostCmd::CrewPresence {}
         | HostCmd::InviteCreate { .. }
         | HostCmd::InviteList {}
         | HostCmd::InviteRenew { .. }

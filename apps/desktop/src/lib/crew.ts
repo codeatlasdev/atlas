@@ -6,6 +6,7 @@
 
 import type { Org } from "#lib/crew/org.ts";
 import type { Attachment } from "#lib/crew/attachments.ts";
+import type { AnsweredBy, Author } from "#lib/crew/chat/authors.ts";
 
 /**
  * The SSH address a crew server was installed with: an address like an ssh_config `Host` (plus the path of the
@@ -266,6 +267,8 @@ export interface AskCard {
 	allow_text?: boolean;
 	/** Set by hostd once the user answers. */
 	answered?: { kind: "key" | "text"; value: string } | null;
+	/** Who answered and from where, on a server with members (`crew::author`, #1316). */
+	answered_by?: AnsweredBy;
 }
 
 /** Engine configuration for a crewmate. */
@@ -517,6 +520,10 @@ export interface CrewmateTask {
 	summarized?: boolean;
 	/** What the user picked/typed for the task's choose/input action; `action` keeps the question. */
 	answer?: string;
+	/** Who picked or typed `answer`, and from where, on a server with members (`crew::author`, #1316). */
+	answer_by?: AnsweredBy;
+	/** Who wrote the prompt, on a server with members (`crew::author`, #1316). Absent on a server with none. */
+	author?: Author;
 	/** What the agent says it is working on (omp's session title), shown on the live card while it runs. */
 	title?: string;
 	/** IANA timezone sent with the task; hostd uses it for cron evaluation and agent context. */

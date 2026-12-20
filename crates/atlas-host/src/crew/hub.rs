@@ -149,6 +149,8 @@ pub(crate) struct CrewHub {
     pub(crate) members: super::members::Members,
     /// What waits for which people, and who answered what first (`routing`).
     pub(crate) routing: super::routing::Routing,
+    /// Who has a crewmate's chat open and who is typing (`presence`).
+    pub(crate) presence: super::presence::Presence,
 }
 
 impl CrewHub {
@@ -219,6 +221,7 @@ impl CrewHub {
             summaries: Default::default(),
             members: super::members::Members::new(dir),
             routing: Default::default(),
+            presence: Default::default(),
         })
     }
 
@@ -352,6 +355,7 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        super::presence::start(hub.clone());
         super::members::invites::start(hub.clone());
         super::digest::job::start(hub.clone());
         self.agui.start(hub.clone());

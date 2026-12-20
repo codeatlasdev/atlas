@@ -120,7 +120,15 @@ async fn a_task_names_its_author_and_a_choice_names_who_made_it_and_from_where()
 
     // What the desktop and the phone read: the task as hostd writes it, with the clock and the ids of this run pinned.
     let mut fixture = done.clone();
-    pin(&mut fixture, &[(&ana, "m-aaaaaaaa"), (&vi, "m-bbbbbbbb")]);
+    pin(
+        &mut fixture,
+        &[
+            (&ana, "m-aaaaaaaa"),
+            (&vi, "m-bbbbbbbb"),
+            (&id, "crewmate-1"),
+            (&task, "t1"),
+        ],
+    );
     super::contract::check("crewmate_task_authors.json", &fixture);
 }
 

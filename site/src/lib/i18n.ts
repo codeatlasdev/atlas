@@ -12,7 +12,7 @@ export const URL_SEGMENT: Record<Locale, string> = { en: "", "pt-BR": "pt-br" };
  * pt-BR twins, and each one has a Pages Function (functions/<path>) that sends a visitor who wants Portuguese to the twin
  * (functions/_lib/locale.ts; a test pins that every page here has its route).
  */
-export const LOCALIZED_PAGES = ["/", "/download/", "/changelog/", "/privacy/", "/code-signing-policy/"] as const;
+export const LOCALIZED_PAGES = ["/", "/download/", "/changelog/", "/changelog/crew/", "/privacy/", "/code-signing-policy/"] as const;
 
 /** `{ en: "/x/", "pt-BR": "/pt-br/x/" }`: the `alternates` of a page that exists in every locale. */
 export const alternatesOf = (path: string): Record<Locale, string> => ({ en: path, "pt-BR": localizePath(path, "pt-BR") });

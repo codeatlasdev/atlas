@@ -30,6 +30,8 @@
 	// svelte-ignore state_referenced_locally
 	const ob = new Onboarding(ondone, crewOnboarding.start);
 	crewOnboarding.start = "intro";
+	ob.mode = crewOnboarding.mode;
+	crewOnboarding.mode = "ssh";
 	// Debug builds expose the stores as `window.__atlas`; the flow goes there too, so a measurement script can put it in a state.
 	const dbg = (window as unknown as { __atlas?: Record<string, unknown> }).__atlas;
 	if (dbg) dbg.crewOb = ob;

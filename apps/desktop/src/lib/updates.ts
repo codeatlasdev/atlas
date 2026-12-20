@@ -403,6 +403,8 @@ export type Area = (typeof AREAS)[number];
 export type Scope = "crew";
 
 const AREAS_MARKER = /[ \t]*<!--\s*areas:([^>]*?)-->/g;
+/** The notes of the Crew's What's new (`scripts/crew-news.ts`): `<!-- show: id -->` ends a Try line, `<!-- internal -->` is a line of its own. Not text. */
+const NEWS_MARKER = /[ \t]*<!--\s*(?:show:[^>]*|internal)\s*-->/g;
 
 /** A line without its areas marker, and the known areas it named (`null` when it has no marker or names none). */
 export function takeAreas(line: string): { line: string; areas: Area[] | null } {
@@ -482,10 +484,6 @@ export function scopeGroups(groups: ChangeGroup[], scope: Scope): ChangeGroup[] 
 		.filter((g) => g.items.length > 0);
 }
 
-/** The releases that have at least one entry about `scope`, in the order given. */
-export const releasesWith = (releases: ReleaseNotes[], scope: Scope): ReleaseNotes[] =>
-	releases.filter((r) => scopeGroups(parseNotes(r.notes).groups, scope).length > 0);
-
 const ALPHA = /\balpha\b/i;
 
 /** `**Title.** body` / `**Title:** body` / `**Title** — body` → title + body; otherwise no title. */
@@ -534,9 +532,10 @@ export function parseNotes(markdown: string): ParsedNotes {
 		} else if (/^[-*]\s+/.test(line)) {
 			flush();
 			begin(line.replace(/^[-*]\s+/, ""));
-		} else if (item && line.trim()) {
-			// Continuation (indented or lazy); an indented bullet stays a nested list line.
-			item.push(/^\s+[-*]\s+/.test(line) ? `\n- ${line.replace(/^\s+[-*]\s+/, "")}` : line.trim());
+		} else if (item && line.replace(NEWS_MARKER, "").trim()) {
+			// Continuation (indented or lazy, a `Try:` line among them); an indented bullet stays a nested list line.
+			const text = line.replace(NEWS_MARKER, "");
+			item.push(/^\s+[-*]\s+/.test(text) ? `\n- ${text.replace(/^\s+[-*]\s+/, "")}` : text.trim());
 		} else if (!item && line.trim()) {
 			// Prose under a heading without bullets becomes an item of its own.
 			begin(line.trim());

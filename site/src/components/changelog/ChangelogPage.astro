@@ -60,6 +60,7 @@ const alternates = { en: "/changelog/", "pt-BR": localizePath("/changelog/", "pt
 		<header class="head">
 			<h1 class="display">{m.changelog_title()}</h1>
 			<p class="intro">{m.changelog_intro()}</p>
+			<p class="intro"><a href={localizePath("/changelog/crew/", locale)}>{m.changelog_crew_link()}</a></p>
 			<p class="alpha">{m.changelog_alpha_note()} <a href="https://github.com/codeatlasdev/atlas/issues/new" rel="noopener">{m.changelog_alpha_report()}</a></p>
 		</header>
 		<!-- The edge function replaces everything between the CHANGELOG markers with the latest published release's changelog (and

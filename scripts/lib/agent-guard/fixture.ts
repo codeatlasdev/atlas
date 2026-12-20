@@ -11,6 +11,20 @@ export function git(cwd: string, ...args: string[]): string {
 	return r.stdout.toString().trim();
 }
 
+/**
+ * `Bun.spawnSync` for a child whose exit code a test asserts on. A child that ended by a signal has no exit code
+ * (`null`), and a test that compares it with the code it expects says only "Received: null": the runtime dying at start-up
+ * under load (#1366) looks the same as a guard that let a call through. Here it throws, naming the signal and what the
+ * child printed.
+ */
+export function runChild(cmd: string[], opts: Bun.SpawnOptions.OptionsObject<"pipe" | undefined, "pipe" | undefined, "pipe" | undefined>): Bun.SyncSubprocess<"pipe", "pipe"> {
+	const p = Bun.spawnSync(cmd, opts);
+	// Typed `number`, `null` at run time when a signal ended it.
+	if (typeof p.exitCode === "number") return p;
+	const timeout = p.exitedDueToTimeout ? ", after its timeout" : "";
+	throw new Error(`${cmd.join(" ")} ended by ${p.signalCode ?? "unknown signal"}${timeout}, with no exit code (the process died; this is not a verdict). stderr:\n${p.stderr.toString()}`);
+}
+
 export interface Repo {
 	base: string;
 	/** The primary checkout, on branch `main`. */

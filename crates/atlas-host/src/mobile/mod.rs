@@ -826,7 +826,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal
         // cannot be attached (`CrewCall` below), so the phone pairs with the crew server for this.
         C::CrewEngineStatus { .. } => Scope::Read,
-        C::CrewEngineLogin { .. } => Scope::Act,
+        C::CrewEngineLogin { .. } | C::CrewEngineAccountAdd { .. } | C::CrewEngineAccountRemove { .. } => Scope::Act,
         // A model call on the crew server's engine, spoken as the crewmate being recruited: it changes nothing, but it
         // spends the owner's subscription.
         C::CrewRecruitTurn { .. } => Scope::Act,

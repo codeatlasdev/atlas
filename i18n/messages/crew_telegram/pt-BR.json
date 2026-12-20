@@ -1,4 +1,6 @@
 {
+	"crew_telegram_accounts_moved": "{name} passou de {from} para {to}: o plano do primeiro atingiu o limite. O trabalho continua.",
+	"crew_telegram_accounts_parked": "{name} está esperando: todas as contas {engine} que ele pode usar atingiram o limite do plano. Continua sozinho às {until}.",
 	"crew_telegram_already_answered": "Já respondido por {name} · {time}",
 	"crew_telegram_answered_by": "Respondido por {name} · {time}",
 	"crew_telegram_approval_allowed": "Permitido",

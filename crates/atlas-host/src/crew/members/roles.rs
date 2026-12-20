@@ -327,6 +327,8 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewGithubAppRemove {}
         | C::CrewToolchainRecord { .. }
         | C::CrewEngineLogin { .. }
+        | C::CrewEngineAccountAdd { .. }
+        | C::CrewEngineAccountRemove { .. }
         | C::CrewDigestSet { .. }
         | C::CrewmateRecordingSet { .. }
         | C::CrewAuditAccept { .. }

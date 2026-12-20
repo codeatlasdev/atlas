@@ -7,6 +7,7 @@
 	import { Switch, TextField, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
+	import AccountsCard from "#lib/crew/accounts/AccountsCard.svelte";
 	import ProviderCard from "#lib/crew/settings/ProviderCard.svelte";
 	import {
 		loadCrewSettings,
@@ -78,6 +79,8 @@
 		{/if}
 	</Row>
 </Group>
+
+<AccountsCard {hostKey} />
 
 <Group title={m.crew_settings_behaviour_card_short_replies()}>
 	<Row

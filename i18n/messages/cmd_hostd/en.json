@@ -1,4 +1,11 @@
 {
+	"cmd_hostd_account_added": "Added the {engine} account \"{label}\".",
+	"cmd_hostd_account_exists": "The {engine} account \"{label}\" already exists: remove it first (--remove), then add it again with the new key.",
+	"cmd_hostd_account_key_empty": "No API key on standard input: pipe it in (the key is never an argument).",
+	"cmd_hostd_account_missing": "There is no {engine} account called \"{label}\" on this server.",
+	"cmd_hostd_account_moved_step": "Moved from {from} to {to}",
+	"cmd_hostd_account_new_conversation": "Continued on {account} in a new conversation",
+	"cmd_hostd_account_removed": "Signed out and removed the {engine} account \"{label}\".",
 	"cmd_hostd_approval_expired": "Nobody answered the approval request in time, so the call was not run and the task ended.",
 	"cmd_hostd_approval_session_gone": "The agent's session for this task could not be found, so it could not continue after the owner's answer.",
 	"cmd_hostd_approval_unanswered": "{crewmate} waited for approval to run {tool}, but nobody answered. The call was denied.",

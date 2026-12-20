@@ -30,6 +30,7 @@
 //! | `testing`      | test-only overrides                                               |
 
 mod action;
+pub(crate) mod accounts;
 mod budget;
 pub(crate) mod cards;
 mod conversation;
@@ -903,12 +904,19 @@ async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
     }
     // The engine must be there and signed in: an engine that is not waits for keys nobody types and the task would show
     // "Thinking" until the owner pressed Stop. After the cards above (a parked task never asks the binary), before anything starts.
-    let agent_env = prompt::load_agent_env(&hub.dir, &crewmate.agent);
-    if let Some((code, why)) = crate::crew::engine_login::gate(hub, crewmate, &agent_env).await {
-        task.error_code = Some(code.to_string());
-        outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
-        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-        return false;
+    // With several accounts for the engine it is also where the account is chosen, and where a task waits when every one
+    // is at its limit (`accounts`).
+    match accounts::select(hub, crewmate, task, &[], None).await {
+        accounts::Selection::Ready => true,
+        accounts::Selection::Ended => {
+            crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            false
+        }
+        accounts::Selection::Refused(code, why) => {
+            task.error_code = Some(code.to_string());
+            outcome::finish_task(hub, crewmate, task, Err(why), vec![]);
+            crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            false
+        }
     }
-    true
 }

@@ -33,6 +33,7 @@ use crate::server::Hub;
 
 use atlas_core::sys::CommandExt;
 
+use super::engine_accounts::{Account, DEFAULT, Kind};
 use super::proc::run_bounded;
 
 /// One engine CLI the crew can sign in.
@@ -47,6 +48,21 @@ pub(crate) struct Engine {
     /// Case-insensitive fragments of the interactive screen an engine opens, in a terminal, when it is not signed in
     /// (its first-run wizard or its login picker): it then waits for keys and never sends an event ([`on_login_screen`]).
     prompts: &'static [&'static str],
+    /// How the CLI is pointed at one account's credentials (`engine_accounts`, #1266); `None`: it takes one sign-in only
+    /// (omp and opencode take a key for any of many providers, which is what their own `login` picks).
+    pub accounts: Option<AccountSupport>,
+}
+
+/// How an engine CLI is pointed at the credentials of one account (`engine_accounts`).
+pub(crate) struct AccountSupport {
+    /// The variable that moves the CLI's configuration and sign-in to a directory of its own.
+    pub config_env: &'static str,
+    /// The directory's name inside an account's folder.
+    pub folder: &'static str,
+    /// The variables an API key is given in.
+    pub key_env: &'static [&'static str],
+    /// Which provider checks an API key when it is added.
+    pub key_check: super::engine_accounts::KeyCheck,
 }
 
 pub(crate) const ENGINES: &[Engine] = &[
@@ -68,6 +84,12 @@ pub(crate) const ENGINES: &[Engine] = &[
             "choose the text style",
             "please run /login",
         ],
+        accounts: Some(AccountSupport {
+            config_env: "CLAUDE_CONFIG_DIR",
+            folder: "claude",
+            key_env: &["ANTHROPIC_API_KEY"],
+            key_check: super::engine_accounts::KeyCheck::Anthropic,
+        }),
     },
     Engine {
         id: "codex",
@@ -80,6 +102,12 @@ pub(crate) const ENGINES: &[Engine] = &[
             "refresh token",
         ],
         prompts: &["sign in with chatgpt"],
+        accounts: Some(AccountSupport {
+            config_env: "CODEX_HOME",
+            folder: "codex",
+            key_env: &["CODEX_API_KEY", "OPENAI_API_KEY"],
+            key_check: super::engine_accounts::KeyCheck::OpenAi,
+        }),
     },
     Engine {
         id: "omp",
@@ -92,6 +120,7 @@ pub(crate) const ENGINES: &[Engine] = &[
         ],
         // omp's first-run wizard ("Setup step 1 of 6 / Sign in to your providers / Select provider to login").
         prompts: &["sign in to your providers", "select provider to login"],
+        accounts: None,
     },
     Engine {
         id: "opencode",
@@ -99,10 +128,11 @@ pub(crate) const ENGINES: &[Engine] = &[
         status: &["opencode", "auth", "list"],
         signatures: &["providerautherror", "unauthorized", "api key is missing"],
         prompts: &[],
+        accounts: None,
     },
 ];
 
-fn find(id: &str) -> Option<&'static Engine> {
+pub(crate) fn find(id: &str) -> Option<&'static Engine> {
     ENGINES.iter().find(|e| e.id == id)
 }
 
@@ -173,9 +203,12 @@ fn signed_in_output(engine: &str, stdout: &str) -> bool {
 /// (each has its own `$HOME`, so its own sign-in). Every map below is keyed by it and the engine.
 type Subject<'a> = Option<&'a str>;
 
-fn key(subject: Subject<'_>, engine: &str) -> String {
-    // Crewmate ids and engine ids never contain a unit separator, so the pair is unambiguous.
-    format!("{}\u{1f}{engine}", subject.unwrap_or(""))
+/// Which account of the engine: the default sign-in (`engine_accounts::DEFAULT`), or an added account's id.
+type AccountId<'a> = &'a str;
+
+fn key(subject: Subject<'_>, engine: &str, account: AccountId<'_>) -> String {
+    // Crewmate ids, engine ids and account ids never contain a unit separator, so the triple is unambiguous.
+    format!("{}\u{1f}{engine}\u{1f}{account}", subject.unwrap_or(""))
 }
 
 /// What the crew knows of each engine's sign-in. `reason` is the failure that flipped it, for the settings row.
@@ -187,20 +220,20 @@ pub(crate) struct EngineAuth {
 }
 
 impl EngineAuth {
-    fn flip(&self, subject: Subject<'_>, engine: &str, reason: &str) -> bool {
-        self.ready.lock().remove(&key(subject, engine));
+    fn flip(&self, subject: Subject<'_>, engine: &str, account: AccountId<'_>, reason: &str) -> bool {
+        self.ready.lock().remove(&key(subject, engine, account));
         self.flipped
             .lock()
-            .insert(key(subject, engine), reason.chars().take(300).collect())
+            .insert(key(subject, engine, account), reason.chars().take(300).collect())
             .is_none()
     }
 
-    fn clear(&self, subject: Subject<'_>, engine: &str) {
-        self.flipped.lock().remove(&key(subject, engine));
+    fn clear(&self, subject: Subject<'_>, engine: &str, account: AccountId<'_>) {
+        self.flipped.lock().remove(&key(subject, engine, account));
     }
 
-    fn reason(&self, subject: Subject<'_>, engine: &str) -> Option<String> {
-        self.flipped.lock().get(&key(subject, engine)).cloned()
+    fn reason(&self, subject: Subject<'_>, engine: &str, account: AccountId<'_>) -> Option<String> {
+        self.flipped.lock().get(&key(subject, engine, account)).cloned()
     }
 }
 
@@ -300,14 +333,22 @@ impl Drop for TestPath {
 
 /// `CrewEngineLogin`: a terminal that runs only `engine`'s login command, as the crew user (hostd's own user).
 /// The reply is `{engine, pty}`; the phone attaches with the terminal screen and types the code or the answers
-/// itself. Audited as `engine_login_started`: who asked and for which engine, never what is typed.
+/// itself. Audited as `engine_login_started`: who asked and for which engine (and account), never what is typed.
+/// `account` is an added account of the engine (`engine_accounts`): its sign-in lands in the directory its turns read.
 pub(crate) async fn login(
     hub: &Hub,
     conn_id: u64,
     engine: &str,
     crewmate: Option<&str>,
+    account: Option<&str>,
 ) -> Result<Value, String> {
     let e = find(engine).ok_or_else(|| format!("unknown engine {engine:?}"))?;
+    let account = resolve(hub, e, account)?;
+    if account.as_ref().is_some_and(|a| a.kind == Kind::ApiKey) {
+        return Err(
+            "an API key account has no sign-in terminal: remove it and add it again with the new key".into(),
+        );
+    }
     let reach = Reach::of(hub, crewmate)?;
     let mut env = BTreeMap::new();
     // As a crewmate the helper pins PATH, HOME and USER (a request cannot name them): the engine is found in
@@ -328,6 +369,9 @@ pub(crate) async fn login(
             atlas_core::paths::home_dir()
         }
     };
+    if let Some(a) = &account {
+        env.extend(hub.crew.engine_accounts.env_for(e, a, reach.isolated())?);
+    }
     // No pane key: this is a person's terminal, not an agent pane, so no hook reports it as a crewmate.
     let req = PtyCreate {
         cwd: cwd.to_string_lossy().into_owned(),
@@ -336,7 +380,10 @@ pub(crate) async fn login(
         cols: 80,
         rows: 24,
         scope: Scope::default(),
-        title: Some(format!("sign in: {}", e.id)),
+        title: Some(match &account {
+            Some(a) => format!("sign in: {} ({})", e.id, a.label),
+            None => format!("sign in: {}", e.id),
+        }),
         mode: Mode::Pty,
     };
     let scroll = crate::paths::scrollback_dir(&hub.dir);
@@ -362,9 +409,25 @@ pub(crate) async fn login(
     hub.crew.audit.record(
         crewmate,
         "engine_login_started",
-        json!({"engine": e.id, "by": hub.origin_of(conn_id)}),
+        match &account {
+            Some(a) => json!({"engine": e.id, "account": a.id, "label": a.label, "by": hub.origin_of(conn_id)}),
+            None => json!({"engine": e.id, "by": hub.origin_of(conn_id)}),
+        },
     );
-    Ok(json!({"engine": e.id, "pty": pty}))
+    Ok(json!({"engine": e.id, "pty": pty, "account": account.as_ref().map_or(DEFAULT, |a| a.id.as_str())}))
+}
+
+/// The added account `id` names for `e`, or `None` for the default sign-in (no id, or `default`).
+fn resolve(hub: &Hub, e: &Engine, id: Option<&str>) -> Result<Option<Account>, String> {
+    let Some(id) = id.filter(|i| *i != DEFAULT) else {
+        return Ok(None);
+    };
+    hub.crew
+        .engine_accounts
+        .get(id)
+        .filter(|a| a.engine == e.id)
+        .map(Some)
+        .ok_or_else(|| format!("{} has no account {id:?}", e.id))
 }
 
 /// How long a finished sign-in terminal stays attachable: the phone still shows what the CLI said last
@@ -413,26 +476,41 @@ pub(crate) fn set_test_reap(d: Option<Duration>) {
     *TEST_REAP.lock() = d;
 }
 
-/// One engine's row of `crew_engine_status`.
+/// One engine's row of `crew_engine_status` for `account` (`None`: the default sign-in).
 async fn probe(
     hub: &Hub,
     reach: &Reach,
     subject: Subject<'_>,
     e: &'static Engine,
+    account: Option<&Account>,
     refresh: bool,
 ) -> Value {
-    let flipped = hub.crew.engine_auth.reason(subject, e.id);
+    let id = account.map_or(DEFAULT, |a| a.id.as_str());
+    let flipped = hub.crew.engine_auth.reason(subject, e.id, id);
     if !refresh {
         if let Some(reason) = flipped {
             return json!({"engine": e.id, "state": "needs_signin", "reason": reason});
         }
-        if let Some(state) = hub.crew.engine_auth_seen.lock().get(&key(subject, e.id)) {
+        if let Some(state) = hub.crew.engine_auth_seen.lock().get(&key(subject, e.id, id)) {
             return json!({"engine": e.id, "state": state});
         }
     }
+    // The environment that points the CLI at the account; an account this crewmate cannot use says why.
+    let env = match account {
+        None => vec![],
+        Some(a) => match hub.crew.engine_accounts.env_for(e, a, reach.isolated()) {
+            Ok(env) => env,
+            Err(why) => return json!({"engine": e.id, "state": "unknown", "reason": why}),
+        },
+    };
+    // An API key account is signed in while hostd holds its key (it was checked when it was added): no process to ask.
+    if account.is_some_and(|a| a.kind == Kind::ApiKey) {
+        let held = account.is_some_and(|a| hub.crew.engine_accounts.key(&a.id).is_some());
+        return remember(hub, subject, e, id, if held { "signed_in" } else { "needs_signin" }, flipped);
+    }
     let outcome = match reach.ctx.as_ref().and_then(|c| c.isolated().map(|_| c)) {
-        Some(ctx) => probe_as_crewmate(ctx, e).await,
-        None => probe_as_crew_user(e).await,
+        Some(ctx) => probe_as_crewmate(ctx, e, &env).await,
+        None => probe_as_crew_user(e, &env).await,
     };
     let state = match outcome {
         Probe::NotInstalled => "not_installed",
@@ -440,14 +518,14 @@ async fn probe(
         Probe::Unknown => "unknown",
         Probe::Ran(out) => {
             if out.success() && signed_in_output(e.id, &out.stdout) {
-                hub.crew.engine_auth.clear(subject, e.id);
+                hub.crew.engine_auth.clear(subject, e.id, id);
                 "signed_in"
             } else {
                 "needs_signin"
             }
         }
     };
-    remember(hub, subject, e, state, flipped)
+    remember(hub, subject, e, id, state, flipped)
 }
 
 /// What running an engine's status command came to.
@@ -469,8 +547,8 @@ impl Ran {
     }
 }
 
-/// The crew user's own check: the engine on its PATH, run as hostd's user.
-async fn probe_as_crew_user(e: &'static Engine) -> Probe {
+/// The crew user's own check: the engine on its PATH, run as hostd's user, with `env` (an account's) set.
+async fn probe_as_crew_user(e: &'static Engine, env: &[(String, String)]) -> Probe {
     let path = engine_path();
     // Not on the engine PATH: nothing to sign in. Resolved here, not read from an OS error text (which differs
     // by platform and language), the way the terminal layer resolves a program.
@@ -479,7 +557,7 @@ async fn probe_as_crew_user(e: &'static Engine) -> Probe {
     };
     // tree-access: hostd's own engine binary for the sign-in, in the crew user's home, never a tree
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(&e.status[1..]).env("PATH", &path);
+    cmd.args(&e.status[1..]).env("PATH", &path).envs(env.iter().cloned());
     cmd.no_window();
     match run_bounded(&mut cmd, e.id, Duration::from_secs(20)).await {
         Err(_) => Probe::Unknown,
@@ -493,7 +571,11 @@ async fn probe_as_crew_user(e: &'static Engine) -> Probe {
 /// A crewmate's own check, through the helper as that user: the same `launch::output` an engine turn
 /// takes, so the process is bounded and ended like one. The helper resolves the binary in its pinned
 /// directories (a missing one is its "not found" refusal).
-async fn probe_as_crewmate(ctx: &crate::crew::runner::isolation::Ctx, e: &'static Engine) -> Probe {
+async fn probe_as_crewmate(
+    ctx: &crate::crew::runner::isolation::Ctx,
+    e: &'static Engine,
+    env: &[(String, String)],
+) -> Probe {
     use crate::crew::engine::launch;
     let Some(iso) = ctx.isolated() else {
         return Probe::Unknown;
@@ -501,6 +583,9 @@ async fn probe_as_crewmate(ctx: &crate::crew::runner::isolation::Ctx, e: &'stati
     let mut cmd = launch::Cmd::new(e.status[0], &iso.home().to_string_lossy());
     cmd.args(e.status[1..].iter().map(|s| s.to_string()));
     if let Some((k, v)) = crate::crew::engine::codex_home::env_for(e.id, iso) {
+        cmd.env(k, v);
+    }
+    for (k, v) in env {
         cmd.env(k, v);
     }
     let cancel = crate::crew::engine::TurnCancel::new();
@@ -525,46 +610,126 @@ fn remember(
     hub: &Hub,
     subject: Subject<'_>,
     e: &Engine,
+    account: AccountId<'_>,
     state: &str,
     flipped: Option<String>,
 ) -> Value {
     hub.crew
         .engine_auth_seen
         .lock()
-        .insert(key(subject, e.id), state.to_string());
+        .insert(key(subject, e.id, account), state.to_string());
     match (state, flipped) {
         ("needs_signin", Some(reason)) => json!({"engine": e.id, "state": state, "reason": reason}),
         _ => json!({"engine": e.id, "state": state}),
     }
 }
 
-/// `CrewEngineStatus`: `{engines: [{engine, state, reason?}]}` with `state` one of `signed_in`, `needs_signin`,
-/// `not_installed`, `unknown` (the check did not answer). `refresh` runs each engine's status command (bounded);
+/// A boxed future of `T`, so probes of different accounts are one list.
+type Boxed<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Poll `futs` together and return their outputs in order (a slow status command does not hold the others).
+async fn join_all<T>(futs: Vec<Boxed<'_, T>>) -> Vec<T> {
+    let mut futs: Vec<_> = futs.into_iter().map(|f| (f, None::<T>)).collect();
+    std::future::poll_fn(move |cx| {
+        let mut pending = false;
+        for (f, out) in futs.iter_mut().filter(|(_, o)| o.is_none()) {
+            match f.as_mut().poll(cx) {
+                std::task::Poll::Ready(v) => *out = Some(v),
+                std::task::Poll::Pending => pending = true,
+            }
+        }
+        if pending {
+            return std::task::Poll::Pending;
+        }
+        std::task::Poll::Ready(futs.iter_mut().filter_map(|(_, o)| o.take()).collect())
+    })
+    .await
+}
+
+/// One engine's row: the default sign-in's answer at the top (`state`, `reason`: what a client that does not know accounts
+/// reads), and for an engine that takes accounts (`accounts_supported`) every account's own answer in `accounts`, the default
+/// first. With `only_account` (an id) `state` and `accounts` are that account's alone.
+async fn engine_row(
+    hub: &Hub,
+    reach: &Reach,
+    subject: Subject<'_>,
+    e: &'static Engine,
+    only_account: Option<&str>,
+    refresh: bool,
+) -> Result<Value, String> {
+    if e.accounts.is_none() {
+        let mut row = probe(hub, reach, subject, e, None, refresh).await;
+        row["accounts_supported"] = json!(false);
+        return Ok(row);
+    }
+    let mut targets: Vec<Option<Account>> = vec![];
+    match only_account {
+        Some(id) => targets.push(resolve(hub, e, Some(id))?),
+        None => {
+            targets.push(None);
+            targets.extend(hub.crew.engine_accounts.list(e.id).into_iter().map(Some));
+        }
+    }
+    let rows = join_all(
+        targets
+            .iter()
+            .map(|a| {
+                Box::pin(probe(hub, reach, subject, e, a.as_ref(), refresh))
+                    as Boxed<'_, Value>
+            })
+            .collect(),
+    )
+    .await;
+    let now = crate::crew::budget::now();
+    let views: Vec<Value> = targets
+        .iter()
+        .zip(&rows)
+        .map(|(a, r)| {
+            let (state, reason) = (r["state"].as_str().unwrap_or("unknown"), r["reason"].as_str());
+            let id = a.as_ref().map_or(DEFAULT, |a| a.id.as_str());
+            let hold = hub.crew.engine_accounts.hold_of(e.id, id, now);
+            match a {
+                Some(a) => super::engine_accounts::view(a, state, reason, hold.as_ref()),
+                None => super::engine_accounts::default_view(state, reason, hold.as_ref()),
+            }
+        })
+        .collect();
+    let mut row = rows.into_iter().next().unwrap_or_else(|| json!({"engine": e.id, "state": "unknown"}));
+    row["accounts_supported"] = json!(true);
+    row["accounts"] = json!(views);
+    Ok(row)
+}
+
+/// `CrewEngineStatus`: `{engines: [{engine, state, reason?, accounts_supported, accounts?}]}` with `state` one of `signed_in`,
+/// `needs_signin`, `not_installed`, `unknown` (the check did not answer). `refresh` runs each engine's status command (bounded);
 /// without it the last answer and what failed tasks reported are returned at once. With `crewmate` it is that
-/// crewmate's own sign-in (see [`login`]). `only` names one engine to check.
+/// crewmate's own sign-in (see [`login`]). `only` names one engine to check, `account` one account of it. `isolated` says
+/// whether crewmates run as their own Linux users here: then an account is signed in per crewmate (`crewmate`), never once.
 pub(crate) async fn status(
     hub: &Hub,
     refresh: bool,
     crewmate: Option<&str>,
     only: Option<&str>,
+    account: Option<&str>,
 ) -> Result<Value, String> {
     let reach = Reach::of(hub, crewmate)?;
     if let Some(id) = only {
         let e = find(id).ok_or_else(|| format!("{id:?} is not an engine"))?;
-        return Ok(json!({"engines": [probe(hub, &reach, crewmate, e, refresh).await]}));
+        let row = engine_row(hub, &reach, crewmate, e, account, refresh).await?;
+        return Ok(json!({"engines": [row], "isolated": hub.crew.store.isolation().is_some()}));
     }
     // Run together: a slow `codex login status` does not hold the other probes.
-    let mut probes = ENGINES
-        .iter()
-        .map(|e| probe(hub, &reach, crewmate, e, refresh));
-    let rows = match (probes.next(), probes.next(), probes.next(), probes.next()) {
-        (Some(a), Some(b), Some(c), Some(d)) => {
-            let (a, b, c, d) = tokio::join!(a, b, c, d);
-            vec![a, b, c, d]
-        }
-        _ => unreachable!("ENGINES has four entries (test engines_table_has_four_entries)"),
-    };
-    Ok(json!({"engines": rows}))
+    let rows = join_all(
+        ENGINES
+            .iter()
+            .map(|e| {
+                Box::pin(async { engine_row(hub, &reach, crewmate, e, None, refresh).await.unwrap_or_default() })
+                    as Boxed<'_, Value>
+            })
+            .collect(),
+    )
+    .await;
+    Ok(json!({"engines": rows, "isolated": hub.crew.store.isolation().is_some()}))
 }
 
 /// Whether `key` (an env variable name) is a credential `engine` itself reads. Claude and Codex read a fixed set; omp
@@ -595,8 +760,8 @@ fn engine_credential(engine: &str, key: &str) -> bool {
 
 /// Whether the crewmate brings the credentials of its own, which the engine's stored sign-in says nothing about: a
 /// provider or a base URL in its engine configuration, or a credential `engine` reads among its secrets or the agent's
-/// env file ([`engine_credential`]). Its tasks are never held back on the sign-in answer.
-fn brings_credentials(
+/// env file ([`engine_credential`]). Its tasks are never held back on the sign-in answer, and no account is chosen for it.
+pub(crate) fn brings_credentials(
     hub: &Hub,
     c: &crate::crew::store::Crewmate,
     engine: &str,
@@ -616,30 +781,38 @@ fn brings_credentials(
         .any(|k| engine_credential(engine, k))
 }
 
-/// The check before a task starts on `crewmate`'s engine: `Some((code, text))` when the engine cannot work (not
-/// installed, or not signed in), and the task ends at once with that `Task::error_code` instead of starting an
-/// engine that waits for keys nobody types. A positive answer is trusted for [`READY_TTL`]; an engine whose check
-/// did not answer is let run (it may well be fine). A negative one is pushed as `crew_engine_auth`, as a failed
-/// task's would be.
-pub(crate) async fn gate(
+/// What the check before a task starts found for one account of its engine.
+pub(crate) enum Check {
+    /// It can run (signed in, or the check did not answer: the engine may well be fine).
+    Ready,
+    /// The engine is not on this server: the task ends with [`NOT_INSTALLED`] and this text.
+    NotInstalled(String),
+    /// The account's sign-in is gone: the task ends with [`NEEDS_SIGNIN`] and this text, unless another account can carry it.
+    NeedsSignin(String),
+    /// The account cannot be used here at all (a kind of account this server cannot keep): this text says why.
+    Unusable(String),
+}
+
+/// The check before a task starts on `crewmate`'s `account` of engine `e` (`None`: the default sign-in): the engine must
+/// be installed and signed in, and a task that finds it is not ends at once with that `Task::error_code` instead of
+/// starting an engine that waits for keys nobody types. A positive answer is trusted for [`READY_TTL`]; an engine whose
+/// check did not answer is let run. A negative one is pushed as `crew_engine_auth`, as a failed task's would be.
+pub(crate) async fn check(
     hub: &Hub,
     crewmate: &crate::crew::store::Crewmate,
-    agent_env: &BTreeMap<String, String>,
-) -> Option<(&'static str, String)> {
-    let engine = crewmate
-        .engine
-        .as_ref()
-        .map_or(crewmate.agent.as_str(), |e| e.kind.as_str());
-    let e = find(engine)?;
+    e: &'static Engine,
+    account: Option<&Account>,
+) -> Check {
     // A replay runs no engine; a test that does not arm the gate runs fake ones.
     if hub.crew.dry_run().is_some() {
-        return None;
+        return Check::Ready;
     }
     #[cfg(test)]
-    TEST_GATE.get()?;
-    if brings_credentials(hub, crewmate, engine, agent_env) {
-        return None;
+    if TEST_GATE.get().is_none() {
+        return Check::Ready;
     }
+    let engine = e.id;
+    let id = account.map_or(DEFAULT, |a| a.id.as_str());
     let subject = hub
         .crew
         .store
@@ -650,40 +823,45 @@ pub(crate) async fn gate(
         .engine_auth
         .ready
         .lock()
-        .get(&key(subject, engine))
+        .get(&key(subject, engine, id))
         .is_some_and(|at| at.elapsed() < READY_TTL);
-    if fresh && hub.crew.engine_auth.reason(subject, engine).is_none() {
-        return None;
+    if fresh && hub.crew.engine_auth.reason(subject, engine, id).is_none() {
+        return Check::Ready;
     }
-    let reach = Reach::of(hub, subject).ok()?;
-    let row = probe(hub, &reach, subject, e, true).await;
+    let Ok(reach) = Reach::of(hub, subject) else {
+        return Check::Ready;
+    };
+    let row = probe(hub, &reach, subject, e, account, true).await;
+    // How a task names the account that is not ready: the default one is the engine itself, as it always was.
+    let who = match account {
+        Some(a) => format!("{engine} account {:?}", a.label),
+        None => engine.to_string(),
+    };
     match row["state"].as_str() {
         Some("signed_in") => {
             hub.crew
                 .engine_auth
                 .ready
                 .lock()
-                .insert(key(subject, engine), std::time::Instant::now());
-            None
+                .insert(key(subject, engine, id), std::time::Instant::now());
+            Check::Ready
         }
-        Some("not_installed") => Some((
-            NOT_INSTALLED,
-            format!(
-                "{engine} is not installed on this server, so the task did not start: install it, then send it again"
+        Some("not_installed") => Check::NotInstalled(format!(
+            "{engine} is not installed on this server, so the task did not start: install it, then send it again"
+        )),
+        Some("needs_signin") => Check::NeedsSignin(note_needs_signin(
+            hub,
+            subject,
+            engine,
+            id,
+            &format!(
+                "{who} is not signed in on this server, so the task did not start: sign it in, then send it again"
             ),
         )),
-        Some("needs_signin") => Some((
-            NEEDS_SIGNIN,
-            note_needs_signin(
-                hub,
-                subject,
-                engine,
-                &format!(
-                    "{engine} is not signed in on this server, so the task did not start: sign it in, then send it again"
-                ),
-            ),
-        )),
-        _ => None,
+        Some("unknown") if row["reason"].is_string() => {
+            Check::Unusable(row["reason"].as_str().unwrap_or_default().to_string())
+        }
+        _ => Check::Ready,
     }
 }
 
@@ -695,6 +873,7 @@ pub(crate) fn note_login_screen(hub: &Hub, crewmate: &str, engine: &str) -> Stri
         hub,
         subject,
         engine,
+        DEFAULT,
         &format!(
             "{engine} is waiting for its sign-in on this server (its terminal shows the sign-in screen), so the task was stopped: sign it in, then send it again"
         ),
@@ -702,13 +881,19 @@ pub(crate) fn note_login_screen(hub: &Hub, crewmate: &str, engine: &str) -> Stri
 }
 
 /// Flip `engine` of `subject` to `needs_signin` with `text` as the reason, and tell the clients the first time.
-fn note_needs_signin(hub: &Hub, subject: Subject<'_>, engine: &str, text: &str) -> String {
-    if hub.crew.engine_auth.flip(subject, engine, text) {
+fn note_needs_signin(
+    hub: &Hub,
+    subject: Subject<'_>,
+    engine: &str,
+    account: AccountId<'_>,
+    text: &str,
+) -> String {
+    if hub.crew.engine_auth.flip(subject, engine, account, text) {
         hub.crew
             .engine_auth_seen
             .lock()
-            .insert(key(subject, engine), "needs_signin".to_string());
-        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject));
+            .insert(key(subject, engine, account), "needs_signin".to_string());
+        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject, account));
     }
     text.to_string()
 }
@@ -718,22 +903,29 @@ fn note_needs_signin(hub: &Hub, subject: Subject<'_>, engine: &str, text: &str) 
 pub(crate) static TEST_GATE: crate::crew::test_scope::PerRuntime<bool> =
     crate::crew::test_scope::PerRuntime::new();
 
+/// A turn of `crewmate` on `account` of `engine` was refused for its sign-in (the engine's coded failure, whatever words it
+/// used): that account is `needs_signin` from now, and the clients are told once.
+pub(crate) fn note_account_signin(hub: &Hub, crewmate: &str, engine: &str, account: &str, text: &str) {
+    let subject = hub.crew.store.isolated(crewmate).map(|_| crewmate);
+    note_needs_signin(hub, subject, engine, account, text);
+}
+
 /// A task of `crewmate` on `engine` failed with `error`: when that is the engine's auth error its sign-in is
 /// gone. Flips it once (the first time pushes `crew_engine_auth`, so a phone's settings row updates). On a
 /// server where crewmates run as their own users it is that crewmate's sign-in that is gone, not the crew
 /// user's, and the push names whose.
-pub(crate) fn note_task_failure(hub: &Hub, crewmate: &str, engine: &str, error: &str) {
+pub(crate) fn note_task_failure(
+    hub: &Hub,
+    crewmate: &str,
+    engine: &str,
+    account: AccountId<'_>,
+    error: &str,
+) {
     if !is_auth_error(engine, error) {
         return;
     }
     let subject = hub.crew.store.isolated(crewmate).map(|_| crewmate);
-    if hub.crew.engine_auth.flip(subject, engine, error) {
-        hub.crew
-            .engine_auth_seen
-            .lock()
-            .insert(key(subject, engine), "needs_signin".to_string());
-        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject));
-    }
+    note_needs_signin(hub, subject, engine, account, error);
 }
 
 // A sign-in probe per built-in agent, no more and no fewer (`data/agents.json`): `status()` joins exactly these,

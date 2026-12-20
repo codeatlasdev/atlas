@@ -94,6 +94,8 @@ pub(crate) struct CrewHub {
     pub(crate) agent_slots: Arc<runner::AgentSlots>,
     /// Engines whose sign-in a failed task reported gone (`engine_login`).
     pub(crate) engine_auth: super::engine_login::EngineAuth,
+    /// The engine accounts added on this server, their keys and holds (`engine_accounts`, #1266).
+    pub(crate) engine_accounts: super::engine_accounts::Accounts,
     /// The last `signed_in` / `needs_signin` / ... answer per engine, for `crew_engine_status` without refresh.
     pub(crate) engine_auth_seen: Mutex<std::collections::HashMap<String, String>>,
     /// Task grants, what each agent was told about its mode, and the wake-up of waiting calls (`approval`).
@@ -192,6 +194,7 @@ impl CrewHub {
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
+            engine_accounts: super::engine_accounts::Accounts::new(dir),
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),

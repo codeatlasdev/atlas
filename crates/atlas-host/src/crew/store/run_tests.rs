@@ -25,6 +25,7 @@ fn full_run() -> Run {
             usd: Some(1.5),
         }),
         inherited: None,
+        account: Some(crate::crew::store::TaskAccount { id: "acc-1".into(), label: "Work Claude".into() }),
     }
 }
 

@@ -50,6 +50,7 @@ export class CrewmateSettings {
 
 	readonly engineField = new AutosaveField();
 	readonly thinkingField = new AutosaveField();
+	readonly accountsField = new AutosaveField();
 	readonly sessionField = new AutosaveField();
 
 	role = $state("");
@@ -105,6 +106,7 @@ export class CrewmateSettings {
 			this.modelField,
 			this.engineField,
 			this.thinkingField,
+			this.accountsField,
 			this.sessionField,
 			this.roleField,
 			this.modeField,
@@ -227,6 +229,15 @@ export class CrewmateSettings {
 		return this.thinkingField.run(() =>
 			this.update(crewmate, { engine: engineWith(crewmate, { thinking: level }) }),
 		);
+	}
+
+	/**
+	 * Set the engine accounts the crewmate runs on, in the order it tries them (an empty list: every account of the server).
+	 * Saved at once; a refusal leaves the list as it was.
+	 */
+	saveAccounts(crewmate: Crewmate, ids: string[]) {
+		if (this.accountsField.status === "saving") return Promise.resolve(false);
+		return this.accountsField.run(() => this.update(crewmate, { engine: engineWith(crewmate, { accounts: ids }) }));
 	}
 
 	/** Whether the crewmate's tasks carry on the last conversation or each start their own (`crewmate_update {session}`). */

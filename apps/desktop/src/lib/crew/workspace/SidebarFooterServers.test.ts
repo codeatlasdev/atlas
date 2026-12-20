@@ -17,6 +17,7 @@ await uiKit.useRealKit(
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: SidebarFooter } = await import("./SidebarFooter.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { forgetRoles } = await import("#lib/crew/people/people.svelte.ts");
 
 const A = "ssh:atlas-crew@north";
 const B = "ssh:atlas-crew@south";
@@ -29,6 +30,7 @@ const item = (text) =>
 let done;
 let opened: string[];
 beforeEach(() => {
+	forgetRoles();
 	opened = [];
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }, srv(A, "atlas-crew@north")];
 });

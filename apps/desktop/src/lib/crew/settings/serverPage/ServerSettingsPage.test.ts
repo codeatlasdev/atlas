@@ -60,6 +60,7 @@ kit.toast.error = (m: string) => toasts.push(m);
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Page } = await import("./ServerSettingsPage.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { forgetRoles } = await import("#lib/crew/people/people.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
@@ -84,6 +85,7 @@ beforeEach(() => {
 	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
 });
 afterEach(() => {
+	forgetRoles();
 	// A read of a server that failed schedules its own retry on the store: it must not outlive the file.
 	crew.dispose();
 	memberList = {};

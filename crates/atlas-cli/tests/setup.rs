@@ -10,6 +10,11 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+use atlas_core::scaling::HANG;
+
+mod common;
+use common::output_within;
+
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
 struct Sandbox {
@@ -106,19 +111,21 @@ impl Sandbox {
             bin_dir.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        Command::new(BIN)
-            .args(args)
-            .current_dir(cwd)
-            .env("ATLAS_LANG", "en")
-            .env("HOME", &self.home)
-            .env("PI_CODING_AGENT_DIR", &self.agent)
-            .env("CLAUDE_CONFIG_DIR", &self.claude)
-            .env("CODEX_HOME", &self.codex)
-            .env("OMP_FAKE_LOG", &self.omp_log)
-            .env("OMP_FAKE_STATE", &self.omp_state)
-            .env("PATH", path)
-            .output()
-            .unwrap()
+        output_within(
+            Command::new(BIN)
+                .args(args)
+                .current_dir(cwd)
+                .env("ATLAS_LANG", "en")
+                .env("HOME", &self.home)
+                .env("PI_CODING_AGENT_DIR", &self.agent)
+                .env("CLAUDE_CONFIG_DIR", &self.claude)
+                .env("CODEX_HOME", &self.codex)
+                .env("OMP_FAKE_LOG", &self.omp_log)
+                .env("OMP_FAKE_STATE", &self.omp_state)
+                .env("PATH", path),
+            &format!("atlas {}", args.join(" ")),
+            HANG,
+        )
     }
 
     /// Run `atlas hook <harness> <event>` with `stdin`; returns (exit ok, stdout, stderr).

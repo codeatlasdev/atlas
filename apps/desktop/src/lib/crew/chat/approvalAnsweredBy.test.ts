@@ -34,7 +34,7 @@ describe("what hostd says about a call somebody answered", () => {
 	test("another person's answer becomes the line the card keeps", () => {
 		expect(answeredByOther(event)).toEqual({
 			req: "req-1",
-			answer: { allow: true, scope: "once", at: 1772452800 * 1000, by: "Ana" },
+			answer: { allow: true, scope: "once", at: 1772452800 * 1000, by: "Ana", device: "telegram" },
 		});
 	});
 
@@ -82,7 +82,7 @@ describe("the line a call keeps in the thread once another person answered it", 
 			flushSync(() =>
 				mount(ApprovalRow, {
 					target,
-					props: { tool: "Bash", decision: "allow", source: "person", at: answered.at, by },
+					props: { tool: "Bash", decision: "allow", source: "person", at: answered.at, by, device: answered.device },
 				}),
 			);
 		const app = row(answered.by);

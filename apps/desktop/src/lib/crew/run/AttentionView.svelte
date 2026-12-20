@@ -10,7 +10,7 @@
 	import { Button, SegmentedControl, Skeleton } from "@codeatlasdev/ui";
 	import { clock } from "#lib/clock.svelte.ts";
 	import { ageMs, hasOwners, mineOf } from "#lib/crew/attention.ts";
-	import { roleOn, sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { loadSharedPeople, roleOn, sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
@@ -31,11 +31,11 @@
 	const owned = $derived(hasOwners(all.map((x) => x.entry)));
 	const hosts = $derived([...new Set(all.filter((x) => x.entry.forMember !== undefined).map((x) => x.hostKey))]);
 	$effect(() => {
-		for (const h of hosts) void sharedPeople(h).load();
+		for (const h of hosts) void loadSharedPeople(h);
 	});
 	let picked = $state<"mine" | "everyone" | undefined>();
 	const scope = $derived(picked ?? (hosts.some((h) => roleOn(h) === "operator") ? "mine" : "everyone"));
-	const meOf = (hostKey: string) => sharedPeople(hostKey).people?.me;
+	const meOf = (hostKey: string) => sharedPeople(hostKey)?.people?.me;
 	const entries = $derived(
 		owned && scope === "mine" ? all.filter((x) => mineOf([x.entry], meOf(x.hostKey)).length > 0) : all,
 	);
@@ -112,7 +112,7 @@
 								<span class="who">{entry.crewmateName}</span>
 								<span class="what">{attentionTitle(entry)}</span>
 								<span class="means">
-									{[answerMeaning(entry), whoLine(entry, sharedPeople(hostKey).people, scope === "everyone")]
+									{[answerMeaning(entry), whoLine(entry, sharedPeople(hostKey)?.people, scope === "everyone")]
 										.filter(Boolean)
 										.join(" · ")}
 								</span>

@@ -25,7 +25,7 @@
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
 	import { isShared } from "#lib/crew/chat/authors.ts";
 	import { roomPresence } from "#lib/crew/chat/presence.svelte.ts";
-	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { loadSharedPeople, sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -111,11 +111,11 @@
 	// others see a face in their header (and "typing" while a message is written). One person: nothing changes, nothing is sent.
 	$effect(() => {
 		const key = hostKey;
-		untrack(() => void sharedPeople(key).load());
+		untrack(() => void loadSharedPeople(key));
 	});
 	$effect(() => {
 		const c = crewmate;
-		const shared = isShared(sharedPeople(hostKey).people);
+		const shared = isShared(sharedPeople(hostKey)?.people);
 		if (!c || !shared || c.setup_step) return;
 		return untrack(() => roomPresence.open(hostKey, c.id));
 	});

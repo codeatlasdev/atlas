@@ -24,7 +24,13 @@
 
 {#if others_.length}
 	<div class="here" role="status">
-		<AvatarGroup size="xs" max={3} label={label} items={others_.map((p) => ({ name: nameOf(p) }))} />
+		<AvatarGroup
+			size="xs"
+			max={3}
+			label={label}
+			items={others_.map((p) => ({ name: nameOf(p) }))}
+			style="--ca-avatar-group-overlap: 0px; --ca-avatar-group-ring: transparent; gap: 2px"
+		/>
 		<span class="line" class:typing={typing !== ""}>{typing || label}</span>
 	</div>
 {/if}

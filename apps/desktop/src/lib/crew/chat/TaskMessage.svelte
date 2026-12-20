@@ -61,7 +61,7 @@
 	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
 
 	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
-	const people = $derived(sharedPeople(hostKey).people);
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const shared = $derived(isShared(people));
 	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
 	const lookup = $derived(

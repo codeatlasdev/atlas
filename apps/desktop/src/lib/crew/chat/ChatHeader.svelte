@@ -67,7 +67,7 @@
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	/** Who else has this chat open (#1316): only on a server with several people. */
-	const people = $derived(sharedPeople(hostKey).people);
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const here = $derived(isShared(people) ? (roomPresence.rooms[crewmate.id] ?? []) : []);
 
 	// The face answers the send within a moment: the crewmate's send signal goes up (its sidebar row nods too), and when

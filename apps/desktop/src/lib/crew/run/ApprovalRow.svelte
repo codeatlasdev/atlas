@@ -16,6 +16,7 @@
 		source,
 		at,
 		by,
+		device,
 	}: {
 		tool: string;
 		/** `allow`, `deny` or `timeout`. */

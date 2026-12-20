@@ -40,7 +40,7 @@
 	const grouped = $derived(groupTasks(tasks));
 	const pending = $derived(chat.pending);
 	/** On a server with several people a message on its way is yours: the thread names it, as it will once it is a task. */
-	const people = $derived(sharedPeople(hostKey).people);
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const me = $derived(
 		people && isShared(people)
 			? { kind: "member" as const, id: people.me, name: people.members.find((x) => x.id === people.me)?.name ?? "" }

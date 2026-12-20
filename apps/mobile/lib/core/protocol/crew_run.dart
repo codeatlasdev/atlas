@@ -4,6 +4,8 @@
 /// (`testdata/crew/crew_run_*.json`, `crew_attention_*.json`).
 library;
 
+import 'package:atlas_mobile/core/protocol/crew_author.dart';
+
 /// The capability a crew server reports in `info.caps` when it pushes run events and lists what needs a person.
 const runEventsCap = 'crew_run_events';
 
@@ -362,6 +364,8 @@ class AttentionEntry {
     this.actionKind,
     this.tool,
     this.errorCode,
+    this.forMember,
+    this.askedBy,
   });
 
   final String id;
@@ -384,6 +388,10 @@ class AttentionEntry {
   final String? errorCode;
   final AttentionAnswer answer;
 
+  /// On a server with members (#1316): the member it is for, who answers it (`for`), and who asked for the work.
+  final String? forMember;
+  final CrewAuthor? askedBy;
+
   factory AttentionEntry.fromJson(Map<String, dynamic> j) => AttentionEntry(
     id: j['id'] as String? ?? '',
     kind: AttentionKind.values.firstWhere(
@@ -399,6 +407,8 @@ class AttentionEntry {
     ageS: (j['age_s'] as num?)?.toInt() ?? 0,
     errorCode: j['error_code'] as String?,
     answer: AttentionAnswer.fromJson(j['answer']),
+    forMember: j['for'] as String?,
+    askedBy: CrewAuthor.tryParse(j['asked_by']),
   );
 
   /// How long it has waited at [now], counting from [readAt], when the list was read.

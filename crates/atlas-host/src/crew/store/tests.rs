@@ -208,6 +208,7 @@ fn a_runner_snapshot_never_erases_what_hook_routes_recorded() {
                 options: vec![],
                 allow_text: true,
                 answered: None,
+                answered_by: None,
                 member: None,
             });
             Ok(())

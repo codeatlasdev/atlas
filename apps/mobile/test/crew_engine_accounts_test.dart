@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
@@ -59,7 +60,14 @@ class _Server implements Transport {
           'data': {'proto': kAppProto},
         };
       case 'crew_engine_status':
-        reply = {'ok': true, 'data': _fx()['status']};
+        // The fixture's hold ends in 2025: the card judges it against the clock, so the hold ends in half an hour from now.
+        final until = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 1800;
+        reply = {
+          'ok': true,
+          'data': jsonDecode(
+            jsonEncode(_fx()['status']).replaceAll('1760001800', '$until'),
+          ),
+        };
       case 'crew_engine_account_add' when refuseAdd:
         final k = _fx()['key_refused'] as Map;
         reply = {
@@ -108,6 +116,7 @@ CrewmateEntry _crewmate({List<String>? accounts}) => CrewmateEntry.fromJson({
 });
 
 void main() {
+  setUpAll(() => initializeDateFormatting('en'));
   group('the contract: what a real hostd answered', () {
     final claude = parseEngineStatus(_fx()['status'] as Map<String, dynamic>)
         .singleWhere((e) => e.engine == 'claude');

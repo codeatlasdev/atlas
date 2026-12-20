@@ -11,6 +11,7 @@ import 'package:atlas_mobile/core/ui/attention_card.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
+import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
@@ -164,9 +165,27 @@ class CrewmateAnsweredApprovalBubble extends StatelessWidget {
           ],
           const SizedBox(height: Space.sm),
           Text(
-            answered.allow
-                ? l.mobile_crew_approval_resolved_allow(answered.name, time)
-                : l.mobile_crew_approval_resolved_deny(answered.name, time),
+            answered.device == null
+                ? (answered.allow
+                      ? l.mobile_crew_approval_resolved_allow(
+                          answered.name,
+                          time,
+                        )
+                      : l.mobile_crew_approval_resolved_deny(
+                          answered.name,
+                          time,
+                        ))
+                : (answered.allow
+                      ? l.mobile_crew_people_resolved_allow(
+                          answered.name,
+                          time,
+                          deviceName(l, answered.device!),
+                        )
+                      : l.mobile_crew_people_resolved_deny(
+                          answered.name,
+                          time,
+                          deviceName(l, answered.device!),
+                        )),
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),

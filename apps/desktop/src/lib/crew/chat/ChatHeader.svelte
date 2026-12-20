@@ -23,6 +23,10 @@
 	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { isShared } from "./authors.ts";
+	import PresenceFaces from "./PresenceFaces.svelte";
+	import { roomPresence } from "./presence.svelte.ts";
 	import { fmtElapsed } from "./taskView.ts";
 	import { taskHasTerminal } from "./taskOutcome.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -62,6 +66,9 @@
 	}: Props = $props();
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
+	/** Who else has this chat open (#1316): only on a server with several people. */
+	const people = $derived(sharedPeople(hostKey)?.people ?? null);
+	const here = $derived(isShared(people) ? (roomPresence.rooms[crewmate.id] ?? []) : []);
 
 	// The face answers the send within a moment: the crewmate's send signal goes up (its sidebar row nods too), and when
 	// it began is kept to tell a slow start.
@@ -124,6 +131,8 @@
 				</span>
 			</span>
 		</button>
+		<!-- Who else is here sits on the free side of the centred name, cut to the room beside it. -->
+		<div class="header-left"><PresenceFaces {here} {people} /></div>
 		<div class="header-right">
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
@@ -226,6 +235,17 @@
 		margin-left: 6px;
 		padding-left: 8px;
 		border-left: 0.5px solid var(--ca-outline-subtle);
+	}
+	.header-left {
+		position: absolute;
+		left: 12px;
+		top: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		max-width: calc(50% - 150px);
+		overflow: hidden;
 	}
 	.header-right {
 		position: absolute;

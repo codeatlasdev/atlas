@@ -375,6 +375,9 @@ pub struct AskRequest {
     pub allow_text: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<AskAnswer>,
+    /// Who answered it, and from where (`crew::author`, #1316): set with `answered`, on a server with members.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<super::routing::Answered>,
     /// The member the question is for (`ask_user {member}`, #1315), by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<String>,
@@ -858,6 +861,13 @@ pub struct Task {
     /// the `Co-authored-by` trailers of the commits the crewmate makes (`members::credit`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steered_by: Vec<String>,
+    /// Who wrote the prompt, with the name they had (`crew::author`, #1316): set where the task is made, on a server with
+    /// members, and never changed. Absent when no person made it, or the server has no member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<super::author::Author>,
+    /// Who picked or typed `answer` (the card's `choose` or `input`), and from where. It lives with `answer`: a new card clears both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_by: Option<super::routing::Answered>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -988,6 +998,8 @@ impl Task {
             waiting_since: None,
             creator: None,
             steered_by: vec![],
+            author: None,
+            answer_by: None,
         }
     }
 }

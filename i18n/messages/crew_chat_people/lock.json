@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "crew_chat_people_answered_allow": "4c74b357c850",
+    "crew_chat_people_answered_deny": "2a3e94cf1139",
+    "crew_chat_people_author_asked_by": "2dcc62981834",
+    "crew_chat_people_author_via": "0a9837734e03",
+    "crew_chat_people_author_you": "b292bba7a2bf",
+    "crew_chat_people_device_desktop": "4cc4afc5c8a0",
+    "crew_chat_people_device_phone": "d5511d58ae89",
+    "crew_chat_people_device_telegram": "db12de10a303",
+    "crew_chat_people_filter_everyone": "6c9e38749867",
+    "crew_chat_people_filter_label": "827e0c6ac993",
+    "crew_chat_people_filter_mine": "a0b7adfdfdec",
+    "crew_chat_people_filter_mine_empty": "938d961d42fe",
+    "crew_chat_people_filter_mine_empty_hint": "f383208d5d47",
+    "crew_chat_people_for": "24437c9ecf05",
+    "crew_chat_people_here_many": "bbd16bf49284",
+    "crew_chat_people_here_one": "8fa7afcc41ae",
+    "crew_chat_people_here_two": "e28da3a8711a",
+    "crew_chat_people_typing_many": "8e678cb2cbf9",
+    "crew_chat_people_typing_one": "14145a830992",
+    "crew_chat_people_typing_two": "85f10fd56fe9"
+  }
+}

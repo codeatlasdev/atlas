@@ -33,6 +33,10 @@ import 'package:atlas_mobile/core/voice/read_aloud.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/features/crew/chat/measured_height.dart';
+import 'package:atlas_mobile/features/crew/chat/presence.dart';
+import 'package:atlas_mobile/features/crew/chat/presence_row.dart';
+import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/composer.dart';
@@ -70,7 +74,8 @@ class CrewmateChatScreen extends ConsumerStatefulWidget {
 }
 
 class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
-  static const _workingRow = 40.0;
+  /// The composer's height as laid out, safe area and all: at the largest text sizes it is more than twice its usual 68 dp.
+  double? _composerHeight;
 
   /// The header's row: back, who you talk to, stop (below the status bar).
   static const _headerRow = 64.0;
@@ -91,6 +96,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   }
 
   final _msg = TextEditingController();
+
+  /// This phone's chat, said to hostd while it is open, and who else is in it (#1316).
+  late final ChatPresence _presence;
+  List<Here> _here = const [];
   bool _sending = false;
   final Set<String> _expanded = {};
 
@@ -155,6 +164,32 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       final text = _spokenReplies.observe(next.requireValue);
       if (text.isNotEmpty && ref.read(readAloudProvider)) _speak(text);
     });
+    _presence = ChatPresence(
+      crewmateId: widget.crewmateId,
+      call: (args) async {
+        final mux = await requireMuxOf(ref, widget.device);
+        final resp = await mux.call('crew_presence_set', args);
+        if (resp['ok'] != true) {
+          throw StateError(resp['error'] as String? ?? 'the server refused');
+        }
+        return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+      },
+      onPeople: (people) {
+        if (mounted) setState(() => _here = people);
+      },
+    );
+    // Only a server with several people has anyone to show: one person's chat tells hostd nothing.
+    ref.listenManual(crewPeopleProvider(widget.device), fireImmediately: true, (
+      _,
+      next,
+    ) {
+      if (next.value?.shared == true) _presence.open();
+    });
+    _msg.addListener(
+      () => _msg.text.trim().isEmpty
+          ? _presence.stoppedTyping()
+          : _presence.typing(),
+    );
     if (widget.scrollToTaskId != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToTask(widget.scrollToTaskId!),
@@ -165,6 +200,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   @override
   void dispose() {
     _arrivedTimer?.cancel();
+    _presence.close();
     _msg.dispose();
     _reader.dispose();
     super.dispose();
@@ -374,6 +410,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     // approval changes the crewmate row (its pending approval), so the list reloads.
     ref.listen(devicePushEventsProvider(widget.device), (_, next) {
       next.whenData((ev) {
+        final here = presencePush(ev, widget.crewmateId);
+        if (here != null) setState(() => _here = here);
         if (ev['ev'] == 'agent_approval_done') {
           ref.invalidate(crewProvider(widget.device));
           final answered = ApprovalAnswered.tryParse(ev);
@@ -389,6 +427,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       });
     });
 
+    final people = ref.watch(crewPeopleProvider(widget.device)).value;
     final readAloud = ref.watch(readAloudProvider);
     final speech = ref.watch(speechControllerProvider);
     final canSpeak =
@@ -641,12 +680,15 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
 
                       Space.md,
                       // Room for the composer floating over the end of the thread.
-                      // The working row's 40 dp is always reserved: it shows up and goes away without the
+                      // The working row's height is always reserved: it shows up and goes away without the
                       // thread moving under the reader.
                       Space.sm +
-                          68 +
-                          MediaQuery.paddingOf(context).bottom +
-                          _workingRow,
+                          (_composerHeight ??
+                              68 + MediaQuery.paddingOf(context).bottom) +
+                          workingRowHeight(context) +
+                          ((people?.shared ?? false)
+                              ? presenceRowHeight(context)
+                              : 0),
                     ),
                     itemCount: shown.length,
                     itemBuilder: (_, i) {
@@ -679,6 +721,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         crewmateName: crewmateName,
                         recent: i < 5,
                         crewmates: crewData?.crewmates ?? const [],
+                        people: people,
                         onAnswer: isApprovalTask
                             ? (d) => _approve(pa, d)
                             : null,
@@ -756,6 +799,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         ),
                       ),
 
+                    if (people?.shared ?? false)
+                      PresenceRow(
+                        others: othersOf(_here, people!.me),
+                        people: people,
+                      ),
                     AnimatedSwitcher(
                       duration: Motion.normal,
                       transitionBuilder: (child, a) => SizeTransition(
@@ -779,21 +827,24 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                     SpeakingIndicator(speech: speech),
 
                     // ── composer ──────────────────────────────────────────────────
-                    ChatComposer(
-                      controller: _msg,
-                      sending: _sending,
-                      online: online,
-                      queued: queued,
-                      voice: voiceOn,
-                      enabled: !(crewmate?.isArchived ?? false),
-                      hint: switch (crewmate?.status) {
-                        'archived' =>
-                          context.l10n.mobile_crew_status_composer_archived,
-                        'paused' =>
-                          context.l10n.mobile_crew_status_composer_paused,
-                        _ => null,
-                      },
-                      onSend: _send,
+                    MeasuredHeight(
+                      onHeight: (h) => setState(() => _composerHeight = h),
+                      child: ChatComposer(
+                        controller: _msg,
+                        sending: _sending,
+                        online: online,
+                        queued: queued,
+                        voice: voiceOn,
+                        enabled: !(crewmate?.isArchived ?? false),
+                        hint: switch (crewmate?.status) {
+                          'archived' =>
+                            context.l10n.mobile_crew_status_composer_archived,
+                          'paused' =>
+                            context.l10n.mobile_crew_status_composer_paused,
+                          _ => null,
+                        },
+                        onSend: _send,
+                      ),
                     ),
                   ],
                 ),

@@ -187,3 +187,18 @@ export class PeopleStore {
 		return this.act(id, () => revokeInvite(this.hostKey, id));
 	}
 }
+
+/** One store of the people of each server for the screens that only read it (the chat names authors by it). */
+const shared = new Map<string, PeopleStore>();
+
+/** The people of `hostKey`, read once and kept; a screen that needs them fresh calls `load()`. */
+export function sharedPeople(hostKey: string): PeopleStore {
+	let store = shared.get(hostKey);
+	if (!store) shared.set(hostKey, (store = new PeopleStore(hostKey)));
+	return store;
+}
+
+/** Forget the shared stores (a test that read one must not leave it to the next file). */
+export function forgetSharedPeople(): void {
+	shared.clear();
+}

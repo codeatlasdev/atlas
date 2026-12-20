@@ -23,6 +23,10 @@
 	import CrewmateMore from "#lib/crew/workspace/CrewmateMore.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import { isShared } from "./authors.ts";
+	import PresenceFaces from "./PresenceFaces.svelte";
+	import { roomPresence } from "./presence.svelte.ts";
 	import { fmtElapsed } from "./taskView.ts";
 	import { taskHasTerminal } from "./taskOutcome.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -62,6 +66,9 @@
 	}: Props = $props();
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
+	/** Who else has this chat open (#1316): only on a server with several people. */
+	const people = $derived(sharedPeople(hostKey).people);
+	const here = $derived(isShared(people) ? (roomPresence.rooms[crewmate.id] ?? []) : []);
 
 	// The face answers the send within a moment: the crewmate's send signal goes up (its sidebar row nods too), and when
 	// it began is kept to tell a slow start.
@@ -125,6 +132,7 @@
 			</span>
 		</button>
 		<div class="header-right">
+			<PresenceFaces {here} {people} />
 			<!-- Shown only while there is a task to watch or stop. -->
 			{#if crewmate.running_task}
 				<!-- A headless engine has no terminal at all (no button); a terminal task that has not started its pty yet says so. -->

@@ -248,6 +248,10 @@ mod locate;
 #[cfg(unix)]
 mod members;
 #[cfg(unix)]
+mod presence;
+#[cfg(unix)]
+mod authors;
+#[cfg(unix)]
 mod memory_archive;
 #[cfg(unix)]
 mod mobile_payloads;

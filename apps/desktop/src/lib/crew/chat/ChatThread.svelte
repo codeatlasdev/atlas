@@ -11,6 +11,9 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { groupTasks } from "#lib/crew/crewLogic.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
+	import AuthorLine from "./AuthorLine.svelte";
+	import { isShared } from "./authors.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import FirstTasks from "./FirstTasks.svelte";
 	import TaskMessage from "./TaskMessage.svelte";
@@ -36,6 +39,13 @@
 
 	const grouped = $derived(groupTasks(tasks));
 	const pending = $derived(chat.pending);
+	/** On a server with several people a message on its way is yours: the thread names it, as it will once it is a task. */
+	const people = $derived(sharedPeople(hostKey).people);
+	const me = $derived(
+		people && isShared(people)
+			? { kind: "member" as const, id: people.me, name: people.members.find((x) => x.id === people.me)?.name ?? "" }
+			: null,
+	);
 
 	// The thread loads after the chat opens (CrewmateView), so the tasks that arrived first had no list to follow.
 	onMount(() => chat.followBottom(true));
@@ -91,6 +101,7 @@
 			{/each}
 			{#each pending as p (p.id)}
 				<div class="msg-out pending-send" data-pending={p.state}>
+					{#if me}<AuthorLine author={me} {people} />{/if}
 					<div class="bubble out ca-selectable" class:sending={p.state === "sending"}>{p.prompt}</div>
 					{#if p.images > 0}
 						<div class="msg-meta">{m.crew_conv_images({ count: p.images })}</div>

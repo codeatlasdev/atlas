@@ -44,6 +44,8 @@ pub(crate) enum CrewEvent {
     KnowledgeChanged,
     /// Someone joined with an invite (`crew::members::invites`): clients list the people and the pending invites again.
     MemberJoined,
+    /// Who has a crewmate's chat open or is typing in it changed (`crew::presence`).
+    CrewPresence,
 }
 
 impl CrewEvent {
@@ -63,6 +65,7 @@ impl CrewEvent {
             Self::CrewResync => "crew_resync",
             Self::KnowledgeChanged => "knowledge_changed",
             Self::MemberJoined => "member_joined",
+            Self::CrewPresence => "crew_presence",
         }
     }
 
@@ -82,6 +85,7 @@ impl CrewEvent {
             "crew_resync" => Self::CrewResync,
             "knowledge_changed" => Self::KnowledgeChanged,
             "member_joined" => Self::MemberJoined,
+            "crew_presence" => Self::CrewPresence,
             _ => return None,
         })
     }
@@ -119,6 +123,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::KnowledgeChanged => Some(Scope::Read),
         // Who joined and as what: the operators and the owner hear it, a viewer's phone does not (its ceiling is `read`).
         CrewEvent::MemberJoined => Some(Scope::Act),
+        // Who is looking at which crewmate and who is typing: names and a flag, nothing of a task. A viewer's phone sees it.
+        CrewEvent::CrewPresence => Some(Scope::Read),
     }
 }
 
@@ -162,6 +168,12 @@ pub(crate) fn knowledge_changed(scope: &str, id: &str) -> String {
 /// `{"ev":"member_joined","member":{id,name,role}}`: a person redeemed an invite.
 pub(crate) fn member_joined(m: &crate::crew::members::Member) -> String {
     json!({"ev": CrewEvent::MemberJoined.name(), "member": {"id": m.id, "name": m.name, "role": m.role}}).to_string()
+}
+
+/// `{"ev":"crew_presence","crewmate_id":…,"people":[{id,name,device,typing}]}`: everyone who has this crewmate's chat open now
+/// (empty when the last one left).
+pub(crate) fn presence(crewmate_id: &str, people: &[crate::crew::presence::Person]) -> String {
+    json!({"ev": CrewEvent::CrewPresence.name(), "crewmate_id": crewmate_id, "people": people}).to_string()
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
@@ -209,7 +221,8 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::CapabilityChanged
         | CrewEvent::CrewEngineAuth
         | CrewEvent::KnowledgeChanged
-        | CrewEvent::MemberJoined => None,
+        | CrewEvent::MemberJoined
+        | CrewEvent::CrewPresence => None,
     }
 }
 

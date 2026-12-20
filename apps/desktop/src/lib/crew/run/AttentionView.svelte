@@ -7,16 +7,17 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { ChevronRight } from "@lucide/svelte";
-	import { Button, Skeleton } from "@codeatlasdev/ui";
+	import { Button, SegmentedControl, Skeleton } from "@codeatlasdev/ui";
 	import { clock } from "#lib/clock.svelte.ts";
-	import { ageMs } from "#lib/crew/attention.ts";
+	import { ageMs, hasOwners, mineOf } from "#lib/crew/attention.ts";
+	import { roleOn, sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
 	import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { fmtElapsed } from "../chat/taskView.ts";
-	import { answerMeaning, attentionTitle } from "./attentionText.ts";
+	import { answerMeaning, attentionTitle, whoLine } from "./attentionText.ts";
 
 	onMount(() => void crew.loadAttention());
 
@@ -24,7 +25,20 @@
 	let now = $state(Date.now());
 	$effect(() => clock.every(30_000, () => (now = Date.now())));
 
-	const entries = $derived(crew.attentionEntries);
+	const all = $derived(crew.attentionEntries);
+	// On a server with members every entry says whose it is (#1316): Mine is what only this person's answer settles, Everyone what
+	// waits for any member. An operator starts on Mine; the owner, who is the last to be asked, on Everyone.
+	const owned = $derived(hasOwners(all.map((x) => x.entry)));
+	const hosts = $derived([...new Set(all.filter((x) => x.entry.forMember !== undefined).map((x) => x.hostKey))]);
+	$effect(() => {
+		for (const h of hosts) void sharedPeople(h).load();
+	});
+	let picked = $state<"mine" | "everyone" | undefined>();
+	const scope = $derived(picked ?? (hosts.some((h) => roleOn(h) === "operator") ? "mine" : "everyone"));
+	const meOf = (hostKey: string) => sharedPeople(hostKey).people?.me;
+	const entries = $derived(
+		owned && scope === "mine" ? all.filter((x) => mineOf([x.entry], meOf(x.hostKey)).length > 0) : all,
+	);
 	const supported = $derived(crew.servers.some((h) => h.runCap));
 	const error = $derived(crew.attentionError);
 	/** Nothing was read yet from any server that has the list. */
@@ -38,6 +52,20 @@
 <section class="attention" aria-labelledby="attention-title">
 	<ViewHeader>
 		{#snippet start()}<h2 id="attention-title">{m.crew_chat_header_needs_you()}</h2>{/snippet}
+		{#snippet end()}
+			{#if owned}
+				<SegmentedControl
+					size="sm"
+					aria-label={m.crew_chat_people_filter_label()}
+					value={scope}
+					items={[
+						{ value: "mine", label: m.crew_chat_people_filter_mine() },
+						{ value: "everyone", label: m.crew_chat_people_filter_everyone() },
+					]}
+					onchange={(v) => (picked = v)}
+				/>
+			{/if}
+		{/snippet}
 	</ViewHeader>
 	<div class="body">
 		{#if error && entries.length === 0}
@@ -55,8 +83,13 @@
 			</ul>
 		{:else if entries.length === 0}
 			<div class="state" role="status">
-				<p class="empty">{m.crew_run_attention_empty()}</p>
-				<p class="hint">{m.crew_run_attention_empty_hint()}</p>
+				{#if owned && scope === "mine"}
+					<p class="empty">{m.crew_chat_people_filter_mine_empty()}</p>
+					<p class="hint">{m.crew_chat_people_filter_mine_empty_hint()}</p>
+				{:else}
+					<p class="empty">{m.crew_run_attention_empty()}</p>
+					<p class="hint">{m.crew_run_attention_empty_hint()}</p>
+				{/if}
 			</div>
 		{:else}
 			{#if error}
@@ -78,7 +111,11 @@
 							>
 								<span class="who">{entry.crewmateName}</span>
 								<span class="what">{attentionTitle(entry)}</span>
-								<span class="means">{answerMeaning(entry) ?? ""}</span>
+								<span class="means">
+									{[answerMeaning(entry), whoLine(entry, sharedPeople(hostKey).people, scope === "everyone")]
+										.filter(Boolean)
+										.join(" · ")}
+								</span>
 								<span class="age">
 									{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, now)) })}
 								</span>

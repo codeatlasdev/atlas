@@ -1,0 +1,42 @@
+{
+  "action": {
+    "kind": "choose",
+    "options": [
+      "A",
+      "B"
+    ],
+    "question": "Which?"
+  },
+  "answer": "A",
+  "answer_by": {
+    "at": 1772452800,
+    "device": "desktop",
+    "member": "m-bo",
+    "name": "Bo"
+  },
+  "author": {
+    "id": "m-ana",
+    "kind": "member",
+    "name": "Ana"
+  },
+  "creator": {
+    "device": "phone:node-a",
+    "id": "m-ana",
+    "kind": "person"
+  },
+  "finished_at": 1772452800,
+  "id": "t1",
+  "pane": "crew:4f3f593e-a793-c4ab-5df0-2abac6cd0c2c:69be2405-d94b-6b6d-4b26-545a8baf82c7",
+  "prompt": "pick",
+  "reply": "went with it",
+  "source": "phone",
+  "spoken": "went with it",
+  "started_at": 1772452800,
+  "state": "done",
+  "steered_by": [
+    "m-ana",
+    "m-bo"
+  ],
+  "summarized": false,
+  "ts": 1772452800
+}

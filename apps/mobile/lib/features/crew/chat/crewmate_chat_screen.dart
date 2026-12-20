@@ -33,6 +33,9 @@ import 'package:atlas_mobile/core/voice/read_aloud.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/features/crew/chat/presence.dart';
+import 'package:atlas_mobile/features/crew/chat/presence_row.dart';
+import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/composer.dart';
@@ -91,6 +94,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   }
 
   final _msg = TextEditingController();
+
+  /// This phone's chat, said to hostd while it is open, and who else is in it (#1316).
+  late final ChatPresence _presence;
+  List<Here> _here = const [];
   bool _sending = false;
   final Set<String> _expanded = {};
 
@@ -155,6 +162,32 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       final text = _spokenReplies.observe(next.requireValue);
       if (text.isNotEmpty && ref.read(readAloudProvider)) _speak(text);
     });
+    _presence = ChatPresence(
+      crewmateId: widget.crewmateId,
+      call: (args) async {
+        final mux = await requireMuxOf(ref, widget.device);
+        final resp = await mux.call('crew_presence_set', args);
+        if (resp['ok'] != true) {
+          throw StateError(resp['error'] as String? ?? 'the server refused');
+        }
+        return (resp['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+      },
+      onPeople: (people) {
+        if (mounted) setState(() => _here = people);
+      },
+    );
+    // Only a server with several people has anyone to show: one person's chat tells hostd nothing.
+    ref.listenManual(crewPeopleProvider(widget.device), fireImmediately: true, (
+      _,
+      next,
+    ) {
+      if (next.value?.shared == true) _presence.open();
+    });
+    _msg.addListener(
+      () => _msg.text.trim().isEmpty
+          ? _presence.stoppedTyping()
+          : _presence.typing(),
+    );
     if (widget.scrollToTaskId != null) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _scrollToTask(widget.scrollToTaskId!),
@@ -165,6 +198,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   @override
   void dispose() {
     _arrivedTimer?.cancel();
+    _presence.close();
     _msg.dispose();
     _reader.dispose();
     super.dispose();
@@ -374,6 +408,8 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     // approval changes the crewmate row (its pending approval), so the list reloads.
     ref.listen(devicePushEventsProvider(widget.device), (_, next) {
       next.whenData((ev) {
+        final here = presencePush(ev, widget.crewmateId);
+        if (here != null) setState(() => _here = here);
         if (ev['ev'] == 'agent_approval_done') {
           ref.invalidate(crewProvider(widget.device));
           final answered = ApprovalAnswered.tryParse(ev);
@@ -389,6 +425,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       });
     });
 
+    final people = ref.watch(crewPeopleProvider(widget.device)).value;
     final readAloud = ref.watch(readAloudProvider);
     final speech = ref.watch(speechControllerProvider);
     final canSpeak =
@@ -679,6 +716,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         crewmateName: crewmateName,
                         recent: i < 5,
                         crewmates: crewData?.crewmates ?? const [],
+                        people: people,
                         onAnswer: isApprovalTask
                             ? (d) => _approve(pa, d)
                             : null,
@@ -756,6 +794,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         ),
                       ),
 
+                    if (people?.shared ?? false)
+                      PresenceRow(
+                        others: othersOf(_here, people!.me),
+                        people: people,
+                      ),
                     AnimatedSwitcher(
                       duration: Motion.normal,
                       transitionBuilder: (child, a) => SizeTransition(

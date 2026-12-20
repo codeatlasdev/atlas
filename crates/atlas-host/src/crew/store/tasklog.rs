@@ -316,9 +316,11 @@ impl TaskLog {
             let mut counted = task.clone();
             counted.waited_s = waited_s;
             counted.waiting_since = waiting_since;
-            if let Some((creator, steered_by)) = people {
-                counted.creator = creator;
-                counted.steered_by = steered_by;
+            if let Some(p) = people {
+                counted.creator = p.creator;
+                counted.author = p.author;
+                counted.steered_by = p.steered_by;
+                counted.answer_by = p.answer_by;
             }
             serde_json::to_string(&counted)
         }
@@ -397,22 +399,41 @@ impl TaskLog {
     }
 }
 
-/// The people of `task` as the log keeps them: its creator is the one the log holds first and never another, and the members who
-/// steered it only ever grow, so no copy of the task, however stale, takes either back. `None` when `task` already says both.
-fn people(
-    stored: Option<&Task>,
-    task: &Task,
-) -> Option<(Option<crate::crew::actor::Actor>, Vec<String>)> {
+/// The people of `task` as the log keeps them.
+struct People {
+    creator: Option<crate::crew::actor::Actor>,
+    author: Option<crate::crew::author::Author>,
+    steered_by: Vec<String>,
+    answer_by: Option<crate::crew::routing::Answered>,
+}
+
+/// The people of `task` as the log keeps them: its creator and its author are the ones the log holds first and never another,
+/// the members who steered it only ever grow, and who picked its card's answer is written before the answer reaches the runner
+/// (which writes its own copy, without it): so no copy of the task, however stale, takes any of them back. `None` when `task`
+/// already says all of it.
+fn people(stored: Option<&Task>, task: &Task) -> Option<People> {
     let stored = stored?;
     let creator = match &stored.creator {
         Some(c) if task.creator.as_ref() != Some(c) => Some(c.clone()),
         _ => task.creator.clone(),
     };
+    let author = match &stored.author {
+        Some(a) if task.author.as_ref() != Some(a) => Some(a.clone()),
+        _ => task.author.clone(),
+    };
+    let answer_by = match (&task.answer, &task.answer_by, &stored.answer_by) {
+        (Some(_), None, Some(by)) => Some(by.clone()),
+        _ => task.answer_by.clone(),
+    };
     let missing = stored
         .steered_by
         .iter()
         .any(|id| !task.steered_by.contains(id));
-    if creator == task.creator && !missing {
+    if creator == task.creator
+        && author == task.author
+        && answer_by == task.answer_by
+        && !missing
+    {
         return None;
     }
     let mut steered_by = task.steered_by.clone();
@@ -421,5 +442,10 @@ fn people(
             steered_by.push(id.clone());
         }
     }
-    Some((creator, steered_by))
+    Some(People {
+        creator,
+        author,
+        steered_by,
+        answer_by,
+    })
 }

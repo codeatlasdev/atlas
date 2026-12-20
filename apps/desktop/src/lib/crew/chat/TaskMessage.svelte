@@ -26,8 +26,11 @@
 	import TaskTools from "#lib/crew/run/TaskTools.svelte";
 	import WorkedFold from "#lib/crew/run/WorkedFold.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import AskCard from "./AskCard.svelte";
+	import AuthorLine from "./AuthorLine.svelte";
+	import { answererAsAuthor, isShared } from "./authors.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import Foldable from "./Foldable.svelte";
 	import PartialReply from "./PartialReply.svelte";
@@ -57,6 +60,9 @@
 
 	let { task: t, crewmate, hostKey, chat, groupStart, now, triggerIcon: TrigIcon }: Props = $props();
 
+	/** The people of the server: a chat with more than one of them names who wrote each message (#1316). */
+	const people = $derived(sharedPeople(hostKey).people);
+	const shared = $derived(isShared(people));
 	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
 	const lookup = $derived(
 		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
@@ -239,6 +245,7 @@
 		</div>
 	{/if}
 	<div class="msg-out" in:msgOut>
+		{#if shared && t.author}<AuthorLine author={t.author} {people} asked />{/if}
 		<div class="bubble out ca-selectable">
 			<Foldable
 				open={chat.expandedResults.has(expandKey.prompt(t.id))}
@@ -296,6 +303,9 @@
 			</div>
 		{/if}
 		<div class="msg-out" in:msgOut>
+			{#if shared && t.answer_by}
+				<AuthorLine author={answererAsAuthor(t.answer_by)} {people} device={t.answer_by.device} />
+			{/if}
 			<div class="bubble out ca-selectable">{card.pick}</div>
 		</div>
 	{/if}
@@ -309,6 +319,9 @@
 			</div>
 		</div>
 		<div class="msg-out" in:msgOut>
+			{#if shared && ask.answered_by}
+				<AuthorLine author={answererAsAuthor(ask.answered_by)} {people} device={ask.answered_by.device} />
+			{/if}
 			<div class="bubble out ca-selectable">{answerText}</div>
 		</div>
 	{/if}
@@ -348,6 +361,7 @@
 						source="person"
 						at={answeredOf(req).at}
 						by={answeredOf(req).by}
+						device={answeredOf(req).device}
 					/>
 				{/each}
 				{#if waitingFor}

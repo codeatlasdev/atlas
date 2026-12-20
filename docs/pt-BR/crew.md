@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "68638c43955cf1ae73fcb868434c9f9fa043c90a"
+source_sha: "7479db0baa06abe7c54fad5063c80d436222f320"
 translation: machine
 ---
 
@@ -84,7 +84,7 @@ Rode `atlas crew status <ssh-target>` depois para conferir.
 | `atlas crew pause <ssh-target> [--port N]` | o kill switch: cancela toda tarefa em execução, segura as filas, ignora as automações. Roda `atlas hostd --crew-pause` no servidor como usuário crew ([Pausar e retomar](#pausar-e-retomar)) |
 | `atlas crew resume <ssh-target> [--port N]` | inicia as filas de novo (`atlas hostd --crew-resume`) |
 | `atlas crew secrets <ssh-target> list\|revoke\|restore\|mode [--crewmate ID\|--group ID] [NAME] [--to lease\|env] [--all] [--json] [--port N]` | a lista, a revogação, a restauração e a mudança de entrega dos segredos de um crew server pelo dono ([Segredos](#segredos)); nomes e estado, nunca um valor. `atlas crew secret get\|exec` é o lado do agente e é rodado por um agente dentro de uma tarefa |
-| `atlas crew members <ssh-target> [list\|roles\|add\|set\|remove\|assign\|link-telegram] [--json] [--port N]` | as pessoas de um crew server e seus papéis ([Membros e papéis](#membros-e-papéis)): `list` (padrão) mostra cada membro, o papel, a conta do GitHub e os dispositivos; `roles` o que cada papel pode e não pode, pela tabela do próprio servidor; `add <nome> --role operator\|viewer [--github LOGIN --github-id ID]`; `set <id> [--name N] [--role R] [--github LOGIN --github-id ID \| --no-github]`; `remove <id>`; `link-telegram <id>` imprime o código que o chat de um membro envia para se vincular; `assign <id> <node-id>` dá um dispositivo pareado a um membro (`owner` devolve ao dono). `--json` imprime a resposta do hostd |
+| `atlas crew members <ssh-target> [list\|roles\|presence\|add\|set\|remove\|assign\|link-telegram] [--json] [--port N]` | as pessoas de um crew server e seus papéis ([Membros e papéis](#membros-e-papéis)): `list` (padrão) mostra cada membro, o papel, a conta do GitHub e os dispositivos; `roles` o que cada papel pode e não pode, pela tabela do próprio servidor; `presence` quem está com o chat de qual crewmate aberto agora, em que dispositivo, e quem está digitando (`crew_presence`); `add <nome> --role operator\|viewer [--github LOGIN --github-id ID]`; `set <id> [--name N] [--role R] [--github LOGIN --github-id ID \| --no-github]`; `remove <id>`; `link-telegram <id>` imprime o código que o chat de um membro envia para se vincular; `assign <id> <node-id>` dá um dispositivo pareado a um membro (`owner` devolve ao dono). `--json` imprime a resposta do hostd |
 | `atlas crew logs <ssh-target> [-f] [--port N]` | últimas 200 linhas de `journalctl -u atlas-crew`; `-f` acompanha |
 | `atlas crew login <ssh-target> <agent> [--port N]` | abre `ssh -t <crew-user>@<host> <agent-binary>` (com o mesmo `PATH` que a verificação de engine do Desktop usa: `~/.local/bin`, `~/.bun/bin`, `~/.npm-global/bin`, então um agente instalado ali é encontrado) para você concluir o login do próprio agente. `<agent>` é `omp`, `claude`, `codex` ou `opencode`; antes, o comando imprime a linha de instalação desse agente |
 | `atlas crew pair <ssh-target> [--port N]` | pareia um celular direto com este crew server, de qualquer máquina que acesse o servidor por SSH: imprime um QR code, um código de 6 dígitos, o link e o ID do servidor (`atlas hostd --mobile-pair` como usuário crew; um código, 120 s); o Atlas Desktop entra com o mesmo convite ([Entrar em um crew server com código ou link](#entrar-em-um-crew-server-com-código-ou-link-sem-ssh)). O celular guarda o servidor na lista de computadores, então o crew funciona com o seu computador desligado ([Atlas Mobile](mobile.md#parear-um-crew-server-sem-nenhum-computador-no-meio)) |
@@ -303,7 +303,7 @@ Um crew server tem um dono. Uma equipe pode compartilhá-lo: um **membro** é um
 - **Remover um membro** revoga os dispositivos dele na hora (a conexão é fechada, o token de push é descartado); o que ele fez continua na auditoria com o id dele.
 - **Quem fez.** `actor.id` é o id do membro nos dispositivos dele (`owner` continua `owner`). Num servidor com membros, uma tarefa criada por `crewmate_task` registra seu `creator` (definido uma vez, nunca alterado) e `steered_by` (o criador e quem respondeu a uma pergunta ou a um card `choose` ou `input`, e quem conduziu a tarefa que ela continua); `task_queued`, `task_started` e `task_finished` levam o criador como `actor`, e `card_answered` e `ask_answered` nomeiam quem respondeu. `member_added`, `member_changed`, `member_removed` e `member_assigned` são linhas de auditoria do crew inteiro. A cadeia de auditoria não muda.
 - **Os pull requests os creditam** ([Autoria](#github-app)): cada membro que conduziu a tarefa e vinculou uma conta do GitHub ganha um trailer `Co-authored-by`; quem não tem conta não ganha, e a auditoria avisa uma vez (`co_author_skipped`) e o agente é instruído a não escrever um.
-- **Resultados, cards e Telegram por pessoa** estão em [Canais por pessoa](#canais-por-pessoa).
+- **Resultados, cards e Telegram por pessoa** estão em [Canais por pessoa](#canais-por-pessoa). **Quem escreveu o quê, quem respondeu de onde e quem está olhando** está em [Autores e presença num chat compartilhado](#autores-e-presença-num-chat-compartilhado).
 - Capacidade `crew_members`; `member_list` devolve as pessoas, os dispositivos e as tabelas `roles` e `abilities` que o hostd aplica, então uma tela escreve "pode" e "não pode" a partir da mesma fonte. `atlas crew members <ssh-target> roles` as imprime; `--json` em qualquer `atlas crew members` imprime a resposta do hostd intacta.
 - **Tela Pessoas.** A página do servidor no Atlas Desktop tem uma seção **Pessoas** depois de Visão geral, e o Atlas Mobile tem a mesma lista (Opções do crew, Pessoas). Ela mostra as iniciais, o nome, o papel, o login do GitHub (quem não tem recebe "sem trailer nos pull requests"), quando entrou, quem convidou e quando esteve ativo pela última vez, e embaixo os dispositivos (um celular, um Atlas Desktop por iroh) com quando cada um foi visto pela última vez e **Revogar dispositivo**. O dono também vê os convites pendentes (**Copiar link** gera um novo link para o convite, já que só um hash do token é guardado, então o anterior para de funcionar; **Revogar**), muda um papel (operator ou viewer, com uma confirmação que diz o que rebaixar tira) e remove uma pessoa do servidor no computador (o hostd recusa as duas coisas vindas de um celular). Um membro que não é o dono vê a lista só para leitura, com a própria entrada primeiro, pode devolver os próprios dispositivos e **Sair deste servidor**. Uma configuração que só o dono muda continua visível para os demais, desligada, com "Só o dono de <servidor> pode alterar isto."
 - Capacidade `crew_people` (junto com `crew_members`): `member_list` pode ser lido por qualquer membro (o dono vê todos os dispositivos, um membro vê as pessoas e só os próprios dispositivos, então o `devices` de uma pessoa fica ausente, não vazio, quando não é dela para ver) e ganha `me` (o id de quem perguntou), `last_active`, `named` (na entrada do dono: se deu um nome; senão "Dono" é um espaço reservado que cada tela escreve no próprio idioma) e `former`: o nome e o papel de cada pessoa removida ou que saiu, guardados em `members.json`, para que uma tarefa, uma resposta de card ou uma linha da auditoria que ainda leva o id dela possa dizer quem era. `member_leave` remove quem chamou e revoga todos os dispositivos dele; `member_device_revoke {node_id}` revoga um dispositivo (o dono: qualquer um; um membro: só os próprios, senão `crew.member.forbidden`). O dono não pode sair (`crew.member.owner_fixed`).
@@ -1369,6 +1369,36 @@ Num servidor com [membros](#membros-e-papéis) o hostd deixa de tratar todo cana
 - **Falar com uma pessoa.** `ask_user` aceita um `member` opcional (um nome ou um id); um nome que ninguém tem é recusado ao agente junto com os nomes que existem. Um resultado que menciona `@Luan` (o nome inteiro de um membro, em qualquer caixa) é avisado ao Luan também.
 
 Capacidade `crew_channels`. Escopo Mobile `read` para `member_prefs` e `member_prefs_set`; `crew_telegram_link {member}` é do dono, pelo computador.
+
+### Autores e presença num chat compartilhado
+
+Num servidor com [membros](#membros-e-papéis) o chat de um crewmate é uma conversa entre várias pessoas e o crewmate. Um servidor sem membros não registra nada do que segue e todo cliente desenha o chat como antes.
+
+**O registro de autor** (o contrato que o [#1317](https://github.com/codeatlasdev/atlas/issues/1317) preenche para pessoas de fora do crew). Toda mensagem que uma pessoa escreve e toda tarefa leva uma só forma:
+
+```json
+{"kind": "member" | "end_user", "id": "<string>", "name": "<string>", "via": "<nome do app>"}
+```
+
+| Campo | Significado |
+|---|---|
+| `kind` | `member`: alguém deste servidor (o dono incluído). `end_user`: uma pessoa de fora do crew que chegou a um crewmate por um app (AG-UI). Um cliente que não conhece um kind o lê como `member` |
+| `id` | o id de um membro (`owner`, ou `m-` e oito dígitos hex); o de um usuário final é o id que o app deu a ele, nunca o de um membro |
+| `name` | o nome que a pessoa tinha quando escreveu. Os clientes preferem o nome que o `member_list` tem agora (um membro renomeado aparece pelo novo, quem saiu por `former`) e usam este como reserva |
+| `via` | só `end_user`: o app (`Koatla`). Um cliente desenha um usuário final como `Eduardo (via Koatla)`, e `Eduardo` quando não há `via`. Nunca definido para um membro |
+
+- **Numa tarefa** (`crewmate_task`, `crewmate_tasks`, pushes `crewmate_task`): `author` é quem escreveu o prompt, definido onde a tarefa é criada e nunca alterado (o log de tarefas guarda o primeiro sobre qualquer cópia). Fica ausente para uma tarefa que nenhuma pessoa criou (um agendamento, um evento do GitHub) e num servidor sem membros. Hoje o hostd escreve `kind: "member"`.
+- **Quem respondeu, e de onde.** `answered_by` é `{member, name, at, device?, kind?, via?}`: `at` é segundos unix; `device` é `desktop` (o Atlas Desktop no computador ou pareado por iroh), `phone` ou `telegram`; `kind` e `via` só existem para um `end_user` (então `member` é o id dele). Aparece no push `agent_approval_done` de uma chamada que uma pessoa respondeu ([Canais por pessoa](#canais-por-pessoa)), em `ask.answered_by` de uma pergunta do agente e como `answer_by` numa tarefa cujo card `choose` ou `input` uma pessoa respondeu (`answer` é o que ela escolheu ou digitou). A recusa `crew.card.answered` leva os mesmos `member`, `name` e `at`. O Atlas desenha "Respondido por Luan · 14:02 · celular · Permitido"; um hostd de antes de `device` o omite e a linha é a de antes.
+- **Precisa de você** (`crew_attention`): cada entrada de um servidor com membros leva `for` (o membro que a responde: o que uma pergunta indica, senão quem criou a tarefa, senão `owner`) e `asked_by` (o `author` da tarefa). As telas Precisa de você do Desktop e do Mobile têm um filtro **Minhas / De todos** sobre `for`; Minhas é o padrão para um operador, De todos para o dono.
+
+**Presença e digitação passam pelo hostd**, nunca de cliente para cliente:
+
+| Comando | Resposta |
+|---|---|
+| `crew_presence_set {crewmate_id: string ou null, typing?: bool}` | `{people: [{id, name, device, typing}], heartbeat_s}`: quem está nesse chat agora. `null` diz que a conexão não tem chat aberto |
+| `crew_presence {}` | `{rooms: [{crewmate_id, people}]}`: todo chat que alguém tem aberto |
+
+O hostd envia `{"ev": "crew_presence", "crewmate_id", "people": [...]}` a toda conexão quando as pessoas de um chat mudam (e uma lista vazia quando a última sai), no tempo de receber a mensagem, então o rosto do outro membro está no cabeçalho bem dentro de dois segundos. Uma pessoa é uma entrada em quantos dispositivos estiver (`typing` se algum estiver, `device` o que falou por último). O estado pertence à conexão: acaba quando a conexão fecha, e um cliente que continua conectado mas para de se repetir é descartado após 25 segundos (um cliente repete `crew_presence_set` a cada `heartbeat_s`, 8 segundos). `typing` dura 5 segundos depois da mensagem que o disse; o cliente o envia enquanto alguém digita, no máximo uma vez por segundo. Um servidor sem membros não guarda nem envia nada. Qualquer papel usa os dois (um viewer também olha o crew); escopo Mobile `read`. Capacidade `crew_presence`.
 
 ## Resumos e o relatório de valor
 

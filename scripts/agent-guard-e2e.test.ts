@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import agentGuard from "../.omp/extensions/agent-guard";
-import { GIT_ENV, git, makeRepo } from "./lib/agent-guard/fixture";
+import { GIT_ENV, git, makeRepo, runChild } from "./lib/agent-guard/fixture";
 
 // End to end: the real entry points, driven the way the harnesses and git drive them.
 const entry = join(import.meta.dir, "agent-guard.ts");
@@ -12,9 +12,18 @@ const r = makeRepo();
 /** What Claude Code writes on the hook's stdin for a PreToolUse event. */
 function claudeHook(tool_name: string, tool_input: unknown, env: Record<string, string> = {}) {
 	const payload = { session_id: "s", transcript_path: "/x", cwd: r.a, permission_mode: "default", hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: "t" };
-	const p = Bun.spawnSync([process.execPath, entry, "hook"], { cwd: r.a, stdin: new TextEncoder().encode(JSON.stringify(payload)), env: { ...process.env, ATLAS_MAINTAINER_OK: "", ...env } });
+	const p = runChild([process.execPath, entry, "hook"], { cwd: r.a, stdin: new TextEncoder().encode(JSON.stringify(payload)), env: { ...process.env, ATLAS_MAINTAINER_OK: "", ...env } });
 	return { code: p.exitCode, stderr: p.stderr.toString(), stdout: p.stdout.toString() };
 }
+
+// A child that ended by a signal has no exit code. Under load the hook child of this file once came back as `code: null`
+// (#1366): that is the runtime dying, not the guard's verdict, and the test said only "Received: null". Windows has no signals
+// (a killed child there has an exit code): nothing to report.
+const signalTest = process.platform === "win32" ? test.skip : test;
+signalTest("a child that ends by a signal is reported with its signal and its stderr, never as an exit code", () => {
+	expect(() => runChild(["sh", "-c", "echo before dying >&2; kill -9 $$"], {})).toThrow(/SIGKILL.*before dying/s);
+	expect(runChild(["sh", "-c", "exit 2"], {}).exitCode).toBe(2);
+});
 
 test("Claude Code hook: a Write into the main checkout exits 2 and tells the agent where to write", () => {
 	const res = claudeHook("Write", { file_path: join(r.main, "crates", "x.rs"), content: "fn main() {}" });
@@ -40,13 +49,13 @@ test("Claude Code hook: Bash commands are judged, other tools are not", () => {
 test("hook: the maintainer's environment lifts the rule, and --json reports the verdict", () => {
 	expect(claudeHook("Bash", { command: "git push origin main" }, { ATLAS_MAINTAINER_OK: "push" }).code).toBe(0);
 	const payload = JSON.stringify({ cwd: r.a, tool_name: "Bash", tool_input: { command: "git stash" } });
-	const p = Bun.spawnSync([process.execPath, entry, "hook", "--json"], { cwd: r.a, stdin: new TextEncoder().encode(payload), env: { ...process.env, ATLAS_MAINTAINER_OK: "" } });
+	const p = runChild([process.execPath, entry, "hook", "--json"], { cwd: r.a, stdin: new TextEncoder().encode(payload), env: { ...process.env, ATLAS_MAINTAINER_OK: "" } });
 	expect(p.exitCode).toBe(2);
 	expect(JSON.parse(p.stdout.toString())).toMatchObject({ allow: false, action: "stash" });
 });
 
 test("hook: garbage on stdin is no opinion, not a crash", () => {
-	const p = Bun.spawnSync([process.execPath, entry, "hook"], { cwd: r.a, stdin: new TextEncoder().encode("not json") });
+	const p = runChild([process.execPath, entry, "hook"], { cwd: r.a, stdin: new TextEncoder().encode("not json") });
 	expect(p.exitCode).toBe(0);
 });
 
@@ -76,7 +85,7 @@ gitDescribe("pre-push hook: refuses main, release/*, force-push and deletes thro
 	git(r.main, "remote", "add", "origin", remote);
 	git(r.main, "config", "core.hooksPath", hooksDir);
 	const push = (cwd: string, args: string[], env: Record<string, string> = {}) => {
-		const p = Bun.spawnSync(["git", "push", ...args], { cwd, env: { ...process.env, ...GIT_ENV, ATLAS_MAINTAINER_OK: "", ...env } });
+		const p = runChild(["git", "push", ...args], { cwd, env: { ...process.env, ...GIT_ENV, ATLAS_MAINTAINER_OK: "", ...env } });
 		return { code: p.exitCode, stderr: p.stderr.toString() };
 	};
 

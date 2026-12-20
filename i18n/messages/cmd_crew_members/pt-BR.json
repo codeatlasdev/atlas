@@ -40,6 +40,10 @@
 	"cmd_crew_members_no_github": "sem conta do GitHub",
 	"cmd_crew_members_nothing_to_set": "Nada para alterar: informe --name, --role, --github com --github-id, ou --no-github.",
 	"cmd_crew_members_only_owner": "Só o dono está neste crew por enquanto.",
+	"cmd_crew_members_presence_desktop": "computador",
+	"cmd_crew_members_presence_none": "Ninguém está com um chat aberto agora.",
+	"cmd_crew_members_presence_phone": "celular",
+	"cmd_crew_members_presence_typing": "digitando",
 	"cmd_crew_members_removed": [
 		{
 			"declarations": [

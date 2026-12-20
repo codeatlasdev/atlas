@@ -12,6 +12,7 @@
 use serde_json::json;
 
 use crate::crew::actor::{Actor, Kind};
+use crate::crew::author::Author;
 use crate::crew::github::app::env::co_author;
 use crate::crew::store::Task;
 use crate::server::Hub;
@@ -63,6 +64,7 @@ pub(crate) fn made(hub: &Hub, task: &mut Task, crewmate_id: &str, origin: &str) 
     }
     task.steered_by.push(actor.id.clone());
     task.creator = Some(actor);
+    task.author = Some(Author::member(hub, origin));
     let earlier = task
         .follow_up_of
         .as_deref()

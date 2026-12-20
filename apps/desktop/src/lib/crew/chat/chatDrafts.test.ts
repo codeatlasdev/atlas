@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
@@ -22,6 +22,9 @@ await (await import("../../../../test/uiKit.ts")).installUiKit();
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 
 const wire = (id: string, state: string, extra = {}) => ({
 	id,

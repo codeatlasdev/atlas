@@ -28,6 +28,9 @@ const { ChatState } = await import("./chat.svelte.ts");
 const { clearAttachmentCache } = await import("../attachmentCache.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
+
 // Put back when the file ends: the next file in the process (the i18n compile) loads its plugin through an object URL (#1186).
 const { createObjectURL, revokeObjectURL } = URL;
 URL.createObjectURL = () => "blob:test/x";

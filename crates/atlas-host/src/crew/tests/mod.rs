@@ -139,6 +139,8 @@ mod audit_chain;
 #[cfg(unix)]
 mod audit_fields;
 #[cfg(unix)]
+mod authors;
+#[cfg(unix)]
 mod automations;
 #[cfg(unix)]
 mod budget;
@@ -274,6 +276,8 @@ mod permissions;
 mod policy;
 #[cfg(unix)]
 mod prepare;
+#[cfg(unix)]
+mod presence;
 #[cfg(unix)]
 mod profiles;
 #[cfg(unix)]

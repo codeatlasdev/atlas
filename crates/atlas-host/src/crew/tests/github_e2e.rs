@@ -191,6 +191,87 @@ async fn a_mention_starts_a_task_with_its_origin_replies_and_finishes_with_the_p
     client.call("shutdown", json!({})).await.ok();
 }
 
+/// A mention starts a task of a crewmate on a project whose `.atlas/crew.yaml` is `profile`; the comment's bodies, in order.
+async fn comment_bodies_for_profile(profile: &str) -> Vec<String> {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let proj = super::guards::project(tmp.path());
+    std::fs::create_dir_all(proj.join(".atlas")).unwrap();
+    std::fs::write(proj.join(".atlas/crew.yaml"), profile).unwrap();
+    let api = seeded();
+    api.events.lock().push(mention_event("ev-1", 100));
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    let agent = fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().sleep(1).done("Fixed parse().").script(),
+    );
+    use_agent_bin(&agent);
+
+    let client = daemon(&dir).await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Nami", "role": "r", "agent": "claude", "approval": "auto",
+                   "project": {"kind": "path", "path": proj.to_string_lossy()}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    watch_repo(&client, &dir, &api, &id, json!({})).await;
+    until("the finished task", async || {
+        tasks_of(&client, &id)
+            .await
+            .into_iter()
+            .find(|t| t["state"] == "done")
+    })
+    .await;
+    let bodies = until("the final edit", async || {
+        let bodies: Vec<String> = api
+            .writes()
+            .into_iter()
+            .map(|w| match w {
+                Write::Create { body, .. } | Write::Edit { body, .. } => body,
+            })
+            .collect();
+        bodies
+            .last()
+            .is_some_and(|b| b.contains("Fixed parse()."))
+            .then_some(bodies)
+    })
+    .await;
+    *TEST_GITHUB_API.lock() = None;
+    *TEST_GITHUB_POLL.lock() = None;
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+    bodies
+}
+
+// #1324: a project that sets `language: pt-BR` reads Atlas's words in Portuguese, from the first comment to the last; the
+// agent's own result stays as it wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_with_language_pt_br_gets_its_comment_in_portuguese() {
+    let bodies = comment_bodies_for_profile("language: pt-BR\n").await;
+    let (first, last) = (bodies.first().unwrap(), bodies.last().unwrap());
+    assert!(first.contains("Trabalhando nisso."), "{first}");
+    assert!(last.contains("Concluído.\n\nFixed parse()."), "{last}");
+    for b in &bodies {
+        assert!(!b.contains("Working on it") && !b.contains("Done."), "{b}");
+    }
+}
+
+// A project whose profile says nothing about a language gets the comment it always had.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_a_language_gets_its_comment_in_english() {
+    let bodies = comment_bodies_for_profile("done: [docs updated]\n").await;
+    assert!(bodies.first().unwrap().contains("Working on it."));
+    assert!(bodies.last().unwrap().contains("Done.\n\nFixed parse()."));
+}
+
 // Incident guarded: GitHub lists an event until it ages out; every poll sees it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_same_comment_never_starts_two_tasks_and_a_strangers_never_starts_one() {

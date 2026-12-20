@@ -1916,24 +1916,13 @@ async fn handle_ask(
     // that is shown is a question that takes its answer (an answer in between was refused, #1131). Block until
     // answered or timed out ([`CREWMATE_DECISION_WAIT`], 30 min).
     let rx = hub.crew.wait_ask(ask_id.clone());
+    // The question and what the task waits on are one write (and one push): a client that answers the instant it sees
+    // the wait finds the question recorded (#1361). `pane_key` is "crew:<crewmate_id>:<task_id>" (`crew::pane`).
     let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {
-        crate::crew::run::Held::new(hub, crewmate_id, task_id, WaitingOn::input(&ask_id))
+        crate::crew::run::Held::with(hub, crewmate_id, task_id, WaitingOn::input(&ask_id), |t| {
+            t.ask = Some(ask.clone());
+        })
     });
-
-    // Attach ask to the running task so clients can display it.
-    if !pane_key.is_empty() {
-        // pane_key format: "crew:<crewmate_id>:<task_id>" (`crew::pane`)
-        let parts: Vec<&str> = pane_key.splitn(3, ':').collect();
-        if parts.len() == 3 {
-            let task_id = parts[2];
-            if let Ok(Some((t, ()))) = hub.crew.store.update_task(crewmate_id, task_id, |t| {
-                t.ask = Some(ask.clone());
-                Ok(())
-            }) {
-                hub.broadcast_task(crewmate_id, &t);
-            }
-        }
-    }
 
     #[cfg(all(test, unix))]
     if let Some(d) = TEST_ASK_DELAY.get() {

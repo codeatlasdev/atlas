@@ -23,6 +23,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- **Crew team screens read plainly and hold their layout.** Kit strings (optional, required, Try again…) follow the app language; the join sheet says one thing per ended invite and names an owner with no name as "the owner of <server>"; the role's "cannot" list is plain words on Desktop and phone; hints in the invite dialog, join sheet and Add server are the kit's secondary colour instead of an undefined one (so are the borders, accents and focus rings that named colours the kit does not have); an offline server's reason has no terminal colour codes or `ssh:` routing key; a settings search hit on a card that loads (digest, organization memory) flashes the row that stays. <!-- areas: crew, desktop, mobile -->
 - **Proxy: a request during a restart no longer fails with a `502` when the service comes up just after a refused connection.** A request that has already waited more than a second gets a fresh grace each time the run reports a new state, still bounded by the 30 s hold ([#1337](https://github.com/codeatlasdev/atlas/issues/1337)). <!-- areas: runtime, cli -->
 - Bun is pinned in `.bun-version` (1.5.0): every CI step installs that version, `scripts/setup.sh` warns when your Bun differs, and the weekly toolchain report proposes a new Bun instead of adopting it. The desktop bundle budget no longer depends on which Bun is latest; it moved to 630.0 KiB because Bun 1.5.0 gzips the same bundle smaller, not because of code. <!-- areas: contributors -->
 

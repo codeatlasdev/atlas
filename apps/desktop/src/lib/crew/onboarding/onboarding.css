@@ -85,7 +85,7 @@
 	box-sizing: border-box;
 	padding: 11px 14px;
 	border-radius: 8px;
-	border: 1.5px solid var(--ca-border-subtle);
+	border: 1.5px solid var(--ca-outline-subtle);
 	background: var(--ca-surface-base);
 	color: var(--ca-text-primary);
 	font-size: 15px;
@@ -145,7 +145,7 @@
 	--ob-danger: var(--ca-danger, #ef4444);
 	--ob-key: var(--ca-accent, #4f8ef7);
 	--ob-line: var(--ca-text-secondary);
-	--ob-line-idle: var(--ca-border-subtle);
+	--ob-line-idle: var(--ca-outline-subtle);
 	/* Richer than the base tokens, still derived from them so a theme change reaches every scene. */
 	--ob-warm: var(--ca-semantic-warning);
 	--ob-panel: color-mix(in srgb, var(--ca-surface-base) 82%, var(--ca-accent, #4f8ef7) 18%);

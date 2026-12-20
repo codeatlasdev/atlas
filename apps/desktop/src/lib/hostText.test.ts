@@ -109,6 +109,20 @@ describe("the sentences carry the values of the wire in both languages", () => {
 		expect(await inLocale("pt-BR", () => hostText(withWhy))).toEndWith("(socket in use)");
 	});
 
+	// Regression (1.5.0-alpha.31): the offline banner of a server page read "ssh:atlas-crew@box is not reachable: ...",
+	// the routing key of the registry (`ssh:` is how this computer picks a transport, not a word of the person's).
+	test("hostd.remote_unreachable names the machine, not its routing key", async () => {
+		const e = wire.rejections.find((x) => x.code === "hostd.remote_unreachable");
+		for (const tag of ["en", "pt-BR"]) {
+			const text = await inLocale(tag, () => hostText(e));
+			expect(text).toContain("box");
+			expect(text).toContain(e.args.why);
+			expect(text).not.toContain("ssh:");
+		}
+		const connecting = wire.rejections.find((x) => x.code === "hostd.remote_connecting");
+		expect(await inLocale("en", () => hostText(connecting))).not.toContain("ssh:");
+	});
+
 	test("the install command of hostd.cli_not_found follows the OS of the message", () => {
 		const e = client.errors.find((x) => x.code === "hostd.cli_not_found");
 		expect(render(e.code, e.args)).toContain(e.args.command);

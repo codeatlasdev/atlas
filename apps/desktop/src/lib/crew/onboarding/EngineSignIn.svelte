@@ -201,7 +201,7 @@
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		border: 1.5px solid var(--ca-border-subtle);
+		border: 1.5px solid var(--ca-outline-subtle);
 		border-radius: 8px;
 		overflow: hidden;
 	}
@@ -222,7 +222,7 @@
 		margin: 0;
 	}
 	.signin-term-input-row {
-		border-top: 1px solid var(--ca-border-subtle);
+		border-top: 1px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-base);
 	}
 	.signin-term-input {

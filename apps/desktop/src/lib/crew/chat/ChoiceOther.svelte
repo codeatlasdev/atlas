@@ -91,6 +91,6 @@
 		box-sizing: border-box;
 	}
 	.other-input:focus {
-		border-color: var(--ca-outline-primary);
+		border-color: var(--ca-brand-main);
 	}
 </style>

@@ -8,6 +8,8 @@ import { tauriMock } from "../../../../../test/tauri.ts";
 // another server's values would show them.
 type Call = { cmd: string; host?: string; args: Record<string, unknown> };
 const calls: Call[] = [];
+/** How long a server takes to answer `info` (an ssh round trip), for the test of a row that loads after the page opened. */
+let infoDelay = 0;
 const A = "ssh:atlas-crew@north";
 const B = "ssh:atlas-crew@south";
 const POLICY = {
@@ -21,6 +23,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 		const args = a.args ?? {};
 		const host = args.host as string | undefined;
 		calls.push({ cmd: a.cmd, host, args });
+		if (a.cmd === "info") {
+			if (infoDelay) await new Promise((r) => setTimeout(r, infoDelay));
+		}
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
 		if (a.cmd === "agent_integrations")
@@ -81,6 +86,7 @@ afterEach(() => {
 	done = undefined;
 	crewNav.closePanel();
 	calls.length = 0;
+	infoDelay = 0;
 	toasts.length = 0;
 	ask.current = null;
 	document.body.innerHTML = "";
@@ -259,6 +265,37 @@ test("a deep link to a row opens its section and flashes the row once", async ()
 	expect(row).not.toBeNull();
 	expect(row.classList.contains("flash")).toBe(true);
 	expect(crewNav.panel.item).toBeUndefined();
+});
+
+// Regression (1.5.0-alpha.31): a search hit on a row whose card reads the server first (digest, organization memory,
+// budgets) flashed the "loading" row, which the loaded row then replaced: the person arrived and saw nothing marked.
+test("a deep link to a row that is still loading flashes the row that replaces it", async () => {
+	infoDelay = 400;
+	crewNav.openSettings({ hostKey: A, section: "notifications", item: "crew-digest" });
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(Page, {
+			target,
+			props: {
+				get panel() {
+					return crewNav.panel;
+				},
+			},
+		}),
+	);
+	done = () => unmount(app);
+	const first = () => target.querySelector('[data-setting="crew-digest"]');
+	// The row is on screen from the first frame, as the "loading" one.
+	for (let i = 0; i < 10 && !first(); i++) await tick();
+	const loading = first();
+	expect(loading).not.toBeNull();
+	// The server answers later than the page opened: the loaded row is another element.
+	await new Promise((r) => setTimeout(r, 700));
+	await settle();
+	const loaded = first();
+	expect(loaded).not.toBe(loading);
+	expect(loaded.classList.contains("flash")).toBe(true);
 });
 
 test("Overview's pause acts on this server only and says so; a paused server offers Resume this server", async () => {

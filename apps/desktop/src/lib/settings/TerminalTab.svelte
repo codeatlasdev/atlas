@@ -36,7 +36,7 @@
 	let bg = $derived(colors?.bg ?? "var(--ca-surface-sunken)");
 	let fg = $derived(colors?.fg ?? "var(--ca-text-primary)");
 	let cursor = $derived(colors?.cursor ?? fg);
-	let selBg = $derived(colors?.selectionBg ?? "var(--ca-surface-selected)");
+	let selBg = $derived(colors?.selectionBg ?? "var(--ca-action-selected)");
 	let selFg = $derived(colors?.selectionFg ?? fg);
 	/** Palette slot 0–15: the terminal theme's color, else the app's `--ansi-*` variable. */
 	const ansi = (i: number) => colors?.ansi16[i] ?? `var(${ANSI_VARS[i]})`;

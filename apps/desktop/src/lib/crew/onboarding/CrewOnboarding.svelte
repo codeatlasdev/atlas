@@ -436,7 +436,7 @@
 		flex-direction: column;
 		gap: 2px;
 		padding: 10px 14px;
-		border-left: 2px solid var(--ca-border);
+		border-left: 2px solid var(--ca-outline-default);
 		opacity: 0.45;
 		transition:
 			opacity 400ms ease,

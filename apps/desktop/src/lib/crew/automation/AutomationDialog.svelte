@@ -260,7 +260,7 @@
 
 	.prompt-area:focus {
 		outline: none;
-		border-color: var(--ca-action-focus);
+		border-color: var(--ca-focus-ring);
 	}
 
 	/* ── Delete action (left-aligned in actions snippet) ─────────────────────── */

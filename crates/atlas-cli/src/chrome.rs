@@ -10,9 +10,21 @@ use std::io::IsTerminal;
 const RED_BOLD: &str = "\x1b[1;31m";
 const RESET: &str = "\x1b[0m";
 
-/// `error:` in red, in the display language.
+/// `error:` in the display language: red on a terminal, plain over a pipe or under `NO_COLOR` (the desktop shows what
+/// a crew server's `atlas` printed as the reason it is offline, and escape codes are not words).
 pub fn error() -> String {
-    format!("{RED_BOLD}{}{RESET}", t!("cli_chrome_error"))
+    let color = std::io::stderr().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
+    error_styled(color)
+}
+
+fn error_styled(color: bool) -> String {
+    let word = t!("cli_chrome_error");
+    if color {
+        format!("{RED_BOLD}{word}{RESET}")
+    } else {
+        word
+    }
 }
 
 /// `warning:` in the display language.
@@ -91,6 +103,12 @@ mod tests {
             "erro: unrecognized subcommand 'confg'\n\n  dica: a similar subcommand exists: 'config'\n\nUsage: atlas <COMMAND>\n"
         );
         assert_eq!(localize(clap_text, "en"), clap_text);
+    }
+
+    #[test]
+    fn the_error_word_is_red_only_when_color_is_wanted() {
+        assert_eq!(error_styled(false), "error:");
+        assert_eq!(error_styled(true), "\x1b[1;31merror:\x1b[0m");
     }
 
     #[test]

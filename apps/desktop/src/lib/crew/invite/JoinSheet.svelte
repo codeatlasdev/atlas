@@ -275,7 +275,7 @@
 	.muted {
 		margin: 0;
 		font-size: 12px;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	.can {
 		display: flex;
@@ -305,7 +305,7 @@
 	.reason {
 		margin-right: auto;
 		font-size: 12px;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	.problem {
 		display: flex;
@@ -322,7 +322,7 @@
 	.detail summary {
 		cursor: pointer;
 		font-size: 12px;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	.detail code,
 	.inline {

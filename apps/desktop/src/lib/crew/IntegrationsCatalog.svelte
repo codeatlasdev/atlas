@@ -407,7 +407,7 @@
 	}
 	.category-chip.active {
 		background: var(--ca-brand-main);
-		color: var(--ca-text-on-brand);
+		color: var(--ca-brand-contrast);
 		border-color: transparent;
 	}
 

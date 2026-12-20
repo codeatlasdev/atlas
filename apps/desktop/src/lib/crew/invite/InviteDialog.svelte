@@ -209,7 +209,7 @@
 		margin: 0;
 		font-size: 12px;
 		line-height: 1.5;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	.who {
 		margin: 0;
@@ -255,7 +255,7 @@
 	}
 	.id-label {
 		font-size: 12px;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	/* The server id is 64 characters: the label and the button share a row, the id takes the one below. */
 	.id-line .id {

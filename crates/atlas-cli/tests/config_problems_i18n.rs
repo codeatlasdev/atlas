@@ -146,9 +146,9 @@ fn dev_ci_reports_a_broken_config_in_english_in_every_language() {
         let out = run(dir.path(), lang, &["dev", "--ci", "--timeout", "10"], "");
         assert!(!out.status.success(), "{lang}");
         let err = text(&out.stderr);
-        // The chrome prefix is `ESC[1;31merror:ESC[0m ` (the colors are on even when piped).
+        // The chrome prefix is `error: ` / `erro: `, plain over a pipe.
         let (_, list) = err
-            .split_once("\u{1b}[0m ")
+            .split_once(": ")
             .expect("a chrome prefix before the list");
         list.to_owned()
     };

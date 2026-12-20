@@ -115,7 +115,7 @@
 	.failure-detail summary {
 		cursor: pointer;
 		font-size: 12px;
-		color: var(--ca-text-muted);
+		color: var(--ca-text-secondary);
 	}
 	.failure-detail code {
 		display: block;

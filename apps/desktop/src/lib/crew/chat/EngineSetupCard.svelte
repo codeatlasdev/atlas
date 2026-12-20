@@ -179,7 +179,7 @@
 	}
 	.term {
 		width: min(420px, 100%);
-		border: 1px solid var(--ca-border-subtle);
+		border: 1px solid var(--ca-outline-subtle);
 		border-radius: 8px;
 		overflow: hidden;
 	}
@@ -201,7 +201,7 @@
 		box-sizing: border-box;
 		padding: 7px 10px;
 		border: none;
-		border-top: 1px solid var(--ca-border-subtle);
+		border-top: 1px solid var(--ca-outline-subtle);
 		outline: none;
 		background: var(--ca-surface-base);
 		color: var(--ca-text-primary);

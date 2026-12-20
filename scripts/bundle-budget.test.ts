@@ -135,12 +135,13 @@ describe("evaluate", () => {
 	});
 	test("going over the JS or CSS budget fails", () => {
 		const known = [{ package: "@codemirror/*", why: "x" }];
+		// The exact bytes, not only the rounded KiB: a PR that must grow the budget writes this number down.
 		expect(evaluate(report, { ...budget, jsGzip: 899, known })[0]).toMatch(
-			/startup JS is .* over the budget/,
+			/startup JS is .* \(900 B\) gzip, over the budget of .* \(899 B\)/,
 		);
 		expect(
 			evaluate(report, { ...budget, jsGzip: 900, cssGzip: 69, known })[0],
-		).toMatch(/startup CSS is .* over the budget/);
+		).toMatch(/startup CSS is .* \(70 B\) gzip, over the budget of .* \(69 B\)/);
 	});
 	test("a budget well above the measured size asks to be lowered, a little above does not", () => {
 		const known = [{ package: "@codemirror/*", why: "x" }];

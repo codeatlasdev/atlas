@@ -31,7 +31,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 		}
 		if (a.cmd === "member_prefs") return { owner: caller.owner, notify: {}, follows: [] };
 		if (a.cmd === "member_list") {
-			if (!caller.canListPeople) throw "only the owner can manage members and their devices: your role on this crew is operator";
+			if (!caller.canListPeople)
+				throw "only the owner can manage members and their devices: your role on this crew is operator";
 			return { members };
 		}
 		return {};

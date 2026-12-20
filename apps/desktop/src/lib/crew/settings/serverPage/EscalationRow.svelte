@@ -108,84 +108,90 @@
 		{#snippet below()}
 			{#if escalation}
 				<div class="stack">
-				<div class="form">
-					<NumberField
-						size="sm"
-						value={escalation.after_min}
-						min={1}
-						max={MAX_AFTER_MIN}
-						width="220px"
-						label={m.crew_server_page_escalation_minutes()}
-						disabled={busy || !owner}
-						onchange={(v) => {
-							if (v !== null && escalation && v !== escalation.after_min)
-								void save({ ...escalation, order: escalation.order, after_min: v });
-						}}
-					/>
-				</div>
-				{#if !owner}
-					{#if peopleKnown && escalation.order.length > 0}
-						<ul class="readonly" aria-label={m.crew_server_page_escalation_order()}>
-							{#each escalation.order as id (id)}
-								<li class="person">
-									<span class="who">{named(id)}</span>
-									{#if skipped(id)}<span class="skipped">{m.crew_server_page_escalation_skipped()}</span>{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					<p class="note">
-						{peopleKnown ? m.crew_server_page_escalation_member_note() : m.crew_server_page_escalation_member_note_hidden()}
-					</p>
-				{:else}
-				{#if escalation.order.length > 0}
-					<SortableList
-						variant="rows"
-						label={m.crew_server_page_escalation_order()}
-						items={escalation.order}
-						getId={(id) => id}
-						getLabel={named}
-						onreorder={({ from, to }) => {
-							const next = [...(escalation?.order ?? [])];
-							const [moved] = next.splice(from, 1);
-							next.splice(to, 0, moved);
-							void setOrder(next);
-						}}
-					>
-						{#snippet item(id)}
-							<div class="person">
-								<span class="who">{named(id)}</span>
-								{#if skipped(id)}<span class="skipped">{m.crew_server_page_escalation_skipped()}</span>{/if}
-								<IconButton
-									size="sm"
-									variant="ghost"
-									aria-label={m.crew_server_page_escalation_remove({ name: named(id) })}
-									disabled={busy}
-									onclick={() => void setOrder((escalation?.order ?? []).filter((x) => x !== id))}
-								>
-									<X size={14} aria-hidden="true" />
-								</IconButton>
-							</div>
-						{/snippet}
-					</SortableList>
-				{/if}
-				{#if addable.length > 0}
-					<div class="add">
-						<Select
+					<div class="form">
+						<NumberField
 							size="sm"
-							aria-label={m.crew_server_page_escalation_add()}
-							placeholder={m.crew_server_page_escalation_add()}
-							value=""
-							disabled={busy}
-							options={addable.map((p) => ({ value: p.id, label: p.name }))}
-							onchange={(v) => v && void setOrder([...escalation!.order, v])}
+							value={escalation.after_min}
+							min={1}
+							max={MAX_AFTER_MIN}
+							width="220px"
+							label={m.crew_server_page_escalation_minutes()}
+							disabled={busy || !owner}
+							onchange={(v) => {
+								if (v !== null && escalation && v !== escalation.after_min)
+									void save({ ...escalation, order: escalation.order, after_min: v });
+							}}
 						/>
 					</div>
-				{:else if candidates.length === 0}
-					<p class="note">{m.crew_server_page_escalation_nobody()}</p>
-				{/if}
-				<p class="note">{m.crew_server_page_escalation_owner_last()}</p>
-				{/if}
+					{#if !owner}
+						{#if peopleKnown && escalation.order.length > 0}
+							<ul class="readonly" aria-label={m.crew_server_page_escalation_order()}>
+								{#each escalation.order as id (id)}
+									<li class="person">
+										<span class="who">{named(id)}</span>
+										{#if skipped(id)}<span class="skipped">
+												{m.crew_server_page_escalation_skipped()}
+											</span>{/if}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+						<p class="note">
+							{peopleKnown
+								? m.crew_server_page_escalation_member_note()
+								: m.crew_server_page_escalation_member_note_hidden()}
+						</p>
+					{:else}
+						{#if escalation.order.length > 0}
+							<SortableList
+								variant="rows"
+								label={m.crew_server_page_escalation_order()}
+								items={escalation.order}
+								getId={(id) => id}
+								getLabel={named}
+								onreorder={({ from, to }) => {
+									const next = [...(escalation?.order ?? [])];
+									const [moved] = next.splice(from, 1);
+									next.splice(to, 0, moved);
+									void setOrder(next);
+								}}
+							>
+								{#snippet item(id)}
+									<div class="person">
+										<span class="who">{named(id)}</span>
+										{#if skipped(id)}<span class="skipped">
+												{m.crew_server_page_escalation_skipped()}
+											</span>{/if}
+										<IconButton
+											size="sm"
+											variant="ghost"
+											aria-label={m.crew_server_page_escalation_remove({ name: named(id) })}
+											disabled={busy}
+											onclick={() => void setOrder((escalation?.order ?? []).filter((x) => x !== id))}
+										>
+											<X size={14} aria-hidden="true" />
+										</IconButton>
+									</div>
+								{/snippet}
+							</SortableList>
+						{/if}
+						{#if addable.length > 0}
+							<div class="add">
+								<Select
+									size="sm"
+									aria-label={m.crew_server_page_escalation_add()}
+									placeholder={m.crew_server_page_escalation_add()}
+									value=""
+									disabled={busy}
+									options={addable.map((p) => ({ value: p.id, label: p.name }))}
+									onchange={(v) => v && void setOrder([...escalation!.order, v])}
+								/>
+							</div>
+						{:else if candidates.length === 0}
+							<p class="note">{m.crew_server_page_escalation_nobody()}</p>
+						{/if}
+						<p class="note">{m.crew_server_page_escalation_owner_last()}</p>
+					{/if}
 				</div>
 			{/if}
 		{/snippet}

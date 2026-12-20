@@ -330,7 +330,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const name = s("name");
 			const at = typeof args.at === "number" ? args.at : undefined;
 			if (name === undefined || at === undefined) return undefined;
-			return m.hostd_wire_card_answered({ name, time: dateTime(at * 1000, { hour: "2-digit", minute: "2-digit" }) });
+			return m.hostd_wire_card_answered({
+				name,
+				time: dateTime(at * 1000, { hour: "2-digit", minute: "2-digit" }),
+			});
 		}
 		case "device.forbidden": {
 			// A device paired over iroh asked for what its scopes do not include: the sentence names what is missing.

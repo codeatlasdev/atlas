@@ -78,6 +78,86 @@ fn a_command_does_not_wait_for_the_background_update_check() {
     );
 }
 
+/// The command exits while the check may be writing the update cache, and nothing it leaves is half written or in the way of
+/// the command's own output. The stub `curl` fails after a delay that sweeps across the command's own run time, so the
+/// check's write (`failed_for`, through a temp file and a rename) lands before, during and after the exit across the
+/// iterations; every time the cache is absent or complete JSON, no temp sibling stays behind a finished write, and stdout
+/// is the command's JSON alone with nothing on stderr (`--json` is parsed by scripts).
+#[test]
+fn a_command_that_exits_during_the_check_leaves_a_whole_cache_and_clean_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let curl = bin.join("curl");
+    let delay_file = tmp.path().join("delay");
+    std::fs::write(
+        &curl,
+        format!(
+            "#!/bin/sh\nsleep \"$(cat '{}')\"\necho 'curl: (28) stub' >&2\nexit 28\n",
+            delay_file.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let mut wrote = 0;
+    for i in 0..40 {
+        std::fs::write(&delay_file, format!("0.{:03}", i * 2)).unwrap();
+        let home = tmp.path().join(format!("home{i}"));
+        std::fs::create_dir_all(&home).unwrap();
+        let out = output_within(
+            Command::new(BIN)
+                .args(["config", "explain", "--json"])
+                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+                .env("HOME", &home)
+                .env("PATH", &path)
+                .env("ATLAS_LANG", "en")
+                .stdin(Stdio::null()),
+            &format!("atlas config explain --json, round {i}"),
+            Duration::from_secs(20),
+        );
+        assert!(out.status.success(), "round {i}: {:?}", out.status);
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "round {i}: stdout is not the command's JSON ({e}): {}",
+                String::from_utf8_lossy(&out.stdout)
+            )
+        });
+        assert!(
+            out.stderr.is_empty(),
+            "round {i}: stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let dir = home.join(".atlas");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue; // the exit came before the check wrote anything
+        };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(e.path()).unwrap();
+            assert!(
+                name == ".update_check",
+                "round {i}: {name} stayed behind in ~/.atlas (a temp file of a write cut off by the exit?): {text:?}"
+            );
+            serde_json::from_str::<serde_json::Value>(&text).unwrap_or_else(|e| {
+                panic!("round {i}: the update cache is half written ({e}): {text:?}")
+            });
+            wrote += 1;
+        }
+    }
+    // Not a vacuous pass: the sweep must have caught the check finishing at least once, else the delays are too short or too
+    // long for this machine and the test proves nothing.
+    assert!(
+        wrote > 0,
+        "no round reached the check's write: the sweep does not cover the exit"
+    );
+}
+
 /// The next hang says where it stands: a command that does not end is killed at the bound and the failure names the step,
 /// the pid and the command line that was still running (the integration tests wrap every `atlas` they wait on in this).
 #[test]

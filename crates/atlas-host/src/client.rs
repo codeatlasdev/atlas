@@ -258,6 +258,8 @@ const QUICK: &[&str] = &[
     "member_device_revoke",
     "member_leave",
     "member_list",
+    "member_prefs",
+    "member_prefs_set",
     "member_remove",
     "member_set",
     "invite_create",

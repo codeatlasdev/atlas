@@ -1,4 +1,6 @@
 {
+	"crew_telegram_already_answered": "Already answered by {name} · {time}",
+	"crew_telegram_answered_by": "Answered by {name} · {time}",
 	"crew_telegram_approval_allowed": "Allowed",
 	"crew_telegram_approval_denied": "Denied",
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
@@ -89,6 +91,7 @@
 	"crew_telegram_link_code_invalid": "Code not accepted: it is wrong or has expired.",
 	"crew_telegram_link_code_missing": "Send your link code: /start <code>",
 	"crew_telegram_linked": "Linked to {hostname}.",
+	"crew_telegram_linked_as": "Linked to {hostname} as {name}.",
 	"crew_telegram_member_joined": "{name} joined {server} as {role}",
 	"crew_telegram_more_held": "{text}\n\n+{others} more of the same were held for the quiet hours.",
 	"crew_telegram_more_in_window": [
@@ -125,6 +128,7 @@
 	"crew_telegram_refusal_overridden": "Overridden: the work is accepted.",
 	"crew_telegram_refusal_retrying": "Retrying with the reasons.",
 	"crew_telegram_role_operator": "operator",
+	"crew_telegram_role_refused": "Your role on this crew ({role}) cannot do this. Ask the owner.",
 	"crew_telegram_role_viewer": "viewer",
 	"crew_telegram_task_done": "{name}: done\n\n{result}",
 	"crew_telegram_task_error": "Error: {error}",

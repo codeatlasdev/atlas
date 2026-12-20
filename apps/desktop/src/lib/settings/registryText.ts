@@ -209,7 +209,8 @@ export const GROUP_TITLE: Readonly<Record<string, () => string>> = {
 	"crew-server#4#0": () => m.settings_registry_crew_server_group_github_app(),
 	"crew-server#4#1": () => m.settings_registry_crew_server_group_channels(),
 	"crew-server#4#2": () => m.crew_capabilities_servers_title(),
-	"crew-server#5#0": () => m.settings_registry_crew_server_group_digests(),
+	"crew-server#5#0": () => m.crew_server_page_group_escalation(),
+	"crew-server#5#1": () => m.settings_registry_crew_server_group_digests(),
 	"crew-server#6#0": () => m.settings_registry_crew_server_group_limits(),
 	"crew-server#6#1": () => m.settings_registry_crew_server_group_environment(),
 	"crew-server#7#0": () => m.crew_voice_settings_title(),
@@ -1046,6 +1047,17 @@ export const ITEM_TEXT: Readonly<Record<string, ItemText>> = {
 		label: m.crew_capabilities_owner_label,
 		description: m.crew_capabilities_owner_hint,
 		keywords: "mcp capability tool server external plugins ferramentas servidor externo",
+	},
+	"crew-escalation": {
+		label: m.crew_server_page_escalation_label,
+		description: m.crew_server_page_escalation_description,
+		keywords:
+			"escalate escalation unanswered card approval next person timeout owner escalonar sem resposta aprovação próxima pessoa",
+	},
+	"crew-quiet-hours": {
+		label: m.crew_server_page_quiet_label,
+		description: m.crew_server_page_quiet_description,
+		keywords: "quiet hours night mute hold results horário silêncio noite silenciar",
 	},
 	"crew-digest": {
 		label: m.crew_digest_label,

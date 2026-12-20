@@ -145,6 +145,8 @@ pub(crate) struct CrewHub {
     pub(crate) summaries: runner::SummaryHealth,
     /// The people of this server and their roles (`members`): `<hostd dir>/members/`. Empty on a server that never added one.
     pub(crate) members: super::members::Members,
+    /// What waits for which people, and who answered what first (`routing`).
+    pub(crate) routing: super::routing::Routing,
 }
 
 impl CrewHub {
@@ -213,6 +215,7 @@ impl CrewHub {
             knowledge: super::knowledge::Knowledge::new(dir),
             summaries: Default::default(),
             members: super::members::Members::new(dir),
+            routing: Default::default(),
         })
     }
 
@@ -524,6 +527,16 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             };
+            // A call a person answered: the chats that were shown it learn who was first (`routing::settled`).
+            if ev["ev"] == "agent_approval_done" {
+                if ev["source"] == "person"
+                    && let (Some(req), Some(by)) = (ev["req"].as_str(), ev["by"].as_str())
+                    && let Some(h) = hub_w.upgrade()
+                {
+                    super::routing::settled(&h, req, by);
+                }
+                continue;
+            }
             if ev["ev"] != "agent_approval" {
                 continue;
             }

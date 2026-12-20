@@ -35,6 +35,8 @@ import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 /** An approval answered in this view: what was answered and when (ms), so the thread keeps saying it. */
 export interface AnsweredApproval extends ApprovalAnswer {
 	at: number;
+	/** Who answered, when it was another person (`answered_by` of hostd's `agent_approval_done`): the card says so. */
+	by?: string;
 }
 
 /** A message on its way to the crewmate, shown in the thread as the person's bubble until hostd has made the task. */

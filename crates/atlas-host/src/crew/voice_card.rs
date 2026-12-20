@@ -112,6 +112,9 @@ pub(crate) fn approve(
     if !owner(hub, origin) {
         return Ok(refused(hub, pane, origin, transcript, "untrusted", which));
     }
+    // A member's chat answers as far as their role goes: a viewer's says nothing that decides.
+    super::members::check_origin(hub, origin, super::members::Ability::Answer)
+        .map_err(String::from)?;
     // A stale or foreign request is the error a tap gets (`AgentHub::answer`), whatever was said.
     let event = hub
         .agents
@@ -161,6 +164,8 @@ pub(crate) fn answer_action(
         let what = json!({"task_id": task_id});
         return Ok(refused(hub, &pane, origin, transcript, "untrusted", what));
     }
+    super::members::check_origin(hub, origin, super::members::Ability::Answer)
+        .map_err(String::from)?;
     let task = hub
         .crew
         .store

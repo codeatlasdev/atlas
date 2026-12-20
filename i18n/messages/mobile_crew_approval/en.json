@@ -1,6 +1,7 @@
 {
 	"mobile_crew_approval_allow_once": "Allow once",
 	"mobile_crew_approval_allow_task": "Allow for this task",
+	"mobile_crew_approval_answered_by": "Already answered by {name} · {time}",
 	"mobile_crew_approval_card_body": "Nothing is running. The task continues when you answer, and ends if nobody does by {time}.",
 	"mobile_crew_approval_card_title": "Waiting for your approval to run {tool}",
 	"mobile_crew_approval_comment_hint": "Why, or what to do instead",
@@ -19,6 +20,8 @@
 	"mobile_crew_approval_rail_no_auto": "This task asks in every mode, and can only be allowed once.",
 	"mobile_crew_approval_rail_protected_path": "Protected path: it asks in every mode, and can only be allowed once.",
 	"mobile_crew_approval_reasked": "Asked again after a restart: the server restarted while this call was waiting.",
+	"mobile_crew_approval_resolved_allow": "Answered by {name} · {time} · Allowed",
+	"mobile_crew_approval_resolved_deny": "Answered by {name} · {time} · Denied",
 	"mobile_crew_approval_sheet_title": "Answer {name}",
 	"mobile_crew_approval_stale": "This approval is for a call that has changed. Look at it again.",
 	"mobile_crew_approval_suspended": "The agent is not running while this waits. It continues when you answer. Expires {time}.",

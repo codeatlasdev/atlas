@@ -11,6 +11,7 @@
  * tree-shake.
  */
 import type { Wire } from "#lib/hostText.ts";
+import { dateTime } from "#lib/i18n/fmt.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { scopeWords } from "#lib/crew/join/join.ts";
@@ -325,6 +326,15 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
 			return m.hostd_wire_member_owner_fixed();
+		case "crew.card.answered": {
+			const name = s("name");
+			const at = typeof args.at === "number" ? args.at : undefined;
+			if (name === undefined || at === undefined) return undefined;
+			return m.hostd_wire_card_answered({
+				name,
+				time: dateTime(at * 1000, { hour: "2-digit", minute: "2-digit" }),
+			});
+		}
 		case "device.forbidden": {
 			// A device paired over iroh asked for what its scopes do not include: the sentence names what is missing.
 			const scope = s("scope");

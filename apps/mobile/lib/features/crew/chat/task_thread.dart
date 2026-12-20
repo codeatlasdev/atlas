@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/crew_delegation.dart';
+import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -13,6 +14,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
+import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
@@ -44,6 +46,7 @@ class CrewmateTaskPair extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.pendingApproval,
+    this.answeredApproval,
     this.onAnswer,
     this.voiceAnswer,
     this.loadInput,
@@ -69,6 +72,9 @@ class CrewmateTaskPair extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final CrewmatePendingApproval? pendingApproval;
+
+  /// A call of this task that another person answered first, kept as a resolved card (#1315).
+  final (CrewmatePendingApproval, ApprovalAnswered)? answeredApproval;
   final ApprovalAnswerer? onAnswer;
 
   /// Voice answer to [pendingApproval], null when the crew has voice off.
@@ -141,6 +147,15 @@ class CrewmateTaskPair extends StatelessWidget {
             onAnswer: onAnswer ?? (_) async {},
             voiceAnswer: voiceAnswer,
             loadInput: loadInput,
+          ),
+        ],
+
+        if (answeredApproval != null) ...[
+          const SizedBox(height: Space.xs),
+          CrewmateAnsweredApprovalBubble(
+            look: look,
+            approval: answeredApproval!.$1,
+            answered: answeredApproval!.$2,
           ),
         ],
 
@@ -393,7 +408,18 @@ class _CrewmateBubble extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 48),
+            // The task's menu (follow how it ends) while it has not ended; the room of the empty side otherwise.
+            SizedBox(
+              width: 48,
+              child:
+                  const {
+                    'queued',
+                    'running',
+                    'waiting_action',
+                  }.contains(task.state)
+                  ? TaskFollowMenu(device: device, taskId: task.id)
+                  : null,
+            ),
           ],
         ),
       ),

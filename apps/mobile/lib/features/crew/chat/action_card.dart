@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/auth/device_auth.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
@@ -26,6 +27,7 @@ import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/text_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/trigger_action.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
@@ -106,14 +108,12 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
           'command_id': commandId,
         }),
       );
-      if (resp['ok'] != true) {
-        throw StateError(resp['error'] as String? ?? 'the server refused');
-      }
+      if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
       _controller.clear();
       _images.clear();
     } on Object catch (e) {
       // The card stays: what the server said, not a silent nothing.
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => _error = cardFailureText(context.l10n, e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

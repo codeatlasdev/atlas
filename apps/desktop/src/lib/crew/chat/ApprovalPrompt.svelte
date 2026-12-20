@@ -23,7 +23,7 @@
 	import { approvalHeadline } from "./approvalHeadline.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
-	import type { ChatState } from "./chat.svelte.ts";
+	import type { AnsweredApproval, ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -32,7 +32,7 @@
 	interface Props {
 		approval: PendingApproval;
 		/** What was answered in this view, and when (ms); absent while the prompt is open. */
-		answered?: ApprovalAnswer & { at: number };
+		answered?: AnsweredApproval;
 		/** The crewmate's name, for the note's label. */
 		name: string;
 		onanswer: (paneKey: string, req: string, answer: ApprovalAnswer) => void;
@@ -136,13 +136,18 @@
 	}
 
 	const answeredText = $derived(
-		answered
-			? !answered.allow
-				? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })
-				: answered.scope === "task"
-					? m.crew_permission_answered_task({ time: fmtTime(answered.at) })
-					: m.crew_permission_answered_once({ time: fmtTime(answered.at) })
-			: "",
+		answered?.by
+			? (answered.allow ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
+					name: answered.by,
+					time: fmtTime(answered.at),
+				})
+			: answered
+				? !answered.allow
+					? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })
+					: answered.scope === "task"
+						? m.crew_permission_answered_task({ time: fmtTime(answered.at) })
+						: m.crew_permission_answered_once({ time: fmtTime(answered.at) })
+				: "",
 	);
 </script>
 

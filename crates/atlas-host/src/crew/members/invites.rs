@@ -879,6 +879,8 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         github,
         created_at: now,
         invited_by: Some(rec.created_by.clone()),
+        notify: None,
+        follows: Vec::new(),
     };
     let device = j.device.trim();
     let made = hub

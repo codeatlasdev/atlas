@@ -2,6 +2,7 @@
   "pt-BR": {
     "mobile_crew_approval_allow_once": "d2ce72fd95f8",
     "mobile_crew_approval_allow_task": "6a1f87228f44",
+    "mobile_crew_approval_answered_by": "4f32b5c9e032",
     "mobile_crew_approval_card_body": "608051db34dc",
     "mobile_crew_approval_card_title": "f766e5fe8a8e",
     "mobile_crew_approval_comment_hint": "3d19f77d2bf8",
@@ -20,6 +21,8 @@
     "mobile_crew_approval_rail_no_auto": "987918e0d1cf",
     "mobile_crew_approval_rail_protected_path": "8c57d992568e",
     "mobile_crew_approval_reasked": "1dbf22d7661f",
+    "mobile_crew_approval_resolved_allow": "f4afb5360241",
+    "mobile_crew_approval_resolved_deny": "2962c63adc4d",
     "mobile_crew_approval_sheet_title": "e5822ce71995",
     "mobile_crew_approval_stale": "18e276ded8c3",
     "mobile_crew_approval_suspended": "2d1413af1b57",

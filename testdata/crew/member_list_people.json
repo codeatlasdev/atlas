@@ -59,6 +59,10 @@
     "me": "m-aaaaaaaa",
     "members": [
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 0,
         "id": "owner",
         "name": "Owner",
@@ -66,6 +70,10 @@
         "role": "owner"
       },
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 1700000000,
         "devices": [
           {
@@ -87,6 +95,10 @@
         "role": "operator"
       },
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 1700000000,
         "id": "m-bbbbbbbb",
         "invited_by": "owner",
@@ -216,6 +228,10 @@
     "me": "owner",
     "members": [
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 0,
         "devices": [
           {
@@ -231,6 +247,10 @@
         "role": "owner"
       },
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 1700000000,
         "devices": [
           {
@@ -252,6 +272,10 @@
         "role": "operator"
       },
       {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
         "created_at": 1700000000,
         "devices": [
           {

@@ -4,13 +4,16 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 
 class CrewmateApprovalBubble extends StatelessWidget {
@@ -89,6 +92,97 @@ class CrewmateApprovalBubble extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A call another person answered first (#1315): the card stays in the thread, resolved, naming who answered, when and what
+/// they decided ("Answered by Ana · 14:02 · Allowed"), with nothing left to press.
+class CrewmateAnsweredApprovalBubble extends StatelessWidget {
+  const CrewmateAnsweredApprovalBubble({
+    super.key,
+    required this.look,
+    required this.approval,
+    required this.answered,
+  });
+
+  final Map<String, dynamic>? look;
+  final CrewmatePendingApproval approval;
+  final ApprovalAnswered answered;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final command = approvalCommand(approval);
+    final time = answeredClock(answered.at);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Crewmate(
+            seed: approval.paneKey,
+            look: look,
+            state: CrewState.idle,
+            size: 30,
+          ),
+          const SizedBox(width: Space.sm),
+          Flexible(
+            child: AttentionCard(
+              bubble: true,
+              tone: AttentionTone.info,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        answered.allow
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.block_rounded,
+                        size: 14,
+                        color: answered.allow ? c.success : c.error,
+                      ),
+                      const SizedBox(width: Space.xs),
+                      Flexible(
+                        child: Text(
+                          approval.toolName ??
+                              l.mobile_crew_approval_wants_to_run_unknown,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium!
+                              .copyWith(
+                                color: c.text,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (command != null) ...[
+                    const SizedBox(height: Space.sm),
+                    ApprovalCommandPreview(command, maxHeight: 96),
+                  ],
+                  const SizedBox(height: Space.sm),
+                  Text(
+                    answered.allow
+                        ? l.mobile_crew_approval_resolved_allow(
+                            answered.name,
+                            time,
+                          )
+                        : l.mobile_crew_approval_resolved_deny(
+                            answered.name,
+                            time,
+                          ),
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.muted),
+                  ),
+                ],
               ),
             ),
           ),

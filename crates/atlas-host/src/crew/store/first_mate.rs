@@ -24,7 +24,7 @@ fn scope_of(group: Option<&str>) -> &str {
 #[derive(Debug, Clone)]
 pub enum FirstMate {
     /// This crewmate: the one marked, or the only one there is to take it.
-    Is(Crewmate),
+    Is(Box<Crewmate>),
     /// Nobody is marked and there is more than one to choose from: `choices` (by name), and the name of the first mate that
     /// was archived since the owner was last told, if one was.
     Ask {
@@ -75,12 +75,12 @@ impl CrewStore {
     /// that scope; with no mark, the only crewmate there is; with several, the owner chooses.
     pub fn resolve_first_mate(&self, group: Option<&str>) -> FirstMate {
         if let Some(c) = self.marked(group) {
-            return FirstMate::Is(c);
+            return FirstMate::Is(Box::new(c));
         }
         let mut choices = self.first_mate_choices(group);
         match choices.len() {
             0 => FirstMate::Nobody,
-            1 => FirstMate::Is(choices.remove(0)),
+            1 => FirstMate::Is(Box::new(choices.remove(0))),
             _ => FirstMate::Ask {
                 choices,
                 archived: {

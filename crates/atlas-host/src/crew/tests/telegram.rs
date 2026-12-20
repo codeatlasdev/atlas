@@ -179,11 +179,7 @@ async fn replies_to_the_owner_on_telegram_speak_the_server_language() {
         let (base, _paths, sent) = fake_telegram(updates, vec![], 0).await;
         let client = daemon_with_telegram_speaking(&dir, &base, lang).await;
         wait_for("the replies", || (sent.lock().len() >= 4).then_some(())).await;
-        assert_eq!(
-            *sent.lock(),
-            [none, none, none, not_found],
-            "{lang}"
-        );
+        assert_eq!(*sent.lock(), [none, none, none, not_found], "{lang}");
         client.call("shutdown", json!({})).await.ok();
 
         // One crewmate.

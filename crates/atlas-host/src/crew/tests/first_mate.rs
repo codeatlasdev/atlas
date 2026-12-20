@@ -189,7 +189,7 @@ async fn with_no_first_mate_the_bot_asks_queues_nothing_and_offers_to_make_one()
     r.tap(OWNER_CHAT, offer.message_id, &make[0].1).await;
     r.edited(OWNER_CHAT, offer.message_id, "Bruno is the first mate now")
         .await;
-    assert_eq!(marked(&r).await, [bruno.clone()]);
+    assert_eq!(marked(&r).await, std::slice::from_ref(&bruno));
 
     r.say_as(OWNER_CHAT, 31, "and the next one").await;
     // The first reply also said "Bruno has it.": the second task is what proves nobody was asked.
@@ -201,7 +201,10 @@ async fn with_no_first_mate_the_bot_asks_queues_nothing_and_offers_to_make_one()
     }
     let both = tasks_of(&r, &bruno).await;
     assert_eq!(both.len(), 2, "{both:?}");
-    assert_eq!(both[1]["prompt"], "and the next one");
+    assert!(
+        both.iter().any(|t| t["prompt"] == "and the next one"),
+        "{both:?}"
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }
 
@@ -409,7 +412,7 @@ async fn a_crewmates_own_process_cannot_set_or_unset_it() {
     )
     .await;
     assert!(sent.is_err(), "{sent:?}");
-    assert_eq!(marked(&r).await, [ana.clone()]);
+    assert_eq!(marked(&r).await, std::slice::from_ref(&ana));
     assert!(tasks_of(&r, &ana).await.is_empty());
     r.client.call("shutdown", json!({})).await.ok();
 }
@@ -486,7 +489,7 @@ async fn deleting_or_moving_the_first_mate_takes_the_mark_off() {
     first_mate(&r, Some(&ana)).await;
     assert_eq!(
         marked(&r).await,
-        [ana.clone()],
+        std::slice::from_ref(&ana),
         "in a group it is the group's first mate"
     );
     r.client

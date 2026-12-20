@@ -72,7 +72,7 @@ impl TelegramBridge {
             return None;
         }
         match hub.crew.store.resolve_first_mate(None) {
-            FirstMate::Is(c) => Some(c),
+            FirstMate::Is(c) => Some(*c),
             FirstMate::Nobody => {
                 self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_no_crewmates"))
                     .await;

@@ -2,6 +2,8 @@
 	"crew_automation_deploy_deployment_default": "With no State rule, only a deploy that succeeded starts a task. Add a State rule, for example failure, to start on other states.",
 	"crew_automation_deploy_deployment_hint": "Starts a task when a deployment of this repository gets a status. A deploy that finished before you save is history and starts nothing. A Head branch rule tests the ref that was deployed.",
 	"crew_automation_deploy_deployment_replaced": "Your State rule replaces the default: only the states you list start a task.",
+	"crew_automation_deploy_describe_deployment_status": "a deploy finishes",
+	"crew_automation_deploy_describe_workflow_run": "a workflow finishes",
 	"crew_automation_deploy_event_deployment_status": "Deploy finished",
 	"crew_automation_deploy_event_workflow_run": "Workflow finished",
 	"crew_automation_deploy_field_conclusion": "Conclusion",

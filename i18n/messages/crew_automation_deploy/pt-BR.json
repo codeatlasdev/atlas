@@ -2,6 +2,8 @@
 	"crew_automation_deploy_deployment_default": "Sem uma regra de Estado, só um deploy que teve sucesso inicia uma tarefa. Adicione uma regra de Estado, por exemplo failure, para iniciar com outros estados.",
 	"crew_automation_deploy_deployment_hint": "Inicia uma tarefa quando um deploy deste repositório recebe um estado. Um deploy que terminou antes de você salvar é histórico e não inicia nada. Uma regra de Head branch testa a referência que foi publicada.",
 	"crew_automation_deploy_deployment_replaced": "Sua regra de Estado substitui o padrão: só os estados que você listar iniciam uma tarefa.",
+	"crew_automation_deploy_describe_deployment_status": "um deploy termina",
+	"crew_automation_deploy_describe_workflow_run": "um workflow termina",
 	"crew_automation_deploy_event_deployment_status": "Deploy terminou",
 	"crew_automation_deploy_event_workflow_run": "Workflow terminou",
 	"crew_automation_deploy_field_conclusion": "Resultado",

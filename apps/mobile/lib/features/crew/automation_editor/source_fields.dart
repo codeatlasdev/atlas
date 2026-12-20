@@ -22,6 +22,8 @@ const _githubEventOptions = [
   ('issue_assigned', 'Issue assigned to you'),
   ('pr_review_comment', 'Review comment on a PR'),
   ('issue_comment', 'New comment'),
+  ('workflow_run', 'Workflow finished'),
+  ('deployment_status', 'Deploy finished'),
 ];
 
 /// The words of the two events of #1326, from the catalog (the older ones above are English only).

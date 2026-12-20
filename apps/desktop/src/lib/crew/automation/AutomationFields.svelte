@@ -334,6 +334,7 @@
 						<div class="rule-value">
 							<TextField
 								size="sm"
+								width="100%"
 								hideLabel
 								bind:value={row.value}
 								placeholder={VALUE_PLACEHOLDERS[row.field] ?? m.crew_automation_filters_value_placeholder()}
@@ -750,15 +751,17 @@
 		min-width: 0;
 	}
 
+	/* The value drops under the two selects when the dialog is too narrow to give it room to type in. */
 	.filter-row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
 		width: 100%;
 	}
 
 	.rule-value {
-		flex: 1;
+		flex: 1 1 160px;
 		min-width: 0;
 	}
 

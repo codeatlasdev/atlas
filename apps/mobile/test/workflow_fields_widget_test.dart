@@ -160,6 +160,7 @@ void main() {
       final d = await pump(t, fresh);
       await t.tap(find.text(l.mobile_crew_filters_event_workflow_run));
       await t.pump();
+      await t.ensureVisible(find.text(l.mobile_crew_filters_add));
       await t.tap(find.text(l.mobile_crew_filters_add));
       await t.pump();
       expect(d.githubRules.single.field, 'workflow');

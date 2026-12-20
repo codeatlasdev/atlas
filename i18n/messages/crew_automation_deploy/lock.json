@@ -3,6 +3,8 @@
     "crew_automation_deploy_deployment_default": "ac74ed70d65b",
     "crew_automation_deploy_deployment_hint": "9b3609118570",
     "crew_automation_deploy_deployment_replaced": "5f0c94f30b38",
+    "crew_automation_deploy_describe_deployment_status": "1e76188c489c",
+    "crew_automation_deploy_describe_workflow_run": "d6a9aa0f2e13",
     "crew_automation_deploy_event_deployment_status": "cb4d3db11788",
     "crew_automation_deploy_event_workflow_run": "f1d56012039c",
     "crew_automation_deploy_field_conclusion": "80257a2c5f30",

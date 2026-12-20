@@ -39,20 +39,25 @@ async function render(id) {
 	await settle();
 	return { form, target };
 }
-const box = (target, label) =>
-	[...target.querySelectorAll("label")].find((l) => l.textContent.trim() === label)?.querySelector("input") ??
-	[...target.querySelectorAll('input[type="checkbox"]')].find((i) => i.closest("label")?.textContent.trim() === label);
+// The kit's checkbox: a native input and a `label[for]` beside it.
+const box = (target, label) => {
+	const l = [...target.querySelectorAll("label")].find((x) => x.textContent.trim() === label);
+	return l && target.querySelector(`#${CSS.escape(l.htmlFor)}`);
+};
 const hints = (target) => [...target.querySelectorAll(".hint")].map((h) => h.textContent.replace(/\s+/g, " ").trim());
 
-test("both events are on the list, ticked for an automation that has them, and ticking one starts it", async () => {
+test("both events are on the list and ticked for an automation that has them", async () => {
 	const { form, target } = await render("plain");
 	expect(box(target, "Workflow finished").checked).toBe(true);
 	expect(box(target, "Deploy finished").checked).toBe(true);
 	expect(box(target, "Issue opened").checked).toBe(false);
+	expect(form.githubEvents.has("workflow_run")).toBe(true);
+});
 
-	const fresh = await render(null);
-	done();
-	expect(fresh.form.githubEvents.size).toBe(0);
+test("a new automation has neither event ticked", async () => {
+	const { target } = await render(null);
+	expect(box(target, "Workflow finished").checked).toBe(false);
+	expect(box(target, "Deploy finished").checked).toBe(false);
 });
 
 test("ticking Workflow finished says what starts a task and that, with no Conclusion rule, only success does", async () => {

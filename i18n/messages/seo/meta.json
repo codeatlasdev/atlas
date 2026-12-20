@@ -1,4 +1,5 @@
 {
+	"seo_og_changelog_crew_subtitle": "Subtitle of the share image of the Crew news page",
 	"seo_og_changelog_subtitle": "Subtitle of the changelog page share image.",
 	"seo_og_docs_subtitle": "Subtitle of a docs page share image when the page has no description of its own (always, for a Portuguese page).",
 	"seo_og_download_subtitle": "Subtitle of the download page share image. {platforms} is the list of operating systems formatted for the language (macOS, Windows and Linux).",

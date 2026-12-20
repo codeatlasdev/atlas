@@ -1,0 +1,9 @@
+{
+	"changelog_crew_empty": "Text of the Crew news page when the changelog lists no headline with a try-this",
+	"changelog_crew_intro": "Intro under the heading of the Crew news page",
+	"changelog_crew_link": "Link under the changelog intro that opens the Crew news page",
+	"changelog_crew_meta_description": "Meta description of the Crew news page",
+	"changelog_crew_meta_title": "Browser title of the Crew news page",
+	"changelog_crew_title": "Heading of the Crew news page (/changelog/crew/)",
+	"changelog_crew_try": "Label before the one thing to do for a headline on the Crew news page"
+}

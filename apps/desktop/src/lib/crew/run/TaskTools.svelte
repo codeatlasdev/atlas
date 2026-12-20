@@ -57,6 +57,7 @@
 				decision={item.entry.decision ?? ""}
 				source={item.entry.source ?? ""}
 				at={item.entry.resolvedAt ?? 0}
+				by={crew.settledBy[item.entry.req]?.by}
 			/>
 		{/if}
 	{/each}

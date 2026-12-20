@@ -16,6 +16,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/engine_signin.dart';
+import 'package:atlas_mobile/features/crew/ops/notifications_section.dart';
 import 'package:atlas_mobile/features/crew/people/crew_people_screen.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart' show pushScreen;
@@ -293,6 +294,11 @@ class _FormState extends ConsumerState<_Form> {
         if (ref.watch(aguiProvider(widget.device)).value != null) ...[
           _SectionHeader(l.mobile_crew_settings_section_integrations),
           AguiCard(device: widget.device),
+        ],
+        // Who is told, and when: the same section, between Integrations and Resources, as on the desktop.
+        if (hasNotifications(ref, widget.device)) ...[
+          _SectionHeader(l.mobile_crew_settings_section_notifications),
+          NotificationsSection(device: widget.device),
         ],
         if (widget.initial.memoryBudget != null ||
             (toolchain?.isolated ?? false))

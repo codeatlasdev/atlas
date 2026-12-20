@@ -1,0 +1,75 @@
+{
+  "escalation_policy": {
+    "notify": {
+      "escalation": {
+        "after_min": 15,
+        "order": [
+          "m-ana",
+          "m-vic"
+        ]
+      }
+    }
+  },
+  "member_list": {
+    "members": [
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 1
+        },
+        "id": "owner",
+        "name": "Owner",
+        "role": "owner"
+      },
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 1
+        },
+        "id": "m-ana",
+        "name": "Ana",
+        "role": "operator"
+      },
+      {
+        "channels": {
+          "push": 0,
+          "telegram": 0
+        },
+        "id": "m-vic",
+        "name": "Vic",
+        "role": "operator"
+      }
+    ]
+  },
+  "member_prefs": {
+    "channels": {
+      "push": 0,
+      "telegram": 1
+    },
+    "follows": [
+      "crewmate:c1",
+      "task:t1"
+    ],
+    "member": "m-ana",
+    "name": "Ana",
+    "notify": {
+      "quiet_hours": {
+        "from": "22:00",
+        "to": "07:00",
+        "tz": "America/Sao_Paulo"
+      }
+    },
+    "owner": false
+  },
+  "owner_prefs": {
+    "channels": {
+      "push": 0,
+      "telegram": 1
+    },
+    "follows": [],
+    "member": "owner",
+    "name": "Owner",
+    "notify": null,
+    "owner": true
+  }
+}

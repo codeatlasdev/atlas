@@ -1,6 +1,8 @@
 //! Telegram polling bridge.
 //!
-//! Config at `<dir>/telegram.json` (0600): `{token, chats: [i64]}`.
+//! Config at `<dir>/telegram.json` (0600): `{token, chats: [i64]}`: the token and the owner's chats. The chats of a member
+//! of the crew (`crew::members`, #1315) are in `<dir>/members/telegram.json`, never in the file an older hostd rewrites:
+//! it would read them as the owner's.
 //! `ATLAS_TELEGRAM_API` env overrides the base URL (for tests).
 //!
 //! Poll loop: `getUpdates?timeout=50&offset=<offset>`, backoff 5 s → 5 min on error.
@@ -33,6 +35,55 @@ struct TelegramConfig {
 
 fn config_path(dir: &Path) -> PathBuf {
     dir.join("telegram.json")
+}
+
+/// The chats that belong to a member (`members/telegram.json`): a chat is the owner's or one member's, never both.
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct MemberChats {
+    #[serde(default)]
+    chats: Vec<MemberChat>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct MemberChat {
+    chat_id: i64,
+    member: String,
+}
+
+fn member_chats_path(dir: &Path) -> PathBuf {
+    dir.join("members").join("telegram.json")
+}
+
+/// A message that waits for an answer was sent: remember where, so the offer can edit it when someone else answers.
+async fn note_sent(
+    hub: Option<&Hub>,
+    offer: Option<&str>,
+    chat_id: i64,
+    sent: Result<reqwest::Response, reqwest::Error>,
+) {
+    let (Some(hub), Some(offer), Ok(resp)) = (hub, offer, sent) else {
+        return;
+    };
+    let Ok(v) = resp.json::<Value>().await else {
+        return;
+    };
+    if let Some(message_id) = v["result"]["message_id"].as_i64() {
+        crate::crew::routing::note_message(hub, offer, chat_id, message_id);
+    }
+}
+
+/// Where a message goes: the chats, and for one that waits for an answer the offer it belongs to (`crew::routing`), so
+/// the chats that did not answer can be told who did.
+#[derive(Clone, Copy)]
+pub(crate) struct To<'a> {
+    pub chats: &'a [i64],
+    pub offer: Option<&'a str>,
+}
+
+impl<'a> To<'a> {
+    pub(crate) fn chats(chats: &'a [i64]) -> Self {
+        Self { chats, offer: None }
+    }
 }
 
 /// Telegram Bot API endpoint for `method`. `/bot<token>/` is Telegram's own path ("bot" is their
@@ -147,6 +198,8 @@ pub(crate) fn media_group_body(chat_id: i64, images: &[(String, Vec<u8>)]) -> (S
 
 struct LinkCode {
     code: String,
+    /// The member the chat becomes a channel of; `None`: the owner's.
+    member: Option<String>,
     expires: Instant,
     /// Wrong `/start` codes since this code was issued, from any chat.
     wrong: u8,
@@ -157,7 +210,7 @@ struct LinkCode {
 const MAX_WRONG_CODES: u8 = 5;
 
 enum LinkAttempt {
-    Linked,
+    Linked(Option<String>),
     Wrong,
 }
 
@@ -198,6 +251,7 @@ pub(crate) struct TelegramBridge {
     api_base: String,
     hub_weak: OnceLock<Weak<Hub>>,
     config: Mutex<TelegramConfig>,
+    member_chats: Mutex<Vec<MemberChat>>,
     link: Mutex<Option<LinkCode>>,
     /// A language fixed for this bridge (tests); `None` follows the machine, see [`TelegramBridge::lang`].
     lang: Option<&'static str>,
@@ -225,6 +279,15 @@ impl TelegramBridge {
                 (TelegramConfig::default(), None)
             }
         };
+        let member_chats = match crate::paths::read_json_or_aside(&member_chats_path(&dir)) {
+            Ok(Loaded::Ok(MemberChats { chats })) => chats,
+            Ok(Loaded::Missing | Loaded::Corrupt(_)) => vec![],
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas crew: cannot read members/telegram.json: {e}");
+                vec![]
+            }
+        };
         let lang = fixed_lang(&dir);
         Self {
             corrupt_aside,
@@ -232,6 +295,7 @@ impl TelegramBridge {
             api_base: api_base.into(),
             hub_weak: OnceLock::new(),
             config: Mutex::new(config),
+            member_chats: Mutex::new(member_chats),
             link: Mutex::new(None),
             lang,
             voice: Mutex::new(Default::default()),
@@ -278,8 +342,9 @@ impl TelegramBridge {
             .map(|lc| lc.code.clone())
     }
 
-    /// Generate a new 6-digit link code valid for 10 min and return it.
-    pub(crate) fn start_link(&self) -> String {
+    /// Generate a new 6-digit link code valid for 10 min and return it. The chat that sends it becomes a channel of
+    /// `member` (the owner's when `None`).
+    pub(crate) fn start_link(&self, member: Option<&str>) -> String {
         let code = match crate::paths::random_hex(3) {
             Ok(h) => {
                 // 3 hex bytes = 6 hex chars; use decimal for friendliness
@@ -290,6 +355,7 @@ impl TelegramBridge {
         };
         *self.link.lock() = Some(LinkCode {
             code: code.clone(),
+            member: member.map(str::to_string),
             expires: Instant::now() + Duration::from_secs(600),
             wrong: 0,
         });
@@ -297,33 +363,75 @@ impl TelegramBridge {
     }
 
     /// `{configured, chats}` for `crew_telegram_status`: whether a token is set and how many chats
-    /// are linked. The token is never part of it.
+    /// are linked. The token is never part of it. Once a member has a chat, `by_member` says how many each one has
+    /// (the owner is `owner`).
     pub(crate) fn status(&self) -> Value {
         let cfg = self.config.lock();
-        let mut status = json!({"configured": !cfg.token.is_empty(), "chats": cfg.chats.len()});
+        let members = self.member_chats.lock();
+        let mut status = json!({
+            "configured": !cfg.token.is_empty(),
+            "chats": cfg.chats.len() + members.len(),
+        });
+        if !members.is_empty() {
+            let mut by: std::collections::BTreeMap<&str, usize> =
+                [(crate::crew::members::OWNER, cfg.chats.len())].into();
+            for c in members.iter() {
+                *by.entry(c.member.as_str()).or_default() += 1;
+            }
+            status["by_member"] = json!(by);
+        }
         if let Some(aside) = &self.corrupt_aside {
             status["corrupt_aside"] = json!(aside.display().to_string());
         }
         status
     }
 
-    /// Whether `chat_id` is one of the owner's linked chats.
+    /// Whether `chat_id` is a linked chat: the owner's or a member's.
     pub(crate) fn is_linked(&self, chat_id: i64) -> bool {
         self.config.lock().chats.contains(&chat_id)
+            || self
+                .member_chats
+                .lock()
+                .iter()
+                .any(|c| c.chat_id == chat_id)
     }
 
     /// True if at least one chat is linked.
     pub(crate) fn has_linked_chat(&self) -> bool {
-        !self.config.lock().chats.is_empty()
+        !self.config.lock().chats.is_empty() || !self.member_chats.lock().is_empty()
     }
 
-    /// Fire-and-forget: send `text` to all linked chats.
-    pub(crate) fn send_message(&self, text: &str) {
+    /// The member a chat belongs to: `None` for the owner's chats and for a chat that is not linked.
+    pub(crate) fn member_of(&self, chat_id: i64) -> Option<String> {
+        self.member_chats
+            .lock()
+            .iter()
+            .find(|c| c.chat_id == chat_id)
+            .map(|c| c.member.clone())
+    }
+
+    /// The chats of `who`: a member's id, or `owner` for the ones linked before there were members.
+    pub(crate) fn chats_of(&self, who: &str) -> Vec<i64> {
+        if who == crate::crew::members::OWNER {
+            return self.config.lock().chats.clone();
+        }
+        self.member_chats
+            .lock()
+            .iter()
+            .filter(|c| c.member == who)
+            .map(|c| c.chat_id)
+            .collect()
+    }
+
+    /// Fire-and-forget: send `text` to `to`.
+    pub(crate) fn send_message(&self, to: To<'_>, text: &str) {
         let token = self.config.lock().token.clone();
-        if token.is_empty() {
+        if token.is_empty() || to.chats.is_empty() {
             return;
         }
-        let chats = self.config.lock().chats.clone();
+        let chats = to.chats.to_vec();
+        let offer = to.offer.map(str::to_string);
+        let hub = self.hub();
         let text = text.to_string();
         let base = self.api_base.clone();
         tokio::spawn(async move {
@@ -333,14 +441,34 @@ impl TelegramBridge {
             for chat_id in chats {
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({"chat_id": chat_id, "text": text});
-                let _ = client.post(&url).json(&body).send().await;
+                let sent = client.post(&url).json(&body).send().await;
+                note_sent(hub.as_deref(), offer.as_deref(), chat_id, sent).await;
             }
         });
     }
 
-    /// Send an approval request with Allow / Deny inline keyboard to all linked chats.
+    /// Fire-and-forget: replace the text of a message this bridge sent (its buttons go with it).
+    pub(crate) fn edit_message(&self, chat_id: i64, message_id: i64, text: String) {
+        let token = self.config.lock().token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let base = self.api_base.clone();
+        tokio::spawn(async move {
+            let Some(client) = crate::crew::push::HTTP.as_ref() else {
+                return;
+            };
+            let url = api_url(&base, &token, "editMessageText");
+            let body = json!({"chat_id": chat_id, "message_id": message_id, "text": text});
+            let _ = client.post(&url).json(&body).send().await;
+        });
+    }
+
+    /// Send an approval request with Allow / Deny inline keyboard to `to`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn send_approval(
         &self,
+        to: To<'_>,
         crewmate_name: &str,
         tool_name: &str,
         tool_input: &serde_json::Value,
@@ -349,10 +477,12 @@ impl TelegramBridge {
         action_hash: &str,
     ) {
         let token = self.config.lock().token.clone();
-        if token.is_empty() {
+        if token.is_empty() || to.chats.is_empty() {
             return;
         }
-        let chats = self.config.lock().chats.clone();
+        let chats = to.chats.to_vec();
+        let offer = to.offer.map(str::to_string);
+        let hub = self.hub();
         let lang = self.lang();
         let text = t_in!(
             lang,
@@ -401,7 +531,8 @@ impl TelegramBridge {
                     "parse_mode": "Markdown",
                     "reply_markup": keyboard
                 });
-                let _ = client.post(&url).json(&body).send().await;
+                let sent = client.post(&url).json(&body).send().await;
+                note_sent(hub.as_deref(), offer.as_deref(), *chat_id, sent).await;
             }
         });
     }
@@ -413,6 +544,7 @@ impl TelegramBridge {
     /// before the pictures they are about.
     pub(crate) fn send_card(
         &self,
+        to: To<'_>,
         crewmate_name: &str,
         crewmate_id: &str,
         task_id: &str,
@@ -420,10 +552,12 @@ impl TelegramBridge {
         buttons: CardButtons,
     ) {
         let token = self.config.lock().token.clone();
-        if token.is_empty() {
+        if token.is_empty() || to.chats.is_empty() {
             return;
         }
-        let chats = self.config.lock().chats.clone();
+        let chats = to.chats.to_vec();
+        let offer = to.offer.map(str::to_string);
+        let hub = self.hub();
         let images = self
             .hub()
             .map(|hub| card_images_of(&hub.crew.store, crewmate_id, task_id));
@@ -488,7 +622,8 @@ impl TelegramBridge {
                 }
                 let url = api_url(&base, &token, "sendMessage");
                 let body = json!({"chat_id": chat_id, "text": text, "reply_markup": keyboard});
-                let _ = client.post(&url).json(&body).send().await;
+                let sent = client.post(&url).json(&body).send().await;
+                note_sent(hub.as_deref(), offer.as_deref(), chat_id, sent).await;
             }
         });
     }
@@ -506,13 +641,79 @@ impl TelegramBridge {
         crate::paths::write_private(&config_path(&self.dir), &data)
     }
 
+    /// Link `chat_id` as the owner's: a chat a member had becomes the owner's.
     fn add_chat(&self, chat_id: i64) -> io::Result<()> {
+        self.drop_member_chat(chat_id)?;
         let mut cfg = self.config.lock();
         if !cfg.chats.contains(&chat_id) {
             cfg.chats.push(chat_id);
             self.save_config(&cfg)?;
         }
         Ok(())
+    }
+
+    /// Link `chat_id` as a channel of `member`: a chat the owner had becomes theirs, and a chat has one person.
+    fn add_member_chat(&self, chat_id: i64, member: &str) -> io::Result<()> {
+        {
+            let mut cfg = self.config.lock();
+            if cfg.chats.contains(&chat_id) {
+                cfg.chats.retain(|c| *c != chat_id);
+                self.save_config(&cfg)?;
+            }
+        }
+        let mut chats = self.member_chats.lock();
+        let mut next = chats.clone();
+        next.retain(|c| c.chat_id != chat_id);
+        next.push(MemberChat {
+            chat_id,
+            member: member.to_string(),
+        });
+        self.save_member_chats(&next)?;
+        *chats = next;
+        Ok(())
+    }
+
+    fn drop_member_chat(&self, chat_id: i64) -> io::Result<()> {
+        let mut chats = self.member_chats.lock();
+        if chats.iter().any(|c| c.chat_id == chat_id) {
+            let next: Vec<_> = chats
+                .iter()
+                .filter(|c| c.chat_id != chat_id)
+                .cloned()
+                .collect();
+            self.save_member_chats(&next)?;
+            *chats = next;
+        }
+        Ok(())
+    }
+
+    fn save_member_chats(&self, chats: &[MemberChat]) -> io::Result<()> {
+        let path = member_chats_path(&self.dir);
+        if let Some(dir) = path.parent() {
+            // tree-access: hostd's own members directory under its state dir, never a crewmate's tree
+            std::fs::create_dir_all(dir)?;
+        }
+        let data = serde_json::to_vec(&MemberChats {
+            chats: chats.to_vec(),
+        })
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        crate::paths::write_private(&path, &data)
+    }
+
+    /// Unlink every chat of `member` (they were removed from the crew): how many there were.
+    pub(crate) fn unlink_member(&self, member: &str) -> io::Result<usize> {
+        let mut chats = self.member_chats.lock();
+        let next: Vec<_> = chats
+            .iter()
+            .filter(|c| c.member != member)
+            .cloned()
+            .collect();
+        let gone = chats.len() - next.len();
+        if gone > 0 {
+            self.save_member_chats(&next)?;
+            *chats = next;
+        }
+        Ok(gone)
     }
 
     // ── poll loop ──────────────────────────────────────────────────────────
@@ -630,6 +831,8 @@ impl TelegramBridge {
             let hash = parts.get(3).copied();
             let mut stale = false;
             let mut unreadable = false;
+            // Set when this tap does not answer: why, in words (a role that cannot, or someone who was first).
+            let mut turned_away: Option<String> = None;
 
             let answer_text = if allow {
                 format!(
@@ -641,34 +844,53 @@ impl TelegramBridge {
             };
 
             if let Some(hub) = self.hub() {
+                let origin = format!("telegram:{chat_id}");
+                // What a member's role may answer (a rail's hold is the owner's to allow), decided before anything is read.
+                let allowed = crate::crew::members::check_origin(
+                    &hub,
+                    &origin,
+                    crate::crew::members::Ability::Answer,
+                )
+                .and_then(|()| crate::crew::members::check_approve(&hub, &origin, req, allow));
                 // Find the pane from pending approvals.
                 let pending = hub.agents.pending_approvals();
-                if let Some(pane) = pending
+                let pane = pending
                     .iter()
                     .find(|v| v["req"].as_str() == Some(req))
                     .and_then(|v| v["pane_key"].as_str())
-                    .map(str::to_string)
-                {
+                    .map(str::to_string);
+                if let Err(refusal) = allowed {
+                    turned_away = Some(self.said_of(refusal));
+                } else if let Some(pane) = pane {
                     stale = hub.agents.check_action_hash(req, hash).is_err();
                     // A call whose input this chat could not read is never allowed from it, whatever a tap says.
                     if allow && hub.agents.input_omitted(req) {
                         unreadable = true;
-                    } else if !stale {
-                        let _ = hub.agents.answer(
-                            &pane,
-                            req,
-                            crate::agents::Answer {
-                                hash_bound: hash.is_some(),
-                                ..crate::agents::Answer::person(
-                                    allow,
-                                    &format!("telegram:{chat_id}"),
-                                )
-                            },
-                        );
+                    } else if !stale
+                        && hub
+                            .agents
+                            .answer(
+                                &pane,
+                                req,
+                                crate::agents::Answer {
+                                    hash_bound: hash.is_some(),
+                                    ..crate::agents::Answer::person(allow, &origin)
+                                },
+                            )
+                            .is_err()
+                    {
+                        // Somebody was first: the message says who, instead of a decision this tap did not make.
+                        turned_away = crate::crew::routing::approval_answered(&hub, req)
+                            .map(|a| self.answered_text(&a));
                     }
+                } else {
+                    turned_away = crate::crew::routing::approval_answered(&hub, req)
+                        .map(|a| self.answered_text(&a));
                 }
             }
-            let answer_text = if unreadable {
+            let answer_text = if let Some(why) = turned_away {
+                why
+            } else if unreadable {
                 format!(
                     "⚠️ {}",
                     t_in!(self.lang(), "crew_telegram_input_allow_refused")
@@ -697,6 +919,97 @@ impl TelegramBridge {
         }
     }
 
+    /// Replace the text of a message this bridge sent (and drop its buttons).
+    async fn edit(&self, chat_id: i64, msg_id: i64, text: &str) {
+        let token = self.config.lock().token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let url = api_url(&self.api_base, &token, "editMessageText");
+        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
+        if let Some(client) = crate::crew::push::HTTP.as_ref() {
+            let _ = client.post(&url).json(&body).send().await;
+        }
+    }
+
+    /// "Already answered by Luan · 14:02": what a tap that came second reads, in the server's language.
+    pub(crate) fn answered_text(&self, a: &crate::crew::routing::Answered) -> String {
+        t_in!(
+            self.lang(),
+            "crew_telegram_already_answered",
+            name = a.name.as_str(),
+            time = crate::crew::routing::clock(a.at)
+        )
+    }
+
+    /// "Answered by Luan · 14:02": what the message of a card somebody else answered becomes.
+    pub(crate) fn answered_edit_text(&self, a: &crate::crew::routing::Answered) -> String {
+        t_in!(
+            self.lang(),
+            "crew_telegram_answered_by",
+            name = a.name.as_str(),
+            time = crate::crew::routing::clock(a.at)
+        )
+    }
+
+    /// Why a refusal of hostd (a role that cannot, a card somebody answered first) turned this chat away, in the
+    /// server's language.
+    fn said_of(&self, refusal: crate::protocol::Failure) -> String {
+        match refusal {
+            crate::protocol::Failure::Coded(c) if c.code == crate::crew::routing::ANSWERED => {
+                crate::crew::routing::Answered::of_coded(&c)
+                    .map(|a| self.answered_text(&a))
+                    .unwrap_or_else(|| c.message.clone())
+            }
+            crate::protocol::Failure::Coded(c) if c.code == crate::crew::members::FORBIDDEN => {
+                t_in!(
+                    self.lang(),
+                    "crew_telegram_role_refused",
+                    role = c.args.get("role").and_then(Value::as_str).unwrap_or("?")
+                )
+            }
+            other => String::from(other),
+        }
+    }
+
+    /// Answer the card of `task_id` with `value` as this chat, through the same code as the apps: the role of the
+    /// chat's member decides, the audit names them, and somebody who was first is told so.
+    fn tap_card(&self, chat_id: i64, task_id: &str, value: &str) -> Tapped {
+        let Some(hub) = self.hub() else {
+            return Tapped::Gone;
+        };
+        if !self.is_linked(chat_id) {
+            return Tapped::Gone;
+        }
+        let Some(crewmate) = hub
+            .crew
+            .store
+            .list_crewmates()
+            .into_iter()
+            .find(|c| hub.crew.store.task(&c.id, task_id).is_some())
+        else {
+            return Tapped::Gone;
+        };
+        match crate::crew::handlers::tasks::action_answer(
+            &hub,
+            crewmate.id,
+            task_id.to_string(),
+            value.to_string(),
+            vec![],
+            None,
+            &format!("telegram:{chat_id}"),
+        ) {
+            Ok(_) => Tapped::Done,
+            Err(crate::protocol::Failure::Coded(c))
+                if c.code == crate::crew::routing::ANSWERED
+                    || c.code == crate::crew::members::FORBIDDEN =>
+            {
+                Tapped::Said(self.said_of(crate::protocol::Failure::Coded(c)))
+            }
+            Err(_) => Tapped::Gone,
+        }
+    }
+
     /// A tap on a refusal's button: answer the parked task `override` or `retry`, and edit the
     /// message to say what was chosen (or that the task no longer waits).
     async fn answer_refusal(&self, chat_id: i64, msg_id: i64, task_id: &str, tap: &str) {
@@ -706,67 +1019,35 @@ impl TelegramBridge {
         } else {
             crate::crew::runner::REFUSAL_RETRY
         };
-        let delivered = self
-            .hub()
-            .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
-        let text = tap_text(self.lang(), tap, delivered);
-        let token = self.config.lock().token.clone();
-        if token.is_empty() {
-            return;
-        }
-        let url = api_url(&self.api_base, &token, "editMessageText");
-        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
-        if let Some(client) = crate::crew::push::HTTP.as_ref() {
-            let _ = client.post(&url).json(&body).send().await;
-        }
+        let text = match self.tap_card(chat_id, task_id, answer) {
+            Tapped::Done => tap_text(self.lang(), tap, true),
+            Tapped::Gone => tap_text(self.lang(), tap, false),
+            Tapped::Said(text) => text,
+        };
+        self.edit(chat_id, msg_id, &text).await;
     }
 
     /// A tap on a delegation card. It goes through the same code as the app's card (`crewmate_action_answer`) with this
     /// chat as the actor, so the audit (`delegation_decided`) names who decided; then the message says what happened.
     async fn answer_delegation(&self, chat_id: i64, msg_id: i64, task_id: &str, tap: &str) {
-        let origin = format!("telegram:{chat_id}");
-        let done = match self.hub() {
-            // Only a linked chat decides what the crew's agents may ask of each other.
-            Some(hub) if self.is_linked(chat_id) => hub
-                .crew
-                .store
-                .list_crewmates()
-                .into_iter()
-                .find(|c| hub.crew.store.task(&c.id, task_id).is_some())
-                .is_some_and(|c| {
-                    crate::crew::handlers::tasks::action_answer(
-                        &hub,
-                        c.id,
-                        task_id.to_string(),
-                        if tap == "a" {
-                            crate::crew::delegation::ALLOW
-                        } else {
-                            crate::crew::delegation::DENY
-                        }
-                        .to_string(),
-                        vec![],
-                        None,
-                        &origin,
-                    )
-                    .is_ok()
-                }),
-            _ => false,
-        };
+        // Only a linked chat decides what the crew's agents may ask of each other.
+        let tapped = self.tap_card(
+            chat_id,
+            task_id,
+            if tap == "a" {
+                crate::crew::delegation::ALLOW
+            } else {
+                crate::crew::delegation::DENY
+            },
+        );
         let lang = self.lang();
-        let text = match (done, tap) {
-            (false, _) => t_in!(lang, "crew_telegram_delegation_gone"),
-            (true, "a") => t_in!(lang, "crew_telegram_delegation_allowed"),
-            (true, _) => t_in!(lang, "crew_telegram_delegation_denied"),
+        let text = match (tapped, tap) {
+            (Tapped::Said(text), _) => text,
+            (Tapped::Gone, _) => t_in!(lang, "crew_telegram_delegation_gone"),
+            (Tapped::Done, "a") => t_in!(lang, "crew_telegram_delegation_allowed"),
+            (Tapped::Done, _) => t_in!(lang, "crew_telegram_delegation_denied"),
         };
-        let token = self.config.lock().token.clone();
-        if token.is_empty() {
-            return;
-        }
-        let url = api_url(&self.api_base, &token, "editMessageText");
-        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
-        if let Some(client) = crate::crew::push::HTTP.as_ref() {
-            let _ = client.post(&url).json(&body).send().await;
-        }
+        self.edit(chat_id, msg_id, &text).await;
     }
 
     /// A tap on a budget notice. A raise and a stop go through the same code as the app's card (`crewmate_action_answer`
@@ -774,62 +1055,52 @@ impl TelegramBridge {
     /// happened, or that nothing waits on the budget any more.
     async fn answer_budget(&self, chat_id: i64, msg_id: i64, kind: &str, id: &str, tap: &str) {
         let origin = format!("telegram:{chat_id}");
-        let done = match self.hub() {
-            // Only a linked chat may spend or stop the crew's work.
-            Some(hub) if self.is_linked(chat_id) => {
-                let actor = crate::crew::actor::Actor::from_origin(&origin);
-                if kind == "c" {
-                    !crate::crew::budget::raise(
-                        &hub,
-                        id,
-                        crate::crew::budget::now(),
-                        &actor,
-                        &origin,
-                    )
-                    .is_empty()
-                } else {
-                    let owner = hub
-                        .crew
-                        .store
-                        .list_crewmates()
-                        .into_iter()
-                        .find(|c| hub.crew.store.task(&c.id, id).is_some());
-                    let value = if tap == "r" {
-                        crate::crew::budget::RAISE
-                    } else {
-                        crate::crew::budget::STOP
-                    };
-                    owner.is_some_and(|c| {
-                        crate::crew::handlers::tasks::action_answer(
+        let tapped = match self.hub() {
+            // Only a linked chat may spend or stop the crew's work, and a member's role decides whether theirs may.
+            Some(hub) if self.is_linked(chat_id) && kind == "c" => {
+                match crate::crew::members::check_origin(
+                    &hub,
+                    &origin,
+                    crate::crew::members::Ability::Budgets,
+                ) {
+                    Err(refusal) => Tapped::Said(self.said_of(refusal)),
+                    Ok(()) => {
+                        let actor = crate::crew::actor::Actor::of(&hub, &origin);
+                        if crate::crew::budget::raise(
                             &hub,
-                            c.id,
-                            id.to_string(),
-                            value.to_string(),
-                            vec![],
-                            None,
+                            id,
+                            crate::crew::budget::now(),
+                            &actor,
                             &origin,
                         )
-                        .is_ok()
-                    })
+                        .is_empty()
+                        {
+                            Tapped::Gone
+                        } else {
+                            Tapped::Done
+                        }
+                    }
                 }
             }
-            _ => false,
+            Some(_) if kind == "c" => Tapped::Gone,
+            _ => self.tap_card(
+                chat_id,
+                id,
+                if tap == "r" {
+                    crate::crew::budget::RAISE
+                } else {
+                    crate::crew::budget::STOP
+                },
+            ),
         };
         let lang = self.lang();
-        let text = match (done, tap) {
-            (false, _) => t_in!(lang, "crew_telegram_budget_gone"),
-            (true, "r") => t_in!(lang, "crew_telegram_budget_raised"),
-            (true, _) => t_in!(lang, "crew_telegram_budget_stopped"),
+        let text = match (tapped, tap) {
+            (Tapped::Said(text), _) => text,
+            (Tapped::Gone, _) => t_in!(lang, "crew_telegram_budget_gone"),
+            (Tapped::Done, "r") => t_in!(lang, "crew_telegram_budget_raised"),
+            (Tapped::Done, _) => t_in!(lang, "crew_telegram_budget_stopped"),
         };
-        let token = self.config.lock().token.clone();
-        if token.is_empty() {
-            return;
-        }
-        let url = api_url(&self.api_base, &token, "editMessageText");
-        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
-        if let Some(client) = crate::crew::push::HTTP.as_ref() {
-            let _ = client.post(&url).json(&body).send().await;
-        }
+        self.edit(chat_id, msg_id, &text).await;
     }
 
     pub(crate) async fn handle_message(&self, msg: &Value) {
@@ -843,8 +1114,9 @@ impl TelegramBridge {
                 let mut g = self.link.lock();
                 match g.as_mut() {
                     Some(lc) if lc.expires > Instant::now() && lc.code == code => {
+                        let member = lc.member.clone();
                         *g = None;
-                        LinkAttempt::Linked
+                        LinkAttempt::Linked(member)
                     }
                     Some(lc) if !code.is_empty() => {
                         lc.wrong += 1;
@@ -860,14 +1132,38 @@ impl TelegramBridge {
                     _ => LinkAttempt::Wrong,
                 }
             };
-            if let LinkAttempt::Linked = outcome {
+            if let LinkAttempt::Linked(member) = outcome {
                 let hostname = crate::server::hostname();
-                let _ = self.add_chat(chat_id);
-                self.reply(
-                    chat_id,
-                    &t_in!(self.lang(), "crew_telegram_linked", hostname = hostname),
-                )
-                .await;
+                // A member removed since the code was made has nobody to link the chat to.
+                let named = member.as_deref().map(|id| {
+                    self.hub()
+                        .and_then(|h| h.crew.members.get(id))
+                        .map(|m| m.name)
+                });
+                let text = match (member, named) {
+                    (Some(_), Some(None)) => {
+                        self.reply(
+                            chat_id,
+                            &t_in!(self.lang(), "crew_telegram_link_code_invalid"),
+                        )
+                        .await;
+                        return;
+                    }
+                    (Some(id), Some(Some(name))) => {
+                        let _ = self.add_member_chat(chat_id, &id);
+                        t_in!(
+                            self.lang(),
+                            "crew_telegram_linked_as",
+                            hostname = hostname,
+                            name = name
+                        )
+                    }
+                    _ => {
+                        let _ = self.add_chat(chat_id);
+                        t_in!(self.lang(), "crew_telegram_linked", hostname = hostname)
+                    }
+                };
+                self.reply(chat_id, &text).await;
             } else if code.is_empty() {
                 self.reply(
                     chat_id,
@@ -885,7 +1181,7 @@ impl TelegramBridge {
         }
 
         // Only respond to linked chats.
-        if !self.config.lock().chats.contains(&chat_id) {
+        if !self.is_linked(chat_id) {
             return;
         }
 
@@ -1052,6 +1348,16 @@ impl TelegramBridge {
             return;
         };
         let device = format!("telegram:{chat_id}");
+        // A member's chat switches a mode only as far as their role goes: Ask and Edits are an operator's, Bypass the owner's.
+        let ability = if mode.bypasses() {
+            crate::crew::members::Ability::Bypass
+        } else {
+            crate::crew::members::Ability::Mode
+        };
+        if let Err(refusal) = crate::crew::members::check_origin(&hub, &device, ability) {
+            self.reply(chat_id, &self.said_of(refusal)).await;
+            return;
+        }
         let text = match crate::crew::approval::set_approval(&hub, &c.id, mode.as_str(), &device) {
             Ok(_) => t_in!(
                 lang,
@@ -1207,6 +1513,14 @@ impl TelegramBridge {
         let Some(hub) = self.hub() else {
             return;
         };
+        let origin = format!("telegram:{chat_id}");
+        // A member's chat makes tasks only if their role does.
+        if let Err(refusal) =
+            crate::crew::members::check_origin(&hub, &origin, crate::crew::members::Ability::Task)
+        {
+            self.reply(chat_id, &self.said_of(refusal)).await;
+            return;
+        }
         let crewmates = hub.crew.store.list_crewmates();
         let Some(crewmate) = crewmates
             .iter()
@@ -1257,6 +1571,8 @@ impl TelegramBridge {
                 task.subject = Some(format!("telegram:{chat_id}"));
                 task.ui = marks.ui;
                 task.dictated = marks.dictated;
+                // On a server with members the task names the person behind this chat.
+                crate::crew::members::made(&hub, &mut task, &crewmate.id, &origin);
                 crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
                     .map_err(|e| NotQueued::Attach(e.to_string()))?;
                 if let Err(e) = hub.crew.store.append_task(&crewmate.id, &task) {
@@ -1356,6 +1672,15 @@ fn tap_text(lang: &str, tap: &str, delivered: bool) -> String {
     }
 }
 
+/// What a tap on a card's button did.
+enum Tapped {
+    Done,
+    /// The card no longer waits, or the chat may not answer it at all.
+    Gone,
+    /// It was turned away, and this says why (a role that cannot, somebody who was first).
+    Said(String),
+}
+
 /// What a card says on Telegram.
 pub(crate) enum CardBody<'a> {
     /// A refusal or a missing proof: the reasons, as the guards wrote them.
@@ -1392,7 +1717,7 @@ fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::TelegramBridge;
+    use super::{TelegramBridge, To};
     use serde_json::{Value, json};
     use std::time::Duration;
 
@@ -1416,7 +1741,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let b =
             TelegramBridge::new_with_api(tmp.path().to_path_buf(), "http://localhost".to_string());
-        let code = b.start_link();
+        let code = b.start_link(None);
         assert_eq!(code.len(), 6);
         assert!(code.chars().all(|c| c.is_ascii_digit()));
         assert_eq!(b.link_code(), Some(code));
@@ -1427,7 +1752,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let b =
             TelegramBridge::new_with_api(tmp.path().to_path_buf(), "http://localhost".to_string());
-        let _code = b.start_link();
+        let _code = b.start_link(None);
         if let Some(lc) = &mut *b.link.lock() {
             lc.expires = std::time::Instant::now() - Duration::from_secs(1);
         }
@@ -1464,7 +1789,7 @@ mod tests {
         {
             b.config.lock().token = "tok".to_string();
         }
-        let code = b.start_link();
+        let code = b.start_link(None);
         assert_eq!(code.len(), 6);
 
         let update = serde_json::json!({
@@ -1503,7 +1828,7 @@ mod tests {
     async fn five_wrong_codes_kill_the_link_code_even_for_the_right_one() {
         let tmp = tempfile::tempdir().unwrap();
         let b = bridge(&tmp);
-        let code = b.start_link();
+        let code = b.start_link(None);
         let wrong = if code == "000000" { "000001" } else { "000000" };
 
         // Spread over several chats: the limit is on the code, not on a chat.
@@ -1519,7 +1844,7 @@ mod tests {
         );
 
         // A new link starts clean: its code works, and the earlier failures do not carry over.
-        let fresh = b.start_link();
+        let fresh = b.start_link(None);
         start_from(&b, 7, &fresh).await;
         assert!(b.has_linked_chat(), "a new link must work again");
     }
@@ -1530,7 +1855,7 @@ mod tests {
     async fn four_wrong_codes_leave_the_code_usable() {
         let tmp = tempfile::tempdir().unwrap();
         let b = bridge(&tmp);
-        let code = b.start_link();
+        let code = b.start_link(None);
         let wrong = if code == "000000" { "000001" } else { "000000" };
         for _ in 0..4 {
             start_from(&b, 5, wrong).await;
@@ -1550,7 +1875,7 @@ mod tests {
             start_from(&b, 9, "123456").await;
         }
         assert!(!b.has_linked_chat());
-        let code = b.start_link();
+        let code = b.start_link(None);
         start_from(&b, 9, &code).await;
         assert!(b.has_linked_chat());
     }
@@ -1591,7 +1916,7 @@ mod tests {
             cfg.token = "123:abc".to_string();
             cfg.chats = vec![42];
         }
-        b.send_message("done");
+        b.send_message(To::chats(&[42]), "done");
         let (mut s, _) = tokio::time::timeout(atlas_core::scaling::HANG, api.accept())
             .await
             .expect("the bridge never called the Telegram API")
@@ -1699,6 +2024,7 @@ mod tests {
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_approval(
+                To::chats(&[42]),
                 "Ana",
                 "Bash",
                 &json!(null),
@@ -1744,6 +2070,7 @@ mod tests {
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_approval(
+                To::chats(&[42]),
                 "Ana",
                 "Bash",
                 &json!({"cmd": "ls"}),
@@ -1789,6 +2116,7 @@ mod tests {
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_card(
+                To::chats(&[42]),
                 "Ana",
                 "crewmate-id",
                 "t1",
@@ -1830,6 +2158,7 @@ mod tests {
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_card(
+                To::chats(&[42]),
                 "Ana",
                 "crewmate-id",
                 "t1",
@@ -1868,6 +2197,7 @@ mod tests {
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_card(
+                To::chats(&[42]),
                 "Ana",
                 "crewmate-id",
                 "t1",
@@ -1893,6 +2223,7 @@ mod tests {
             // With no task parked only the raise is offered, by crewmate.
             let (b, api, _tmp) = bridge_speaking(lang).await;
             b.send_card(
+                To::chats(&[42]),
                 "Ana",
                 "crewmate-id",
                 "",
@@ -1972,7 +2303,7 @@ mod tests {
             ("pt-BR", format!("Vinculado a {hostname}.")),
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
-            let code = b.start_link();
+            let code = b.start_link(None);
             let msg = message(&format!("/start {code}"));
             let (_, call) = tokio::join!(b.handle_message(&msg), telegram_call(&api));
             assert_eq!(call.1["text"], want.as_str(), "{lang}");

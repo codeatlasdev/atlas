@@ -742,7 +742,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateMemoryArchive { .. }
         | C::CrewmateRoutineSet { .. } => Scope::Act,
         C::PushRegister { .. } | C::PushUnregister { .. } => Scope::Read,
-        C::CrewTelegramSet { .. } | C::CrewTelegramLink {} | C::CrewTelegramStatus {} => {
+        C::CrewTelegramSet { .. } | C::CrewTelegramLink { .. } | C::CrewTelegramStatus {} => {
             return Err("not available on mobile");
         }
         // The phone recognises speech on the phone and never sends audio to hostd; it only reads whether voice is on
@@ -835,6 +835,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // member could hand out the reach it has (#1254). Leaving and giving back a device of one's own only narrow (#1314):
         // hostd checks the device is the caller's.
         C::MemberList {} | C::MemberLeave {} | C::MemberDeviceRevoke { .. } => Scope::Read,
+        // What a person hears is theirs to read and set from their own phone, a viewer's included: it changes nothing but who is told.
+        C::MemberPrefs {} | C::MemberPrefsSet { .. } => Scope::Read,
         // The owner's phone invites through its share sheet (#1313); `members` is still the owner's ability, so a member's
         // device with `act` is refused by the role, not by this scope.
         C::InviteCreate { .. } | C::InviteList {} | C::InviteRenew { .. } | C::InviteRevoke { .. } => {

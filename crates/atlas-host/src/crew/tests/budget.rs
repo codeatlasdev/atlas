@@ -279,6 +279,7 @@ impl Rig {
             &self.hub,
             Report {
                 category: Category::Digest,
+                addressed: None,
                 task_id: String::new(),
                 crewmate_id: marker.clone(),
                 crewmate: marker.clone(),

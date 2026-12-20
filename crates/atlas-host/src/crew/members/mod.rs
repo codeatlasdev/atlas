@@ -33,8 +33,9 @@ use serde_json::json;
 
 pub(crate) use credit::{answered, credit, made, note_missing, steer};
 pub(crate) use handlers::handle;
+pub(crate) use handlers::not_found;
 #[cfg(test)]
-pub(crate) use handlers::{not_found, owner_fixed};
+pub(crate) use handlers::owner_fixed;
 pub(crate) use roles::{Ability, Role, abilities_view, ability_of, card_ability, roles_view};
 
 use super::store::GithubUser;
@@ -67,6 +68,13 @@ pub struct Member {
     /// The id of whoever added them (`owner`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invited_by: Option<String>,
+    /// What this person hears and when (#1315): the `notify` section of the crew's policy, read over the server's own for
+    /// this member alone (`channels` per category, `quiet_hours`). Absent: the server's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) notify: Option<super::notify::policy::Policy>,
+    /// What they follow, besides what they made: `crewmate:<id>` or `task:<id>`. Their channels hear how those tasks end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follows: Vec<String>,
 }
 
 impl Member {
@@ -79,6 +87,8 @@ impl Member {
             github: None,
             created_at: 0,
             invited_by: None,
+            notify: None,
+            follows: vec![],
         }
     }
 }
@@ -281,10 +291,7 @@ pub(crate) enum Standing {
 
 /// The standing of `origin`: only a paired device can be a member, so everything else is the owner without a lookup.
 pub(crate) fn standing(hub: &Hub, origin: &str) -> Standing {
-    let Some(node) = origin.strip_prefix("phone:") else {
-        return Standing::Owner;
-    };
-    let Some(id) = hub.mobile.member_of(node) else {
+    let Some(id) = member_of(hub, origin) else {
         return Standing::Owner;
     };
     match hub.crew.members.role_of(&id) {
@@ -292,6 +299,17 @@ pub(crate) fn standing(hub: &Hub, origin: &str) -> Standing {
         Some(role) => Standing::Member { role },
         None => Standing::Unknown(id),
     }
+}
+
+/// The member behind a connection's `origin`: the owner of a paired device, or of a linked Telegram chat, is `None`.
+pub(crate) fn member_of(hub: &Hub, origin: &str) -> Option<String> {
+    if let Some(node) = origin.strip_prefix("phone:") {
+        return hub.mobile.member_of(node);
+    }
+    origin
+        .strip_prefix("telegram:")
+        .and_then(|chat| chat.parse::<i64>().ok())
+        .and_then(|chat| hub.crew.telegram.member_of(chat))
 }
 
 /// `crew.member.forbidden`: `role` may not `ability`, which needs `needs`.
@@ -326,8 +344,9 @@ pub(crate) fn unknown(id: &str) -> Coded {
     )
 }
 
-/// Whether the member behind `origin` may use `ability`: `Ok` for the owner (nothing changes for them).
-fn check(hub: &Hub, origin: &str, ability: Ability) -> Result<(), Failure> {
+/// Whether the member behind `origin` may use `ability`: `Ok` for the owner (nothing changes for them). The one check a
+/// channel that is not a paired phone (a member's Telegram chat) makes for what it asks.
+pub(crate) fn check_origin(hub: &Hub, origin: &str, ability: Ability) -> Result<(), Failure> {
     match standing(hub, origin) {
         Standing::Owner => Ok(()),
         Standing::Member { role } if role >= ability.min_role() => Ok(()),
@@ -347,7 +366,7 @@ pub(crate) fn authorize(hub: &Hub, conn_id: u64, cmd: &HostCmd) -> Result<(), Fa
     if !origin.starts_with("phone:") {
         return Ok(());
     }
-    check(hub, &origin, ability_of(cmd))
+    check_origin(hub, &origin, ability_of(cmd))
 }
 
 /// What answering the card of a task needs on top of `answer` (`card_ability`): a secret, a budget, a guard's override.
@@ -357,7 +376,7 @@ pub(crate) fn check_card(
     action: Option<&super::store::TaskAction>,
     value: &str,
 ) -> Result<(), Failure> {
-    check(hub, origin, card_ability(action, value))
+    check_origin(hub, origin, card_ability(action, value))
 }
 
 /// An Allow of the held call `req` by a member: what a rail holds is the owner's to allow. A Deny is always an operator's.
@@ -370,7 +389,7 @@ pub(crate) fn check_approve(
     if !allow || hub.agents.rail_of(req).is_none() {
         return Ok(());
     }
-    check(hub, origin, Ability::Rails)
+    check_origin(hub, origin, Ability::Rails)
 }
 
 /// Whether a push that needs `scope` may reach the device `node`: the scopes the owner gave it and the ceiling of its role.

@@ -468,7 +468,9 @@
       "required": []
     },
     "crew_telegram_link": {
-      "optional": [],
+      "optional": [
+        "member"
+      ],
       "required": []
     },
     "crew_telegram_set": {
@@ -1276,6 +1278,17 @@
     },
     "member_list": {
       "optional": [],
+      "required": []
+    },
+    "member_prefs": {
+      "optional": [],
+      "required": []
+    },
+    "member_prefs_set": {
+      "optional": [
+        "follows",
+        "notify"
+      ],
       "required": []
     },
     "member_remove": {

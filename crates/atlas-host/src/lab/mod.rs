@@ -209,7 +209,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewAuditAccept { .. }
         | C::CrewAuditKey {}
         | C::CrewTelegramSet { .. }
-        | C::CrewTelegramLink {}
+        | C::CrewTelegramLink { .. }
         | C::CrewVoiceStatus {}
         | C::CrewToolchainStatus {}
         | C::CrewToolchainRecord { .. }
@@ -264,6 +264,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MemberSet { .. }
         | C::MemberRemove { .. }
         | C::MemberAssign { .. }
+        | C::MemberPrefs {}
+        | C::MemberPrefsSet { .. }
         | C::MemberLeave {}
         | C::MemberDeviceRevoke { .. }
         | C::InviteCreate { .. }

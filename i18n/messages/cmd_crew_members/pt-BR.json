@@ -35,6 +35,8 @@
 		}
 	],
 	"cmd_crew_members_failed": "Não foi possível alterar os membros em {target}: {reason}",
+	"cmd_crew_members_link_code": "Envie /start {code} ao seu bot do Telegram pelo chat de {name}, em até 10 minutos.",
+	"cmd_crew_members_no_channel": "nenhum canal vinculado",
 	"cmd_crew_members_no_github": "sem conta do GitHub",
 	"cmd_crew_members_nothing_to_set": "Nada para alterar: informe --name, --role, --github com --github-id, ou --no-github.",
 	"cmd_crew_members_only_owner": "Só o dono está neste crew por enquanto.",

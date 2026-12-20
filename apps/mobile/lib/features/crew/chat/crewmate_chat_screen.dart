@@ -10,7 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/approval_answered.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
+import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
@@ -81,6 +83,16 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   final _msg = TextEditingController();
   bool _sending = false;
   final Set<String> _expanded = {};
+
+  /// The calls this chat has seen held, by request: what a resolved card shows of the call once it left the crewmate.
+  final Map<String, CrewmatePendingApproval> _held = {};
+
+  /// Calls this phone answered: hostd's `answered_by` for them names this phone's person, who needs no card for it.
+  final Set<String> _mine = {};
+
+  /// Calls another person answered first, by task: they stay in the thread, resolved (#1315).
+  final Map<String, (CrewmatePendingApproval, ApprovalAnswered)> _answeredBy =
+      {};
 
   /// Which finished tasks are new to this chat: only those are read aloud, never the history.
   final _spokenReplies = SpokenReplies();
@@ -220,6 +232,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   /// The answer to a pending tool approval (Allow once, Allow for this task, Deny, with a comment). Offline, or
   /// when hostd refuses, the approval stays pending and this says why.
   Future<void> _approve(CrewmatePendingApproval pa, ApprovalDecision d) async {
+    _mine.add(pa.req);
     try {
       await answerApproval(
         ref,
@@ -230,11 +243,35 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         comment: d.comment,
       );
     } catch (e) {
+      _mine.remove(pa.req);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(approvalFailureText(context.l10n, e))),
         );
       }
+    }
+  }
+
+  /// A spoken answer to a pending approval: when hostd decides it, it was this phone's person who answered.
+  Future<VoiceVerdict> _byVoice(
+    CrewmatePendingApproval pa,
+    String words,
+    String lang,
+  ) async {
+    _mine.add(pa.req);
+    try {
+      final verdict = await answerApprovalByVoice(
+        ref,
+        widget.device,
+        pa,
+        words,
+        lang,
+      );
+      if (!verdict.kind.decided) _mine.remove(pa.req);
+      return verdict;
+    } catch (_) {
+      _mine.remove(pa.req);
+      rethrow;
     }
   }
 
@@ -329,6 +366,15 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       next.whenData((ev) {
         if (ev['ev'] == 'agent_approval_done') {
           ref.invalidate(crewProvider(widget.device));
+          final answered = ApprovalAnswered.tryParse(ev);
+          final held = answered == null ? null : _held[answered.req];
+          final task = held?.taskId;
+          if (answered != null &&
+              held != null &&
+              task != null &&
+              !_mine.contains(answered.req)) {
+            setState(() => _answeredBy[task] = (held, answered));
+          }
         }
       });
     });
@@ -365,6 +411,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     final online =
         ref.watch(connectionNotifierProvider(widget.device)).value != null;
     final pa = crewmate?.pendingApproval;
+    if (pa != null) _held[pa.req] = pa;
     final queued = crewmate?.queued ?? 0;
 
     // Derive approval task id from pane key.
@@ -590,6 +637,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         device: widget.device,
                         look: crewmate?.look,
                         pendingApproval: isApprovalTask ? pa : null,
+                        answeredApproval: _answeredBy[task.id],
                         expanded: _expanded.contains(task.id),
                         onToggle: () => setState(() {
                           _expanded.contains(task.id)
@@ -605,13 +653,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         loadInput: (pane, req) =>
                             loadApprovalInput(ref, widget.device, pane, req),
                         voiceAnswer: isApprovalTask && voiceOn
-                            ? (words, lang) => answerApprovalByVoice(
-                                ref,
-                                widget.device,
-                                pa,
-                                words,
-                                lang,
-                              )
+                            ? (words, lang) => _byVoice(pa, words, lang)
                             : null,
                       );
                     },
@@ -677,13 +719,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                           loadInput: (pane, req) =>
                               loadApprovalInput(ref, widget.device, pane, req),
                           voiceAnswer: voiceOn
-                              ? (words, lang) => answerApprovalByVoice(
-                                  ref,
-                                  widget.device,
-                                  pa,
-                                  words,
-                                  lang,
-                                )
+                              ? (words, lang) => _byVoice(pa, words, lang)
                               : null,
                         ),
                       ),

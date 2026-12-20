@@ -9,6 +9,7 @@
 //! | `capabilities_engines` | the registry against the real claude and omp (skipped when absent): the agent is shown the granted server only, an ungranted call is denied by name |
 //! | `capabilities_secrets` | an external MCP server that needs a secret (#991): wrapped by `secret exec`, the value leased at start and in no file, reply or audit line; revoked or missing leaves it unrendered |
 //! | `members`     | members and roles (#1254): the role table per command, a removed member cut off, who the audit names, the trailers of a task steered by two |
+//! | `channels`    | results and cards per person (#1315): a chat linked to a member, a result to who asked, a card to who can answer, the first answer wins, escalation, quiet hours, `ask_user {member}`, `@Name` |
 //! | `capture`     | the `capture` tool through a real hostd with a fake runner                |
 //! | `locate`      | the `locate` tool through a real hostd with a fake runner                 |
 //! | `uigate`      | the `ui_gate` tool through a real hostd: plan, cache hit, regression replay |
@@ -148,6 +149,8 @@ mod capabilities_engines;
 mod capabilities_secrets;
 #[cfg(unix)]
 mod capture;
+#[cfg(unix)]
+mod channels;
 #[cfg(unix)]
 mod clean_tree;
 #[cfg(unix)]

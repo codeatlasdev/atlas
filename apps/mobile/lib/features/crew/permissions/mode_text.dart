@@ -64,8 +64,32 @@ String approvalFailureText(AppLocalizations l, Object error) {
   if (error is! HostRefusal) return errorText(error);
   if (error.missingApproveScope) return l.mobile_crew_mode_error_no_access;
   if (error.code == approvalStale) return l.mobile_crew_approval_stale;
+  final answered = _answeredBy(l, error);
+  if (answered != null) return answered;
   if (error.code == approvalInputUnseen) {
     return l.mobile_crew_approval_input_unseen;
   }
   return l.mobile_crew_approval_failed(error.text);
+}
+
+/// "Already answered by Luan · 14:02" for the refusal of a second answer (`crew.card.answered`), else `null`.
+String? _answeredBy(AppLocalizations l, HostRefusal error) {
+  if (error.code != cardAnswered) return null;
+  final name = error.args['name'];
+  final at = error.args['at'];
+  if (name is! String || at is! int) return null;
+  return l.mobile_crew_approval_answered_by(name, answeredClock(at));
+}
+
+/// The clock time (HH:MM) of a unix-seconds moment, as "Answered by Luan · 14:02" says it.
+String answeredClock(int unixSeconds) {
+  final t = DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(t.hour)}:${two(t.minute)}';
+}
+
+/// The words for a failure of `crewmate_action_answer`: who was first when somebody was, else the server's own text.
+String cardFailureText(AppLocalizations l, Object error) {
+  if (error is HostRefusal) return _answeredBy(l, error) ?? errorText(error);
+  return errorText(error);
 }

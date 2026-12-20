@@ -65,6 +65,10 @@
   "me": "owner",
   "members": [
     {
+      "channels": {
+        "push": 0,
+        "telegram": 0
+      },
       "created_at": 0,
       "devices": [],
       "id": "owner",

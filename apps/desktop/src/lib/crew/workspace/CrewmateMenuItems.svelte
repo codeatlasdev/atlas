@@ -63,6 +63,10 @@
 	{#snippet icon()}<Palette size={14} />{/snippet}
 	{m.crew_nav_menu_customize_look()}
 </DropdownMenuItem>
+<!-- A member follows how a crewmate's tasks end; the item is a chunk of its own, loaded when the menu first opens. -->
+{#await import("#lib/crew/FollowItem.svelte") then { default: FollowItem }}
+	<FollowItem {hostKey} followKey={`crewmate:${crewmate.id}`} size={14} />
+{/await}
 <DropdownMenuSub disabled={modeLocked(crewmate)}>
 	{#snippet trigger()}
 		<DropdownMenuSubTrigger>

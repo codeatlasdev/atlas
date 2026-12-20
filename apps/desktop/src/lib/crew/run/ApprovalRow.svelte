@@ -13,6 +13,7 @@
 		decision,
 		source,
 		at,
+		by,
 	}: {
 		tool: string;
 		/** `allow`, `deny` or `timeout`. */
@@ -21,10 +22,20 @@
 		source: string;
 		/** When it was answered (ms). */
 		at: number;
+		/** Who answered, when it was another person (`answered_by` of hostd's event): the line says so instead of "by you". */
+		by?: string;
 	} = $props();
 
 	const what = $derived(tool ? toolName(tool) : m.crew_live_approval_a_call());
 	const allowed = $derived(decision === "allow");
+	const answeredBy = $derived(
+		by && source === "person"
+			? (allowed ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
+					name: by,
+					time: fmtTime(at),
+				})
+			: "",
+	);
 	const title = $derived(
 		decision === "timeout"
 			? m.crew_live_approval_timed_out({ tool: what })
@@ -32,7 +43,7 @@
 				? m.crew_live_approval_allowed({ tool: what })
 				: m.crew_live_approval_denied({ tool: what }),
 	);
-	const by = $derived(
+	const sourceText = $derived(
 		source === "person"
 			? m.crew_live_by_person()
 			: source === "policy"
@@ -47,9 +58,14 @@
 
 <div class="approval-row" data-decision={decision}>
 	{#if allowed}<Check size={12} aria-hidden="true" />{:else}<X size={12} aria-hidden="true" />{/if}
-	<span>{title}</span>
-	{#if at}<span class="dim">· {fmtTime(at)}</span>{/if}
-	{#if by}<span class="dim">· {by}</span>{/if}
+	{#if answeredBy}
+		<span class="approval-answered">{answeredBy}</span>
+		{#if tool}<span class="dim">· {what}</span>{/if}
+	{:else}
+		<span>{title}</span>
+		{#if at}<span class="dim">· {fmtTime(at)}</span>{/if}
+		{#if sourceText}<span class="dim">· {sourceText}</span>{/if}
+	{/if}
 </div>
 
 <style>

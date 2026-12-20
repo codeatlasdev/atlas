@@ -1,4 +1,6 @@
 {
+	"crew_telegram_already_answered": "Telegram: replaces a message when the tap came second, after another person had answered the same approval or card; {name} is their name, {time} the clock time (HH:MM)",
+	"crew_telegram_answered_by": "Telegram: what the message of an approval or card becomes when another person answered it first; {name} is their name, {time} the clock time of the answer (HH:MM)",
 	"crew_telegram_approval_allowed": "What a Telegram approval request is edited to say after the owner tapped Allow (a check mark is put before it in code).",
 	"crew_telegram_approval_denied": "What a Telegram approval request is edited to say after the owner tapped Deny (a cross mark is put before it in code).",
 	"crew_telegram_approval_prompt": "Telegram approval request (Markdown): a crewmate asks to run a tool; {tool} is the tool's id and {input} its JSON input, shown in a code block under the Allow / Deny buttons.",
@@ -47,6 +49,7 @@
 	"crew_telegram_link_code_invalid": "Telegram reply to /start with a wrong or expired link code.",
 	"crew_telegram_link_code_missing": "Telegram reply to a bare /start: how to link the chat. /start is the command the user types.",
 	"crew_telegram_linked": "Telegram reply when a /start code linked this chat to the computer running hostd; {hostname} is that computer's name.",
+	"crew_telegram_linked_as": "Telegram reply when a /start code linked this chat to a member of the crew; {hostname} is the computer running hostd, {name} the member",
 	"crew_telegram_member_joined": "Telegram message to the crew owner when someone joins the server with an invite: {name} the person's display name, {server} the server's host name, {role} their role word (crew_telegram_role_*).",
 	"crew_telegram_more_held": "Appended to a Telegram message that stands for reports held during the owner's quiet hours: {text} is the latest report, {others} how many earlier reports of the same kind it also stands for.",
 	"crew_telegram_more_in_window": "Appended to a Telegram message when more reports of the same kind arrived inside the notification window: {text} is the first report, {others} how many more, {minutes} the window length in minutes.",
@@ -69,6 +72,7 @@
 	"crew_telegram_refusal_overridden": "Telegram: what the card message becomes after the owner tapped Override.",
 	"crew_telegram_refusal_retrying": "Telegram: what the card message becomes after the owner tapped Retry with reasons.",
 	"crew_telegram_role_operator": "The word for the operator role inside crew_telegram_member_joined, lower case.",
+	"crew_telegram_role_refused": "Telegram reply when a member's chat taps or sends something their role does not allow; {role} is viewer or operator",
 	"crew_telegram_role_viewer": "The word for the viewer role inside crew_telegram_member_joined, lower case.",
 	"crew_telegram_task_done": "Telegram message to the crew owner when a crewmate's task ends well: the crewmate's name, then what the engine answered ({result}, the engine's own text, never translated).",
 	"crew_telegram_task_error": "Telegram reply when hostd could not save the task; {error} is the technical cause, untranslated.",

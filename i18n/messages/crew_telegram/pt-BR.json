@@ -1,4 +1,6 @@
 {
+	"crew_telegram_already_answered": "Já respondido por {name} · {time}",
+	"crew_telegram_answered_by": "Respondido por {name} · {time}",
 	"crew_telegram_approval_allowed": "Permitido",
 	"crew_telegram_approval_denied": "Negado",
 	"crew_telegram_approval_prompt": "*{name}* quer executar `{tool}`\n```\n{input}\n```",
@@ -89,6 +91,7 @@
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",
+	"crew_telegram_linked_as": "Vinculado a {hostname} como {name}.",
 	"crew_telegram_member_joined": "{name} entrou em {server} como {role}",
 	"crew_telegram_more_held": "{text}\n\nE mais {others} do mesmo tipo, retidas pelo horário silencioso.",
 	"crew_telegram_more_in_window": [
@@ -125,6 +128,7 @@
 	"crew_telegram_refusal_overridden": "Trabalho aceito mesmo assim.",
 	"crew_telegram_refusal_retrying": "Nova tentativa com os motivos.",
 	"crew_telegram_role_operator": "operador",
+	"crew_telegram_role_refused": "Seu papel nesta crew ({role}) não permite isso. Peça ao dono.",
 	"crew_telegram_role_viewer": "visualizador",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",

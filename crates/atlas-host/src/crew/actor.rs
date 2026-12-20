@@ -110,8 +110,8 @@ impl Actor {
         }
     }
 
-    /// [`from_origin`](Self::from_origin), naming the member when the person is on a device that belongs to one. The device record
-    /// keeps its member after a revoke, so what a removed member did is still theirs in the audit.
+    /// [`from_origin`](Self::from_origin), naming the member when the person is on a device or a Telegram chat that belongs to
+    /// one. The device record keeps its member after a revoke, so what a removed member did is still theirs in the audit.
     pub(crate) fn of(hub: &Hub, origin: &str) -> Self {
         Self::from_origin(origin).member(hub, origin)
     }
@@ -123,9 +123,7 @@ impl Actor {
 
     fn member(mut self, hub: &Hub, origin: &str) -> Self {
         if self.kind == Kind::Person
-            && let Some(id) = origin
-                .strip_prefix("phone:")
-                .and_then(|node| hub.mobile.member_of(node))
+            && let Some(id) = crate::crew::members::member_of(hub, origin)
         {
             self.id = id;
         }

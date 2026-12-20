@@ -141,11 +141,13 @@
 			promptedTools = { ...promptedTools, [approval.req]: approval.tool_name };
 		}
 	});
+	/** What was answered for `req`: here, or by another person (`crew.settledBy`). */
+	const answeredOf = (req: string) => chat.answeredReqs[req] ?? crew.settledBy[req];
 	const localAnswers = $derived(
 		Object.entries(promptedTools).filter(
 			([req]) =>
 				req !== approval?.req &&
-				chat.answeredReqs[req] &&
+				answeredOf(req) &&
 				!run?.approvals.some((a) => a.req === req && a.decision !== undefined),
 		),
 	);
@@ -331,9 +333,10 @@
 				{#each localAnswers as [req, tool] (req)}
 					<ApprovalRow
 						{tool}
-						decision={chat.answeredReqs[req].allow ? "allow" : "deny"}
+						decision={answeredOf(req).allow ? "allow" : "deny"}
 						source="person"
-						at={chat.answeredReqs[req].at}
+						at={answeredOf(req).at}
+						by={answeredOf(req).by}
 					/>
 				{/each}
 				{#if waitingFor}
@@ -359,7 +362,7 @@
 				{#if approval}
 					<ApprovalPrompt
 						{approval}
-						answered={chat.answeredReqs[approval.req]}
+						answered={answeredOf(approval.req)}
 						name={crewmate.name}
 						{chat}
 						{hostKey}
@@ -440,7 +443,7 @@
 					<!-- The call is held and nothing runs meanwhile: it is answered here, on the task it belongs to. -->
 					<ApprovalPrompt
 						{approval}
-						answered={chat.answeredReqs[approval.req]}
+						answered={answeredOf(approval.req)}
 						name={crewmate.name}
 						{chat}
 						{hostKey}
@@ -468,6 +471,11 @@
 				{#snippet icon()}<Copy />{/snippet}
 				{m.crew_live_menu_copy_id()}
 			</DropdownMenuItem>
+			{#if !settled}
+				{#await import("#lib/crew/FollowItem.svelte") then { default: FollowItem }}
+					<FollowItem {hostKey} followKey={`task:${t.id}`} />
+				{/await}
+			{/if}
 			{#if settled}
 				<DropdownMenuItem onclick={() => void chat.editTask(t)}>
 					{#snippet icon()}<Pencil />{/snippet}

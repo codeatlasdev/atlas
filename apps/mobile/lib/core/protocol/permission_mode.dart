@@ -124,6 +124,9 @@ const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
 const approvalStale = 'crew.approval.stale';
 
+/// Another person answered this approval or card first (args `{member, name, at}`; `at` is unix seconds).
+const cardAnswered = 'crew.card.answered';
+
 /// An Allow of a call whose input the event left out, without the digest of the input the app showed.
 const approvalInputUnseen = 'crew.approval.input_unseen';
 

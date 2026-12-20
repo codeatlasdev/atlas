@@ -380,6 +380,7 @@ async fn tool_ask_user(args: Value, client: &reqwest::Client, env: &Env) -> Resu
         "allow_text": allow_text,
         "pane_key": env.pane_key,
         "ask_id": ask_id,
+        "member": args.get("member").and_then(Value::as_str),
     });
 
     let text = post_hook(
@@ -651,7 +652,7 @@ fn crew_tools() -> Value {
     let mut all = json!([
         {
             "name": "ask_user",
-            "description": "Ask the user a question and block until they answer (up to 30 min).",
+            "description": "Ask the user a question and block until they answer (up to 30 min). On a crew with several people, `member` names the one to ask; leave it out to ask whoever asked you for the work.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -675,6 +676,10 @@ fn crew_tools() -> Value {
                     "allow_text": {
                         "type": "boolean",
                         "description": "Whether a free-text answer is accepted in addition to option keys."
+                    },
+                    "member": {
+                        "type": "string",
+                        "description": "The person to ask, by name (a crew with members only). Write @Name in a reply to tell someone without asking."
                     }
                 },
                 "required": ["question"]

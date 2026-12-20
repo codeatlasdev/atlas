@@ -36,6 +36,7 @@ pub(crate) mod policy;
 mod state;
 mod text;
 
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Weak;
@@ -46,8 +47,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use self::state::{Out, State};
+use crate::crew::routing;
 use crate::crew::store::{Outcome, Task, TaskAction, TaskState};
-use crate::crew::telegram::{CardBody, CardButtons};
+use crate::crew::telegram::{CardBody, CardButtons, To};
 use crate::server::Hub;
 
 /// How often [`start`]'s loop looks for windows that ended and quiet hours that are over.
@@ -152,12 +154,25 @@ pub(crate) struct Report {
     /// What makes two reports the same news: the crewmate and a trigger, a task, a request or a card.
     pub key: String,
     pub body: Body,
+    /// The member a question is for (`ask_user {member}`), by id: they are asked first (`crew::routing`).
+    pub addressed: Option<String>,
 }
 
 impl Report {
     /// A decision: `needs_you`, or any report that says it needs one.
     pub(crate) fn urgent(&self) -> bool {
         self.category == Category::NeedsYou || self.decision_required
+    }
+
+    /// What answers it: the request of a held call, the task of a card, the id of an `ask_user`. `None` for a report
+    /// nobody answers (a result, a digest) and for a decision that is settings (a budget stop, containers).
+    pub(crate) fn subject(&self) -> Option<&str> {
+        match &self.body {
+            Body::Approval { req, .. } => Some(req),
+            Body::Card(_) if !self.task_id.is_empty() => Some(&self.task_id),
+            Body::Ask { .. } => self.key.rsplit(':').next(),
+            _ => None,
+        }
     }
 
     /// How `task` ended: `None` for an ending nobody is told about (cancelled, or a state that is not an end).
@@ -183,6 +198,7 @@ impl Report {
                 result: task.result.clone(),
                 error: task.error.clone(),
             },
+            addressed: None,
         })
     }
 
@@ -207,6 +223,7 @@ impl Report {
             decision_required: true,
             key: format!("card:{crewmate_id}:{}:{:x}", task.id, h.finish()),
             body: Body::Card(action.clone()),
+            addressed: None,
         }
     }
 
@@ -232,6 +249,7 @@ impl Report {
                 req: call.req.to_string(),
                 action_hash: call.action_hash.to_string(),
             },
+            addressed: None,
         }
     }
 
@@ -256,6 +274,7 @@ impl Report {
                 used: stop.used,
                 max: stop.max,
             },
+            addressed: None,
         }
     }
 
@@ -271,6 +290,7 @@ impl Report {
             decision_required: false,
             key: format!("digest:{id}:{until}"),
             body: Body::None,
+            addressed: None,
         }
     }
 
@@ -287,6 +307,7 @@ impl Report {
             body: Body::Unanswered {
                 tool: tool.to_string(),
             },
+            addressed: None,
         }
     }
 
@@ -297,6 +318,7 @@ impl Report {
         task_id: &str,
         ask_id: &str,
         question: &str,
+        member: Option<&str>,
     ) -> Self {
         Self {
             category: Category::NeedsYou,
@@ -309,6 +331,7 @@ impl Report {
             body: Body::Ask {
                 question: question.to_string(),
             },
+            addressed: member.map(str::to_string),
         }
     }
 
@@ -324,6 +347,7 @@ impl Report {
             decision_required: false,
             key: format!("joined:{member}"),
             body: Body::None,
+            addressed: None,
         }
     }
 }
@@ -345,17 +369,28 @@ pub(crate) fn member_joined(hub: &Hub, m: &crate::crew::members::Member) {
     notify(hub, Report::joined(title, &m.id));
 }
 
-/// What [`notify`] remembers: held reports, windows, rate and push cooldowns.
+/// What [`notify`] remembers: held reports, windows, rate and push cooldowns, for each person it tells (`owner`, or a
+/// member's id): one person's burst window is not another's.
 #[derive(Default)]
 pub(crate) struct Notifier {
-    state: Mutex<State>,
+    states: Mutex<HashMap<String, State>>,
+}
+
+impl Notifier {
+    fn with<R>(&self, who: &str, f: impl FnOnce(&mut State) -> R) -> R {
+        f(self.states.lock().entry(who.to_string()).or_default())
+    }
 }
 
 #[cfg(all(test, unix))]
 impl Notifier {
     /// Reports counted into open windows, and keys held by quiet hours: what a test waits on instead of a pause.
     pub(crate) fn waiting(&self) -> (u32, usize) {
-        self.state.lock().waiting()
+        self.states
+            .lock()
+            .values()
+            .map(State::waiting)
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
     }
 }
 
@@ -374,21 +409,42 @@ pub(crate) fn now() -> u64 {
     crate::crew::now_s()
 }
 
-/// Tell the owner what `report` says, as the policy allows. The one call every send of the crew goes through.
+/// Tell the people `report` is for what it says, as the policy allows: on a server with no member that is the owner,
+/// through every channel, as it always was; with members `crew::routing` says who (the creator of a task and who follows
+/// it, whoever can answer a card) and each is told under their own notification settings. The one call every send of the
+/// crew goes through.
 pub(crate) fn notify(hub: &Hub, report: Report) {
     let settings = hub.crew.policy.notify_settings();
     let now = now();
-    let out = hub.crew.notifier.state.lock().admit(&settings, report, now);
-    deliver(hub, &settings, out, now);
+    let route = routing::route(hub, &settings, &report);
+    routing::offered(hub, &report, &route, now);
+    for who in &route.to {
+        tell(hub, &settings, who, report.clone(), now);
+    }
 }
 
-/// Deliver what a window that ended and quiet hours that are over have been holding. [`start`] calls it every few
-/// seconds; a test calls it after moving [`TEST_CLOCK`].
+/// `report` to one person: their settings over the server's, their own windows, their own chats and phones.
+pub(crate) fn tell(hub: &Hub, server: &policy::Settings, who: &str, report: Report, now: u64) {
+    let mine = routing::settings_of(hub, server, who);
+    let out = hub
+        .crew
+        .notifier
+        .with(who, |st| st.admit(&mine, report, now));
+    deliver(hub, &mine, who, out, now);
+}
+
+/// Deliver what a window that ended and quiet hours that are over have been holding, and move on the decisions nobody
+/// answered in time (`routing::sweep`). [`start`] calls it every few seconds; a test calls it after moving [`TEST_CLOCK`].
 pub(crate) fn sweep(hub: &Hub) {
-    let settings = hub.crew.policy.notify_settings();
+    let server = hub.crew.policy.notify_settings();
     let now = now();
-    let out = hub.crew.notifier.state.lock().due(&settings, now);
-    deliver(hub, &settings, out, now);
+    let people: Vec<String> = hub.crew.notifier.states.lock().keys().cloned().collect();
+    for who in people {
+        let mine = routing::settings_of(hub, &server, &who);
+        let out = hub.crew.notifier.with(&who, |st| st.due(&mine, now));
+        deliver(hub, &mine, &who, out, now);
+    }
+    routing::sweep(hub, &server, now);
 }
 
 /// Run [`sweep`] until hostd stops.
@@ -404,22 +460,34 @@ pub(crate) fn start(hub: Weak<Hub>) {
     });
 }
 
-fn deliver(hub: &Hub, settings: &policy::Settings, out: Vec<Out>, now: u64) {
+fn deliver(hub: &Hub, settings: &policy::Settings, who: &str, out: Vec<Out>, now: u64) {
     for o in out {
         for channel in settings.channels(o.report.category) {
             match channel {
-                policy::Channel::Telegram => telegram(hub, settings, &o),
-                policy::Channel::Push => push(hub, &o, now),
+                policy::Channel::Telegram => telegram(hub, settings, who, &o),
+                policy::Channel::Push => push(hub, who, &o, now),
             }
         }
     }
 }
 
-fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
+fn telegram(hub: &Hub, settings: &policy::Settings, who: &str, o: &Out) {
     let tg = &hub.crew.telegram;
     let r = &o.report;
+    let chats = tg.chats_of(who);
+    // A decision somebody else may answer is an offer: the chats that did not answer are told who did.
+    let offer = (o.count == 1)
+        .then(|| routing::subject_of_offer(hub, r))
+        .flatten();
+    let to = To {
+        chats: &chats,
+        offer: offer.as_deref(),
+    };
     if o.count > 1 {
-        tg.send_message(&text::counted(tg.lang(), o, settings.window_min()));
+        tg.send_message(
+            To::chats(&chats),
+            &text::counted(tg.lang(), o, settings.window_min()),
+        );
         return;
     }
     match &r.body {
@@ -430,6 +498,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             req,
             action_hash,
         } => tg.send_approval(
+            to,
             &r.crewmate,
             tool,
             input,
@@ -438,6 +507,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             action_hash,
         ),
         Body::Card(TaskAction::Refused { reasons }) => tg.send_card(
+            to,
             &r.crewmate,
             &r.crewmate_id,
             &r.task_id,
@@ -445,6 +515,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             CardButtons::OverrideRetry,
         ),
         Body::Card(TaskAction::ProveUi { reason }) => tg.send_card(
+            to,
             &r.crewmate,
             &r.crewmate_id,
             &r.task_id,
@@ -455,6 +526,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
         Body::Budget { .. } => {
             if let Some(t) = text::single(tg.lang(), r) {
                 tg.send_card(
+                    to,
                     &r.crewmate,
                     &r.crewmate_id,
                     &r.task_id,
@@ -468,6 +540,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             }
         }
         Body::Card(TaskAction::UnattendedEngine { engine, .. }) => tg.send_card(
+            to,
             &r.crewmate,
             &r.crewmate_id,
             &r.task_id,
@@ -478,6 +551,7 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
         Body::Card(TaskAction::Delegation { .. }) => {
             if let Some(t) = text::single(tg.lang(), r) {
                 tg.send_card(
+                    to,
                     &r.crewmate,
                     &r.crewmate_id,
                     &r.task_id,
@@ -488,14 +562,15 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
         }
         _ => {
             if let Some(t) = text::single(tg.lang(), r) {
-                tg.send_message(&t);
+                tg.send_message(to, &t);
             }
         }
     }
 }
 
-/// A push for `o`: its kind, to the phones that are not connected (a connected one sees the change live).
-fn push(hub: &Hub, o: &Out, now: u64) {
+/// A push for `o` to the phones of `who` that are not connected (a connected one sees the change live): its kind and
+/// nothing else.
+fn push(hub: &Hub, who: &str, o: &Out, now: u64) {
     let r = &o.report;
     let Some(kind) = r.category.push_kind() else {
         return;
@@ -503,9 +578,7 @@ fn push(hub: &Hub, o: &Out, now: u64) {
     if !hub
         .crew
         .notifier
-        .state
-        .lock()
-        .push_allowed(&r.crewmate_id, kind, now)
+        .with(who, |st| st.push_allowed(&r.crewmate_id, kind, now))
     {
         return;
     }
@@ -515,7 +588,7 @@ fn push(hub: &Hub, o: &Out, now: u64) {
         .push_tokens
         .lock()
         .iter()
-        .filter(|t| !live.contains(&t.node_id))
+        .filter(|t| !live.contains(&t.node_id) && routing::person_of_node(hub, &t.node_id) == who)
         .cloned()
         .collect();
     if tokens.is_empty() {

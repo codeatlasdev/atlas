@@ -48,7 +48,9 @@ fn account_id(status: &Value, engine: &str, label: &str) -> Option<String> {
         .iter()
         .find(|a| {
             a["default"] != true
-                && a["label"].as_str().is_some_and(|l| l.eq_ignore_ascii_case(label.trim()))
+                && a["label"]
+                    .as_str()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(label.trim()))
         })
         .and_then(|a| a["id"].as_str().map(str::to_string))
 }
@@ -94,15 +96,24 @@ pub(crate) async fn run(
             (Account::Remove(_), Some(id)) => {
                 c.call("crew_engine_account_remove", json!({"account": id}))
                     .await?;
-                println!("{}", t!("cmd_hostd_account_removed", engine = engine, label = label));
+                println!(
+                    "{}",
+                    t!("cmd_hostd_account_removed", engine = engine, label = label)
+                );
                 return Ok(0);
             }
             (Account::Remove(_), None) => {
-                eprintln!("{}", t!("cmd_hostd_account_missing", engine = engine, label = label));
+                eprintln!(
+                    "{}",
+                    t!("cmd_hostd_account_missing", engine = engine, label = label)
+                );
                 return Ok(1);
             }
             (Account::ApiKey(_), Some(_)) => {
-                eprintln!("{}", t!("cmd_hostd_account_exists", engine = engine, label = label));
+                eprintln!(
+                    "{}",
+                    t!("cmd_hostd_account_exists", engine = engine, label = label)
+                );
                 return Ok(1);
             }
             (Account::ApiKey(_), None) => {
@@ -118,7 +129,10 @@ pub(crate) async fn run(
                     json!({"engine": engine, "label": label, "api_key": key}),
                 )
                 .await?;
-                println!("{}", t!("cmd_hostd_account_added", engine = engine, label = label));
+                println!(
+                    "{}",
+                    t!("cmd_hostd_account_added", engine = engine, label = label)
+                );
                 return Ok(0);
             }
             (Account::Login(_), Some(id)) => account_to_sign_in = Some(id),
@@ -129,7 +143,10 @@ pub(crate) async fn run(
                         json!({"engine": engine, "label": label}),
                     )
                     .await?;
-                println!("{}", t!("cmd_hostd_account_added", engine = engine, label = label));
+                println!(
+                    "{}",
+                    t!("cmd_hostd_account_added", engine = engine, label = label)
+                );
                 account_to_sign_in = added["account"]["id"].as_str().map(str::to_string);
             }
         }
@@ -232,8 +249,14 @@ mod tests {
             {"id": "default", "label": "", "default": true},
             {"id": "acc-1", "label": "Work Claude", "default": false},
         ]}, {"engine": "codex", "accounts": [{"id": "acc-2", "label": "Work Claude", "default": false}]}]});
-        assert_eq!(account_id(&status, "claude", "work claude "), Some("acc-1".into()));
-        assert_eq!(account_id(&status, "codex", "Work Claude"), Some("acc-2".into()));
+        assert_eq!(
+            account_id(&status, "claude", "work claude "),
+            Some("acc-1".into())
+        );
+        assert_eq!(
+            account_id(&status, "codex", "Work Claude"),
+            Some("acc-2".into())
+        );
         assert_eq!(account_id(&status, "claude", ""), None);
         assert_eq!(account_id(&status, "opencode", "Work Claude"), None);
     }

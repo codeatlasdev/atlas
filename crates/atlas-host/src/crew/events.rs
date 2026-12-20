@@ -185,7 +185,11 @@ pub(crate) fn approval_unanswered(crewmate_id: &str, task_id: &str, tool: &str) 
 /// `{"ev":"crew_engine_auth","engine":…,"state":"needs_signin","crewmate":…}`: an engine's sign-in is gone
 /// (`engine_login::note_task_failure`). `crewmate` names whose, on a server where crewmates run as their own users;
 /// `account` which account of the engine (`default`, or an added account's id: `engine_accounts`).
-pub(crate) fn engine_auth_needs_signin(engine: &str, crewmate: Option<&str>, account: &str) -> String {
+pub(crate) fn engine_auth_needs_signin(
+    engine: &str,
+    crewmate: Option<&str>,
+    account: &str,
+) -> String {
     json!({
         "ev": CrewEvent::CrewEngineAuth.name(),
         "engine": engine,

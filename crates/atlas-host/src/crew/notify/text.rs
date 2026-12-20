@@ -66,7 +66,14 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
 }
 
 /// What a crewmate whose engine account is at its plan limit says: it moved to `to`, or (no `to`) waits for the return.
-fn accounts(lang: &'static str, name: &str, engine: &str, from: &str, to: &str, until: u64) -> String {
+fn accounts(
+    lang: &'static str,
+    name: &str,
+    engine: &str,
+    from: &str,
+    to: &str,
+    until: u64,
+) -> String {
     let who = |l: &str| {
         if l.is_empty() {
             engine.to_string()

@@ -109,121 +109,127 @@
 		</Row>
 	</Group>
 {:else}
-	{#each reply.engines as e (e.engine)}
-		<Group title={m.crew_accounts_title({ engine: engineName(e.engine) })}>
+	<Group title={m.crew_accounts_profile_label()}>
+		{#each reply.engines as e (e.engine)}
 			<Row
 				id={`crew-accounts-${e.engine}`}
-				label={m.crew_accounts_profile_label()}
+				label={m.crew_accounts_title({ engine: engineName(e.engine) })}
 				description={reply.isolated ? m.crew_accounts_isolated_hint() : m.crew_accounts_hint()}
 				stack
 			>
-				<ul class="accounts">
-					{#each e.accounts as a (a.id)}
-						{@const view = viewOf(a, now)}
-						<li class="account">
-							<div class="who">
-								<span class="name">{accountName(a)}</span>
-								{#if !a.default}
-									<Badge size="sm">
-										{a.kind === "api_key"
-											? m.crew_accounts_kind_api_key()
-											: m.crew_accounts_kind_subscription()}
-									</Badge>
+				<div class="body">
+					<ul class="accounts">
+						{#each e.accounts as a (a.id)}
+							{@const view = viewOf(a, now)}
+							<li class="account">
+								<div class="who">
+									<span class="name">{accountName(a)}</span>
+									{#if !a.default}
+										<Badge size="sm">
+											{a.kind === "api_key"
+												? m.crew_accounts_kind_api_key()
+												: m.crew_accounts_kind_subscription()}
+										</Badge>
+									{/if}
+									<span class="state" class:ok={view === "ready"} class:bad={view === "needs_signin"}>
+										{stateText(a, now)}
+									</span>
+								</div>
+								<div class="acts">
+									{#if a.kind === "subscription" && view === "needs_signin" && !reply.isolated}
+										<Button
+											size="sm"
+											variant="outlined"
+											disabled={signing !== null}
+											onclick={() => (signing = { engine: e.engine, account: a.id })}
+										>
+											{m.crew_accounts_sign_in()}
+										</Button>
+									{/if}
+									{#if !a.default}
+										<Button size="sm" variant="ghost" onclick={() => void remove(a)}>
+											{m.crew_accounts_remove()}
+										</Button>
+									{/if}
+								</div>
+								{#if signing?.account === a.id}
+									<AccountSignIn
+										{hostKey}
+										engine={e.engine}
+										account={a.id}
+										ondone={() => {
+											signing = null;
+											void load();
+										}}
+									/>
 								{/if}
-								<span class="state" class:ok={view === "ready"} class:bad={view === "needs_signin"}>
-									{stateText(a, now)}
-								</span>
-							</div>
-							<div class="acts">
-								{#if a.kind === "subscription" && view === "needs_signin" && !reply.isolated}
-									<Button
-										size="sm"
-										variant="outlined"
-										disabled={signing !== null}
-										onclick={() => (signing = { engine: e.engine, account: a.id })}
-									>
-										{m.crew_accounts_sign_in()}
-									</Button>
-								{/if}
-								{#if !a.default}
-									<Button size="sm" variant="ghost" onclick={() => void remove(a)}>
-										{m.crew_accounts_remove()}
-									</Button>
-								{/if}
-							</div>
-							{#if signing?.account === a.id}
-								<AccountSignIn
-									{hostKey}
-									engine={e.engine}
-									account={a.id}
-									ondone={() => {
-										signing = null;
-										void load();
-									}}
+							</li>
+						{/each}
+					</ul>
+
+					{#if adding === e.engine}
+						<form
+							class="add"
+							onsubmit={(ev) => {
+								ev.preventDefault();
+								void submit(e.engine);
+							}}
+						>
+							<TextField
+								label={m.crew_accounts_label()}
+								placeholder={m.crew_accounts_label_placeholder()}
+								autocomplete="off"
+								bind:value={label}
+							/>
+							<SegmentedControl
+								aria-label={m.crew_accounts_kind()}
+								size="sm"
+								bind:value={kind}
+								items={[
+									{ value: "subscription", label: m.crew_accounts_kind_subscription() },
+									{ value: "api_key", label: m.crew_accounts_kind_api_key() },
+								]}
+							/>
+							{#if kind === "api_key"}
+								<TextField
+									type="password"
+									label={m.crew_accounts_key()}
+									description={m.crew_accounts_key_hint()}
+									autocomplete="off"
+									bind:value={key}
 								/>
 							{/if}
-						</li>
-					{/each}
-				</ul>
-
-				{#if adding === e.engine}
-					<form
-						class="add"
-						onsubmit={(ev) => {
-							ev.preventDefault();
-							void submit(e.engine);
-						}}
-					>
-						<TextField
-							label={m.crew_accounts_label()}
-							placeholder={m.crew_accounts_label_placeholder()}
-							autocomplete="off"
-							bind:value={label}
-						/>
-						<SegmentedControl
-							aria-label={m.crew_accounts_kind()}
-							size="sm"
-							bind:value={kind}
-							items={[
-								{ value: "subscription", label: m.crew_accounts_kind_subscription() },
-								{ value: "api_key", label: m.crew_accounts_kind_api_key() },
-							]}
-						/>
-						{#if kind === "api_key"}
-							<TextField
-								type="password"
-								label={m.crew_accounts_key()}
-								description={m.crew_accounts_key_hint()}
-								autocomplete="off"
-								bind:value={key}
-							/>
-						{/if}
+							<div class="acts">
+								<Button
+									size="sm"
+									type="submit"
+									disabled={busy || !label.trim() || (kind === "api_key" && !key.trim())}
+								>
+									{busy ? m.crew_accounts_adding() : m.common_action_add()}
+								</Button>
+								<Button size="sm" variant="ghost" onclick={() => ((adding = null), (key = ""))}>
+									{m.common_action_cancel()}
+								</Button>
+							</div>
+						</form>
+					{:else}
 						<div class="acts">
-							<Button
-								size="sm"
-								type="submit"
-								disabled={busy || !label.trim() || (kind === "api_key" && !key.trim())}
-							>
-								{busy ? m.crew_accounts_adding() : m.common_action_add()}
-							</Button>
-							<Button size="sm" variant="ghost" onclick={() => ((adding = null), (key = ""))}>
-								{m.common_action_cancel()}
+							<Button size="sm" variant="outlined" onclick={() => open(e.engine)}>
+								{m.crew_accounts_add()}
 							</Button>
 						</div>
-					</form>
-				{:else}
-					<div class="acts">
-						<Button size="sm" variant="outlined" onclick={() => open(e.engine)}>
-							{m.crew_accounts_add()}
-						</Button>
-					</div>
-				{/if}
+					{/if}
+				</div>
 			</Row>
-		</Group>
-	{/each}
+		{/each}
+	</Group>
 {/if}
 
 <style>
+	.body {
+		width: 100%;
+		min-width: 0;
+	}
 	.accounts {
 		display: flex;
 		flex-direction: column;

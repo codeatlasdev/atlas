@@ -171,7 +171,10 @@ pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
 /// one's sign-in where the second's belongs.
 pub fn engine_env(root: &str, rel: &str, account: Option<&str>) -> Vec<(&'static str, String)> {
     vec![
-        ("CLAUDE_CONFIG_DIR", format!("{root}/{}", claude_home(account))),
+        (
+            "CLAUDE_CONFIG_DIR",
+            format!("{root}/{}", claude_home(account)),
+        ),
         ("PI_CODING_AGENT_DIR", format!("{root}/omp/agent")),
         ("PI_CONFIG_DIR", format!("../{rel}/omp")),
     ]
@@ -1531,7 +1534,11 @@ mod tests {
             std::fs::write(d.join(".credentials.json"), token).unwrap();
         };
         std::fs::create_dir_all(home.join(".claude")).unwrap();
-        std::fs::write(home.join(".claude/.credentials.json"), "{\"who\":\"default\"}").unwrap();
+        std::fs::write(
+            home.join(".claude/.credentials.json"),
+            "{\"who\":\"default\"}",
+        )
+        .unwrap();
         acct("ab12cd", "{\"who\":\"second\"}");
         let on = |task: &str, id: Option<&str>| {
             let env: Vec<(&str, String)> = id
@@ -1558,9 +1565,18 @@ mod tests {
             a.contains(&format!("dir:{}", tree("a", "claude-ab12cd").display())),
             "{a}"
         );
-        assert!(a.contains("cred:{\"who\":\"second\"}"), "task a is not signed in as the account:\n{a}");
-        assert!(b.contains(&format!("dir:{}", tree("b", "claude").display())), "{b}");
-        assert!(b.contains("cred:{\"who\":\"default\"}"), "task b is not on the default sign-in:\n{b}");
+        assert!(
+            a.contains("cred:{\"who\":\"second\"}"),
+            "task a is not signed in as the account:\n{a}"
+        );
+        assert!(
+            b.contains(&format!("dir:{}", tree("b", "claude").display())),
+            "{b}"
+        );
+        assert!(
+            b.contains("cred:{\"who\":\"default\"}"),
+            "task b is not on the default sign-in:\n{b}"
+        );
         assert!(
             !tree("b", "claude-ab12cd").exists() && !tree("a", "claude/.credentials.json").exists(),
             "an account's sign-in was copied into a task that is not on it"
@@ -1570,9 +1586,14 @@ mod tests {
     #[test]
     fn only_a_claude_home_below_the_crewmates_account_folder_names_an_account() {
         use crate::crew::spawn::validate::claude_account;
-        let env = |v: &str| std::collections::BTreeMap::from([("CLAUDE_CONFIG_DIR".to_string(), v.to_string())]);
+        let env = |v: &str| {
+            std::collections::BTreeMap::from([("CLAUDE_CONFIG_DIR".to_string(), v.to_string())])
+        };
         let d = "/var/lib/atlas-cm/x";
-        assert_eq!(claude_account(d, &env(&format!("{d}/home/.atlas-accounts/ab12/claude"))), Some("ab12"));
+        assert_eq!(
+            claude_account(d, &env(&format!("{d}/home/.atlas-accounts/ab12/claude"))),
+            Some("ab12")
+        );
         for bad in [
             format!("{d}/home/.atlas-accounts/../../y/claude"),
             format!("{d}/home/.atlas-accounts/ab12/codex"),

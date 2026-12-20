@@ -52,7 +52,11 @@ pub(crate) async fn add(
         validate(support.key_check, key).await.map_err(|why| {
             let (reason, status, text) = match why {
                 Refused::Empty => ("empty", None, "the API key is empty".to_string()),
-                Refused::Long => ("long", None, "that is too long to be an API key".to_string()),
+                Refused::Long => (
+                    "long",
+                    None,
+                    "that is too long to be an API key".to_string(),
+                ),
                 Refused::Rejected(s) => (
                     "rejected",
                     Some(s),
@@ -61,7 +65,8 @@ pub(crate) async fn add(
                 Refused::Unreachable => (
                     "unreachable",
                     None,
-                    "the provider could not be asked, so the key was not checked: try again".to_string(),
+                    "the provider could not be asked, so the key was not checked: try again"
+                        .to_string(),
                 ),
             };
             super::key_refused(engine, reason, status, text)
@@ -100,7 +105,11 @@ pub(crate) async fn add(
         "engine_account_added",
         json!({"engine": engine, "account": account.id, "label": account.label, "kind": account.kind, "by": origin}),
     );
-    let state = if kind == Kind::ApiKey { "signed_in" } else { "needs_signin" };
+    let state = if kind == Kind::ApiKey {
+        "signed_in"
+    } else {
+        "needs_signin"
+    };
     Ok(json!({"account": super::view(&account, state, None, None)}))
 }
 
@@ -115,7 +124,9 @@ async fn forget_in_home(hub: &Hub, crewmate: &str, id: &str) -> bool {
     let ctx = crate::crew::runner::isolation::Ctx::of(hub, crewmate);
     let folder = iso.home().join(".atlas-accounts").join(id);
     let mut cmd = launch::Cmd::new("rm", &iso.home().to_string_lossy());
-    cmd.arg("-rf").arg("--").arg(folder.to_string_lossy().as_ref());
+    cmd.arg("-rf")
+        .arg("--")
+        .arg(folder.to_string_lossy().as_ref());
     let cancel = TurnCancel::new();
     let run = tokio::time::timeout(
         std::time::Duration::from_secs(20),
@@ -131,11 +142,11 @@ async fn forget_in_home(hub: &Hub, crewmate: &str, id: &str) -> bool {
 /// `{id, engine, cleaned, failed}`: `failed` names the crewmates whose home could not be cleaned (their copy is unused from now).
 pub(crate) async fn remove(hub: &Hub, origin: &str, id: &str) -> Result<Value, Failure> {
     crate::crew::approval::owner_only(origin, "remove an engine account")?;
-    let gone = hub
-        .crew
-        .engine_accounts
-        .remove(id)?
-        .ok_or_else(|| format!("no account {id:?}: the default sign-in is not removed here (sign it out with its CLI)"))?;
+    let gone = hub.crew.engine_accounts.remove(id)?.ok_or_else(|| {
+        format!(
+            "no account {id:?}: the default sign-in is not removed here (sign it out with its CLI)"
+        )
+    })?;
     // The crewmates that were given it keep working on the others.
     for mut c in hub.crew.store.list_crewmates() {
         let Some(engine) = c.engine.as_mut() else {

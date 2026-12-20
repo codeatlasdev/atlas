@@ -31,7 +31,13 @@ pub(crate) fn pool(hub: &Hub, crewmate: &Crewmate) -> Option<Pool> {
     let engine = find(&cfg.kind)?;
     engine.accounts.as_ref()?;
     let mut all = vec![DEFAULT.to_string()];
-    all.extend(hub.crew.engine_accounts.list(engine.id).into_iter().map(|a| a.id));
+    all.extend(
+        hub.crew
+            .engine_accounts
+            .list(engine.id)
+            .into_iter()
+            .map(|a| a.id),
+    );
     let named = all.len() > 1;
     let mut ids: Vec<String> = vec![];
     for id in cfg.settings.accounts.iter().flatten() {
@@ -112,7 +118,9 @@ pub(crate) async fn pick(
         if tried.contains(id) {
             continue;
         }
-        let account = (id != DEFAULT).then(|| hub.crew.engine_accounts.get(id)).flatten();
+        let account = (id != DEFAULT)
+            .then(|| hub.crew.engine_accounts.get(id))
+            .flatten();
         match engine_login::check(hub, crewmate, e, account.as_ref()).await {
             Check::Ready => return Picked::On(id.clone()),
             Check::NotInstalled(t) => return Picked::Refuse(NOT_INSTALLED, t),

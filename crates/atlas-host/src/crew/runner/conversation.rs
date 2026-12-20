@@ -356,7 +356,8 @@ impl Turn<'_> {
         loop {
             // With several accounts for the engine the account is chosen again before every turn: one that came back is
             // used again, one at its limit is passed over, and a task waits here when none is left.
-            if crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several()) {
+            if crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several())
+            {
                 match super::accounts::select(hub, crewmate, task, &tried, Some(&mut *slot)).await {
                     super::accounts::Selection::Ready => {}
                     super::accounts::Selection::Refused(code, text) => {
@@ -553,8 +554,8 @@ impl Turn<'_> {
         let finished_calls = std::sync::atomic::AtomicU64::new(0);
         // A turn that waits out a plan limit while another account could carry it is cut, when it has run no tool call: the
         // task moves on at once instead of waiting for the reset (`accounts`).
-        let cut_on_limit = crate::crew::engine_accounts::pick::pool(hub, crewmate)
-            .is_some_and(|p| p.several());
+        let cut_on_limit =
+            crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several());
         let limit_cut: parking_lot::Mutex<bool> = parking_lot::Mutex::new(false);
         let trip = |why: &str, tool: &str| {
             let mut t = tripped.lock();
@@ -578,7 +579,8 @@ impl Turn<'_> {
                 ev,
                 engine::ToolEvent::Started { .. } | engine::ToolEvent::Finished { .. }
             ) {
-                self.ran_tool.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.ran_tool
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             // A phase the agent names is the group the steps after it fall under, and what the card says it is doing.
             if let engine::ToolEvent::Step(name) = ev {

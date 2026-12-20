@@ -137,7 +137,12 @@ pub struct HostdArgs {
     #[arg(long, value_name = "LABEL", hide = true, requires = "crew_login")]
     pub account: Option<String>,
     /// With `--account`: add an API key account, the key read from stdin
-    #[arg(long, hide = true, requires = "account", conflicts_with = "account_remove")]
+    #[arg(
+        long,
+        hide = true,
+        requires = "account",
+        conflicts_with = "account_remove"
+    )]
     pub account_key_stdin: bool,
     /// With `--account`: sign the account out and forget it
     #[arg(long, hide = true, requires = "account")]

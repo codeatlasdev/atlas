@@ -561,7 +561,8 @@ async fn an_engine_login_for_an_isolated_crewmate_runs_as_that_crewmate_in_its_h
 // too, through the helper as that crewmate, and a sign-in the person made by hand in the same home stays. The crewmate that listed
 // the account falls back to the accounts that are left.
 #[tokio::test(flavor = "multi_thread")]
-async fn removing_an_engine_account_deletes_what_hostd_wrote_in_a_crewmates_home_and_nothing_else() {
+async fn removing_an_engine_account_deletes_what_hostd_wrote_in_a_crewmates_home_and_nothing_else()
+{
     let _g = lock_agent_bin().await;
     let r = rig();
     // The helper pins the PATH to the engine directory: `rm` is the machine's own, named by path.
@@ -570,7 +571,10 @@ async fn removing_an_engine_account_deletes_what_hostd_wrote_in_a_crewmates_home
     let client = daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await;
     let id = create(&client, "Ana").await;
     let acc = client
-        .call("crew_engine_account_add", json!({"engine": "claude", "label": "Work"}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "claude", "label": "Work"}),
+        )
         .await
         .unwrap()["account"]["id"]
         .as_str()
@@ -597,11 +601,23 @@ async fn removing_an_engine_account_deletes_what_hostd_wrote_in_a_crewmates_home
         .unwrap();
     assert_eq!(reply["cleaned"], 1, "{reply}");
     assert_eq!(reply["failed"], json!([]), "{reply}");
-    assert!(!home.join(".atlas-accounts").join(&acc).exists(), "what hostd wrote is gone");
-    assert!(by_hand.join(".credentials.json").exists(), "a sign-in made by hand is never touched");
+    assert!(
+        !home.join(".atlas-accounts").join(&acc).exists(),
+        "what hostd wrote is gone"
+    );
+    assert!(
+        by_hand.join(".credentials.json").exists(),
+        "a sign-in made by hand is never touched"
+    );
     // The crewmate falls back to the accounts that are left: no list, so the default one.
     let list = client.call("crewmate_list", json!({})).await.unwrap();
-    let c = list["crewmates"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    let c = list["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id.as_str())
+        .unwrap()
+        .clone();
     assert!(c["engine"].get("accounts").is_none(), "{c}");
     client.call("shutdown", json!({})).await.ok();
 }

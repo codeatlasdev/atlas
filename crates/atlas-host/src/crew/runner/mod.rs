@@ -29,8 +29,8 @@
 //! | `summary`      | short replies                                                     |
 //! | `testing`      | test-only overrides                                               |
 
-mod action;
 pub(crate) mod accounts;
+mod action;
 mod budget;
 pub(crate) mod cards;
 mod conversation;

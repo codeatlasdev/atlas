@@ -558,10 +558,16 @@ mod tests {
     #[test]
     fn an_account_label_reaches_the_server_as_one_quoted_word() {
         let sh = account_script("claude", None, "it's $(id) Work", AccountOp::Login).unwrap();
-        assert!(sh.contains(r#"--account 'it'\''s $(id) Work' --dir"#), "{sh}");
+        assert!(
+            sh.contains(r#"--account 'it'\''s $(id) Work' --dir"#),
+            "{sh}"
+        );
         assert!(!sh.contains("--login-as"), "{sh}");
         let sh = account_script("codex", None, "Key 1", AccountOp::ApiKey).unwrap();
-        assert!(sh.contains("--account 'Key 1' --account-key-stdin --dir"), "{sh}");
+        assert!(
+            sh.contains("--account 'Key 1' --account-key-stdin --dir"),
+            "{sh}"
+        );
         let sh = account_script("claude", None, "Old", AccountOp::Remove).unwrap();
         assert!(sh.contains("--account-remove"), "{sh}");
         assert!(account_script("claude", None, "  ", AccountOp::Login).is_none());

@@ -207,7 +207,13 @@ pub(super) fn failed(
     let now = budget::now();
     let hold = pick::hold_after(hub, pool.engine.id, &id, code, resets_at, now);
     if code == engine::codes::NEEDS_SIGNIN {
-        crate::crew::engine_login::note_account_signin(hub, &crewmate.id, pool.engine.id, &id, message);
+        crate::crew::engine_login::note_account_signin(
+            hub,
+            &crewmate.id,
+            pool.engine.id,
+            &id,
+            message,
+        );
     }
     let again = pool.several() && !ran_tool;
     hub.crew.audit.record(
@@ -286,7 +292,14 @@ async fn wait(
 }
 
 /// Park `task` on the card: the state, the card and what it waits on are one write.
-fn park(hub: &Hub, crewmate: &Crewmate, task: &mut Task, engine: &str, until: u64, limited: Vec<Limited>) {
+fn park(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &mut Task,
+    engine: &str,
+    until: u64,
+    limited: Vec<Limited>,
+) {
     let card = TaskAction::EngineLimit {
         engine: engine.to_string(),
         until,

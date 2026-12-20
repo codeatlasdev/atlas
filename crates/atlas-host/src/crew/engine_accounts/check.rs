@@ -66,7 +66,9 @@ pub(crate) async fn validate(check: KeyCheck, key: &str) -> Result<(), Refused> 
     };
     match req.send().await {
         Ok(r) if r.status().is_success() => Ok(()),
-        Ok(r) if matches!(r.status().as_u16(), 401 | 403) => Err(Refused::Rejected(r.status().as_u16())),
+        Ok(r) if matches!(r.status().as_u16(), 401 | 403) => {
+            Err(Refused::Rejected(r.status().as_u16()))
+        }
         _ => Err(Refused::Unreachable),
     }
 }

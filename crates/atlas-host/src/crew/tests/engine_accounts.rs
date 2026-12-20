@@ -44,6 +44,11 @@ fn claude(tmp: &Path) -> PathBuf {
             r#"T="{t}"
 cfg="${{CLAUDE_CONFIG_DIR:-}}"
 if [ -n "$cfg" ]; then id=$(basename "$(dirname "$cfg")"); else id=default; fi
+# The status check hostd runs for a sign-in: every account is signed in unless its `signedout-<id>` file is there.
+if [ "$1 $2" = "auth status" ]; then
+  if [ -f "$T/signedout-$id" ]; then echo "Not logged in" >&2; exit 1; fi
+  echo '{{"loggedIn":true}}'; exit 0
+fi
 echo "$id" >> "$T/calls"
 # `ANTHROPIC_API_KEY` is what an API key account is given: a task that echoes it must never show it.
 if [ -f "$T/echo-key" ]; then key="${{ANTHROPIC_API_KEY:-none}}"; else key=""; fi
@@ -87,10 +92,14 @@ impl Rig {
         let dir = tmp.path().join("hostd");
         std::fs::write(tmp.path().join("limit.jsonl"), LIMIT).unwrap();
         let prog = claude(tmp.path());
-        crate::crew::engine::TEST_ENGINE_PROGRAM
-            .set(Some(("claude".to_string(), prog.to_string_lossy().into_owned())));
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+            "claude".to_string(),
+            prog.to_string_lossy().into_owned(),
+        )));
         // Noon UTC of today, as the budget tests do: a clock the test moves by hand.
-        let clock = Arc::new(AtomicU64::new(Day::of(budget::now(), None).start + 12 * 3600));
+        let clock = Arc::new(AtomicU64::new(
+            Day::of(budget::now(), None).start + 12 * 3600,
+        ));
         budget::TEST_CLOCK.set(Some(clock.clone()));
         crate::crew::runner::accounts::TEST_POLL.set(Some(Duration::from_millis(50)));
         let client = daemon(&dir).await;
@@ -130,7 +139,10 @@ impl Rig {
     async fn add(&self, label: &str) -> String {
         let v = self
             .client
-            .call("crew_engine_account_add", json!({"engine": "claude", "label": label}))
+            .call(
+                "crew_engine_account_add",
+                json!({"engine": "claude", "label": label}),
+            )
             .await
             .unwrap();
         v["account"]["id"].as_str().unwrap().to_string()
@@ -176,7 +188,10 @@ impl Rig {
     /// The crewmate's audit entries of `kind`, as `crewmate_audit` reads them.
     async fn audit(&self, crewmate: &str, kind: &str) -> Vec<Value> {
         self.client
-            .call("crewmate_audit", json!({"id": crewmate, "kind": kind, "limit": 500}))
+            .call(
+                "crewmate_audit",
+                json!({"id": crewmate, "kind": kind, "limit": 500}),
+            )
             .await
             .unwrap()["entries"]
             .as_array()
@@ -199,7 +214,10 @@ fn code_of(e: &anyhow::Error) -> &Coded {
 }
 
 fn account_of(task: &Value) -> String {
-    task["run"]["account"]["id"].as_str().unwrap_or("").to_string()
+    task["run"]["account"]["id"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
 }
 
 // Acceptance 1: two Claude accounts, two crewmates on one each at the same time, and the task record names the account.
@@ -234,8 +252,17 @@ async fn a_server_with_one_account_runs_on_the_default_sign_in_and_names_no_acco
     assert!(t["run"].get("account").is_none(), "{t}");
     assert!(r.audit(&id, "engine_account_failed").await.is_empty());
     // The status an older client reads is unchanged: one row per engine with the default sign-in's state.
-    let s = r.client.call("crew_engine_status", json!({})).await.unwrap();
-    let claude = s["engines"].as_array().unwrap().iter().find(|e| e["engine"] == "claude").unwrap();
+    let s = r
+        .client
+        .call("crew_engine_status", json!({}))
+        .await
+        .unwrap();
+    let claude = s["engines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["engine"] == "claude")
+        .unwrap();
     assert!(claude["state"].is_string(), "{claude}");
     assert_eq!(claude["accounts"].as_array().unwrap().len(), 1, "{claude}");
     assert_eq!(claude["accounts"][0]["id"], "default");
@@ -245,7 +272,8 @@ async fn a_server_with_one_account_runs_on_the_default_sign_in_and_names_no_acco
 // Acceptance 2: a task on an account at its plan limit moves to the second without repeating anything, the first one is
 // not asked again while it is held, and it returns when the hold ends.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_moves_on_when_the_plan_is_used_up_and_the_first_account_returns_when_the_hold_ends() {
+async fn a_task_moves_on_when_the_plan_is_used_up_and_the_first_account_returns_when_the_hold_ends()
+{
     let r = Rig::new().await;
     let (first, second) = (r.add("Work Claude").await, r.add("Personal Claude").await);
     let id = r.crewmate("Ana", Some(&[&first, &second])).await;
@@ -253,8 +281,16 @@ async fn a_task_moves_on_when_the_plan_is_used_up_and_the_first_account_returns_
 
     let t = r.run(&id).await;
     assert_eq!(t["result"], format!("served-by:{second}"), "{t}");
-    assert_eq!(account_of(&t), second, "the task names the account that carried it: {t}");
-    assert_eq!(r.calls(), [first.clone(), second.clone()], "first asked once, then second");
+    assert_eq!(
+        account_of(&t),
+        second,
+        "the task names the account that carried it: {t}"
+    );
+    assert_eq!(
+        r.calls(),
+        [first.clone(), second.clone()],
+        "first asked once, then second"
+    );
     // The moves are audited and said in the task.
     let failed = r.audit(&id, "engine_account_failed").await;
     assert_eq!(failed.len(), 1, "{failed:?}");
@@ -264,24 +300,58 @@ async fn a_task_moves_on_when_the_plan_is_used_up_and_the_first_account_returns_
     assert_eq!(failed[0]["repeated"], false);
     let moved = r.audit(&id, "engine_account_moved").await;
     assert_eq!(moved.len(), 1, "{moved:?}");
-    assert_eq!((moved[0]["from"].as_str(), moved[0]["to"].as_str()), (Some(first.as_str()), Some(second.as_str())));
-    let steps: Vec<&str> = t["steps"].as_array().unwrap().iter().filter_map(|s| s["text"].as_str()).collect();
-    assert!(steps.iter().any(|s| s.contains("Work Claude") && s.contains("Personal Claude")), "{steps:?}");
+    assert_eq!(
+        (moved[0]["from"].as_str(), moved[0]["to"].as_str()),
+        (Some(first.as_str()), Some(second.as_str()))
+    );
+    let steps: Vec<&str> = t["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["text"].as_str())
+        .collect();
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.contains("Work Claude") && s.contains("Personal Claude")),
+        "{steps:?}"
+    );
     // The status says the first is held, and until when (the engine did not say: the default hold).
-    let s = r.client.call("crew_engine_status", json!({"engine": "claude"})).await.unwrap();
-    let row = s["engines"][0]["accounts"].as_array().unwrap().iter().find(|a| a["id"] == first.as_str()).unwrap().clone();
+    let s = r
+        .client
+        .call("crew_engine_status", json!({"engine": "claude"}))
+        .await
+        .unwrap();
+    let row = s["engines"][0]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == first.as_str())
+        .unwrap()
+        .clone();
     assert_eq!(row["hold"]["code"], "crew.engine.usage_limit", "{row}");
     assert_eq!(row["hold"]["known"], false);
-    assert_eq!(row["hold"]["until"], budget::now() + crate::crew::engine_accounts::DEFAULT_HOLD);
+    assert_eq!(
+        row["hold"]["until"],
+        budget::now() + crate::crew::engine_accounts::DEFAULT_HOLD
+    );
 
     // A new task does not ask the account that is held.
     let t2 = r.run(&id).await;
     assert_eq!(account_of(&t2), second);
-    assert_eq!(r.calls().iter().filter(|c| **c == first).count(), 1, "{:?}", r.calls());
+    assert_eq!(
+        r.calls().iter().filter(|c| **c == first).count(),
+        1,
+        "{:?}",
+        r.calls()
+    );
 
     // The plan is back and the hold is over: the first account carries the next task.
     r.set(&format!("limit-{first}"), false);
-    r.clock.fetch_add(crate::crew::engine_accounts::DEFAULT_HOLD + 1, Ordering::SeqCst);
+    r.clock.fetch_add(
+        crate::crew::engine_accounts::DEFAULT_HOLD + 1,
+        Ordering::SeqCst,
+    );
     let t3 = r.run(&id).await;
     assert_eq!(t3["result"], format!("served-by:{first}"), "{t3}");
     assert_eq!(account_of(&t3), first);
@@ -303,8 +373,18 @@ async fn a_turn_that_ran_a_tool_call_is_not_repeated_on_the_next_account() {
     assert_eq!(failed["error_code"], "crew.engine.usage_limit", "{failed}");
     assert_eq!(account_of(&failed), first, "it never moved: {failed}");
     // The call ran once, and the second account was not asked to do the turn again.
-    assert_eq!(std::fs::read_to_string(r.file("tool-ran")).unwrap().lines().count(), 1);
-    assert_eq!(r.calls(), [first.clone()], "the second account never saw the turn");
+    assert_eq!(
+        std::fs::read_to_string(r.file("tool-ran"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    assert_eq!(
+        r.calls(),
+        [first.clone()],
+        "the second account never saw the turn"
+    );
     let audit = r.audit(&id, "engine_account_failed").await;
     assert_eq!(audit[0]["moves_on"], false, "{audit:?}");
     assert_eq!(audit[0]["repeated"], false);
@@ -334,8 +414,18 @@ async fn a_turn_that_waits_out_a_plan_limit_moves_on_without_waiting_for_the_res
     let t = r.run(&id).await;
     assert_eq!(account_of(&t), second, "{t}");
     // The reset the engine named is the hold: known, and exactly when it said.
-    let s = r.client.call("crew_engine_status", json!({"engine": "claude"})).await.unwrap();
-    let row = s["engines"][0]["accounts"].as_array().unwrap().iter().find(|a| a["id"] == first.as_str()).unwrap().clone();
+    let s = r
+        .client
+        .call("crew_engine_status", json!({"engine": "claude"}))
+        .await
+        .unwrap();
+    let row = s["engines"][0]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == first.as_str())
+        .unwrap()
+        .clone();
     assert_eq!(row["hold"]["known"], true, "{row}");
     assert_eq!(row["hold"]["until"], resets);
     r.stop().await;
@@ -344,7 +434,8 @@ async fn a_turn_that_waits_out_a_plan_limit_moves_on_without_waiting_for_the_res
 // Acceptance 3: with every account at its limit the task parks on a card with the earliest return, is not failed, goes on by
 // itself when the first account is back, and ends only when the owner cancels.
 #[tokio::test(flavor = "multi_thread")]
-async fn with_every_account_at_its_limit_the_task_parks_until_the_earliest_return_and_goes_on_by_itself() {
+async fn with_every_account_at_its_limit_the_task_parks_until_the_earliest_return_and_goes_on_by_itself()
+ {
     let r = Rig::new().await;
     let (first, second) = (r.add("Work Claude").await, r.add("Personal Claude").await);
     let id = r.crewmate("Ana", Some(&[&first, &second])).await;
@@ -365,7 +456,10 @@ async fn with_every_account_at_its_limit_the_task_parks_until_the_earliest_retur
 
     // The plan came back and the time passed: it goes on by itself, on the first account, and is `done`, never `failed`.
     r.set(&format!("limit-{first}"), false);
-    r.clock.fetch_add(crate::crew::engine_accounts::DEFAULT_HOLD + 1, Ordering::SeqCst);
+    r.clock.fetch_add(
+        crate::crew::engine_accounts::DEFAULT_HOLD + 1,
+        Ordering::SeqCst,
+    );
     let done = wait_task_state(&r.client, &id, &t, "done", HANG).await;
     assert_eq!(done["result"], format!("served-by:{first}"), "{done}");
     r.stop().await;
@@ -401,16 +495,25 @@ async fn the_owner_can_stop_a_parked_task_and_a_card_answer_other_than_retry_or_
     wait_task_state(&r.client, &id, &t, "waiting_action", HANG).await;
     let refused = r
         .client
-        .call("crewmate_action_answer", json!({"id": id, "task": t, "value": "raise"}))
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": t, "value": "raise"}),
+        )
         .await
         .unwrap_err();
     assert!(format!("{refused:#}").contains("retry"), "{refused:#}");
     r.client
-        .call("crewmate_action_answer", json!({"id": id, "task": t, "value": "stop"}))
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": t, "value": "stop"}),
+        )
         .await
         .unwrap();
     let ended = wait_task_state(&r.client, &id, &t, "cancelled", HANG).await;
-    assert_eq!(ended["error_code"], "crew.engine.accounts_at_limit", "{ended}");
+    assert_eq!(
+        ended["error_code"], "crew.engine.accounts_at_limit",
+        "{ended}"
+    );
     r.stop().await;
 }
 
@@ -421,16 +524,30 @@ async fn an_update_that_does_not_name_the_accounts_keeps_them_and_an_empty_list_
     let r = Rig::new().await;
     let a = r.add("Work Claude").await;
     let id = r.crewmate("Ana", Some(&[&a])).await;
-    let list = |v: &Value| v["crewmates"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    let list = |v: &Value| {
+        v["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap()
+            .clone()
+    };
     r.client
-        .call("crewmate_update", json!({"id": id, "engine": {"kind": "claude", "model": "opus"}}))
+        .call(
+            "crewmate_update",
+            json!({"id": id, "engine": {"kind": "claude", "model": "opus"}}),
+        )
         .await
         .unwrap();
     let c = list(&r.client.call("crewmate_list", json!({})).await.unwrap());
     assert_eq!(c["engine"]["accounts"], json!([a]), "{c}");
     assert_eq!(c["engine"]["model"], "opus");
     r.client
-        .call("crewmate_update", json!({"id": id, "engine": {"kind": "claude", "accounts": []}}))
+        .call(
+            "crewmate_update",
+            json!({"id": id, "engine": {"kind": "claude", "accounts": []}}),
+        )
         .await
         .unwrap();
     let c = list(&r.client.call("crewmate_list", json!({})).await.unwrap());
@@ -438,7 +555,10 @@ async fn an_update_that_does_not_name_the_accounts_keeps_them_and_an_empty_list_
     // An account that does not exist, or one of another engine, is refused with what to do.
     let e = r
         .client
-        .call("crewmate_update", json!({"id": id, "engine": {"kind": "claude", "accounts": ["acc-nope"]}}))
+        .call(
+            "crewmate_update",
+            json!({"id": id, "engine": {"kind": "claude", "accounts": ["acc-nope"]}}),
+        )
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("crew_engine_status"), "{e:#}");
@@ -456,24 +576,48 @@ async fn removing_an_account_signs_it_out_and_drops_it_from_the_crewmates_that_h
         .call("crew_engine_account_remove", json!({"account": a}))
         .await
         .unwrap();
-    assert!(!r.dir.join("engine-accounts").join(&a).exists(), "its folder is gone");
+    assert!(
+        !r.dir.join("engine-accounts").join(&a).exists(),
+        "its folder is gone"
+    );
     let list = r.client.call("crewmate_list", json!({})).await.unwrap();
-    let c = list["crewmates"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap().clone();
+    let c = list["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id.as_str())
+        .unwrap()
+        .clone();
     assert_eq!(c["engine"]["accounts"], json!([b]), "{c}");
-    let status = r.client.call("crew_engine_status", json!({"engine": "claude"})).await.unwrap();
-    let ids: Vec<&str> = status["engines"][0]["accounts"].as_array().unwrap().iter().filter_map(|a| a["id"].as_str()).collect();
+    let status = r
+        .client
+        .call("crew_engine_status", json!({"engine": "claude"}))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = status["engines"][0]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
     assert_eq!(ids, ["default", b.as_str()]);
     // Two accounts of an engine cannot share a label, whatever its case.
     let e = r
         .client
-        .call("crew_engine_account_add", json!({"engine": "claude", "label": "personal claude"}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "claude", "label": "personal claude"}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code_of(&e).code, "hostd.invalid_argument");
     // An engine that takes one sign-in only has no accounts to add.
     let e = r
         .client
-        .call("crew_engine_account_add", json!({"engine": "omp", "label": "x"}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "omp", "label": "x"}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code_of(&e).code, "crew.engine_account.unsupported");
@@ -487,7 +631,9 @@ async fn fake_provider() -> String {
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
         loop {
-            let Ok((mut s, _)) = listener.accept().await else { return };
+            let Ok((mut s, _)) = listener.accept().await else {
+                return;
+            };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 let n = s.read(&mut buf).await.unwrap_or(0);
@@ -508,7 +654,9 @@ fn files_holding(dir: &Path, needle: &str) -> Vec<PathBuf> {
     let mut hits = vec![];
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
@@ -532,25 +680,48 @@ async fn an_api_key_is_checked_first_and_then_never_appears_in_a_reply_a_log_the
     let bad = "sk-bad-0123456789abcdef";
     let e = r
         .client
-        .call("crew_engine_account_add", json!({"engine": "claude", "label": "API key 1", "api_key": bad}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "claude", "label": "API key 1", "api_key": bad}),
+        )
         .await
         .unwrap_err();
     let c = code_of(&e);
     assert_eq!(c.code, "crew.engine_account.key_refused");
     assert_eq!(c.args["reason"], "rejected");
     assert_eq!(c.args["status"], 401);
-    assert!(!format!("{e:#}").contains(bad), "the refusal does not echo the key: {e:#}");
-    let s = r.client.call("crew_engine_status", json!({"engine": "claude"})).await.unwrap();
-    assert_eq!(s["engines"][0]["accounts"].as_array().unwrap().len(), 1, "nothing was added: {s}");
-    assert!(files_holding(&r.dir, bad).is_empty(), "a refused key is not kept anywhere");
+    assert!(
+        !format!("{e:#}").contains(bad),
+        "the refusal does not echo the key: {e:#}"
+    );
+    let s = r
+        .client
+        .call("crew_engine_status", json!({"engine": "claude"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        s["engines"][0]["accounts"].as_array().unwrap().len(),
+        1,
+        "nothing was added: {s}"
+    );
+    assert!(
+        files_holding(&r.dir, bad).is_empty(),
+        "a refused key is not kept anywhere"
+    );
 
     let key = "sk-good-0123456789abcdefghij";
     let v = r
         .client
-        .call("crew_engine_account_add", json!({"engine": "claude", "label": "API key 1", "api_key": key}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "claude", "label": "API key 1", "api_key": key}),
+        )
         .await
         .unwrap();
-    assert!(!v.to_string().contains(key), "the reply never carries the key: {v}");
+    assert!(
+        !v.to_string().contains(key),
+        "the reply never carries the key: {v}"
+    );
     assert_eq!(v["account"]["kind"], "api_key");
     assert_eq!(v["account"]["state"], "signed_in");
     let id = v["account"]["id"].as_str().unwrap().to_string();
@@ -560,9 +731,17 @@ async fn an_api_key_is_checked_first_and_then_never_appears_in_a_reply_a_log_the
     assert_eq!(std::fs::read_to_string(&key_file).unwrap().trim(), key);
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&key_file).unwrap().permissions().mode() & 0o077, 0, "a key file only its owner reads");
+        assert_eq!(
+            std::fs::metadata(&key_file).unwrap().permissions().mode() & 0o077,
+            0,
+            "a key file only its owner reads"
+        );
         let folder = r.dir.join("engine-accounts").join(&id);
-        assert_eq!(std::fs::metadata(&folder).unwrap().permissions().mode() & 0o077, 0, "an account folder only its owner enters");
+        assert_eq!(
+            std::fs::metadata(&folder).unwrap().permissions().mode() & 0o077,
+            0,
+            "an account folder only its owner enters"
+        );
     }
 
     // A task that runs on it gets the key in its environment, and a reply that echoes it says `[secret:..]`.
@@ -573,7 +752,11 @@ async fn an_api_key_is_checked_first_and_then_never_appears_in_a_reply_a_log_the
     assert!(result.contains("served-by:"), "{t}");
     assert!(!result.contains(key), "the key reached the task text: {t}");
     assert!(result.contains("[secret:"), "{t}");
-    let status = r.client.call("crew_engine_status", json!({"refresh": true})).await.unwrap();
+    let status = r
+        .client
+        .call("crew_engine_status", json!({"refresh": true}))
+        .await
+        .unwrap();
     assert!(!status.to_string().contains(key), "{status}");
     let list = r.client.call("crewmate_list", json!({})).await.unwrap();
     assert!(!list.to_string().contains(key));
@@ -605,7 +788,10 @@ async fn engine_account_fixtures_are_real_payloads() {
 
     let added = r
         .client
-        .call("crew_engine_account_add", json!({"engine": "claude", "label": "Work Claude"}))
+        .call(
+            "crew_engine_account_add",
+            json!({"engine": "claude", "label": "Work Claude"}),
+        )
         .await
         .unwrap();
     let work = added["account"]["id"].as_str().unwrap().to_string();
@@ -642,7 +828,10 @@ async fn engine_account_fixtures_are_real_payloads() {
 
     // It goes on by itself on the first account when the plan is back; the task then names it.
     r.set(&format!("limit-{work}"), false);
-    r.clock.fetch_add(crate::crew::engine_accounts::DEFAULT_HOLD + 1, Ordering::SeqCst);
+    r.clock.fetch_add(
+        crate::crew::engine_accounts::DEFAULT_HOLD + 1,
+        Ordering::SeqCst,
+    );
     let done = wait_task_state(&r.client, &id, &t, "done", HANG).await;
     assert_eq!(done["run"]["account"]["id"], work.as_str(), "{done}");
 
@@ -660,7 +849,10 @@ async fn engine_account_fixtures_are_real_payloads() {
         &ids,
     );
     assert_eq!(fixture["card"]["kind"], "engine_limit", "{fixture}");
-    assert!(!fixture.to_string().contains("sk-"), "a key is in the fixture: {fixture}");
+    assert!(
+        !fixture.to_string().contains("sk-"),
+        "a key is in the fixture: {fixture}"
+    );
     super::contract::check("crew_engine_accounts.json", &fixture);
     r.stop().await;
     crate::crew::engine_accounts::check::TEST_BASE.set(None);

@@ -688,7 +688,9 @@ pub(crate) fn update(
         // A client that does not know `accounts` sends the engine without it: the same engine keeps its list. An empty list
         // (sent by a client that does) clears it.
         match (&e.settings.accounts, &crewmate.engine) {
-            (None, Some(old)) if old.kind == e.kind => e.settings.accounts = old.settings.accounts.clone(),
+            (None, Some(old)) if old.kind == e.kind => {
+                e.settings.accounts = old.settings.accounts.clone()
+            }
             (Some(l), _) if l.is_empty() => e.settings.accounts = None,
             _ => {}
         }

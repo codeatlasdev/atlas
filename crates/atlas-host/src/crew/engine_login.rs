@@ -220,11 +220,20 @@ pub(crate) struct EngineAuth {
 }
 
 impl EngineAuth {
-    fn flip(&self, subject: Subject<'_>, engine: &str, account: AccountId<'_>, reason: &str) -> bool {
+    fn flip(
+        &self,
+        subject: Subject<'_>,
+        engine: &str,
+        account: AccountId<'_>,
+        reason: &str,
+    ) -> bool {
         self.ready.lock().remove(&key(subject, engine, account));
         self.flipped
             .lock()
-            .insert(key(subject, engine, account), reason.chars().take(300).collect())
+            .insert(
+                key(subject, engine, account),
+                reason.chars().take(300).collect(),
+            )
             .is_none()
     }
 
@@ -233,7 +242,10 @@ impl EngineAuth {
     }
 
     fn reason(&self, subject: Subject<'_>, engine: &str, account: AccountId<'_>) -> Option<String> {
-        self.flipped.lock().get(&key(subject, engine, account)).cloned()
+        self.flipped
+            .lock()
+            .get(&key(subject, engine, account))
+            .cloned()
     }
 }
 
@@ -414,7 +426,9 @@ pub(crate) async fn login(
             None => json!({"engine": e.id, "by": hub.origin_of(conn_id)}),
         },
     );
-    Ok(json!({"engine": e.id, "pty": pty, "account": account.as_ref().map_or(DEFAULT, |a| a.id.as_str())}))
+    Ok(
+        json!({"engine": e.id, "pty": pty, "account": account.as_ref().map_or(DEFAULT, |a| a.id.as_str())}),
+    )
 }
 
 /// The added account `id` names for `e`, or `None` for the default sign-in (no id, or `default`).
@@ -491,7 +505,12 @@ async fn probe(
         if let Some(reason) = flipped {
             return json!({"engine": e.id, "state": "needs_signin", "reason": reason});
         }
-        if let Some(state) = hub.crew.engine_auth_seen.lock().get(&key(subject, e.id, id)) {
+        if let Some(state) = hub
+            .crew
+            .engine_auth_seen
+            .lock()
+            .get(&key(subject, e.id, id))
+        {
             return json!({"engine": e.id, "state": state});
         }
     }
@@ -506,7 +525,14 @@ async fn probe(
     // An API key account is signed in while hostd holds its key (it was checked when it was added): no process to ask.
     if account.is_some_and(|a| a.kind == Kind::ApiKey) {
         let held = account.is_some_and(|a| hub.crew.engine_accounts.key(&a.id).is_some());
-        return remember(hub, subject, e, id, if held { "signed_in" } else { "needs_signin" }, flipped);
+        return remember(
+            hub,
+            subject,
+            e,
+            id,
+            if held { "signed_in" } else { "needs_signin" },
+            flipped,
+        );
     }
     let outcome = match reach.ctx.as_ref().and_then(|c| c.isolated().map(|_| c)) {
         Some(ctx) => probe_as_crewmate(ctx, e, &env).await,
@@ -557,7 +583,9 @@ async fn probe_as_crew_user(e: &'static Engine, env: &[(String, String)]) -> Pro
     };
     // tree-access: hostd's own engine binary for the sign-in, in the crew user's home, never a tree
     let mut cmd = tokio::process::Command::new(program);
-    cmd.args(&e.status[1..]).env("PATH", &path).envs(env.iter().cloned());
+    cmd.args(&e.status[1..])
+        .env("PATH", &path)
+        .envs(env.iter().cloned());
     cmd.no_window();
     match run_bounded(&mut cmd, e.id, Duration::from_secs(20)).await {
         Err(_) => Probe::Unknown,
@@ -674,8 +702,7 @@ async fn engine_row(
         targets
             .iter()
             .map(|a| {
-                Box::pin(probe(hub, reach, subject, e, a.as_ref(), refresh))
-                    as Boxed<'_, Value>
+                Box::pin(probe(hub, reach, subject, e, a.as_ref(), refresh)) as Boxed<'_, Value>
             })
             .collect(),
     )
@@ -685,7 +712,10 @@ async fn engine_row(
         .iter()
         .zip(&rows)
         .map(|(a, r)| {
-            let (state, reason) = (r["state"].as_str().unwrap_or("unknown"), r["reason"].as_str());
+            let (state, reason) = (
+                r["state"].as_str().unwrap_or("unknown"),
+                r["reason"].as_str(),
+            );
             let id = a.as_ref().map_or(DEFAULT, |a| a.id.as_str());
             let hold = hub.crew.engine_accounts.hold_of(e.id, id, now);
             match a {
@@ -694,7 +724,10 @@ async fn engine_row(
             }
         })
         .collect();
-    let mut row = rows.into_iter().next().unwrap_or_else(|| json!({"engine": e.id, "state": "unknown"}));
+    let mut row = rows
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| json!({"engine": e.id, "state": "unknown"}));
     row["accounts_supported"] = json!(true);
     row["accounts"] = json!(views);
     Ok(row)
@@ -723,8 +756,11 @@ pub(crate) async fn status(
         ENGINES
             .iter()
             .map(|e| {
-                Box::pin(async { engine_row(hub, &reach, crewmate, e, None, refresh).await.unwrap_or_default() })
-                    as Boxed<'_, Value>
+                Box::pin(async {
+                    engine_row(hub, &reach, crewmate, e, None, refresh)
+                        .await
+                        .unwrap_or_default()
+                }) as Boxed<'_, Value>
             })
             .collect(),
     )
@@ -893,7 +929,9 @@ fn note_needs_signin(
             .engine_auth_seen
             .lock()
             .insert(key(subject, engine, account), "needs_signin".to_string());
-        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject, account));
+        hub.broadcast(super::events::engine_auth_needs_signin(
+            engine, subject, account,
+        ));
     }
     text.to_string()
 }
@@ -905,7 +943,13 @@ pub(crate) static TEST_GATE: crate::crew::test_scope::PerRuntime<bool> =
 
 /// A turn of `crewmate` on `account` of `engine` was refused for its sign-in (the engine's coded failure, whatever words it
 /// used): that account is `needs_signin` from now, and the clients are told once.
-pub(crate) fn note_account_signin(hub: &Hub, crewmate: &str, engine: &str, account: &str, text: &str) {
+pub(crate) fn note_account_signin(
+    hub: &Hub,
+    crewmate: &str,
+    engine: &str,
+    account: &str,
+    text: &str,
+) {
     let subject = hub.crew.store.isolated(crewmate).map(|_| crewmate);
     note_needs_signin(hub, subject, engine, account, text);
 }

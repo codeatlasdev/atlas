@@ -36,9 +36,9 @@ pub(crate) use cmds::{add, remove};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use atlas_core::progress::Coded;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::engine_login::Engine;
@@ -72,13 +72,26 @@ pub const KEY_REFUSED: &str = "crew.engine_account.key_refused";
 pub const UNSUPPORTED: &str = "crew.engine_account.unsupported";
 
 /// The refusal of a key: `reason` is `rejected` (the provider answered `status`), `unreachable`, `empty` or `long`.
-pub(crate) fn key_refused(engine: &str, reason: &str, status: Option<u16>, text: impl Into<String>) -> Coded {
-    Coded::new(KEY_REFUSED, json!({"engine": engine, "reason": reason, "status": status}), text)
+pub(crate) fn key_refused(
+    engine: &str,
+    reason: &str,
+    status: Option<u16>,
+    text: impl Into<String>,
+) -> Coded {
+    Coded::new(
+        KEY_REFUSED,
+        json!({"engine": engine, "reason": reason, "status": status}),
+        text,
+    )
 }
 
 /// The refusal of an account the engine or the server cannot hold: `reason` is `engine` or `isolated_codex`.
 pub(crate) fn unsupported(engine: &str, reason: &str, text: impl Into<String>) -> Coded {
-    Coded::new(UNSUPPORTED, json!({"engine": engine, "reason": reason}), text)
+    Coded::new(
+        UNSUPPORTED,
+        json!({"engine": engine, "reason": reason}),
+        text,
+    )
 }
 
 /// What an account is signed in with.
@@ -318,7 +331,12 @@ impl Accounts {
 
     /// The hold of `engine`'s account `id` at `now`: one that ended is no hold (and is dropped).
     pub(crate) fn hold_of(&self, engine: &str, id: &str, now: u64) -> Option<Hold> {
-        let h = self.state.lock().holds.get(&hold_key(engine, id)).cloned()?;
+        let h = self
+            .state
+            .lock()
+            .holds
+            .get(&hold_key(engine, id))
+            .cloned()?;
         if h.until > now {
             return Some(h);
         }
@@ -338,7 +356,8 @@ impl Accounts {
             return Err(format!("{} takes one sign-in only", e.id));
         };
         let mut env = vec![];
-        let sealed_codex = iso.is_some() && super::engine::gate_of(e.id) == Some("pre_tool_use_hook");
+        let sealed_codex =
+            iso.is_some() && super::engine::gate_of(e.id) == Some("pre_tool_use_hook");
         match (account.kind, iso) {
             // Where crewmates run as their own users the codex home is the sealed one hostd renders (the gate's files live
             // there): a second sign-in cannot sit beside it without a hook file the crewmate could write.
@@ -350,21 +369,34 @@ impl Accounts {
             }
             (_, Some(iso)) if !sealed_codex => {
                 // Inside the crewmate's own home: only it (and hostd, through the helper) ever sees what is signed in there.
-                let dir = iso.home().join(".atlas-accounts").join(&account.id).join(support.folder);
-                env.push((support.config_env.to_string(), dir.to_string_lossy().into_owned()));
+                let dir = iso
+                    .home()
+                    .join(".atlas-accounts")
+                    .join(&account.id)
+                    .join(support.folder);
+                env.push((
+                    support.config_env.to_string(),
+                    dir.to_string_lossy().into_owned(),
+                ));
             }
             (_, None) => {
                 let dir = self
                     .config_dir(&account.id, support.folder)
                     .map_err(|e| format!("cannot make the account's folder: {e}"))?;
-                env.push((support.config_env.to_string(), dir.to_string_lossy().into_owned()));
+                env.push((
+                    support.config_env.to_string(),
+                    dir.to_string_lossy().into_owned(),
+                ));
             }
             _ => {}
         }
         if account.kind == Kind::ApiKey {
-            let key = self
-                .key(&account.id)
-                .ok_or_else(|| format!("the API key of {:?} is gone: add the account again", account.label))?;
+            let key = self.key(&account.id).ok_or_else(|| {
+                format!(
+                    "the API key of {:?} is gone: add the account again",
+                    account.label
+                )
+            })?;
             for name in support.key_env {
                 env.push((name.to_string(), key.clone()));
             }
@@ -375,23 +407,38 @@ impl Accounts {
 
 /// Whether the accounts `engine` names (`engine.accounts`) can be set: the engine takes accounts, each is `default` or an
 /// account of this engine, and none is named twice. An empty list is allowed (it clears the setting).
-pub(crate) fn check_list(hub: &crate::server::Hub, engine: &super::store::EngineConfig) -> Result<(), String> {
+pub(crate) fn check_list(
+    hub: &crate::server::Hub,
+    engine: &super::store::EngineConfig,
+) -> Result<(), String> {
     let Some(list) = engine.settings.accounts.as_ref().filter(|l| !l.is_empty()) else {
         return Ok(());
     };
     let kind = engine.kind.as_str();
     if super::engine_login::find(kind).is_none_or(|e| e.accounts.is_none()) {
-        return Err(format!("{kind} takes one sign-in only: it has no accounts to choose"));
+        return Err(format!(
+            "{kind} takes one sign-in only: it has no accounts to choose"
+        ));
     }
     if list.len() > MAX_PER_ENGINE {
-        return Err(format!("a crewmate lists at most {MAX_PER_ENGINE} accounts"));
+        return Err(format!(
+            "a crewmate lists at most {MAX_PER_ENGINE} accounts"
+        ));
     }
     for (i, id) in list.iter().enumerate() {
         if list[..i].contains(id) {
             return Err(format!("account {id:?} is listed twice"));
         }
-        if id != DEFAULT && hub.crew.engine_accounts.get(id).is_none_or(|a| a.engine != kind) {
-            return Err(format!("{kind} has no account {id:?} (crew_engine_status lists them)"));
+        if id != DEFAULT
+            && hub
+                .crew
+                .engine_accounts
+                .get(id)
+                .is_none_or(|a| a.engine != kind)
+        {
+            return Err(format!(
+                "{kind} has no account {id:?} (crew_engine_status lists them)"
+            ));
         }
     }
     Ok(())
@@ -443,7 +490,12 @@ pub(crate) fn key_secrets(base: &Path) -> Vec<(String, String)> {
 }
 
 /// The account as clients read it: never a key.
-pub(crate) fn view(account: &Account, state: &str, reason: Option<&str>, hold: Option<&Hold>) -> Value {
+pub(crate) fn view(
+    account: &Account,
+    state: &str,
+    reason: Option<&str>,
+    hold: Option<&Hold>,
+) -> Value {
     let mut v = json!({
         "id": account.id,
         "label": account.label,

@@ -498,9 +498,9 @@ fn is_account_forget(argv: &[String], dir: &str) -> bool {
     rm == "rm"
         && flags == "-rf"
         && dashes == "--"
-        && path
-            .strip_prefix(&base)
-            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        && path.strip_prefix(&base).is_some_and(|id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
 }
 
 fn check_argv(argv: &[String], capture: &str, dir: &str) -> Result<(), Refused> {
@@ -545,13 +545,18 @@ pub fn task_of_cwd<'a>(dir: &str, cwd: &'a str) -> Option<&'a str> {
 /// else (the default sign-in has no such variable; a request cannot name another path) is `None`, so what the helper copies
 /// into a task's engine home is only ever below the crewmate's own home.
 #[cfg(any(target_os = "linux", test))]
-pub fn claude_account<'a>(dir: &str, env: &'a std::collections::BTreeMap<String, String>) -> Option<&'a str> {
+pub fn claude_account<'a>(
+    dir: &str,
+    env: &'a std::collections::BTreeMap<String, String>,
+) -> Option<&'a str> {
     let rest = Path::new(env.get("CLAUDE_CONFIG_DIR")?)
         .strip_prefix(format!("{dir}/home/.atlas-accounts"))
         .ok()?;
     let mut parts = rest.components();
     match (parts.next()?, parts.next()?, parts.next()) {
-        (std::path::Component::Normal(id), std::path::Component::Normal(folder), None) if folder == "claude" => {
+        (std::path::Component::Normal(id), std::path::Component::Normal(folder), None)
+            if folder == "claude" =>
+        {
             let id = id.to_str()?;
             (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(id)
         }
@@ -658,13 +663,31 @@ mod tests {
             ok(&format!("{home}/acc-1/../../work")),
             ok(&format!("{home}/a/b")),
             ok(&format!("{home}/a b")),
-            ok(&format!("{CM_ROOT}/other0000000/home/.atlas-accounts/acc-1")),
+            ok(&format!(
+                "{CM_ROOT}/other0000000/home/.atlas-accounts/acc-1"
+            )),
             ok(&format!("{CM_ROOT}/3f2a9c1e5b7d/work")),
             ok("/"),
             vec!["rm".into(), "-rf".into(), format!("{home}/acc-1")],
-            vec!["rm".into(), "-r".into(), "--".into(), format!("{home}/acc-1")],
-            vec!["rm".into(), "-rf".into(), "--".into(), format!("{home}/acc-1"), "/".into()],
-            vec!["/bin/rm".into(), "-rf".into(), "--".into(), format!("{home}/acc-1")],
+            vec![
+                "rm".into(),
+                "-r".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+            ],
+            vec![
+                "rm".into(),
+                "-rf".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+                "/".into(),
+            ],
+            vec![
+                "/bin/rm".into(),
+                "-rf".into(),
+                "--".into(),
+                format!("{home}/acc-1"),
+            ],
         ] {
             assert!(
                 matches!(rm(bad.clone()), Err(Refused::BadBinary(_))),

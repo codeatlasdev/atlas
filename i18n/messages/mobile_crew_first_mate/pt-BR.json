@@ -1,0 +1,15 @@
+{
+	"mobile_crew_first_mate_ask": "Ninguém é o first mate ainda. Quem cuida disso?",
+	"mobile_crew_first_mate_ask_archived": "{name}, o first mate, foi arquivado. Quem cuida disso?",
+	"mobile_crew_first_mate_badge": "First mate",
+	"mobile_crew_first_mate_failed": "Não foi possível enviar a tarefa: {reason}",
+	"mobile_crew_first_mate_has_it": "{name} cuida disso.",
+	"mobile_crew_first_mate_hint": "O que o crew deve fazer?",
+	"mobile_crew_first_mate_made": "{name} é o first mate agora.",
+	"mobile_crew_first_mate_make": "Tornar {name} o first mate",
+	"mobile_crew_first_mate_new_task": "Nova tarefa",
+	"mobile_crew_first_mate_nobody": "Não há crewmate para cuidar disso. Recrute um primeiro.",
+	"mobile_crew_first_mate_send": "Enviar",
+	"mobile_crew_first_mate_send_to": "Enviar para {name}",
+	"mobile_crew_first_mate_set_failed": "Não foi possível tornar {name} o first mate: {reason}"
+}

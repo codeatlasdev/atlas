@@ -149,26 +149,22 @@ async fn replies_to_the_owner_on_telegram_speak_the_server_language() {
         json!({"update_id": id, "message": {"message_id": id, "chat": {"id": 42},
         "photo": [{"file_id": "p", "width": 1280, "height": 960, "file_size": 90000}]}})
     };
-    for (lang, none, which, which_photo, not_found, too_long, no_photo, queued) in [
+    for (lang, none, not_found, too_long, no_photo, queued) in [
         (
             "en",
             "No crewmates configured.",
-            "Which crewmate? Use /task <name> <text>",
-            "Which crewmate? Send the photo with the caption /task <name> <text>",
             "Crewmate \"Nobody\" not found.",
             "The prompt is over 20000 characters.",
             "Not queued: the photo could not be fetched (over 5 MiB)",
-            ("Task ", " queued."),
+            ("Eyes has it. Task ", " queued."),
         ),
         (
             "pt-BR",
             "Nenhum crewmate configurado.",
-            "Qual crewmate? Use /task <nome> <texto>",
-            "Qual crewmate? Envie a foto com a legenda /task <nome> <texto>",
             "Crewmate \"Nobody\" não encontrado.",
             "O prompt tem mais de 20000 caracteres.",
             "Tarefa não enfileirada: não foi possível baixar a foto (over 5 MiB)",
-            ("Tarefa ", " na fila."),
+            ("Eyes cuida disso. Tarefa ", " na fila."),
         ),
     ] {
         // No crewmate yet.
@@ -185,7 +181,7 @@ async fn replies_to_the_owner_on_telegram_speak_the_server_language() {
         wait_for("the replies", || (sent.lock().len() >= 4).then_some(())).await;
         assert_eq!(
             *sent.lock(),
-            [none, which, which_photo, not_found],
+            [none, none, none, not_found],
             "{lang}"
         );
         client.call("shutdown", json!({})).await.ok();

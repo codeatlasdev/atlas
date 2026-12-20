@@ -10,6 +10,7 @@
 //! | `capabilities_secrets` | an external MCP server that needs a secret (#991): wrapped by `secret exec`, the value leased at start and in no file, reply or audit line; revoked or missing leaves it unrendered |
 //! | `members`     | members and roles (#1254): the role table per command, a removed member cut off, who the audit names, the trailers of a task steered by two |
 //! | `channels`    | results and cards per person (#1315): a chat linked to a member, a result to who asked, a card to who can answer, the first answer wins, escalation, quiet hours, `ask_user {member}`, `@Name` |
+//! | `first_mate`  | the first mate (#1259): what names no crewmate goes to it (a chat's text and photo, `crew_send`), a button per crewmate when none is marked, one per group, archive/delete/move take the mark off, owner clients only |
 //! | `capture`     | the `capture` tool through a real hostd with a fake runner                |
 //! | `locate`      | the `locate` tool through a real hostd with a fake runner                 |
 //! | `uigate`      | the `ui_gate` tool through a real hostd: plan, cache hit, regression replay |
@@ -209,6 +210,8 @@ mod engine_usage_real;
 mod engines;
 #[cfg(unix)]
 mod file_watch;
+#[cfg(unix)]
+mod first_mate;
 #[cfg(unix)]
 pub(crate) mod fixture;
 #[cfg(unix)]

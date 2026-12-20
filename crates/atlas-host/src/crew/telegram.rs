@@ -22,6 +22,7 @@ use crate::crew::store::receipts::Done;
 use crate::paths::Loaded;
 use crate::server::Hub;
 
+mod first_mate;
 mod voice_notes;
 
 // ─── config ──────────────────────────────────────────────────────────────────
@@ -257,6 +258,8 @@ pub(crate) struct TelegramBridge {
     lang: Option<&'static str>,
     /// Voice notes echoed and waiting for Send, Edit or Cancel (`voice_notes`).
     voice: Mutex<voice_notes::VoiceState>,
+    /// Messages that named no crewmate and wait for the owner to pick one (`first_mate`).
+    held: Mutex<first_mate::Held>,
 }
 
 impl TelegramBridge {
@@ -299,6 +302,7 @@ impl TelegramBridge {
             link: Mutex::new(None),
             lang,
             voice: Mutex::new(Default::default()),
+            held: Mutex::new(Default::default()),
         }
     }
 
@@ -806,6 +810,18 @@ impl TelegramBridge {
                 .await;
             return;
         }
+        // Format: "f:{held message}:{n}", a tap on "Send to <crewmate>" under a message that named none (`first_mate`).
+        if parts.len() == 3 && parts[0] == "f" {
+            self.handle_pick_tap(chat_id, msg_id, parts[1], parts[2])
+                .await;
+            return;
+        }
+        // Format: "m:{crewmate}", a tap on "Make <crewmate> the first mate" (`first_mate`).
+        if parts.len() == 2 && parts[0] == "m" {
+            self.handle_make_first_mate_tap(chat_id, msg_id, parts[1])
+                .await;
+            return;
+        }
         // Format: "r:{task}:{o|r|u}", the answer to a card (`send_card`): override, retry with the reasons, or retry
         // a task that waited for the crew to allow unattended engines.
         if parts.len() == 3 && parts[0] == "r" {
@@ -1263,27 +1279,24 @@ impl TelegramBridge {
             return;
         }
 
-        // Plain text → single crewmate, or prompt disambiguation.
-        if let Some(hub) = self.hub() {
-            let crewmates = hub.crew.store.list_crewmates();
-            if crewmates.len() == 1 {
-                let name = crewmates[0].name.clone();
-                self.create_task(
-                    chat_id,
-                    &name,
-                    text,
-                    &[],
-                    Marks {
-                        ui,
-                        dictated: false,
-                        command_id: telegram_command_id(chat_id, msg),
-                    },
-                )
-                .await;
-            } else {
-                self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_which_crewmate"))
-                    .await;
-            }
+        // A message with no words (a sticker, a location) is no task.
+        if text.is_empty() {
+            return;
+        }
+        // Plain text names no crewmate: the first mate has it (`first_mate`).
+        if let Some(crewmate) = self.first_mate_for(chat_id, msg).await {
+            self.create_task_for(
+                chat_id,
+                &crewmate,
+                text,
+                &[],
+                Marks {
+                    ui,
+                    dictated: false,
+                    command_id: telegram_command_id(chat_id, msg),
+                },
+            )
+            .await;
         }
     }
 
@@ -1375,40 +1388,47 @@ impl TelegramBridge {
     }
 
     /// A photo message: the largest size Telegram made of it becomes the image of a task whose prompt is the
-    /// caption (`/task <name> <text>` picks the crewmate; without it a single crewmate takes it). Telegram sends
+    /// caption (`/task <name> <text>` picks the crewmate; without it the first mate takes it). Telegram sends
     /// every size of one photo in one message, smallest first; an album is several messages.
     async fn handle_photo(&self, chat_id: i64, msg: &Value) {
         let Some(hub) = self.hub() else {
             return;
         };
-        let (ui, caption) = strip_ui(msg["caption"].as_str().unwrap_or("").trim());
-        let (name, prompt) = match caption.strip_prefix("/task ") {
-            Some(rest) => match rest.split_once(' ') {
-                Some((n, p)) => (Some(n.trim().to_string()), p.trim()),
-                None => (Some(rest.trim().to_string()), ""),
-            },
-            None => (None, caption),
-        };
-        let prompt = if prompt.is_empty() {
-            "Look at the attached image."
-        } else {
-            prompt
-        };
-        let name = match name {
-            Some(n) => n,
-            None => {
-                let crewmates = hub.crew.store.list_crewmates();
-                if crewmates.len() != 1 {
+        let crewmate = match photo_parts(msg).1 {
+            Some(name) => {
+                let found = hub
+                    .crew
+                    .store
+                    .list_crewmates()
+                    .into_iter()
+                    .find(|b| b.name.eq_ignore_ascii_case(&name));
+                let Some(found) = found else {
                     self.reply(
                         chat_id,
-                        &t_in!(self.lang(), "crew_telegram_which_crewmate_photo"),
+                        &t_in!(self.lang(), "crew_telegram_crewmate_not_found", name = name),
                     )
                     .await;
                     return;
-                }
-                crewmates[0].name.clone()
+                };
+                found
             }
+            None => match self.first_mate_for(chat_id, msg).await {
+                Some(c) => c,
+                None => return,
+            },
         };
+        self.deliver_photo(chat_id, msg, &crewmate).await;
+    }
+
+    /// The photo of `msg` as the image of a task of `crewmate`: its caption (after `/task <name>`, when it has one) is the
+    /// prompt. Tells the chat when the file cannot be fetched. `true` when a task was queued.
+    async fn deliver_photo(
+        &self,
+        chat_id: i64,
+        msg: &Value,
+        crewmate: &crate::crew::store::Crewmate,
+    ) -> bool {
+        let (ui, _, prompt) = photo_parts(msg);
         let Some(file_id) = msg["photo"]
             .as_array()
             .and_then(|sizes| {
@@ -1418,7 +1438,7 @@ impl TelegramBridge {
             })
             .and_then(|s| s["file_id"].as_str())
         else {
-            return;
+            return false;
         };
         match self.download_file(file_id).await {
             Ok(bytes) => {
@@ -1426,10 +1446,10 @@ impl TelegramBridge {
                     name: format!("telegram-{}.jpg", msg["message_id"].as_i64().unwrap_or(0)),
                     bytes,
                 };
-                self.create_task(
+                self.create_task_for(
                     chat_id,
-                    &name,
-                    prompt,
+                    crewmate,
+                    &prompt,
                     &[image],
                     Marks {
                         ui,
@@ -1437,7 +1457,7 @@ impl TelegramBridge {
                         command_id: telegram_command_id(chat_id, msg),
                     },
                 )
-                .await;
+                .await
             }
             Err(e) => {
                 self.reply(
@@ -1445,6 +1465,7 @@ impl TelegramBridge {
                     &t_in!(self.lang(), "crew_telegram_photo_fetch_failed", reason = e),
                 )
                 .await;
+                false
             }
         }
     }
@@ -1502,6 +1523,7 @@ impl TelegramBridge {
         Ok(bytes)
     }
 
+    /// A task of the crewmate called `crewmate_name`.
     async fn create_task(
         &self,
         chat_id: i64,
@@ -1513,14 +1535,6 @@ impl TelegramBridge {
         let Some(hub) = self.hub() else {
             return;
         };
-        let origin = format!("telegram:{chat_id}");
-        // A member's chat makes tasks only if their role does.
-        if let Err(refusal) =
-            crate::crew::members::check_origin(&hub, &origin, crate::crew::members::Ability::Task)
-        {
-            self.reply(chat_id, &self.said_of(refusal)).await;
-            return;
-        }
         let crewmates = hub.crew.store.list_crewmates();
         let Some(crewmate) = crewmates
             .iter()
@@ -1537,6 +1551,31 @@ impl TelegramBridge {
             .await;
             return;
         };
+        self.create_task_for(chat_id, crewmate, prompt, images, marks)
+            .await;
+    }
+
+    /// A task of `crewmate` for the chat, and the reply that says who has it. `true` when one was queued (not refused, not
+    /// a repeat of a message already taken).
+    async fn create_task_for(
+        &self,
+        chat_id: i64,
+        crewmate: &crate::crew::store::Crewmate,
+        prompt: &str,
+        images: &[crate::crew::attachments::Incoming],
+        marks: Marks,
+    ) -> bool {
+        let Some(hub) = self.hub() else {
+            return false;
+        };
+        let origin = format!("telegram:{chat_id}");
+        // A member's chat makes tasks only if their role does.
+        if let Err(refusal) =
+            crate::crew::members::check_origin(&hub, &origin, crate::crew::members::Ability::Task)
+        {
+            self.reply(chat_id, &self.said_of(refusal)).await;
+            return false;
+        }
         // An archived crewmate takes no tasks (a paused one does: the task waits).
         if hub.crew.is_archived(&crewmate.id) {
             self.reply(
@@ -1548,7 +1587,7 @@ impl TelegramBridge {
                 ),
             )
             .await;
-            return;
+            return false;
         }
         let max = crate::crew::handlers::tasks::MAX_PROMPT_CHARS;
         if prompt.chars().count() > max {
@@ -1557,7 +1596,7 @@ impl TelegramBridge {
                 &t_in!(self.lang(), "crew_telegram_prompt_too_long", max = max),
             )
             .await;
-            return;
+            return false;
         }
         // The same Telegram message twice (the poll's offset is lost on a restart, so an update can come again)
         // is one task: its id is the command id (`crew::store::receipts`).
@@ -1591,14 +1630,14 @@ impl TelegramBridge {
         let task = match made {
             Ok(Done::Acted(task)) => task,
             // Already queued by the first copy, which told the chat.
-            Ok(Done::Repeat(_)) => return,
+            Ok(Done::Repeat(_)) => return false,
             Err(NotQueued::Attach(reason) | NotQueued::Id(reason)) => {
                 self.reply(
                     chat_id,
                     &t_in!(self.lang(), "crew_telegram_not_queued", reason = reason),
                 )
                 .await;
-                return;
+                return false;
             }
             Err(NotQueued::Append(error)) => {
                 self.reply(
@@ -1606,7 +1645,7 @@ impl TelegramBridge {
                     &t_in!(self.lang(), "crew_telegram_task_error", error = error),
                 )
                 .await;
-                return;
+                return false;
             }
         };
         let task_id = task.id.clone();
@@ -1614,11 +1653,17 @@ impl TelegramBridge {
         // to the same chat, and the owner read "failed" before "queued" (seen on CI, #900).
         self.reply(
             chat_id,
-            &t_in!(self.lang(), "crew_telegram_task_queued", id = task_id),
+            &t_in!(
+                self.lang(),
+                "crew_telegram_task_queued",
+                name = crewmate.name.as_str(),
+                id = task_id
+            ),
         )
         .await;
         crate::crew::runner::enqueue(&hub, &hub.crew.store, crewmate, task);
         hub.broadcast(super::events::task(&crewmate.id, None));
+        true
     }
 
     async fn reply(&self, chat_id: i64, text: &str) {
@@ -1661,6 +1706,25 @@ fn telegram_command_id(chat_id: i64, msg: &Value) -> Option<String> {
     msg["message_id"]
         .as_i64()
         .map(|m| format!("telegram:{chat_id}:{m}"))
+}
+
+/// What a photo message says: `(ui, the crewmate its caption names (/task <name>), the prompt)`. No caption, or none after the name:
+/// "Look at the attached image."
+fn photo_parts(msg: &Value) -> (bool, Option<String>, String) {
+    let (ui, caption) = strip_ui(msg["caption"].as_str().unwrap_or("").trim());
+    let (name, prompt) = match caption.strip_prefix("/task ") {
+        Some(rest) => match rest.split_once(' ') {
+            Some((n, p)) => (Some(n.trim().to_string()), p.trim()),
+            None => (Some(rest.trim().to_string()), ""),
+        },
+        None => (None, caption),
+    };
+    let prompt = if prompt.is_empty() {
+        "Look at the attached image."
+    } else {
+        prompt
+    };
+    (ui, name, prompt.to_string())
 }
 
 /// What the card message becomes after the tap `tap` (`o`, `r` or `u`, see `handle_callback`).

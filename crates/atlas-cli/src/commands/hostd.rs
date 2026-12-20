@@ -17,8 +17,11 @@ use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
 
-/// The commands `--crew-call` runs: reading and changing the limits of a crew server (`atlas crew resources`).
-pub const CREW_CALLS: [&str; 6] = [
+/// The commands `--crew-call` runs: reading and changing the limits of a crew server (`atlas crew resources`) and its first mate
+/// (`atlas crew first-mate`).
+pub const CREW_CALLS: [&str; 8] = [
+    "crewmate_list",
+    "crewmate_set_first_mate",
     "crew_resources_get",
     "crew_resources_set",
     "crewmate_resources",

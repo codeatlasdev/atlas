@@ -659,6 +659,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewmateAttachment { .. } => Scope::Read,
         // Uploading the pieces of an image only ever feeds the `crewmate_task` that names it.
         C::CrewmateTask { .. }
+        | C::CrewSend { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. } => Scope::Act,
@@ -699,6 +700,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupPause { .. }
         | C::GroupResume { .. }
         | C::CrewmateSetGroup { .. }
+        | C::CrewmateSetFirstMate { .. }
         // A group secret is typed on the phone after Face ID like the secret a card asks for; its value never
         // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
         | C::GroupInstructionsSet { .. }

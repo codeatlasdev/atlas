@@ -1,0 +1,54 @@
+{
+  "crew_send": {
+    "crewmate": {
+      "id": "<ana>",
+      "name": "Ana"
+    },
+    "first_mate": true,
+    "task": {
+      "prompt": "look",
+      "state": "queued"
+    }
+  },
+  "crew_send_asks": {
+    "args": {
+      "choices": [
+        {
+          "id": "<ana>",
+          "name": "Ana"
+        },
+        {
+          "id": "<bruno>",
+          "name": "Bruno"
+        },
+        {
+          "id": "<pat>",
+          "name": "Pat"
+        }
+      ],
+      "group": null
+    },
+    "code": "crew.first_mate.ask"
+  },
+  "crewmate_list": [
+    {
+      "first_mate": true,
+      "id": "<ana>",
+      "name": "Ana"
+    },
+    {
+      "first_mate": null,
+      "id": "<bruno>",
+      "name": "Bruno"
+    },
+    {
+      "first_mate": null,
+      "id": "<pat>",
+      "name": "Pat"
+    }
+  ],
+  "crewmate_set_first_mate": {
+    "first_mate": "<ana>",
+    "group": null
+  }
+}

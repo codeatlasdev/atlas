@@ -158,6 +158,8 @@ export interface ServerEntry {
 	sessionCap?: boolean;
 	/** The server has `session: per_subject` (`crew_session_subject`, #1323): one conversation per issue, pull request or chat. */
 	sessionSubjectCap?: boolean;
+	/** The server keeps the first mate (`first_mate`, #1259): `crewmate_set_first_mate` and `first_mate` on a listed crewmate. */
+	firstMateCap?: boolean;
 	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
 	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -1508,6 +1510,7 @@ class CrewStore {
 				auditChainCap: undefined,
 				sessionCap: undefined,
 				sessionSubjectCap: undefined,
+				firstMateCap: undefined,
 			};
 			// A server still connecting (its tunnel is coming up) or restarting says "try again in a few seconds": do it.
 			const attempt = this.#failures.get(key) ?? 0;
@@ -1566,6 +1569,7 @@ class CrewStore {
 		let auditChainCap: boolean;
 		let sessionCap: boolean;
 		let sessionSubjectCap: boolean;
+		let firstMateCap: boolean;
 		let version: string | undefined;
 		try {
 			const info = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
@@ -1583,6 +1587,7 @@ class CrewStore {
 			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 			sessionCap = Array.isArray(caps) && caps.includes("crew_session");
 			sessionSubjectCap = Array.isArray(caps) && caps.includes("crew_session_subject");
+			firstMateCap = Array.isArray(caps) && caps.includes("first_mate");
 		} catch {
 			return;
 		}
@@ -1602,6 +1607,7 @@ class CrewStore {
 			auditChainCap,
 			sessionCap,
 			sessionSubjectCap,
+			firstMateCap,
 			version,
 		};
 		if (runCap) void this.loadAttention(key);

@@ -12,6 +12,7 @@
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
 //! - `members`   the people of a server and their roles (owner, operator, viewer)
+//! - `first-mate` show or choose the crewmate that takes the messages that name no crewmate
 //! - `invite`    invite a person with a link; `invites` lists, renews and revokes the pending ones
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
 //! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
@@ -26,6 +27,7 @@ mod audit;
 mod binary;
 mod browsers;
 mod dry_run;
+mod first_mate;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -99,6 +101,9 @@ pub enum CrewCommands {
     Resources(Box<resources::ResourcesArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
     Members(Box<members::MembersArgs>),
+    /// Show or choose the first mate of a crew server: the crewmate that takes the messages that name no crewmate
+    #[command(name = "first-mate")]
+    FirstMate(Box<first_mate::FirstMateArgs>),
     /// Invite a person to a crew server: prints a link, a code and the id of the invite (single use, 24 h by default)
     Invite(Box<invites::InviteArgs>),
     /// List the pending invites of a crew server, or take one back or give it a new link
@@ -210,6 +215,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
+            CrewCommands::FirstMate(a) => a.run().await,
             CrewCommands::Invite(a) => a.run().await,
             CrewCommands::Invites(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,

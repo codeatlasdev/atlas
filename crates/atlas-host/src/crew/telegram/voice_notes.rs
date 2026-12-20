@@ -80,7 +80,8 @@ impl TelegramBridge {
         } else {
             &msg["audio"]
         };
-        // The crewmate: named in the caption (`/task <name>`), else the only one.
+        // The crewmate: named in the caption (`/task <name>`), else the only one, else the one that waits on a word, else the
+        // first mate.
         let caption = msg["caption"].as_str().unwrap_or("").trim();
         let name = caption
             .strip_prefix("/task ")
@@ -99,7 +100,12 @@ impl TelegramBridge {
         let crewmate = match &name {
             Some(n) => crewmates.iter().find(|c| c.name.eq_ignore_ascii_case(n)),
             None if crewmates.len() == 1 => Some(&crewmates[0]),
-            None => waiting_one(),
+            None => waiting_one().or_else(|| match hub.crew.store.resolve_first_mate(None) {
+                crate::crew::store::first_mate::FirstMate::Is(c) => {
+                    crewmates.iter().find(|x| x.id == c.id)
+                }
+                _ => None,
+            }),
         };
         let Some(crewmate) = crewmate else {
             let text = match &name {

@@ -31,3 +31,16 @@ export function queueWith(
 	if (env.GITHUB_ACTIONS === "true" || env.ATLAS_HEAVY_JOB) return null;
 	return which("atlas");
 }
+
+/**
+ * What a checkout lacks before its tests can run, with the command to run (null: nothing). `exists` takes a path
+ * relative to apps/desktop. Read by test/preflight.ts (the first preload) and by scripts/test.ts before it queues: a
+ * run that waits 25 minutes in the heavy queue must not then die on a missing `bun install`.
+ */
+export function preflightProblem(exists: (rel: string) => boolean): string | null {
+	if (!exists("node_modules/@inlang/paraglide-js/package.json"))
+		return "apps/desktop has no usable node_modules: run `bun install --frozen-lockfile --cwd apps/desktop` (or `bun run desktop:test` from the repo root, which does it) and run the tests again.";
+	if (!exists("src/lib/icon-data/icons.json"))
+		return "apps/desktop has no src/lib/icon-data/icons.json (generated, not committed): run `bun run --cwd apps/desktop icons` (or `bun run desktop:test` from the repo root, which does it) and run the tests again.";
+	return null;
+}

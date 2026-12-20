@@ -72,7 +72,7 @@
             "id": "acc-work",
             "kind": "subscription",
             "label": "Work Claude",
-            "state": "needs_signin"
+            "state": "signed_in"
           },
           {
             "default": false,

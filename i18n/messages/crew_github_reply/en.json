@@ -1,0 +1,7 @@
+{
+	"crew_github_reply_cancelled": "cancelled",
+	"crew_github_reply_done": "Done.",
+	"crew_github_reply_failed": "Failed: {error}",
+	"crew_github_reply_pull_request": "Pull request: {url}",
+	"crew_github_reply_working": "Working on it."
+}

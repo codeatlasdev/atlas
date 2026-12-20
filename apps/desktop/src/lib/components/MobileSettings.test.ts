@@ -53,6 +53,7 @@ await (
 	"SettingItem",
 );
 const { flushSync, mount, tick, unmount } = await import("svelte");
+const { clock } = await import("#lib/clock.svelte.ts");
 const { default: MobileSettings } = await import("./MobileSettings.svelte");
 const { default: PairCard } = await import("./mobile/PairCard.svelte");
 
@@ -110,7 +111,10 @@ test("no phones: the pane says what pairing gives and points at the pair card, w
 test("two phones that both sent 'Atlas Mobile' are told apart; their actions are in the phone's header", async () => {
 	devices = [
 		phone("a3f9c2", { connected: true, scopes: ["read", "act", "approve", "term_read", "term_write"] }),
-		phone("7c1de0", { last_seen: Math.floor(Date.now() / 1000) - 200 }),
+		// The label counts from the app clock's `now`, which is only as fresh as its last tick: a clock that nothing ticked
+		// since an earlier file left it (one process runs every file) is minutes behind `Date.now()`, so "200 s ago"
+		// measured on the wall clock read "2 min" (#1356). Measured on the clock's own `now` it is 3 min at any time.
+		phone("7c1de0", { last_seen: Math.floor(clock.now / 1000) - 200 }),
 	];
 	const t = await render(MobileSettings);
 	const rows = [...t.querySelectorAll(".row")].filter((r) => r.querySelector(".label"));

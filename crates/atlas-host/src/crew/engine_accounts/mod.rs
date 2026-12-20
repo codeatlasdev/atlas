@@ -449,9 +449,8 @@ pub(crate) fn check_list(
 /// a key file changed, as the agent env files are.
 pub(crate) fn key_secrets(base: &Path) -> Vec<(String, String)> {
     type Sig = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
-    static CACHE: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<PathBuf, (Sig, Vec<(String, String)>)>>,
-    > = std::sync::LazyLock::new(Default::default);
+    type Cache = std::sync::Mutex<std::collections::HashMap<PathBuf, (Sig, Vec<(String, String)>)>>;
+    static CACHE: std::sync::LazyLock<Cache> = std::sync::LazyLock::new(Default::default);
     let root = base.join("engine-accounts");
     // tree-access: hostd's own accounts folder under the hostd dir
     let Ok(dirs) = std::fs::read_dir(&root) else {

@@ -196,11 +196,17 @@ pub fn presence_lines(reply: &Value) -> Vec<String> {
                     } else {
                         String::new()
                     };
-                    format!("{} ({device}{typing})", p["name"].as_str().unwrap_or_default())
+                    format!(
+                        "{} ({device}{typing})",
+                        p["name"].as_str().unwrap_or_default()
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{}  {people}", r["crewmate_id"].as_str().unwrap_or_default())
+            format!(
+                "{}  {people}",
+                r["crewmate_id"].as_str().unwrap_or_default()
+            )
         })
         .collect()
 }
@@ -359,7 +365,10 @@ mod tests {
             add("Ana", "operator", None),
             Action::Remove { id: "m".into() },
             Action::LinkTelegram { id: "m".into() },
-            Action::Assign { id: "m".into(), node_id: "n".into() },
+            Action::Assign {
+                id: "m".into(),
+                node_id: "n".into(),
+            },
             Action::Set(SetArgs {
                 id: "m".into(),
                 name: Some("A".into()),
@@ -384,9 +393,15 @@ mod tests {
         let lines = presence_lines(&reply);
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].starts_with("c-1  Luan ("), "{lines:?}");
-        assert!(lines[0].contains(&t!("cmd_crew_members_presence_typing")), "{lines:?}");
+        assert!(
+            lines[0].contains(&t!("cmd_crew_members_presence_typing")),
+            "{lines:?}"
+        );
         assert!(lines[0].contains("Matheus ("), "{lines:?}");
-        assert_eq!(presence_lines(&json!({"rooms": []})), vec![t!("cmd_crew_members_presence_none")]);
+        assert_eq!(
+            presence_lines(&json!({"rooms": []})),
+            vec![t!("cmd_crew_members_presence_none")]
+        );
     }
 
     #[test]

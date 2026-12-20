@@ -1531,6 +1531,9 @@ impl CrewStore {
                     return Ok(());
                 }
                 snapshot.ui |= stored.ui;
+                // The calls hostd refused a read-only task are counted on the stored task, while the runner holds its copy.
+                snapshot.read_only_refused =
+                    snapshot.read_only_refused.max(stored.read_only_refused);
                 snapshot.attachments = stored.attachments.clone();
                 snapshot.ask = stored.ask.clone();
                 // A taint only ever turns on, and a hook route sets it while the runner holds its own copy (`crew::capability`).

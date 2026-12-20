@@ -993,7 +993,10 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     // Two /readonly hints, the /task hint for `/readonly /task Eyes` (a task command with no text: its own usage, as for
     // `/ui /task Eyes`), and one confirmation each for the three tasks: every update was answered once.
     wait_for("all six answers", || (sent.lock().len() >= 6).then_some(())).await;
+    // A late seventh text would be a double reply: give it time to arrive.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let texts = sent.lock().clone();
+    assert_eq!(texts.len(), 6, "six updates, six replies: {texts:?}");
     assert_eq!(
         texts
             .iter()

@@ -104,7 +104,7 @@
 				</span>
 			</span>
 			<span class="card-name">{card.crewmate.name}</span>
-			{#if card.task.read_only}<ReadOnlyChip size={11} />{/if}
+			{#if card.task.read_only}<ReadOnlyChip />{/if}
 
 			{#if column === "working"}
 				<span class="card-elapsed">{elapsed(card.task.started_at, now)}</span>

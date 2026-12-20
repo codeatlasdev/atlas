@@ -72,6 +72,12 @@ class CrewmateChatScreen extends ConsumerStatefulWidget {
 class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   static const _workingRow = 40.0;
 
+  /// The composer's "Read-only" switch row (its chip, a 48 dp tap target that grows with the text size, and the gap under it):
+  /// reserved under the thread whenever the composer shows it, so the last message is never behind it.
+  static double _readOnlyRow(BuildContext context) =>
+      math.max(48.0, MediaQuery.textScalerOf(context).scale(14 * 1.4) + 16) +
+      Space.sm;
+
   /// The header's row: back, who you talk to, stop (below the status bar).
   static const _headerRow = 64.0;
 
@@ -695,7 +701,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                       Space.sm +
                           68 +
                           MediaQuery.paddingOf(context).bottom +
-                          _workingRow,
+                          _workingRow +
+                          ((crewmate?.isArchived ?? false)
+                              ? 0
+                              : _readOnlyRow(context)),
                     ),
                     itemCount: shown.length,
                     itemBuilder: (_, i) {

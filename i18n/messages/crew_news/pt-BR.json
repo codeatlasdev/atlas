@@ -21,6 +21,8 @@
 	"crew_news_people_with_a_role_on_one_server_try": "Abra as configurações de um crew server, escolha Pessoas e leia o que cada papel pode fazer.",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "O menu do rodapé do Crew funciona com vários servidores",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Adicione um segundo crew server e abra o menu do rodapé do Crew: o botão conta os servidores e cada linha abre a própria página.",
+	"crew_news_the_first_mate_receives_the_messages_that_name_title": "O imediato recebe as mensagens que não citam nenhum crewmate",
+	"crew_news_the_first_mate_receives_the_messages_that_name_try": "Abra a paleta de comandos, escolha Nova tarefa e envie uma tarefa sem escolher para quem: ela vai para o imediato, cujo nome o diálogo mostra.",
 	"crew_news_the_progress_comment_on_github_speaks_the_title": "O comentário de progresso no GitHub fala o idioma do projeto",
 	"crew_news_the_progress_comment_on_github_speaks_the_try": "Defina `language: pt-BR` no `.atlas/crew.yaml` de um projeto e dê uma issue ao crewmate dele: o comentário que ele publica no GitHub sai em português.",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "As Novidades do Crew têm algo para experimentar em cada novidade, no app e no site",

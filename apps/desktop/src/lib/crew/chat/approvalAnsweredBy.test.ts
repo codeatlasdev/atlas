@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { tauriMock } from "../../../../test/tauri.ts";
 
-// #1315: a call another person answered first stays on this desktop as a resolved card: "Answered by Ana · 12:00 · Allowed".
+// #1315: a call another person answered first stays on this desktop as a resolved card: "Answered by Ana · 12:00 · Telegram · Allowed".
 // The event is the one hostd really sends (testdata/crew/approval_done_answered_by.json, written by its own test).
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -67,7 +67,7 @@ describe("the card another person answered", () => {
 		);
 		done = () => (unmount(app), target.remove());
 		const line = target.querySelector(".approval-answered").textContent.trim();
-		expect(line).toMatch(/^Answered by Ana · .+ · Allowed$/);
+		expect(line).toMatch(/^Answered by Ana · .+ · Telegram · Allowed$/);
 		// It is a resolved card: nothing left to press.
 		expect(target.querySelector("button")).toBeNull();
 	});
@@ -87,7 +87,7 @@ describe("the line a call keeps in the thread once another person answered it", 
 			);
 		const app = row(answered.by);
 		done = () => (unmount(app), target.remove());
-		expect(target.textContent.replace(/\s+/g, " ").trim()).toMatch(/^Answered by Ana · .+ · Allowed · Bash$/);
+		expect(target.textContent.replace(/\s+/g, " ").trim()).toMatch(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/);
 		expect(target.textContent).not.toContain("by you");
 	});
 

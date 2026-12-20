@@ -11,22 +11,22 @@
   "answer_by": {
     "at": 1772452800,
     "device": "desktop",
-    "member": "m-bo",
-    "name": "Bo"
+    "member": "m-bbbbbbbb",
+    "name": "Vi"
   },
   "author": {
-    "id": "m-ana",
+    "id": "m-aaaaaaaa",
     "kind": "member",
     "name": "Ana"
   },
   "creator": {
     "device": "phone:node-a",
-    "id": "m-ana",
+    "id": "m-aaaaaaaa",
     "kind": "person"
   },
   "finished_at": 1772452800,
   "id": "t1",
-  "pane": "crew:4f3f593e-a793-c4ab-5df0-2abac6cd0c2c:69be2405-d94b-6b6d-4b26-545a8baf82c7",
+  "pane": "crew:f55bce48-3ec0-2075-a7f0-20f3a6f1d1d5:fb3c8545-db4b-15cb-9aec-e551b7f3a554",
   "prompt": "pick",
   "reply": "went with it",
   "source": "phone",
@@ -34,8 +34,8 @@
   "started_at": 1772452800,
   "state": "done",
   "steered_by": [
-    "m-ana",
-    "m-bo"
+    "m-aaaaaaaa",
+    "m-bbbbbbbb"
   ],
   "summarized": false,
   "ts": 1772452800

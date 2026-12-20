@@ -27,6 +27,7 @@ const { splitReadOnly } = await import("./taskView.ts");
 const { default: ReadOnlyChip } = await import("./ReadOnlyChip.svelte");
 const { default: ReadOnlyToggle } = await import("./ReadOnlyToggle.svelte");
 const { default: ReadOnlyRefused } = await import("./ReadOnlyRefused.svelte");
+const { default: BoardCard } = await import("../board/BoardCard.svelte");
 
 const sent = () => calls.filter((c) => c.cmd === "crewmate_task");
 let done: (() => void) | undefined;
@@ -136,6 +137,35 @@ describe("what the owner sees", () => {
 		const chip = t.querySelector("[data-read-only]");
 		expect(chip.textContent.trim()).toBe("Read-only");
 		expect(chip.getAttribute("title")).toContain("hostd refuses every call");
+	});
+
+	test("a compact chip is the eye alone with the word as its label and tooltip, so a narrow place keeps its text", async () => {
+		const t = show(ReadOnlyChip, { compact: true });
+		await settle();
+		const chip = t.querySelector("[data-read-only]");
+		expect(chip.textContent.trim()).toBe("");
+		expect(chip.getAttribute("role")).toBe("img");
+		expect(chip.getAttribute("aria-label")).toBe("Read-only");
+		expect(chip.getAttribute("title")).toContain("hostd refuses every call");
+	});
+
+	test('on a board card the chip is the eye alone: the word is what squeezed the crewmate\'s name down to "N." at 900 px', async () => {
+		const crewmate = { id: "c1", name: "Nora", state: "idle" };
+		const lookup = { crewmateName: () => undefined, taskCrewmateName: () => undefined };
+		const t = show(BoardCard, {
+			card: { hostKey: "", crewmate, task: fixture.task },
+			column: "done",
+			now: 1700000100,
+			onopen: () => {},
+			lookup,
+		});
+		await settle();
+		const head = t.querySelector(".card-head");
+		const chip = head.querySelector("[data-read-only]");
+		expect(chip).not.toBeNull();
+		expect(head.querySelector(".card-name").textContent.trim()).toBe("Nora");
+		expect(chip.textContent.trim()).toBe("");
+		expect(chip.getAttribute("aria-label")).toBe("Read-only");
 	});
 
 	test("the toggle shows whether it is on, and pressing it flips the chat's flag", async () => {

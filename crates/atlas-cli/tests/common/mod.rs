@@ -2,8 +2,10 @@
 //! a subset, so unused items are expected.
 #![allow(dead_code)]
 
+use std::io::Read;
 use std::net::TcpListener;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub fn python_available() -> bool {
@@ -132,6 +134,98 @@ pub fn wait_for_with<T>(
             panic!("timed out waiting for {what}\n{}", diagnose());
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `cmd.output()` with a bound of its own that says WHICH step hung (`what`) and what the child was doing. A plain `output()`
+/// returns only when the child has ended and every holder of its stdout and stderr has closed them, so a hung child, or a
+/// grandchild that kept the pipe, stalls the test until nextest's 180 s terminate with no line of output (#1341). Here:
+///
+/// * a child still running after `limit` is killed, and the test fails naming `what`, the child's pid and the process tree
+///   under it (its state, how long it runs, its command line);
+/// * a child that ended while something else still holds its pipes (after 10 s) fails naming that, and what was read.
+pub fn output_within(cmd: &mut Command, what: &str, limit: Duration) -> Output {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{what}: cannot start the command: {e}"));
+    let pid = child.id();
+    let drain = |mut r: Box<dyn Read + Send>| {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = r.read_to_end(&mut buf);
+            let _ = tx.send(buf);
+        });
+        rx
+    };
+    let out_rx = drain(Box::new(child.stdout.take().unwrap()));
+    let err_rx = drain(Box::new(child.stderr.take().unwrap()));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        if Instant::now() >= deadline {
+            let tree = process_tree(pid);
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "{what}: still running after {limit:?} (pid {pid}); killed. Process tree under it:\n{tree}"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let held = |rx: &mpsc::Receiver<Vec<u8>>, stream: &str| {
+        rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| {
+            panic!(
+                "{what}: the command ended ({status}) but something still holds its {stream} open after 10 s \
+                 (a process it started kept the pipe). Process tree that held it:\n{}",
+                process_tree(pid)
+            )
+        })
+    };
+    let stdout = held(&out_rx, "stdout");
+    let stderr = held(&err_rx, "stderr");
+    Output {
+        status,
+        stdout,
+        stderr,
+    }
+}
+
+/// `pid` and what descends from it, one `ps` line each (pid, parent, state, running time, command): what a hung test
+/// prints so the next hang says where it stands. A child already gone from the table is absent.
+pub fn process_tree(pid: u32) -> String {
+    let ps = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,stat=,etime=,command="])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let rows: Vec<(u32, u32, &str)> = ps
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?, l.trim()))
+        })
+        .collect();
+    let mut keep = vec![pid];
+    let mut i = 0;
+    while i < keep.len() {
+        let at = keep[i];
+        keep.extend(rows.iter().filter(|r| r.1 == at).map(|r| r.0));
+        i += 1;
+    }
+    let tree: Vec<&str> = rows
+        .iter()
+        .filter(|r| keep.contains(&r.0))
+        .map(|r| r.2)
+        .collect();
+    if tree.is_empty() {
+        format!("(pid {pid} is no longer in the process table)")
+    } else {
+        tree.join("\n")
     }
 }
 

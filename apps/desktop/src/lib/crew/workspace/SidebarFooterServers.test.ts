@@ -4,7 +4,23 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The footer pill and menu with several crew servers (#1319), on the real footer and the real kit menu.
-tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+// What `member_list` answers, by server (hostd tells each person their own role): empty when a test does not set one.
+const roleOf: Record<string, string> = {};
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (cmd, a) => {
+		if (cmd === "host_call" && a.cmd === "member_list" && roleOf[a.args.host]) {
+			return {
+				active: true,
+				me: "m-me",
+				members: [
+					{ id: "owner", name: "Boss", role: "owner", devices: [] },
+					{ id: "m-me", name: "Me", role: roleOf[a.args.host], devices: [] },
+				],
+			};
+		}
+		return {};
+	},
+}));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.useRealKit(
@@ -31,6 +47,7 @@ let done;
 let opened: string[];
 beforeEach(() => {
 	forgetRoles();
+	for (const k of Object.keys(roleOf)) delete roleOf[k];
 	opened = [];
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }, srv(A, "atlas-crew@north")];
 });
@@ -140,4 +157,44 @@ test("Pause all says it needs a server this person may pause, and is off when th
 			pause.hasAttribute("data-disabled"),
 	).toBe(true);
 	expect(pause.textContent).toContain("Only an owner can pause");
+});
+
+// Reported on #1364: an operator who holds `act` on a joined server saw Pause all on, until the page of that server was
+// opened (the role was read only there); hostd then refused, after the other servers had paused.
+test("Pause all is off for an operator on the only server from the first menu, without opening its page", async () => {
+	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	roleOf[IROH] = "operator";
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		srv(IROH, "Ship", { device: { scopes: ["read", "act"] } }),
+	];
+	const t = await render();
+	await settle();
+	t.querySelector(".footer-pill").click();
+	await settle();
+	const pause = item("Pause all");
+	expect(
+		pause.getAttribute("aria-disabled") === "true" ||
+			pause.disabled === true ||
+			pause.hasAttribute("data-disabled"),
+	).toBe(true);
+	expect(pause.textContent).toContain("Only an owner can pause");
+});
+
+test("Pause all keeps the owner's server when another one only lets this person in as an operator", async () => {
+	const OWN = "iroh:aa2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	const JOINED = "iroh:bb2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	roleOf[OWN] = "owner";
+	roleOf[JOINED] = "operator";
+	const act = { device: { scopes: ["read", "act"] } };
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		srv(OWN, "Mine", act),
+		srv(JOINED, "Theirs", act),
+	];
+	const t = await render();
+	await settle();
+	t.querySelector(".footer-pill").click();
+	await settle();
+	expect(items().filter((x) => x.startsWith("Pause all servers (1)"))).toHaveLength(1);
 });

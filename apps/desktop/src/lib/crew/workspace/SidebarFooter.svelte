@@ -26,6 +26,7 @@
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
 	import { pauseSwitch, togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
+	import { readRole } from "#lib/crew/people/people.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
@@ -44,6 +45,18 @@
 	$effect(() => {
 		const keys = crewKeys;
 		untrack(() => void githubCrew.loadServers(keys));
+	});
+	// Pause all leaves out the servers this person's role may not pause, and the role is read from the server: read it for
+	// every one that answers, not only for the one whose page was opened (until then the menu would offer a pause hostd refuses).
+	const answering = $derived(
+		remoteServers
+			.filter((h) => crew.connOf(h) === "ok")
+			.map((h) => h.key)
+			.join("\n"),
+	);
+	$effect(() => {
+		const keys = answering === "" ? [] : answering.split("\n");
+		untrack(() => keys.forEach((k) => void readRole(k)));
 	});
 	const connectedCount = $derived(connectedIntegrationIds(githubCrew.connected).size);
 	/** Every server that can be paused (this computer's too): a pause on any of them is the kill switch's state. */

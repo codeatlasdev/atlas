@@ -2,6 +2,8 @@
 	"crew_chat_action_images_add_a_screenshot": "Button on a refused-work card: adds the marked screenshot that goes with a retry.",
 	"crew_chat_action_images_group": "Accessible name of the group of screenshots attached to a retry on a refused-work card.",
 	"crew_chat_action_text_answer_submit": "Button that sends the typed answer of an action card.",
+	"crew_chat_answered_by_allow": "The one line an approval card collapses to when another person answered it first, and it was allowed",
+	"crew_chat_answered_by_deny": "The one line an approval card collapses to when another person answered it first, and it was denied",
 	"crew_chat_approval_headline_delete": "Headline of an approval card for rm -r of one path",
 	"crew_chat_approval_headline_delete_more": "Headline of an approval card for rm -r of several paths; {path} is the first, {count} how many others",
 	"crew_chat_approval_headline_edit": "Headline of an approval card for an Edit or MultiEdit of a file",

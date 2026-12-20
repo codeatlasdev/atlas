@@ -2,6 +2,8 @@
 	"crew_chat_action_images_add_a_screenshot": "Add a screenshot",
 	"crew_chat_action_images_group": "Screenshots for the retry",
 	"crew_chat_action_text_answer_submit": "Submit",
+	"crew_chat_answered_by_allow": "Answered by {name} · {time} · Allowed",
+	"crew_chat_answered_by_deny": "Answered by {name} · {time} · Denied",
 	"crew_chat_approval_headline_delete": "Delete {path}",
 	"crew_chat_approval_headline_delete_more": "Delete {path} and {count} more",
 	"crew_chat_approval_headline_edit": "Change {path}",

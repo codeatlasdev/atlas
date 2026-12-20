@@ -1,0 +1,13 @@
+{
+  "answered_by": {
+    "at": 1772452800,
+    "member": "m-ana",
+    "name": "Ana"
+  },
+  "by": "telegram:11",
+  "decision": "allow",
+  "ev": "agent_approval_done",
+  "pane_key": "crew:crewmate-1:task-1",
+  "req": "req-1",
+  "source": "person"
+}

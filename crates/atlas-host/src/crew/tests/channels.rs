@@ -553,6 +553,7 @@ async fn an_approval_reaches_everyone_who_can_answer_and_the_first_answer_wins()
     let ana = r.person("Ana", "operator", "node-a", 11).await;
     let _vic = r.person("Vic", "viewer", "node-v", 13).await;
     r.made_by("t1", &ana);
+    let mut events = r.client.events();
     let (req, hash, call) = r.held("t1").await;
     let owners = r.told(OWNER_CHAT, "Bash").await;
     let anas = r.told(11, "Bash").await;
@@ -560,6 +561,31 @@ async fn an_approval_reaches_everyone_who_can_answer_and_the_first_answer_wins()
 
     r.tap(11, anas.message_id, &allow(&req, &hash)).await;
     assert_eq!(call.await.unwrap()["behavior"], "allow");
+    // Every client is told who answered, so a card that stays on a desktop or a phone reads "Answered by Ana".
+    let done = loop {
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+            .await
+            .expect("an agent_approval_done event")
+            .unwrap();
+        if ev["ev"] == "agent_approval_done" && ev["req"] == req.as_str() {
+            break ev;
+        }
+    };
+    assert_eq!(done["decision"], "allow");
+    assert_eq!(done["answered_by"]["member"], ana.as_str(), "{done}");
+    assert_eq!(done["answered_by"]["name"], "Ana", "{done}");
+    assert!(
+        done["answered_by"]["at"].as_u64().is_some_and(|at| at > 0),
+        "{done}"
+    );
+    // What the desktop and the phone read (`testdata/crew/approval_done_answered_by.json`): the event as hostd sent it, with the
+    // ids and the clock of this run pinned.
+    let mut fixture: Value = (*done).clone();
+    fixture["req"] = json!("req-1");
+    fixture["pane_key"] = json!("crew:crewmate-1:task-1");
+    fixture["answered_by"]["member"] = json!("m-ana");
+    fixture["answered_by"]["at"] = json!(NOON);
+    super::contract::check("approval_done_answered_by.json", &fixture);
     let said = r
         .edited(OWNER_CHAT, owners.message_id, "Answered by Ana · ")
         .await;

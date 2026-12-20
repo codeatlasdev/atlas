@@ -1,3 +1,5 @@
+import { answeredByOther } from "#lib/crew/chat/answeredBy.ts";
+import type { AnsweredApproval } from "#lib/crew/chat/chat.svelte.ts";
 /**
  * Atlas Crew store: crew servers, each server's crewmates, the selected crewmate, its tasks and event-driven refresh.
  *
@@ -204,6 +206,8 @@ export function retryDelayMs(attempt: number): number {
 }
 
 class CrewStore {
+	/** Calls another person answered first, by request id: what the card reads instead of vanishing. */
+	settledBy = $state<Record<string, AnsweredApproval>>({});
 	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
 	knowledgeRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
@@ -1687,7 +1691,13 @@ class CrewStore {
 		task?: { id: string; state: string; result?: string; error?: string };
 		pane_key?: string;
 		tool_name?: string;
+		req?: string;
+		decision?: string;
+		answered_by?: { name?: string; at?: number };
 	}) {
+		// A call another person answered first: its card stays, resolved, with their name (`answered_by`, #1315).
+		const other = answeredByOther(payload);
+		if (other) this.settledBy = { ...this.settledBy, [other.req]: other.answer };
 		if (payload.ev === "crew_run") {
 			await this.onRun(payload);
 			return;

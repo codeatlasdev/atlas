@@ -1000,6 +1000,17 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                     Err(RecvError::Closed) => return,
                 };
                 let Some(hub) = weak.upgrade() else { return };
+                let mut ev = ev;
+                // A call a person answered says who, so a card that stays on another desktop or phone reads
+                // "Answered by Ana · 14:02" (the same record a second tap is refused with, `crew.card.answered`).
+                if ev["ev"] == "agent_approval_done"
+                    && ev["source"] == "person"
+                    && let Some(a) = ev["req"]
+                        .as_str()
+                        .and_then(|req| crate::crew::routing::approval_answered(&hub, req))
+                {
+                    ev["answered_by"] = json!({"member": a.member, "name": a.name, "at": a.at});
+                }
                 hub.broadcast(ev.to_string());
             }
         });

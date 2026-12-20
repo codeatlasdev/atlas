@@ -136,13 +136,18 @@
 	}
 
 	const answeredText = $derived(
-		answered
-			? !answered.allow
-				? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })
-				: answered.scope === "task"
-					? m.crew_permission_answered_task({ time: fmtTime(answered.at) })
-					: m.crew_permission_answered_once({ time: fmtTime(answered.at) })
-			: "",
+		answered?.by
+			? (answered.allow ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({
+					name: answered.by,
+					time: fmtTime(answered.at),
+				})
+			: answered
+				? !answered.allow
+					? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })
+					: answered.scope === "task"
+						? m.crew_permission_answered_task({ time: fmtTime(answered.at) })
+						: m.crew_permission_answered_once({ time: fmtTime(answered.at) })
+				: "",
 	);
 </script>
 

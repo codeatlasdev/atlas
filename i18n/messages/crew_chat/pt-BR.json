@@ -2,6 +2,8 @@
 	"crew_chat_action_images_add_a_screenshot": "Adicionar captura de tela",
 	"crew_chat_action_images_group": "Capturas de tela para a nova tentativa",
 	"crew_chat_action_text_answer_submit": "Enviar",
+	"crew_chat_answered_by_allow": "Respondido por {name} · {time} · Permitido",
+	"crew_chat_answered_by_deny": "Respondido por {name} · {time} · Negado",
 	"crew_chat_approval_headline_delete": "Excluir {path}",
 	"crew_chat_approval_headline_delete_more": "Excluir {path} e mais {count}",
 	"crew_chat_approval_headline_edit": "Alterar {path}",

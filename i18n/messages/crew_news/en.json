@@ -21,6 +21,8 @@
 	"crew_news_people_with_a_role_on_one_server_try": "Open the settings of a crew server, choose People and read what each role can do.",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "The crew footer menu works with several servers",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_try": "Add a second crew server and open the Crew footer menu: the pill counts the servers and each row opens its own page.",
+	"crew_news_the_progress_comment_on_github_speaks_the_title": "The progress comment on GitHub speaks the project's language",
+	"crew_news_the_progress_comment_on_github_speaks_the_try": "Set `language: pt-BR` in a project's `.atlas/crew.yaml`, then give its crewmate an issue: the comment it posts on GitHub is in Portuguese.",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_title": "What's new in the Crew has a try-this for every headline, in the app and on the site",
 	"crew_news_what_s_new_in_the_crew_has_a_try_this_for_every_try": "Open the Crew footer menu, choose What's new in the Crew and press Show me on a headline.",
 	"crew_news_what_s_new_in_the_crew_lists_only_what_is_about_title": "What's new in the Crew lists only what is about the Crew, and its dot lights only for news",

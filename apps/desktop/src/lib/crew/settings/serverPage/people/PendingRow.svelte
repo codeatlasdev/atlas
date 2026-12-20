@@ -40,28 +40,39 @@
 				? relative(Math.floor(s / 3_600), "hour")
 				: relative(Math.floor(s / 60), "minute");
 	});
+	const title = $derived(
+		invite.name ? m.crew_people_invite_for({ name: invite.name }) : m.crew_people_invite_as({ role }),
+	);
 	const facts = $derived(
 		list([role, m.crew_people_invite_expires({ time: left }), m.crew_people_invite_by({ name: by })], "unit"),
 	);
 </script>
 
-<Row
-	id="crew-people-invite-{invite.id}"
-	label={invite.name ? m.crew_people_invite_for({ name: invite.name }) : m.crew_people_invite_as({ role })}
-	description={facts}
-	stack
->
+<Row id="crew-people-invite-{invite.id}" label={title} description={facts} stack>
 	{#snippet lead()}
 		<Link2 size={16} aria-hidden="true" />
 	{/snippet}
 	{#if invite.state === "locked"}
 		<Badge tone="warning" subtle size="sm">{m.crew_people_invite_locked()}</Badge>
 	{:else}
-		<Button size="sm" variant="outlined" disabled={busy} onclick={() => oncopy(invite)}>
+		<Button
+			size="sm"
+			variant="outlined"
+			disabled={busy}
+			aria-label={m.crew_people_invite_copy_named({ invite: title })}
+			onclick={() => oncopy(invite)}
+		>
 			{m.crew_people_invite_copy()}
 		</Button>
 	{/if}
-	<Button size="sm" variant="ghost" tone="danger" disabled={busy} onclick={() => onrevoke(invite)}>
+	<Button
+		size="sm"
+		variant="ghost"
+		tone="danger"
+		disabled={busy}
+		aria-label={m.crew_people_invite_revoke_named({ invite: title })}
+		onclick={() => onrevoke(invite)}
+	>
 		{m.crew_people_invite_revoke()}
 	</Button>
 </Row>

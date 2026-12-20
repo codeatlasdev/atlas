@@ -24,6 +24,7 @@
 	"crew_people_invite_copied": "Link copiado. O link que este convite tinha antes não funciona mais.",
 	"crew_people_invite_copy": "Copiar link",
 	"crew_people_invite_copy_failed": "Não foi possível copiar para a área de transferência. O novo link é {link}",
+	"crew_people_invite_copy_named": "Copiar link de {invite}",
 	"crew_people_invite_expires": "expira {time}",
 	"crew_people_invite_for": "Convite para {name}",
 	"crew_people_invite_hint": "Envie um link que adiciona uma pessoa a {server} com o papel que você escolher.",
@@ -32,6 +33,7 @@
 	"crew_people_invite_revoke": "Revogar",
 	"crew_people_invite_revoke_confirm": "Revogar este convite?",
 	"crew_people_invite_revoke_hint": "O link para de funcionar na hora. Quem já entrou com ele continua no servidor.",
+	"crew_people_invite_revoke_named": "Revogar {invite}",
 	"crew_people_invite_revoked": "Convite revogado",
 	"crew_people_invited_by": "convidado por {name}",
 	"crew_people_joined": "entrou em {date}",
@@ -72,6 +74,7 @@
 			}
 		}
 	],
+	"crew_people_remove_named": "Remover do servidor: {name}",
 	"crew_people_removed": "{name} foi removido",
 	"crew_people_role_confirm": "Tornar {name} {role}?",
 	"crew_people_role_confirm_action": "Mudar papel",

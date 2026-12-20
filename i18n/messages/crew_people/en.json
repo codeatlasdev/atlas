@@ -24,6 +24,7 @@
 	"crew_people_invite_copied": "Link copied. The link this invite had before no longer works.",
 	"crew_people_invite_copy": "Copy link",
 	"crew_people_invite_copy_failed": "Could not copy to the clipboard. The new link is {link}",
+	"crew_people_invite_copy_named": "Copy link for {invite}",
 	"crew_people_invite_expires": "expires {time}",
 	"crew_people_invite_for": "Invite for {name}",
 	"crew_people_invite_hint": "Send a link that adds a person to {server} with the role you choose.",
@@ -32,6 +33,7 @@
 	"crew_people_invite_revoke": "Revoke",
 	"crew_people_invite_revoke_confirm": "Revoke this invite?",
 	"crew_people_invite_revoke_hint": "Its link stops working at once. People who already joined with it stay.",
+	"crew_people_invite_revoke_named": "Revoke {invite}",
 	"crew_people_invite_revoked": "Invite revoked",
 	"crew_people_invited_by": "invited by {name}",
 	"crew_people_joined": "joined {date}",
@@ -72,6 +74,7 @@
 			}
 		}
 	],
+	"crew_people_remove_named": "Remove from server: {name}",
 	"crew_people_removed": "{name} was removed",
 	"crew_people_role_confirm": "Make {name} {role}?",
 	"crew_people_role_confirm_action": "Change role",

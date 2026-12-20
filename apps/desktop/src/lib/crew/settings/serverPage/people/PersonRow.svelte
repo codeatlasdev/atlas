@@ -84,8 +84,7 @@
 			<span class="select">
 				<Select
 					size="sm"
-					label={m.crew_people_role_of({ name: label })}
-					hideLabel
+					aria-label={m.crew_people_role_of({ name: label })}
 					value={person.role}
 					options={roleOptions}
 					disabled={busy}
@@ -109,7 +108,14 @@
 			</Button>
 		{/if}
 		{#if canRemove(people, person)}
-			<Button size="sm" variant="ghost" tone="danger" disabled={busy} onclick={() => onremove(person)}>
+			<Button
+				size="sm"
+				variant="ghost"
+				tone="danger"
+				disabled={busy}
+				aria-label={m.crew_people_remove_named({ name: label })}
+				onclick={() => onremove(person)}
+			>
 				{m.crew_people_remove()}
 			</Button>
 		{:else if me && person.id !== "owner"}

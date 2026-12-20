@@ -49,6 +49,8 @@
 	/** The Telegram code being shown for a person (`Link Telegram`). */
 	let linking = $state<{ name: string; code: string } | null>(null);
 	let linkOpen = $state(false);
+	/** The button that asked for the code: it is off while the code is fetched, so the dialog cannot remember it as the focus to return to. */
+	let linkFrom: HTMLElement | null = null;
 	// Set once this person left: every device of theirs is cut off, so nothing is read again (hostd would refuse it).
 	let left = $state(false);
 
@@ -63,6 +65,14 @@
 		() => online && !inviting && !left,
 		() => void store.load(),
 	);
+
+	// Closing the code (its Close, the corner X or Escape) gives the keyboard back to the button that asked for it.
+	let wasOpen = false;
+	$effect(() => {
+		const open = linkOpen;
+		if (wasOpen && !open) requestAnimationFrame(() => linkFrom?.focus());
+		wasOpen = open;
+	});
 
 	function fail(reason: string | null) {
 		if (reason) toast.error(reason);
@@ -120,6 +130,7 @@
 	}
 
 	async function linkTelegram(p: Person) {
+		linkFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		const r = await store.telegramCode(p.id);
 		if ("error" in r) return fail(r.error);
 		linking = { name: displayName(p), code: r.code };
@@ -280,6 +291,7 @@
 		margin: 8px 0 0;
 		font: 600 28px/1 var(--ca-font-mono, monospace);
 		letter-spacing: 0.18em;
+		font-variant-numeric: tabular-nums;
 		color: var(--ca-text-primary);
 	}
 </style>

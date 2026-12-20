@@ -334,3 +334,56 @@ test("Link Telegram on a server whose Atlas does not know the command says so in
 	]);
 	expect(document.body.textContent).not.toContain("pty_create");
 });
+
+test("closing the Telegram code gives the keyboard back to the button that asked for it, though the button was off while the code was fetched", async () => {
+	const t = await render();
+	const ask = button(rowOf(t, "Ana"), "Link Telegram");
+	ask.focus();
+	ask.click();
+	// A browser takes the focus off a button the moment it is disabled, and the button is off while the code is fetched.
+	ask.blur();
+	await settle();
+	const dialog = document.querySelector("dialog");
+	expect(dialog?.textContent).toContain("123456");
+	button(dialog, "Close").click();
+	await settle();
+	await new Promise((r) => setTimeout(r, 50));
+	expect(document.activeElement).toBe(ask);
+});
+
+test("every Remove, Revoke and Copy link is named for who or what it acts on, and still contains its visible words", async () => {
+	invites = [
+		{
+			id: "i-1",
+			name: "Studio guest",
+			role: "viewer",
+			created_by: "owner",
+			expires_at: Math.floor(Date.now() / 1000) + 3600 * 5,
+			state: "open",
+		},
+		{
+			id: "i-2",
+			role: "operator",
+			created_by: "owner",
+			expires_at: Math.floor(Date.now() / 1000) + 3600 * 5,
+			state: "open",
+		},
+	];
+	const t = await render();
+	const names = (word: string) =>
+		[...t.querySelectorAll("button")]
+			.filter((b) => b.textContent.trim() === word)
+			.map((b) => b.getAttribute("aria-label"));
+	const removes = names("Remove from server");
+	expect(removes.length).toBeGreaterThan(1);
+	expect(new Set(removes).size).toBe(removes.length);
+	for (const n of removes) expect(n).toStartWith("Remove from server: ");
+	const copies = names("Copy link");
+	expect(copies).toEqual(["Copy link for Invite for Studio guest", "Copy link for Invite as Operator"]);
+	expect(names("Revoke")).toEqual(["Revoke Invite for Studio guest", "Revoke Invite as Operator"]);
+	const role = [...t.querySelectorAll("button")].find(
+		(b) => b.textContent.includes("Operator") && b.closest(".select"),
+	);
+	expect(role).toBeDefined();
+	expect(role?.getAttribute("aria-labelledby")).toContain("-value");
+});

@@ -197,13 +197,9 @@ class _RuleRow extends StatelessWidget {
         runSpacing: Space.sm,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          DropdownButton<String>(
+          _RuleDropdown(
             value: rule.field,
-            isDense: true,
-            items: [
-              for (final f in fields)
-                DropdownMenuItem(value: f, child: Text(_fieldLabel(l, f))),
-            ],
+            items: {for (final f in fields) f: _fieldLabel(l, f)},
             onChanged: (v) {
               if (v == null) return;
               rule.field = v;
@@ -212,13 +208,9 @@ class _RuleRow extends StatelessWidget {
               onChanged();
             },
           ),
-          DropdownButton<String>(
+          _RuleDropdown(
             value: ops.contains(rule.op) ? rule.op : ops.first,
-            isDense: true,
-            items: [
-              for (final o in ops)
-                DropdownMenuItem(value: o, child: Text(_opLabel(l, o))),
-            ],
+            items: {for (final o in ops) o: _opLabel(l, o)},
             onChanged: (v) {
               if (v == null) return;
               rule.op = v;
@@ -243,6 +235,42 @@ class _RuleRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A rule's field or operator picker. With large text the widest label is wider than the sheet, so the picker
+/// then takes the sheet's width and shortens a label that still does not fit, instead of overflowing.
+class _RuleDropdown extends StatelessWidget {
+  const _RuleDropdown({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final String value;
+  final Map<String, String> items;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = MediaQuery.textScalerOf(context).scale(14) > 14 * 1.3;
+    final menu = DropdownButton<String>(
+      value: value,
+      isDense: true,
+      isExpanded: large,
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: onChanged,
+    );
+    if (!large) return menu;
+    return LayoutBuilder(
+      builder: (context, c) => SizedBox(width: c.maxWidth, child: menu),
     );
   }
 }

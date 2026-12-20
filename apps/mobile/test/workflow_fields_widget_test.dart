@@ -8,7 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/source_fields.dart';
-import 'package:atlas_mobile/l10n/app_localizations.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/automations.rs): the reply of
 // `crewmate_list` for a crewmate whose automations watch `workflow_run` and `deployment_status`.
@@ -176,6 +176,38 @@ void main() {
       ]);
     });
   });
+
+  testWidgets(
+    'the rule pickers fit the sheet at the largest text size in Portuguese',
+    (t) async {
+      final d = AutomationDraft(_trigger('broken-deploy'));
+      addTearDown(d.dispose);
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: atlasTheme(),
+          locale: const Locale('pt'),
+          localizationsDelegates: atlasLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(3.1)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: GithubFields(draft: d, onChanged: () {}),
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      // A RenderFlex overflow is reported as a framework error, which fails the test.
+      expect(t.takeException(), isNull);
+      expect(find.text('Ambiente'), findsOneWidget);
+    },
+  );
 
   test('the fields of an event are offered only while it is picked', () {
     final issue = fresh()..githubEvents.add('issue_opened');

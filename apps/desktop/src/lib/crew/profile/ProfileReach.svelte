@@ -70,7 +70,7 @@
 					{:else if reach.phones.length > 0}
 						{reach.phones.join(", ")}
 					{:else}
-						{m.settings_agents_crew_phones_empty()}
+						{m.crew_profile_reach_phones_none()}
 					{/if}
 				</span>
 			</div>
@@ -83,7 +83,7 @@
 				<span class="row-label">{m.crew_settings_crewmate_dialog_automations()}</span>
 				<span class="row-hint">
 					{#if automations.length === 0}
-						{m.crew_settings_automations_section_no_automations_yet()}
+						{m.crew_profile_reach_automations_none()}
 					{:else}
 						{automations.map((t) => describeTrigger(t.kind, t.tz, crewmateName)).join(" · ")}
 					{/if}

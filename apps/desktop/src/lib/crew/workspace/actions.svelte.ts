@@ -14,6 +14,7 @@ import type { Crewmate, PermissionMode } from "#lib/crew.ts";
 import { confirmFullBypass } from "#lib/crew/fullBypass.ts";
 import { modeOf, needsRiskConfirmation } from "#lib/crew/permissionMode.ts";
 import { firstMate } from "#lib/crew/workspace/firstMate.svelte.ts";
+import { ownerOnlyReason } from "#lib/crew/people/people.svelte.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -161,9 +162,30 @@ export async function handleGroupAction(hostKey: string, groupId: string, action
 	await crew.setGroupStatus(hostKey, groupId, action).catch((e) => toast.error(errText(e)));
 }
 
-/** What "Pause all" acts on: every crew server that answers (this computer's only when it holds a crew). */
+/**
+ * Whether this person may pause `h`: its own, or a joined one whose device holds `act` and whose role is the owner's.
+ * Hostd refuses the rest, after the other servers have already paused: the menu leaves them out instead.
+ */
+export function mayPause(h: (typeof crew.servers)[number]): boolean {
+	return crew.scopeReason(h.key, "act") === null && ownerOnlyReason(h.key, crewServerLabel(h.name)) === null;
+}
+
+/** What "Pause all" acts on: every crew server that answers and this person may pause (this computer's only when it holds a crew). */
 export function pauseTargets(servers: typeof crew.servers = crew.servers): typeof crew.servers {
-	return servers.filter((h) => crew.connOf(h) === "ok" && (h.key !== "" || h.crewmates.length > 0));
+	return servers.filter(
+		(h) => crew.connOf(h) === "ok" && (h.key !== "" || h.crewmates.length > 0) && mayPause(h),
+	);
+}
+
+/** What the footer's kill switch does now: resume the paused servers this person may resume, else pause the running ones. */
+export function pauseSwitch(): { resuming: boolean; targets: typeof crew.servers } {
+	const resuming = crew.anyPaused;
+	return {
+		resuming,
+		targets: resuming
+			? crew.servers.filter((h) => h.paused === true && mayPause(h))
+			: pauseTargets().filter((h) => !h.paused),
+	};
 }
 
 /** How many crewmates of `servers` have a task running: what pausing them cancels. */
@@ -206,10 +228,7 @@ export function pauseSummary(
  * leaves the person guessing: every server is tried and one toast says which did and which did not.
  */
 export async function togglePauseAll(): Promise<void> {
-	const resuming = crew.anyPaused;
-	const targets = resuming
-		? crew.servers.filter((h) => h.paused === true)
-		: pauseTargets().filter((h) => !h.paused);
+	const { resuming, targets } = pauseSwitch();
 	if (targets.length === 0) return;
 	if (!resuming) {
 		const count = runningIn(targets);

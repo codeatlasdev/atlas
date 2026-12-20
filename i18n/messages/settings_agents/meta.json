@@ -57,7 +57,6 @@
 	"settings_agents_crew_pause_hint_paused": "Help line of the pause row of a crew server in Settings > Atlas Crew while that server is paused.",
 	"settings_agents_crew_pause_hint_running": "Help line of the pause row of a crew server in Settings > Atlas Crew while that server runs.",
 	"settings_agents_crew_pause_label": "Label of the pause row of a crew server in Settings > Atlas Crew while it runs. While paused the row says crew_workspace_sidebar_footer_paused.",
-	"settings_agents_crew_phones_empty": "Shown in the paired phones row of a crew server in Settings > Atlas Crew when no phone is paired with that server.",
 	"settings_agents_crew_remove_confirm": "Text of the confirmation before a crew server is removed from Settings > Atlas Crew. {name} is the server's display name.",
 	"settings_agents_crew_remove_hint": "Help line of the remove row of a crew server in Settings > Atlas Crew. Nothing is deleted on the server.",
 	"settings_agents_crew_remove_server": "Label of the row that removes one crew server from Atlas in Settings > Atlas Crew.",

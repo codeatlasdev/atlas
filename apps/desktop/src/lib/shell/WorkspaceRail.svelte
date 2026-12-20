@@ -152,25 +152,29 @@
 
 	<div class="separator" aria-hidden="true"></div>
 
-	<!-- Atlas Crew workspace -->
-	<button
-		class="item"
-		class:active={ws.appMode === "crew"}
-		onclick={() => setMode("crew")}
-		aria-label={m.shell_chrome_workspace_rail_atlas_crew_workspace()}
-		title={m.shell_chrome_workspace_rail_atlas_crew_shortcut({ shortcut })}
-	>
-		<div class="pill" aria-hidden="true"></div>
-		<CrewFlag size={34} />
+	<!-- Atlas Crew workspace. The count is a corner badge beside the button, not text inside it: inside, the kit's audit
+	     takes it for the button's label and finds it far from the middle. -->
+	<div class="slot">
+		<button
+			class="item"
+			class:active={ws.appMode === "crew"}
+			onclick={() => setMode("crew")}
+			aria-label={m.shell_chrome_workspace_rail_atlas_crew_workspace()}
+			title={m.shell_chrome_workspace_rail_atlas_crew_shortcut({ shortcut })}
+		>
+			<div class="pill" aria-hidden="true"></div>
+			<CrewFlag size={34} />
+		</button>
 		{#if needsYouCount > 0}
 			<span
 				class="crew-badge needs-badge"
+				role="img"
 				aria-label={m.shell_chrome_workspace_rail_crewmates_need_you({ count: needsYouCount })}
 			>
 				{needsYouCount > 9 ? "9+" : needsYouCount}
 			</span>
 		{/if}
-	</button>
+	</div>
 </div>
 
 <style>
@@ -264,6 +268,14 @@
 	/* Windows and Linux: the page's own title row above, no traffic lights to clear. */
 	:global(html.opaque-window) .rail {
 		padding-top: 8px;
+	}
+
+	/* The Crew tile and its corner badge. */
+	.slot {
+		position: relative;
+		flex: none;
+		width: 48px;
+		height: 48px;
 	}
 
 	/* Each workspace tile: 48x48, circle → rounded-square on hover/active */

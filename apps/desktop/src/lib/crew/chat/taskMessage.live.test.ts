@@ -246,6 +246,48 @@ describe("the honest working line (AGUI F2)", () => {
 		expect(label(prompt)).toBe("Waiting for your OK to run Bash");
 	});
 
+	// Reported on #1364: after the owner answered himself the thread said "Allowed Bash" and, next to it, "Waiting for your
+	// OK to run Bash": the crewmate record still carried the pending approval a round trip after the run said it was decided.
+	test("a call the run says was decided is not waited on any more, whatever the crewmate record still holds", () => {
+		crew.runs = { "task-asking": runOf(approvals.slice(0, 3)) };
+		crewmate = {
+			...crewmate,
+			running_task: { id: "task-asking", pane: "p" },
+			pending_approval: {
+				req: "req-1",
+				pane_key: "crew:crewmate-fixture:task-asking",
+				tool_name: "Bash",
+				tool_input: { command: "ls" },
+			},
+		};
+		const t = show(running());
+		expect([...t.querySelectorAll(".approval-row")].map((r) => r.textContent)).toEqual([
+			expect.stringContaining("Allowed Bash"),
+		]);
+		expect(label(t)).not.toContain("Waiting for your OK");
+		expect(t.textContent).not.toContain("Waiting for your OK");
+	});
+
+	test("a call answered from this view keeps its card saying so and is not waited on", async () => {
+		crewmate = {
+			...crewmate,
+			running_task: { id: "task-asking", pane: "p" },
+			pending_approval: {
+				req: "req-7",
+				pane_key: "crew:crewmate-fixture:task-asking",
+				tool_name: "Bash",
+				tool_input: { command: "ls" },
+			},
+		};
+		const t = show(running(), {}, Harness);
+		await settle();
+		expect(label(t)).toBe("Waiting for your OK to run Bash");
+		chat.answeredReqs = { "req-7": { allow: true, scope: "once", at: T0 } };
+		await settle();
+		expect(t.querySelector(".approval-answered")).not.toBeNull();
+		expect(label(t) ?? "").not.toContain("Waiting for your OK");
+	});
+
 	test("the calls answered stay in the thread as their own rows: what, when, by whom", () => {
 		crew.runs = { "task-asking": runOf(approvals) };
 		const t = show(running());

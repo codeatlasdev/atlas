@@ -120,3 +120,22 @@ test("a server joined with a code counts and opens its page like the ssh ones", 
 	await settle();
 	expect(opened).toEqual([IROH]);
 });
+
+// Reported on #1364: on a server this computer only joined, Pause all looked as available as on its own.
+test("Pause all says it needs a server this person may pause, and is off when there is none", async () => {
+	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		srv(IROH, "Ship", { device: { scopes: ["read"] } }),
+	];
+	const t = await render();
+	t.querySelector(".footer-pill").click();
+	await settle();
+	const pause = item("Pause all");
+	expect(
+		pause.getAttribute("aria-disabled") === "true" ||
+			pause.disabled === true ||
+			pause.hasAttribute("data-disabled"),
+	).toBe(true);
+	expect(pause.textContent).toContain("Only an owner can pause");
+});

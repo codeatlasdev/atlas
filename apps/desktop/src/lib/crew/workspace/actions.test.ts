@@ -18,7 +18,7 @@ afterEach(() => mock.restore());
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { handleContextAction, handleGroupAction, handleMode, togglePauseAll, pauseSummary } =
+const { handleContextAction, handleGroupAction, handleMode, togglePauseAll, pauseSummary, pauseSwitch } =
 	await import("./actions.svelte.ts");
 const { crewNav } = await import("./navigate.svelte.ts");
 const { firstMate } = await import("./firstMate.svelte.ts");
@@ -178,6 +178,29 @@ test("pause all with nothing running pauses at once, this computer included once
 	expect(ask.current).toBe(asked);
 	expect(paused).toEqual(["", "ssh:atlas-crew@a"]);
 	expect(errors).toEqual(["Paused This computer, a, but not b: hostd is restarting"]);
+});
+
+// Reported on #1364: Pause all tried every server that answers, so on one this person only joined (a viewer device, or a
+// member who is not the owner) it failed with a refusal toast after the others had paused. It acts on the servers they may.
+test("pause all leaves out a server this device may not act on, and resume all too", async () => {
+	const IROH = "iroh:1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
+	twoServers(false);
+	crew.servers = [
+		...crew.servers,
+		{ key: IROH, name: "Ship", ok: true, conn: "ok", crewmates: [], device: { scopes: ["read"] } },
+	];
+	const paused = [];
+	spyOn(crew, "pauseServer").mockImplementation(async (k) => void paused.push(k));
+	await togglePauseAll();
+	expect(paused).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
+	expect(pauseSwitch().targets.map((h) => h.key)).toEqual(["ssh:atlas-crew@a", "ssh:atlas-crew@b"]);
+
+	crew.servers = crew.servers.map((h) => (h.key === IROH ? { ...h, paused: true } : h));
+	const resumed = [];
+	spyOn(crew, "resumeServer").mockImplementation(async (k) => void resumed.push(k));
+	expect(pauseSwitch()).toMatchObject({ resuming: true, targets: [] });
+	await togglePauseAll();
+	expect(resumed).toEqual([]);
 });
 
 test("the summary names the servers that did and did not, in both directions", () => {

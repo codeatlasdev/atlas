@@ -1,0 +1,22 @@
+{
+	"crew_chat_people_answered_allow": "The line an approval card collapses to when another person answered it first, from a known device, and it was allowed",
+	"crew_chat_people_answered_deny": "The line an approval card collapses to when another person answered it first, from a known device, and it was denied",
+	"crew_chat_people_author_asked_by": "Line over another member's message that started a task; {name} is the member",
+	"crew_chat_people_author_via": "Name of a person outside the crew who wrote through an app; {name} is the person, {via} the app",
+	"crew_chat_people_author_you": "Name over your own message in a chat shared by several people",
+	"crew_chat_people_device_desktop": "Where a person answered from: a computer running Atlas Desktop",
+	"crew_chat_people_device_phone": "Where a person answered from: the phone app",
+	"crew_chat_people_device_telegram": "Where a person answered from: the Telegram bot",
+	"crew_chat_people_filter_everyone": "Option of the Needs you list: what is for every member of the crew",
+	"crew_chat_people_filter_label": "Accessible name of the Mine / Everyone switch on the Needs you list",
+	"crew_chat_people_filter_mine": "Option of the Needs you list: only what is for the person looking",
+	"crew_chat_people_filter_mine_empty": "Needs you list filtered to Mine with nothing in it",
+	"crew_chat_people_filter_mine_empty_hint": "Hint under the empty Mine list of Needs you",
+	"crew_chat_people_for": "Line on a Needs you row: the member who has to answer it; {name} is the member",
+	"crew_chat_people_here_many": "Who else has this crewmate's chat open; {first} is a member and {count} (2 or more) are the rest",
+	"crew_chat_people_here_one": "Who else has this crewmate's chat open; {name} is a member",
+	"crew_chat_people_here_two": "Who else has this crewmate's chat open; two members",
+	"crew_chat_people_typing_many": "Several members are typing in this crewmate's chat; {count} is 2 or more",
+	"crew_chat_people_typing_one": "A member is typing in this crewmate's chat",
+	"crew_chat_people_typing_two": "Two members are typing in this crewmate's chat"
+}

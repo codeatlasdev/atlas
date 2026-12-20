@@ -1696,13 +1696,22 @@ class CrewStore {
 		tool_name?: string;
 		req?: string;
 		decision?: string;
-		answered_by?: { name?: string; at?: number };
+		answered_by?: unknown;
+		people?: unknown;
 	}) {
 		// A call another person answered first: its card stays, resolved, with their name (`answered_by`, #1315).
 		// The reading of it loads with the thread, not at startup.
 		if (payload.ev === "agent_approval_done" && payload.answered_by) {
 			const other = (await import("#lib/crew/chat/answeredBy.ts")).answeredByOther(payload);
 			if (other) this.settledBy = { ...this.settledBy, [other.req]: other.answer };
+		}
+		// Who has a crewmate's chat open or is typing in it (`crew_presence`, #1316). Loaded with the chat, not at startup.
+		if (payload.ev === "crew_presence") {
+			const { parsePresencePush } = await import("#lib/crew/chat/presence.ts");
+			const push = parsePresencePush(payload);
+			if (push)
+				(await import("#lib/crew/chat/presence.svelte.ts")).roomPresence.set(push.crewmateId, push.people);
+			return;
 		}
 		if (payload.ev === "crew_run") {
 			await this.onRun(payload);

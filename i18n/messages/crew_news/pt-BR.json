@@ -3,6 +3,8 @@
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Responda o card de aprovação de um crewmate pelo celular e veja o mesmo card no computador: ele diz quem respondeu e quando.",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_title": "As configurações de um crew server são uma página do workspace do Crew, um servidor por vez",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_try": "Abra o menu do rodapé do Crew e escolha um servidor para ver a página de configurações dele.",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "O chat de um crewmate compartilhado por várias pessoas mostra quem escreveu cada mensagem, quem respondeu cada cartão e de onde, e quem está olhando",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Abra o chat de um crewmate em um servidor com duas pessoas e deixe a outra enviar uma mensagem: ele diz quem pediu, e **Precisa de você** tem um filtro Minhas / De todos.",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "Uma retenção de merge que se resolve por evidências",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Rode `atlas crew dry-run` com um arquivo de política cuja retenção `pr_merge` tem `conditions` e leia o que um merge precisa antes de rodar.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "Uma seção Pessoas na página do servidor, e a mesma lista no celular",

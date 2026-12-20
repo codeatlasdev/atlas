@@ -2,12 +2,15 @@
 /// phone's resolved card reads. Only a person's answer on a server with members carries it.
 library;
 
+import 'package:atlas_mobile/core/protocol/crew_author.dart';
+
 class ApprovalAnswered {
   const ApprovalAnswered({
     required this.req,
     required this.name,
     required this.at,
     required this.allow,
+    this.device,
   });
 
   final String req;
@@ -16,6 +19,9 @@ class ApprovalAnswered {
   /// Unix seconds.
   final int at;
   final bool allow;
+
+  /// From where they answered, when hostd says (#1316).
+  final AnswerDevice? device;
 
   /// The call's resolution from an `agent_approval_done` event, or `null` for a call nobody named answered (a timeout, a
   /// policy decision) and for any other event.
@@ -33,6 +39,7 @@ class ApprovalAnswered {
       name: name,
       at: at,
       allow: ev['decision'] == 'allow',
+      device: AnswerDevice.tryParse(by['device']),
     );
   }
 }

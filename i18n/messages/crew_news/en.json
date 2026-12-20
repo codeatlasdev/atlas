@@ -3,6 +3,8 @@
 	"crew_news_a_call_another_person_answered_stays_on_your_try": "Answer a crewmate's approval card from your phone, then look at the same card on your computer: it says who answered and when.",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_title": "A crew server's settings are a page of the Crew workspace, one server at a time",
 	"crew_news_a_crew_server_s_settings_are_a_page_of_the_crew_try": "Open the Crew footer menu and choose a server to see its settings page.",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_title": "A crewmate's chat shared by several people shows who wrote each message, who answered each card and from where, and who is looking",
+	"crew_news_a_crewmate_s_chat_shared_by_several_people_shows_try": "Open a crewmate's chat on a server with two people, and let the other person send a message: it says who asked, and **Needs you** has a Mine / Everyone filter.",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_title": "A merge hold that resolves on evidence",
 	"crew_news_a_merge_hold_that_resolves_on_evidence_try": "Run `atlas crew dry-run` with a policy file whose `pr_merge` hold has `conditions`, and read what a merge needs before it runs.",
 	"crew_news_a_people_section_on_the_server_page_and_the_same_title": "A People section on the server page, and the same list on the phone",

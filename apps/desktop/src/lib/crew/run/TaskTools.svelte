@@ -58,6 +58,7 @@
 				source={item.entry.source ?? ""}
 				at={item.entry.resolvedAt ?? 0}
 				by={crew.settledBy[item.entry.req]?.by}
+				device={crew.settledBy[item.entry.req]?.device}
 			/>
 		{/if}
 	{/each}

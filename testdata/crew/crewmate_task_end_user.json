@@ -1,0 +1,16 @@
+{
+  "author": {
+    "id": "koatla:u-42",
+    "kind": "end_user",
+    "name": "Eduardo",
+    "via": "Koatla"
+  },
+  "id": "t1",
+  "prompt": "Line 3 is stopped, what do I do?",
+  "source": "agui",
+  "spoken": "",
+  "state": "queued",
+  "summarized": false,
+  "ts": 1772452800,
+  "waited_s": 0
+}

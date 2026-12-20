@@ -17,14 +17,26 @@ use super::hostd_reconcile::{
     check_report, interactive, parse_choice, reconcile_host, restart_host, snapshot,
 };
 
-/// The commands `--crew-call` runs: reading and changing the limits of a crew server (`atlas crew resources`).
-pub const CREW_CALLS: [&str; 6] = [
+/// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
+/// `atlas crew invites`) and who has a chat open.
+pub const CREW_CALLS: [&str; 17] = [
     "crew_resources_get",
     "crew_resources_set",
     "crewmate_resources",
     "crewmate_limits_set",
     "group_update",
     "group_list",
+    "member_list",
+    "member_add",
+    "member_set",
+    "member_remove",
+    "member_assign",
+    "crew_telegram_link",
+    "crew_presence",
+    "invite_create",
+    "invite_list",
+    "invite_revoke",
+    "invite_renew",
 ];
 
 #[derive(Debug, Args)]

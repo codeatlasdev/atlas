@@ -95,6 +95,24 @@ export function generateMessages(pseudo = pseudoEnabled()): void {
 		rmSync(join(out, "project.inlang"), { recursive: true, force: true });
 	}
 	writeOsMessages();
+	writeCrewNews(pseudo);
+}
+
+/** "What's new in the Crew" as data: the Crew headlines of CHANGELOG.md with their Try lines, in both languages. Generated, gitignored. */
+const CREW_NEWS = join(root, "src/lib/crew/news.gen.json");
+
+/**
+ * Write `src/lib/crew/news.gen.json` (`scripts/crew-news.ts build`): what the app ships so the page and its dot work with no
+ * network. A development build also gets the next release's page (the changelog's [Unreleased] section), so a headline's
+ * Try line can be read in the app before the release; a release build only has released versions.
+ */
+export function writeCrewNews(pseudo: boolean): void {
+	const r = spawnSync(
+		"bun",
+		[join(repo, "scripts/crew-news.ts"), "build", "--out", CREW_NEWS, ...(pseudo ? ["--unreleased"] : [])],
+		{ cwd: repo, encoding: "utf8" },
+	);
+	if (r.status !== 0) throw new Error(`scripts/crew-news.ts build failed: ${r.stderr || r.stdout}`);
 }
 
 /** Where `m` gets its messages from: `lib/i18n/m.ts` re-exports it as a namespace. Generated, gitignored. */
@@ -210,10 +228,14 @@ export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): b
 	try {
 		surfaces = statSync(join(dirs.repo, "i18n/surfaces.json")).mtimeMs;
 	} catch {}
+	// The page's data is built from the catalogs and the changelog: no data yet, or a changelog newer than the build, is stale too.
+	if (mtime(join(dirs.app, "src/lib/crew/news.gen.json")) === 0 && mtime(join(dirs.repo, "CHANGELOG.md")) > 0)
+		return true;
 	return (
 		Math.max(
 			newestDeep(join(dirs.repo, "i18n/messages")),
 			surfaces,
+			mtime(join(dirs.repo, "CHANGELOG.md")),
 			newest(join(dirs.app, ".i18n")),
 			newest(join(dirs.app, "project.inlang")),
 		) > built

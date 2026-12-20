@@ -23,7 +23,7 @@ use atlas_core::scaling::HANG;
 use serde_json::Value;
 
 mod common;
-use common::{libc_kill, reserve_port, wait_for_with};
+use common::{libc_kill, output_within, reserve_port, wait_for_with};
 
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
@@ -92,7 +92,11 @@ impl Runner {
         if let Some(n) = offset {
             cmd.env("ATLAS_PORT_OFFSET", n.to_string());
         }
-        let out = cmd.output().unwrap();
+        let out = output_within(
+            &mut cmd,
+            &format!("atlas dev --detach in {}", dir.display()),
+            HANG,
+        );
         assert!(
             out.status.success(),
             "atlas dev --detach: {}{}",
@@ -116,7 +120,7 @@ impl Runner {
     /// The state `server` settles in: `running` or `failed`.
     fn settled(&self) -> (String, Option<u16>) {
         wait_for_with(
-            "the server to run or fail",
+            &format!("the server of {} to run or fail", self.0.display()),
             HANG,
             || {
                 self.server()
@@ -186,14 +190,16 @@ fn port_auto_gives_each_worktree_a_port_of_its_own_with_no_offset() {
     let home = tempfile::tempdir().unwrap();
     let repo = Repo::new("auto");
     let start = |dir: &Path| {
-        let out = Command::new(BIN)
-            .args(["dev", "--detach", "--dir", dir.to_str().unwrap()])
-            .env("HOME", home.path())
-            .env("ATLAS_LANG", "en")
-            .env_remove("ATLAS_PORT_OFFSET")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let out = output_within(
+            Command::new(BIN)
+                .args(["dev", "--detach", "--dir", dir.to_str().unwrap()])
+                .env("HOME", home.path())
+                .env("ATLAS_LANG", "en")
+                .env_remove("ATLAS_PORT_OFFSET")
+                .stdin(Stdio::null()),
+            &format!("atlas dev --detach in {}", dir.display()),
+            HANG,
+        );
         assert!(
             out.status.success(),
             "{}",

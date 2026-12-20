@@ -91,6 +91,12 @@ fn normalize_in(tag: &str, pseudo: bool) -> Option<&'static str> {
         .find(|s| s.eq_ignore_ascii_case(&joined))
 }
 
+/// The language we speak that a repository's `language: <tag>` names (`pt` and `pt-PT` read `pt-BR`), never the
+/// pseudo-locale; `None` for a language we have no catalog for.
+pub fn closest(tag: &str) -> Option<&'static str> {
+    negotiate(tag, false)
+}
+
 /// The supported language `tag` belongs to: the exact tag when we have it, else the first
 /// supported tag of the same language (`pt-PT` -> `pt-BR`, `en-GB` -> `en`).
 fn negotiate(tag: &str, pseudo: bool) -> Option<&'static str> {
@@ -308,6 +314,16 @@ mod tests {
 
     fn run(i: Inputs) -> &'static str {
         resolve_with(&i).tag
+    }
+
+    // A repository's `language: <tag>` (a profile of a crew project) reads the language we have for it.
+    #[test]
+    fn closest_reads_a_repositorys_tag_and_never_the_pseudo_locale() {
+        assert_eq!(closest("pt"), Some("pt-BR"));
+        assert_eq!(closest("pt_PT"), Some("pt-BR"));
+        assert_eq!(closest("EN-gb"), Some("en"));
+        assert_eq!(closest("fr"), None);
+        assert_eq!(closest(PSEUDO), Some("en"));
     }
 
     #[test]

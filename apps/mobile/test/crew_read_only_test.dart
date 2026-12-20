@@ -17,12 +17,9 @@ import 'support/fake_permissions.dart';
 
 // Read-only tasks (#1243). The task is `crewmate_task_read_only.json`, the real serialization of a finished read-only task that
 // hostd refused two calls (crates/atlas-host/src/crew/tests/payloads.rs, UPDATE_FIXTURES=1).
-Map<String, dynamic> _fixture() =>
-    jsonDecode(
-          File('../../testdata/crew/crewmate_task_read_only.json')
-              .readAsStringSync(),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> _fixture() => jsonDecode(
+  File('../../testdata/crew/crewmate_task_read_only.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 CrewmateTask _task(String key) =>
     CrewmateTask.fromJson((_fixture()[key] as Map).cast<String, dynamic>());
@@ -86,11 +83,16 @@ void main() {
             sending: false,
             online: true,
             queued: 0,
-            onSend: (List<PendingImage> images, bool dictated, bool readOnly) async {
-              sent.add(readOnly);
-              controller.clear();
-              return true;
-            },
+            onSend:
+                (
+                  List<PendingImage> images,
+                  bool dictated,
+                  bool readOnly,
+                ) async {
+                  sent.add(readOnly);
+                  controller.clear();
+                  return true;
+                },
           ),
         ),
       );
@@ -120,17 +122,18 @@ void main() {
       expect(find.text('Read-only'), findsOneWidget);
     });
 
-    testWidgets('the card says how many calls were refused and runs again only when pressed', (
-      t,
-    ) async {
-      var again = 0;
-      await t.pumpWidget(
-        _app(ReadOnlyRefusedCard(refused: 2, onRunAgain: () => again++)),
-      );
-      expect(find.textContaining('refused it 2 calls'), findsOneWidget);
-      expect(again, 0);
-      await t.tap(find.text('Run again with changes allowed'));
-      expect(again, 1);
-    });
+    testWidgets(
+      'the card says how many calls were refused and runs again only when pressed',
+      (t) async {
+        var again = 0;
+        await t.pumpWidget(
+          _app(ReadOnlyRefusedCard(refused: 2, onRunAgain: () => again++)),
+        );
+        expect(find.textContaining('refused it 2 calls'), findsOneWidget);
+        expect(again, 0);
+        await t.tap(find.text('Run again with changes allowed'));
+        expect(again, 1);
+      },
+    );
   });
 }

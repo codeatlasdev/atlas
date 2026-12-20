@@ -57,7 +57,10 @@ function show(component, props) {
 
 describe("the /readonly prefix", () => {
 	test("is taken off the prompt, the way /ui is, and only at the start", () => {
-		expect(splitReadOnly("/readonly which PRs are stuck")).toEqual({ readOnly: true, prompt: "which PRs are stuck" });
+		expect(splitReadOnly("/readonly which PRs are stuck")).toEqual({
+			readOnly: true,
+			prompt: "which PRs are stuck",
+		});
 		expect(splitReadOnly("/readonly   two\nlines")).toEqual({ readOnly: true, prompt: "two\nlines" });
 		expect(splitReadOnly("which /readonly")).toEqual({ readOnly: false, prompt: "which /readonly" });
 		expect(splitReadOnly("/readonlyx a")).toEqual({ readOnly: false, prompt: "/readonlyx a" });

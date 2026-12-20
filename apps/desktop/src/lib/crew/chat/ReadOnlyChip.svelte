@@ -8,4 +8,10 @@
 	import { m } from "#lib/i18n/m.ts";
 </script>
 
-<Chip size="sm" icon={Eye} label={m.crew_chat_read_only_label()} title={m.crew_chat_read_only_tip()} data-read-only />
+<Chip
+	size="sm"
+	icon={Eye}
+	label={m.crew_chat_read_only_label()}
+	title={m.crew_chat_read_only_tip()}
+	data-read-only
+/>

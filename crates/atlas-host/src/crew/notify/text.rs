@@ -63,7 +63,12 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
                         error = error
                     )
                 } else {
-                    t_in!(lang, "crew_telegram_task_failed", name = name, error = error)
+                    t_in!(
+                        lang,
+                        "crew_telegram_task_failed",
+                        name = name,
+                        error = error
+                    )
                 }
             }
             _ => return None,

@@ -85,6 +85,7 @@ class HostInfo {
 
   /// This crew server has results, cards and Telegram per person: escalation, a member's quiet hours and follows (#1315).
   bool get hasChannels => caps.contains(channelsCap);
+
   /// This crew server lists its people to every member and lets a member leave and give back their own devices (#1314).
   bool get hasPeople => caps.contains(crewPeopleCap);
 

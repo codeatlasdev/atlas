@@ -149,10 +149,7 @@ fn the_tools_of_hostds_own_server_that_only_look_are_reads_and_the_rest_are_not(
     }
     // `delegate` keeps its own class: it makes work for another crewmate.
     assert_eq!(
-        kind(
-            "mcp__atlas__delegate",
-            json!({"to": "x", "objective": "y"})
-        ),
+        kind("mcp__atlas__delegate", json!({"to": "x", "objective": "y"})),
         (EXT, Some("delegate"))
     );
 }
@@ -166,10 +163,22 @@ fn gh_api_and_curl_are_classed_by_what_they_send_and_save_in_both_directions() {
         // gh api: reads
         ("gh api repos/o/r/pulls", Class::Read),
         ("gh api -X GET repos/o/r/pulls", Class::Read),
-        ("gh api --method GET repos/o/r/pulls -f state=open", Class::Read),
-        ("gh api --method=GET repos/o/r/pulls -F per_page=5", Class::Read),
-        ("gh api --paginate repos/o/r/pulls --jq '.[].number'", Class::Read),
-        ("gh api graphql -f query='query { viewer { login } }'", Class::Read),
+        (
+            "gh api --method GET repos/o/r/pulls -f state=open",
+            Class::Read,
+        ),
+        (
+            "gh api --method=GET repos/o/r/pulls -F per_page=5",
+            Class::Read,
+        ),
+        (
+            "gh api --paginate repos/o/r/pulls --jq '.[].number'",
+            Class::Read,
+        ),
+        (
+            "gh api graphql -f query='query { viewer { login } }'",
+            Class::Read,
+        ),
         // gh api: a method or a body is a write
         ("gh api -X POST repos/o/r/issues", Class::External),
         ("gh api --method PATCH repos/o/r/issues/1", Class::External),
@@ -178,7 +187,10 @@ fn gh_api_and_curl_are_classed_by_what_they_send_and_save_in_both_directions() {
         ("gh api repos/o/r/issues -f title=x", Class::External),
         ("gh api repos/o/r/issues -F title=x", Class::External),
         ("gh api repos/o/r/issues --field title=x", Class::External),
-        ("gh api repos/o/r/issues --raw-field title=x", Class::External),
+        (
+            "gh api repos/o/r/issues --raw-field title=x",
+            Class::External,
+        ),
         ("gh api repos/o/r/issues --input body.json", Class::External),
         ("gh api repos/o/r/issues -ftitle=x", Class::External),
         ("gh api graphql -f query='mutation { x }'", Class::External),
@@ -189,7 +201,10 @@ fn gh_api_and_curl_are_classed_by_what_they_send_and_save_in_both_directions() {
         ("curl -X GET https://h/x", Class::Read),
         ("curl -I https://h/x", Class::Read),
         ("curl -G -d q=1 https://h/x", Class::Read),
-        ("curl -H 'Accept: application/json' https://h/x", Class::Read),
+        (
+            "curl -H 'Accept: application/json' https://h/x",
+            Class::Read,
+        ),
         // curl: data or a method is external
         ("curl -d a=1 https://h/x", Class::External),
         ("curl --data a=1 https://h/x", Class::External),

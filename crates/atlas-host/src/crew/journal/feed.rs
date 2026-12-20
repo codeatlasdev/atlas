@@ -135,12 +135,7 @@ pub(crate) fn gated_call(hub: &Hub, pane: &str, tool: &str, input: &Value) {
 
 /// What `call` of a task of `crewmate` is: the built-in list first, then an external MCP server's tool, then the policy labels
 /// (read only when the list did not say). **The one answer** the journal records and `crew::read_only` enforces.
-pub(crate) fn kind_of(
-    hub: &Hub,
-    crewmate: &Crewmate,
-    task: Option<&Task>,
-    call: &Call,
-) -> Kind {
+pub(crate) fn kind_of(hub: &Hub, crewmate: &Crewmate, task: Option<&Task>, call: &Call) -> Kind {
     let reading = classify::commands(call);
     let mut kind = classify::classify_reading(call, &reading, None);
     if let Some(mcp) = crate::crew::capability::kind_of(hub, crewmate, call.tool) {

@@ -541,9 +541,8 @@ class _ReadOnlySwitch extends StatelessWidget {
         ),
         label: Text(
           l.mobile_crew_chat_read_only,
-          style: Theme.of(context).textTheme.bodySmall!.copyWith(
-            color: on ? c.onAccent : c.muted,
-          ),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: on ? c.onAccent : c.muted),
         ),
         selected: on,
         showCheckmark: false,

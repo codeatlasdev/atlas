@@ -1296,7 +1296,11 @@ async fn a_read_only_automation_starts_read_only_tasks_and_an_edit_changes_only_
     let id = r.crewmate("Morning").await;
     r.set_triggers(
         &id,
-        json!([interval("iv", 60, json!({"read_only": true, "max_queued": 5}))]),
+        json!([interval(
+            "iv",
+            60,
+            json!({"read_only": true, "max_queued": 5})
+        )]),
     )
     .await;
     tick_schedule(&r.hub, now() + 60);
@@ -1309,18 +1313,28 @@ async fn a_read_only_automation_starts_read_only_tasks_and_an_edit_changes_only_
         "cooldown_s": null, "max_per_hour": null, "missed": null, "quiet_ok": false}]);
     r.set_triggers(&id, four).await;
     let t = &CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0];
-    assert!(t.gate.read_only, "an editor that never heard of the flag does not lift it");
+    assert!(
+        t.gate.read_only,
+        "an editor that never heard of the flag does not lift it"
+    );
 
     // Turned off on purpose: the next task is not read-only, the one made before still is.
     r.set_triggers(
         &id,
-        json!([interval("iv", 60, json!({"read_only": false, "max_queued": 5}))]),
+        json!([interval(
+            "iv",
+            60,
+            json!({"read_only": false, "max_queued": 5})
+        )]),
     )
     .await;
     tick_schedule(&r.hub, now() + 120);
     let both = r.fired(&id, "iv").await;
     assert_eq!(both.len(), 2, "{both:?}");
-    assert_eq!(both[0]["read_only"], true, "the task already made keeps what it was made with: {both:?}");
+    assert_eq!(
+        both[0]["read_only"], true,
+        "the task already made keeps what it was made with: {both:?}"
+    );
     assert!(both[1].get("read_only").is_none(), "{both:?}");
     r.client.call("shutdown", json!({})).await.ok();
 }

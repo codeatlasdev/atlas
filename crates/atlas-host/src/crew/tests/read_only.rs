@@ -56,7 +56,9 @@ async fn a_read_only_task_is_refused_every_write_and_external_call_in_every_mode
             assert_eq!(reply["behavior"], "deny", "{mode} {tool} {input}: {reply}");
             let text = message(&reply);
             assert!(
-                text.contains(&format!("this run is read-only: {class} calls are not allowed")),
+                text.contains(&format!(
+                    "this run is read-only: {class} calls are not allowed"
+                )),
                 "{mode} {tool} {input}: the agent reads what and why: {text}"
             );
         }

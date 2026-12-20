@@ -536,10 +536,18 @@ async fn a_delegated_task_of_a_read_only_task_is_read_only_and_the_flag_can_be_a
     assert_eq!(kid["read_only"], true, "{kid}");
     assert!(r.task(&a, &owners).await.get("read_only").is_none());
     let audited = r.audit(&a, "delegation").await;
-    assert!(audited.iter().any(|e| e["read_only"] == true), "{audited:?}");
+    assert!(
+        audited.iter().any(|e| e["read_only"] == true),
+        "{audited:?}"
+    );
     // Not asked for, from a task that is not read-only: an ordinary child.
     let plain = r
-        .tool(&a, &owners, "delegate", json!({"to": &b, "objective": "change"}))
+        .tool(
+            &a,
+            &owners,
+            "delegate",
+            json!({"to": &b, "objective": "change"}),
+        )
         .await
         .unwrap();
     let kid = r.task(&b, plain["task"].as_str().unwrap()).await;

@@ -263,14 +263,7 @@ export class ChatState {
 		const ask = crew.tasks[0]?.ask;
 		if (!ui && !second.readOnly && this.images.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
 			return this.answer(ask, text);
-		const sent = this.enqueue(
-			prompt,
-			this.images,
-			ui,
-			this.dictation.dictated,
-			this.followUp?.id,
-			readOnly,
-		);
+		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated, this.followUp?.id, readOnly);
 		this.followUp = null;
 		this.readOnly = false;
 		this.prompt = "";
@@ -398,15 +391,7 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		if (!out || !p) return;
 		try {
-			await crew.sendTask(
-				p.prompt,
-				out.images,
-				out.ui,
-				out.dictated,
-				out.to,
-				out.followUpOf,
-				out.readOnly,
-			);
+			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to, out.followUpOf, out.readOnly);
 			this.forget(id);
 		} catch (e) {
 			this.mark(id, { state: "failed", error: errText(e) });

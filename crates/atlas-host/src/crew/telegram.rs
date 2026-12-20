@@ -1641,7 +1641,11 @@ impl TelegramBridge {
         // "Queued" goes out before the task can run: a task that fails at once (no engine binary) reports its failure
         // to the same chat, and the owner read "failed" before "queued" (seen on CI, #900).
         let queued = if task.read_only {
-            t_in!(self.lang(), "crew_telegram_task_queued_read_only", id = task_id)
+            t_in!(
+                self.lang(),
+                "crew_telegram_task_queued_read_only",
+                id = task_id
+            )
         } else {
             t_in!(self.lang(), "crew_telegram_task_queued", id = task_id)
         };

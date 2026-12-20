@@ -37,9 +37,8 @@ class ReadOnlyChip extends StatelessWidget {
             Flexible(
               child: Text(
                 l.mobile_crew_chat_read_only,
-                style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                  color: color,
-                ),
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: color),
               ),
             ),
           ],
@@ -78,10 +77,8 @@ class ReadOnlyRefusedCard extends StatelessWidget {
         children: [
           Text(
             l.mobile_crew_chat_read_only_refused(refused),
-            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-              color: c.muted,
-              height: 1.4,
-            ),
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(color: c.muted, height: 1.4),
           ),
           const SizedBox(height: Space.sm),
           FilledButton.tonal(

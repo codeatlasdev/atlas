@@ -995,7 +995,10 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     wait_for("all six answers", || (sent.lock().len() >= 6).then_some(())).await;
     let texts = sent.lock().clone();
     assert_eq!(
-        texts.iter().filter(|t| t.starts_with("Usage: /task")).count(),
+        texts
+            .iter()
+            .filter(|t| t.starts_with("Usage: /task"))
+            .count(),
         1,
         "the task command is told its own usage once: {texts:?}"
     );

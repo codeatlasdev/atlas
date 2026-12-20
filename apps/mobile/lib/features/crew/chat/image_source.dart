@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 
 /// Where a picked image comes from.
@@ -24,7 +25,7 @@ Future<List<PickedImage>?> pickPhotos(
     context,
     ref,
     AtlasPermission.camera,
-    why: 'Atlas can photograph a screen or an error to send to your crewmate.',
+    why: context.l10n.mobile_crew_chat_photo_why,
   );
   switch (state) {
     case PermissionState.granted:
@@ -42,7 +43,7 @@ Future<List<PickedImage>?> pickPhotos(
         extra: (sheet) => [
           OutlinedButton(
             onPressed: () => Navigator.of(sheet).pop(true),
-            child: const Text('Choose from the library instead'),
+            child: Text(context.l10n.mobile_crew_chat_photo_library_instead),
           ),
         ],
       );
@@ -54,7 +55,7 @@ Future<List<PickedImage>?> pickPhotos(
 /// the sheet is dismissed.
 Future<PhotoSource?> askPhotoSource(
   BuildContext context, {
-  String libraryLabel = 'Photo library',
+  String? libraryLabel,
 }) => showModalBottomSheet<PhotoSource>(
   context: context,
   backgroundColor: AtlasColors.of(context).overlay,
@@ -64,12 +65,12 @@ Future<PhotoSource?> askPhotoSource(
       children: [
         ListTile(
           leading: const Icon(Icons.photo_camera_outlined),
-          title: const Text('Take photo'),
+          title: Text(ctx.l10n.mobile_crew_chat_photo_take),
           onTap: () => Navigator.of(ctx).pop(PhotoSource.camera),
         ),
         ListTile(
           leading: const Icon(Icons.photo_library_outlined),
-          title: Text(libraryLabel),
+          title: Text(libraryLabel ?? ctx.l10n.mobile_crew_chat_photo_library),
           onTap: () => Navigator.of(ctx).pop(PhotoSource.gallery),
         ),
       ],

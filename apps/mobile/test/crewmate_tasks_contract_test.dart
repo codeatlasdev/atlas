@@ -1,10 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
 
 // Contract: CrewmateTask parses title/preparing/tz, CrewmateStep parses group,
 // and TaskAction parses add_trigger kind from the real Rust crewmate_tasks fixture.
@@ -121,7 +125,7 @@ void main() {
         'server busy',
         reason: 'waiting_for must parse from Rust Task.waiting_for',
       );
-      expect(task.queuedLabel, 'Queued · server busy');
+      expect(task.queuedLabel(_en), 'Queued · server busy');
     });
 
     // ── CrewmateTask missing optional fields: defaults gracefully ─────────────────
@@ -137,7 +141,11 @@ void main() {
       expect(t.title, isNull);
       expect(t.preparing, isNull);
       expect(t.waitingFor, isNull);
-      expect(t.queuedLabel, 'Queued', reason: 'a plain queue stays "Queued"');
+      expect(
+        t.queuedLabel(_en),
+        'Queued',
+        reason: 'a plain queue stays "Queued"',
+      );
       expect(t.tz, isNull);
       expect(t.steps, isEmpty);
       expect(t.action, isNull);

@@ -4,12 +4,16 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/features/crew/board.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -92,7 +96,7 @@ void main() {
         final plain = _makeTask(id: 'plain', state: 'queued', ts: _kNow - 5000);
         final cols = boardColumns([_entry(busy), _entry(plain)], _kNow);
         final labels = {
-          for (final c in cols[0].cards) c.task.id: c.task.queuedLabel,
+          for (final c in cols[0].cards) c.task.id: c.task.queuedLabel(_en),
         };
         expect(labels, {
           'task-busy': 'Queued · server busy',

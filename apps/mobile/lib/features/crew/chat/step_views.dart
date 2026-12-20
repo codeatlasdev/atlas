@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
 
@@ -29,6 +30,7 @@ class StepGroupsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
+    final l = context.l10n;
     if (groups.isEmpty) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -40,15 +42,19 @@ class StepGroupsView extends StatelessWidget {
             ),
             const SizedBox(width: Space.sm),
           ],
-          Text(
-            running
-                ? (startedAt != null
-                      ? 'Working · ${crewElapsed(startedAt!, DateTime.now())}'
-                      : 'Working…')
-                : 'Done',
-            style: Theme.of(context).textTheme.titleMedium!.copyWith(
-              color: running ? c.accent : c.muted,
-              fontWeight: FontWeight.w400,
+          Flexible(
+            child: Text(
+              running
+                  ? (startedAt != null
+                        ? l.mobile_crew_chat_steps_working_for(
+                            crewElapsed(startedAt!, DateTime.now()),
+                          )
+                        : l.mobile_crew_chat_steps_working)
+                  : l.mobile_crew_chat_steps_done,
+              style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                color: running ? c.accent : c.muted,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
         ],
@@ -70,12 +76,16 @@ class StepGroupsView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Space.sm),
-              Text(
-                startedAt != null
-                    ? 'Working · ${crewElapsed(startedAt!, DateTime.now())}'
-                    : 'Working…',
-                style: Theme.of(context).textTheme.titleMedium!
-                    .copyWith(color: c.accent, fontWeight: FontWeight.w400),
+              Flexible(
+                child: Text(
+                  startedAt != null
+                      ? l.mobile_crew_chat_steps_working_for(
+                          crewElapsed(startedAt!, DateTime.now()),
+                        )
+                      : l.mobile_crew_chat_steps_working,
+                  style: Theme.of(context).textTheme.titleMedium!
+                      .copyWith(color: c.accent, fontWeight: FontWeight.w400),
+                ),
               ),
             ],
           ),
@@ -116,7 +126,10 @@ class _StepGroupRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    final title = group.title ?? (running ? null : 'Steps');
+    final l = context.l10n;
+    final title =
+        group.title ??
+        (running ? null : l.mobile_crew_chat_steps_title_default);
 
     if (group.done) {
       // Finished group: '✓ Title · N steps', tap to expand.
@@ -132,8 +145,11 @@ class _StepGroupRow extends StatelessWidget {
                 Flexible(
                   child: Text(
                     title != null
-                        ? '$title · ${group.steps.length} step${group.steps.length == 1 ? '' : 's'}'
-                        : '${group.steps.length} step${group.steps.length == 1 ? '' : 's'}',
+                        ? l.mobile_crew_chat_steps_titled(
+                            title,
+                            l.mobile_crew_chat_steps_count(group.steps.length),
+                          )
+                        : l.mobile_crew_chat_steps_count(group.steps.length),
                     style: Theme.of(context).textTheme.bodySmall!
                         .copyWith(color: c.muted),
                     overflow: TextOverflow.ellipsis,
@@ -178,7 +194,7 @@ class _StepGroupRow extends StatelessWidget {
         ],
         if (earlier > 0) ...[
           Text(
-            '+$earlier earlier',
+            l.mobile_crew_chat_steps_earlier(earlier),
             style: Theme.of(context).textTheme.labelSmall!
                 .copyWith(color: c.muted, fontStyle: FontStyle.italic),
           ),

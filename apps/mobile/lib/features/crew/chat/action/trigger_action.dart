@@ -76,10 +76,13 @@ class AddTriggerAction extends StatelessWidget {
           const SizedBox(height: Space.sm),
         Row(
           children: [
-            WarnPillButton(label: 'Add', onPressed: busy ? null : onAdd),
+            WarnPillButton(
+              label: context.l10n.common_action_add,
+              onPressed: busy ? null : onAdd,
+            ),
             const SizedBox(width: Space.sm),
             OutlinePillButton(
-              label: 'Not now',
+              label: context.l10n.mobile_crew_chat_action_not_now,
               onPressed: busy ? null : onSkip,
             ),
           ],
@@ -91,17 +94,21 @@ class AddTriggerAction extends StatelessWidget {
 
 String _describeTriggerKind(BuildContext context, TriggerKind kind) =>
     switch (kind) {
-      ScheduleTrigger(:final cron) => 'Schedule: $cron',
+      ScheduleTrigger(:final cron) =>
+        context.l10n.mobile_crew_chat_trigger_schedule(cron),
       IntervalTrigger(:final everySecs) =>
-        'Every ${_formatInterval(everySecs)}',
-      WebhookTrigger() => 'Webhook',
+        context.l10n.mobile_crew_chat_trigger_every(_formatInterval(everySecs)),
+      WebhookTrigger() => context.l10n.mobile_crew_chat_trigger_webhook,
       GithubTrigger(:final repo, :final events) =>
-        'GitHub: $repo (${events.join(', ')})',
+        context.l10n.mobile_crew_chat_trigger_github(repo, events.join(', ')),
       FileTrigger(:final path, :final glob) =>
-        'File: $path${glob != null ? '/$glob' : ''}',
+        context.l10n.mobile_crew_chat_trigger_file(
+          '$path${glob != null ? '/$glob' : ''}',
+        ),
       CrewmateTrigger(:final fromCrewmate, :final on) =>
-        'After $fromCrewmate ($on)',
-      ServiceTrigger(:final service, :final on) => 'Service $service ($on)',
+        context.l10n.mobile_crew_chat_trigger_crewmate(fromCrewmate, on),
+      ServiceTrigger(:final service, :final on) =>
+        context.l10n.mobile_crew_chat_trigger_service(service, on),
       UnknownTrigger() => context.l10n.mobile_crew_unknown_update,
     };
 

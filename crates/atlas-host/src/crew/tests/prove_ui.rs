@@ -977,10 +977,11 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     let dir = tmp.path().join("hostd");
     let updates = json!([
         text_update(1, "/readonly"),
-        text_update(2, "/readonly /task Eyes"),
-        text_update(3, "/readonly which PRs are stuck"),
-        text_update(4, "/readonly /ui /task Eyes restyle it"),
-        text_update(5, "/ui /readonly /task Eyes restyle it again"),
+        text_update(2, "/readonly   "),
+        text_update(3, "/readonly /task Eyes"),
+        text_update(4, "/readonly which PRs are stuck"),
+        text_update(5, "/readonly /ui /task Eyes restyle it"),
+        text_update(6, "/ui /readonly /task Eyes restyle it again"),
     ]);
     let (base, _paths, sent) = fake_telegram(updates, PNG.to_vec(), PNG.len() as u64).await;
     let first = daemon(&dir).await;
@@ -989,11 +990,15 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     let client = daemon_with_telegram(&dir, &base).await;
-    wait_for("all five answers", || {
-        (sent.lock().len() >= 5).then_some(())
-    })
-    .await;
+    // Two /readonly hints, the /task hint for `/readonly /task Eyes` (a task command with no text: its own usage, as for
+    // `/ui /task Eyes`), and one confirmation each for the three tasks: every update was answered once.
+    wait_for("all six answers", || (sent.lock().len() >= 6).then_some(())).await;
     let texts = sent.lock().clone();
+    assert_eq!(
+        texts.iter().filter(|t| t.starts_with("Usage: /task")).count(),
+        1,
+        "the task command is told its own usage once: {texts:?}"
+    );
     assert_eq!(
         texts
             .iter()

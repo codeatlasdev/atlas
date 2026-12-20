@@ -161,7 +161,9 @@ void main() {
     await settle(t);
   });
 
-  testWidgets('a hostd from before the device says who and when only', (t) async {
+  testWidgets('a hostd from before the device says who and when only', (
+    t,
+  ) async {
     final server = await _open(t);
     server.pending = false;
     final by = {...(_done()['answered_by'] as Map)}..remove('device');

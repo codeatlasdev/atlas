@@ -683,7 +683,10 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                       Space.sm +
                           68 +
                           MediaQuery.paddingOf(context).bottom +
-                          _workingRow,
+                          _workingRow +
+                          ((people?.shared ?? false)
+                              ? presenceRowHeight(context)
+                              : 0),
                     ),
                     itemCount: shown.length,
                     itemBuilder: (_, i) {

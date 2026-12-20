@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/approval_answered.dart';
@@ -16,15 +18,17 @@ import 'package:atlas_mobile/core/protocol/crew_people.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/features/crew/chat/presence.dart';
 import 'package:atlas_mobile/features/crew/chat/presence_row.dart';
 import 'package:atlas_mobile/features/crew/chat/task_thread.dart';
+import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/run/attention_screen.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart'
-    show AttentionItem;
+    show AttentionItem, crewAttentionAllProvider;
 
 import 'support/golden_frame.dart';
 
@@ -446,6 +450,104 @@ void main() {
         expect(find.textContaining('· phone · Allowed'), findsOneWidget);
       },
     );
+  });
+
+  group('the room the thread keeps for who is here', () {
+    // The row sits over the end of the thread: the thread reserves its height, or the last card runs under it.
+    for (final scale in [1.0, 2.0, 3.1]) {
+      testWidgets('is at least the row\'s own height at text scale $scale', (
+        t,
+      ) async {
+        late BuildContext ctx;
+        await t.pumpWidget(
+          goldenFrame(
+            MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+              child: Builder(
+                builder: (c) {
+                  ctx = c;
+                  return const PresenceRow(
+                    others: [
+                      Here(
+                        id: 'm-bbbbbbbb',
+                        name: 'Luan Ribeiro',
+                        device: AnswerDevice.phone,
+                        typing: true,
+                      ),
+                    ],
+                    people: null,
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await t.pump();
+        expect(
+          presenceRowHeight(ctx),
+          greaterThanOrEqualTo(t.getSize(find.byType(PresenceRow)).height),
+        );
+      });
+    }
+  });
+
+  group('the Mine / Everyone filter at the largest text size', () {
+    for (final scale in [1.0, 1.7]) {
+      testWidgets('shows both words whole at text scale $scale', (t) async {
+        await t.binding.setSurfaceSize(const Size(393, 852));
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        final entry = AttentionEntry(
+          id: 'a',
+          kind: AttentionKind.card,
+          crewmateId: 'c1',
+          crewmateName: 'Pat',
+          taskId: 't-a',
+          since: 0,
+          ageS: 5,
+          answer: const AttentionAnswer(via: 'crewmate_action_answer'),
+          forMember: 'm-bbbbbbbb',
+        );
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              crewAttentionAllProvider.overrideWithValue((
+                items: [
+                  (device: _mac, readAt: DateTime(2026, 12, 20), entry: entry),
+                ],
+                loading: false,
+                error: null,
+              )),
+              crewPeopleProvider(_mac).overrideWith((ref) async => _people),
+            ],
+            child: MaterialApp(
+              theme: atlasTheme(),
+              builder: (c, child) => MediaQuery(
+                data: MediaQuery.of(c)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: const AttentionScreen(),
+            ),
+          ),
+        );
+        await t.pump();
+        await t.pump();
+        for (final word in ['Mine', 'Everyone']) {
+          final box = find.text(word);
+          expect(box, findsOneWidget);
+          // Whole: one word, one line (a word cut mid-letter by its control takes two).
+          expect(
+            t
+                .renderObject<RenderParagraph>(box)
+                .getBoxesForSelection(
+                  TextSelection(baseOffset: 0, extentOffset: word.length),
+                ),
+            hasLength(1),
+            reason: '$word was cut inside its control',
+          );
+        }
+      });
+    }
   });
 
   group('Needs you: Mine and Everyone', () {

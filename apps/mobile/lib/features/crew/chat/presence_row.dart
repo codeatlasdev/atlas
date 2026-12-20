@@ -2,6 +2,8 @@
 /// Drawn only when somebody else is here; a chat of one person never shows it.
 library;
 
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_people.dart';
@@ -32,6 +34,11 @@ String presenceLine(AppLocalizations l, List<Here> others, CrewPeople? people) {
       ? l.mobile_crew_people_typing_many(names[0], names.length - 1)
       : l.mobile_crew_people_here_many(names[0], names.length - 1);
 }
+
+/// The height [PresenceRow] takes at the reader's text size: reserved under the thread of a shared chat, so the row appears
+/// and goes away without the last message moving, and never covers its last line at the largest text size.
+double presenceRowHeight(BuildContext context) =>
+    max(22.0, MediaQuery.textScalerOf(context).scale(12) * 1.5) + Space.xs;
 
 class PresenceRow extends StatelessWidget {
   const PresenceRow({super.key, required this.others, required this.people});

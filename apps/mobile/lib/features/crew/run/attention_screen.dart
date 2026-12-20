@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/ui/text_scale.dart';
 import 'package:atlas_mobile/features/crew/people/people_provider.dart';
 import 'package:atlas_mobile/features/crew/run/attention_text.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
@@ -75,21 +76,49 @@ class _AttentionScreenState extends ConsumerState<AttentionScreen> {
               ),
               child: Semantics(
                 label: l10n.mobile_crew_people_filter_label,
-                child: SegmentedButton<AttentionScope>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: AttentionScope.mine,
-                      label: Text(l10n.mobile_crew_people_filter_mine),
-                    ),
-                    ButtonSegment(
-                      value: AttentionScope.everyone,
-                      label: Text(l10n.mobile_crew_people_filter_everyone),
-                    ),
-                  ],
-                  selected: {scope},
-                  onSelectionChanged: (s) => setState(() => _picked = s.first),
-                ),
+                // At the accessibility text sizes the two segments cannot share a row: a word breaks mid-letter
+                // ("Everyon" / "e"). Each choice then takes the row it needs.
+                child: isLargeText(context)
+                    ? Wrap(
+                        spacing: Space.sm,
+                        runSpacing: Space.xs,
+                        children: [
+                          for (final (value, label) in [
+                            (
+                              AttentionScope.mine,
+                              l10n.mobile_crew_people_filter_mine,
+                            ),
+                            (
+                              AttentionScope.everyone,
+                              l10n.mobile_crew_people_filter_everyone,
+                            ),
+                          ])
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: scope == value,
+                              onSelected: (_) =>
+                                  setState(() => _picked = value),
+                            ),
+                        ],
+                      )
+                    : SegmentedButton<AttentionScope>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: AttentionScope.mine,
+                            label: Text(l10n.mobile_crew_people_filter_mine),
+                          ),
+                          ButtonSegment(
+                            value: AttentionScope.everyone,
+                            label: Text(
+                              l10n.mobile_crew_people_filter_everyone,
+                            ),
+                          ),
+                        ],
+                        selected: {scope},
+                        onSelectionChanged: (s) =>
+                            setState(() => _picked = s.first),
+                      ),
               ),
             ),
           Expanded(

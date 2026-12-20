@@ -171,6 +171,10 @@ async fn with_no_first_mate_the_bot_asks_queues_nothing_and_offers_to_make_one()
     for id in [&ana, &bruno, &r.id] {
         assert!(tasks_of(&r, id).await.is_empty(), "queued before a choice");
     }
+    assert!(
+        !ask.body["text"].as_str().unwrap().contains("in a group"),
+        "the plain question talked of groups: {ask:?}"
+    );
 
     let pick = buttons(&ask).remove(1).1;
     r.tap(OWNER_CHAT, ask.message_id, &pick).await;
@@ -288,6 +292,32 @@ async fn choosing_a_first_mate_is_pushed_and_listed_for_the_phone_too() {
         .collect();
     assert_eq!(firsts.len(), 1, "{list}");
     assert_eq!(firsts[0]["id"], bruno.as_str());
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A chat belongs to no group, so when every crewmate is in one no mark can stop the question: the question says so and says what
+// stops it (a first mate for the crewmates in no group, or /task <name>); with one crewmate in no group it stays the plain one.
+#[tokio::test(flavor = "multi_thread")]
+async fn when_every_crewmate_is_in_a_group_the_question_says_how_to_stop_being_asked() {
+    let r = Rig::new(Hooks::new().done("ok").script()).await;
+    let ana = mate(&r, "Ana").await;
+    let g = group(&r, "Alpha").await;
+    put_in(&r, &ana, &g).await;
+    put_in(&r, &r.id, &g).await;
+
+    r.say_as(OWNER_CHAT, 80, "who takes this").await;
+    let ask = r.told(OWNER_CHAT, "Which crewmate").await;
+    let text = ask.body["text"].as_str().unwrap();
+    assert!(
+        text.contains("Every crewmate is in a group")
+            && text.contains("first mate of the crewmates in no group")
+            && text.contains("/task <name>"),
+        "{text}"
+    );
+    assert_eq!(buttons(&ask).len(), 2, "{ask:?}");
+    for id in [&ana, &r.id] {
+        assert!(tasks_of(&r, id).await.is_empty(), "queued before a choice");
+    }
     r.client.call("shutdown", json!({})).await.ok();
 }
 
@@ -554,6 +584,16 @@ async fn roles_decide_who_sends_and_who_chooses() {
     r.client.call("shutdown", json!({})).await.ok();
 }
 
+/// What the apps read of a `crewmate_list` entry, as the server wrote it: `first_mate` is there for the first mate and absent
+/// for the others.
+fn entry_of(c: &Value) -> Value {
+    let mut e = json!({"name": c["name"], "id": c["id"]});
+    if let Some(f) = c.get("first_mate") {
+        e["first_mate"] = f.clone();
+    }
+    e
+}
+
 // The shapes the apps read, from the real hostd: the list names the first mate and a send that must ask says who it can
 // ask (`testdata/crew/first_mate.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::first_mate`).
 #[tokio::test(flavor = "multi_thread")]
@@ -609,9 +649,7 @@ async fn the_replies_the_apps_read_for_the_first_mate() {
         (r.id.as_str(), "<pat>"),
     ];
     let value = json!({
-        "crewmate_list": names.iter().map(|(name, c)| strip(&json!({
-            "name": name, "id": c["id"], "first_mate": c["first_mate"],
-        }), &ids)).collect::<Vec<_>>(),
+        "crewmate_list": names.iter().map(|(_, c)| strip(&entry_of(c), &ids)).collect::<Vec<_>>(),
         "crewmate_set_first_mate": strip(&set, &ids),
         "crew_send_asks": strip(&json!({"code": ask["code"], "args": ask["args"]}), &ids),
         "crew_send": strip(&json!({

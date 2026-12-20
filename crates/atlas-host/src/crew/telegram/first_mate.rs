@@ -91,6 +91,7 @@ impl TelegramBridge {
             return;
         };
         let lang = self.lang();
+        let all = choices;
         let choices = &choices[..choices.len().min(MAX_BUTTONS)];
         self.held.lock().add(
             id.clone(),
@@ -101,10 +102,17 @@ impl TelegramBridge {
                 at: Instant::now(),
             },
         );
-        let text = match archived {
+        let mut text = match archived {
             Some(name) => t_in!(lang, "crew_telegram_which_crewmate_archived", name = name),
             None => t_in!(lang, "crew_telegram_which_crewmate"),
         };
+        // A chat belongs to no group: with every crewmate in one, no mark ever stops the question, so say what does.
+        if let Some(hub) = self.hub()
+            && all.iter().all(|c| hub.crew.store.group_of(&c.id).is_some())
+        {
+            text.push_str("\n\n");
+            text.push_str(&t_in!(lang, "crew_telegram_which_crewmate_grouped"));
+        }
         let rows: Vec<Vec<(String, String)>> = choices
             .iter()
             .enumerate()

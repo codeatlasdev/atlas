@@ -86,15 +86,15 @@
 	"crew_telegram_digest_title": "Resumo {name}: {from} a {until}",
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_error_unknown": "desconhecido",
-	"crew_telegram_first_mate_made": "{name} é o first mate agora. As mensagens que não citam um crewmate vão para {name}.",
+	"crew_telegram_first_mate_made": "{name} é o imediato agora. As mensagens que não citam um crewmate vão para {name}.",
 	"crew_telegram_input_allow_refused": "A entrada desta chamada é grande demais para ler neste chat, então ela não pode ser permitida aqui. Abra o Atlas Desktop ou o celular.",
 	"crew_telegram_input_too_large": "Entrada grande demais para mostrar aqui ({bytes} bytes, sha256 {digest}). Abra o Atlas Desktop ou o celular para lê-la; aqui só dá para negar.",
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",
 	"crew_telegram_linked_as": "Vinculado a {hostname} como {name}.",
-	"crew_telegram_make_first_mate": "Tornar {name} o first mate",
-	"crew_telegram_make_first_mate_offer": "Tornar {name} o first mate? As mensagens que não citam um crewmate vão para {name}.",
+	"crew_telegram_make_first_mate": "Tornar {name} o imediato",
+	"crew_telegram_make_first_mate_offer": "Tornar {name} o imediato? As mensagens que não citam um crewmate vão para {name}.",
 	"crew_telegram_member_joined": "{name} entrou em {server} como {role}",
 	"crew_telegram_more_held": "{text}\n\nE mais {others} do mesmo tipo, retidas pelo horário silencioso.",
 	"crew_telegram_more_in_window": [
@@ -144,5 +144,6 @@
 	"crew_telegram_ui_usage": "Uso: /ui <mensagem> ou /ui /task <nome-do-crewmate> <mensagem>",
 	"crew_telegram_unattended_retrying": "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",
 	"crew_telegram_which_crewmate": "Qual crewmate cuida disso? Escolha um, ou use /task <nome> <texto>",
-	"crew_telegram_which_crewmate_archived": "{name}, o first mate, foi arquivado. Qual crewmate cuida disso? Escolha um, ou use /task <nome> <texto>"
+	"crew_telegram_which_crewmate_archived": "{name}, o imediato, foi arquivado. Qual crewmate cuida disso? Escolha um, ou use /task <nome> <texto>",
+	"crew_telegram_which_crewmate_grouped": "Todo crewmate está em um grupo e um chat não tem grupo, então pergunto sempre. Para parar, tire um crewmate do grupo e faça dele o imediato dos crewmates sem grupo, ou escreva /task <nome> <texto>."
 }

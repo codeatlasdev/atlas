@@ -88,5 +88,6 @@
 	"crew_telegram_ui_usage": "Telegram reply to a bare /ui with no message: how to use it. The command names (/ui, /task) are what the user types and stay as they are.",
 	"crew_telegram_unattended_retrying": "What the Telegram card of a task that waited for allow_unattended_engines becomes after Retry is tapped.",
 	"crew_telegram_which_crewmate": "Telegram question for a message that names no crewmate when there are several and no first mate: it comes with a button per crewmate.",
-	"crew_telegram_which_crewmate_archived": "Telegram question for a message that names no crewmate when the first mate was archived since the owner was last told, with a button per crewmate; {name} is the archived first mate."
+	"crew_telegram_which_crewmate_archived": "Telegram question for a message that names no crewmate when the first mate was archived since the owner was last told, with a button per crewmate; {name} is the archived first mate.",
+	"crew_telegram_which_crewmate_grouped": "Second paragraph of the Telegram question 'which crewmate' when every crewmate is in a group: a chat has no group, so no mark stops the question; says what does. The command /task <name> is what the user types."
 }

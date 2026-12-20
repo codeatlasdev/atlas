@@ -1,12 +1,18 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The first mate lives on the crew server (#1259): the sidebar's hero and the menu read `first_mate` of `crewmate_list`, a choice
 // is `crewmate_set_first_mate`, and a pin this computer kept before is handed to the server once. Only the Tauri boundary is
 // fake: a crew server that keeps one mark per group (and one for the crewmates in no group) the way hostd does, and `old`, a
 // server from before the capability that knows nothing of it.
+// The real replies of hostd: the list names the first mate and omits the key on the others.
+const real = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/first_mate.json"), "utf8"),
+);
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 const group: Record<string, string | undefined> = { a: undefined, b: undefined, g1: "grp", g2: "grp" };
 let marks: Record<string, string> = {};
@@ -31,6 +37,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return [
 				{ host: "new", name: "New" },
 				{ host: "old", name: "Old" },
+				{ host: "fx", name: "Real" },
 			];
 		if (cmd !== "host_call") return undefined;
 		calls.push({ cmd: a.cmd, args: a.args });
@@ -39,9 +46,23 @@ tauriMock("@tauri-apps/api/core", () => ({
 			case "info":
 				return {
 					version: "1.5.0",
-					caps: key === "ssh:new" ? ["pty_attach_raw", "crewmate_status", "first_mate"] : ["pty_attach_raw"],
+					caps: key === "ssh:new" || key === "ssh:fx" ? ["pty_attach_raw", "crewmate_status", "first_mate"] : ["pty_attach_raw"],
 				};
 			case "crewmate_list":
+				if (key === "ssh:fx")
+					return {
+						crewmates: real.crewmate_list.map((c) => ({
+							role: "",
+							agent: "omp",
+							approval: "ask",
+							mode: "ask",
+							state: "idle",
+							queued: 0,
+							status: "active",
+							...c,
+						})),
+						paused: false,
+					};
 				return { crewmates: ["a", "b", "g1", "g2"].map((id) => entry(id, key)), paused: false };
 			case "crewmate_set_first_mate": {
 				if (refuse) throw new Error("only the owner can choose the first mate");
@@ -127,6 +148,23 @@ describe("the server decides who is the first mate", () => {
 		expect(sent("crewmate_set_first_mate")).toEqual([]);
 		expect(JSON.parse(localStorage.getItem("crew:favorite"))).toEqual({ "ssh:old": "b" });
 		expect(firstMate.is("ssh:old", "b")).toBe(true);
+	});
+});
+
+describe("the real reply of hostd", () => {
+	test("the crewmate the list marks is the first mate; the entries that omit the key are not", async () => {
+		await crew.refreshHost("ssh:fx");
+		expect(crew.servers.find((h) => h.key === "ssh:fx").firstMateCap).toBe(true);
+		expect(firstMate.is("ssh:fx", "<ana>")).toBe(true);
+		expect(firstMate.is("ssh:fx", "<bruno>")).toBe(false);
+		expect(firstMate.is("ssh:fx", "<pat>")).toBe(false);
+		expect(firstMate.hero.crewmate.name).toBe("Ana");
+	});
+
+	test("choosing the first mate again takes the mark off with the key the server expects", async () => {
+		await crew.refreshHost("ssh:fx");
+		await firstMate.toggle("ssh:fx", "<ana>");
+		expect(sent("crewmate_set_first_mate")[0].args).toEqual({ host: "ssh:fx", id: null, group: null });
 	});
 });
 

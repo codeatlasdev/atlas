@@ -144,5 +144,6 @@
 	"crew_telegram_ui_usage": "Usage: /ui <message>, or /ui /task <crewmate-name> <message>",
 	"crew_telegram_unattended_retrying": "Retrying: the task runs if the crew policy allows unattended engines now.",
 	"crew_telegram_which_crewmate": "Which crewmate takes this? Pick one, or use /task <name> <text>",
-	"crew_telegram_which_crewmate_archived": "{name}, the first mate, is archived. Which crewmate takes this? Pick one, or use /task <name> <text>"
+	"crew_telegram_which_crewmate_archived": "{name}, the first mate, is archived. Which crewmate takes this? Pick one, or use /task <name> <text>",
+	"crew_telegram_which_crewmate_grouped": "Every crewmate is in a group and a chat has none, so I ask every time. To stop it, take a crewmate out of its group and make it the first mate of the crewmates in no group, or write /task <name> <text>."
 }

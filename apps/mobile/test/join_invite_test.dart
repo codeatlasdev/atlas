@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +11,8 @@ import 'package:atlas_mobile/core/protocol/invite_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
+import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/invite/join_invite.dart';
 
 class FakeStorage extends MacStorage {
@@ -210,4 +213,84 @@ void main() {
     expect(n.read(joinInviteProvider(newer)).step, JoinStep.newer);
     expect(log, isEmpty);
   });
+
+  Future<void> show(WidgetTester t, ProviderContainer c, Locale locale) async {
+    // The fake server answers on real timers: read the invite in the real zone, then paint what it said.
+    await t.runAsync(() async {
+      c.listen(joinInviteProvider(link), (_, _) {});
+      await settle(c, (s) => s.step != JoinStep.loading);
+    });
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          theme: atlasTheme(),
+          locale: locale,
+          localizationsDelegates: atlasLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: JoinInviteScreen(link: link),
+        ),
+      ),
+    );
+    await t.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets(
+    'an ended invite is one statement and one next step, and an owner with no name is the owner of the server',
+    (t) async {
+      final c = rig(
+        FakeStorage(),
+        (_, _) => {
+          'ok': false,
+          'error': 'x',
+          'code': 'crew.invite.revoked',
+          'args': {'server': 'Ship'},
+        },
+        [],
+      );
+      addTearDown(c.dispose);
+      await show(t, c, const Locale('en'));
+      expect(find.text('This invite was revoked'), findsOneWidget);
+      expect(
+        find.text('Ask the owner of Ship for a new invite.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Owner'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'the ready screen names an owner who gave no name by the server, and says what the role cannot do in plain Portuguese',
+    (t) async {
+      final c = rig(
+        FakeStorage(),
+        (_, _) => {
+          'ok': true,
+          'data': {
+            ...preview,
+            'owner': {'name': 'Owner', 'named': false},
+            'cannot': ['rails', 'policy', 'bypass', 'secrets', 'budgets'],
+          },
+        },
+        [],
+      );
+      addTearDown(c.dispose);
+      await show(t, c, const Locale('pt'));
+      expect(
+        find.text('O dono de Ship convidou você como operador'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('• mudar o que os crewmates podem fazer por conta própria'),
+        findsOneWidget,
+      );
+      expect(find.text('• gerenciar segredos e orçamentos'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('rail|bypass|Owner', caseSensitive: false)),
+        findsNothing,
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 }

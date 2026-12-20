@@ -20,6 +20,13 @@
 	let { ob }: { ob: Onboarding } = $props();
 
 	const shownTarget = $derived(ob.sshTarget.trim() || "user@host");
+	/** The account the password is for: the part before `@`. A bare host has none, and a host is not an account. */
+	const sshUser = $derived(ob.sshTarget.trim().split("@").slice(0, -1).join("@"));
+	const passwordLabel = $derived(
+		sshUser
+			? m.crew_onboarding_connect_step_password_for({ user: sshUser })
+			: m.crew_onboarding_connect_step_method_password(),
+	);
 	const locked = $derived(ob.installRunning || ob.installDone);
 	const terminalCmd = $derived(
 		`atlas crew install ${shownTarget}${ob.identity ? ` --identity "${ob.identity}"` : ""}${ob.browsers ? " --browsers" : ""}`,
@@ -176,9 +183,9 @@
 				{:else}
 					<TextField
 						name="ssh-password"
-						label={m.crew_onboarding_connect_step_password_of({ user: shownTarget.split("@")[0] })}
+						label={passwordLabel}
 						hideLabel
-						placeholder={m.crew_onboarding_connect_step_password_of({ user: shownTarget.split("@")[0] })}
+						placeholder={passwordLabel}
 						type="password"
 						bind:value={ob.sshPassword}
 						disabled={locked}
@@ -377,7 +384,7 @@
 		box-sizing: border-box;
 		height: 40px;
 		padding: 0 12px;
-		border: 1px solid var(--ca-border-subtle);
+		border: 1px solid var(--ca-outline-subtle);
 		border-radius: 8px;
 		background: var(--ca-surface-sunken);
 		font-size: 13px;
@@ -413,7 +420,7 @@
 		align-items: center;
 		gap: 8px;
 		background: var(--ca-surface-sunken);
-		border: 1px solid var(--ca-border-subtle);
+		border: 1px solid var(--ca-outline-subtle);
 		border-radius: 8px;
 		padding: 8px 12px;
 		font-family: monospace;
@@ -476,7 +483,7 @@
 	.act {
 		padding: 6px 12px;
 		border-radius: 8px;
-		border: 1px solid var(--ca-border-subtle);
+		border: 1px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-base);
 		color: var(--ca-text-primary);
 		font-size: 13px;
@@ -549,7 +556,7 @@
 		gap: 6px;
 		padding: 10px;
 		border-radius: 10px;
-		border: 1px solid var(--ca-border-subtle);
+		border: 1px solid var(--ca-outline-subtle);
 		background: var(--ca-surface-base);
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 	}

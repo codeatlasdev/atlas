@@ -1,6 +1,7 @@
 import type { HandleClientError, ClientInit } from "@sveltejs/kit/hooks";
 import { messageOf } from "#lib/errors/report.ts";
-import { bootLocale } from "#lib/i18n/locale.svelte.ts";
+import { setLocale as setKitLocale } from "@codeatlasdev/ui";
+import { bootLocale, followLocale } from "#lib/i18n/locale.svelte.ts";
 import { blockFilePickers, openExternalLinks } from "#lib/nativeUi.ts";
 
 /**
@@ -18,7 +19,8 @@ export const handleError: HandleClientError = ({ error, kind }) => {
 
 /**
  * Before any page code runs: Atlas Lab (dev only) routes IPC of a plain browser tab to an agent instance, then the
- * display language is read, so the first render is already in it and nothing flashes English.
+ * display language is read, so the first render is already in it and nothing flashes English. The kit has its own
+ * catalog for the strings it owns and learns the language from here.
  */
 export const init: ClientInit = async () => {
 	openExternalLinks();
@@ -28,5 +30,6 @@ export const init: ClientInit = async () => {
 		const { installLabShim } = await import("#lib/debug/labShim.ts");
 		await installLabShim();
 	}
+	followLocale(setKitLocale);
 	await bootLocale();
 };

@@ -36,7 +36,7 @@ test("the copied message says who invites, where, what the role allows, the link
 	expect(text).toContain("Matheus invites you to Ship on Atlas as operator.");
 	// Written from the table's ability ids, with the app's own words for them.
 	expect(text).toContain("You can see crewmates, tasks and the audit, start and cancel tasks");
-	expect(text).toContain("You cannot manage secrets, change or raise a budget.");
+	expect(text).toContain("You cannot manage secrets and budgets.");
 	expect(text).toContain("https://atlas.codeatlas.com.br/join#node=ab&invite=ABCDEFGHJKMNPQRS&v=1");
 	expect(text).toContain("https://atlas.codeatlas.com.br/download/");
 	expect(text).not.toContain("atlas://");

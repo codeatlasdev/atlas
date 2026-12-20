@@ -69,6 +69,14 @@ async function render() {
 const button = (t, label) => [...t.querySelectorAll("button")].find((b) => b.textContent.trim() === label);
 
 describe("the organization memory card", () => {
+	// Regression (1.5.0-alpha.31): the search hit "Organization memory" (`crew-knowledge`) names a row that only the
+	// loading spinner rendered, so once the records were in, the link scrolled and flashed nothing.
+	test("the row a settings search hit names is on the loaded card, not only on the spinner", async () => {
+		const t = await render();
+		expect(t.querySelector('[data-testid="knowledge-record"]')).not.toBeNull();
+		expect(t.querySelector('[data-setting="crew-knowledge"]')).not.toBeNull();
+	});
+
 	test("opens on what waits for the owner, says who wrote each record and marks a stranger's", async () => {
 		const t = await render();
 		expect(t.textContent).toContain("Organization memory");

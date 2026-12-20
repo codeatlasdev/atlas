@@ -24,6 +24,7 @@ tauriMock("@tauri-apps/api/event", () => ({
 const toasts: string[] = [];
 await mockModule("@codeatlasdev/ui", () => ({
 	toast: { error: (t: string) => toasts.push(t), info() {}, success() {} },
+	setLocale() {},
 }));
 const realApi = await import("#lib/api.ts");
 await mockModule("#lib/api.ts", () => ({ ...realApi, errText: String }));

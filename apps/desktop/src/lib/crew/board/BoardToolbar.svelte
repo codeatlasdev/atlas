@@ -128,8 +128,8 @@
 	}
 
 	.crewmate-chip--on {
-		background: color-mix(in oklab, var(--ca-accent) 15%, transparent);
-		border-color: color-mix(in oklab, var(--ca-accent) 40%, transparent);
+		background: color-mix(in oklab, var(--ca-brand-main) 15%, transparent);
+		border-color: color-mix(in oklab, var(--ca-brand-main) 40%, transparent);
 		color: var(--ca-text-primary);
 	}
 
@@ -177,7 +177,7 @@
 	}
 
 	.seg-btn--on {
-		background: color-mix(in oklab, var(--ca-accent) 15%, transparent);
+		background: color-mix(in oklab, var(--ca-brand-main) 15%, transparent);
 		color: var(--ca-text-primary);
 	}
 

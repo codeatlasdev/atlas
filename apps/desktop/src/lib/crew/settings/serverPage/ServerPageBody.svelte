@@ -5,7 +5,7 @@
   shows what this computer last read with every control off, and says why once, above the section.
 -->
 <script lang="ts">
-	import { tick, untrack } from "svelte";
+	import { onDestroy, tick, untrack } from "svelte";
 	import { AppSettings, Alert, Button, EmptyState, Select } from "@codeatlasdev/ui";
 	import {
 		ArrowLeft,
@@ -118,22 +118,51 @@
 	const readable = $derived(online || seen[section] || fromStore(section));
 
 	// ─── deep link: reveal the row a search hit or a link names ───────────────────────────────────────────────────
+	// A card that reads its server first shows a "loading" row under the same id and then another element: the reveal
+	// follows the id for a few seconds, so what the person arrives at is the row that stays, not the one that went.
+	const REVEAL_FOR_MS = 4000;
 	let paneEl = $state<HTMLElement>();
+	let revealing: { off: () => void } | undefined;
+	const stopRevealing = () => revealing?.off();
+	// `crewNav.revealed()` clears the item, which re-runs this effect: the watch outlives the run and ends with its time
+	// or the next link (or the page).
 	$effect(() => {
 		const id = panel.item;
 		if (!id) return;
 		void section;
-		void (async () => {
-			await tick();
-			await new Promise((r) => requestAnimationFrame(r));
+		stopRevealing();
+		const shown = new WeakSet<Element>();
+		let watcher: MutationObserver | undefined;
+		let stop: ReturnType<typeof setTimeout> | undefined;
+		let gone = false;
+		revealing = {
+			off: () => {
+				gone = true;
+				watcher?.disconnect();
+				clearTimeout(stop);
+			},
+		};
+		const reveal = () => {
 			const row = paneEl?.querySelector<HTMLElement>(`[data-setting="${id}"]`);
-			crewNav.revealed();
-			if (!row) return;
+			if (!row || shown.has(row)) return;
+			shown.add(row);
 			row.scrollIntoView({ block: "center", behavior: "smooth" });
 			row.classList.add("flash");
 			setTimeout(() => row.classList.remove("flash"), 1500);
+		};
+		void (async () => {
+			await tick();
+			await new Promise((r) => requestAnimationFrame(r));
+			if (gone) return;
+			reveal();
+			crewNav.revealed();
+			if (!paneEl) return;
+			watcher = new MutationObserver(reveal);
+			watcher.observe(paneEl, { childList: true, subtree: true });
+			stop = setTimeout(() => watcher?.disconnect(), REVEAL_FOR_MS);
 		})();
 	});
+	onDestroy(stopRevealing);
 
 	function keydown(e: KeyboardEvent) {
 		if (e.key === "Escape" && !e.defaultPrevented) crewNav.closePanel();

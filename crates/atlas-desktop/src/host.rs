@@ -345,6 +345,14 @@ pub fn host_for_path(path: &str) -> String {
         .unwrap_or_else(|| LOCAL.into())
 }
 
+/// The machine a routing key (`ssh:user@box`, `iroh:<node>`) names: what a person reads in a sentence. The scheme is
+/// how this computer picks a transport, not a word of theirs.
+fn machine_of(host: &str) -> &str {
+    host.strip_prefix("ssh:")
+        .or_else(|| host.strip_prefix("iroh:"))
+        .unwrap_or(host)
+}
+
 impl HostHub {
     /// Connected client for `host`; the local one is waited for (startup), remote
     /// ones are connected on demand.
@@ -366,18 +374,20 @@ impl HostHub {
                     return Ok(c);
                 }
                 if let Some(why) = self.remote_errors.lock().get(host) {
+                    let machine = machine_of(host);
                     return Err(HostFail::coded(
                         REMOTE_UNREACHABLE,
-                        json!({"host": host, "why": why}),
-                        format!("{host} is not reachable: {why}"),
+                        json!({"host": machine, "why": why}),
+                        format!("{machine} is not reachable: {why}"),
                     ));
                 }
                 let pending = self.connecting.lock().contains(host);
                 if !pending || tokio::time::timeout_at(deadline, woken).await.is_err() {
+                    let machine = machine_of(host);
                     return Err(HostFail::coded(
                         REMOTE_CONNECTING,
-                        json!({"host": host}),
-                        format!("{host} is still connecting; try again in a few seconds"),
+                        json!({"host": machine}),
+                        format!("{machine} is still connecting; try again in a few seconds"),
                     ));
                 }
             }
@@ -1604,6 +1614,12 @@ mod tests {
         let v = serde_json::to_value(err).unwrap();
         assert_eq!(v["code"], REMOTE_UNREACHABLE, "{v}");
         assert_eq!(v["args"]["why"], "connection refused", "{v}");
+        // The sentence names the machine, not the routing key the registry files it under.
+        assert_eq!(v["args"]["host"], "box", "{v}");
+        assert_eq!(
+            v["message"], "box is not reachable: connection refused",
+            "{v}"
+        );
     }
 
     #[tokio::test]

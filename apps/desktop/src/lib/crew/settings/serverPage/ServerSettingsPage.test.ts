@@ -9,6 +9,8 @@ import people from "../../../../../../../testdata/crew/member_list_people.json" 
 // another server's values would show them.
 type Call = { cmd: string; host?: string; args: Record<string, unknown> };
 const calls: Call[] = [];
+/** How long a server takes to answer `info` (an ssh round trip), for the test of a row that loads after the page opened. */
+let infoDelay = 0;
 // What `member_list` answers: nothing readable (an older server) until a test says who is asking.
 let memberList: unknown = {};
 const A = "ssh:atlas-crew@north";
@@ -24,6 +26,9 @@ tauriMock("@tauri-apps/api/core", () => ({
 		const args = a.args ?? {};
 		const host = args.host as string | undefined;
 		calls.push({ cmd: a.cmd, host, args });
+		if (a.cmd === "info") {
+			if (infoDelay) await new Promise((r) => setTimeout(r, infoDelay));
+		}
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
 		if (a.cmd === "member_list") return memberList;
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
@@ -55,6 +60,7 @@ kit.toast.error = (m: string) => toasts.push(m);
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Page } = await import("./ServerSettingsPage.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { forgetRoles } = await import("#lib/crew/people/people.svelte.ts");
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { updates } = await import("#lib/stores/updates.svelte.ts");
 const { ask } = await import("#lib/stores/ask.svelte.ts");
@@ -79,6 +85,7 @@ beforeEach(() => {
 	updates.info = { app: { version: "1.5.0-alpha.28" }, cli: {} };
 });
 afterEach(() => {
+	forgetRoles();
 	// A read of a server that failed schedules its own retry on the store: it must not outlive the file.
 	crew.dispose();
 	memberList = {};
@@ -86,6 +93,7 @@ afterEach(() => {
 	done = undefined;
 	crewNav.closePanel();
 	calls.length = 0;
+	infoDelay = 0;
 	toasts.length = 0;
 	ask.current = null;
 	document.body.innerHTML = "";
@@ -265,6 +273,37 @@ test("a deep link to a row opens its section and flashes the row once", async ()
 	expect(row).not.toBeNull();
 	expect(row.classList.contains("flash")).toBe(true);
 	expect(crewNav.panel.item).toBeUndefined();
+});
+
+// Regression (1.5.0-alpha.31): a search hit on a row whose card reads the server first (digest, organization memory,
+// budgets) flashed the "loading" row, which the loaded row then replaced: the person arrived and saw nothing marked.
+test("a deep link to a row that is still loading flashes the row that replaces it", async () => {
+	infoDelay = 400;
+	crewNav.openSettings({ hostKey: A, section: "notifications", item: "crew-digest" });
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() =>
+		mount(Page, {
+			target,
+			props: {
+				get panel() {
+					return crewNav.panel;
+				},
+			},
+		}),
+	);
+	done = () => unmount(app);
+	const first = () => target.querySelector('[data-setting="crew-digest"]');
+	// The row is on screen from the first frame, as the "loading" one.
+	for (let i = 0; i < 10 && !first(); i++) await tick();
+	const loading = first();
+	expect(loading).not.toBeNull();
+	// The server answers later than the page opened: the loaded row is another element.
+	await new Promise((r) => setTimeout(r, 700));
+	await settle();
+	const loaded = first();
+	expect(loaded).not.toBe(loading);
+	expect(loaded.classList.contains("flash")).toBe(true);
 });
 
 test("Overview's pause acts on this server only and says so; a paused server offers Resume this server", async () => {

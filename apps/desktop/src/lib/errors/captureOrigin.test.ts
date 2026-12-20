@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
+import { until } from "../../../test/until.ts";
 
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -28,7 +29,8 @@ test("window error and unhandled rejection reach the toast with different titles
 		const rejection = new Event("unhandledrejection");
 		rejection.reason = new Error("e2e: rejected promise");
 		window.dispatchEvent(rejection);
-		await new Promise((r) => setTimeout(r, 20));
+		// `capture` awaits the fingerprint and the version before it toasts: wait for both toasts, not for a guessed 20 ms.
+		await until(() => errors.toasts.length === 2, "both errors reach a toast");
 	} finally {
 		stop();
 	}

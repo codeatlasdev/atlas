@@ -25,7 +25,7 @@
 	import { connectedIntegrationIds } from "#lib/crew/integrations.ts";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { crewServerLabel } from "#lib/crew/sshTarget.ts";
-	import { pauseTargets, togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
+	import { pauseSwitch, togglePauseAll } from "#lib/crew/workspace/actions.svelte.ts";
 	import { newGroup } from "#lib/crew/org/groupActions.svelte.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import CrewFlag from "#lib/crew/CrewFlag.svelte";
@@ -57,12 +57,9 @@
 			? m.crew_workspace_sidebar_footer_servers_count({ count: remoteServers.length })
 			: (remoteServers[0]?.name ?? ""),
 	);
-	/** How many servers the kill switch acts on now: the paused ones when resuming, else every one that answers. */
-	const switchCount = $derived(
-		paused
-			? crew.servers.filter((h) => h.paused === true).length
-			: pauseTargets().filter((h) => !h.paused).length,
-	);
+	/** What the kill switch acts on now: the servers this person may pause or resume, not every one that answers. */
+	const sw = $derived(pauseSwitch());
+	const switchCount = $derived(sw.targets.length);
 	const canNewGroup = $derived(remoteServers.some((h) => crew.connOf(h) === "ok"));
 
 	const statusText = (h: (typeof remoteServers)[number]) => {
@@ -131,7 +128,7 @@
 						{m.crew_workspace_sidebar_new_group_ellipsis()}
 					</DropdownMenuItem>
 				{/if}
-				<DropdownMenuItem onclick={() => void togglePauseAll()}>
+				<DropdownMenuItem disabled={switchCount === 0} onclick={() => void togglePauseAll()}>
 					{#snippet icon()}
 						{#if paused}<Play size={13} />{:else}<Pause size={13} />{/if}
 					{/snippet}
@@ -143,6 +140,9 @@
 						{paused
 							? m.crew_workspace_sidebar_footer_resume_all()
 							: m.crew_workspace_sidebar_footer_pause_all()}
+					{/if}
+					{#if switchCount === 0}
+						<span class="integration-status">{m.crew_workspace_sidebar_footer_pause_owner_only()}</span>
 					{/if}
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />

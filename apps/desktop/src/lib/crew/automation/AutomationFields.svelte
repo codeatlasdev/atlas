@@ -688,7 +688,7 @@
 
 	.cron-input:focus,
 	.text-input:focus {
-		border-color: var(--ca-action-focus);
+		border-color: var(--ca-focus-ring);
 	}
 
 	.cron-input {

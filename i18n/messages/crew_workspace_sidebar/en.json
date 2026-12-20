@@ -8,6 +8,7 @@
 	"crew_workspace_sidebar_footer_manage": "Manage",
 	"crew_workspace_sidebar_footer_pause_all": "Pause all",
 	"crew_workspace_sidebar_footer_pause_all_servers": "Pause all servers ({count})",
+	"crew_workspace_sidebar_footer_pause_owner_only": "Only an owner can pause",
 	"crew_workspace_sidebar_footer_paused": "Paused",
 	"crew_workspace_sidebar_footer_resume_all": "Resume all",
 	"crew_workspace_sidebar_footer_resume_all_servers": "Resume all servers ({count})",

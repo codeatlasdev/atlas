@@ -112,7 +112,12 @@
 				<p class="warn" role="alert">{m.crew_knowledge_policy_error({ error: data.policy.error })}</p>
 			{/if}
 
-			<div class="tabs" role="tablist" aria-label={m.crew_knowledge_tabs_label()}>
+			<div
+				class="tabs"
+				data-setting="crew-knowledge"
+				role="tablist"
+				aria-label={m.crew_knowledge_tabs_label()}
+			>
 				{#each STATUSES as s (s)}
 					<button
 						type="button"
@@ -289,6 +294,16 @@
 		gap: 4px;
 		padding: 8px 12px 0;
 		flex-wrap: wrap;
+	}
+	/* A search hit on the card lands on its first row, which flashes like a Row does (settings/Row.svelte). */
+	.tabs:global(.flash) {
+		animation: flash 1.4s ease-out;
+	}
+	@keyframes flash {
+		0%,
+		40% {
+			background: color-mix(in oklab, var(--ca-brand-main) 14%, transparent);
+		}
 	}
 	.tab {
 		border: 0;

@@ -68,7 +68,7 @@
 		box-sizing: border-box;
 	}
 	.action-input:focus {
-		border-color: var(--ca-outline-primary);
+		border-color: var(--ca-brand-main);
 	}
 	.action-btns {
 		display: flex;

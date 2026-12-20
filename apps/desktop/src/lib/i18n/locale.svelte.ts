@@ -82,6 +82,17 @@ export function syncDocumentLocale(): () => void {
 }
 
 /**
+ * Call `fn(language)` now and after every change of the language; returns the stop function. For what has its own
+ * language state and must learn ours: the UI kit's strings ("(optional)", the calendar, pagination). The entry wires
+ * it (`hooks.client.ts`), because this module is read by every message and must not pull the kit's whole entry in.
+ */
+export function followLocale(fn: (locale: Locale) => void): () => void {
+	return $effect.root(() => {
+		$effect(() => fn(store.locale));
+	});
+}
+
+/**
  * Before the first render: ask Rust which language to use, follow later changes (a switch in another window), and keep
  * `<html lang>` in step. Without the command (a plain browser tab, no Tauri) the base language stays. With Tauri
  * present, a failure is logged: the app still opens, in English.

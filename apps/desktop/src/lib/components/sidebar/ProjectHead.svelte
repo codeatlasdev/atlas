@@ -140,7 +140,7 @@
 		box-shadow: inset 2px 0 0 var(--c);
 	}
 	.project:focus-visible {
-		box-shadow: 0 0 0 2px var(--ca-action-focus);
+		box-shadow: 0 0 0 2px var(--ca-focus-ring);
 	}
 	.project.unread .pname {
 		font-weight: 750;

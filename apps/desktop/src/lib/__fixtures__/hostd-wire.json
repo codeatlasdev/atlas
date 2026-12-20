@@ -112,17 +112,17 @@
 		{
 			"code": "hostd.remote_unreachable",
 			"args": {
-				"host": "ssh:box",
+				"host": "box",
 				"why": "connection refused"
 			},
-			"message": "ssh:box is not reachable: connection refused"
+			"message": "box is not reachable: connection refused"
 		},
 		{
 			"code": "hostd.remote_connecting",
 			"args": {
-				"host": "ssh:other"
+				"host": "other"
 			},
-			"message": "ssh:other is still connecting; try again in a few seconds"
+			"message": "other is still connecting; try again in a few seconds"
 		},
 		"no such file"
 	]

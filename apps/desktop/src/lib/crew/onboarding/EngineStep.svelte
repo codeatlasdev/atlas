@@ -63,7 +63,7 @@
 		gap: 14px;
 		padding: 14px 16px;
 		background: var(--ca-surface-base);
-		border: 1.5px solid var(--ca-border-subtle);
+		border: 1.5px solid var(--ca-outline-subtle);
 		border-radius: 10px;
 		cursor: pointer;
 		text-align: left;

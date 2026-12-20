@@ -22,6 +22,7 @@
 	"crew_join_error_unreachable_body": "Body of the unreachable error.",
 	"crew_join_error_unreachable_title": "Title when the server does not answer while joining.",
 	"crew_join_field_input": "Label of the field where the pairing link or the six digits are pasted.",
+	"crew_join_field_input_placeholder": "Example inside the empty field Pairing link or code of Add crew server, Join: the invite link, then the invite code",
 	"crew_join_field_name": "Label of the optional field that names the joined crew server.",
 	"crew_join_field_name_hint": "Hint under the name field of the join form.",
 	"crew_join_field_server": "Label of the field for the crew server's ID, shown when only the six-digit code was typed.",

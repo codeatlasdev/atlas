@@ -69,11 +69,22 @@
 	 * crewmate that runs several at once, and a task whose run ended at the call (suspended: nothing runs, so it is no
 	 * crewmate's `running_task`) alike.
 	 */
-	const approval = $derived(
+	const held = $derived(
 		crewmate.pending_approval?.pane_key === `crew:${crewmate.id}:${t.id}`
 			? crewmate.pending_approval
 			: undefined,
 	);
+	/**
+	 * The call is decided: the run events say so (`approval_resolved`), or it was answered from this view. The crewmate
+	 * record still carries it a round trip later, and nothing may wait for an OK that was given.
+	 */
+	const decided = $derived(
+		!!held &&
+			(!!chat.answeredReqs[held.req] ||
+				!!crew.runs[t.id]?.approvals.some((a) => a.req === held.req && a.decision !== undefined)),
+	);
+	/** The prompt stays for a call answered here (it says what was answered, and by whom); the run's row says the rest. */
+	const approval = $derived(held && (!decided || chat.answeredReqs[held.req]) ? held : undefined);
 	/** What the owner sent with the prompt (under it) and what the agent captured (under its reply, or on its card). */
 	const ownerImages = $derived((t.attachments ?? []).filter((a) => a.source !== "agent"));
 	const agentImages = $derived((t.attachments ?? []).filter((a) => a.source === "agent"));
@@ -124,7 +135,7 @@
 	const line = $derived(
 		workingLine({
 			run,
-			heldTool: approval?.tool_name,
+			heldTool: decided ? undefined : approval?.tool_name,
 			asking,
 			step: t.steps?.at(-1)?.text,
 			stepAt: t.steps?.at(-1)?.ts,

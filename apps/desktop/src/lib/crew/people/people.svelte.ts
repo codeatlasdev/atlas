@@ -17,6 +17,11 @@ const roles = $state<Record<string, RoleId>>({});
 /** The role of this computer's person on `hostKey`; `undefined` until read (nothing is limited until then: hostd decides). */
 export const roleOn = (hostKey: string): RoleId | undefined => roles[hostKey];
 
+/** Forget every role read (a test that read one must not leave it to the next file: the store is process-wide). */
+export function forgetRoles(): void {
+	for (const k of Object.keys(roles)) delete roles[k];
+}
+
 /**
  * Why a setting only the owner changes is off for this person on `hostKey`, or `null` when it is theirs (the owner, or a
  * role not read yet: hostd refuses what is not allowed, and says why).

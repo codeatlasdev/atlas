@@ -101,7 +101,7 @@
 		gap: 8px 12px;
 		padding: 12px 16px 20px;
 		color: var(--ca-text-primary);
-		background: color-mix(in oklab, var(--ca-surface) 94%, transparent);
+		background: color-mix(in oklab, var(--ca-surface-base) 94%, transparent);
 	}
 	.backdrop {
 		position: absolute;

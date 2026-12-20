@@ -57,7 +57,6 @@
 	"settings_agents_crew_pause_hint_paused": "Nothing runs on this server: queued tasks wait and automations are skipped.",
 	"settings_agents_crew_pause_hint_running": "Cancels every running task on this server and holds its queues until you resume. Other servers keep running.",
 	"settings_agents_crew_pause_label": "Pause crew",
-	"settings_agents_crew_phones_empty": "None yet",
 	"settings_agents_crew_remove_confirm": "Remove \"{name}\"? Crewmates on this server will stop being managed from here.",
 	"settings_agents_crew_remove_hint": "Stops managing crewmates on this server.",
 	"settings_agents_crew_remove_server": "Remove from this computer",

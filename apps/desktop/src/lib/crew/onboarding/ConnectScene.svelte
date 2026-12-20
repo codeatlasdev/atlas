@@ -238,7 +238,7 @@
 	}
 
 	.packet .halo {
-		fill: var(--ob-glow, color-mix(in srgb, var(--ca-accent) 30%, transparent));
+		fill: var(--ob-glow, color-mix(in srgb, var(--ca-brand-main) 30%, transparent));
 	}
 
 	.packet .g {

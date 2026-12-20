@@ -14,8 +14,8 @@ String canSentence(AppLocalizations l, Iterable<String> ids) {
 }
 
 String cannotSentence(AppLocalizations l, Iterable<String> ids) {
-  final p = abilityPhrases(l, ids);
-  return p.isEmpty ? '' : l.mobile_crew_invite_cannot_sentence(p.join('; '));
+  final p = cannotPhrases(l, ids);
+  return p.isEmpty ? '' : l.mobile_crew_invite_cannot_sentence(orList(l, p));
 }
 
 /// What the owner sends along with the link: who invites, to which server, what the role allows, the link, and where to

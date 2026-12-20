@@ -689,7 +689,7 @@
 		border-radius: 50%;
 		border: 0;
 		background: var(--crew, var(--ca-brand-main));
-		color: var(--ca-text-on-brand);
+		color: var(--ca-brand-contrast);
 		display: flex;
 		align-items: center;
 		justify-content: center;

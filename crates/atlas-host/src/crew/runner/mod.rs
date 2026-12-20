@@ -828,7 +828,7 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, task: Task) {
 async fn run_task(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     // A task from GitHub answers there from the start, so a failure before the agent even runs
     // (project checkout, GitHub login) still edits a comment instead of leaving the issue silent.
-    reporting::start(hub, &crewmate.id, &mut task).await;
+    reporting::start(hub, crewmate, &mut task).await;
     // The agent a live upgrade left running for this task (`handoff`) has been admitted, checked out and started already:
     // only its run is taken up.
     if let Some(agent) = hub.crew.handoff.take_adopted(&task.id) {

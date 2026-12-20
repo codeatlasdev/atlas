@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use atlas_i18n::t_in;
 use tokio::time::Instant;
 
 use super::GithubApi;
@@ -24,17 +25,27 @@ const MAX_RESULT_CHARS: usize = 20_000;
 const MAX_STEPS: usize = 15;
 const MAX_STEP_CHARS: usize = 100;
 
+/// The language of the words Atlas writes in the comment: the project's own (`language` of its
+/// `.atlas/crew.yaml`), not the server's, because the project's readers read it. A tag we have no
+/// catalog for, and a project that says nothing, read English.
+pub(crate) fn comment_language(tag: Option<&str>) -> &'static str {
+    tag.and_then(atlas_core::lang::closest)
+        .unwrap_or(atlas_core::lang::DEFAULT)
+}
+
 pub(crate) struct Reporter {
     api: Arc<dyn GithubApi>,
+    lang: &'static str,
     origin: GithubOrigin,
     comment_id: Option<u64>,
     last_edit: Option<Instant>,
 }
 
 impl Reporter {
-    pub(crate) fn new(api: Arc<dyn GithubApi>, origin: GithubOrigin) -> Self {
+    pub(crate) fn new(api: Arc<dyn GithubApi>, origin: GithubOrigin, lang: &'static str) -> Self {
         Self {
             comment_id: origin.reply_comment_id,
+            lang,
             api,
             origin,
             last_edit: None,
@@ -52,10 +63,22 @@ impl Reporter {
     /// Post "Working on it" (or take over the comment a previous run of this task already posted).
     /// `None` when there is nowhere to write or GitHub refused.
     pub(crate) async fn start(&mut self) -> Option<u64> {
-        // i18n-ignore: a GitHub comment is public and read by the whole repo, not by this server's owner; it stays English
-        self.write(&render("Working on it.", &[], None)).await;
+        self.write_working(&[]).await;
         self.last_edit = Some(Instant::now());
         self.comment_id
+    }
+
+    /// The project's language, learned after the comment was posted (the profile is read from the
+    /// checkout, which a first task has not made yet when it starts). A comment already out is
+    /// worded again in it; the same language again does nothing.
+    pub(crate) async fn set_language(&mut self, lang: &'static str) {
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        if self.comment_id.is_some() {
+            self.write_working(&[]).await;
+        }
     }
 
     /// The steps so far. Edited at most once per [`PROGRESS_INTERVAL`]; a skipped call loses
@@ -68,8 +91,13 @@ impl Reporter {
             return;
         }
         self.last_edit = Some(Instant::now());
-        // i18n-ignore: a GitHub comment is public and read by the whole repo; it stays English
-        self.write(&render("Working on it.", steps, None)).await;
+        self.write_working(steps).await;
+    }
+
+    async fn write_working(&mut self, steps: &[Step]) {
+        let head = t_in!(self.lang, "crew_github_reply_working");
+        self.write(&render(self.lang, &head, steps, None, false))
+            .await;
     }
 
     /// The task is done: the result and, when the work is on a branch with a PR, its link.
@@ -85,17 +113,31 @@ impl Reporter {
                 .flatten(),
             None => None,
         };
-        // i18n-ignore: a GitHub comment is public and read by the whole repo; it stays English
-        let head = format!("Done.\n\n{}", clip(result.trim(), MAX_RESULT_CHARS));
-        self.write(&render(&head, steps, pr.as_ref().map(|p| p.url.as_str())))
+        let head = format!(
+            "{}\n\n{}",
+            t_in!(self.lang, "crew_github_reply_done"),
+            clip(result.trim(), MAX_RESULT_CHARS)
+        );
+        let url = pr.as_ref().map(|p| p.url.as_str());
+        self.write(&render(self.lang, &head, steps, url, true))
             .await;
     }
 
-    /// The task failed.
+    /// The task failed. `error` is the engine's or the agent's own text and goes as it is.
     pub(crate) async fn finish_err(&mut self, error: &str) {
-        // i18n-ignore: a GitHub comment is public and read by the whole repo; it stays English
-        let head = format!("Failed: {}", clip(error.trim(), MAX_RESULT_CHARS));
-        self.write(&render(&head, &[], None)).await;
+        let head = t_in!(
+            self.lang,
+            "crew_github_reply_failed",
+            error = clip(error.trim(), MAX_RESULT_CHARS)
+        );
+        self.write(&render(self.lang, &head, &[], None, false))
+            .await;
+    }
+
+    /// The owner cancelled the task.
+    pub(crate) async fn finish_cancelled(&mut self) {
+        let why = t_in!(self.lang, "crew_github_reply_cancelled");
+        self.finish_err(&why).await;
     }
 
     /// Edit our comment, or post it when there is none yet (the first post failed, or this is the
@@ -125,21 +167,24 @@ impl Reporter {
     }
 }
 
-fn render(head: &str, steps: &[Step], pr_url: Option<&str>) -> String {
+/// `done`: the task is over, so every step of the checklist is checked; else the last one is in progress.
+fn render(lang: &str, head: &str, steps: &[Step], pr_url: Option<&str>, done: bool) -> String {
     let mut out = format!("{REPLY_MARKER}\n{head}\n");
     if let Some(url) = pr_url {
-        // i18n-ignore: a GitHub comment is public and read by the whole repo; it stays English
-        out.push_str(&format!("\nPull request: {url}\n"));
+        out.push_str(&format!(
+            "\n{}\n",
+            t_in!(lang, "crew_github_reply_pull_request", url = url)
+        ));
     }
     if !steps.is_empty() {
         out.push('\n');
         let skipped = steps.len().saturating_sub(MAX_STEPS);
         for (i, s) in steps.iter().enumerate().skip(skipped) {
             // The last step of a running task is the one in progress.
-            let done = head.starts_with("Done") || i + 1 < steps.len();
+            let checked = done || i + 1 < steps.len();
             out.push_str(&format!(
                 "- [{}] {}\n",
-                if done { "x" } else { " " },
+                if checked { "x" } else { " " },
                 plain(&s.text)
             ));
         }

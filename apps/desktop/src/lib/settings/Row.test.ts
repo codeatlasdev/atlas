@@ -73,3 +73,21 @@ test("the control is centred on the row's text block, not on the first line", ()
 	expect(rule(".main")).toMatch(/align-items:\s*center/);
 	expect(rule(".control")).toMatch(/align-items:\s*center/);
 });
+
+// Incident (People at 900 px, kit audit `label-measure`): a label such as "Mode for new crewmates" got a 16-character column
+// because the control kept its width and the text took what was left. The text group now has a basis of 24ch and the row
+// wraps, so the control drops under the text instead of squeezing it. A stacked row is a column: there a basis of 24ch would
+// be a HEIGHT (a 24ch-tall blank block above every member of the People list), so a stacked row neither wraps nor sizes it.
+test("a row wraps its control under the text before the label gets a column narrower than 20ch", () => {
+	expect(rule(".main")).toMatch(/flex-wrap:\s*wrap/);
+	const basis = /flex:\s*1\s+1\s+(\d+)ch/.exec(rule(".ident"));
+	expect(Number(basis?.[1])).toBeGreaterThanOrEqual(20);
+	expect(rule(".control")).toMatch(/margin-left:\s*auto/);
+});
+
+test("a stacked row is a plain column: no wrapping and no flex basis on the text group, which would be a height", () => {
+	expect(rule(".stack .main")).toMatch(/flex-direction:\s*column/);
+	expect(rule(".stack .main")).toMatch(/flex-wrap:\s*nowrap/);
+	expect(rule(".stack .ident")).toMatch(/flex:\s*none/);
+	expect(rule(".stack .control")).toMatch(/margin-left:\s*0/);
+});

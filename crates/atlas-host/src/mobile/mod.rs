@@ -832,8 +832,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewRecruitTurn { .. } => Scope::Act,
         C::CrewServers {} => Scope::Read,
         // The people of a crew server are read on the owner's phone and changed at the computer: a phone that could add a
-        // member could hand out the reach it has (#1254).
-        C::MemberList {} => Scope::Read,
+        // member could hand out the reach it has (#1254). Leaving and giving back a device of one's own only narrow (#1314):
+        // hostd checks the device is the caller's.
+        C::MemberList {} | C::MemberLeave {} | C::MemberDeviceRevoke { .. } => Scope::Read,
         // The owner's phone invites through its share sheet (#1313); `members` is still the owner's ability, so a member's
         // device with `act` is refused by the role, not by this scope.
         C::InviteCreate { .. } | C::InviteList {} | C::InviteRenew { .. } | C::InviteRevoke { .. } => {
@@ -980,6 +981,15 @@ impl Mobile {
             }
         }
         self.touch(node);
+    }
+
+    /// A device seen at `at`, for a test that needs a last-active time it cannot wait for (the members tests are unix-only).
+    #[cfg(all(test, unix))]
+    pub(crate) fn mark_seen(&self, node: &str, at: u64) {
+        let mut all = self.devices.lock();
+        if let Some(d) = all.iter_mut().find(|d| d.node_id == node) {
+            d.last_seen = Some(at);
+        }
     }
 
     /// Remember that the phone was here now (a connection opened or closed). Informational: a failed save is

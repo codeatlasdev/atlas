@@ -1,11 +1,15 @@
 //! `member_list`, `member_add`, `member_set`, `member_remove` and `member_assign` (#1254): the owner's commands on the people of
-//! a crew server. Every one of them needs `Ability::Members` (the owner), which [`super::authorize`] already decided; the
+//! a crew server. The changing ones need `Ability::Members` (the owner), which [`super::authorize`] already decided; the
 //! owner is also the only one who can reach them from a phone's own request path (`mobile::required_scope` refuses the
 //! changing ones outright).
+//!
+//! The People screen (#1314) adds what every member may do about themselves: `member_list` (the owner sees everyone's devices,
+//! a member the people and only their own devices), `member_leave` and `member_device_revoke` (their own devices only). Those
+//! three are decided here, by who the connection's origin is, because the ability table only knows roles.
 
 use serde_json::{Value, json};
 
-use super::{Member, NOT_FOUND, OWNER, OWNER_FIXED, Role, abilities_view, roles_view};
+use super::{Ability, Member, NOT_FOUND, OWNER, OWNER_FIXED, Role, abilities_view, roles_view};
 use crate::crew::actor::Actor;
 use crate::crew::now_s;
 use crate::crew::store::GithubUser;
@@ -22,7 +26,9 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
-        HostCmd::MemberList {} => Ok(list(hub)),
+        HostCmd::MemberList {} => Ok(list(hub, origin)),
+        HostCmd::MemberLeave {} => leave(hub, origin),
+        HostCmd::MemberDeviceRevoke { node_id } => revoke_device(hub, &node_id, origin),
         HostCmd::MemberAdd { name, role, github } => add(hub, name, &role, github, origin),
         HostCmd::MemberSet {
             id,
@@ -30,7 +36,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             role,
             github,
         } => set(hub, &id, name, role.as_deref(), github, origin),
-        HostCmd::MemberRemove { id } => remove(hub, &id, origin),
+        HostCmd::MemberRemove { id } => remove(hub, &id, origin, false),
         HostCmd::MemberAssign { id, node_id } => assign(hub, &id, &node_id, origin),
         _ => Err("not a member command".into()),
     }
@@ -54,33 +60,81 @@ pub(crate) fn owner_fixed(what: &str) -> Coded {
     )
 }
 
-/// A member as a client reads them: the record, and the devices that are theirs.
-fn view(hub: &Hub, m: &Member) -> Value {
-    let devices: Vec<Value> = hub
-        .mobile
-        .devices()
-        .into_iter()
-        .filter(|d| !d.revoked && d.member.as_deref().unwrap_or(OWNER) == m.id)
-        .map(|d| json!({"node_id": d.node_id, "name": d.name}))
-        .collect();
+/// A member as a client reads them: the record, when they were last active (the most recent of their devices, revoked ones
+/// included) and, when `devices` is true, the devices that are still theirs: `{node_id, name, paired_at, connected, kind?,
+/// last_seen?}`. `all` is `Mobile::devices_view`.
+fn view_of(all: &[Value], m: &Member, devices: bool) -> Value {
+    let theirs = |d: &&Value| d["member"].as_str().unwrap_or(OWNER) == m.id;
+    let last_active = all
+        .iter()
+        .filter(theirs)
+        .filter_map(|d| d["last_seen"].as_u64())
+        .max();
     let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
-    v["devices"] = Value::Array(devices);
+    if devices {
+        let live: Vec<Value> = all
+            .iter()
+            .filter(theirs)
+            .filter(|d| d["revoked"] != true)
+            .map(|d| {
+                let mut o = json!({
+                    "node_id": d["node_id"],
+                    "name": d["name"],
+                    "paired_at": d["paired_at"],
+                    "connected": d["connected"],
+                });
+                for k in ["kind", "last_seen"] {
+                    if !d[k].is_null() {
+                        o[k] = d[k].clone();
+                    }
+                }
+                o
+            })
+            .collect();
+        v["devices"] = Value::Array(live);
+    }
+    if let Some(t) = last_active {
+        v["last_active"] = json!(t);
+    }
     v
 }
 
-/// `member_list`: `{active, members, roles, abilities}`. `active` is whether any member is on record; `roles` and
-/// `abilities` are the one table hostd enforces, for whatever words "can" and "cannot".
-fn list(hub: &Hub) -> Value {
+fn view(hub: &Hub, m: &Member) -> Value {
+    view_of(&hub.mobile.devices_view(), m, true)
+}
+
+/// Who is asking: the id of the member behind `origin` (`owner` for everything that is not a member's device).
+fn caller(hub: &Hub, origin: &str) -> String {
+    Actor::of(hub, origin).id
+}
+
+/// `member_list`: `{active, me, members, former, roles, abilities}`; the owner's entry says `named` (they gave a name: otherwise "Owner" is
+/// only a placeholder a screen words in its own language). `active` is whether any member is on record; `me` is the id
+/// of whoever asked; `roles` and `abilities` are the one table hostd enforces, for whatever words "can" and "cannot".
+/// Everyone on the server is listed, with their role and when they were last active; the devices are the owner's to see,
+/// and a member sees their own. `former` names the people who were removed, so a record that still carries their id can say who it was.
+fn list(hub: &Hub, origin: &str) -> Value {
+    let me = caller(hub, origin);
+    let devices = hub.mobile.devices_view();
+    let owner_named = hub.crew.members.owner_named();
     let members: Vec<Value> = hub
         .crew
         .members
         .list()
         .iter()
-        .map(|m| view(hub, m))
+        .map(|m| {
+            let mut v = view_of(&devices, m, me == OWNER || m.id == me);
+            if m.id == OWNER {
+                v["named"] = json!(owner_named);
+            }
+            v
+        })
         .collect();
     json!({
         "active": hub.crew.members.active(),
+        "me": me,
         "members": members,
+        "former": hub.crew.members.former(),
         "roles": roles_view(),
         "abilities": abilities_view(),
     })
@@ -279,39 +333,68 @@ fn set(
     Ok(json!({"member": view(hub, &after)}))
 }
 
-fn remove(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
+/// Cut one device off at once: its connection is closed, its push token dropped, the Mac's relay told. Takes effect even when
+/// saving fails (the error comes back).
+fn cut_off(hub: &Hub, node_id: &str) -> Result<(), String> {
+    hub.crew.revoke_device_tokens(node_id);
+    hub.crew_relay.forget_phone(node_id);
+    hub.mobile.revoke(node_id)
+}
+
+/// `member_remove` (the owner removes `id`) and `member_leave` (`left`: `id` is the caller).
+fn remove(hub: &Hub, id: &str, origin: &str, left: bool) -> Result<Value, Failure> {
     if id == OWNER {
         return Err(owner_fixed("membership").into());
     }
-    let gone = hub.crew.members.edit(|all| {
-        let at = all
-            .iter()
-            .position(|m| m.id == id)
-            .ok_or_else(|| Failure::from(not_found(id)))?;
-        Ok(all.remove(at))
-    })?;
+    let gone = hub.crew.members.remove(id, now_s())?;
     // Their devices stop at once: the next request of a revoked device ends its connection, and the open ones are closed
     // now. The records keep naming the member, so what they did stays attributed in the audit.
     let mut nodes = vec![];
     let mut saved = Ok(());
     for d in hub.mobile.devices() {
         if !d.revoked && d.member.as_deref() == Some(id) {
-            hub.crew.revoke_device_tokens(&d.node_id);
-            hub.crew_relay.forget_phone(&d.node_id);
-            if let Err(e) = hub.mobile.revoke(&d.node_id) {
+            if let Err(e) = cut_off(hub, &d.node_id) {
                 saved = Err(e);
             }
             nodes.push(d.node_id);
         }
     }
+    let mut fields = json!({"id": gone.id, "name": gone.name, "role": gone.role, "devices": nodes});
+    if left {
+        fields["left"] = json!(true);
+    }
+    audit(hub, "member_removed", fields, origin);
+    saved?;
+    Ok(json!({"removed": gone.id, "devices": nodes}))
+}
+
+/// `member_leave`: a member takes themselves off the server, devices and all. The owner has no one to hand the server to, so
+/// they cannot (`crew.member.owner_fixed`).
+fn leave(hub: &Hub, origin: &str) -> Result<Value, Failure> {
+    remove(hub, &caller(hub, origin), origin, true)
+}
+
+/// `member_device_revoke`: the owner takes any device back, a member only their own. Revoking only ever narrows, so a viewer may.
+fn revoke_device(hub: &Hub, node_id: &str, origin: &str) -> Result<Value, Failure> {
+    let device = hub
+        .mobile
+        .device(node_id)
+        .ok_or_else(|| Failure::from(format!("unknown device {node_id}")))?;
+    let me = caller(hub, origin);
+    if me != OWNER && device.member.as_deref() != Some(me.as_str()) {
+        let role = hub.crew.members.role_of(&me).unwrap_or(Role::Viewer);
+        return Err(super::forbidden(role, Ability::Members).into());
+    }
+    let owner_of = device.member.clone().unwrap_or_else(|| OWNER.to_string());
+    let saved = cut_off(hub, node_id);
     audit(
         hub,
-        "member_removed",
-        json!({"id": gone.id, "name": gone.name, "role": gone.role, "devices": nodes}),
+        "device_revoked",
+        json!({"node_id": node_id, "device": device.name, "member": owner_of}),
         origin,
     );
     saved?;
-    Ok(json!({"removed": gone.id, "devices": nodes}))
+    Ok(json!({"revoked": node_id}))
 }
 
 fn assign(hub: &Hub, id: &str, node_id: &str, origin: &str) -> Result<Value, Failure> {

@@ -2,6 +2,7 @@
 import "../../../../../test/setup.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { tauriMock } from "../../../../../test/tauri.ts";
+import people from "../../../../../../../testdata/crew/member_list_people.json" with { type: "json" };
 
 // A crew server's settings page (#1318) on the real page, the real sections and the real kit, with two servers. Only
 // the IPC is a fake: it answers each `host_call` for the server it was addressed to, so a row that read or wrote
@@ -10,6 +11,8 @@ type Call = { cmd: string; host?: string; args: Record<string, unknown> };
 const calls: Call[] = [];
 /** How long a server takes to answer `info` (an ssh round trip), for the test of a row that loads after the page opened. */
 let infoDelay = 0;
+// What `member_list` answers: nothing readable (an older server) until a test says who is asking.
+let memberList: unknown = {};
 const A = "ssh:atlas-crew@north";
 const B = "ssh:atlas-crew@south";
 const POLICY = {
@@ -27,6 +30,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			if (infoDelay) await new Promise((r) => setTimeout(r, infoDelay));
 		}
 		if (a.cmd === "info") return { version: host === A ? "1.5.0-alpha.28" : "1.5.0-alpha.27", caps: [] };
+		if (a.cmd === "member_list") return memberList;
 		if (a.cmd === "crew_settings_get") return { ...POLICY[host], short_replies: false };
 		if (a.cmd === "agent_integrations")
 			return { agents: [{ id: "claude", label: host === A ? "Claude Code" : "Codex", state: "ok" }] };
@@ -82,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
 	// A read of a server that failed schedules its own retry on the store: it must not outlive the file.
 	crew.dispose();
+	memberList = {};
 	done?.();
 	done = undefined;
 	crewNav.closePanel();
@@ -134,6 +139,7 @@ test("the page is one server: its name is the one title, and the nav has the sec
 	expect(t.querySelector("h1").textContent.trim()).toBe("north");
 	expect(nav(t)).toEqual([
 		"Overview",
+		"People",
 		"Permissions",
 		"Agents and models",
 		"Integrations",
@@ -316,6 +322,59 @@ test("Overview's pause acts on this server only and says so; a paused server off
 	expect(t.querySelector('[data-setting="crew-paused"] button').textContent.trim()).toBe(
 		"Resume this server",
 	);
+});
+
+test("an Operator sees every owner-only control, off, each saying who can change it; the pages of the owner are not hidden", async () => {
+	memberList = people.as_member;
+	for (const section of ["permissions", "agents", "integrations", "notifications", "resources", "voice"]) {
+		const t = await render({ section });
+		const fieldset = t.querySelector("fieldset.frozen");
+		expect(fieldset.disabled, section).toBe(true);
+		// Not hidden: the rows are there, and every one says it (the reason sits under its own text).
+		const settingRows = [...fieldset.querySelectorAll(".row")];
+		expect(settingRows.length, section).toBeGreaterThan(0);
+		for (const row of settingRows.filter((r) => r.querySelector(".label")?.textContent.trim())) {
+			expect(row.textContent, `${section}: ${row.textContent}`).toContain(
+				"Only the owner of north can change this.",
+			);
+		}
+		done?.();
+		done = undefined;
+		document.body.innerHTML = "";
+	}
+});
+
+test("the same Permissions page for the owner has its controls on and no reason", async () => {
+	memberList = people.as_owner;
+	const t = await render({ section: "permissions" });
+	expect(t.querySelector("fieldset.frozen").disabled).toBe(false);
+	expect(t.textContent).not.toContain("Only the owner of north");
+});
+
+test("an Operator's Overview keeps Remove from this computer, and Devices points at People for their own devices", async () => {
+	memberList = people.as_member;
+	let t = await render();
+	expect(t.querySelector('[data-setting="crew-paused"] button').closest("fieldset").disabled).toBe(true);
+	expect(t.querySelector('[data-setting="crew-remove"] button').disabled).toBe(false);
+	done?.();
+	document.body.innerHTML = "";
+	t = await render({ section: "devices" });
+	expect(calls.some((c) => c.cmd === "mobile_devices")).toBe(false);
+	expect(t.textContent).toContain("Only the owner of north can change this.");
+	[...t.querySelectorAll("button")].find((b) => b.textContent.trim() === "Open People").click();
+	await settle();
+	expect(crewNav.panel.section).toBe("people");
+});
+
+test("an Operator reads the audit and previews a change: only what the organization remembers is off", async () => {
+	memberList = people.as_member;
+	const t = await render({ section: "knowledge" });
+	const sets = [...t.querySelectorAll("fieldset.frozen")];
+	// What the organization remembers is the one fieldset turned off (for the owner's reason); the audit and the preview are outside it.
+	expect(sets.filter((f) => f.disabled)).toHaveLength(1);
+	expect(sets.filter((f) => !f.disabled).length).toBeGreaterThanOrEqual(1);
+	const audit = t.querySelector('[data-setting="crew-audit"]');
+	expect(audit.closest("fieldset.frozen").disabled).toBe(false);
 });
 
 // A server this computer joined with a code (transport iroh): no ssh, a device with scopes the owner chose.

@@ -63,8 +63,6 @@
 	"mobile_crew_invite_qr_label": "QR code do link do convite",
 	"mobile_crew_invite_retry": "Tentar de novo",
 	"mobile_crew_invite_role_label": "Papel",
-	"mobile_crew_invite_role_operator": "Operador",
-	"mobile_crew_invite_role_viewer": "Visualizador",
 	"mobile_crew_invite_server_id_label": "ID do servidor",
 	"mobile_crew_invite_share": "Compartilhar convite",
 	"mobile_crew_invite_share_subject": "Convite para {server}",

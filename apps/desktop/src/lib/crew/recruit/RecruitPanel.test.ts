@@ -39,6 +39,9 @@ Element.prototype.scrollTo ??= () => {};
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
 const { default: Panel } = await import("./RecruitPanel.svelte");
 

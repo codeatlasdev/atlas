@@ -106,6 +106,15 @@ test("a failure that lands after a newer read succeeded does not bring the can't
 	expect(server().crewmates).toHaveLength(1);
 });
 
+test("a read still in flight when the store is disposed fails without scheduling a retry that outlives it", async () => {
+	crew.servers = [{ key: KEY, name: "box", crewmates: [], ok: true }];
+	const inFlight = await read();
+	crew.dispose();
+	inFlight.call.reject(connecting);
+	await inFlight.p;
+	expect(crew.pendingTimers()).toBe(0);
+});
+
 test("a read that finishes after its server was removed writes nothing", async () => {
 	crew.servers = [{ key: KEY, name: "box", crewmates: [], ok: true }];
 	const pending = await read();

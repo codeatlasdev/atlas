@@ -479,7 +479,10 @@ async fn workflow_and_deploy_automations_round_trip_through_crewmate_list() {
 
     // What an editor does for an edit it has nothing to say about: the list goes back whole and stays as it was.
     client
-        .call("crewmate_triggers_set", json!({"id": id, "triggers": triggers}))
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": triggers}),
+        )
         .await
         .unwrap();
     let again = wait_crewmate_triggers(&client, &id, atlas_core::scaling::HANG).await;

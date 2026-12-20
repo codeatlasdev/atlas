@@ -4,7 +4,9 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-await (await import("../../../../test/uiKit.ts")).useRealKit("Select", "Checkbox", "TextField", "NumberField");
+await (
+	await import("../../../../test/uiKit.ts")
+).useRealKit("Select", "Checkbox", "TextField", "NumberField");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { AutomationForm } = await import("./automationForm.svelte.ts");
 const { default: AutomationFields } = await import("./AutomationFields.svelte");
@@ -34,7 +36,9 @@ async function render(id) {
 	}
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() => mount(AutomationFields, { target, props: { form, trigger: id ? trigger(id) : null } }));
+	const app = flushSync(() =>
+		mount(AutomationFields, { target, props: { form, trigger: id ? trigger(id) : null } }),
+	);
 	done = () => unmount(app);
 	await settle();
 	return { form, target };
@@ -44,7 +48,8 @@ const box = (target, label) => {
 	const l = [...target.querySelectorAll("label")].find((x) => x.textContent.trim() === label);
 	return l && target.querySelector(`#${CSS.escape(l.htmlFor)}`);
 };
-const hints = (target) => [...target.querySelectorAll(".hint")].map((h) => h.textContent.replace(/\s+/g, " ").trim());
+const hints = (target) =>
+	[...target.querySelectorAll(".hint")].map((h) => h.textContent.replace(/\s+/g, " ").trim());
 
 test("both events are on the list and ticked for an automation that has them", async () => {
 	const { form, target } = await render("plain");

@@ -153,7 +153,9 @@ describe("describeTrigger", () => {
 		expect(d(["pr_review_comment"])).toBe("When a PR gets a review comment in owner/repo");
 		expect(d(["issue_comment"])).toBe("When someone comments on an issue or PR in owner/repo");
 		expect(d(["workflow_run"])).toBe("When a workflow finishes in owner/repo");
-		expect(d(["deployment_status", "workflow_run"])).toBe("When a deploy finishes or a workflow finishes in owner/repo");
+		expect(d(["deployment_status", "workflow_run"])).toBe(
+			"When a deploy finishes or a workflow finishes in owner/repo",
+		);
 	});
 
 	test("file with glob", () => {

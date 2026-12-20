@@ -79,7 +79,8 @@ describe("building one from nothing", () => {
 
 	test("the fields of an event are offered only while it is ticked", () => {
 		const issue = fresh(["issue_opened"]);
-		for (const f of ["workflow", "conclusion", "environment", "state"]) expect(issue.filterFieldsFor()).not.toContain(f);
+		for (const f of ["workflow", "conclusion", "environment", "state"])
+			expect(issue.filterFieldsFor()).not.toContain(f);
 
 		const run = fresh(["workflow_run"]);
 		expect(run.filterFieldsFor()).toEqual(expect.arrayContaining(["workflow", "conclusion", "head_branch"]));

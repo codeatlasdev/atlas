@@ -185,7 +185,9 @@ export class AutomationForm {
 	filterFieldsFor(current?: string): string[] {
 		return Object.keys(FILTER_FIELDS).filter((f) => {
 			const ev = EVENT_FILTER_FIELDS[f];
-			return !ev || f === current || this.githubEvents.has(ev) || this.githubFilters.some((r) => r.field === f);
+			return (
+				!ev || f === current || this.githubEvents.has(ev) || this.githubFilters.some((r) => r.field === f)
+			);
 		});
 	}
 

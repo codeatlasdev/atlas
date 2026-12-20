@@ -1,0 +1,18 @@
+{
+	"crew_automation_deploy_deployment_default": "With no State rule, only a deploy that succeeded starts a task. Add a State rule, for example failure, to start on other states.",
+	"crew_automation_deploy_deployment_hint": "Starts a task when a deployment of this repository gets a status. A deploy that finished before you save is history and starts nothing. A Head branch rule tests the ref that was deployed.",
+	"crew_automation_deploy_deployment_replaced": "Your State rule replaces the default: only the states you list start a task.",
+	"crew_automation_deploy_event_deployment_status": "Deploy finished",
+	"crew_automation_deploy_event_workflow_run": "Workflow finished",
+	"crew_automation_deploy_field_conclusion": "Conclusion",
+	"crew_automation_deploy_field_environment": "Environment",
+	"crew_automation_deploy_field_state": "State",
+	"crew_automation_deploy_field_workflow": "Workflow",
+	"crew_automation_deploy_placeholder_conclusion": "success, failure, cancelled",
+	"crew_automation_deploy_placeholder_environment": "production",
+	"crew_automation_deploy_placeholder_state": "success, failure, error",
+	"crew_automation_deploy_placeholder_workflow": "name or file, e.g. deploy.yml",
+	"crew_automation_deploy_workflow_default": "With no Conclusion rule, only a run that ended with success starts a task. Add a Conclusion rule, for example failure, to start on other results.",
+	"crew_automation_deploy_workflow_hint": "Starts a task when a workflow run of this repository ends. A run that finished before you save is history and starts nothing, and a run of a fork's pull request is ignored.",
+	"crew_automation_deploy_workflow_replaced": "Your Conclusion rule replaces the default: only the conclusions you list start a task."
+}

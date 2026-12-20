@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "crew_automation_deploy_deployment_default": "ac74ed70d65b",
+    "crew_automation_deploy_deployment_hint": "9b3609118570",
+    "crew_automation_deploy_deployment_replaced": "5f0c94f30b38",
+    "crew_automation_deploy_event_deployment_status": "cb4d3db11788",
+    "crew_automation_deploy_event_workflow_run": "f1d56012039c",
+    "crew_automation_deploy_field_conclusion": "80257a2c5f30",
+    "crew_automation_deploy_field_environment": "7cb84457d52c",
+    "crew_automation_deploy_field_state": "077ab647cf4f",
+    "crew_automation_deploy_field_workflow": "5fa5c70451b7",
+    "crew_automation_deploy_placeholder_conclusion": "b4162629d225",
+    "crew_automation_deploy_placeholder_environment": "80be2eb0944c",
+    "crew_automation_deploy_placeholder_state": "3162a8ccb1cf",
+    "crew_automation_deploy_placeholder_workflow": "1e5ad80fb873",
+    "crew_automation_deploy_workflow_default": "cd58ca46883c",
+    "crew_automation_deploy_workflow_hint": "312ac9a80b5a",
+    "crew_automation_deploy_workflow_replaced": "5b95177e7705"
+  }
+}

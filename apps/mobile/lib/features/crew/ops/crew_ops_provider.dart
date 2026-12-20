@@ -139,7 +139,7 @@ final escalationProvider = FutureProvider.autoDispose
       final policy = await callCrew(ref, device, 'crew_policy_get', {
         'scope': 'crew',
       });
-      // Naming the people is the owner's to read; a member's phone shows the wait without the order.
+      // Every member may read the people (#1357); a server from before that refuses a member, and the phone then shows the wait without the order.
       final members = await callCrew(
         ref,
         device,

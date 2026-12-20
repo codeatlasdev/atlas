@@ -1266,6 +1266,16 @@
         "node_id"
       ]
     },
+    "member_device_revoke": {
+      "optional": [],
+      "required": [
+        "node_id"
+      ]
+    },
+    "member_leave": {
+      "optional": [],
+      "required": []
+    },
     "member_list": {
       "optional": [],
       "required": []

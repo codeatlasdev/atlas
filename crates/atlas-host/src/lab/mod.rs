@@ -266,6 +266,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::MemberAssign { .. }
         | C::MemberPrefs {}
         | C::MemberPrefsSet { .. }
+        | C::MemberLeave {}
+        | C::MemberDeviceRevoke { .. }
         | C::InviteCreate { .. }
         | C::InviteList {}
         | C::InviteRenew { .. }

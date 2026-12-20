@@ -93,15 +93,29 @@ impl Member {
     }
 }
 
+/// Someone who was a member and is not any more: what a record of theirs (a task, a card answer, an audit line) still
+/// names them by. The audit keeps ids, never names, so the name has to outlive the member.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Former {
+    pub id: String,
+    pub name: String,
+    pub role: Role,
+    /// Unix seconds.
+    pub removed_at: u64,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct File {
     #[serde(default)]
     members: Vec<Member>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    former: Vec<Former>,
 }
 
 #[derive(Default)]
 struct State {
     members: Vec<Member>,
+    former: Vec<Former>,
     /// Why the file could not be read: nothing is written over it until the owner has looked.
     fault: Option<String>,
 }
@@ -123,7 +137,10 @@ impl Members {
         // tree-access: hostd's own members file under its state dir, never a crewmate's tree
         match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<File>(&text) {
-                Ok(f) => state.members = f.members,
+                Ok(f) => {
+                    state.members = f.members;
+                    state.former = f.former;
+                }
                 Err(e) => {
                     // i18n-ignore: log
                     eprintln!("atlas crew: {} is unreadable: {e}", path.display());
@@ -182,6 +199,11 @@ impl Members {
         all
     }
 
+    /// People who were members and were removed, oldest first.
+    pub(crate) fn former(&self) -> Vec<Former> {
+        self.state.lock().former.clone()
+    }
+
     /// Change the records with `f` and keep the result on disk, or change nothing: one writer at a time, and the copy in
     /// memory moves only once the file holds the new list.
     pub(crate) fn edit<R>(
@@ -189,6 +211,38 @@ impl Members {
         f: impl FnOnce(&mut Vec<Member>) -> Result<R, Failure>,
     ) -> Result<R, Failure> {
         let mut state = self.state.lock();
+        self.writable(&state)?;
+        let mut next = state.members.clone();
+        let out = f(&mut next)?;
+        let former = state.former.clone();
+        self.commit(&mut state, next, former)?;
+        Ok(out)
+    }
+
+    /// Take member `id` off the records and keep who they were (`Former`), in one write: a name that outlives the member.
+    pub(crate) fn remove(&self, id: &str, at: u64) -> Result<Member, Failure> {
+        let mut state = self.state.lock();
+        self.writable(&state)?;
+        let mut next = state.members.clone();
+        let i = next
+            .iter()
+            .position(|m| m.id == id)
+            .ok_or_else(|| Failure::from(handlers::not_found(id)))?;
+        let gone = next.remove(i);
+        let mut former = state.former.clone();
+        former.retain(|f| f.id != gone.id);
+        former.push(Former {
+            id: gone.id.clone(),
+            name: gone.name.clone(),
+            role: gone.role,
+            removed_at: at,
+        });
+        self.commit(&mut state, next, former)?;
+        Ok(gone)
+    }
+
+    /// A `members.json` that cannot be read is never written over: every change is refused naming the file.
+    fn writable(&self, state: &State) -> Result<(), Failure> {
         if let Some(why) = &state.fault {
             return Err(format!(
                 "{} cannot be read ({why}): fix or remove it before changing the members",
@@ -196,10 +250,19 @@ impl Members {
             )
             .into());
         }
-        let mut next = state.members.clone();
-        let out = f(&mut next)?;
+        Ok(())
+    }
+
+    /// Write `members` and `former` and, only then, make them the copy in memory.
+    fn commit(
+        &self,
+        state: &mut State,
+        members: Vec<Member>,
+        former: Vec<Former>,
+    ) -> Result<(), Failure> {
         let text = serde_json::to_string_pretty(&File {
-            members: next.clone(),
+            members: members.clone(),
+            former: former.clone(),
         })
         .map_err(|e| e.to_string())?;
         if let Some(dir) = self.path.parent() {
@@ -208,8 +271,9 @@ impl Members {
         }
         crate::paths::write_private(&self.path, text.as_bytes())
             .map_err(|e| format!("members: {e}"))?;
-        state.members = next;
-        Ok(out)
+        state.members = members;
+        state.former = former;
+        Ok(())
     }
 }
 

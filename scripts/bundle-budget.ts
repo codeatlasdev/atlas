@@ -137,18 +137,20 @@ export function analyze(
 }
 
 const kib = (n: number) => `${(n / 1024).toFixed(1)} KiB`;
+/** A size compared against bundle-budget.json: the exact bytes are the number a budget change writes down. */
+const exact = (n: number) => `${kib(n)} (${n} B)`;
 
 /** What is wrong with `report` under `budget` (empty: fine). */
 export function evaluate(report: Report, budget: Budget): string[] {
 	const out: string[] = [];
 	if (report.jsGzip > budget.jsGzip)
 		out.push(
-			`startup JS is ${kib(report.jsGzip)} gzip, over the budget of ${kib(budget.jsGzip)}: load what grew lazily (components/Lazy.svelte). ` +
+			`startup JS is ${exact(report.jsGzip)} gzip, over the budget of ${exact(budget.jsGzip)}: load what grew lazily (components/Lazy.svelte). ` +
 				`If it has to grow, raise jsGzip in apps/desktop/bundle-budget.json in this PR and say why.`,
 		);
 	if (report.cssGzip > budget.cssGzip)
 		out.push(
-			`startup CSS is ${kib(report.cssGzip)} gzip, over the budget of ${kib(budget.cssGzip)}.`,
+			`startup CSS is ${exact(report.cssGzip)} gzip, over the budget of ${exact(budget.cssGzip)}.`,
 		);
 	const reachable = Object.keys(report.packages);
 	for (const p of reachable) {
@@ -169,7 +171,7 @@ export function evaluate(report: Report, budget: Budget): string[] {
 	] as const)
 		if (want - have > budget.slack)
 			out.push(
-				`${what} is ${kib(have)} but the budget still says ${kib(want)}: lower it (bun scripts/bundle-budget.ts --ratchet) so the gain stays.`,
+				`${what} is ${exact(have)} but the budget still says ${exact(want)}: lower it (bun scripts/bundle-budget.ts --ratchet) so the gain stays.`,
 			);
 	return out;
 }
@@ -294,7 +296,7 @@ async function main() {
 	);
 
 	const lines = [
-		`startup JS ${kib(report.jsGzip)} gzip (${kib(report.jsRaw)} raw) in ${report.chunks.length} chunks (${report.messages.count} compiled messages, ${kib(report.messages.bytes)} raw), CSS ${kib(report.cssGzip)} gzip; budget ${kib(budget.jsGzip)} / ${kib(budget.cssGzip)}`,
+		`startup JS ${exact(report.jsGzip)} gzip (${kib(report.jsRaw)} raw) in ${report.chunks.length} chunks (${report.messages.count} compiled messages, ${kib(report.messages.bytes)} raw), CSS ${exact(report.cssGzip)} gzip; budget ${exact(budget.jsGzip)} / ${exact(budget.cssGzip)}`,
 		"largest chunks (gzip):",
 		...report.chunks
 			.slice(0, 12)

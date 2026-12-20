@@ -30,13 +30,13 @@ Map<String, dynamic> _fixture() => (jsonDecode(
 
 /// The demo computer plus hostd's replies for channels per person. [asOwner] answers `member_prefs` as the owner's;
 /// [channels] false is a server from before the capability; [membersReadable] false is a hostd that still keeps `member_list`
-/// to the owner (a member's phone is then refused, as before #1357).
+/// to the owner (a member's phone is then refused, as a server from before #1357 does); a server since #1357 lets every member read it.
 class _Channels implements Transport {
   _Channels(
     this.inner, {
     required this.asOwner,
     this.channels = true,
-    this.membersReadable = false,
+    this.membersReadable = true,
   }) {
     _sub = inner.incomingLines.listen(_in.add);
     final fx = _fixture();
@@ -103,7 +103,7 @@ class _Channels implements Transport {
   Future<void> sendLine(String line) async {
     final m = jsonDecode(line) as Map<String, dynamic>;
     sent.add(m);
-    // Who is who is the owner's to read (hostd: `crew.member.forbidden`): a member's phone is refused.
+    // A server from before #1357 keeps who is who to the owner (hostd: `crew.member.forbidden`): a member's phone is refused.
     if (channels &&
         !asOwner &&
         !membersReadable &&
@@ -137,7 +137,7 @@ Future<void> _pump(
   Widget screen, {
   bool asOwner = false,
   bool channels = true,
-  bool membersReadable = false,
+  bool membersReadable = true,
 }) async {
   await t.binding.setSurfaceSize(const Size(393, 2400));
   addTearDown(() => t.binding.setSurfaceSize(null));
@@ -247,9 +247,13 @@ void main() {
     );
 
     testWidgets(
-      'a member sees the wait but not the order: naming the people is the owner\'s to read',
+      'a member of a server from before #1357 sees the wait but not the order: naming the people was the owner\'s to read',
       (t) async {
-        await _pump(t, const CrewSettingsScreen(device: _mac));
+        await _pump(
+          t,
+          const CrewSettingsScreen(device: _mac),
+          membersReadable: false,
+        );
         expect(find.text('Pass unanswered cards on'), findsOneWidget);
         expect(
           t.widget<Text>(find.byKey(const Key('crew-escalation-minutes'))).data,
@@ -264,13 +268,9 @@ void main() {
     );
 
     testWidgets(
-      'a member sees the order too when their server lets any member read the people',
+      'a member sees the order by name, in order, read-only: every member may read the people since #1357',
       (t) async {
-        await _pump(
-          t,
-          const CrewSettingsScreen(device: _mac),
-          membersReadable: true,
-        );
+        await _pump(t, const CrewSettingsScreen(device: _mac));
         expect(find.text('Order they are asked in'), findsOneWidget);
         expect(_top(t, 'Ana') < _top(t, 'Vic'), isTrue);
         expect(find.text('Skipped: no channel linked'), findsOneWidget);

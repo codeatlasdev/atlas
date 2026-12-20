@@ -1711,7 +1711,9 @@ pub(crate) async fn answer(
         | HostCmd::MemberAdd { .. }
         | HostCmd::MemberSet { .. }
         | HostCmd::MemberRemove { .. }
-        | HostCmd::MemberAssign { .. }) => {
+        | HostCmd::MemberAssign { .. }
+        | HostCmd::MemberLeave {}
+        | HostCmd::MemberDeviceRevoke { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::members::handle(hub, cmd, &origin)
         }
@@ -2209,6 +2211,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::MemberRemove { .. }
         | HostCmd::MemberAssign { .. }
         | HostCmd::CrewTelegramLink { .. }
+        | HostCmd::MemberLeave {}
+        | HostCmd::MemberDeviceRevoke { .. }
         | HostCmd::InviteCreate { .. }
         | HostCmd::InviteList {}
         | HostCmd::InviteRenew { .. }

@@ -6,6 +6,7 @@
  */
 export const SERVER_SECTIONS = [
 	"overview",
+	"people",
 	"permissions",
 	"agents",
 	"integrations",

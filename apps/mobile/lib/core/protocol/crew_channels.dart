@@ -20,7 +20,7 @@ class Escalation {
   /// The people asked, in order; the owner is always asked last.
   final List<EscalationPerson> order;
 
-  /// False when the people could not be named (`member_list` is the owner's to read): the order is then empty, not a
+  /// False when the people could not be named (a server from before #1357 lets only the owner read `member_list`): the order is then empty, not a
   /// list of ids.
   final bool orderKnown;
 

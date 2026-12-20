@@ -18,6 +18,8 @@ import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
 import 'package:atlas_mobile/core/protocol/crew_channels.dart' show channelsCap;
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart'
     show crewAuditChainCap;
+import 'package:atlas_mobile/core/protocol/crew_people.dart'
+    show crewInvitesCap, crewPeopleCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 
@@ -83,6 +85,11 @@ class HostInfo {
 
   /// This crew server has results, cards and Telegram per person: escalation, a member's quiet hours and follows (#1315).
   bool get hasChannels => caps.contains(channelsCap);
+  /// This crew server lists its people to every member and lets a member leave and give back their own devices (#1314).
+  bool get hasPeople => caps.contains(crewPeopleCap);
+
+  /// This crew server has invites: create, list, renew and revoke (#1313).
+  bool get hasInvites => caps.contains(crewInvitesCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

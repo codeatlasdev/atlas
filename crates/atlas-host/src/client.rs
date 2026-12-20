@@ -255,6 +255,8 @@ const QUICK: &[&str] = &[
     // The member file is small and read or written whole by hostd.
     "member_add",
     "member_assign",
+    "member_device_revoke",
+    "member_leave",
     "member_list",
     "member_prefs",
     "member_prefs_set",

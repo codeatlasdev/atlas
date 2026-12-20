@@ -487,6 +487,19 @@ export const IDS = [
 				],
 			},
 			{
+				id: "people",
+				files: [
+					"crew/settings/serverPage/People.svelte",
+					"crew/settings/serverPage/people/PersonRow.svelte",
+					"crew/settings/serverPage/people/RoleTable.svelte",
+				],
+				groups: [
+					{ items: [{ id: "crew-people" }] },
+					{ items: [{ id: "crew-people-invite" }] },
+					{ items: [{ id: "crew-people-roles" }] },
+				],
+			},
+			{
 				id: "permissions",
 				files: ["crew/settings/serverPage/Permissions.svelte"],
 				groups: [

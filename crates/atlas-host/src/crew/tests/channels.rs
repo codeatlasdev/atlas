@@ -999,10 +999,16 @@ async fn the_replies_a_phone_reads_for_escalation_quiet_hours_and_follows() {
     let policy = run(&r.hub, conn, "crew_policy_get", json!({"scope": "crew"}))
         .await
         .unwrap();
-    // Who is who is the owner's to read: a member's phone cannot name the people of an order, and says so by not showing it.
-    let refused = run(&r.hub, conn, "member_list", json!({})).await;
-    assert_eq!(code(&refused), "crew.member.forbidden", "{refused:?}");
-    let list = r.client.call("member_list", json!({})).await.unwrap();
+    // Every member may read who is on the server (#1357): a member's phone names the people of an order, and the reply is the same
+    // list the owner reads, so the fixture is what the member's own call returned.
+    let list = run(&r.hub, conn, "member_list", json!({})).await.unwrap();
+    assert_eq!(
+        list["members"].as_array().unwrap().len(),
+        r.client.call("member_list", json!({})).await.unwrap()["members"]
+            .as_array()
+            .unwrap()
+            .len()
+    );
     // The ids and names are what the phone matches an order against; the times a member was added at are the machine's.
     let people: Vec<Value> = list["members"]
         .as_array()

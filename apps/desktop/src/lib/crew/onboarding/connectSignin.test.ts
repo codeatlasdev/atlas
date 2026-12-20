@@ -38,6 +38,10 @@ await uiKit.useRealKit("Checkbox", "CopyButton", "Button", "TextField", "ToggleG
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: ConnectStep } = await import("./ConnectStep.svelte");
 const { Onboarding } = await import("./onboarding.svelte.ts");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 
 let done: (() => void) | undefined;
 beforeEach(() => {

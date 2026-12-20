@@ -35,6 +35,9 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("./crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 const { crewLife } = await import("../crew/life.svelte.ts");
 const { crewmateKey } = await import("../crew/crewmateKey.ts");
 const { crewFace } = await import("../crew/status/crewFace.ts");

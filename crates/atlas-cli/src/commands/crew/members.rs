@@ -46,6 +46,8 @@ pub enum Action {
         /// The member's id (see `list`), or `owner`
         id: String,
     },
+    /// Who has a crewmate's chat open right now and who is typing in it
+    Presence,
     /// Give a paired device to a member (`owner` gives it back to the owner)
     Assign {
         /// The member's id, or `owner`
@@ -108,6 +110,7 @@ fn github_of(login: &Option<String>, id: Option<u64>) -> Option<Value> {
 pub fn call(action: &Action) -> Result<(&'static str, Value)> {
     Ok(match action {
         Action::List | Action::Roles => ("member_list", json!({})),
+        Action::Presence => ("crew_presence", json!({})),
         Action::Add(a) => {
             let mut v = json!({"name": a.name, "role": a.role});
             if let Some(g) = github_of(&a.github, a.github_id) {
@@ -167,6 +170,45 @@ pub(super) fn ability_word(ability: &str) -> String {
         "computer" => t!("cmd_crew_members_ability_computer"),
         other => other.to_string(),
     }
+}
+
+/// The reply of `crew_presence` as lines: one per chat somebody has open, the crewmate and who is there, on which device.
+pub fn presence_lines(reply: &Value) -> Vec<String> {
+    let rooms: Vec<&Value> = reply["rooms"].as_array().into_iter().flatten().collect();
+    if rooms.is_empty() {
+        return vec![t!("cmd_crew_members_presence_none")];
+    }
+    rooms
+        .iter()
+        .map(|r| {
+            let people = r["people"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    let device = match p["device"].as_str().unwrap_or_default() {
+                        "phone" => t!("cmd_crew_members_presence_phone"),
+                        "desktop" => t!("cmd_crew_members_presence_desktop"),
+                        other => other.to_string(),
+                    };
+                    let typing = if p["typing"] == json!(true) {
+                        format!(", {}", t!("cmd_crew_members_presence_typing"))
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "{} ({device}{typing})",
+                        p["name"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "{}  {people}",
+                r["crewmate_id"].as_str().unwrap_or_default()
+            )
+        })
+        .collect()
 }
 
 /// One member as a line: id, name, role, GitHub account and how many devices.
@@ -261,6 +303,7 @@ impl AtlasCommand for MembersArgs {
         let lines = match action {
             Action::List => list_lines(&reply),
             Action::Roles => role_lines(&reply),
+            Action::Presence => presence_lines(&reply),
             Action::Add(_) | Action::Set(_) => vec![format!(
                 "\x1b[32m✓\x1b[0m {}",
                 t!(
@@ -309,6 +352,56 @@ mod tests {
             github: github.map(|(l, _)| l.to_string()),
             github_id: github.map(|(_, i)| i),
         })
+    }
+
+    // `atlas crew members` and `atlas crew invites` run their command through `atlas hostd --crew-call`, which refuses what is
+    // not in its list: a command added here and not there fails on the server only, so every one is checked against it.
+    #[test]
+    fn every_command_the_people_commands_send_is_one_hostd_runs() {
+        let actions = [
+            Action::List,
+            Action::Roles,
+            Action::Presence,
+            add("Ana", "operator", None),
+            Action::Remove { id: "m".into() },
+            Action::LinkTelegram { id: "m".into() },
+            Action::Assign {
+                id: "m".into(),
+                node_id: "n".into(),
+            },
+            Action::Set(SetArgs {
+                id: "m".into(),
+                name: Some("A".into()),
+                role: None,
+                github: None,
+                github_id: None,
+                no_github: false,
+            }),
+        ];
+        for a in &actions {
+            let (cmd, _) = call(a).unwrap();
+            assert!(crate::commands::hostd::CREW_CALLS.contains(&cmd), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn presence_says_who_is_in_which_chat_on_what_and_who_types() {
+        let reply = json!({"rooms": [{"crewmate_id": "c-1", "people": [
+            {"id": "m-1", "name": "Luan", "device": "phone", "typing": true},
+            {"id": "o", "name": "Matheus", "device": "desktop", "typing": false},
+        ]}]});
+        let lines = presence_lines(&reply);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("c-1  Luan ("), "{lines:?}");
+        assert!(
+            lines[0].contains(&t!("cmd_crew_members_presence_typing")),
+            "{lines:?}"
+        );
+        assert!(lines[0].contains("Matheus ("), "{lines:?}");
+        assert_eq!(
+            presence_lines(&json!({"rooms": []})),
+            vec![t!("cmd_crew_members_presence_none")]
+        );
     }
 
     #[test]

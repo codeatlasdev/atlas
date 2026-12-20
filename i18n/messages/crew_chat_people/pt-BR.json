@@ -1,0 +1,22 @@
+{
+	"crew_chat_people_answered_allow": "Respondido por {name} · {time} · {device} · Permitido",
+	"crew_chat_people_answered_deny": "Respondido por {name} · {time} · {device} · Negado",
+	"crew_chat_people_author_asked_by": "Pedido por {name}",
+	"crew_chat_people_author_via": "{name} (via {via})",
+	"crew_chat_people_author_you": "Você",
+	"crew_chat_people_device_desktop": "computador",
+	"crew_chat_people_device_phone": "celular",
+	"crew_chat_people_device_telegram": "Telegram",
+	"crew_chat_people_filter_everyone": "De todos",
+	"crew_chat_people_filter_label": "Mostrar",
+	"crew_chat_people_filter_mine": "Minhas",
+	"crew_chat_people_filter_mine_empty": "Nada está esperando você.",
+	"crew_chat_people_filter_mine_empty_hint": "O que espera pelos outros da crew está em De todos.",
+	"crew_chat_people_for": "Para {name}",
+	"crew_chat_people_here_many": "{first} e mais {count} estão aqui",
+	"crew_chat_people_here_one": "{name} está aqui",
+	"crew_chat_people_here_two": "{first} e {second} estão aqui",
+	"crew_chat_people_typing_many": "{first} e mais {count} estão digitando…",
+	"crew_chat_people_typing_one": "{name} está digitando…",
+	"crew_chat_people_typing_two": "{first} e {second} estão digitando…"
+}

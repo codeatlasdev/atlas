@@ -386,6 +386,15 @@ impl Mobile {
         saved
     }
 
+    /// What the device `node_id` is when it is not a phone (`Device::kind`: `desktop`).
+    pub fn kind_of(&self, node_id: &str) -> Option<String> {
+        self.devices
+            .lock()
+            .iter()
+            .find(|d| d.node_id == node_id)
+            .and_then(|d| d.kind.clone())
+    }
+
     /// The member `node_id` belongs to, revoked or not; `None` for the owner's own devices and for a node never paired.
     pub fn member_of(&self, node_id: &str) -> Option<String> {
         self.devices
@@ -835,6 +844,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // member could hand out the reach it has (#1254). Leaving and giving back a device of one's own only narrow (#1314):
         // hostd checks the device is the caller's.
         C::MemberList {} | C::MemberLeave {} | C::MemberDeviceRevoke { .. } => Scope::Read,
+        // Where a person has the chat open: it changes nothing but who sees whom.
+        C::CrewPresenceSet { .. } | C::CrewPresence {} => Scope::Read,
         // What a person hears is theirs to read and set from their own phone, a viewer's included: it changes nothing but who is told.
         C::MemberPrefs {} | C::MemberPrefsSet { .. } => Scope::Read,
         // The owner's phone invites through its share sheet (#1313); `members` is still the owner's ability, so a member's

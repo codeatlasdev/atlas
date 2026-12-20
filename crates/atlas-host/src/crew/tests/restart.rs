@@ -493,6 +493,7 @@ async fn an_open_ask_is_closed_with_a_step_after_a_restart() {
             options: vec![],
             allow_text: true,
             answered: None,
+            answered_by: None,
             member: None,
         });
     });

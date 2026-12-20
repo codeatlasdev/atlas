@@ -138,6 +138,7 @@ class RoleRow {
 class CrewPeople {
   const CrewPeople({
     required this.me,
+    this.active = false,
     required this.members,
     required this.former,
     required this.roles,
@@ -145,11 +146,17 @@ class CrewPeople {
 
   /// The id of whoever asked.
   final String me;
+
+  /// Whether any member besides the owner is on record.
+  final bool active;
   final List<Person> members;
   final List<FormerPerson> former;
   final List<RoleRow> roles;
 
   bool get isOwner => me == 'owner';
+
+  /// More than one person on the server: the chat names its authors (#1316). One person reads exactly as it did.
+  bool get shared => active && members.length > 1;
 
   /// The role of whoever asked; the owner's when the list does not say (hostd enforces whatever this guesses).
   CrewRole get myRole =>
@@ -186,6 +193,7 @@ class CrewPeople {
     ];
     return CrewPeople(
       me: raw['me'] as String,
+      active: raw['active'] == true,
       members: members,
       former: [
         for (final f in (raw['former'] as List?) ?? const [])

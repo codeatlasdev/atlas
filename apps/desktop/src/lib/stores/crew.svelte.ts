@@ -1705,7 +1705,8 @@ class CrewStore {
 		if (payload.ev === "crew_presence") {
 			const { parsePresencePush } = await import("#lib/crew/chat/presence.ts");
 			const push = parsePresencePush(payload);
-			if (push) (await import("#lib/crew/chat/presence.svelte.ts")).roomPresence.set(push.crewmateId, push.people);
+			if (push)
+				(await import("#lib/crew/chat/presence.svelte.ts")).roomPresence.set(push.crewmateId, push.people);
 			return;
 		}
 		if (payload.ev === "crew_run") {

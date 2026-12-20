@@ -27,7 +27,7 @@
 		<AvatarGroup
 			size="xs"
 			max={3}
-			label={label}
+			{label}
 			items={others_.map((p) => ({ name: nameOf(p) }))}
 			style="--ca-avatar-group-overlap: 0px; --ca-avatar-group-ring: transparent; gap: 2px"
 		/>

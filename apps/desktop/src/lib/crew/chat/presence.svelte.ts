@@ -80,7 +80,8 @@ class RoomPresence {
 			if (this.#open !== at) return;
 			this.set(at.crewmateId, parseHere(r?.people));
 			if (this.#beat === undefined) {
-				const every = typeof r?.heartbeat_s === "number" && r.heartbeat_s > 0 ? r.heartbeat_s * 1000 : HEARTBEAT_MS;
+				const every =
+					typeof r?.heartbeat_s === "number" && r.heartbeat_s > 0 ? r.heartbeat_s * 1000 : HEARTBEAT_MS;
 				// A heartbeat in the middle of typing must not end it.
 				this.#beat = setInterval(
 					() => void this.#say(this.#lastTyping > 0 && Date.now() - this.#lastTyping < TYPING_HOLD_MS),

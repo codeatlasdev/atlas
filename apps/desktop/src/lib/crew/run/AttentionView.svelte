@@ -29,7 +29,9 @@
 	// On a server with members every entry says whose it is (#1316): Mine is what only this person's answer settles, Everyone what
 	// waits for any member. An operator starts on Mine; the owner, who is the last to be asked, on Everyone.
 	const owned = $derived(hasOwners(all.map((x) => x.entry)));
-	const hosts = $derived([...new Set(all.filter((x) => x.entry.forMember !== undefined).map((x) => x.hostKey))]);
+	const hosts = $derived([
+		...new Set(all.filter((x) => x.entry.forMember !== undefined).map((x) => x.hostKey)),
+	]);
 	$effect(() => {
 		for (const h of hosts) void loadSharedPeople(h);
 	});

@@ -43,7 +43,11 @@
 	const people = $derived(sharedPeople(hostKey)?.people ?? null);
 	const me = $derived(
 		people && isShared(people)
-			? { kind: "member" as const, id: people.me, name: people.members.find((x) => x.id === people.me)?.name ?? "" }
+			? {
+					kind: "member" as const,
+					id: people.me,
+					name: people.members.find((x) => x.id === people.me)?.name ?? "",
+				}
 			: null,
 	);
 

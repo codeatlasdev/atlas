@@ -10,7 +10,11 @@ export function answeredLine(a: { allow: boolean; by: string; device?: Device },
 	const name = a.by;
 	if (a.device) {
 		const device = deviceName(a.device);
-		return (a.allow ? m.crew_chat_people_answered_allow : m.crew_chat_people_answered_deny)({ name, time, device });
+		return (a.allow ? m.crew_chat_people_answered_allow : m.crew_chat_people_answered_deny)({
+			name,
+			time,
+			device,
+		});
 	}
 	return (a.allow ? m.crew_chat_answered_by_allow : m.crew_chat_answered_by_deny)({ name, time });
 }

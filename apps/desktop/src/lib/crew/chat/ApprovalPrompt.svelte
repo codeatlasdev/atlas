@@ -138,7 +138,10 @@
 
 	const answeredText = $derived(
 		answered?.by
-			? answeredLine({ allow: answered.allow, by: answered.by, device: answered.device }, fmtTime(answered.at))
+			? answeredLine(
+					{ allow: answered.allow, by: answered.by, device: answered.device },
+					fmtTime(answered.at),
+				)
 			: answered
 				? !answered.allow
 					? m.crew_permission_answered_denied({ time: fmtTime(answered.at) })

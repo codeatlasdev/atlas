@@ -82,12 +82,21 @@ describe("the line a call keeps in the thread once another person answered it", 
 			flushSync(() =>
 				mount(ApprovalRow, {
 					target,
-					props: { tool: "Bash", decision: "allow", source: "person", at: answered.at, by, device: answered.device },
+					props: {
+						tool: "Bash",
+						decision: "allow",
+						source: "person",
+						at: answered.at,
+						by,
+						device: answered.device,
+					},
 				}),
 			);
 		const app = row(answered.by);
 		done = () => (unmount(app), target.remove());
-		expect(target.textContent.replace(/\s+/g, " ").trim()).toMatch(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/);
+		expect(target.textContent.replace(/\s+/g, " ").trim()).toMatch(
+			/^Answered by Ana · .+ · Telegram · Allowed · Bash$/,
+		);
 		expect(target.textContent).not.toContain("by you");
 	});
 

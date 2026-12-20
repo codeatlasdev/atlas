@@ -83,5 +83,7 @@ export const hasOwners = (entries: Pick<AttentionEntry, "forMember">[]): boolean
 	entries.some((e) => e.forMember !== undefined);
 
 /** What is for `me` among `entries` of one server; an entry that says nobody's (an older server) is everybody's. */
-export const mineOf = <T extends Pick<AttentionEntry, "forMember">>(entries: T[], me: string | undefined): T[] =>
-	entries.filter((e) => e.forMember === undefined || e.forMember === me);
+export const mineOf = <T extends Pick<AttentionEntry, "forMember">>(
+	entries: T[],
+	me: string | undefined,
+): T[] => entries.filter((e) => e.forMember === undefined || e.forMember === me);

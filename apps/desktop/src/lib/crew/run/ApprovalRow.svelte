@@ -34,9 +34,7 @@
 	const what = $derived(tool ? toolName(tool) : m.crew_live_approval_a_call());
 	const allowed = $derived(decision === "allow");
 	const answeredBy = $derived(
-		by && source === "person"
-			? answeredLine({ allow: allowed, by, device }, fmtTime(at))
-			: "",
+		by && source === "person" ? answeredLine({ allow: allowed, by, device }, fmtTime(at)) : "",
 	);
 	const title = $derived(
 		decision === "timeout"

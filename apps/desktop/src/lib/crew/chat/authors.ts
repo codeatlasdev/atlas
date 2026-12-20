@@ -45,7 +45,8 @@ const deviceOf = (v: unknown): Device | undefined =>
 
 /** An `author` as hostd writes it; `null` for anything that is not one (a name is required, the rest is not guessed). */
 export function parseAuthor(raw: unknown): Author | null {
-	if (!isObj(raw) || typeof raw.id !== "string" || typeof raw.name !== "string" || raw.name === "") return null;
+	if (!isObj(raw) || typeof raw.id !== "string" || typeof raw.name !== "string" || raw.name === "")
+		return null;
 	return {
 		kind: kindOf(raw.kind),
 		id: raw.id,
@@ -91,7 +92,8 @@ export const isMe = (a: Author, p: People | null | undefined): boolean =>
  * who left by the name they had), "You" for the asker, and "Eduardo (via Koatla)" for a person outside the crew.
  */
 export function authorName(a: Author, p?: People | null): string {
-	if (a.kind === "end_user") return a.via ? m.crew_chat_people_author_via({ name: a.name, via: a.via }) : a.name;
+	if (a.kind === "end_user")
+		return a.via ? m.crew_chat_people_author_via({ name: a.name, via: a.via }) : a.name;
 	if (isMe(a, p)) return m.crew_chat_people_author_you();
 	const member = p?.members.find((x) => x.id === a.id);
 	return member ? displayName(member) : a.name;

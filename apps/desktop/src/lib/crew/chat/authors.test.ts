@@ -11,9 +11,8 @@ tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const { answeredLine, answeredByOther } = await import("./answeredBy.ts");
-const { answererAsAuthor, authorName, authorNamed, isShared, parseAnsweredBy, parseAuthor } = await import(
-	"./authors.ts"
-);
+const { answererAsAuthor, authorName, authorNamed, isShared, parseAnsweredBy, parseAuthor } =
+	await import("./authors.ts");
 const { hereLine, parsePresencePush, typingLine } = await import("./presence.ts");
 const { hasOwners, mineOf, parseAttention } = await import("#lib/crew/attention.ts");
 
@@ -61,16 +60,22 @@ describe("who answered, and from where", () => {
 		expect(parseAnsweredBy(by.answered_by)).toMatchObject({ name: "Ana", device: "telegram" });
 		expect(parseAnsweredBy({ ...by.answered_by, device: "fax" }).device).toBeUndefined();
 		expect(parseAnsweredBy({ member: "x", name: "", at: 1 })).toBeNull();
-		expect(answererAsAuthor(parseAnsweredBy({ member: "u", name: "Eduardo", at: 1, kind: "end_user", via: "Koatla" }))).toEqual(
-			{ kind: "end_user", id: "u", name: "Eduardo", via: "Koatla" },
-		);
+		expect(
+			answererAsAuthor(
+				parseAnsweredBy({ member: "u", name: "Eduardo", at: 1, kind: "end_user", via: "Koatla" }),
+			),
+		).toEqual({ kind: "end_user", id: "u", name: "Eduardo", via: "Koatla" });
 	});
 
 	test("a call another person answered says where, and a server from before the device says nothing of it", () => {
 		const other = answeredByOther(by);
 		expect(other.answer.device).toBe("telegram");
-		expect(answeredLine({ allow: true, by: "Ana", device: "phone" }, "12:00")).toBe("Answered by Ana · 12:00 · phone · Allowed");
-		expect(answeredLine({ allow: false, by: "Ana", device: "desktop" }, "12:00")).toBe("Answered by Ana · 12:00 · computer · Denied");
+		expect(answeredLine({ allow: true, by: "Ana", device: "phone" }, "12:00")).toBe(
+			"Answered by Ana · 12:00 · phone · Allowed",
+		);
+		expect(answeredLine({ allow: false, by: "Ana", device: "desktop" }, "12:00")).toBe(
+			"Answered by Ana · 12:00 · computer · Denied",
+		);
 		expect(answeredLine({ allow: true, by: "Ana" }, "12:00")).toBe("Answered by Ana · 12:00 · Allowed");
 	});
 });
@@ -84,7 +89,9 @@ describe("who has the chat open", () => {
 	const nameOf = (h) => h.name;
 
 	test("a push is read as the people of one crewmate's chat; anything else is not one", () => {
-		expect(parsePresencePush({ ev: "crew_presence", crewmate_id: "c1", people: here }).people).toHaveLength(3);
+		expect(parsePresencePush({ ev: "crew_presence", crewmate_id: "c1", people: here }).people).toHaveLength(
+			3,
+		);
 		expect(parsePresencePush({ ev: "crew_presence", crewmate_id: "c1", people: "x" }).people).toEqual([]);
 		expect(parsePresencePush({ ev: "crewmate_task", crewmate_id: "c1" })).toBeNull();
 	});

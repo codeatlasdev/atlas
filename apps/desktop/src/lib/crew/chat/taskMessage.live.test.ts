@@ -338,7 +338,9 @@ describe("the honest working line (AGUI F2)", () => {
 			await settle();
 			await crew["onHostEvent"](answeredByFx);
 			await settle();
-			expect(answeredLines(t)).toEqual([expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/)]);
+			expect(answeredLines(t)).toEqual([
+				expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/),
+			]);
 		});
 
 		// hostd sends `agent_approval_done` before the run's `approval_resolved`: for that moment the thread said "answered by Ana"
@@ -361,7 +363,9 @@ describe("the honest working line (AGUI F2)", () => {
 			t.app.setCrewmate({ ...crewmate, pending_approval: undefined });
 			await crew["onHostEvent"](answeredByFx);
 			await settle();
-			expect(answeredLines(t)).toEqual([expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/)]);
+			expect(answeredLines(t)).toEqual([
+				expect.stringMatching(/^Answered by Ana · .+ · Telegram · Allowed · Bash$/),
+			]);
 		});
 	});
 

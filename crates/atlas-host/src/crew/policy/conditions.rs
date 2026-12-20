@@ -22,12 +22,14 @@
 //! * `checks: "required_green"`: every check run of the head commit completed with `success`, `neutral` or `skipped`, the
 //!   commit's legacy status (when it has one) is `success`, and every check the base branch requires is among them
 //!   ([`crate::crew::github::checks::passed`], the same test `ci_passed` triggers use).
-//! * `review: {by_crewmate: <id>}`: the latest review of that crewmate is `APPROVED` and was made on the head commit that
-//!   is about to be merged (a push after it voids it). A crewmate's review is the one whose body carries its marker
-//!   ([`review_marker`], `<!-- atlas-crew:reviewer=<id> -->`), because every crewmate of a server writes to GitHub as the
-//!   same login, and it must come from another GitHub account than the pull request's author (GitHub refuses an author's
-//!   own approval, so a crewmate of the same login cannot forge one). The crewmate that is merging never counts as its
-//!   own reviewer.
+//! * `review: {by_crewmate: <id>}`: the latest review that hostd itself saw that crewmate post is `APPROVED` and was made on
+//!   the head commit that is about to be merged (a push after it voids it). Every crewmate of a server writes to GitHub as
+//!   the same login, so nothing in a review's text or author proves who wrote it (a marker in the body is a hint for
+//!   people, never evidence, and a stranger's approval is not the crewmate's whatever it says): the evidence is
+//!   [`crate::crew::reviewed`], the review ids hostd recorded when that crewmate's own `gh pr review` / `gh api` call ran. The
+//!   crewmate that is merging never counts as its own reviewer. GitHub takes no approval from a pull request's author, and
+//!   a crewmate's pull request is authored by the account every crewmate writes as, so such a pull request never passes
+//!   this condition: the card says so.
 //! * `labels: {all_of: [...]}`: the pull request has every one of these labels (names without regard to case).
 //! * `paths: {none_of: [...]}`: no file the pull request changes (a rename counts both names) matches these globs. The
 //!   globs are those of `match.paths`: `*` stays inside a folder, `**` crosses folders, a glob with no `/` is compared with
@@ -53,6 +55,7 @@ use super::{Hit, project_key};
 use crate::crew::approval::Call;
 use crate::crew::github::GithubApi;
 use crate::crew::github::checks::{self, RequiredCache};
+use crate::crew::reviewed::{self, Ledger};
 
 /// The id of the shipped hold the owner's conditional hold may lift.
 pub(crate) const LIFTABLE: &str = "default.pr-merge";
@@ -179,11 +182,6 @@ impl Conditions {
     }
 }
 
-/// The marker a crewmate's review carries in its body to be known as its own.
-pub(crate) fn review_marker(crewmate: &str) -> String {
-    format!("<!-- atlas-crew:reviewer={crewmate} -->")
-}
-
 /// One conditional hold that matched the call, and what reading the pull request found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lift {
@@ -247,7 +245,7 @@ struct Target {
     head: Option<String>,
 }
 
-fn is_repo(s: &str) -> bool {
+pub(crate) fn is_repo(s: &str) -> bool {
     let mut parts = s.split('/');
     let ok = |p: &str| {
         !p.is_empty()
@@ -258,7 +256,7 @@ fn is_repo(s: &str) -> bool {
 }
 
 /// `owner/repo` of a GitHub URL's path.
-fn url_target(url: &str) -> Option<(String, u64)> {
+pub(crate) fn url_target(url: &str) -> Option<(String, u64)> {
     let rest = url
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("http://github.com/"))?;
@@ -460,7 +458,8 @@ impl Reader<'_> {
 
     async fn reviews(&mut self) -> Result<&[Value], String> {
         if self.reviews.is_none() {
-            self.reviews = Some(read_reviews(self.api, self.target).await);
+            self.reviews =
+                Some(reviewed::read_reviews(self.api, &self.target.repo, self.target.number).await);
         }
         self.reviews
             .as_ref()
@@ -506,62 +505,42 @@ async fn read_files(api: &dyn GithubApi, t: &Target, total: usize) -> Result<Vec
     ))
 }
 
-async fn read_reviews(api: &dyn GithubApi, t: &Target) -> Result<Vec<Value>, String> {
-    let mut reviews = vec![];
-    for page in 1..=MAX_PAGES {
-        let body = api
-            .rest_get(
-                &t.repo,
-                &format!("pulls/{}/reviews?per_page={PER_PAGE}&page={page}", t.number),
-            )
-            .await?;
-        let got = body
-            .as_array()
-            .ok_or("the reviews of the pull request are not a list")?;
-        reviews.extend(got.iter().cloned());
-        if got.len() < PER_PAGE {
-            return Ok(reviews);
-        }
-    }
-    Err(format!(
-        "the pull request has more than {} reviews, more than hostd reads",
-        MAX_PAGES * PER_PAGE
-    ))
-}
-
-/// Whether the latest review of `crewmate` that says something (an approval, a request for changes, a dismissal) is an
-/// approval of `head`.
-fn approved_by(reviews: &[Value], crewmate: &str, head: &str, author: &str) -> Result<(), String> {
-    let marker = review_marker(crewmate);
+/// Whether the latest review that hostd recorded `crewmate` posting (`mine`: review ids) says something (an approval, a
+/// request for changes, a dismissal) and is an approval of `head`.
+fn approved_by(
+    reviews: &[Value],
+    mine: &[(u64, String)],
+    crewmate: &str,
+    head: &str,
+    author_is_crew: bool,
+) -> Result<(), String> {
     let mut mine: Vec<&Value> = reviews
         .iter()
         .filter(|r| {
-            r["body"].as_str().is_some_and(|b| b.contains(&marker))
-                && matches!(
-                    r["state"].as_str(),
-                    Some("APPROVED" | "CHANGES_REQUESTED" | "DISMISSED")
-                )
+            r["id"].as_u64().is_some_and(|id| {
+                mine.iter()
+                    .any(|(i, node)| *i == id && r["node_id"].as_str() == Some(node))
+            }) && matches!(
+                r["state"].as_str(),
+                Some("APPROVED" | "CHANGES_REQUESTED" | "DISMISSED")
+            )
         })
         .collect();
-    // GitHub lists a pull request's reviews oldest first; the time is the tie-break only.
-    mine.sort_by_key(|r| r["submitted_at"].as_str().unwrap_or_default().to_string());
+    // GitHub ids grow with time.
+    mine.sort_by_key(|r| r["id"].as_u64());
     let Some(last) = mine.last() else {
-        return Err(format!("{crewmate} has not reviewed this pull request"));
+        return Err(if author_is_crew {
+            format!(
+                "hostd has not seen {crewmate} approve this pull request, and it cannot: the pull request is by the account every crewmate writes as, and GitHub takes no approval from a pull request's author"
+            )
+        } else {
+            format!("hostd has not seen {crewmate} review this pull request")
+        });
     };
     if last["state"] != "APPROVED" {
         return Err(format!(
             "the latest review of {crewmate} does not approve it"
         ));
-    }
-    // GitHub refuses an approval of a pull request by its own author, so an approval that claims to be one is not what it says
-    // (every crewmate of a server writes as the same login): the reviewer is another account than the author.
-    match last["user"]["login"].as_str() {
-        Some(by) if !author.is_empty() && !by.eq_ignore_ascii_case(author) => {}
-        _ => {
-            return Err(format!(
-                "the approval marked as {crewmate}'s is not by another account than the pull request's author"
-            ));
-        }
     }
     if last["commit_id"].as_str() != Some(head) {
         return Err(format!(
@@ -587,6 +566,7 @@ pub(crate) async fn evaluate(
     default_repo: Option<&str>,
     crewmate: &str,
     untrusted: bool,
+    ledger: &Ledger,
 ) -> Hit {
     let target = if untrusted {
         Err("this task started from, or read, text a stranger or an end user can write: it never passes by conditions".to_string())
@@ -605,7 +585,7 @@ pub(crate) async fn evaluate(
                     .collect(),
                 ..Evidence::default()
             },
-            Ok(t) => judge(api, t, &lift.conditions, crewmate, &mut cache).await,
+            Ok(t) => judge(api, t, &lift.conditions, crewmate, ledger, &mut cache).await,
         });
     }
     hit.settle()
@@ -617,6 +597,7 @@ async fn judge(
     t: &Target,
     conditions: &Conditions,
     crewmate: &str,
+    ledger: &Ledger,
     cache: &mut RequiredCache,
 ) -> Evidence {
     let mut ev = Evidence {
@@ -686,9 +667,22 @@ async fn judge(
                 "{crewmate} is the crewmate that is merging: it cannot be its own reviewer"
             ))
         } else {
-            r.reviews()
-                .await
-                .and_then(|reviews| approved_by(reviews, &review.by_crewmate, &head, &author))
+            match api.login().await {
+                Err(e) => Err(format!(
+                    "GitHub did not say which account hostd acts as: {e}"
+                )),
+                Ok(login) => {
+                    let author_is_crew = author.eq_ignore_ascii_case(&login);
+                    match r.reviews().await {
+                        Err(e) => Err(e),
+                        Ok(reviews) => {
+                            ledger.settle(&t.repo, t.number, reviews, &login, reviewed::now_secs());
+                            let mine = ledger.of_crewmate(&review.by_crewmate, &t.repo, t.number);
+                            approved_by(reviews, &mine, &review.by_crewmate, &head, author_is_crew)
+                        }
+                    }
+                }
+            }
         };
         done("review", result);
     }

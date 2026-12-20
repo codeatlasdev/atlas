@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "470e507f99bc1dcc7e2f883e547c7e0bf660e0f8"
+source_sha: "f9e1499c52ccda4cc52d445ceea66036c2c23b50"
 translation: machine
 ---
 
@@ -592,10 +592,12 @@ Coloque no arquivo do crew, do projeto, do time ou da crewmate. Uma retenção s
 | Condição | Verdadeira quando |
 |---|---|
 | `checks: "required_green"` | todo check run do commit de topo do pull request terminou com `success`, `neutral` ou `skipped`, o status do commit (se tiver) é `success`, e todo check que a branch base exige (proteção de branch ou ruleset) está presente. O mesmo teste do gatilho `ci_passed` |
-| `review: {by_crewmate: "<id>"}` | a última revisão dessa crewmate (a revisão cujo corpo traz `<!-- atlas-crew:reviewer=<id> -->`) aprova o commit que vai ser mesclado, feita por outra conta do GitHub que não a autora do pull request. Um push depois da revisão a anula. A crewmate que faz o merge nunca é a própria revisora |
+| `review: {by_crewmate: "<id>"}` | a última revisão que o **próprio hostd viu essa crewmate publicar** aprova o commit que vai ser mesclado. Um push depois da revisão a anula. A crewmate que faz o merge nunca é a própria revisora. Detalhes abaixo |
 | `labels: {all_of: [...]}` | o pull request tem todos estes rótulos (nomes sem diferenciar maiúsculas) |
 | `paths: {none_of: [...]}` | nenhum arquivo que o pull request altera, um renomeado conta os dois nomes, casa com estes globs (`*` fica dentro de uma pasta, `**` atravessa pastas, um glob sem `/` é comparado com o nome do arquivo) |
 
+- **A revisão de uma crewmate é registro do hostd, não texto no GitHub.** Todas as crewmates de um servidor escrevem no GitHub com a mesma conta, então nada numa revisão (o autor, o corpo, o marcador `<!-- atlas-crew:reviewer=<id> -->` que a crewmate pode pôr para humanos lerem) diz qual crewmate a escreveu, e qualquer pessoa que possa revisar o repositório digita um marcador. O hostd anota a chamada: quando um `gh pr review <n>` ou `gh api -X POST repos/<o>/<r>/pulls/<n>/reviews` de uma crewmate é liberado, ele anota a crewmate, a tarefa e a revisão mais nova daquele pull request; quando um merge pergunta, as revisões feitas desde então pela conta que o crew usa são dadas à crewmate cuja chamada as cobre (`<dir do crew>/crew/reviews.jsonl`: id e node id da revisão). Revisão de outra conta, feita muito depois da chamada (30 minutos), que duas crewmates poderiam ter feito, ou cujo marcador nomeia outra crewmate não é de ninguém. A aprovação de um estranho, com ou sem marcador, nunca passa. O marcador sozinho nunca basta.
+- **O pull request de uma crewmate nunca passa na condição `review`.** A conta do crew é a autora do pull request, e o GitHub não aceita aprovação da autora, então nenhuma crewmate consegue aprová-lo; o cartão diz isso (`hostd has not seen ana approve this pull request, and it cannot: ...`). A condição serve para pull requests que outra conta escreveu (de uma pessoa, ou de outra identidade) e que uma crewmate deste servidor revisou; para o trabalho da própria crewmate use `checks`, `labels` e `paths`, ou peça a revisão de uma pessoa.
 - **O hostd lê o pull request quando a chamada é feita**, pelo cliente do GitHub do crew (o token do App onde uma instalação cobre o repositório, senão o login do `gh`). **Qualquer leitura que falha retém**: GitHub fora do ar, um 403, um pull request com mais arquivos ou revisões do que o hostd lê (3000), um pull request fechado.
 - **Só passa um merge que o hostd consegue ler.** `gh pr merge <número>` (com `--repo`, ou no projeto GitHub da crewmate), `gh pr merge <url>` e `gh api -X PUT repos/<dono>/<repo>/pulls/<n>/merge`, um pull request por chamada; quando a chamada nomeia um commit (`--match-head-commit`, `-f sha=`), ele precisa ser o topo que o hostd leu. Um merge por nome de branch, sem argumento, com `--auto` (mescla depois, quando ninguém leu a evidência) ou `--admin` (pula o que as condições usam), mais de um merge numa chamada, uma mutation GraphQL e `bun run pr:merge` ficam retidos, e o cartão diz por quê.
 - **Uma tarefa que um desconhecido ou um usuário final iniciou, ou que leu texto deles (`no_auto`, uma contaminação), nunca passa por condições**: a barreira a retém antes de qualquer regra ser lida e o hostd não consulta o GitHub.

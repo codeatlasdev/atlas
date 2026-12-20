@@ -680,6 +680,47 @@ fn is_headless(hub: &Hub, pane: &str) -> bool {
         .is_some_and(|c| c.engine.is_some())
 }
 
+/// `owner/repo` of the crewmate's project when it is on github.com.
+fn project_repo(c: &Crewmate) -> Option<String> {
+    match &c.project {
+        Some(ProjectRef::Git { url, .. }) => policy::conditions::repo_of_project(url),
+        _ => None,
+    }
+}
+
+/// A call that is let run and posts a review of a pull request: hostd writes down which crewmate's task it was, before the
+/// review exists (`reviewed`), so a merge condition can tell that crewmate's review from anyone else's.
+async fn note_review(hub: &Hub, pane: &str, payload: &Value) {
+    // Most calls are no review: a look at the text is cheaper than reading the call as commands.
+    if !payload["tool_input"].to_string().contains("review") {
+        return;
+    }
+    let Some(crewmate) =
+        pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok())
+    else {
+        return;
+    };
+    let task_id = pane::task_id(pane, &crewmate.id);
+    let work = work_dir_of(hub, &crewmate, task_id);
+    let call = Call {
+        tool: payload["tool_name"].as_str().unwrap_or_default(),
+        input: &payload["tool_input"],
+        work_dir: Some(work.as_path()),
+        no_auto: false,
+    };
+    let repo = project_repo(&crewmate);
+    let api = hub.crew.github();
+    super::reviewed::note(
+        &super::reviewed::Ledger::of(&hub.crew.store),
+        &*api,
+        &call,
+        repo.as_deref(),
+        &crewmate.id,
+        task_id.unwrap_or_default(),
+    )
+    .await;
+}
+
 /// A hold that conditions may lift (`policy::conditions`) read against the pull request its call merges: the allow when every
 /// condition holds, else the hold with the conditions that failed in its reason. Anything else is returned as it is. The
 /// evidence is put in `evidence` for the audit.
@@ -705,10 +746,7 @@ async fn read_conditions(
         work_dir: work.as_deref(),
         no_auto: false,
     };
-    let repo = crewmate.as_ref().and_then(|c| match &c.project {
-        Some(ProjectRef::Git { url, .. }) => policy::conditions::repo_of_project(url),
-        _ => None,
-    });
+    let repo = crewmate.as_ref().and_then(project_repo);
     let api = hub.crew.github();
     let hit = policy::conditions::evaluate(
         &*api,
@@ -717,6 +755,7 @@ async fn read_conditions(
         repo.as_deref(),
         crewmate.as_ref().map_or("", |c| c.id.as_str()),
         task.as_ref().is_none_or(Task::untrusted),
+        &super::reviewed::Ledger::of(&hub.crew.store),
     )
     .await;
     if let Some(v) = hit.conditions_value() {
@@ -1426,6 +1465,7 @@ pub(crate) async fn decide(
         if let Some(tool) = read["tool_name"].as_str() {
             super::capability::note_external_call(hub, pane, tool);
         }
+        note_review(hub, pane, &read).await;
     }
     reply
 }

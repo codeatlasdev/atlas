@@ -323,10 +323,15 @@ impl GhApi {
 
     /// `owner/repo` and the number of the pull request an endpoint `repos/<owner>/<repo>/pulls/<n>/merge` names.
     pub(crate) fn merge_path(&self) -> Option<(String, u64)> {
+        self.pulls_path("merge")
+    }
+
+    /// `owner/repo` and the number of the pull request an endpoint `repos/<owner>/<repo>/pulls/<n>/<leaf>` names.
+    pub(crate) fn pulls_path(&self, leaf: &str) -> Option<(String, u64)> {
         self.paths.iter().find_map(|p| {
             let segs: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
             match segs.as_slice() {
-                ["repos", owner, repo, "pulls", n, "merge"] => {
+                ["repos", owner, repo, "pulls", n, l] if *l == leaf => {
                     Some((format!("{owner}/{repo}"), n.parse().ok()?))
                 }
                 _ => None,

@@ -1,7 +1,8 @@
 //! A merge hold that resolves on evidence (#1325), through a real hostd and the fake GitHub (`TEST_GITHUB_API`): the owner's
 //! `hold` rule with `conditions` lets `gh pr merge` run when the pull request shows what it asks (checks, a crewmate's
 //! review, labels, paths), holds it with the failing condition named when one is false, and never lets a task that read or was
-//! started by text a stranger can write through.
+//! started by text a stranger can write through. A crewmate's review is the one hostd saw that crewmate's own call post
+//! (`crew::reviewed`), never one that only says so.
 
 use std::sync::Arc;
 
@@ -15,25 +16,71 @@ use crate::crew::github::TEST_GITHUB_API;
 
 const HEAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const MERGE: &str = "gh pr merge 7 --repo acme/app --squash";
+const REVIEWS: &str = "pulls/7/reviews?per_page=100&page=1";
+const REVIEW: &str = "gh pr review 7 --repo acme/app --approve";
+const OLD: &str = "0000000000000000000000000000000000000000";
 
 /// How a test makes the green pull request fail one condition.
 type Spoil = Box<dyn Fn(&FakeGithub)>;
 
-/// Clears the process-wide fake when a test ends, however it ends.
-struct Fake;
+/// Clears the process-wide fake when a test ends, however it ends; `reviewer` is the crewmate whose approval the rule asks for.
+struct Fake {
+    reviewer: String,
+}
 impl Drop for Fake {
     fn drop(&mut self) {
         *TEST_GITHUB_API.lock() = None;
     }
 }
 
-/// A pull request that meets every condition of [`rule`]: green checks, an approval by `rev1` of the head, the label
-/// `risk:low`, and files outside `migrations/`.
+/// One review as GitHub lists it.
+fn review(id: u64, state: &str, commit: &str, login: &str, body: &str) -> Value {
+    json!({"id": id, "node_id": format!("PRR_{id}"), "state": state, "commit_id": commit,
+           "submitted_at": "2026-12-20T10:00:00Z", "user": {"login": login}, "body": body})
+}
+
+fn marker(crewmate: &str) -> String {
+    format!("<!-- atlas-crew:reviewer={crewmate} -->")
+}
+
+fn store_task_for(rig: &Rig, crewmate: &str, id: &str) {
+    let mut v = serde_json::to_value(crate::crew::store::Task::new("test", "do it")).unwrap();
+    v["id"] = json!(id);
+    v["started_by"] = json!("automatic");
+    crate::crew::store::CrewStore::new(&rig.dir)
+        .append_task(crewmate, &serde_json::from_value(v).unwrap())
+        .unwrap();
+}
+
+/// `crewmate` makes a call that posts a review (it is let run, and hostd writes it down), and then GitHub has `review`
+/// next to the ones it listed before. Every review here is written by the account the crew acts as (`crew`).
+async fn posts(rig: &Rig, api: &FakeGithub, crewmate: &str, task: &str, review: Value) {
+    store_task_for(rig, crewmate, task);
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        rig.approve_as(crewmate, task, "Bash", bash(REVIEW)),
+    )
+    .await
+    .expect("the review call was decided")
+    .unwrap();
+    assert_eq!(reply["behavior"], "allow", "{reply}");
+    let mut list = api
+        .rest
+        .lock()
+        .get(REVIEWS)
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    list.push(review);
+    api.stage(REVIEWS, json!(list));
+}
+
+/// A pull request that meets every condition of [`rule_for`] but the review: green checks, the label `risk:low`, files
+/// outside `migrations/`, written by a person (a crewmate's own pull request has no reviewer that GitHub takes).
 fn green(api: &FakeGithub) {
     api.stage(
         "pulls/7",
         json!({"number": 7, "state": "open", "head": {"sha": HEAD}, "base": {"ref": "main"},
-               "user": {"login": "atlas-crew"}, "labels": [{"name": "Risk:Low"}], "changed_files": 2}),
+               "user": {"login": "maria"}, "labels": [{"name": "Risk:Low"}], "changed_files": 2}),
     );
     api.stage(
         &format!("commits/{HEAD}/check-runs?per_page=100&page=1"),
@@ -54,25 +101,25 @@ fn green(api: &FakeGithub) {
         "pulls/7/files?per_page=100&page=1",
         json!([{"filename": "src/lib.rs"}, {"filename": "docs/a.md"}]),
     );
-    api.stage(
-        "pulls/7/reviews?per_page=100&page=1",
-        json!([{"state": "APPROVED", "commit_id": HEAD, "submitted_at": "2026-12-20T10:00:00Z",
-                "user": {"login": "reviewer-bot"}, "body": "looks right\n<!-- atlas-crew:reviewer=rev1 -->"}]),
-    );
 }
 
 fn rule() -> Value {
+    rule_for("rev1")
+}
+
+fn rule_for(reviewer: &str) -> Value {
     json!({"id": "merge-when-proven", "label": "Merge on evidence",
            "match": {"builtin": ["pr_merge"]}, "effect": "hold",
            "reason": "merging is the owner's unless the pull request proves itself",
            "conditions": {
                "checks": "required_green",
-               "review": {"by_crewmate": "rev1"},
+               "review": {"by_crewmate": reviewer},
                "labels": {"all_of": ["risk:low"]},
                "paths": {"none_of": ["migrations/**", "**/auth/**"]}}})
 }
 
-/// A rig on `bypass` with the conditional rule in the crew's file and the fake GitHub staged green.
+/// A rig on `bypass` with the conditional rule in the crew's file, the fake GitHub staged green, and a reviewer crewmate
+/// whose own call posted an approval of the head (id 501), which hostd wrote down.
 async fn setup() -> (
     Rig,
     Arc<FakeGithub>,
@@ -84,9 +131,32 @@ async fn setup() -> (
     let api = Arc::new(FakeGithub::new("crew"));
     green(&api);
     *TEST_GITHUB_API.lock() = Some(api.clone());
-    set(&rig, "crew", None, json!([rule()])).await.unwrap();
+    let reviewer = rig.another_crewmate("Rev", "claude", "bypass").await;
+    let fake = Fake {
+        reviewer: reviewer.clone(),
+    };
+    api.stage(REVIEWS, json!([]));
+    posts(
+        &rig,
+        &api,
+        &reviewer,
+        "t-rev",
+        review(
+            501,
+            "APPROVED",
+            HEAD,
+            "crew",
+            &format!("looks right\n{}", marker(&reviewer)),
+        ),
+    )
+    .await;
+    set(&rig, "crew", None, json!([rule_for(&reviewer)]))
+        .await
+        .unwrap();
     store_task(&rig, "t-auto", Some("automatic"));
-    (rig, api, Fake, lock)
+    // What the tests count is what the merge reads.
+    api.rest_reads.lock().clear();
+    (rig, api, fake, lock)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -174,39 +244,34 @@ async fn a_merge_whose_pull_request_fails_one_condition_is_held_with_a_card_that
         (
             "review",
             Box::new(|api| {
-                // Approved, then the branch moved: the approval is of an earlier commit.
-                api.stage(
-                    "pulls/7/reviews?per_page=100&page=1",
-                    json!([{"state": "APPROVED", "commit_id": "0000000000000000000000000000000000000000",
-                            "submitted_at": "2026-12-20T10:00:00Z", "user": {"login": "reviewer-bot"},
-                            "body": "<!-- atlas-crew:reviewer=rev1 -->"}]),
-                )
+                // The reviewer's recorded approval (501) is of an earlier commit: the branch moved after it.
+                api.stage(REVIEWS, json!([review(501, "APPROVED", OLD, "crew", "")]))
             }),
             "earlier commit",
         ),
         (
             "review",
             Box::new(|api| {
-                // Another crewmate's approval, and a human's with no marker, are not rev1's.
+                // The reviewer's own recorded review was later turned into a request for changes.
                 api.stage(
-                    "pulls/7/reviews?per_page=100&page=1",
-                    json!([{"state": "APPROVED", "commit_id": HEAD, "body": "<!-- atlas-crew:reviewer=rev2 -->"},
-                           {"state": "APPROVED", "commit_id": HEAD, "body": "lgtm"}]),
+                    REVIEWS,
+                    json!([review(501, "CHANGES_REQUESTED", HEAD, "crew", "")]),
                 )
             }),
-            "rev1 has not reviewed",
+            "does not approve",
         ),
         (
             "review",
             Box::new(|api| {
-                // The marker, from the pull request's own author: GitHub would not have taken the approval, so it is not one.
+                // The pull request is by the account every crewmate writes as: GitHub takes no approval of it (the list has none).
                 api.stage(
-                    "pulls/7/reviews?per_page=100&page=1",
-                    json!([{"state": "APPROVED", "commit_id": HEAD, "user": {"login": "Atlas-Crew"},
-                            "body": "<!-- atlas-crew:reviewer=rev1 -->"}]),
-                )
+                    "pulls/7",
+                    json!({"number": 7, "state": "open", "head": {"sha": HEAD}, "base": {"ref": "main"},
+                           "user": {"login": "Crew"}, "labels": [{"name": "Risk:Low"}], "changed_files": 2}),
+                );
+                api.stage(REVIEWS, json!([]));
             }),
-            "another account",
+            "takes no approval from a pull request's author",
         ),
     ];
     for (name, spoil, text) in cases {
@@ -253,10 +318,7 @@ async fn a_failed_read_of_github_holds_every_condition() {
     // A read of the checks that fails after the pull request was read holds only through the condition that needed it.
     green(&api);
     api.rest_errors.lock().clear();
-    api.stage_error(
-        "pulls/7/reviews?per_page=100&page=1",
-        "GitHub answered 403: rate limited",
-    );
+    api.stage_error(REVIEWS, "GitHub answered 403: rate limited");
     let (call, ev) = rig
         .held("t-auto", "Bash", bash("gh pr merge 7 --repo acme/app"))
         .await;
@@ -329,7 +391,17 @@ async fn the_evaluation_itself_refuses_an_untrusted_task_whatever_the_pull_reque
         .map(|r| conditions::Lift::new(r))
         .collect();
     // Trusted: the same pull request passes.
-    let ok = conditions::evaluate(&api, conditional.clone(), &call, None, "pat", false).await;
+    let (_tmp, ledger) = ledger_with_approval_of_rev1(&api);
+    let ok = conditions::evaluate(
+        &api,
+        conditional.clone(),
+        &call,
+        None,
+        "pat",
+        false,
+        &ledger,
+    )
+    .await;
     assert_eq!(
         ok.effect,
         crate::crew::policy::Effect::Allow,
@@ -338,7 +410,7 @@ async fn the_evaluation_itself_refuses_an_untrusted_task_whatever_the_pull_reque
     );
     // Untrusted: never, and GitHub is not asked.
     let reads = api.reads().len();
-    let no = conditions::evaluate(&api, conditional, &call, None, "pat", true).await;
+    let no = conditions::evaluate(&api, conditional, &call, None, "pat", true, &ledger).await;
     assert_eq!(no.effect, crate::crew::policy::Effect::Hold);
     assert!(
         no.reason.contains("never passes by conditions"),
@@ -392,7 +464,7 @@ async fn conditions_never_lift_another_hold_that_stands_next_to_the_merge() {
         &rig,
         "crew",
         None,
-        json!([rule(), {"id": "always-ask", "match": {"builtin": ["pr_merge"]}, "effect": "hold"}]),
+        json!([rule_for(&_fake.reviewer), {"id": "always-ask", "match": {"builtin": ["pr_merge"]}, "effect": "hold"}]),
     )
     .await
     .unwrap();
@@ -404,11 +476,163 @@ async fn conditions_never_lift_another_hold_that_stands_next_to_the_merge() {
     call.await.unwrap();
 
     // A destructive command in the same call is held by its shipped rule, merge or not.
-    set(&rig, "crew", None, json!([rule()])).await.unwrap();
+    set(&rig, "crew", None, json!([rule_for(&_fake.reviewer)]))
+        .await
+        .unwrap();
     let (call, ev) = rig
         .held("t-auto", "Bash", bash(&format!("rm -rf ~ ; {MERGE}")))
         .await;
     assert_eq!(ev["rule"]["id"], "default.destructive", "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+}
+
+/// A scratch ledger where hostd wrote down that `rev1` was about to review acme/app#7, and the review (501) GitHub then
+/// listed: an approval of the head by the account the crew acts as.
+fn ledger_with_approval_of_rev1(
+    api: &FakeGithub,
+) -> (tempfile::TempDir, crate::crew::reviewed::Ledger) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("crew")).unwrap();
+    let ledger = crate::crew::reviewed::Ledger::of(&crate::crew::store::CrewStore::new(tmp.path()));
+    ledger
+        .intend(
+            "rev1",
+            "t",
+            "acme/app",
+            7,
+            0,
+            crate::crew::reviewed::now_secs(),
+        )
+        .unwrap();
+    api.stage(REVIEWS, json!([review(501, "APPROVED", HEAD, "crew", "")]));
+    (tmp, ledger)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_strangers_approval_that_carries_the_crewmates_marker_is_not_the_crewmates() {
+    let (rig, api, fake, _lock) = setup().await;
+    let reviewer = fake.reviewer.clone();
+    // Eve is a crewmate that is about to review; a stranger (another account) approves the head with Eve's marker, and the
+    // reviewer's own approval is gone from the list: the text says Eve, hostd saw nobody post it.
+    let eve = rig.another_crewmate("Eve", "claude", "bypass").await;
+    store_task_for(&rig, &eve, "t-eve");
+    set(&rig, "crew", None, json!([rule_for(&eve)]))
+        .await
+        .unwrap();
+    api.stage(
+        REVIEWS,
+        json!([review(777, "APPROVED", HEAD, "stranger", &marker(&eve))]),
+    );
+    let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
+    let c = &ev["rule"]["conditions"][0];
+    assert_eq!(c["failed"][0]["condition"], "review", "{ev}");
+    assert!(
+        c["failed"][0]["why"]
+            .as_str()
+            .unwrap()
+            .contains("has not seen"),
+        "{ev}"
+    );
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+
+    // Eve's call that posts a review runs (hostd writes it down), and then the only new review is the stranger's: a review
+    // made by another account is never given to Eve, whoever it says it is.
+    api.stage(REVIEWS, json!([review(501, "APPROVED", HEAD, "crew", "")]));
+    let reply = rig
+        .approve_as(&eve, "t-eve", "Bash", bash(REVIEW))
+        .await
+        .unwrap();
+    assert_eq!(reply["behavior"], "allow", "{reply}");
+    api.stage(
+        REVIEWS,
+        json!([
+            review(501, "APPROVED", HEAD, "crew", ""),
+            review(778, "APPROVED", HEAD, "stranger", &marker(&eve))
+        ]),
+    );
+    let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
+    assert_eq!(
+        ev["rule"]["conditions"][0]["failed"][0]["condition"], "review",
+        "{ev}"
+    );
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+
+    // The reviewer's own approval, recorded when its call ran, still passes: nothing above touched it.
+    api.stage(REVIEWS, json!([review(501, "APPROVED", HEAD, "crew", "")]));
+    set(&rig, "crew", None, json!([rule_for(&reviewer)]))
+        .await
+        .unwrap();
+    let reply = rig.decided("t-auto", "Bash", bash(MERGE)).await;
+    assert_eq!(reply["behavior"], "allow", "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_cannot_write_another_crewmates_name_on_its_own_review() {
+    let (rig, api, fake, _lock) = setup().await;
+    let reviewer = fake.reviewer.clone();
+    // Eve approves the head with the marker of the reviewer: hostd saw Eve's call post it, so it is not the reviewer's.
+    let eve = rig.another_crewmate("Eve", "claude", "bypass").await;
+    posts(
+        &rig,
+        &api,
+        &eve,
+        "t-eve",
+        review(
+            790,
+            "APPROVED",
+            HEAD,
+            "crew",
+            &format!("fine\n{}", marker(&reviewer)),
+        ),
+    )
+    .await;
+    // The reviewer's rule is met by the reviewer's own approval (501) alone, and Eve's rule is not met at all.
+    let reply = rig.decided("t-auto", "Bash", bash(MERGE)).await;
+    assert_eq!(reply["behavior"], "allow", "{reply}");
+    set(&rig, "crew", None, json!([rule_for(&eve)]))
+        .await
+        .unwrap();
+    let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
+    assert_eq!(
+        ev["rule"]["conditions"][0]["failed"][0]["condition"], "review",
+        "{ev}"
+    );
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_by_the_account_every_crewmate_writes_as_never_passes_the_review_condition()
+{
+    let (rig, api, _fake, _lock) = setup().await;
+    // A crewmate's own pull request: its author is the crew's account (`crew`). GitHub takes no approval from an author,
+    // so a crewmate cannot have approved it; a review the list shows is a comment.
+    api.stage(
+        "pulls/7",
+        json!({"number": 7, "state": "open", "head": {"sha": HEAD}, "base": {"ref": "main"},
+               "user": {"login": "crew"}, "labels": [{"name": "Risk:Low"}], "changed_files": 2}),
+    );
+    api.stage(
+        REVIEWS,
+        json!([review(
+            501,
+            "COMMENTED",
+            HEAD,
+            "crew",
+            "I would approve this"
+        )]),
+    );
+    let (call, ev) = rig.held("t-auto", "Bash", bash(MERGE)).await;
+    let why = ev["rule"]["conditions"][0]["failed"][0]["why"]
+        .as_str()
+        .unwrap();
+    assert!(
+        why.contains("every crewmate writes as") && why.contains("takes no approval"),
+        "the card says why: {why}"
+    );
     rig.answer(&ev, false, None, None).await;
     call.await.unwrap();
 }
@@ -530,7 +754,8 @@ async fn the_held_merge_reaches_clients_with_the_failing_condition_named() {
         .iter()
         .map(|r| conditions::Lift::new(r))
         .collect();
-    let hit = conditions::evaluate(&api, hit, &call, None, "pat", false).await;
+    let (_tmp, ledger) = ledger_with_approval_of_rev1(&api);
+    let hit = conditions::evaluate(&api, hit, &call, None, "pat", false, &ledger).await;
 
     let hub = AgentHub::default();
     let _prompt = hub

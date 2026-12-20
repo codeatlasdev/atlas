@@ -12,7 +12,7 @@ import { withCommandId } from "#lib/crew/commandId.ts";
 import { hostTextLoaded } from "#lib/hostText.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { hasRunningLiveAsk } from "#lib/crew/crewLogic.ts";
-import { expandKey, splitUi, withKey } from "./taskView.ts";
+import { expandKey, splitReadOnly, splitUi, withKey } from "./taskView.ts";
 import { m } from "#lib/i18n/m.ts";
 import { addImages, MAX_ATTACHMENTS, toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { cachedAttachment } from "#lib/crew/attachmentCache.ts";
@@ -58,6 +58,8 @@ interface Outbox {
 	dictated: boolean;
 	/** The finished task it continues (`crewmate_task {follow_up_of}`). */
 	followUpOf?: string;
+	/** It only looks (`crewmate_task {read_only}`). */
+	readOnly: boolean;
 }
 
 /** What was typed for a crewmate that is not the open one: its words, its images, and whether any were dictated. */
@@ -73,6 +75,11 @@ function hostArgs(): { host?: string } {
 	return hostKey ? { host: hostKey } : {};
 }
 
+/** A task's words as the box takes them back: its `/ui` and `/readonly` marks written out. */
+function marked(prompt: string, ui: boolean, readOnly: boolean): string {
+	return `${ui ? "/ui " : ""}${readOnly ? "/readonly " : ""}${prompt}`;
+}
+
 /** The task a message continues, as the box names it: its own title or its first line, whole (the box clips it to its width). */
 function followOf(t: CrewmateTask): { id: string; label: string } {
 	return { id: t.id, label: (t.title || t.prompt).trim().split("\n")[0] };
@@ -86,6 +93,8 @@ export class ChatState {
 	images = $state<PendingImage[]>([]);
 	/** The finished task the next message continues (the "Follow up" of its card): hostd starts it from that task's work. */
 	followUp = $state<{ id: string; label: string } | null>(null);
+	/** The next message only looks (the composer's "Read-only" switch): hostd refuses every call that writes or reaches outside. Back off after a send. */
+	readOnly = $state(false);
 	/** The drafts of the crewmates that are not open (the open one's is `prompt` and `images`). */
 	private drafts = new Map<string, Draft>();
 	/** The crewmate the box and the images belong to; null until the first one opens. */
@@ -234,18 +243,36 @@ export class ChatState {
 		this.follow();
 		const text = this.prompt.trim();
 		if (!text) return Promise.resolve();
-		const { ui, prompt } = splitUi(text);
+		// `/ui` and `/readonly` in either order, as Telegram reads them.
+		const first = splitUi(text);
+		const second = splitReadOnly(first.prompt);
+		const third = splitUi(second.prompt);
+		const ui = first.ui || third.ui;
+		const prompt = third.prompt;
+		const readOnly = this.readOnly || second.readOnly;
 		if (ui && !prompt) {
 			toast.error(m.crew_chat_composer_ui_usage());
 			return Promise.resolve();
 		}
+		if (second.readOnly && !prompt) {
+			toast.error(m.crew_chat_composer_read_only_usage());
+			return Promise.resolve();
+		}
 		// A question is open and the agent is blocked on it: the next message is the answer (hostd resolves an ask only
-		// through `crewmate_answer`; a task would wait behind it). Images and `/ui` are a task's business.
+		// through `crewmate_answer`; a task would wait behind it). Images, `/ui` and `/readonly` are a task's business.
 		const ask = crew.tasks[0]?.ask;
-		if (!ui && this.images.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
+		if (!ui && !second.readOnly && this.images.length === 0 && ask && hasRunningLiveAsk(crew.tasks))
 			return this.answer(ask, text);
-		const sent = this.enqueue(prompt, this.images, ui, this.dictation.dictated, this.followUp?.id);
+		const sent = this.enqueue(
+			prompt,
+			this.images,
+			ui,
+			this.dictation.dictated,
+			this.followUp?.id,
+			readOnly,
+		);
 		this.followUp = null;
+		this.readOnly = false;
 		this.prompt = "";
 		this.images = [];
 		this.dictation.draftChanged("");
@@ -344,12 +371,13 @@ export class ChatState {
 		ui: boolean,
 		dictated: boolean,
 		followUpOf?: string,
+		readOnly = false,
 	): Promise<void> {
 		const sel = crew.selected;
 		if (!sel) return Promise.resolve();
 		const id = crypto.randomUUID();
 		const to = { hostKey: sel.hostKey, crewmateId: sel.crewmateId };
-		this.outbox.set(id, { to, images, ui, dictated, followUpOf });
+		this.outbox.set(id, { to, images, ui, dictated, followUpOf, readOnly });
 		this.outgoing = [
 			...this.outgoing,
 			{ id, key: crewmateKey(to.hostKey, to.crewmateId), prompt, images: images.length, state: "sending" },
@@ -370,7 +398,15 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		if (!out || !p) return;
 		try {
-			await crew.sendTask(p.prompt, out.images, out.ui, out.dictated, out.to, out.followUpOf);
+			await crew.sendTask(
+				p.prompt,
+				out.images,
+				out.ui,
+				out.dictated,
+				out.to,
+				out.followUpOf,
+				out.readOnly,
+			);
 			this.forget(id);
 		} catch (e) {
 			this.mark(id, { state: "failed", error: errText(e) });
@@ -400,7 +436,7 @@ export class ChatState {
 		const p = this.outgoing.find((x) => x.id === id);
 		const out = this.outbox.get(id);
 		if (!p || !out) return;
-		const words = out.ui ? `/ui ${p.prompt}` : p.prompt;
+		const words = marked(p.prompt, out.ui, out.readOnly);
 		this.follow();
 		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
 		this.images = [...out.images, ...this.images].slice(0, MAX_ATTACHMENTS);
@@ -438,7 +474,23 @@ export class ChatState {
 			toast.error(errText(e));
 			return;
 		}
-		return this.enqueue(t.prompt, images, !!t.ui, false, t.follow_up_of);
+		return this.enqueue(t.prompt, images, !!t.ui, false, t.follow_up_of, !!t.read_only);
+	}
+
+	/**
+	 * Send a read-only task again with changes allowed: the card's button after hostd refused it calls. A new task, with the
+	 * images the person sent, never the old one upgraded.
+	 */
+	async runAgainWithChanges(t: CrewmateTask): Promise<void> {
+		this.follow();
+		let images: PendingImage[];
+		try {
+			images = await this.ownerImages(t);
+		} catch (e) {
+			toast.error(errText(e));
+			return;
+		}
+		return this.enqueue(t.prompt, images, !!t.ui, false, t.follow_up_of, false);
 	}
 
 	/**
@@ -448,7 +500,7 @@ export class ChatState {
 	async editTask(t: CrewmateTask): Promise<void> {
 		this.follow();
 		const key = this.draftKey;
-		const words = t.ui ? `/ui ${t.prompt}` : t.prompt;
+		const words = marked(t.prompt, !!t.ui, !!t.read_only);
 		this.prompt = this.prompt.trim() ? `${words}\n${this.prompt}` : words;
 		this.resumeFollowUp(t.follow_up_of);
 		this.focusComposer();

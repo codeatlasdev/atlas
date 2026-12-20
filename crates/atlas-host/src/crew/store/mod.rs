@@ -783,6 +783,16 @@ pub struct Task {
     /// `allow_auto`: the agent never runs with its bypass flags for it (`triggers::yolo_for`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_auto: bool,
+    /// The task only looks (`crew::read_only`, #1243): hostd refuses every call whose journal class is `write` or `external`,
+    /// before any mode, rule, grant or person, and a task it delegates starts read-only too. Set where the task is made
+    /// (`crewmate_task {read_only}`, an automation's `read_only`, `delegate {read_only}`, Telegram's `/readonly`), never
+    /// from anything the task says, and never lowered afterwards. An older client that does not know the field shows the task.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// How many calls hostd refused this read-only task (`crew::read_only`): a finished task with some shows the owner the
+    /// "Run again with changes allowed" card. Counted by hostd, never set by a client.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read_only_refused: u32,
     /// Who stands behind this task's prompt, when it was not the owner (`policy::Origin`): set where the task is made
     /// (a trigger, a schedule, a crewmate's `crewmate_task`), never from anything the task says. Absent: the owner.
     /// Read through [`Task::origin`].
@@ -954,6 +964,8 @@ impl Task {
             tz: None,
             acknowledged: false,
             no_auto: false,
+            read_only: false,
+            read_only_refused: 0,
             started_by: None,
             origin: None,
             restarts: 0,

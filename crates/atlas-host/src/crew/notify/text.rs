@@ -22,21 +22,50 @@ fn cut(text: String) -> String {
 pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
     let name = r.crewmate.as_str();
     let text = match &r.body {
-        Body::Outcome { result, error } => match r.category {
-            Category::Done => t_in!(
+        Body::Outcome {
+            result,
+            error,
+            read_only,
+        } => match (r.category, read_only) {
+            (Category::Done, None) => t_in!(
                 lang,
                 "crew_telegram_task_done",
                 name = name,
                 result = result.as_deref().unwrap_or("")
             ),
-            Category::Failed => t_in!(
-                lang,
-                "crew_telegram_task_failed",
-                name = name,
-                error = error
+            // A read-only task says so, and when hostd refused it calls, how to run it again with changes allowed.
+            (Category::Done, Some(refused)) => {
+                let mut text = t_in!(
+                    lang,
+                    "crew_telegram_task_done_read_only",
+                    name = name,
+                    result = result.as_deref().unwrap_or("")
+                );
+                if *refused > 0 {
+                    text.push_str("\n\n");
+                    text.push_str(&t_in!(
+                        lang,
+                        "crew_telegram_read_only_refused",
+                        count = *refused
+                    ));
+                }
+                text
+            }
+            (Category::Failed, read_only) => {
+                let error = error
                     .clone()
-                    .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"))
-            ),
+                    .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"));
+                if read_only.is_some() {
+                    t_in!(
+                        lang,
+                        "crew_telegram_task_failed_read_only",
+                        name = name,
+                        error = error
+                    )
+                } else {
+                    t_in!(lang, "crew_telegram_task_failed", name = name, error = error)
+                }
+            }
             _ => return None,
         },
         Body::Unanswered { tool } => t_in!(

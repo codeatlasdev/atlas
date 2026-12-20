@@ -150,6 +150,7 @@ class AutomationDraft {
     maxQueued.text = limits.maxQueued == null ? '' : '${limits.maxQueued}';
     missed = limits.missed;
     quietOk = limits.quietOk;
+    readOnly = limits.readOnly;
     session = ex?.session;
     actionsOn = limits.actionsOn;
     cardTimeout.text = limits.cardTimeoutMinutes == null
@@ -200,6 +201,7 @@ class AutomationDraft {
   final maxQueued = TextEditingController();
   MissedPolicy missed = MissedPolicy.runOnce;
   bool quietOk = false;
+  bool readOnly = false;
 
   /// `fresh`, `continue`, `per_subject` or null (as the crewmate), and whether the server takes it (`crew_session`).
   String? session;
@@ -281,6 +283,7 @@ class AutomationDraft {
       maxQueued: int.tryParse(maxQueued.text.trim()),
       missed: hasMissedPolicy ? missed : MissedPolicy.runOnce,
       quietOk: quietOk,
+      readOnly: readOnly,
       actionsOn: actionsOn,
       cardTimeoutMinutes: int.tryParse(cardTimeout.text.trim()),
     );

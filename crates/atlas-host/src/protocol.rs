@@ -1137,6 +1137,10 @@ pub enum HostCmd {
         /// The prompt was (partly) dictated: the agent is told so (`crew::voice`), never shown as user text.
         #[serde(default)]
         dictated: bool,
+        /// The task only looks (`crew::read_only`, #1243): hostd refuses every call that is not a read, in every mode. Sent by
+        /// a client that knows the field; an older one never sends it and its tasks are as they were.
+        #[serde(default)]
+        read_only: bool,
         /// The finished task of this crewmate this one follows up (`Task::follow_up_of`): the new task starts from what that
         /// one left in its work tree and is told its request and its reply.
         #[serde(default)]
@@ -1366,7 +1370,7 @@ pub enum HostCmd {
     /// replay file's text, or `replay_ref` (`task:<id>[:<turn>]`) names a recording of the crewmate's; `policy` is a list
     /// of `crew_policy_set` arguments (`scope`, `id`, `rules`, `budget`, ...) and `triggers` the crewmate's triggers as a
     /// whole, both applied to the copy only; `events` is `[{at, kind?, trigger?, text?, key?, repo?}]` (left out, one task
-    /// starts now as `origin` says: `owner`, `automatic`, `stranger` or `delegated`). Replies with the report: its `steps`
+    /// starts now as `origin` says: `owner`, `automatic`, `stranger` or `delegated`, read-only when `read_only` is true). Replies with the report: its `steps`
     /// say, per event and per tool call, what the gate and the approval path decide and why. Not for a `crewmate:<id>`
     /// connection. Audited as `dry_run`.
     CrewDryRun {
@@ -1385,6 +1389,10 @@ pub enum HostCmd {
         origin: Option<String>,
         #[serde(default)]
         prompt: Option<String>,
+        /// The one task is read-only (`crew::read_only`): the report lists the calls hostd refuses it, as `deny` by the rule
+        /// `read_only`.
+        #[serde(default)]
+        read_only: bool,
     },
     /// The recordings of a crewmate (cap `crew_dry_run`): `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`,
     /// newest first. Names and sizes only.

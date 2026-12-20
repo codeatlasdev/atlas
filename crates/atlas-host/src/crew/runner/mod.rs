@@ -863,6 +863,21 @@ async fn admit_start(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return false;
     }
+    // A read-only task is enforced where hostd sees the call. An engine that cannot ask and has no gate of hostd's (a terminal
+    // agent, a codex or opencode home the agent can rewrite) would run it unbound, so it does not start (`crew::read_only`).
+    if task.read_only && !crate::crew::approval::unattended_ok(hub, crewmate) {
+        outcome::finish_task(
+            hub,
+            crewmate,
+            task,
+            Err(crate::crew::read_only::unenforceable(
+                unattended::engine_of(crewmate),
+            )),
+            vec![],
+        );
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return false;
+    }
     if !unattended::admit(hub, crewmate, task).await {
         return false;
     }

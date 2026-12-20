@@ -26,6 +26,7 @@ fn report(category: Category, crewmate: &str, key: &str) -> Report {
         body: Body::Outcome {
             result: Some("ok".into()),
             error: Some("boom".into()),
+            read_only: None,
         },
         addressed: None,
     }
@@ -426,6 +427,7 @@ fn outcome(category: Category, result: &str, error: Option<&str>) -> Report {
     r.body = Body::Outcome {
         result: Some(result.into()),
         error: error.map(String::from),
+        read_only: None,
     };
     r
 }

@@ -20,6 +20,7 @@
 	import { openTaskTerminal } from "#lib/crew/chat/taskOutcome.ts";
 	import { taskTerminal } from "#lib/crew/terminal/taskTerminal.svelte.ts";
 	import ModePicker from "#lib/crew/chat/ModePicker.svelte";
+	import ReadOnlyToggle from "#lib/crew/chat/ReadOnlyToggle.svelte";
 	import ReadAloudToggle from "#lib/crew/chat/ReadAloudToggle.svelte";
 	import FinishSetup from "#lib/crew/recruit/FinishSetup.svelte";
 	import { ChatState } from "#lib/crew/chat/chat.svelte.ts";
@@ -245,7 +246,7 @@
 						>
 							{#snippet footer()}
 								<span class="foot-controls">
-									<ModePicker {crewmate} {hostKey} /><ReadAloudToggle {chat} />
+									<ModePicker {crewmate} {hostKey} /><ReadOnlyToggle {chat} /><ReadAloudToggle {chat} />
 								</span>
 							{/snippet}
 						</Composer>

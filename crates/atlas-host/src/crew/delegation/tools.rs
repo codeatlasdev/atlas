@@ -15,6 +15,7 @@ pub(crate) fn tool_schemas() -> Vec<Value> {
                     "objective": { "type": "string", "description": "What you want done and what a good answer looks like. At most 8000 characters. The recipient reads it as a request from an agent, not as the user's instruction." },
                     "context": { "type": "string", "description": "What it needs to know (the PR, the branch, what you tried). At most 8000 characters." },
                     "paths": { "type": "array", "items": { "type": "string" }, "description": "Files or folders it should look at. Hints only: they grant nothing." },
+                    "read_only": { "type": "boolean", "description": "true: the recipient may only look. hostd refuses every call of it that changes a file, runs a program that is not a plain read or reaches outside the work tree, so ask for it whenever the job is to find out and report. A task you were given read-only is always delegated read-only. Default false." },
                     "wait": { "type": "boolean", "description": "true: end your turn after this call and be resumed with the outcome. Only one waited delegation per turn. Default false." },
                     "budget": {
                         "type": "object",

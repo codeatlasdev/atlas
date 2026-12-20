@@ -21,6 +21,7 @@ pub(super) fn schema() -> Value {
             "events": {"type": "array", "items": {"type": "object"}, "description": "A timeline: `{at (unix seconds), kind?, trigger?, text?, key?, repo?}`. Omit it to start one task now."},
             "origin": {"type": "string", "description": "Without `events`: who starts the task: owner (default), automatic, stranger or delegated."},
             "prompt": {"type": "string", "description": "Without `events`: the task's prompt."},
+            "read_only": {"type": "boolean", "description": "Without `events`: the one task is read-only, and the report lists the calls hostd refuses it (the rule `read_only`)."},
             "dir": {"type": "string", "description": "The hostd directory to read. Default: this computer's."}
         },
         "required": ["crewmate", "replay"],
@@ -83,6 +84,9 @@ async fn run(
         if let Some(v) = opt_str(args, key)? {
             cmd.arg(flag).arg(v);
         }
+    }
+    if args.get("read_only").and_then(Value::as_bool) == Some(true) {
+        cmd.arg("--read-only");
     }
     cmd.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let out = cmd

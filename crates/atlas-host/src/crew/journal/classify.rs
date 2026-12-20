@@ -146,7 +146,7 @@ pub(crate) fn summarize(text: &str) -> String {
 }
 
 /// Tools that only look.
-const READ_TOOLS: [&str; 14] = [
+const READ_TOOLS: &[&str] = &[
     "read",
     "grep",
     "glob",
@@ -161,14 +161,50 @@ const READ_TOOLS: [&str; 14] = [
     "notebookread",
     "fetch",
     "ask_user",
+    // A secret's lease is a read (`crew::secrets`): what it unlocks is judged call by call.
+    "secret.read",
 ];
+
+/// The tools of hostd's own MCP server that only look: what a crewmate reads of its project, its tasks and its limits, and how it
+/// reaches a person. The others (`gate` runs programs, `set_profile` and `set_ui` change what the project is, `capture` and `locate` drive a
+/// browser or a desktop, the dev environment's `start` and `stop` run processes) are not on it, so a new tool of the server is a `write` until it is listed here.
+const OWN_READ_TOOLS: &[&str] = &[
+    "approve",
+    "ask_user",
+    "my_capabilities",
+    "my_limits",
+    "task_status",
+    "my_tasks",
+    "secrets",
+    "knowledge_search",
+    "gate_status",
+    "atlas_status",
+    "atlas_logs",
+    "atlas_logs_search",
+    "atlas_wait_ready",
+    "atlas_url",
+];
+
+/// The tool of hostd's own MCP server that `tool` names, in the form of any engine (`mcp__atlas__<tool>` for claude and codex,
+/// `mcp__atlas_<tool>` for omp), else `None`. Lenient on purpose: `capability::verdict` refuses a name that is not hostd's.
+pub(crate) fn own_tool(tool: &str) -> Option<&str> {
+    let rest = tool.get(crate::crew::capability::names::PREFIX.len()..)?;
+    if !crate::crew::capability::names::is_mcp(tool) {
+        return None;
+    }
+    rest.strip_prefix("atlas__")
+        .or_else(|| rest.strip_prefix("atlas_"))
+        .filter(|t| !t.is_empty())
+}
 
 fn base_class(call: &Call, reading: &Reading) -> Class {
     let tool = call.tool.to_ascii_lowercase();
     if approval::is_edit_tool(&tool) {
         return Class::Write;
     }
-    if READ_TOOLS.contains(&tool.as_str()) {
+    if READ_TOOLS.contains(&tool.as_str())
+        || own_tool(&tool).is_some_and(|t| OWN_READ_TOOLS.contains(&t))
+    {
         return Class::Read;
     }
     if !reading.cmds.is_empty()
@@ -189,24 +225,71 @@ fn read_only(c: &Cmd) -> bool {
     match program.as_str() {
         "ls" | "cat" | "head" | "tail" | "wc" | "grep" | "rg" | "fd" | "pwd" | "echo" | "which"
         | "stat" | "file" | "du" | "df" | "tree" | "sort" | "uniq" | "diff" | "cut" | "tr"
-        | "true" | "env" | "printenv" | "whoami" | "date" | "uname" | "basename" | "dirname" => {
-            true
-        }
+        | "true" | "env" | "printenv" | "whoami" | "date" | "uname" | "basename" | "dirname"
+        | "jq" | "realpath" | "readlink" | "hostname" | "id" | "nl" | "column" => true,
         "find" => !c
             .argv
             .iter()
             .any(|a| matches!(a.as_str(), "-exec" | "-execdir" | "-delete" | "-ok")),
         "git" => matches!(
             sub,
-            "status" | "diff" | "log" | "show" | "rev-parse" | "ls-files" | "ls-remote" | "blame"
+            "status"
+                | "diff"
+                | "log"
+                | "show"
+                | "rev-parse"
+                | "ls-files"
+                | "ls-remote"
+                | "blame"
+                | "grep"
+                | "describe"
+                | "shortlog"
+                | "rev-list"
+                | "merge-base"
+                | "cat-file"
+                | "for-each-ref"
+                | "show-ref"
         ),
         "gh" => {
             let verb = c.argv.get(2).map(String::as_str).unwrap_or_default();
-            matches!(sub, "pr" | "issue" | "run" | "repo" | "release")
-                && matches!(verb, "view" | "list" | "status" | "checks" | "diff")
+            match sub {
+                "pr" | "issue" | "run" | "repo" | "release" => {
+                    matches!(verb, "view" | "list" | "status" | "checks" | "diff")
+                }
+                "workflow" => matches!(verb, "view" | "list"),
+                "search" => true,
+                // Only reached for an `api` call that is not an external action: a GET, or a GraphQL query that does not
+                // mutate (`external_action` names the rest).
+                "api" => true,
+                _ => false,
+            }
         }
+        // The same: a request that is not an external action is a GET, which only reads unless it saves what it gets.
+        "curl" => !c.argv.iter().skip(1).any(|a| curl_saves(a)),
         _ => false,
     }
+}
+
+/// A curl argument that writes a file: the answer's body (`-o`, `-O`), its headers (`-D`), or the cookies (`-c`), alone or among
+/// short flags written together. Conservative: a value that happens to hold one of those letters (`-Hx-o`) is read as saving.
+fn curl_saves(a: &str) -> bool {
+    matches!(
+        a,
+        "-o" | "-O"
+            | "-J"
+            | "-c"
+            | "-D"
+            | "--output"
+            | "--output-dir"
+            | "--remote-name"
+            | "--remote-name-all"
+            | "--cookie-jar"
+            | "--dump-header"
+    ) || a.starts_with("--output=")
+        || a.starts_with("--cookie-jar=")
+        || a.starts_with("--dump-header=")
+        // Short flags written together (`-sSLO`, `-fsSo out`): any of them that saves, with the value it may glue on.
+        || (a.starts_with('-') && !a.starts_with("--") && a.chars().skip(1).any(|c| "oOJcD".contains(c)))
 }
 
 /// The built-in external action a command is, if it is one.

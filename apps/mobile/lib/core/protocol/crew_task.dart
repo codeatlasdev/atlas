@@ -318,6 +318,13 @@ class CrewmateTask {
   /// The task changes what people see: it needs two captures the agent took to be done (`prove_ui`).
   final bool ui;
 
+  /// The task only looks: hostd refuses every call that changes a file or reaches outside the work tree, in every permission mode.
+  /// An older crew server never sends it.
+  final bool readOnly;
+
+  /// How many calls hostd refused this read-only task; some means the "Run again with changes allowed" card.
+  final int readOnlyRefused;
+
   /// The question the agent is blocked on (`ask_user`), while the task runs.
   final AskRequest? ask;
 
@@ -359,6 +366,8 @@ class CrewmateTask {
     this.restarts = 0,
     this.attachments = const [],
     this.ui = false,
+    this.readOnly = false,
+    this.readOnlyRefused = 0,
     this.ask,
     this.spoken = '',
     this.review,
@@ -438,6 +447,8 @@ class CrewmateTask {
         TaskAttachment.fromJson((a as Map).cast<String, dynamic>()),
     ],
     ui: j['ui'] as bool? ?? false,
+    readOnly: j['read_only'] as bool? ?? false,
+    readOnlyRefused: (j['read_only_refused'] as num?)?.toInt() ?? 0,
     ask: j['ask'] == null
         ? null
         : AskRequest.fromJson((j['ask'] as Map).cast<String, dynamic>()),

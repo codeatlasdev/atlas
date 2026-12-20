@@ -537,6 +537,8 @@
 			{/if}
 			<Checkbox bind:checked={form.quietOk} label={m.crew_automation_limits_quiet()} />
 			<p class="hint">{m.crew_automation_limits_quiet_hint()}</p>
+			<Checkbox bind:checked={form.readOnly} label={m.crew_automation_limits_read_only()} />
+			<p class="hint">{m.crew_automation_limits_read_only_hint()}</p>
 			<Checkbox bind:checked={form.agentMayAsk} label={m.crew_automation_limits_may_ask()} />
 			<p class="hint">{m.crew_automation_limits_may_ask_hint()}</p>
 			{#if form.agentMayAsk}

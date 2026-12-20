@@ -244,7 +244,7 @@ fn results(hub: &Hub, r: &Report) -> Vec<String> {
             push_unique(&mut to, m.id);
         }
     }
-    if let Body::Outcome { result, error } = &r.body {
+    if let Body::Outcome { result, error, .. } = &r.body {
         for text in [result, error].into_iter().flatten() {
             for id in mentions(hub, text) {
                 push_unique(&mut to, id);

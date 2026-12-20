@@ -55,7 +55,7 @@ class _Rig {
             online: true,
             queued: 0,
             voice: voiceOn && voice,
-            onSend: (List<PendingImage> images, bool dictated) async {
+            onSend: (List<PendingImage> images, bool dictated, bool readOnly) async {
               sends.add((text: controller.text, dictated: dictated));
               controller.clear();
               return true;

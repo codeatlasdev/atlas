@@ -968,3 +968,67 @@ async fn a_bare_ui_on_telegram_gets_a_usage_hint_and_creates_no_task() {
     assert_eq!(tasks[0]["ui"], true, "{tasks:?}");
     client.call("shutdown", json!({})).await.ok();
 }
+
+// `/readonly` on Telegram (#1243): the message is a task that only looks, and the prefix is not part of the prompt. With `/ui`
+// in either order both marks are kept; with nothing after it the chat is told how to use it and nothing is queued.
+#[tokio::test(flavor = "multi_thread")]
+async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let updates = json!([
+        text_update(1, "/readonly"),
+        text_update(2, "/readonly /task Eyes"),
+        text_update(3, "/readonly which PRs are stuck"),
+        text_update(4, "/readonly /ui /task Eyes restyle it"),
+        text_update(5, "/ui /readonly /task Eyes restyle it again"),
+    ]);
+    let (base, _paths, sent) = fake_telegram(updates, PNG.to_vec(), PNG.len() as u64).await;
+    let first = daemon(&dir).await;
+    let id = create_crewmate(&first, "Eyes").await;
+    first.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let client = daemon_with_telegram(&dir, &base).await;
+    wait_for("all five answers", || {
+        (sent.lock().len() >= 5).then_some(())
+    })
+    .await;
+    let texts = sent.lock().clone();
+    assert_eq!(
+        texts
+            .iter()
+            .filter(|t| t.starts_with("Usage: /readonly"))
+            .count(),
+        2,
+        "a bare /readonly is told how to use it: {texts:?}"
+    );
+    assert_eq!(
+        texts
+            .iter()
+            .filter(|t| t.starts_with("Task ") && t.ends_with("queued (read-only)."))
+            .count(),
+        3,
+        "each queued one says it is read-only: {texts:?}"
+    );
+    let tasks = logged(&dir, &id);
+    let marks: Vec<_> = tasks
+        .iter()
+        .map(|t| {
+            (
+                t["prompt"].as_str().unwrap(),
+                t["read_only"] == true,
+                t["ui"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("which PRs are stuck", true, false),
+            ("restyle it", true, true),
+            ("restyle it again", true, true)
+        ],
+        "{tasks:?}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}

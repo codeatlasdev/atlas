@@ -58,6 +58,7 @@ export type Limits = {
 	max_queued: number | null;
 	missed: MissedPolicy | null;
 	quiet_ok: boolean;
+	read_only: boolean;
 	/** `false` when nobody answers this automation's tasks; `null` (the default) when its agent may ask. */
 	actions: false | null;
 	/** Minutes a card of its tasks waits before it expires; `null`: the default, `0`: no limit of its own. */
@@ -114,6 +115,7 @@ export class AutomationForm {
 	maxQueued = $state<number | null>(null);
 	missed = $state<MissedPolicy>("run_once");
 	quietOk = $state(false);
+	readOnly = $state(false);
 	/** `""`: as its crewmate. `continue`: resume the automation's last task's conversation; `fresh`: a new one each time (#1063). */
 	session = $state<"" | SessionMode>("");
 	/** May the agent of this automation ask a person (cards, questions)? Off: hostd tells it nobody answers. */
@@ -280,6 +282,7 @@ export class AutomationForm {
 		this.maxQueued = trigger.max_queued ?? null;
 		this.missed = trigger.missed ?? "run_once";
 		this.quietOk = trigger.quiet_ok ?? false;
+		this.readOnly = trigger.read_only ?? false;
 		this.session = trigger.session ?? "";
 		this.agentMayAsk = trigger.actions !== false;
 		this.cardTimeout = trigger.card_timeout_minutes ?? null;
@@ -359,6 +362,7 @@ export class AutomationForm {
 		this.maxQueued = null;
 		this.missed = "run_once";
 		this.quietOk = false;
+		this.readOnly = false;
 		this.session = "";
 		this.agentMayAsk = true;
 		this.cardTimeout = null;
@@ -381,6 +385,7 @@ export class AutomationForm {
 			max_queued: this.maxQueued || null,
 			missed: this.hasMissedPolicy && this.missed !== "run_once" ? this.missed : null,
 			quiet_ok: this.quietOk,
+			read_only: this.readOnly,
 			actions: this.agentMayAsk ? null : false,
 			card_timeout_minutes:
 				Number.isInteger(this.cardTimeout) && this.cardTimeout! >= 0 ? this.cardTimeout : null,

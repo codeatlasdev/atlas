@@ -991,12 +991,18 @@ async fn readonly_on_telegram_marks_the_task_and_a_bare_one_gets_a_usage_hint() 
 
     let client = daemon_with_telegram(&dir, &base).await;
     // Two /readonly hints, the /task hint for `/readonly /task Eyes` (a task command with no text: its own usage, as for
-    // `/ui /task Eyes`), and one confirmation each for the three tasks: every update was answered once.
-    wait_for("all six answers", || (sent.lock().len() >= 6).then_some(())).await;
-    // A late seventh text would be a double reply: give it time to arrive.
+    // `/ui /task Eyes`), and one confirmation each for the three tasks. Counted by kind, never by total: a queued task
+    // then runs, and where its engine is missing (CI) it also sends its own "failed" notice.
+    let answered = |sent: &parking_lot::Mutex<Vec<String>>| {
+        let t = sent.lock();
+        let hints = t.iter().filter(|x| x.starts_with("Usage: ")).count();
+        let queued = t.iter().filter(|x| x.ends_with("queued (read-only).")).count();
+        (hints == 3 && queued == 3).then_some(())
+    };
+    wait_for("all six answers", || answered(&sent)).await;
+    // A late extra hint or confirmation would be a double reply: give it time to arrive.
     tokio::time::sleep(Duration::from_millis(500)).await;
     let texts = sent.lock().clone();
-    assert_eq!(texts.len(), 6, "six updates, six replies: {texts:?}");
     assert_eq!(
         texts
             .iter()

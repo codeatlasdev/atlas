@@ -26,12 +26,9 @@ void main() {
     expect(cardFailureText(pt, reply), 'Já respondido por Luan · 14:02');
   });
 
-  test(
-    'a refusal without the name or the time falls back to what the server said',
-    () {
-      final bare = _answered({'member': 'm-1a2b3c4d'});
-      expect(cardFailureText(en, bare), 'already answered by Luan at 14:02');
-      expect(cardFailureText(en, StateError('offline')), 'offline');
-    },
-  );
+  test('a refusal without the name or the time falls back to what the server said', () {
+    final bare = _answered({'member': 'm-1a2b3c4d'});
+    expect(cardFailureText(en, bare), 'already answered by Luan at 14:02');
+    expect(cardFailureText(en, StateError('offline')), 'offline');
+  });
 }

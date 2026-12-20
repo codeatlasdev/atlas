@@ -104,7 +104,10 @@ class _Channels implements Transport {
     final m = jsonDecode(line) as Map<String, dynamic>;
     sent.add(m);
     // A server from before #1357 keeps who is who to the owner (hostd: `crew.member.forbidden`): a member's phone is refused.
-    if (channels && !asOwner && !membersReadable && m['cmd'] == 'member_list') {
+    if (channels &&
+        !asOwner &&
+        !membersReadable &&
+        m['cmd'] == 'member_list') {
       scheduleMicrotask(
         () => _in.add(
           jsonEncode({

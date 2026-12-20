@@ -1,0 +1,101 @@
+{
+  "add": {
+    "account": {
+      "default": false,
+      "id": "acc-work",
+      "kind": "subscription",
+      "label": "Work Claude",
+      "state": "needs_signin"
+    }
+  },
+  "add_key": {
+    "account": {
+      "default": false,
+      "id": "acc-key",
+      "kind": "api_key",
+      "label": "API key 1",
+      "state": "signed_in"
+    }
+  },
+  "card": {
+    "accounts": [
+      {
+        "id": "acc-work",
+        "known": false,
+        "label": "Work Claude",
+        "until": 1760001800
+      },
+      {
+        "id": "acc-key",
+        "known": false,
+        "label": "API key 1",
+        "until": 1760001800
+      }
+    ],
+    "code": "crew.engine.accounts_at_limit",
+    "engine": "claude",
+    "kind": "engine_limit",
+    "reason": "every claude account this crewmate may use is at its plan limit; the first is back at unix time 1760001800. It goes on by itself, or stop it",
+    "until": 1760001800
+  },
+  "key_refused": {
+    "args": {
+      "engine": "claude",
+      "reason": "rejected",
+      "status": 401
+    },
+    "code": "crew.engine_account.key_refused",
+    "message": "the provider refused the key (HTTP 401): check it and add it again"
+  },
+  "ran_on": {
+    "id": "acc-work",
+    "label": "Work Claude"
+  },
+  "status": {
+    "engines": [
+      {
+        "accounts": [
+          {
+            "default": true,
+            "id": "default",
+            "kind": "subscription",
+            "label": "",
+            "state": "signed_in"
+          },
+          {
+            "default": false,
+            "hold": {
+              "code": "crew.engine.usage_limit",
+              "known": false,
+              "until": 1760001800
+            },
+            "id": "acc-work",
+            "kind": "subscription",
+            "label": "Work Claude",
+            "state": "needs_signin"
+          },
+          {
+            "default": false,
+            "hold": {
+              "code": "crew.engine.usage_limit",
+              "known": false,
+              "until": 1760001800
+            },
+            "id": "acc-key",
+            "kind": "api_key",
+            "label": "API key 1",
+            "state": "signed_in"
+          }
+        ],
+        "accounts_supported": true,
+        "engine": "claude",
+        "state": "signed_in"
+      }
+    ],
+    "isolated": false
+  },
+  "waiting_on": {
+    "kind": "account",
+    "ref": "claude"
+  }
+}

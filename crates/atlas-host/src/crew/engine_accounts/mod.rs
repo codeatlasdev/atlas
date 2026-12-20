@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::engine_login::Engine;
@@ -69,6 +70,16 @@ pub const KEY_REFUSED: &str = "crew.engine_account.key_refused";
 /// `crew.engine_account.unsupported` (`args: {engine, reason: engine | isolated_codex}`): the engine takes one sign-in only,
 /// or this kind of account cannot be kept where crewmates run as their own Linux users.
 pub const UNSUPPORTED: &str = "crew.engine_account.unsupported";
+
+/// The refusal of a key: `reason` is `rejected` (the provider answered `status`), `unreachable`, `empty` or `long`.
+pub(crate) fn key_refused(engine: &str, reason: &str, status: Option<u16>, text: impl Into<String>) -> Coded {
+    Coded::new(KEY_REFUSED, json!({"engine": engine, "reason": reason, "status": status}), text)
+}
+
+/// The refusal of an account the engine or the server cannot hold: `reason` is `engine` or `isolated_codex`.
+pub(crate) fn unsupported(engine: &str, reason: &str, text: impl Into<String>) -> Coded {
+    Coded::new(UNSUPPORTED, json!({"engine": engine, "reason": reason}), text)
+}
 
 /// What an account is signed in with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,11 +182,6 @@ impl Accounts {
             .filter(|a| a.engine == engine)
             .cloned()
             .collect()
-    }
-
-    /// How many accounts `engine` has on this server, the default sign-in included.
-    pub(crate) fn count(&self, engine: &str) -> usize {
-        1 + self.list(engine).len()
     }
 
     /// The added account `id`; the default account is none of them.
@@ -364,16 +370,6 @@ impl Accounts {
             }
         }
         Ok(env)
-    }
-
-    /// The accounts of every engine, for the scrubber: the value of each API key, named by its account label.
-    fn keys(&self) -> Vec<(String, String)> {
-        let accounts = self.state.lock().accounts.clone();
-        accounts
-            .iter()
-            .filter(|a| a.kind == Kind::ApiKey)
-            .filter_map(|a| self.key(&a.id).map(|k| (format!("engine_account:{}", a.label), k)))
-            .collect()
     }
 }
 

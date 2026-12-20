@@ -98,9 +98,8 @@ pub(crate) async fn pick(
     let now = crate::crew::budget::now();
     let (mut held, mut why) = (vec![], None::<String>);
     for id in &pool.ids {
-        if tried.contains(id) {
-            continue;
-        }
+        // A hold is said first: an account a turn of this task just failed on is held now, and when it was the last one the
+        // task waits for the earliest return instead of ending.
         if several && let Some(h) = hub.crew.engine_accounts.hold_of(e.id, id, now) {
             held.push(Limited {
                 id: id.clone(),
@@ -108,6 +107,9 @@ pub(crate) async fn pick(
                 until: h.until,
                 known: h.known,
             });
+            continue;
+        }
+        if tried.contains(id) {
             continue;
         }
         let account = (id != DEFAULT).then(|| hub.crew.engine_accounts.get(id)).flatten();

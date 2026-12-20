@@ -1,4 +1,5 @@
 {
+  "account": "default",
   "engine": "codex",
   "pty": "pty-fixture"
 }

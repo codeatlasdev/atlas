@@ -25,6 +25,7 @@ import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
+import 'package:atlas_mobile/features/crew/accounts/crewmate_accounts_section.dart';
 import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
@@ -465,6 +466,12 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                           ),
                         ],
                       ),
+
+                    // The engine accounts it runs on (#1266): only for an engine that takes several.
+                    CrewmateAccountsSection(
+                      device: widget.device,
+                      crewmate: crewmate,
+                    ),
 
                     ProfileGroup(
                       title: 'How it works',

@@ -166,13 +166,20 @@ pub fn cache_env(root: &str) -> Vec<(&'static str, String)> {
 /// The engines' homes of one task, below `root` ([`Sandbox::cache`]), as the variables the engines read: claude's configuration
 /// directory, omp's agent directory and its configuration root (`PI_CONFIG_DIR` is relative to `HOME`, which is
 /// `<dir>/home`: omp joins the two), so nothing an engine keeps (sessions, shell snapshots, its daemon, memories, logs) is in
-/// a place another task's engine reads. `rel` is `root` below `<dir>`.
-pub fn engine_env(root: &str, rel: &str) -> Vec<(&'static str, String)> {
+/// a place another task's engine reads. `rel` is `root` below `<dir>`. A turn on an engine account (`account`, #1266) has
+/// a claude home of its own beside the default's, so a task that moves from one account to the next never finds the first
+/// one's sign-in where the second's belongs.
+pub fn engine_env(root: &str, rel: &str, account: Option<&str>) -> Vec<(&'static str, String)> {
     vec![
-        ("CLAUDE_CONFIG_DIR", format!("{root}/claude")),
+        ("CLAUDE_CONFIG_DIR", format!("{root}/{}", claude_home(account))),
         ("PI_CODING_AGENT_DIR", format!("{root}/omp/agent")),
         ("PI_CONFIG_DIR", format!("../{rel}/omp")),
     ]
+}
+
+/// The folder below a task's `.atlas-task` that is claude's configuration directory for `account`.
+fn claude_home(account: Option<&str>) -> String {
+    account.map_or_else(|| "claude".to_string(), |id| format!("claude-{id}"))
 }
 
 /// A ruleset for one task, ready to be applied in the child between `fork` and `exec`.
@@ -198,11 +205,17 @@ pub fn abi() -> Option<u32> {
 /// every crewmate's), or `None` when this spawn is no task's with a tree of its own, or the kernel has no Landlock.
 /// Runs as the helper (root): every path is opened one component at a time without following a link, starting at `dir`,
 /// which the crewmate cannot replace.
-pub fn prepare(cm_root: &str, dir: &str, cwd: &str, ids: Ids) -> io::Result<Option<Sandbox>> {
+pub fn prepare(
+    cm_root: &str,
+    dir: &str,
+    cwd: &str,
+    ids: Ids,
+    account: Option<&str>,
+) -> io::Result<Option<Sandbox>> {
     let (Some(abi), Some(task)) = (abi(), super::validate::task_of_cwd(dir, cwd)) else {
         return Ok(None);
     };
-    linux::prepare(abi, cm_root, dir, task, ids).map(Some)
+    linux::prepare(abi, cm_root, dir, task, ids, account).map(Some)
 }
 
 impl Sandbox {
@@ -217,9 +230,10 @@ pub fn ensure_store(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
     linux::ensure_store(dir, task, ids)
 }
 
-/// [`linux::seed_engine_homes`]: the task's engine homes exist and hold the crewmate's sign-in.
-pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
-    linux::seed_engine_homes(dir, task, ids)
+/// [`linux::seed_engine_homes`]: the task's engine homes exist and hold the crewmate's sign-in (the one of `account`'s
+/// folder in the home when the turn is on an engine account).
+pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids, account: Option<&str>) -> io::Result<()> {
+    linux::seed_engine_homes(dir, task, ids, account)
 }
 
 /// Before hostd's `update-ref -d refs/remotes/atlas-task/<task>/<ref>` or `branch -D atlas/<id>/task-<task>/<base>` (the end of a task):
@@ -516,7 +530,12 @@ mod linux {
     /// ([`SEEDS`]): a file is copied when the task's copy is missing or older than the crewmate's own (an owner who signed in
     /// again), never through a link (every step is relative to a descriptor opened without following one) and never when the
     /// source is a hard link or larger than its limit. A failure is logged: the task starts, its engine is not signed in.
-    pub fn seed_engine_homes(dir: &str, task: &str, ids: Ids) -> io::Result<()> {
+    pub fn seed_engine_homes(
+        dir: &str,
+        task: &str,
+        ids: Ids,
+        account: Option<&str>,
+    ) -> io::Result<()> {
         let root = own(
             // SAFETY: a NUL-terminated path of the crewmate's directory (root's: nobody can replace it).
             unsafe {
@@ -528,11 +547,22 @@ mod linux {
         )?;
         let base = root.as_raw_fd();
         let home = format!("tasks/{task}/.atlas-task");
-        for d in ["claude", "omp/agent"] {
+        let claude = super::claude_home(account);
+        for d in [claude.as_str(), "omp/agent"] {
             open_below(base, &format!("{home}/{d}"), false, If::Missing, ids)?;
         }
-        for (from, to, name, max) in SEEDS {
-            if let Err(e) = seed_file(base, from, &format!("{home}/{to}"), name, max, ids) {
+        // An engine account's sign-in is below the crewmate's home (`engine_accounts`): its claude seeds come from there.
+        let seeds = SEEDS.iter().map(|&(from, to, name, max)| match account {
+            Some(id) if to == "claude" => (
+                format!("home/.atlas-accounts/{id}/claude/{name}"),
+                claude.clone(),
+                name,
+                max,
+            ),
+            _ => (from.to_string(), to.to_string(), name, max),
+        });
+        for (from, to, name, max) in seeds {
+            if let Err(e) = seed_file(base, &from, &format!("{home}/{to}"), name, max, ids) {
                 // i18n-ignore: log
                 eprintln!(
                     "atlas crew-spawn: write sandbox: {from} is not copied into the task's {to}: {e}"
@@ -842,6 +872,7 @@ mod linux {
         dir: &str,
         task: &str,
         ids: Ids,
+        account: Option<&str>,
     ) -> io::Result<Sandbox> {
         let rights = handled(abi);
         let attr = RulesetAttr {
@@ -994,6 +1025,7 @@ mod linux {
             engines: engine_env(
                 &format!("{dir}/tasks/{task}/.atlas-task"),
                 &format!("tasks/{task}/.atlas-task"),
+                account,
             ),
         })
     }
@@ -1050,6 +1082,11 @@ mod tests {
 
     /// Run `script` as an agent whose working directory is `cwd`, and everything it printed.
     fn run(r: &Rig, cwd: &Path, script: &str) -> String {
+        run_env(r, cwd, script, &[])
+    }
+
+    /// [`run`] with more variables in the request (what hostd sets for a turn on an engine account).
+    fn run_env(r: &Rig, cwd: &Path, script: &str, more: &[(&str, String)]) -> String {
         let git_path = tool("git").expect("git is installed");
         // The engine's `PATH` is the rig's engine directory alone: what a script runs besides builtins is named by path.
         let mkdir = tool("mkdir").expect("mkdir is installed");
@@ -1076,7 +1113,9 @@ mod tests {
                 ("GIT_COMMITTER_NAME".to_string(), "t".to_string()),
                 ("GIT_COMMITTER_EMAIL".to_string(), "t@t".to_string()),
             ]
-            .into(),
+            .into_iter()
+            .chain(more.iter().map(|(k, v)| (k.to_string(), v.clone())))
+            .collect(),
             cwd: cwd.to_string_lossy().into_owned(),
             mode: Mode::Pipe,
             cols: 80,
@@ -1476,6 +1515,74 @@ mod tests {
             "echo \"cred:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.credentials.json\")\"",
         );
         assert!(a.contains("cred:{\"token\":2}"), "{a}");
+    }
+
+    // #1266: several tasks of one crewmate at once, each on its own engine account. The account's sign-in is what the crewmate
+    // signed in below its home (`.atlas-accounts/<id>/claude`); every task gets it as a copy in a claude home of its own for
+    // that account (`claude-<id>`), so `CLAUDE_CONFIG_DIR` of the task reads it, a refresh stays in the task's copy, and a task
+    // on another account (or none) never sees it. A request that names any other directory seeds nothing.
+    #[test]
+    fn a_task_on_an_engine_account_has_that_accounts_sign_in_in_its_own_claude_home() {
+        let r = two_tasks();
+        let home = r.cm.join("home");
+        let acct = |id: &str, token: &str| {
+            let d = home.join(format!(".atlas-accounts/{id}/claude"));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(".credentials.json"), token).unwrap();
+        };
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(home.join(".claude/.credentials.json"), "{\"who\":\"default\"}").unwrap();
+        acct("ab12cd", "{\"who\":\"second\"}");
+        let on = |task: &str, id: Option<&str>| {
+            let env: Vec<(&str, String)> = id
+                .map(|id| {
+                    vec![(
+                        "CLAUDE_CONFIG_DIR",
+                        home.join(format!(".atlas-accounts/{id}/claude"))
+                            .to_string_lossy()
+                            .into_owned(),
+                    )]
+                })
+                .unwrap_or_default();
+            run_env(
+                &r,
+                &r.cm.join("tasks").join(task),
+                "echo \"dir:$CLAUDE_CONFIG_DIR\"; echo \"cred:$(\"$CAT\" \"$CLAUDE_CONFIG_DIR/.credentials.json\")\"",
+                &env,
+            )
+        };
+        let a = on("a", Some("ab12cd"));
+        let b = on("b", None);
+        let tree = |t: &str, f: &str| r.cm.join(format!("tasks/{t}/.atlas-task/{f}"));
+        assert!(
+            a.contains(&format!("dir:{}", tree("a", "claude-ab12cd").display())),
+            "{a}"
+        );
+        assert!(a.contains("cred:{\"who\":\"second\"}"), "task a is not signed in as the account:\n{a}");
+        assert!(b.contains(&format!("dir:{}", tree("b", "claude").display())), "{b}");
+        assert!(b.contains("cred:{\"who\":\"default\"}"), "task b is not on the default sign-in:\n{b}");
+        assert!(
+            !tree("b", "claude-ab12cd").exists() && !tree("a", "claude/.credentials.json").exists(),
+            "an account's sign-in was copied into a task that is not on it"
+        );
+    }
+
+    #[test]
+    fn only_a_claude_home_below_the_crewmates_account_folder_names_an_account() {
+        use crate::crew::spawn::validate::claude_account;
+        let env = |v: &str| std::collections::BTreeMap::from([("CLAUDE_CONFIG_DIR".to_string(), v.to_string())]);
+        let d = "/var/lib/atlas-cm/x";
+        assert_eq!(claude_account(d, &env(&format!("{d}/home/.atlas-accounts/ab12/claude"))), Some("ab12"));
+        for bad in [
+            format!("{d}/home/.atlas-accounts/../../y/claude"),
+            format!("{d}/home/.atlas-accounts/ab12/codex"),
+            format!("{d}/home/.atlas-accounts/ab12/claude/x"),
+            format!("{d}/home/.atlas-accounts/a-b/claude"),
+            "/etc/claude".to_string(),
+        ] {
+            assert_eq!(claude_account(d, &env(&bad)), None, "{bad}");
+        }
+        assert_eq!(claude_account(d, &Default::default()), None);
     }
 
     // #1004 (review of #1161, finding 4): the clone's `objects/` and `refs/` were writable by every task. Git does not hash a blob

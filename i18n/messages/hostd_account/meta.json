@@ -1,0 +1,8 @@
+{
+	"hostd_account_key_empty": "Error when an API key account was added with an empty key.",
+	"hostd_account_key_long": "Error when the text given as an API key is longer than any key.",
+	"hostd_account_key_rejected": "Error when an API key was not added because the provider refused it: {engine} the engine, {status} the HTTP status.",
+	"hostd_account_key_unreachable": "Error when an API key was not added because the provider could not be asked.",
+	"hostd_account_unsupported_engine": "Error when an account is added for an engine that takes one sign-in: {engine} is the engine.",
+	"hostd_account_unsupported_isolated_codex": "Error when a Codex subscription account is added on a server where crewmates run as their own Linux users."
+}

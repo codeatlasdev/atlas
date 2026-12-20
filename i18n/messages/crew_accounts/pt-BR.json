@@ -21,14 +21,13 @@
 	"crew_accounts_label": "Nome",
 	"crew_accounts_label_placeholder": "Claude do trabalho",
 	"crew_accounts_loading": "Conferindo as contas…",
-	"crew_accounts_move_down": "Descer {name}",
-	"crew_accounts_move_up": "Subir {name}",
 	"crew_accounts_profile_add": "Adicionar conta",
 	"crew_accounts_profile_hint": "As contas em que {name} roda, na ordem em que tenta. Quando uma atinge o limite do plano, passa para a próxima.",
 	"crew_accounts_profile_label": "Contas",
 	"crew_accounts_profile_single": "Só o login padrão do {engine} está configurado neste servidor. Adicione uma conta para dividir a carga ou ter uma reserva.",
 	"crew_accounts_remove": "Desconectar e remover",
 	"crew_accounts_remove_confirm": "Remover \"{label}\"? O login ou a chave é apagado do servidor. Crewmates que a usavam continuam nas outras contas.",
+	"crew_accounts_remove_from_pool": "Parar de usar {name}",
 	"crew_accounts_sign_in": "Conectar",
 	"crew_accounts_sign_in_output": "Saída do terminal de conexão",
 	"crew_accounts_sign_in_type_here": "Digite aqui e pressione Enter",
@@ -40,6 +39,5 @@
 	"crew_accounts_state_unknown": "Não verificada",
 	"crew_accounts_task_ran_on": "Rodou em {name}",
 	"crew_accounts_task_stopped": "Parada enquanto todas as contas do engine estavam no limite do plano",
-	"crew_accounts_title": "Contas do {engine}",
-	"crew_accounts_use": "Usar {name}"
+	"crew_accounts_title": "Contas do {engine}"
 }

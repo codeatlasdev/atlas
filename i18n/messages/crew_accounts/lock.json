@@ -22,14 +22,13 @@
     "crew_accounts_label": "6e740e51f8ad",
     "crew_accounts_label_placeholder": "3030f97a26bb",
     "crew_accounts_loading": "71ab992d6dbc",
-    "crew_accounts_move_down": "439ee64f5b40",
-    "crew_accounts_move_up": "688f446fd4e6",
     "crew_accounts_profile_add": "2b0562def8dd",
     "crew_accounts_profile_hint": "c9768a531e83",
     "crew_accounts_profile_label": "d681c392fdb3",
     "crew_accounts_profile_single": "d3abe15e94f5",
     "crew_accounts_remove": "3b2539403792",
     "crew_accounts_remove_confirm": "d99a65da0267",
+    "crew_accounts_remove_from_pool": "03858fa6da34",
     "crew_accounts_sign_in": "5a365517fae8",
     "crew_accounts_sign_in_output": "32a168d2092f",
     "crew_accounts_sign_in_type_here": "0c76a8a66092",
@@ -41,7 +40,6 @@
     "crew_accounts_state_unknown": "1bf019a33aed",
     "crew_accounts_task_ran_on": "65f1b0b7281d",
     "crew_accounts_task_stopped": "b34a712db679",
-    "crew_accounts_title": "61cfbe36b5e0",
-    "crew_accounts_use": "d77337f18684"
+    "crew_accounts_title": "61cfbe36b5e0"
   }
 }

@@ -21,14 +21,13 @@
 	"crew_accounts_label": "Label",
 	"crew_accounts_label_placeholder": "Work Claude",
 	"crew_accounts_loading": "Checking the accounts…",
-	"crew_accounts_move_down": "Move {name} down",
-	"crew_accounts_move_up": "Move {name} up",
 	"crew_accounts_profile_add": "Add account",
 	"crew_accounts_profile_hint": "The accounts {name} runs on, in the order it tries them. When one is at its plan limit it moves to the next.",
 	"crew_accounts_profile_label": "Accounts",
 	"crew_accounts_profile_single": "Only the default sign-in is set up for {engine} on this server. Add an account to share the load or keep a spare.",
 	"crew_accounts_remove": "Sign out and remove",
 	"crew_accounts_remove_confirm": "Remove \"{label}\"? Its sign-in or key is deleted from the server. Crewmates that used it keep working on their other accounts.",
+	"crew_accounts_remove_from_pool": "Stop using {name}",
 	"crew_accounts_sign_in": "Sign in",
 	"crew_accounts_sign_in_output": "Sign-in terminal output",
 	"crew_accounts_sign_in_type_here": "Type here and press Enter",
@@ -40,6 +39,5 @@
 	"crew_accounts_state_unknown": "Not checked",
 	"crew_accounts_task_ran_on": "Ran on {name}",
 	"crew_accounts_task_stopped": "Stopped while every engine account was at its plan limit",
-	"crew_accounts_title": "{engine} accounts",
-	"crew_accounts_use": "Use {name}"
+	"crew_accounts_title": "{engine} accounts"
 }

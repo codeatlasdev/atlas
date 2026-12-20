@@ -9,6 +9,8 @@ import { m } from "#lib/i18n/m.ts";
 /** hostd's stable names of a task it ended for its budget (`Task.error_code`). */
 export const WALL_TIME = "crew.budget.wall_time";
 export const STOPPED = "crew.budget.stopped";
+/** hostd's code for a task that ended while every engine account of its crewmate was at its plan limit (`crew/engine_accounts`, #1266). */
+export const ACCOUNTS_AT_LIMIT = "crew.engine.accounts_at_limit";
 /** hostd's code for a folder project an isolated crewmate cannot work in (`crew/handlers/crewmates.rs::check_folder`). */
 export const FOLDER_OUTSIDE = "crew.project.folder_outside";
 
@@ -37,6 +39,7 @@ export function taskError(t: Pick<CrewmateTask, "error" | "error_code" | "run">)
 	const minutes = t.run?.budget?.wall_minutes;
 	if (t.error_code === WALL_TIME && minutes != null) return m.crew_budget_task_wall_time({ minutes });
 	if (t.error_code === STOPPED) return m.crew_budget_task_stopped();
+	if (t.error_code === ACCOUNTS_AT_LIMIT) return m.crew_accounts_task_stopped();
 	if (t.error_code === FOLDER_OUTSIDE) return m.crew_chat_task_folder_outside();
 	return t.error;
 }

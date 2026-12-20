@@ -71,7 +71,12 @@ export function parseAccounts(reply: unknown): EngineAccounts[] {
 	if (!isRecord(reply) || !Array.isArray(reply.engines)) return [];
 	const out: EngineAccounts[] = [];
 	for (const e of reply.engines) {
-		if (!isRecord(e) || e.accounts_supported !== true || !Array.isArray(e.accounts) || typeof e.engine !== "string") {
+		if (
+			!isRecord(e) ||
+			e.accounts_supported !== true ||
+			!Array.isArray(e.accounts) ||
+			typeof e.engine !== "string"
+		) {
 			continue;
 		}
 		out.push({ engine: e.engine, accounts: e.accounts.filter(isRecord).map(parseAccount) });
@@ -181,7 +186,8 @@ export function stateText(a: EngineAccount, now: number): string {
 	const view = viewOf(a, now);
 	if (view === "at_limit" && a.hold) return holdText(a.hold);
 	if (view === "ready") return m.crew_accounts_state_ready();
-	if (view === "needs_signin") return a.kind === "api_key" ? m.crew_accounts_state_key_gone() : m.crew_accounts_state_needs_signin();
+	if (view === "needs_signin")
+		return a.kind === "api_key" ? m.crew_accounts_state_key_gone() : m.crew_accounts_state_needs_signin();
 	if (view === "not_installed") return m.crew_accounts_state_not_installed();
 	return m.crew_accounts_state_unknown();
 }
@@ -212,10 +218,8 @@ export function moved(ids: readonly string[], id: string, by: -1 | 1): string[] 
 	return next;
 }
 
-/** `ids` with `id` in (at the end, then the server's order is the crewmate's) or out. Never empties the list. */
-export function toggled(ids: readonly string[], id: string, on: boolean, accounts: readonly EngineAccount[]): string[] {
+/** `ids` with `id` in (at the end: the crewmate tries it last) or out. Never empties the list. */
+export function toggled(ids: readonly string[], id: string, on: boolean): string[] {
 	if (!on) return ids.length > 1 ? ids.filter((x) => x !== id) : [...ids];
-	if (ids.includes(id)) return [...ids];
-	const order = accounts.map((a) => a.id);
-	return [...ids, id].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+	return ids.includes(id) ? [...ids] : [...ids, id];
 }

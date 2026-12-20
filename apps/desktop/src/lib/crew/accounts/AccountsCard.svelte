@@ -78,10 +78,12 @@
 	}
 
 	async function remove(a: EngineAccount) {
-		if (!(await confirmDialog(m.crew_accounts_remove_confirm({ label: accountName(a) }), {
-			confirmLabel: m.crew_accounts_remove(),
-			destructive: true,
-		}))) {
+		if (
+			!(await confirmDialog(m.crew_accounts_remove_confirm({ label: accountName(a) }), {
+				confirmLabel: m.crew_accounts_remove(),
+				destructive: true,
+			}))
+		) {
 			return;
 		}
 		try {
@@ -109,7 +111,12 @@
 {:else}
 	{#each reply.engines as e (e.engine)}
 		<Group title={m.crew_accounts_title({ engine: engineName(e.engine) })}>
-			<Row id={`crew-accounts-${e.engine}`} label={m.crew_accounts_profile_label()} description={reply.isolated ? m.crew_accounts_isolated_hint() : m.crew_accounts_hint()} stack>
+			<Row
+				id={`crew-accounts-${e.engine}`}
+				label={m.crew_accounts_profile_label()}
+				description={reply.isolated ? m.crew_accounts_isolated_hint() : m.crew_accounts_hint()}
+				stack
+			>
 				<ul class="accounts">
 					{#each e.accounts as a (a.id)}
 						{@const view = viewOf(a, now)}
@@ -118,7 +125,9 @@
 								<span class="name">{accountName(a)}</span>
 								{#if !a.default}
 									<Badge size="sm">
-										{a.kind === "api_key" ? m.crew_accounts_kind_api_key() : m.crew_accounts_kind_subscription()}
+										{a.kind === "api_key"
+											? m.crew_accounts_kind_api_key()
+											: m.crew_accounts_kind_subscription()}
 									</Badge>
 								{/if}
 								<span class="state" class:ok={view === "ready"} class:bad={view === "needs_signin"}>
@@ -129,7 +138,7 @@
 								{#if a.kind === "subscription" && view === "needs_signin" && !reply.isolated}
 									<Button
 										size="sm"
-										variant="secondary"
+										variant="outlined"
 										disabled={signing !== null}
 										onclick={() => (signing = { engine: e.engine, account: a.id })}
 									>
@@ -204,7 +213,9 @@
 					</form>
 				{:else}
 					<div class="acts">
-						<Button size="sm" variant="secondary" onclick={() => open(e.engine)}>{m.crew_accounts_add()}</Button>
+						<Button size="sm" variant="outlined" onclick={() => open(e.engine)}>
+							{m.crew_accounts_add()}
+						</Button>
 					</div>
 				{/if}
 			</Row>

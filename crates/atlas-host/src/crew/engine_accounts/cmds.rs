@@ -5,11 +5,10 @@
 use serde_json::{Value, json};
 
 use super::check::{Refused, validate};
-use super::{AddError, Kind, UNSUPPORTED};
+use super::{AddError, Kind};
 use crate::crew::engine_login::find;
 use crate::protocol::{Failure, SecretText};
 use crate::server::Hub;
-use atlas_core::progress::Coded;
 
 /// `CrewEngineAccountAdd`: a new account of `engine` named `label`. With `api_key` it is an API key account, checked with
 /// the provider first (a key that is refused adds nothing); without, a subscription account the client then signs in
@@ -24,9 +23,9 @@ pub(crate) async fn add(
     crate::crew::approval::owner_only(origin, "add an engine account")?;
     let e = find(engine).ok_or_else(|| format!("{engine:?} is not an engine"))?;
     let Some(support) = &e.accounts else {
-        return Err(Coded::new(
-            UNSUPPORTED,
-            json!({"engine": engine, "reason": "engine"}),
+        return Err(super::unsupported(
+            engine,
+            "engine",
             format!("{engine} takes one sign-in only: it has no accounts to add"),
         )
         .into());
@@ -40,9 +39,9 @@ pub(crate) async fn add(
         && hub.crew.store.isolation().is_some()
         && crate::crew::engine::gate_of(engine) == Some("pre_tool_use_hook")
     {
-        return Err(Coded::new(
-            UNSUPPORTED,
-            json!({"engine": engine, "reason": "isolated_codex"}),
+        return Err(super::unsupported(
+            engine,
+            "isolated_codex",
             format!(
                 "{engine} subscription accounts cannot be kept where crewmates run as their own Linux user: add an API key account"
             ),
@@ -65,11 +64,7 @@ pub(crate) async fn add(
                     "the provider could not be asked, so the key was not checked: try again".to_string(),
                 ),
             };
-            Coded::new(
-                super::KEY_REFUSED,
-                json!({"engine": engine, "reason": reason, "status": status}),
-                text,
-            )
+            super::key_refused(engine, reason, status, text)
         })?;
     }
     let now = crate::crew::budget::now();

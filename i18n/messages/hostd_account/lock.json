@@ -1,0 +1,10 @@
+{
+  "pt-BR": {
+    "hostd_account_key_empty": "111c13f37b93",
+    "hostd_account_key_long": "b7d393f02c84",
+    "hostd_account_key_rejected": "e1128bb8dcd5",
+    "hostd_account_key_unreachable": "5442101d4780",
+    "hostd_account_unsupported_engine": "103410ab52ad",
+    "hostd_account_unsupported_isolated_codex": "ca26a08cbdc4"
+  }
+}

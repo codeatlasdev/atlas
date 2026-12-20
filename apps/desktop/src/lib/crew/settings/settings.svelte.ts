@@ -237,7 +237,9 @@ export class CrewmateSettings {
 	 */
 	saveAccounts(crewmate: Crewmate, ids: string[]) {
 		if (this.accountsField.status === "saving") return Promise.resolve(false);
-		return this.accountsField.run(() => this.update(crewmate, { engine: engineWith(crewmate, { accounts: ids }) }));
+		return this.accountsField.run(() =>
+			this.update(crewmate, { engine: engineWith(crewmate, { accounts: ids }) }),
+		);
 	}
 
 	/** Whether the crewmate's tasks carry on the last conversation or each start their own (`crewmate_update {session}`). */

@@ -565,22 +565,95 @@ final engineLabels = <String, String>{
   for (final a in builtinAgents) a.id: a.label,
 };
 
-/// One row of `crew_engine_status`: `state` is `signed_in`, `needs_signin`, `not_installed` or `unknown`
-/// (the check did not answer); `reason` is the auth error a failed task reported, when that flipped it.
-class EngineStatus {
-  const EngineStatus({required this.engine, required this.state, this.reason});
-  final String engine;
+/// One account of an engine on a crew server, as `crew_engine_status` lists it (#1266): the default sign-in the crew user
+/// had (`default`, no label) or an added subscription / API key account. Never carries a key.
+class EngineAccount {
+  const EngineAccount({
+    required this.id,
+    required this.label,
+    required this.isApiKey,
+    required this.isDefault,
+    required this.state,
+    this.reason,
+    this.holdUntil,
+    this.holdKnown = false,
+  });
+
+  final String id;
+
+  /// Empty for the default sign-in.
+  final String label;
+  final bool isApiKey;
+  final bool isDefault;
+
+  /// `signed_in`, `needs_signin`, `not_installed` or `unknown`.
   final String state;
   final String? reason;
 
-  factory EngineStatus.fromJson(Map<String, dynamic> j) => EngineStatus(
+  /// Unix seconds an account at its plan limit is tried again, and whether the engine said it (else an estimate).
+  final int? holdUntil;
+  final bool holdKnown;
+
+  factory EngineAccount.fromJson(Map<String, dynamic> j) {
+    final hold = j['hold'];
+    return EngineAccount(
+      id: j['id'].toString(),
+      label: j['label'] as String? ?? '',
+      isApiKey: j['kind'] == 'api_key',
+      isDefault: j['default'] == true,
+      state: j['state'] as String? ?? 'unknown',
+      reason: j['reason'] as String?,
+      holdUntil: hold is Map ? (hold['until'] as num?)?.toInt() : null,
+      holdKnown: hold is Map && hold['known'] == true,
+    );
+  }
+
+  /// Held at its plan limit at [nowSeconds].
+  bool atLimit(int nowSeconds) => holdUntil != null && holdUntil! > nowSeconds;
+
+  bool needsSignin(int nowSeconds) => state == 'needs_signin';
+}
+
+/// One row of `crew_engine_status`: `state` is `signed_in`, `needs_signin`, `not_installed` or `unknown`
+/// (the check did not answer); `reason` is the auth error a failed task reported, when that flipped it.
+/// [accounts] are the engine's accounts when it takes several (claude, codex; else empty).
+class EngineStatus {
+  const EngineStatus({
+    required this.engine,
+    required this.state,
+    this.reason,
+    this.accounts = const [],
+    this.isolated = false,
+  });
+  final String engine;
+  final String state;
+  final String? reason;
+  final List<EngineAccount> accounts;
+
+  /// The server runs each crewmate as its own Linux user: an account is signed in per crewmate, not here.
+  final bool isolated;
+
+  factory EngineStatus.fromJson(
+    Map<String, dynamic> j, {
+    bool isolated = false,
+  }) => EngineStatus(
     engine: j['engine'] as String,
     state: j['state'] as String,
     reason: j['reason'] as String?,
+    accounts: j['accounts_supported'] == true
+        ? [
+            for (final a in (j['accounts'] as List? ?? const []))
+              if (a is Map) EngineAccount.fromJson(a.cast<String, dynamic>()),
+          ]
+        : const [],
+    isolated: isolated,
   );
 
   String get label => engineLabels[engine] ?? engine;
   bool get needsSignin => state == 'needs_signin';
+
+  /// The engine takes several accounts on this server.
+  bool get takesAccounts => accounts.isNotEmpty;
 
   /// What the row says under the name.
   String get text => switch (state) {
@@ -594,9 +667,11 @@ class EngineStatus {
 /// The `engines` of a `crew_engine_status` reply: the ones the phone knows in [engineLabels] order, then any
 /// engine a newer hostd adds, in the order it sent them (the sort is by a key that includes the position).
 List<EngineStatus> parseEngineStatus(Map<String, dynamic> data) {
+  final isolated = data['isolated'] == true;
   final rows = [
     for (final r in (data['engines'] as List? ?? const []))
-      if (r is Map) EngineStatus.fromJson(r.cast<String, dynamic>()),
+      if (r is Map)
+        EngineStatus.fromJson(r.cast<String, dynamic>(), isolated: isolated),
   ];
   final order = engineLabels.keys.toList();
   int rank(EngineStatus s) {

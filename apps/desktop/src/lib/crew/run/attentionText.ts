@@ -42,6 +42,8 @@ export function attentionTitle(e: AttentionEntry): string {
 					return m.crew_run_attention_card_delegation();
 				case "unattended_engine":
 					return m.crew_run_attention_card_unattended_engine();
+				case "engine_limit":
+					return m.crew_run_attention_card_engine_limit();
 				case "approval":
 					return m.crew_run_attention_card_approval();
 			}

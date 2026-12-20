@@ -21,14 +21,13 @@
 	"crew_accounts_label": "Label of the field with the name of a new engine account.",
 	"crew_accounts_label_placeholder": "Example name in the label field of a new engine account.",
 	"crew_accounts_loading": "Shown while the accounts of an engine are read from the server.",
-	"crew_accounts_move_down": "Accessible name of the button that makes a crewmate try an account later.",
-	"crew_accounts_move_up": "Accessible name of the button that makes a crewmate try an account earlier.",
 	"crew_accounts_profile_add": "Link in a crewmate profile that opens the server settings where an engine account is added.",
 	"crew_accounts_profile_hint": "Hint of the accounts row in a crewmate profile: {name} is the crewmate.",
 	"crew_accounts_profile_label": "Label of the row in a crewmate's profile that chooses the engine accounts it runs on.",
 	"crew_accounts_profile_single": "Hint in a crewmate profile when the server has one account only for its engine: {engine} is the engine.",
 	"crew_accounts_remove": "Button that signs an engine account out and forgets it.",
 	"crew_accounts_remove_confirm": "Confirmation before an engine account is removed: {label} is the account.",
+	"crew_accounts_remove_from_pool": "Label of the button that takes an engine account out of one crewmate's list, in its profile",
 	"crew_accounts_sign_in": "Button that opens the sign-in terminal of a subscription account.",
 	"crew_accounts_sign_in_output": "Accessible name of the text a sign-in terminal printed.",
 	"crew_accounts_sign_in_type_here": "Placeholder of the line typed into the sign-in terminal of an account.",
@@ -40,6 +39,5 @@
 	"crew_accounts_state_unknown": "State of an engine account whose status check did not answer.",
 	"crew_accounts_task_ran_on": "Line on a task that names the engine account that carried it: {name} is the account.",
 	"crew_accounts_task_stopped": "Error text of a task the owner stopped on its engine accounts card.",
-	"crew_accounts_title": "Title of the group in the server settings that lists the accounts of one engine: {engine} is Claude Code or Codex.",
-	"crew_accounts_use": "Accessible name of the checkbox that lets a crewmate run on an engine account: {name} is the account."
+	"crew_accounts_title": "Title of the group in the server settings that lists the accounts of one engine: {engine} is Claude Code or Codex."
 }

@@ -15,6 +15,9 @@ const wallTimeCode = 'crew.budget.wall_time';
 /// `Task.error_code` of a task the owner stopped on its budget card.
 const stoppedCode = 'crew.budget.stopped';
 
+/// `Task.error_code` of a task that ended while every engine account of its crewmate was at its plan limit (#1266).
+const accountsAtLimitCode = 'crew.engine.accounts_at_limit';
+
 /// An amount of a limit in its own unit: tokens and tasks are counts, the cost is US dollars.
 String budgetAmount(String locale, String limit, double n) =>
     limit == 'usd_per_day'
@@ -44,6 +47,9 @@ String? taskErrorText(AppLocalizations l, CrewmateTask t) {
     return l.mobile_crew_budget_task_wall_time(t.wallMinutes!);
   }
   if (t.errorCode == stoppedCode) return l.mobile_crew_budget_task_stopped;
+  if (t.errorCode == accountsAtLimitCode) {
+    return l.mobile_crew_accounts_task_stopped;
+  }
   return t.error;
 }
 

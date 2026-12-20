@@ -254,6 +254,7 @@ class CrewmateEntry {
     this.engineMcpNotExclusive = false,
     this.hookTaskUnbound = false,
     this.engineKind,
+    this.engineAccounts,
     this.overBudget = false,
     this.budget,
     this.runningTask,
@@ -349,6 +350,10 @@ class CrewmateEntry {
   /// `engine.kind` (`agui`: a remote AG-UI agent runs its tasks); null for a crewmate with no engine config.
   final String? engineKind;
 
+  /// `engine.accounts`: the engine accounts it runs on, in the order it tries them (#1266); `null` when it uses every
+  /// account of the server.
+  final List<String>? engineAccounts;
+
   /// A daily limit of its budget is used up: new tasks wait on a card (#692).
   final bool overBudget;
 
@@ -383,6 +388,8 @@ class CrewmateEntry {
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
     hookTaskUnbound: j['hook_task_unbound'] as bool? ?? false,
     engineKind: (j['engine'] as Map?)?['kind'] as String?,
+    engineAccounts: ((j['engine'] as Map?)?['accounts'] as List?)
+        ?.cast<String>(),
     overBudget: j['over_budget'] as bool? ?? false,
     containers: (j['limits'] as Map?)?['containers'] == true,
     memoryBytes: ((j['memory'] as Map?)?['bytes'] as num?)?.toInt(),

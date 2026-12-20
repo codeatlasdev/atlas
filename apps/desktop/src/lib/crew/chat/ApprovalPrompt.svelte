@@ -23,7 +23,7 @@
 	import { approvalHeadline } from "./approvalHeadline.ts";
 	import { errText } from "#lib/api.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
-	import type { ChatState } from "./chat.svelte.ts";
+	import type { AnsweredApproval, ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -32,7 +32,7 @@
 	interface Props {
 		approval: PendingApproval;
 		/** What was answered in this view, and when (ms); absent while the prompt is open. */
-		answered?: ApprovalAnswer & { at: number };
+		answered?: AnsweredApproval;
 		/** The crewmate's name, for the note's label. */
 		name: string;
 		onanswer: (paneKey: string, req: string, answer: ApprovalAnswer) => void;

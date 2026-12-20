@@ -242,21 +242,27 @@ pub fn spawn_background_check() {
     if let Some(v) = cached_available(&load_cache(), channel::current()) {
         atlas_tui::update_notice::publish(v);
     }
-    tokio::spawn(async {
-        loop {
-            let _ = background_check_inner().await;
-            tokio::time::sleep(std::time::Duration::from_secs(CHECK_INTERVAL_SECS)).await;
-        }
-    });
+    // A thread of its own, never a blocking task of the command's runtime: a runtime waits for its blocking tasks when
+    // `main` returns, so the command lived as long as the check, and the check is a `curl` that retries each request three
+    // times (`atlas version` took minutes on a slow or throttled GitHub, #1341). A thread is not waited for: the process
+    // ends with its work, and a `curl` still running ends by its own `--max-time`.
+    let _ = std::thread::Builder::new()
+        .name("update-check".into())
+        .spawn(|| {
+            loop {
+                let _ = background_check_inner();
+                std::thread::sleep(std::time::Duration::from_secs(CHECK_INTERVAL_SECS));
+            }
+        });
 }
 
-async fn background_check_inner() -> Result<()> {
+fn background_check_inner() -> Result<()> {
     let on = channel::current();
     let cache = load_cache();
     if !cache.is_stale_for(on, now_secs()) {
         return Ok(());
     }
-    match fetch_latest_version(on).await {
+    match latest_tag_blocking(on).map(|tag| version_of_tag(&tag)) {
         Ok(latest) => {
             let available = newer_than_current(&latest);
             if let Some(v) = &available {
@@ -348,18 +354,26 @@ pub fn print_update_notice() {
 /// The tag `on` offers right now (`v1.4.0`, from the `releases/latest` redirect for Stable,
 /// the release feed for Beta and Alpha); never calls the GitHub API.
 async fn fetch_latest_tag(on: Channel) -> Result<String> {
-    let tag =
-        tokio::task::spawn_blocking(move || atlas_core::github::channel_tag(REPO, on)).await??;
+    tokio::task::spawn_blocking(move || latest_tag_blocking(on)).await?
+}
+
+/// [`fetch_latest_tag`] on the calling thread.
+fn latest_tag_blocking(on: Channel) -> Result<String> {
+    let tag = atlas_core::github::channel_tag(REPO, on)?;
     if tag.is_empty() {
         bail!("{}", atlas_i18n::t!("update_empty_version"));
     }
     Ok(tag)
 }
 
-/// [`fetch_latest_tag`] without the leading `v`: the version the banner and the cache hold.
+/// A tag without its leading `v`: the version the banner and the cache hold.
+fn version_of_tag(tag: &str) -> String {
+    tag.strip_prefix('v').unwrap_or(tag).to_string()
+}
+
+/// [`fetch_latest_tag`] without the leading `v`.
 async fn fetch_latest_version(on: Channel) -> Result<String> {
-    let tag = fetch_latest_tag(on).await?;
-    Ok(tag.strip_prefix('v').unwrap_or(&tag).to_string())
+    Ok(version_of_tag(&fetch_latest_tag(on).await?))
 }
 
 // ── atlas update handler ──────────────────────────────────────────────────────

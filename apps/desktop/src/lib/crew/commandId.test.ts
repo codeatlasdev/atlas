@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
 
 // #682: hostd answers a repeat of a mutating crew command with the first result, so what matters on this side is
@@ -25,6 +25,9 @@ tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 const { ChatState } = await import("./chat/chat.svelte.ts");
 
 const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args.command_id);

@@ -38,6 +38,9 @@ const { default: ApprovalPrompt } = await import("./ApprovalPrompt.svelte");
 const { default: TaskActionCard } = await import("./TaskActionCard.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 const { voiceStatus } = await import("../voice/status.svelte.ts");
 const { parseVoiceStatus } = await import("../voice/wire.ts");
 

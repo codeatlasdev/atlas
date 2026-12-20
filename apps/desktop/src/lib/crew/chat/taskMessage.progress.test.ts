@@ -37,6 +37,9 @@ const { flushSync, mount, unmount } = await import("svelte");
 const { default: TaskMessage } = await import("./TaskMessage.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+
+// A failed read of a crew server schedules its own retry on the shared store: it must not outlive this file.
+afterEach(() => crew.dispose());
 const { applyRun, parseRunLine } = await import("#lib/crew/runEvents.ts");
 
 const NOW = 1_700_000_100_000;

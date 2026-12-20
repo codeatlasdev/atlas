@@ -17,8 +17,10 @@ function claudeHook(tool_name: string, tool_input: unknown, env: Record<string, 
 }
 
 // A child that ended by a signal has no exit code. Under load the hook child of this file once came back as `code: null`
-// (#1366): that is the runtime dying, not the guard's verdict, and the test said only "Received: null".
-test("a child that ends by a signal is reported with its signal and its stderr, never as an exit code", () => {
+// (#1366): that is the runtime dying, not the guard's verdict, and the test said only "Received: null". Windows has no signals
+// (a killed child there has an exit code): nothing to report.
+const signalTest = process.platform === "win32" ? test.skip : test;
+signalTest("a child that ends by a signal is reported with its signal and its stderr, never as an exit code", () => {
 	expect(() => runChild(["sh", "-c", "echo before dying >&2; kill -9 $$"], {})).toThrow(/SIGKILL.*before dying/s);
 	expect(runChild(["sh", "-c", "exit 2"], {}).exitCode).toBe(2);
 });

@@ -250,6 +250,8 @@ mod members;
 #[cfg(unix)]
 mod memory_archive;
 #[cfg(unix)]
+mod merge_conditions;
+#[cfg(unix)]
 mod mobile_payloads;
 #[cfg(unix)]
 mod notify;

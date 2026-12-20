@@ -6,6 +6,7 @@
 	"mobile_crew_approval_card_title": "Waiting for your approval to run {tool}",
 	"mobile_crew_approval_comment_hint": "Why, or what to do instead",
 	"mobile_crew_approval_comment_label": "Comment for the agent (optional)",
+	"mobile_crew_approval_condition_failed": "Condition not met: {condition}. {detail}",
 	"mobile_crew_approval_deny": "Deny",
 	"mobile_crew_approval_failed": "Couldn't send the answer: {reason}",
 	"mobile_crew_approval_held_by_rule": "Held by policy rule {rule}.",

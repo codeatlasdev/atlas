@@ -21,7 +21,7 @@
 //! Egress is not here: it is per crewmate user (A4), and a child runs as its own user.
 
 use crate::crew::approval::{self, Call};
-use crate::crew::policy::{self, Hit};
+use crate::crew::policy::{self, Effect, Hit};
 use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task};
 use crate::server::Hub;
 
@@ -107,14 +107,23 @@ pub(crate) fn restrict(own: Option<Hit>, task: Option<&Task>, call: &Call) -> Op
                 .filter_map(|l| policy::verdict_over(&l.rules, l.origin, &l.engine, call)),
         );
     for mut hit in found {
-        if best
-            .as_ref()
-            .is_none_or(|b| hit.effect.rank() > b.effect.rank())
-        {
-            if hit.scope != "policy" {
-                hit.scope = "parent";
+        if hit.scope != "policy" {
+            hit.scope = "parent";
+        }
+        match best.as_mut() {
+            // Two holds that conditions may lift: both must hold. A plain hold of either side stands whatever the other
+            // says: conditions never loosen a hold of an ancestor that has none.
+            Some(b) if b.effect == Effect::Hold && hit.effect == Effect::Hold => {
+                if hit.conditions.is_empty() {
+                    if !b.conditions.is_empty() {
+                        *b = hit;
+                    }
+                } else if !b.conditions.is_empty() {
+                    b.conditions.extend(hit.conditions);
+                }
             }
-            best = Some(hit);
+            Some(b) if hit.effect.rank() <= b.effect.rank() => {}
+            _ => best = Some(hit),
         }
     }
     best

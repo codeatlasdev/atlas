@@ -67,6 +67,7 @@
 //!   a held call answered by a person keeps `source: "person"` and the `rule` that held it.
 
 pub(crate) mod command;
+pub(crate) mod conditions;
 pub(crate) mod defaults;
 pub(crate) mod delegation;
 pub(crate) mod egress;
@@ -158,6 +159,9 @@ pub(crate) struct Hit {
     /// `default`, `crew`, `project`, `team`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
     /// own rule about an unreadable file, or `parent`: a rule of a crewmate that delegated the task (`crew::delegation`).
     pub scope: &'static str,
+    /// The conditional holds (`conditions`, [`conditions`]) that stand between this call and an allow: set by the verdict,
+    /// settled by [`conditions::evaluate`] when the call is made. Empty for every other hit.
+    pub conditions: Vec<conditions::Lift>,
 }
 
 /// The rule of `rules` that decides `call` for a task of `origin` on `engine`, as a hit of the parent (a delegation's
@@ -170,7 +174,7 @@ pub(crate) fn verdict_over(
 ) -> Option<Hit> {
     let ctx = matching::Context { origin, engine };
     match matching::best(rules.iter().map(|r| ("parent", r)), &ctx, call) {
-        Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+        Ok(found) => found.map(Hit::found),
         Err(e) => Some(Hit::unreadable(&[e])),
     }
 }
@@ -187,7 +191,49 @@ impl Hit {
             },
             effect: r.effect,
             scope,
+            conditions: vec![],
         }
+    }
+
+    /// The hit for what [`matching::best`] found: a conditional hold carries the conditions of every rule that holds the call.
+    fn found(f: matching::Found<'_>) -> Self {
+        let mut hit = Self::of(f.scope, f.rule);
+        hit.conditions = f.lifts.iter().map(|r| conditions::Lift::new(r)).collect();
+        hit
+    }
+
+    /// Whether conditions still stand between this hold and an allow (their evidence has not been read).
+    pub(crate) fn pending_conditions(&self) -> bool {
+        self.effect == Effect::Hold && self.conditions.iter().any(|l| l.evidence.is_none())
+    }
+
+    /// After [`conditions::evaluate`] read the evidence of every conditional rule: an allow when none failed (the rule that
+    /// lifted the hold is the one the audit names), else the hold, whose reason now names each condition that did not hold.
+    pub(crate) fn settle(mut self) -> Self {
+        let many = self.conditions.len() > 1;
+        let failed: Vec<String> = self
+            .conditions
+            .iter()
+            .flat_map(|l| {
+                l.evidence.iter().flat_map(move |e| {
+                    e.failed.iter().map(move |(c, why)| {
+                        if many {
+                            format!("{c} of {} ({why})", l.rule)
+                        } else {
+                            format!("{c} ({why})")
+                        }
+                    })
+                })
+            })
+            .collect();
+        if failed.is_empty() {
+            self.effect = Effect::Allow;
+        } else {
+            let reason = self.reason.trim_end();
+            let stop = if reason.ends_with(['.', '!', '?']) { "" } else { "." };
+            self.reason = format!("{reason}{stop} Conditions not met: {}.", failed.join("; "));
+        }
+        self
     }
 
     pub(crate) fn unreadable(why: &[String]) -> Self {
@@ -200,12 +246,33 @@ impl Hit {
             ),
             effect: Effect::Hold,
             scope: "policy",
+            conditions: vec![],
         }
     }
 
     /// `{id, label, reason, scope}`: what a client and the audit read of the rule.
+    ///
+    /// A conditional hold adds `conditions`: for each rule what it requires and, once the pull request was read, what passed
+    /// and what failed, so the card names the condition that did not hold.
     pub(crate) fn event(&self) -> Value {
-        json!({"id": self.id, "label": self.label, "reason": self.reason, "scope": self.scope})
+        let mut event =
+            json!({"id": self.id, "label": self.label, "reason": self.reason, "scope": self.scope});
+        if let Some(c) = self.conditions_value() {
+            event["conditions"] = c;
+        }
+        event
+    }
+
+    /// `[{rule, required, passed?, failed?, pr?, head?}]` for the conditional holds of the call, `None` for any other hit.
+    pub(crate) fn conditions_value(&self) -> Option<Value> {
+        (!self.conditions.is_empty()).then(|| {
+            Value::Array(
+                self.conditions
+                    .iter()
+                    .map(conditions::Lift::value)
+                    .collect(),
+            )
+        })
     }
 
     /// What the agent reads when the rule denies its call.
@@ -628,7 +695,7 @@ impl PolicyStore {
             engine: who.engine,
         };
         let hit = match matching::best(rules, &ctx, call) {
-            Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+            Ok(found) => found.map(Hit::found),
             Err(e) => {
                 broken.push(e);
                 None

@@ -31,6 +31,9 @@ class CrewmatePendingApproval {
 
   /// The policy rule that held the call, and whether it is a call a restart interrupted, asked again.
   final String? ruleId;
+
+  /// The conditions of that rule (a merge that waits on evidence) that did not hold, as `(condition, why)`: the card names them.
+  final List<({String condition, String why})> failedConditions;
   final bool reaskedAfterRestart;
 
   /// The run ended at this call and nothing runs while it waits: the task continues when it is answered. `expiresAt` is
@@ -47,6 +50,7 @@ class CrewmatePendingApproval {
     this.rail,
     this.actionHash,
     this.ruleId,
+    this.failedConditions = const [],
     this.reaskedAfterRestart = false,
     this.suspended = false,
     this.expiresAt,
@@ -68,6 +72,14 @@ class CrewmatePendingApproval {
         rail: ApprovalRail.tryParse(j['rail']),
         actionHash: j['action_hash'] as String?,
         ruleId: (j['rule'] as Map?)?['id'] as String?,
+        failedConditions: [
+          for (final c in ((j['rule'] as Map?)?['conditions'] as List? ?? []))
+            for (final f in ((c as Map?)?['failed'] as List? ?? []))
+              (
+                condition: (f as Map)['condition'] as String? ?? '',
+                why: f['why'] as String? ?? '',
+              ),
+        ],
         reaskedAfterRestart: j['reasked_after_restart'] == true,
         suspended: j['suspended'] == true,
         expiresAt: (j['expires_at'] as num?)?.toInt(),

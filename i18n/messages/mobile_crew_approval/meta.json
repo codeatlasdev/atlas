@@ -6,6 +6,7 @@
 	"mobile_crew_approval_card_title": "Title of the card of a task suspended at a tool call that waits for the owner",
 	"mobile_crew_approval_comment_hint": "Hint inside the comment field of the answer sheet.",
 	"mobile_crew_approval_comment_label": "Label of the comment field in the answer sheet; the agent receives it with the answer.",
+	"mobile_crew_approval_condition_failed": "Approval card: a merge condition of the policy rule that did not hold; the condition is the name in the policy file, the detail is hostd's sentence",
 	"mobile_crew_approval_deny": "Button that refuses a tool call.",
 	"mobile_crew_approval_failed": "Snackbar when answering a tool approval fails with a text from the server. {reason} is that text.",
 	"mobile_crew_approval_held_by_rule": "Approval card: the policy rule that held this call for a person",

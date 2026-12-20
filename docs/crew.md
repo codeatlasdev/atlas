@@ -558,14 +558,51 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
 | `match.command_words` | command holds all these words, in any order |
 | `match.paths` | globs for a file the call names (edit tools, redirect targets, path-looking arguments) |
 | `match.hosts` | globs for a host the command reaches (URL, `user@host:path`, `ssh` argument) |
-| `match.builtin` | `destructive` (same logic as the approval rail) or `protected_push` |
+| `match.builtin` | `destructive` (same logic as the approval rail), `protected_push` or `pr_merge` (a merge by `gh`, the rule's `conditions` can read) |
 | `applies_to.origin` | one of `owner`, `automatic`, `delegated`, `stranger` or a list |
 | `applies_to.engines` | engine kinds: `claude`, `omp`, `codex`, `opencode` |
 | `class` | `external`: a label for the [tool-call journal](#the-tool-call-journal), not a decision (it applies whatever the `effect` is): a call this rule matches acts outside the work tree, so after a crash the task is told to check it before repeating it. A file with a `class` is unreadable to a hostd older than this field (it fails closed) |
+| `conditions` | on a `hold` that matches `builtin: ["pr_merge"]`: evidence that turns the hold into an allow for one call, read from the pull request ([A merge that waits on evidence](#merge-conditions)). A file with `conditions` is unreadable to a hostd older than this field (it fails closed) |
 
 `match` fields combine with `and` (every given field must hold); each field's values combine with `or`. An empty `match` applies to every call. A field that takes one value or a list accepts both.
 
 `bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
+
+
+<a id="merge-conditions"></a>**A merge that waits on evidence.** A merge is held for a person on every profile. A crew that fixes small reports alone can say "merge it yourself when CI is green, the reviewer crewmate approved and the change is low risk; otherwise ask me": a `hold` rule that matches `builtin: ["pr_merge"]` takes `conditions`, and when **all** of them are true the hold becomes an allow for that one call.
+
+```json
+{
+  "id": "ac.merge-when-proven",
+  "label": "Merge when CI is green, Ana approved and it is low risk",
+  "match": { "builtin": ["pr_merge"] },
+  "effect": "hold",
+  "reason": "a merge waits for a person unless the pull request proves itself",
+  "conditions": {
+    "checks": "required_green",
+    "review": { "by_crewmate": "ana" },
+    "labels": { "all_of": ["risk:low"] },
+    "paths": { "none_of": ["migrations/**", "**/auth/**", "**/billing/**"] }
+  }
+}
+```
+
+Put it in the crew's, the project's, the team's or the crewmate's file. A plain hold that also matches (the `ac` profile's `ac.pr-merge`, [Project profiles](#project-profiles)) would still win, so replace it with this rule: it holds the merge too, until the evidence is there. `crew_policy_set` refuses `conditions` on a rule that is not a `hold` on `pr_merge`, an unknown condition and a glob that is not one.
+
+| Condition | True when |
+|---|---|
+| `checks: "required_green"` | every check run of the pull request's head commit completed with `success`, `neutral` or `skipped`, its commit status (when it has one) is `success`, and every check the base branch requires (branch protection or a ruleset) is there. The same test the `ci_passed` trigger uses |
+| `review: {by_crewmate: "<id>"}` | the latest review of that crewmate (the review whose body carries `<!-- atlas-crew:reviewer=<id> -->`) is an approval of the commit that is about to be merged, made by another GitHub account than the pull request's author. A push after the review voids it. The crewmate that is merging is never its own reviewer |
+| `labels: {all_of: [...]}` | the pull request has every one of these labels (names without regard to case) |
+| `paths: {none_of: [...]}` | no file the pull request changes, a rename counts both names, matches these globs (`*` stays inside a folder, `**` crosses folders, a glob with no `/` is compared with the file name) |
+
+- **hostd reads the pull request when the call is made**, through the crew's GitHub client (the App's token where an installation covers the repository, else the `gh` login). **Any read that fails holds**: GitHub down, a 403, a pull request with more files or reviews than hostd reads (3000), a closed pull request.
+- **Only a merge hostd can read passes.** `gh pr merge <number>` (with `--repo`, or in the crewmate's GitHub project), `gh pr merge <url>` and `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge`, one pull request per call; when the call names a commit (`--match-head-commit`, `-f sha=`) it must be the head hostd read. A merge by branch name, with no argument, with `--auto` (it merges later, when nobody read the evidence) or `--admin` (it skips what the conditions rely on), more than one merge in a call, a GraphQL mutation and `bun run pr:merge` are held, and the card says why.
+- **A task a stranger or an end user started, or that read their text (`no_auto`, a taint), never passes by conditions**: the rail holds it before any rule is read and hostd does not ask GitHub.
+- **Conditions lift only what they name.** Any other hold that matches the call (a plain hold of yours on merges, `default.destructive` for a `rm -r` in the same line, a rule of the repository's `.atlas/crew.yaml`, which cannot carry conditions) still holds it, and a `deny` still denies. A task a crewmate delegated is bound by its ancestors' holds: theirs need their own conditions true too. In Full bypass a hold never waits, as always.
+- **The card names the failing condition.** The held call's rule reason ends with `Conditions not met: labels (the pull request lacks the label risk:low); paths (the pull request changes migrations/001.sql)`, and `agent_approval` carries `rule.conditions` (`required`, `passed`, `failed: [{condition, why}]`, `pr`, `head`). A held call is not decided again when the evidence turns green later: the person answers it, or the agent makes the call again.
+- **The audit records which conditions passed.** The `approval_decision` of a call the conditions let through has `source: "policy"`, the rule id and `conditions: [{rule, required, passed, failed: [], pr, head}]`; the decision a person made on a held one carries the same field.
+- **Dry run.** `atlas crew dry-run` (and its `--json`) reports such a merge as `hold`, with the `conditions` the rule requires and `(unless its conditions hold)` in the outcome line: a dry run reads no pull request.
 
 **Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `team`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, budget?, delegation?, allow_unattended_engines?, grant_ttl_minutes?, approvals?}` replaces the file atomically (`approvals`, crew file only, is [Durable approvals](#durable-approvals); `notify`, crew file only, is the [notification policy](#notification-policy); `budget`, the crew's and a crewmate's file, is [Budgets](#budgets); `delegation`, crew file only (cap `crew_delegation`; `{}` goes back to holding every delegation), is [Delegation](#delegation) and is reported by `crew_policy_get` as `delegation`; `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
@@ -750,6 +787,8 @@ What a crew must know about one repository (its gate, what done means, the tools
 | `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, anything that reaches `api.asaas.com` or `www.asaas.com` or the `wi` host, a push to `main` | any call to `wi.api.br`, a merge |
 
 The files are `docs/crew/profiles/<name>.policy.json` in the Atlas repository (the format of `crew_policy_set`, compiled into hostd), written from each repository's `AGENTS.md`. Use one as the start of your own: `crew_policy_get` shows the file a project has, `crew_policy_set` replaces it.
+
+**Merging on evidence in `ac`.** The `ac` profile holds every merge for a person (`ac.pr-merge`). To let the crew merge what proves itself, replace that rule in the project's file with `ac.merge-when-proven` of [A merge that waits on evidence](#merge-conditions) (`crew_policy_get {scope: "project", id: "github.com/codeatlasdev/ac"}` shows the file, `crew_policy_set` writes it back with the change); every other `ac` rule, the deploy denials included, stays.
 
 Limits, because policy reads the text of a call and is not a shell ([What policy does not see](#policy)): it cannot tell whether `bun install` changes `bun.lock` (so ac holds every `bun install`, `add` and `remove`, even `--frozen-lockfile`, and holds an edit of the file), cannot tell a message to a real number from a read of the production wi API (so every call to `wi.api.br` waits), cannot tell a read over SSH from a write (so ac denies the write commands it knows and holds the rest), and cannot tell `atlas dev --status` from a start (so ac denies `atlas dev`; read the stack with the `atlas_status` tool). A script file run by path (`bash deploy.sh`) is not seen; the egress rules of [One Linux user per crewmate](#one-linux-user-per-crewmate) are the second line.
 

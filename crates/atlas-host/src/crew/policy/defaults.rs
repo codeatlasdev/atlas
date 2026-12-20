@@ -27,6 +27,7 @@ fn rule(id: &str, label: &str, matcher: Match, effect: Effect, reason: &str) -> 
         applies_to: unattended(),
         reason: reason.into(),
         class: None,
+        conditions: Default::default(),
     }
 }
 
@@ -102,6 +103,7 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                  crew's secrets"
             .into(),
         class: None,
+        conditions: Default::default(),
     });
     // `<runner> run pr:merge`, and the bare `<runner> pr:merge`, for every package runner `command` reads.
     rules.extend(RUNNERS.iter().map(|runner| {

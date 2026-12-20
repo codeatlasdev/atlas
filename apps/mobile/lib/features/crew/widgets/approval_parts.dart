@@ -381,6 +381,8 @@ class ApprovalHeldNotes extends StatelessWidget {
     final notes = [
       if (approval.ruleId != null)
         l.mobile_crew_approval_held_by_rule(approval.ruleId!),
+      for (final f in approval.failedConditions)
+        l.mobile_crew_approval_condition_failed(f.condition, f.why),
       if (approval.reaskedAfterRestart) l.mobile_crew_approval_reasked,
       if (approval.suspended)
         l.mobile_crew_approval_suspended(

@@ -680,6 +680,51 @@ fn is_headless(hub: &Hub, pane: &str) -> bool {
         .is_some_and(|c| c.engine.is_some())
 }
 
+/// A hold that conditions may lift (`policy::conditions`) read against the pull request its call merges: the allow when every
+/// condition holds, else the hold with the conditions that failed in its reason. Anything else is returned as it is. The
+/// evidence is put in `evidence` for the audit.
+async fn read_conditions(
+    hub: &Hub,
+    pane: &str,
+    payload: &Value,
+    auto: Auto,
+    evidence: &std::sync::OnceLock<Value>,
+) -> Auto {
+    let Auto::Rule(hit) = auto else { return auto };
+    if !hit.pending_conditions() {
+        return Auto::Rule(hit);
+    }
+    let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
+    let task = task_of(hub, pane);
+    let work = crewmate
+        .as_ref()
+        .map(|c| work_dir_of(hub, c, pane::task_id(pane, &c.id)));
+    let call = Call {
+        tool: payload["tool_name"].as_str().unwrap_or_default(),
+        input: &payload["tool_input"],
+        work_dir: work.as_deref(),
+        no_auto: false,
+    };
+    let repo = crewmate.as_ref().and_then(|c| match &c.project {
+        Some(ProjectRef::Git { url, .. }) => policy::conditions::repo_of_project(url),
+        _ => None,
+    });
+    let api = hub.crew.github();
+    let hit = policy::conditions::evaluate(
+        &*api,
+        hit,
+        &call,
+        repo.as_deref(),
+        crewmate.as_ref().map_or("", |c| c.id.as_str()),
+        task.as_ref().is_none_or(Task::untrusted),
+    )
+    .await;
+    if let Some(v) = hit.conditions_value() {
+        let _ = evidence.set(v);
+    }
+    Auto::Rule(hit)
+}
+
 /// [`classify_pane`], except that a call of a gated engine's state-only tools (`engine::gate::inert`) that nothing but
 /// the mode would hold runs: in `ask` they would cost a card each. A rail, a policy rule or a deny still decide it.
 fn classify_gated(hub: &Hub, agent: &str, pane: &str, payload: &Value) -> Auto {
@@ -1427,6 +1472,8 @@ async fn decide_call(
     if hub.crew.approvals.is_suspending(&task_id) {
         return Reply::suspended(super::runner::suspend::PAUSED_MESSAGE.to_string());
     }
+    // What the conditions of a held merge found, once they were read (`read_conditions`): every audit line of the call carries it.
+    let evidence: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let record = |allow: bool,
                   source: &str,
                   device: Option<&str>,
@@ -1472,6 +1519,9 @@ async fn decide_call(
         if let Some(b) = hash_bound {
             f.insert("hash_bound".into(), json!(b));
         }
+        if let Some(c) = evidence.get() {
+            f.insert("conditions".into(), c.clone());
+        }
         // Spoken, not tapped: the transcript is what was heard, so an audit can tell what the owner said.
         if let Some(t) = voice {
             f.insert("via".into(), json!("voice"));
@@ -1483,6 +1533,8 @@ async fn decide_call(
     };
 
     let auto = classify_gated(hub, agent, pane, payload);
+    // A hold that evidence may lift reads the pull request the call merges; the audit says what it found.
+    let auto = read_conditions(hub, pane, payload, auto, &evidence).await;
     // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
     let ticket = match ticket_for(hub, pane, &tool, payload, &auto) {
         Some(t)
@@ -2620,6 +2672,7 @@ mod tests {
             reason: "because".into(),
             effect,
             scope: "crew",
+            conditions: vec![],
         };
         let env = json!({"file_path": format!("{WORK}/.env")});
         let ls = json!({"command": "ls"});

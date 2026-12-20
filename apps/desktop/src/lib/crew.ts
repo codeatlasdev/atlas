@@ -293,7 +293,21 @@ export interface PendingApproval {
 	/** What an answer is bound to: the call as it was held (`crew::approval_records`). Sent back with the answer. */
 	action_hash?: string;
 	/** The policy rule that held the call. */
-	rule?: { id: string; label?: string; reason?: string; scope?: string };
+	rule?: {
+		id: string;
+		label?: string;
+		reason?: string;
+		scope?: string;
+		/** A merge that waits on evidence: what the rule requires, and once the pull request was read what held and what did not. */
+		conditions?: {
+			rule: string;
+			required: Record<string, unknown>;
+			passed?: string[];
+			failed?: { condition: string; why: string }[];
+			pr?: string;
+			head?: string;
+		}[];
+	};
 	/** When the wait ends by itself (unix seconds). */
 	expires_at?: number;
 	/** The run ended at this call and nothing runs while it waits (#712): the task continues when it is answered. */

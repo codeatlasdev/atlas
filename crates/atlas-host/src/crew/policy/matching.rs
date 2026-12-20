@@ -321,6 +321,26 @@ impl GhApi {
         }
     }
 
+    /// `owner/repo` and the number of the pull request an endpoint `repos/<owner>/<repo>/pulls/<n>/merge` names.
+    pub(crate) fn merge_path(&self) -> Option<(String, u64)> {
+        self.paths.iter().find_map(|p| {
+            let segs: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
+            match segs.as_slice() {
+                ["repos", owner, repo, "pulls", n, "merge"] => {
+                    Some((format!("{owner}/{repo}"), n.parse().ok()?))
+                }
+                _ => None,
+            }
+        })
+    }
+
+    /// The value of a `-f`/`-F` field.
+    pub(crate) fn param(&self, key: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
+    }
+
     /// The query of a GraphQL call, when it is given inline.
     pub(crate) fn query(&self) -> Option<&str> {
         self.params.iter().find_map(|p| p.strip_prefix("query="))
@@ -337,7 +357,7 @@ fn endpoint(a: &str) -> String {
 }
 
 /// A merge of a pull request by `gh` (`Builtin::PrMerge`).
-fn pr_merge(cmd: &Cmd) -> bool {
+pub(crate) fn pr_merge(cmd: &Cmd) -> bool {
     if cmd.program() != "gh" {
         return false;
     }
@@ -382,22 +402,76 @@ pub(crate) fn best<'r>(
     rules: impl IntoIterator<Item = (&'static str, &'r Rule)>,
     ctx: &Context,
     call: &Call,
-) -> Result<Option<(&'static str, &'r Rule)>, String> {
+) -> Result<Option<Found<'r>>, String> {
     let rules: Vec<_> = rules.into_iter().collect();
     let subject = Subject::new(call);
     let found = most_restrictive(rules.iter().copied(), ctx, &subject)?;
-    if let Some((DEFAULT, held)) = found
+    let plain = |(scope, rule)| Found {
+        scope,
+        rule,
+        lifts: vec![],
+    };
+    if let Some((_, held)) = found
         && held.effect == Effect::Hold
-        && let Some(owned @ (_, r)) = most_restrictive(
-            rules.iter().copied().filter(|(scope, _)| *scope != DEFAULT),
-            ctx,
-            &subject,
-        )?
-        && r.effect == Effect::Allow
     {
-        return Ok(Some(owned));
+        if let Some(lifts) = conditional_holds(&rules, ctx, &subject)? {
+            let (scope, rule) = lifts[0];
+            return Ok(Some(Found {
+                scope,
+                rule,
+                lifts: lifts.into_iter().map(|(_, r)| r).collect(),
+            }));
+        }
+        if let (DEFAULT, _) = found.unwrap()
+            && let Some(owned @ (_, r)) = most_restrictive(
+                rules.iter().copied().filter(|(scope, _)| *scope != DEFAULT),
+                ctx,
+                &subject,
+            )?
+            && r.effect == Effect::Allow
+        {
+            return Ok(Some(plain(owned)));
+        }
     }
-    Ok(found)
+    Ok(found.map(plain))
+}
+
+/// What [`best`] found: the rule that decides, and for a hold that conditions may lift, every conditional hold that holds
+/// the call (`lifts`, the first of them is `rule`): the call runs only when the conditions of all of them hold.
+pub(crate) struct Found<'r> {
+    pub scope: &'static str,
+    pub rule: &'r Rule,
+    pub lifts: Vec<&'r Rule>,
+}
+
+/// The owner's conditional holds that hold the call, when nothing else holds it but `default.pr-merge`: every other hold that
+/// matches (an unconditional one of the owner's or the repository's, another shipped one such as `default.destructive`) means
+/// the conditions cannot lift it. `None`: no conditional hold, or one that something else stands next to.
+fn conditional_holds<'r>(
+    rules: &[(&'static str, &'r Rule)],
+    ctx: &Context,
+    subject: &Subject,
+) -> Result<Option<Vec<(&'static str, &'r Rule)>>, String> {
+    let mut lifts = vec![];
+    for &(scope, rule) in rules {
+        if rule.effect != Effect::Hold {
+            continue;
+        }
+        let compiled = Compiled::new(rule)?;
+        if !(compiled.applies(ctx) && compiled.matches(subject)) {
+            continue;
+        }
+        if scope == DEFAULT {
+            if rule.id != super::conditions::LIFTABLE {
+                return Ok(None);
+            }
+        } else if scope != "repo" && !rule.conditions.is_empty() {
+            lifts.push((scope, rule));
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok((!lifts.is_empty()).then_some(lifts))
 }
 
 /// The scope of the rules hostd ships (`policy::defaults`).

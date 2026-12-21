@@ -18,6 +18,8 @@ import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart'
+    show HostRefusal;
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// `cmd` on [device]'s connection; the `data` of the reply, or a [StateError] with the reason.
@@ -230,15 +232,35 @@ final engineStatusProvider = FutureProvider.autoDispose
       );
     });
 
+/// [engineStatusProvider] for one crewmate: where each crewmate runs as its own Linux user, an engine account is signed in per
+/// crewmate, so the state the profile shows is that crewmate's (`crew_engine_status {crewmate}`). [crewmate] null: the server's.
+typedef CrewmateEngineScope = ({MacDevice device, String? crewmate});
+final crewmateEngineStatusProvider = FutureProvider.autoDispose
+    .family<List<EngineStatus>, CrewmateEngineScope>((ref, scope) async {
+      return parseEngineStatus(
+        await callCrew(ref, scope.device, 'crew_engine_status', {
+          'refresh': true,
+          'crewmate': ?scope.crewmate,
+        }),
+      );
+    });
+
 /// Starts the sign-in terminal of [engine] on [device] (`crew_engine_login`, `Act` scope): the terminal runs only
 /// that engine's login command, and the caller opens it (`TerminalScreen`, which keeps typing behind Face ID).
 Future<EngineLogin> startEngineLogin(
   WidgetRef ref,
   MacDevice device,
-  String engine,
-) async {
+  String engine, {
+  String? account,
+  String? crewmate,
+}) async {
   final mux = await requireMuxOf(ref, device);
-  final resp = await mux.call('crew_engine_login', {'engine': engine});
+  final resp = await mux.call('crew_engine_login', {
+    'engine': engine,
+    if (account != null && account != 'default') 'account': account,
+    // Where each crewmate runs as its own Linux user, the sign-in is the crewmate's.
+    'crewmate': ?crewmate,
+  });
   if (resp['ok'] != true) {
     throw StateError(resp['error'] as String? ?? 'the server refused');
   }
@@ -500,3 +522,59 @@ final auditVerifyProvider = FutureProvider.autoDispose
         await callCrew(ref, scope.device, 'crew_audit_verify', {'id': ?id}),
       );
     });
+
+/// Adds an engine account (`crew_engine_account_add`, `Act` scope): a subscription to sign in, or an API key the server
+/// checks with the provider before it keeps it. Throws a [HostRefusal] when it is refused (a key the provider rejects,
+/// an engine that takes one sign-in only). The key is not kept here.
+Future<EngineAccount> addEngineAccount(
+  WidgetRef ref,
+  MacDevice device, {
+  required String engine,
+  required String label,
+  String? apiKey,
+}) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crew_engine_account_add', {
+    'engine': engine,
+    'label': label.trim(),
+    if (apiKey != null && apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(engineStatusProvider(device));
+  return EngineAccount.fromJson(
+    ((resp['data'] as Map)['account'] as Map).cast<String, dynamic>(),
+  );
+}
+
+/// Signs an engine account out and forgets it (`crew_engine_account_remove`, `Act` scope).
+Future<void> removeEngineAccount(
+  WidgetRef ref,
+  MacDevice device,
+  String account,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crew_engine_account_remove', {
+    'account': account,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(engineStatusProvider(device));
+  ref.invalidate(crewProvider(device));
+}
+
+/// Sets the engine accounts a crewmate runs on, in the order it tries them (`crewmate_update {engine: {accounts}}`; an empty
+/// list: every account of the server). [engine] is the crewmate's engine as hostd lists it, so the rest of it is kept.
+Future<void> setCrewmateAccounts(
+  WidgetRef ref,
+  MacDevice device,
+  String crewmateId,
+  String engineKind,
+  List<String> accounts,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crewmate_update', {
+    'id': crewmateId,
+    'engine': {'kind': engineKind, 'accounts': accounts},
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewProvider(device));
+}

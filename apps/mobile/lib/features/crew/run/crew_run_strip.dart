@@ -100,11 +100,15 @@ class _CrewRunStripState extends ConsumerState<CrewRunStrip> {
               else
                 const Spacer(),
               if (waiting > 0)
-                Semantics(
-                  button: true,
-                  child: ActionChip(
-                    label: Text(l10n.mobile_crew_run_needs_you_count(waiting)),
-                    onPressed: () => context.push('/crew/attention'),
+                Flexible(
+                  child: Semantics(
+                    button: true,
+                    child: ActionChip(
+                      label: Text(
+                        l10n.mobile_crew_run_needs_you_count(waiting),
+                      ),
+                      onPressed: () => context.push('/crew/attention'),
+                    ),
                   ),
                 ),
             ],

@@ -24,7 +24,7 @@ pub(crate) mod run;
 mod session_subject;
 mod trigger_gate;
 pub use review::Review;
-pub use run::{Inherited, Level, Run, Taint, WaitKind, WaitingOn};
+pub use run::{Inherited, Level, Run, Taint, TaskAccount, WaitKind, WaitingOn};
 pub use trigger_gate::{DEFAULT_CARD_TIMEOUT_MINUTES, Gate, MAX_CARD_TIMEOUT_MINUTES, Missed};
 mod status;
 mod tasklog;
@@ -110,6 +110,12 @@ pub struct EngineSettings {
     /// omp compacts the conversation once it passes this many tokens (`compaction.thresholdTokens`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction_threshold_tokens: Option<u64>,
+    /// The accounts of its engine the crewmate may run on, in the order it tries them (`engine_accounts`, #1266): ids
+    /// `crew_engine_status` lists (`default` is the sign-in the crew user already had). Absent: every account of the
+    /// engine, in the order the server lists them. A client that does not know it leaves it out on an update and it is kept
+    /// (`handlers::crewmates::update`); an empty list sent by a client that does know it clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<String>>,
 }
 
 /// What one turn found its session running at, as the engine reported it: the level and the model, which can differ from the
@@ -579,6 +585,18 @@ pub enum TaskAction {
         used: f64,
         max: f64,
         day: String,
+        code: String,
+        reason: String,
+    },
+    /// Every account the crewmate may run its engine on is at its usage limit (`engine_accounts`, #1266): the task waits,
+    /// not started or between two turns, and goes on by itself when the first account is back (`until`, unix seconds, the
+    /// earliest return). The owner answers `retry` (the accounts are tried again now) or `stop` (the task ends); it ends
+    /// `failed` only when the owner cancels it. `accounts` says each one's return; `code` is the stable reason clients word
+    /// themselves, `reason` the English sentence for logs, Telegram and clients that do not know the card.
+    EngineLimit {
+        engine: String,
+        until: u64,
+        accounts: Vec<super::engine_accounts::Limited>,
         code: String,
         reason: String,
     },

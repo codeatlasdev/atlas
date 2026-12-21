@@ -1968,17 +1968,45 @@ pub enum HostCmd {
     /// `{engine, pty}` and the phone attaches with its terminal screen. `engine` is one of `claude`, `codex`,
     /// `omp`, `opencode`; anything else is refused. With `crewmate` (a server where crewmates run as their own
     /// Linux users) it runs as that crewmate, whose sign-in it is; never a fallback to the crew user.
+    ///
+    /// With `account` (an id of `crew_engine_status`' `accounts`; absent or `default` is the sign-in the crew user had) the sign-in
+    /// lands in that account's own directory (`crew::engine_accounts`, claude and codex). An API key account has none:
+    /// the request is refused.
     #[serde(rename = "crew_engine_login")]
     CrewEngineLogin {
         engine: String,
         #[serde(default)]
         crewmate: Option<String>,
+        #[serde(default)]
+        account: Option<String>,
+    },
+    /// Add an account of `engine` (`claude` or `codex`) called `label` (1 to 40 characters, unique for the engine): a
+    /// subscription account, signed in afterwards with `crew_engine_login {account}`, or with `api_key` an API key account.
+    /// The key is checked with the provider before it is kept (`crew.engine_account.key_refused` when it is not accepted)
+    /// and is never returned, logged or audited. Replies `{account: {id, label, kind, state, ...}}`. Owner only.
+    #[serde(rename = "crew_engine_account_add")]
+    CrewEngineAccountAdd {
+        engine: String,
+        label: String,
+        #[serde(default)]
+        api_key: Option<SecretText>,
+    },
+    /// Sign an account out and forget it: its folder (the key, the CLI's sign-in) is deleted and every crewmate's list drops it.
+    /// Replies `{id, engine}`. Owner only.
+    #[serde(rename = "crew_engine_account_remove")]
+    CrewEngineAccountRemove {
+        account: String,
     },
     /// Per engine `signed_in` / `needs_signin` / `not_installed` / `unknown`; `refresh` runs each engine's own
     /// status command, without it the last answer (and what failed tasks reported) comes back at once.
     /// With `crewmate` it is that crewmate's own sign-in (its Linux user's), see `crew_engine_login`.
     /// With `engine` only that engine's row is checked and returned (a client that cares about one does not wait for
     /// the slowest of the four).
+    ///
+    /// Each engine's row also has `accounts_supported` and, for an engine that takes accounts (claude, codex), `accounts`: one
+    /// `{id, label, kind: subscription | api_key, default, state, reason?, hold?: {until, known, code}}` per account, the
+    /// default sign-in first; the row's own `state` is the default sign-in's. With `engine` and `account` only that account is
+    /// checked and its answer is the row's `state`.
     #[serde(rename = "crew_engine_status")]
     CrewEngineStatus {
         #[serde(default)]
@@ -1987,6 +2015,8 @@ pub enum HostCmd {
         crewmate: Option<String>,
         #[serde(default)]
         engine: Option<String>,
+        #[serde(default)]
+        account: Option<String>,
     },
     /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
     /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled
@@ -2235,6 +2265,8 @@ impl From<Failure> for String {
 /// | `crew.org.too_deep` | `max` | the change would make a chain of managers longer than `max` (8) |
 /// | `crew.org.policy_bound` | `team` | a phone asked to take a crewmate out of a team, or to delete a team, that has policy rules or a budget: the owner does that from the desktop |
 /// | `crew.project.folder_outside` | `path` | `crewmate_create` or `crewmate_update` gave a crewmate that runs as its own Linux user a folder project (`{kind: "path"}`) outside its own directory, the only place the spawn helper starts it: use a git project, or a folder inside the crewmate's directory |
+/// | `crew.engine_account.key_refused` | `engine`, `reason` (`rejected` \| `unreachable` \| `empty` \| `long`), `status` (the provider's HTTP status, `rejected` only) | `crew_engine_account_add` did not add an API key account: the provider refused the key, could not be asked, or the text is not a key |
+/// | `crew.engine_account.unsupported` | `engine`, `reason` (`engine` \| `isolated_codex`) | `crew_engine_account_add` named an engine that takes one sign-in only, or a Codex subscription account where crewmates run as their own Linux user: add an API key account |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 /// | `crew.audit.forbidden` | none | a crewmate's own connection used `crew_audit_verify`, `crew_audit_head` or `crew_audit_key` |
 /// | `crew.audit.key_unavailable` | none | the server's audit key could not be read or written, so a head or an export cannot be signed |
@@ -2317,6 +2349,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::audit_chain::KEY_UNAVAILABLE,
     crate::crew::recruit::ENGINE_FAILED,
     crate::crew::recruit::UNSUPPORTED_ENGINE,
+    crate::crew::engine_accounts::KEY_REFUSED,
+    crate::crew::engine_accounts::UNSUPPORTED,
     crate::crew::triggers::manual::NOT_FOUND,
     crate::crew::triggers::manual::DISABLED,
     crate::crew::triggers::manual::HELD,
@@ -2612,6 +2646,22 @@ mod tests {
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
             crate::crew::handlers::crewmates::folder_outside("/srv/demo-app"),
+            crate::crew::engine_accounts::key_refused(
+                "claude",
+                "rejected",
+                Some(401),
+                "the provider refused the key (HTTP 401): check it and add it again",
+            ),
+            crate::crew::engine_accounts::unsupported(
+                "omp",
+                "engine",
+                "omp takes one sign-in only: it has no accounts to add",
+            ),
+            crate::crew::engine_accounts::unsupported(
+                "codex",
+                "isolated_codex",
+                "codex subscription accounts cannot be kept where crewmates run as their own Linux user: add an API key account",
+            ),
             crate::crew::handlers::capability::forbidden_coded(),
             crate::crew::handlers::capability::not_found_coded("linear"),
             crate::crew::handlers::capability::invalid_coded(

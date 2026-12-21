@@ -1,4 +1,6 @@
 {
+	"crew_telegram_accounts_moved": "Telegram message when a crewmate moved to another engine account because one hit its plan limit: {name} the crewmate, {from} and {to} the engine and account labels. Sent once per crewmate per day.",
+	"crew_telegram_accounts_parked": "Telegram message when a task waits because every engine account of the crewmate is at its plan limit: {name} the crewmate, {engine} the engine, {until} the earliest return as a time of day. Sent once per crewmate per day.",
 	"crew_telegram_already_answered": "Telegram: replaces a message when the tap came second, after another person had answered the same approval or card; {name} is their name, {time} the clock time (HH:MM)",
 	"crew_telegram_answered_by": "Telegram: what the message of an approval or card becomes when another person answered it first; {name} is their name, {time} the clock time of the answer (HH:MM)",
 	"crew_telegram_approval_allowed": "What a Telegram approval request is edited to say after the owner tapped Allow (a check mark is put before it in code).",

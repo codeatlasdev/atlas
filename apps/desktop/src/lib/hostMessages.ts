@@ -14,6 +14,7 @@ import type { Wire } from "#lib/hostText.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
+import { builtinAgent } from "#lib/agentRegistry.ts";
 import { scopeWords } from "#lib/crew/join/join.ts";
 import { memberAbility, memberRole } from "#lib/crew/people/roleText.ts";
 
@@ -212,6 +213,38 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 		case "crew.capability.secret": {
 			const name = typeof args.name === "string" ? args.name : undefined;
 			return name === undefined ? undefined : m.hostd_wire_capability_secret({ name });
+		}
+		case "crew.engine_account.key_refused": {
+			const engine = s("engine");
+			const name = engine === undefined ? undefined : (builtinAgent(engine)?.label ?? engine);
+			switch (s("reason")) {
+				case "rejected": {
+					const status = typeof args.status === "number" ? String(args.status) : undefined;
+					return name === undefined || status === undefined
+						? undefined
+						: m.hostd_account_key_rejected({ engine: name, status });
+				}
+				case "unreachable":
+					return m.hostd_account_key_unreachable();
+				case "empty":
+					return m.hostd_account_key_empty();
+				case "long":
+					return m.hostd_account_key_long();
+				default:
+					return undefined;
+			}
+		}
+		case "crew.engine_account.unsupported": {
+			const engine = s("engine");
+			const name = engine === undefined ? undefined : (builtinAgent(engine)?.label ?? engine);
+			switch (s("reason")) {
+				case "engine":
+					return name === undefined ? undefined : m.hostd_account_unsupported_engine({ engine: name });
+				case "isolated_codex":
+					return m.hostd_account_unsupported_isolated_codex();
+				default:
+					return undefined;
+			}
 		}
 		case "crew.audit.forbidden":
 			return m.hostd_wire_audit_forbidden();

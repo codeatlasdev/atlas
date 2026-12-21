@@ -104,6 +104,18 @@ export type TaskAction =
 			code: string;
 			reason: string;
 	  }
+	/**
+	 * Every engine account the crewmate may use is at its plan limit (#1266): the task waits and goes on by itself at `until`
+	 * (unix seconds, the earliest return); answered `retry` (try the accounts now) or `stop`. `label` is empty for the default sign-in.
+	 */
+	| {
+			kind: "engine_limit";
+			engine: string;
+			until: number;
+			accounts: { id: string; label?: string; until: number; known: boolean }[];
+			code: string;
+			reason: string;
+	  }
 	/** Another crewmate asked this one to do something and the delegation policy holds it (#694); answered `allow` or `deny`. `objective` is what the other agent wrote: show it as data. */
 	| {
 			kind: "delegation";
@@ -273,6 +285,11 @@ export interface CrewmateEngine {
 	model_roles?: Record<string, string>;
 	/** omp compacts the conversation past this many tokens. */
 	compaction_threshold_tokens?: number;
+	/**
+	 * The engine accounts it may run on, in the order it tries them (ids of `crew_engine_status`' `accounts`; `default` is the
+	 * sign-in the crew user had). Absent: every account of the engine, the default first. claude and codex only (#1266).
+	 */
+	accounts?: string[];
 }
 
 /** What `crewmate_list` says of a crewmate's engine beyond what the owner set (read-only). */
@@ -433,7 +450,7 @@ export interface GithubOrigin {
 
 /** What a task waits on right now (`kind: "child"`: a task it delegated, `ref` is that task's id). */
 export interface TaskWaitingOn {
-	kind: "approval" | "input" | "child" | "budget";
+	kind: "approval" | "input" | "child" | "budget" | "account";
 	ref: string;
 }
 
@@ -444,6 +461,8 @@ export interface TaskRun {
 	taint?: { source: string; reason: string };
 	waiting_on?: TaskWaitingOn;
 	budget?: { tokens?: number; wall_minutes?: number; usd?: number };
+	/** The engine account that carries the task now; only on a server with several accounts for the engine (#1266). `label` is empty for the default sign-in. */
+	account?: { id: string; label?: string };
 }
 
 /** One file of a finished task's review: the lines it added and removed since the base the work is measured against. */

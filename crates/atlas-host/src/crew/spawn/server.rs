@@ -733,7 +733,9 @@ impl Server {
         // A task with a worktree of its own writes only what the sandbox names (#1004). A kernel with Landlock that cannot
         // build the ruleset refuses the spawn: a task is never started half confined.
         #[cfg(target_os = "linux")]
-        let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids)?;
+        let account = validate::claude_account(&dir, &s.env);
+        #[cfg(target_os = "linux")]
+        let sandbox = super::sandbox::prepare(&self.cfg.cm_root, &dir, &s.cwd, ids, account)?;
         #[cfg(target_os = "linux")]
         let confined_task = sandbox
             .as_ref()
@@ -743,7 +745,7 @@ impl Server {
         #[cfg(target_os = "linux")]
         if sandbox.is_some()
             && let Some(task) = validate::task_of_cwd(&dir, &s.cwd)
-            && let Err(e) = super::sandbox::seed_engine_homes(&dir, task, ids)
+            && let Err(e) = super::sandbox::seed_engine_homes(&dir, task, ids, account)
         {
             // i18n-ignore: log
             eprintln!("atlas crew-spawn: write sandbox: the task's engine homes: {e}");

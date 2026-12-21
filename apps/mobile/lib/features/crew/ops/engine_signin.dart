@@ -9,26 +9,45 @@ import 'package:go_router/go_router.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/crew/accounts/account_text.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 /// Opens the sign-in terminal of [engine] on [device]. A refusal (read-only phone, engine not installed,
 /// server offline) is shown as the server's own message; nothing opens.
+///
+/// [account] is an engine account (#1266): its own sign-in is opened, not the default one. Where each crewmate runs as its
+/// own Linux user the sign-in is a crewmate's: [crewmate] names it.
 Future<void> openEngineSignin(
   BuildContext context,
   WidgetRef ref,
   MacDevice device,
-  String engine,
-) async {
+  String engine, {
+  EngineAccount? account,
+  String? crewmate,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   final router = GoRouter.of(context);
+  final l = context.l10n;
   try {
-    final login = await startEngineLogin(ref, device, engine);
+    final login = await startEngineLogin(
+      ref,
+      device,
+      engine,
+      account: account?.id,
+      crewmate: crewmate,
+    );
     await router.push<void>(
       '/terminal',
       extra: {
         'device': device,
         'pty': login.pty,
-        'title': 'Sign in: ${engineLabels[engine] ?? engine}',
+        'title': account == null
+            ? 'Sign in: ${engineLabels[engine] ?? engine}'
+            : l.mobile_crew_accounts_signin_title(
+                engineLabels[engine] ?? engine,
+                accountName(l, account),
+              ),
       },
     );
     // Back from the terminal: the row asks the engine again.

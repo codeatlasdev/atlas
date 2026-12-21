@@ -27,6 +27,7 @@ class TaskAction {
     'unattended_engine',
     'dropped',
     'budget',
+    'engine_limit',
     'delegation',
     'approval',
   };
@@ -51,6 +52,18 @@ class TaskAction {
   String get limit => data['limit'] as String? ?? '';
   double get used => (data['used'] as num?)?.toDouble() ?? 0;
   double get max => (data['max'] as num?)?.toDouble() ?? 0;
+
+  /// For `engine_limit` actions (#1266, every engine account the crewmate may use is at its plan limit): the earliest return
+  /// (unix seconds) and each account with its own, `label` empty for the default sign-in.
+  int get limitUntil => (data['until'] as num?)?.toInt() ?? 0;
+  List<({String name, int until})> get limitedAccounts => [
+    for (final a in (data['accounts'] as List?) ?? const [])
+      if (a is Map)
+        (
+          name: (a['label'] as String?) ?? '',
+          until: (a['until'] as num?)?.toInt() ?? 0,
+        ),
+  ];
 
   /// For `delegation` actions: the crewmate that asked (its id and the name it had), and what it wrote: agent text, shown
   /// as quoted data and never as an instruction.
@@ -131,6 +144,13 @@ class TaskAttachment {
     path: j['path'] as String? ?? '',
     source: j['source'] as String? ?? '',
   );
+}
+
+/// The engine account that carried the task (`run.account`), only on a server with several for its engine: its label,
+/// empty for the default sign-in. `null` when the task names none.
+String? _ranOn(Map<String, dynamic> j) {
+  final a = (j['run'] as Map?)?['account'] as Map?;
+  return a == null ? null : (a['label'] as String? ?? '');
 }
 
 Map? _runBudget(Map<String, dynamic> j) =>
@@ -280,6 +300,10 @@ class CrewmateTask {
   /// The task this one waits for because it delegated with `wait` (`run.waiting_on` of kind `child`, its `ref`).
   final String? waitingOnChild;
 
+  /// The engine account that carried it (`run.account`): its label, empty for the default sign-in; `null` when the server
+  /// has one account only.
+  final String? ranOn;
+
   /// What a delegated task may spend (`run.budget`): tokens and US dollars; `null` when nothing was carved.
   final int? budgetTokens;
   final double? budgetUsd;
@@ -356,6 +380,7 @@ class CrewmateTask {
     this.wallMinutes,
     this.delegatedFrom,
     this.waitingOnChild,
+    this.ranOn,
     this.budgetTokens,
     this.budgetUsd,
     this.startedAt,
@@ -425,6 +450,7 @@ class CrewmateTask {
         ((j['run'] as Map?)?['budget'] as Map?)?['wall_minutes'] as int?,
     delegatedFrom: _delegatedFrom(j),
     waitingOnChild: _waitingOnChild(j),
+    ranOn: _ranOn(j),
     budgetTokens: _runBudget(j)?['tokens'] is num
         ? (_runBudget(j)!['tokens'] as num).toInt()
         : null,

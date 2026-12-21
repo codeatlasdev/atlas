@@ -1695,6 +1695,8 @@ pub(crate) async fn answer(
         | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewEngineAccountAdd { .. }
+        | HostCmd::CrewEngineAccountRemove { .. }
         | HostCmd::CrewmateRecordingSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
@@ -2100,11 +2102,22 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewResourcesGet {}
         | HostCmd::CrewmateResources { .. }
         | HostCmd::CrewEngineStatus { .. }) => crate::crew::handle(hub, crewmate).await,
-        HostCmd::CrewEngineLogin { engine, crewmate } => {
+        HostCmd::CrewEngineLogin {
+            engine,
+            crewmate,
+            account,
+        } => {
             if !hub.crew_host {
                 return Err("this computer is not a crew server (atlas crew install)".into());
             }
-            crate::crew::engine_login::login(hub, conn_id, &engine, crewmate.as_deref()).await
+            crate::crew::engine_login::login(
+                hub,
+                conn_id,
+                &engine,
+                crewmate.as_deref(),
+                account.as_deref(),
+            )
+            .await
         }
         HostCmd::CrewServers {} => Ok(hub.crew_relay.servers()),
         HostCmd::CrewCall { server, cmd, args } => {
@@ -2176,6 +2189,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewEngineAccountAdd { .. }
+        | HostCmd::CrewEngineAccountRemove { .. }
         | HostCmd::CrewmateRecordingSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewResourcesSet { .. }

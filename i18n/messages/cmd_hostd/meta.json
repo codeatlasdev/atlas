@@ -1,4 +1,11 @@
 {
+	"cmd_hostd_account_added": "Printed by atlas crew login --account after hostd added an engine account: {engine} is the agent, {label} what the person called it.",
+	"cmd_hostd_account_exists": "Error of atlas crew login --account --api-key-stdin when the label is already an account.",
+	"cmd_hostd_account_key_empty": "Error of atlas crew login --account --api-key-stdin when standard input held no key.",
+	"cmd_hostd_account_missing": "Error of atlas crew login --account --remove when the label matches no account.",
+	"cmd_hostd_account_moved_step": "A step of a task: it moved from one engine account to another because the first was at its plan limit. {from} and {to} are the accounts (engine and label).",
+	"cmd_hostd_account_new_conversation": "A step of a task: its engine account changed (the first was at its plan limit), and the new account cannot continue the earlier conversation, so the agent starts a new one. {account} is the account now carrying the task.",
+	"cmd_hostd_account_removed": "Printed by atlas crew login --account --remove: {engine} is the agent, {label} the account.",
 	"cmd_hostd_approval_expired": "Error of a task whose suspended tool call was not answered before it expired",
 	"cmd_hostd_approval_session_gone": "Error of a task whose engine session was missing when it had to continue after a held call",
 	"cmd_hostd_approval_unanswered": "Telegram message and push text when a crewmate's tool call waited for approval and nobody answered in time (it is denied). {crewmate} is the crewmate's name, {tool} the tool the agent tried to run, both shown as is.",

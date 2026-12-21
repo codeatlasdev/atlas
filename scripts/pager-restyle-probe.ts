@@ -16,6 +16,7 @@ import { spawn } from "bun";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromeArgs } from "./headless-chrome.ts";
 // The app's own Svelte (the repo root has no svelte): resolved from apps/desktop, so the probe compiles the component
 // with the exact compiler the app ships.
 const svelte = (sub: string) => Bun.resolveSync(`svelte/${sub}`, join(import.meta.dir, "../apps/desktop"));
@@ -82,27 +83,6 @@ const row = (i: number) =>
 const content = (nodes: number) =>
 	`<table>${Array.from({ length: Math.ceil(nodes / 16) }, (_, i) => row(i)).join("")}</table>`;
 
-/**
- * The command line of the headless Chromium the probe drives. `--use-mock-keychain` and `--password-store=basic` keep it
- * off the login keychain: without them every launch of Chrome for Testing on macOS asks for "Chromium Safe Storage" with
- * a password dialog on the person's screen (each gate run started four), and "Always Allow" does not hold across the
- * Playwright revisions in the cache. Playwright's own launches pass the same two flags.
- */
-export function chromeArgs(chrome: string, port: number, userDataDir: string): string[] {
-	return [
-		chrome,
-		`--remote-debugging-port=${port}`,
-		"--headless=new",
-		"--no-first-run",
-		"--disable-gpu",
-		"--use-mock-keychain",
-		"--password-store=basic",
-		`--user-data-dir=${userDataDir}`,
-		"--window-size=1264,774",
-		"about:blank",
-	];
-}
-
 type Cost = {
 	recalcMs: number;
 	recalcs: number;
@@ -130,7 +110,10 @@ ${CONTENT_CSS}${css}</style><body><div class="pager" id="pager"></div></body>`;
 
 	const dir = mkdtempSync(join(tmpdir(), "pager-probe-"));
 	const port = 9400 + Math.floor(Math.random() * 400);
-	const proc = spawn(chromeArgs(chrome, port, dir), { stdout: "ignore", stderr: "ignore" });
+	const proc = spawn(chromeArgs(chrome, port, dir, ["--disable-gpu", "--window-size=1264,774", "about:blank"]), {
+		stdout: "ignore",
+		stderr: "ignore",
+	});
 	try {
 		let ws: string | undefined;
 		for (let i = 0; i < 100 && !ws; i++) {

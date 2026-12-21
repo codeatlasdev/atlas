@@ -19,6 +19,7 @@ use super::store::{TaskAction, TaskState};
 use super::voice_answer::{self, Heard};
 use super::{approval, pane};
 use crate::agents::{Answer, ApproveScope, MAX_TRANSCRIPT};
+use crate::protocol::Failure;
 use crate::server::Hub;
 
 /// `origin` is who is talking (`Hub::origin_of`): the owner's desktop, a phone that was paired, a linked Telegram
@@ -107,14 +108,13 @@ pub(crate) fn approve(
     transcript: &str,
     lang: Option<&str>,
     origin: &str,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let which = json!({"req": req});
     if !owner(hub, origin) {
         return Ok(refused(hub, pane, origin, transcript, "untrusted", which));
     }
     // A member's chat answers as far as their role goes: a viewer's says nothing that decides.
-    super::members::check_origin(hub, origin, super::members::Ability::Answer)
-        .map_err(String::from)?;
+    super::members::check_origin(hub, origin, super::members::Ability::Answer)?;
     // A stale or foreign request is the error a tap gets (`AgentHub::answer`), whatever was said.
     let event = hub
         .agents
@@ -158,15 +158,14 @@ pub(crate) fn answer_action(
     task_id: &str,
     transcript: &str,
     origin: &str,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let pane = pane::key(id, task_id);
     if !owner(hub, origin) {
         let what = json!({"task_id": task_id});
         return Ok(refused(hub, &pane, origin, transcript, "untrusted", what));
     }
-    super::members::check_origin(hub, origin, super::members::Ability::Answer)
-        .map_err(String::from)?;
-    super::routing::check_end_user_only(hub, id, task_id, None).map_err(String::from)?;
+    super::members::check_origin(hub, origin, super::members::Ability::Answer)?;
+    super::routing::check_end_user_only(hub, id, task_id, None)?;
     let task = hub
         .crew
         .store

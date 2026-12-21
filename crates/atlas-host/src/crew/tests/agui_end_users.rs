@@ -32,13 +32,18 @@ const ANA_CHAT: i64 = 11;
 
 impl Rig {
     async fn new() -> Self {
-        Self::build(false).await
+        Self::build(false, "en").await
     }
 
     /// A server with people: the owner (named, GitHub linked) and Ana, an operator with her own Telegram chat, and a fake Bot
     /// API that keeps every message and edit.
     async fn with_people() -> Self {
-        let rig = Self::build(true).await;
+        Self::with_people_in("en").await
+    }
+
+    /// [`Rig::with_people`] whose Telegram bridge speaks `lang`.
+    async fn with_people_in(lang: &'static str) -> Self {
+        let rig = Self::build(true, lang).await;
         rig.client
             .call(
                 "member_set",
@@ -64,7 +69,7 @@ impl Rig {
         rig
     }
 
-    async fn build(telegram: bool) -> Self {
+    async fn build(telegram: bool, lang: &'static str) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let fake = tmp.path().join("fake");
@@ -85,7 +90,7 @@ impl Rig {
                 json!({"token": "123:abc", "chats": [OWNER_CHAT]}).to_string(),
             )
             .unwrap();
-            crate::crew::telegram::speak_in(&dir, "en");
+            crate::crew::telegram::speak_in(&dir, lang);
             let client = telegram_daemon(&dir, &api).await;
             (client, calls)
         } else {
@@ -701,6 +706,50 @@ async fn parked(rig: &Rig, app: &str) -> String {
     let task = Rig::task_of(&Rig::run_of(&r).0);
     rig.wait(&task, "waiting_action").await;
     task
+}
+
+// #1394: a voice note that answers a card waiting for an end user is refused in the server's language, like every Telegram reply
+// (not with hostd's English): the sentence names Eduardo and the app, and the card stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_note_answering_an_end_users_card_is_refused_in_the_servers_language() {
+    let rig = Rig::with_people_in("pt-BR").await;
+    let dir = rig.tmp.path().join("hostd");
+    super::voice::install_whisper(&dir, "A", None);
+    super::voice::install_ffmpeg(&dir, false);
+    rig.client
+        .call("crew_voice_set", json!({"enabled": true}))
+        .await
+        .unwrap();
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let task = parked(&rig, &app).await;
+    let card = rig.card_in(OWNER_CHAT, "Which?").await;
+
+    rig.hub
+        .crew
+        .telegram
+        .handle_update(&json!({"update_id": 90, "message": {"message_id": 7, "chat": {"id": OWNER_CHAT},
+            "voice": {"file_id": "v1", "file_size": 1000, "duration": 3, "mime_type": "audio/ogg"}}}))
+        .await;
+    // The first message to the chat after the card is what the note got.
+    let calls = rig.calls.clone();
+    let text = wait_for("the reply to the voice note", move || {
+        calls
+            .lock()
+            .iter()
+            .find(|c| c.method == "sendMessage" && c.body["chat_id"] == OWNER_CHAT && c.message_id > card)
+            .and_then(|c| c.body["text"].as_str().map(str::to_string))
+    })
+    .await;
+    assert_eq!(
+        text,
+        "Este card é uma pergunta para Eduardo (via Koatla): só essa pessoa pode respondê-lo."
+    );
+    assert_eq!(
+        rig.task(&task).state,
+        crate::crew::store::TaskState::WaitingAction,
+        "the card stayed"
+    );
+    rig.finish().await;
 }
 
 // #1394: a card only its end user answers must not park a crewmate for good. The owner and an operator end the task from the app

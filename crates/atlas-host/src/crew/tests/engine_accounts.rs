@@ -385,7 +385,7 @@ async fn a_turn_that_ran_a_tool_call_is_not_repeated_on_the_next_account() {
     );
     assert_eq!(
         r.calls(),
-        [first.clone()],
+        std::slice::from_ref(&first),
         "the second account never saw the turn"
     );
     let audit = r.audit(&id, "engine_account_failed").await;
@@ -455,7 +455,7 @@ async fn with_every_account_at_its_limit_the_task_parks_until_the_earliest_retur
     assert_eq!(card["code"], "crew.engine.accounts_at_limit");
     // Parking is no failure, and it holds no agent: another crewmate of the server is not made to wait.
     assert!(parked["error"].is_null(), "{parked}");
-    assert_eq!(r.hub.crew.agent_slots.limit() > 0, true);
+    assert!(r.hub.crew.agent_slots.limit() > 0);
 
     // The plan came back and the time passed: it goes on by itself, on the first account, and is `done`, never `failed`.
     r.set(&format!("limit-{first}"), false);

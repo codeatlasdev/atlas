@@ -540,7 +540,7 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                     && let (Some(req), Some(by)) = (ev["req"].as_str(), ev["by"].as_str())
                     && let Some(h) = hub_w.upgrade()
                 {
-                    super::routing::settled(&h, req, by);
+                    super::routing::settled(&h, req, by, None);
                 }
                 continue;
             }

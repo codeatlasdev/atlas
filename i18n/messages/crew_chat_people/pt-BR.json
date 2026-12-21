@@ -18,5 +18,6 @@
 	"crew_chat_people_here_two": "{first} e {second} estão aqui",
 	"crew_chat_people_typing_many": "{first} e mais {count} estão digitando…",
 	"crew_chat_people_typing_one": "{name} está digitando…",
-	"crew_chat_people_typing_two": "{first} e {second} estão digitando…"
+	"crew_chat_people_typing_two": "{first} e {second} estão digitando…",
+	"crew_chat_people_waiting_for": "Aguardando {who}"
 }

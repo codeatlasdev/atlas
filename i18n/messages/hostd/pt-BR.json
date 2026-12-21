@@ -35,6 +35,7 @@
 	"hostd_wire_capability_not_found": "Este crew server não tem um crewmate ou servidor de ferramentas com esse id. Recarregue a lista.",
 	"hostd_wire_capability_secret": "Este servidor de ferramentas precisa de um segredo que este crewmate não pode usar: {name}. Defina-o para o crewmate ou para o grupo (ou restaure-o) e tente de novo.",
 	"hostd_wire_card_answered": "Já respondido por {name} · {time}",
+	"hostd_wire_card_end_user_only": "Este card é uma pergunta para {who}: só essa pessoa pode respondê-lo",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [

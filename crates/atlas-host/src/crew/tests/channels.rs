@@ -37,11 +37,11 @@ pub(super) struct Call {
     pub(super) message_id: i64,
 }
 
-type Calls = Arc<Mutex<Vec<Call>>>;
+pub(super) type Calls = Arc<Mutex<Vec<Call>>>;
 
 /// A Bot API on loopback that keeps every call and answers a send with a fresh `message_id`. `getUpdates` waits: nothing arrives
 /// by polling, a test hands its updates to the bridge itself.
-async fn fake_bot() -> (String, Calls) {
+pub(super) async fn fake_bot() -> (String, Calls) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
@@ -146,6 +146,17 @@ async fn fake_bot() -> (String, Calls) {
     (base, calls)
 }
 
+/// A hostd in `dir` whose Telegram bridge talks to the fake Bot API at `api` (`dir/telegram.json` is already written).
+pub(super) async fn telegram_daemon(dir: &std::path::Path, api: &str) -> HostClient {
+    static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _g = ENV.lock().await;
+    // SAFETY: serialised by ENV; nothing else reads it between set and the daemon's start.
+    unsafe { std::env::set_var("ATLAS_TELEGRAM_API", api) };
+    let c = daemon(dir).await;
+    unsafe { std::env::remove_var("ATLAS_TELEGRAM_API") };
+    c
+}
+
 pub(super) struct Rig {
     pub(super) _bin: tokio::sync::MutexGuard<'static, ()>,
     pub(super) _tmp: tempfile::TempDir,
@@ -177,15 +188,7 @@ impl Rig {
         )
         .unwrap();
         crate::crew::telegram::speak_in(&dir, "en");
-        let client = {
-            static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-            let _g = ENV.lock().await;
-            // SAFETY: serialised by ENV; nothing else reads it between set and the daemon's start.
-            unsafe { std::env::set_var("ATLAS_TELEGRAM_API", &api) };
-            let c = daemon(&dir).await;
-            unsafe { std::env::remove_var("ATLAS_TELEGRAM_API") };
-            c
-        };
+        let client = telegram_daemon(&dir, &api).await;
         let id = client
             .call(
                 "crewmate_create",
@@ -385,6 +388,8 @@ impl Rig {
             kind: Kind::Person,
             id: creator.into(),
             device: None,
+            name: None,
+            via: None,
         });
         CrewStore::new(&self.dir).append_task(&self.id, &t).unwrap();
     }

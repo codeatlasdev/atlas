@@ -358,9 +358,9 @@ fn answer_ask(
         return Err(format!("ask {ask_id}: the agent stopped waiting for it"));
     }
     if let Some(task_id) = recorded.as_ref().map(|(t, ())| t.id.as_str()) {
-        members::answered(hub, id, task_id, "ask", origin, true);
+        members::answered(hub, id, task_id, "ask", origin, true, None);
     }
-    crate::crew::routing::settled(hub, ask_id, origin);
+    crate::crew::routing::settled(hub, ask_id, origin, None);
     Ok(())
 }
 
@@ -398,21 +398,35 @@ pub(crate) fn action_answer_by(
     members::check_card(hub, origin, card.as_ref(), &value).inspect_err(|_| {
         attachments::discard_uploads(&hub.crew.store, &id, &images);
     })?;
+    crate::crew::routing::check_end_user_only(hub, &id, &task_id, by.as_ref()).inspect_err(
+        |_| {
+            attachments::discard_uploads(&hub.crew.store, &id, &images);
+        },
+    )?;
     let kind = card.as_ref().map(card_kind);
     let steers = matches!(
         card,
         Some(TaskAction::Choose { .. } | TaskAction::Input { .. })
     );
     // Somebody was first: say who, as a coded refusal, rather than "this task is not waiting".
-    let first =
-        answer_card(hub, &id, &task_id, value, images, command_id, origin).map_err(|e| {
-            match crate::crew::routing::card_answered(hub, &task_id) {
-                Some(a) if e == NOT_WAITING || e.starts_with("no waiting-action task") => {
-                    Failure::from(a.coded())
-                }
-                _ => Failure::from(e),
+    let first = answer_card(
+        hub,
+        &id,
+        &task_id,
+        value,
+        images,
+        command_id,
+        origin,
+        by.as_ref(),
+    )
+    .map_err(
+        |e| match crate::crew::routing::card_answered(hub, &task_id) {
+            Some(a) if e == NOT_WAITING || e.starts_with("no waiting-action task") => {
+                Failure::from(a.coded())
             }
-        })?;
+            _ => Failure::from(e),
+        },
+    )?;
     if let Done::Acted(()) = first {
         members::answered(
             hub,
@@ -421,6 +435,7 @@ pub(crate) fn action_answer_by(
             kind.as_deref().unwrap_or(""),
             origin,
             steers,
+            by.as_ref(),
         );
         // What a person picks or types is their message in the chat: say whose and from where. The task log keeps it against
         // the runner's own copy, which never knew (`tasklog::people`).
@@ -444,7 +459,9 @@ fn card_kind(action: &TaskAction) -> String {
 }
 
 /// Deliver the answer `value` to the card of `task_id`, once per `command_id`: what `crewmate_action_answer` does, without the
-/// record a server with members keeps of who answered (`members::answered`), which the caller owns.
+/// record a server with members keeps of who answered (`members::answered`), which the caller owns. `by` is the answerer
+/// when hostd does not know them as a member (an end user).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn answer_card(
     hub: &Hub,
     id: &str,
@@ -453,6 +470,7 @@ pub(crate) fn answer_card(
     images: Vec<Sent>,
     command_id: Option<&str>,
     origin: &str,
+    by: Option<&crate::crew::routing::Answered>,
 ) -> Result<Done<()>, String> {
     let first = hub
         .crew
@@ -463,7 +481,7 @@ pub(crate) fn answer_card(
         })?;
     match first {
         Done::Repeat(_) => attachments::discard_uploads(&hub.crew.store, id, &images),
-        Done::Acted(()) => crate::crew::routing::settled(hub, task_id, origin),
+        Done::Acted(()) => crate::crew::routing::settled(hub, task_id, origin, by),
     }
     Ok(first)
 }

@@ -490,6 +490,7 @@
 					crewmateName={crewmate.name}
 					{hostKey}
 					attachments={t.attachments}
+					forEndUser={t.for_end_user}
 					{chat}
 				/>
 				{#if approval}

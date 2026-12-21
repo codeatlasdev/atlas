@@ -42,6 +42,42 @@ fn replace_in_flight(path: &Path) -> bool {
     })
 }
 
+/// Remove what a [`write_atomic`] of `path` left behind when its process ended between creating the temp file and the
+/// rename (killed, crashed, or the command returned while a detached thread was still writing): the siblings
+/// `<name>.tmp-<pid>-<n>` whose `pid` is no longer running (through [`crate::sys::pid_alive`], so on every OS). The temp
+/// file of a writer that is running (this process included) is never touched, nor is a name that `write_atomic` does not
+/// make. A pid the OS gave to another process since keeps its orphan until that one ends. Returns how many it removed.
+pub fn remove_orphan_tmps(path: &Path) -> usize {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return 0;
+    };
+    let prefix = format!("{}{TMP_MARK}", name.to_string_lossy());
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            let file = e.file_name();
+            let file = file.to_string_lossy();
+            let Some((pid, seq)) = file.strip_prefix(&prefix).and_then(|r| r.split_once('-'))
+            else {
+                return false;
+            };
+            seq.parse::<u64>().is_ok()
+                && pid
+                    .parse::<u32>()
+                    .is_ok_and(|pid| !crate::sys::pid_alive(pid))
+                && fs::remove_file(e.path()).is_ok()
+        })
+        .count()
+}
+
 /// Who may read the replaced file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -580,5 +616,60 @@ mod tests {
         held.read_to_string(&mut seen).unwrap();
         assert_eq!(seen, "old content");
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    /// The process of a write ends after creating the temp file and before the rename (what a kill, a crash or an `exit` in
+    /// that window does; on a real machine the window is the `fsync`). The helper below is that process: this binary, run
+    /// as a child, whose replace step exits. The temp file stays, the target is never half written, and the sweep removes
+    /// exactly the temp files of writers that are gone.
+    #[test]
+    fn a_write_cut_off_before_its_rename_leaves_a_temp_that_the_sweep_removes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".update_check");
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "fs::tests::cut_off_writer_helper", "--nocapture"])
+            .env("ATLAS_TEST_CUT_OFF_WRITE", &path)
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(!path.exists(), "the rename never ran");
+        let orphan = leftovers(dir.path());
+        assert_eq!(orphan.len(), 1, "{orphan:?}");
+        // A writer that is still running (this process), another file's temp and a name that is no temp are not touched.
+        let mine = format!(".update_check.tmp-{}-0", std::process::id());
+        // The dead writer's pid, with a sequence that is no number or none at all: not names `write_atomic` makes.
+        let dead = orphan[0].split('-').nth(1).unwrap().to_owned();
+        let keeps = [
+            mine,
+            format!("other.tmp-{dead}-0"),
+            ".update_check.tmp-x-0".into(),
+            format!(".update_check.tmp-{dead}"),
+            format!(".update_check.tmp-{dead}-y"),
+        ];
+        for keep in &keeps {
+            fs::write(dir.path().join(keep), "x").unwrap();
+        }
+        assert_eq!(remove_orphan_tmps(&path), 1);
+        let mut left = leftovers(dir.path());
+        left.sort();
+        let mut want = keeps.to_vec();
+        want.sort();
+        assert_eq!(left, want);
+        assert_eq!(remove_orphan_tmps(&path), 0, "nothing more to remove");
+    }
+
+    /// Not a test of its own: with `ATLAS_TEST_CUT_OFF_WRITE=<path>` set (by the test above) writes `path` and ends the
+    /// process in the replace step. Otherwise a no-op.
+    #[test]
+    fn cut_off_writer_helper() {
+        let Some(path) = std::env::var_os("ATLAS_TEST_CUT_OFF_WRITE") else {
+            return;
+        };
+        let _ = write_atomic_via(
+            Path::new(&path),
+            b"{\"last_checked\":1}",
+            Mode::Default,
+            |_, _| std::process::exit(0),
+        );
     }
 }

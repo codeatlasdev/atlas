@@ -943,7 +943,13 @@ mod tests {
             git(&b.repo, &["worktree", "unlock", path.to_str().unwrap()]);
             git(
                 &b.repo,
-                &["worktree", "lock", "--reason", reason, path.to_str().unwrap()],
+                &[
+                    "worktree",
+                    "lock",
+                    "--reason",
+                    reason,
+                    path.to_str().unwrap(),
+                ],
             );
             let id = v["worktree"]["id"].as_str().unwrap();
             let Err(Failure::Coded(c)) = remove(&b.base, id).await else {
@@ -1041,9 +1047,7 @@ mod tests {
     #[tokio::test]
     async fn remove_never_touches_a_main_checkout_or_an_unknown_id() {
         let b = sandbox();
-        assert!(
-            String::from(remove(&b.base, &b.id).await.unwrap_err()).contains("main checkout")
-        );
+        assert!(String::from(remove(&b.base, &b.id).await.unwrap_err()).contains("main checkout"));
         assert!(
             String::from(remove(&b.base, "nope").await.unwrap_err()).contains("unknown worktree")
         );

@@ -13,7 +13,8 @@ use crate::git_branch::hostd_runner;
 use crate::host::{HostFail, HostHub};
 use crate::live::LiveHub;
 use crate::registry::{self, Entry};
-use atlas_host::worktrees::clean::{self, Lock};
+use atlas_core::worktree_lock::Lock;
+use atlas_host::worktrees::clean;
 use atlas_host::worktrees::naming::free_offset;
 
 #[tauri::command]
@@ -107,9 +108,7 @@ async fn remove(
     let exists = hub.exists(&host, &wt_s).await;
     let in_wt = hostd_runner(hub.clone(), wt.clone());
     let in_root = hostd_runner(hub.clone(), root.clone());
-    if exists
-        && let Lock::Other(reason) = clean::lock_of(&in_wt).await?
-    {
+    if exists && let Lock::Other(reason) = clean::lock_of(&in_wt).await? {
         return Err(HostFail::Coded(atlas_core::worktree_lock::locked(
             &wt_s, &reason,
         )));

@@ -29,8 +29,8 @@ const SCAN_DEPTH: usize = 2;
 const ASK_TIMEOUT: Duration = Duration::from_secs(8);
 /// Words of a command that can delete, move or rewrite files: only then are the checkouts below a directory searched.
 const MUTATING: &[&str] = &[
-    "rm", "rmdir", "unlink", "trash", "find", "xargs", "parallel", "chmod", "chown", "mv", "remove", "prune",
-    "rmtree", "rimraf", "delete", "-delete",
+    "rm", "rmdir", "unlink", "trash", "find", "xargs", "parallel", "chmod", "chown", "mv",
+    "remove", "prune", "rmtree", "rimraf", "delete", "-delete",
 ];
 
 /// The refusal of a repo's guard for this `Bash` call, or `None`. `raw` is the hook payload as the harness sent it.
@@ -77,7 +77,11 @@ fn guarded_primary(dir: &Path) -> Option<PathBuf> {
         // A linked worktree: `gitdir: <primary>/.git/worktrees/<name>`.
         let text = std::fs::read_to_string(&dot_git).ok()?;
         let gitdir = PathBuf::from(text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim());
-        let gitdir = if gitdir.is_absolute() { gitdir } else { top.join(gitdir) };
+        let gitdir = if gitdir.is_absolute() {
+            gitdir
+        } else {
+            top.join(gitdir)
+        };
         // <primary>/.git/worktrees/<name>
         gitdir.parent()?.parent()?.parent()?.to_path_buf()
     };
@@ -102,10 +106,10 @@ fn path_words(command: &str) -> Vec<String> {
         if pathy && t.len() <= 1024 {
             out.insert(t.to_string());
         }
-        if t == "-C" || t == "--work-tree" || t == "--git-dir" {
-            if let Some(v) = toks.get(i + 1) {
-                out.insert((*v).to_string());
-            }
+        if (t == "-C" || t == "--work-tree" || t == "--git-dir")
+            && let Some(v) = toks.get(i + 1)
+        {
+            out.insert((*v).to_string());
         }
         for flag in ["--work-tree=", "--git-dir=", "GIT_DIR=", "GIT_WORK_TREE="] {
             if let Some(v) = t.strip_prefix(flag).filter(|v| !v.is_empty()) {
@@ -242,7 +246,11 @@ mod tests {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .unwrap();
-        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
 
     /// A guarded repo (its guard entry is a stub that refuses `rm -rf` and a forced worktree removal), a linked worktree of
@@ -258,7 +266,11 @@ mod tests {
     fn fx() -> Fx {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
-        let (repo, plain, outside) = (root.join("work/shop"), root.join("work/plain"), root.join("elsewhere"));
+        let (repo, plain, outside) = (
+            root.join("work/shop"),
+            root.join("work/plain"),
+            root.join("elsewhere"),
+        );
         for (dir, guarded) in [(&repo, true), (&plain, false)] {
             std::fs::create_dir_all(dir).unwrap();
             git(dir, &["init", "-q", "-b", "main", "."]);
@@ -279,8 +291,24 @@ if (/rm -rf|worktree remove --force/.test(text)) { console.error("STUB-GUARD ref
         }
         std::fs::create_dir_all(&outside).unwrap();
         let sibling = root.join("work/shop-wt-feature");
-        git(&repo, &["worktree", "add", "-q", "-b", "feature", sibling.to_str().unwrap()]);
-        Fx { _tmp: tmp, repo, sibling, plain, outside }
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feature",
+                sibling.to_str().unwrap(),
+            ],
+        );
+        Fx {
+            _tmp: tmp,
+            repo,
+            sibling,
+            plain,
+            outside,
+        }
     }
 
     fn call(harness: Harness, command: &str, cwd: &Path) -> Option<String> {
@@ -290,7 +318,10 @@ if (/rm -rf|worktree remove --force/.test(text)) { console.error("STUB-GUARD ref
     }
 
     fn has_bun() -> bool {
-        Command::new("bun").arg("--version").output().is_ok_and(|o| o.status.success())
+        Command::new("bun")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
     }
 
     #[test]
@@ -301,7 +332,11 @@ if (/rm -rf|worktree remove --force/.test(text)) { console.error("STUB-GUARD ref
         let want = BTreeSet::from([f.repo.clone()]);
         let work = f.repo.parent().unwrap().to_path_buf();
         for c in [
-            format!("git -C {} worktree remove --force {}", f.repo.display(), f.sibling.display()),
+            format!(
+                "git -C {} worktree remove --force {}",
+                f.repo.display(),
+                f.sibling.display()
+            ),
             format!("rm -rf {}", f.sibling.display()),
             format!("rm -rf {}/shop-wt-*", work.display()),
             format!("rm -rf {}", work.display()),
@@ -329,18 +364,37 @@ if (/rm -rf|worktree remove --force/.test(text)) { console.error("STUB-GUARD ref
         }
         let f = fx();
         for h in [Harness::ClaudeCode, Harness::Codex] {
-            let cmd = format!("git -C {} worktree remove --force {}", f.repo.display(), f.sibling.display());
+            let cmd = format!(
+                "git -C {} worktree remove --force {}",
+                f.repo.display(),
+                f.sibling.display()
+            );
             let msg = call(h, &cmd, &f.outside).expect("refused");
             assert!(msg.contains("STUB-GUARD refused"), "{msg}");
             assert!(call(h, &format!("rm -rf {}", f.sibling.display()), &f.outside).is_some());
-            assert!(call(h, &format!("git -C {} status", f.repo.display()), &f.outside).is_none());
+            assert!(
+                call(
+                    h,
+                    &format!("git -C {} status", f.repo.display()),
+                    &f.outside
+                )
+                .is_none()
+            );
             assert!(call(h, &format!("rm -rf {}", f.plain.display()), &f.outside).is_none());
         }
         // The repo's own project hook covers a session started there: no second decision.
         std::fs::create_dir_all(f.repo.join(".claude")).unwrap();
-        std::fs::write(f.repo.join(".claude/settings.json"), r#"{"hooks":{"x":"scripts/agent-guard.ts hook"}}"#).unwrap();
+        std::fs::write(
+            f.repo.join(".claude/settings.json"),
+            r#"{"hooks":{"x":"scripts/agent-guard.ts hook"}}"#,
+        )
+        .unwrap();
         std::fs::create_dir_all(f.repo.join(".codex")).unwrap();
-        std::fs::write(f.repo.join(".codex/hooks.json"), r#"{"x":"scripts/agent-guard.ts hook"}"#).unwrap();
+        std::fs::write(
+            f.repo.join(".codex/hooks.json"),
+            r#"{"x":"scripts/agent-guard.ts hook"}"#,
+        )
+        .unwrap();
         let cmd = format!("rm -rf {}", f.sibling.display());
         assert!(call(Harness::ClaudeCode, &cmd, &f.repo).is_none());
         assert!(call(Harness::Codex, &cmd, &f.repo).is_none());

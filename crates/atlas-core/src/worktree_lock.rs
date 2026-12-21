@@ -32,7 +32,10 @@ pub fn owner_of(reason: &str) -> Option<&str> {
         .strip_prefix("owner=")?
         .split(char::is_whitespace)
         .next()?;
-    let known = token == APP_OWNER || token.strip_prefix("session:").is_some_and(|id| !id.is_empty());
+    let known = token == APP_OWNER
+        || token
+            .strip_prefix("session:")
+            .is_some_and(|id| !id.is_empty());
     known.then_some(token)
 }
 
@@ -170,7 +173,11 @@ mod tests {
             Lock::App("owner=app:atlas x".into())
         );
         for other in ["owner=session:abc", "", "a person's lock", "owner=robot:x"] {
-            assert_eq!(Lock::of(Some(other)), Lock::Other(other.into()), "{other:?}");
+            assert_eq!(
+                Lock::of(Some(other)),
+                Lock::Other(other.into()),
+                "{other:?}"
+            );
         }
     }
 

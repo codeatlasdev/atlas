@@ -345,7 +345,11 @@ mod tests {
         args.extend(["-b", name, &wt_s]);
         r.git(&args);
         // The path git prints: macOS temp dirs are symlinks; on Windows `canonicalize` is a `\\?\` path git never prints.
-        if cfg!(windows) { wt } else { wt.canonicalize().unwrap() }
+        if cfg!(windows) {
+            wt
+        } else {
+            wt.canonicalize().unwrap()
+        }
     }
 
     // Both creators (hostd and the desktop) add through `add`: each way a branch can come is locked from the start.
@@ -356,7 +360,13 @@ mod tests {
         sh(tmp.path(), &["init", "-q", "--bare", "remote.git"]);
         let r = Repo::new();
         r.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
-        r.git(&["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/up"]);
+        r.git(&[
+            "push",
+            "-q",
+            "origin",
+            "HEAD:refs/heads/main",
+            "HEAD:refs/heads/up",
+        ]);
         r.git(&["fetch", "-q", "origin"]);
         r.git(&["branch", "local"]);
         let root = runner(r.dir.clone());
@@ -378,10 +388,18 @@ mod tests {
                 "{name}"
             );
             let forced = git_in(&r.dir, &["worktree", "remove", "--force", &dir_s]);
-            assert_ne!(forced.code, Some(0), "{name}: git's forced removal is refused");
+            assert_ne!(
+                forced.code,
+                Some(0),
+                "{name}: git's forced removal is refused"
+            );
             assert!(forced.stderr.contains("locked"), "{}", forced.stderr);
             assert!(dir.exists(), "{name}");
-            assert_eq!(block(remove(&in_wt, &root, &dir_s, false)), Ok(()), "{name}");
+            assert_eq!(
+                block(remove(&in_wt, &root, &dir_s, false)),
+                Ok(()),
+                "{name}"
+            );
             assert!(!dir.exists(), "{name}: Atlas's own removal works");
         }
     }
@@ -395,18 +413,33 @@ mod tests {
 
         let mine = linked(&r, "mine", Some("owner=app:atlas mine"));
         let (mine_s, in_mine) = (mine.to_string_lossy().into_owned(), runner(mine.clone()));
-        assert_eq!(block(lock_of(&in_mine)), Ok(Lock::App("owner=app:atlas mine".into())));
-        assert_ne!(git_in(&r.dir, &["worktree", "remove", "--force", &mine_s]).code, Some(0));
-        assert!(mine.exists(), "git's own forced removal is refused by the lock");
+        assert_eq!(
+            block(lock_of(&in_mine)),
+            Ok(Lock::App("owner=app:atlas mine".into()))
+        );
+        assert_ne!(
+            git_in(&r.dir, &["worktree", "remove", "--force", &mine_s]).code,
+            Some(0)
+        );
+        assert!(
+            mine.exists(),
+            "git's own forced removal is refused by the lock"
+        );
         assert_eq!(block(remove(&in_mine, &root, &mine_s, false)), Ok(()));
         assert!(!mine.exists());
 
         let theirs = linked(&r, "theirs", Some("owner=session:x doing a thing"));
-        let (theirs_s, in_theirs) = (theirs.to_string_lossy().into_owned(), runner(theirs.clone()));
+        let (theirs_s, in_theirs) = (
+            theirs.to_string_lossy().into_owned(),
+            runner(theirs.clone()),
+        );
         let Err(Refused::Locked(c)) = block(remove(&in_theirs, &root, &theirs_s, true)) else {
             panic!("another owner's lock must refuse, even with force");
         };
-        assert_eq!((c.code, c.args["owner"].as_str()), ("worktree.locked", Some("session:x")));
+        assert_eq!(
+            (c.code, c.args["owner"].as_str()),
+            ("worktree.locked", Some("session:x"))
+        );
         assert_eq!(c.args["reason"], "owner=session:x doing a thing");
         assert!(theirs.exists());
         assert_eq!(
@@ -426,7 +459,10 @@ mod tests {
         let old = linked(&r, "old", None);
         let in_old = runner(old.clone());
         assert_eq!(block(lock_of(&in_old)), Ok(Lock::Free));
-        assert_eq!(block(remove(&in_old, &root, &old.to_string_lossy(), false)), Ok(()));
+        assert_eq!(
+            block(remove(&in_old, &root, &old.to_string_lossy(), false)),
+            Ok(())
+        );
         assert!(!old.exists());
     }
 
@@ -438,8 +474,14 @@ mod tests {
         let wt = linked(&r, "dirty", Some("owner=app:atlas dirty"));
         std::fs::write(wt.join("new.txt"), "work").unwrap();
         let (wt_s, in_wt) = (wt.to_string_lossy().into_owned(), runner(wt.clone()));
-        assert!(matches!(block(remove(&in_wt, &root, &wt_s, false)), Err(Refused::Git(_))));
-        assert_eq!(block(lock_of(&in_wt)), Ok(Lock::App("owner=app:atlas dirty".into())));
+        assert!(matches!(
+            block(remove(&in_wt, &root, &wt_s, false)),
+            Err(Refused::Git(_))
+        ));
+        assert_eq!(
+            block(lock_of(&in_wt)),
+            Ok(Lock::App("owner=app:atlas dirty".into()))
+        );
         assert_eq!(block(remove(&in_wt, &root, &wt_s, true)), Ok(()));
         assert!(!wt.exists());
     }

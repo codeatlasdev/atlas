@@ -1551,7 +1551,9 @@ pub(crate) async fn answer(
             stdin,
             timeout_ms,
         } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
-        HostCmd::WorktreeRemove { id } => crate::worktrees::local::remove(hub.data_dir(), &id).await,
+        HostCmd::WorktreeRemove { id } => {
+            crate::worktrees::local::remove(hub.data_dir(), &id).await
+        }
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)

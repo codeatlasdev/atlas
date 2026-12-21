@@ -526,7 +526,7 @@ impl Rig {
 // Here the front is `scripts/agui/tls_front.ts` and the app is the official client over https with the front's certificate.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs bun, openssl and `bun run agui:install`: CI's Rust (Linux) job runs it with --ignored"]
-async fn an_app_on_another_host_reaches_its_end_users_through_a_tls_front() {
+async fn the_official_client_reaches_end_users_through_a_tls_front() {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let rig = Rig::new().await;
     let (_, app) = rig.token(json!({"end_users": true})).await;

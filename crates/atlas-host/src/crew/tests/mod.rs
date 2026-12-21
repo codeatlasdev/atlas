@@ -122,6 +122,7 @@ mod actions;
 mod agui_end_users;
 #[cfg(unix)]
 mod agui_inbound;
+#[cfg(unix)]
 mod agui_outbound;
 #[cfg(unix)]
 mod agui_real_agents;

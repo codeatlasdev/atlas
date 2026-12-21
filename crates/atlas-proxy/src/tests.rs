@@ -1710,3 +1710,38 @@ async fn a_service_that_starts_late_and_never_answers_is_bounded_from_the_reques
     let ((status, _, body), _) = answered_within(&p, Duration::from_millis(9900)).await;
     assert_eq!(status, 504, "{body}");
 }
+
+// TEMPORARY (#1284): what a macOS CI runner does with the SYN of a port that is bound and not listening. Reverted
+// before review.
+#[cfg(target_os = "macos")]
+#[test]
+fn tmp_measure_macos_syn_give_up() {
+    let script = r#"
+import socket, threading, time, subprocess
+print(subprocess.run(['sw_vers','-productVersion'], capture_output=True, text=True).stdout.strip())
+print(subprocess.run(['sysctl','net.inet.tcp.keepinit'], capture_output=True, text=True).stdout.strip())
+def run(listen_after):
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    t0 = time.time()
+    t = threading.Timer(listen_after, lambda: s.listen()); t.daemon = True; t.start()
+    c = socket.socket()
+    try:
+        c.connect(("127.0.0.1", port)); r = "connected"
+    except OSError as e:
+        r = str(e)
+    print(f"listen after {listen_after}s -> {r} at {time.time()-t0:.1f}s", flush=True)
+ts = [threading.Thread(target=run, args=(d,)) for d in (3, 14, 40, 100)]
+[t.start() for t in ts]; [t.join() for t in ts]
+for i in range(3):
+    t = time.time(); socket.getfqdn('127.0.0.1'); print('getfqdn 127.0.0.1 %.3fs' % (time.time() - t))
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-c", script])
+        .output()
+        .unwrap();
+    panic!(
+        "MEASURE\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

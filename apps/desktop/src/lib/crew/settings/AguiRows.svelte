@@ -71,7 +71,13 @@
 	const create = () =>
 		run(async () => {
 			const scopes: AguiScope[] = act ? ["read", "act"] : ["read"];
-			const r = await createToken(hostKey, { name: name.trim(), scopes, crewmates: ["*"], trusted: trusted && !endUsers, endUsers });
+			const r = await createToken(hostKey, {
+				name: name.trim(),
+				scopes,
+				crewmates: ["*"],
+				trusted: trusted && !endUsers,
+				endUsers,
+			});
 			fresh = r.secret;
 			name = "";
 			trusted = false;

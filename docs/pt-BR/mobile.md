@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "37e0bf8e1598b68077be5bd1bacefaa04b651b61"
+source_sha: "bf55bf26e55fe2b489ecd63027276339c5c26046"
 translation: machine
 ---
 
@@ -14,7 +14,7 @@ Ele funciona com a janela do Atlas fechada, porque o hostd continua rodando: o h
 ## Pareamento
 
 1. No computador: **Configurações → Integrações → Mobile**. O card de pareamento lista os três passos (instalar o Atlas Mobile, abri-lo e tocar em **Scan pairing code**, escanear o código). **Mostrar código de pareamento** gera um QR e um código de 6 dígitos que valem uma vez, por dois minutos, com uma barra de contagem regressiva. Quando o tempo acaba, o card diz **Código expirado** e **Novo código** gera outro.
-2. No Atlas Mobile: na primeira abertura, **Scan pairing code**; depois, **Settings → Computers → Pair another computer** (**Pair a computer** enquanto nenhum está pareado). Em seguida, escaneie o código (ou use **Paste link**, depois de **Copiar link** no card).
+2. No Atlas Mobile: na primeira abertura, **Scan pairing code**; depois, **Settings → Computers → Pair another computer** (**Pair a computer** enquanto nenhum está pareado). Em seguida, escaneie o código (ou use **Paste link**, depois de **Copiar link** no card). **Paste link** também aceita um convite de crew server: cole a mensagem que você recebeu (ou só o link) e a folha de entrada abre.
 
 O celular não precisa estar no mesmo Wi-Fi: ele se conecta por um relay criptografado, ou direto ao computador quando os dois estão na mesma rede. O computador precisa continuar ligado, com o Atlas rodando. O item **O pareamento não funciona?** do card reúne essas duas observações e a da VPN, mais abaixo. Enquanto o Atlas Mobile não tem uma página pública nas lojas, o card aponta para esta página ("Ainda em testes, fora das lojas por enquanto."); as URLs das lojas ficam numa constante só, `MOBILE_APP` em `apps/desktop/src/lib/settings/mobile.ts`.
 

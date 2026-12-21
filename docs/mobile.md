@@ -12,7 +12,7 @@ It works while the Atlas window is closed, because hostd keeps running: it only 
 ## Pairing
 
 1. On your computer: **Settings → Integrations → Mobile**. The pair card lists the three steps (get Atlas Mobile, open it and tap **Scan pairing code**, scan the code); **Show pairing code** makes a QR and a 6-digit code that work once, for two minutes, with a countdown bar. When it runs out the card says **Code expired** and **New code** makes another.
-2. In Atlas Mobile: on first launch **Scan pairing code**; later **Settings → Computers → Pair another computer** (**Pair a computer** while none is paired). Then scan the code (or **Paste link**, after **Copy link** on the card).
+2. In Atlas Mobile: on first launch **Scan pairing code**; later **Settings → Computers → Pair another computer** (**Pair a computer** while none is paired). Then scan the code (or **Paste link**, after **Copy link** on the card). **Paste link** also takes a crew server invite: paste the message you were sent (or just its link) and the join sheet opens.
 
 The phone does not need to be on the same Wi-Fi: it connects through an encrypted relay, or straight to the computer when both are on one network. The computer must stay awake with Atlas running. The card's **Pairing doesn't work?** folds those two notes and the VPN one below. Until Atlas Mobile has a public store listing the card links this page ("still in testing"); the store URLs belong in one constant, `MOBILE_APP` in `apps/desktop/src/lib/settings/mobile.ts`.
 

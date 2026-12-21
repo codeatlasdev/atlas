@@ -146,6 +146,7 @@ describe("the crewmate's Accounts row", () => {
 		done = undefined;
 		crew.selected = null;
 		crew.servers = [];
+		crew.dispose();
 		document.body.innerHTML = "";
 	});
 	async function row(engine = { kind: "claude" }) {

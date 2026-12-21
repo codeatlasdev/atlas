@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "72df30b49d2069ae81f051ea2232211663ac9ef8"
+source_sha: "8b358eda3e7c3d57f6d7bb390766dd2c00b3569c"
 translation: machine
 ---
 
@@ -96,7 +96,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run fmt` | `cargo fmt` e prettier para o frontend do desktop |
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`; a versão do jscpd é fixada no script `dup`, porque uma versão nova conta de outro jeito: a 5.4.4 deixou um `main` sem mudança em 1,54%) |
 | `bun run lint:workflows` | actionlint e zizmor sobre `.github/` (também parte do `bun run check`) |
-| `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, vermelho ou com título errado, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
+| `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, com título errado ou com qualquer check do head pendente, vermelho ou ausente, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
 | `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge; `add` num PR bloqueado tenta de novo. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |
 | `bun run desktop:dev` / `desktop:build` / `desktop:build:app` / `desktop:check` / `desktop:test` / `desktop:link` | roda o app com hot reload, gera o bundle, gera só um `.app` de debug, verifica o frontend, roda os testes do frontend (instala antes), liga o bundle de debug |
 | `bun run mobile:check` | `scripts/mobile-check.sh`: Flutter analyze e test para `apps/mobile` (também parte do `bun run check`; ignorado quando o Flutter não existe) |

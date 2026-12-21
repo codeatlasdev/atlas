@@ -6,7 +6,7 @@ import { fromOmp } from "../../scripts/lib/agent-guard/payload";
 
 // The slice of omp's ExtensionAPI used here.
 interface Api {
-	on(event: "tool_call", handler: (event: unknown, ctx: { cwd?: string }) => Promise<{ block: true; reason: string } | undefined>): void;
+	on(event: "tool_call", handler: (event: unknown, ctx: { cwd?: string; sessionManager?: { getSessionId?(): string } }) => Promise<{ block: true; reason: string } | undefined>): void;
 }
 
 export default function agentGuard(pi: Api): void {
@@ -14,7 +14,9 @@ export default function agentGuard(pi: Api): void {
 		try {
 			const call = fromOmp(event);
 			if (!call) return undefined;
-			const verdict = decide(call, realCtx(ctx.cwd ?? process.cwd()));
+			// `ctx.sessionManager.getSessionId()`: https://github.com/can1357/oh-my-pi docs/extensions.md ("Sessions"). A subagent
+			// has its own id, which the worktrees it locks carry; its parent's locks are not its own.
+			const verdict = decide(call, realCtx(ctx.cwd ?? process.cwd(), process.env, ctx.sessionManager?.getSessionId?.()));
 			return verdict.allow ? undefined : { block: true, reason: verdict.message };
 		} catch (e) {
 			// A bug in the guard must not lock the agent out of every tool.

@@ -1,14 +1,16 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { realCtx } from "./lib/agent-guard/context";
-import { type Call, decide } from "./lib/agent-guard/decide";
+import { type Action, type Ctx, parseOverride, realCtx } from "./lib/agent-guard/context";
+import { type Call, decide, type Verdict } from "./lib/agent-guard/decide";
 import { dirLink, git, makeRepo } from "./lib/agent-guard/fixture";
-import { fromHook, fromOmp } from "./lib/agent-guard/payload";
+import { lockOwner } from "./lib/agent-guard/locks";
+import { fromHook, fromOmp, hookSession } from "./lib/agent-guard/payload";
 import { decidePush, parsePushLines } from "./lib/agent-guard/prepush";
 import { fromMsys } from "./lib/agent-guard/paths";
 import { parseShell } from "./lib/agent-guard/shell";
+import { CLAUDE_CLASSIFIED, CLAUDE_DECIDED, CODEX_DECIDED, OMP_CLASSIFIED, OMP_DECIDED } from "./lib/agent-guard/tools";
 
 // The guard decides on a real repository (primary checkout + two linked worktrees), because the rules are about where
 // paths really land: symlinks, `..`, other worktrees. The session runs in worktree `a`, like an agent does.
@@ -98,7 +100,7 @@ describe("file writes", () => {
 		try {
 			const v = write(join(r.main, "sub", "x.rs"), inMain());
 			expect(v.allow).toBe(false);
-			if (!v.allow) expect(v.message).toContain("git worktree add -b <type/short-desc>");
+			if (!v.allow) expect(v.message).toContain('git worktree add --lock --reason "owner=session:<your-session-id> <short-name>" -b <type/short-desc>');
 			expect(write(join(r.a, "x.rs"), inMain()).allow).toBe(true); // a worktree is where the work goes
 			expect(bash(`echo x > ${join(r.main, "y.txt")}`, inMain()).allow).toBe(false);
 			expect(bash("git commit -am x", inMain()).allow).toBe(false);
@@ -460,5 +462,340 @@ describe("Windows path spellings", () => {
 		if (process.platform === "linux") return; // case-sensitive: no alias to test
 		const odd = r.main.replace(/atlas$/, "ATLAS");
 		expect(write(join(odd, "x.rs")).allow).toBe(false);
+	});
+});
+
+// ── worktrees, bulk deletes, outside mode, eval cells ─────────────────────────────────────────────────────────────
+// A second real repository with worktrees locked by this session, by another session, by Atlas, by a human, and one
+// unlocked. The same command is decided from a linked worktree, from the primary checkout and from a directory in no repo.
+describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mode", () => {
+	const wt = makeRepo();
+	const S1 = "sess-one";
+	const S2 = "sess-two";
+	const scratchDir = join(wt.base, "scratch");
+	mkdirSync(join(scratchDir, "plain"), { recursive: true });
+	const locked = (name: string, reason?: string) => {
+		const dir = join(wt.base, name);
+		git(wt.main, "worktree", "add", "-q", "-b", `feat/${name}`, ...(reason === undefined ? [] : ["--lock", "--reason", reason]), dir);
+		return dir;
+	};
+	const W = {
+		main: wt.main,
+		a: wt.a,
+		b: wt.b,
+		mine: locked("atlas-wt-mine", `owner=session:${S1} mine`),
+		theirs: locked("atlas-wt-theirs", `owner=session:${S2} theirs`),
+		app: locked("atlas-wt-app", "owner=app:atlas feat-x"),
+		human: locked("atlas-wt-human", "agent X session Y"),
+		free: locked("atlas-wt-free"),
+		scratch: join(scratchDir, "s1"),
+		plain: join(scratchDir, "plain"),
+	};
+	git(wt.main, "worktree", "add", "-q", "--detach", W.scratch);
+	const modes = { linked: wt.a, primary: wt.main, outside: mkdtempSync(join(tmpdir(), "outside-")) };
+	type Mode = keyof typeof modes;
+	// The fixture lives in the temp dir, which is a scratch dir by default: these tests make their own scratch dir.
+	const wctx = (mode: Mode, session: string | undefined = S1, env: Record<string, string> = {}): Ctx => ({ ...realCtx(modes[mode], env, session), scratch: [scratchDir] });
+	const cmd = (command: string, mode: Mode, session?: string, env?: Record<string, string>) => decide({ kind: "bash", command: slashed(command) }, wctx(mode, session, env));
+	type Want = "allow" | Action;
+	const check = (v: Verdict, want: Want) => {
+		expect(v.allow).toBe(want === "allow");
+		if (!v.allow) {
+			expect(v.action).toBe(want as Action);
+			expect(v.message).toStartWith("refused:");
+		}
+	};
+	const M = W.main;
+
+	// [command, linked worktree, primary checkout, no repo]
+	const rows: [string, Want, Want, Want][] = [
+		// git worktree remove / move / unlock: the audit's probe table, then the lock rows
+		[`git -C ${M} worktree remove --force ${W.free}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove -f -f ${W.free}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove -f -f ${W.theirs}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove ${W.theirs}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove ${W.app}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove ${W.human}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree unlock ${W.theirs}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree unlock ${W.app}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree unlock ${W.human}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove atlas-wt-free --force`, "delete", "delete", "delete"], // by name
+		[`git -C ${M} worktree remove ${M}`, "delete", "delete", "delete"],
+		[`git -C ${W.a} worktree remove ${M}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree move ${W.free} ${join(wt.base, "moved")}`, "write", "write", "write"],
+		[`git -C ${M} worktree move ${W.theirs} ${join(wt.base, "moved")}`, "delete", "delete", "delete"],
+		[`git -C ${M} worktree remove ${W.free}`, "allow", "allow", "allow"], // git refuses a dirty tree itself
+		[`git -C ${M} worktree unlock ${W.free}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree remove ${W.mine}`, "allow", "allow", "allow"], // locked by this session
+		[`git -C ${M} worktree remove --force ${W.mine}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree unlock ${W.mine}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree move ${W.mine} ${join(wt.base, "moved")}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree remove --force ${W.scratch}`, "allow", "allow", "allow"], // scratch target
+		[`git -C ${M} worktree unlock ${W.scratch}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree prune`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree prune -n -v`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree list --porcelain`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree lock ${W.free}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree repair`, "allow", "allow", "allow"],
+		// the same command, without -C, from the checkout the session runs in
+		[`git worktree prune`, "allow", "allow", "allow"],
+		[`git worktree remove --force ${W.free}`, "delete", "delete", "allow"], // outside: git itself fails, not in a repo
+		// a loop that names its target in a variable: the incident of 2026-12-21
+		[`for p in ${W.free} ${W.theirs}; do git -C ${M} worktree remove --force $p; done`, "delete", "delete", "delete"],
+		[`ls ${wt.base} | xargs git -C ${M} worktree remove --force`, "delete", "delete", "delete"],
+		// git worktree add
+		[`git -C ${M} worktree add -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add --lock -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add --lock --reason "agent x" -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add --lock --reason "owner=session:${S2} x" -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add --lock --reason "owner=app:atlas x" -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add --reason "owner=session:${S1} x" -b feat/n ${join(wt.base, "n")}`, "write", "write", "write"],
+		[`git -C ${M} worktree add -f ${join(wt.base, "zz")} HEAD`, "write", "write", "write"],
+		[`git -C ${M} worktree add --lock --reason "owner=session:${S1} x" -b feat/n ${join(wt.base, "n")}`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree add --lock --reason=owner=session:${S1} -b feat/n ${join(wt.base, "n")} origin/main`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree add --detach ${join(scratchDir, "x")} HEAD`, "allow", "allow", "allow"],
+		[`git -C ${M} worktree add -f ${join(scratchDir, "zz")} HEAD`, "allow", "allow", "allow"],
+		// recursive deletes and moves of checkouts
+		[`rm -rf ${W.free}`, "write", "delete", "delete"],
+		[`rm -r -f ${W.free}/`, "write", "delete", "delete"],
+		[`rm -rf ${W.free}/target`, "write", "delete", "delete"],
+		[`rm -rf ${wt.base}/atlas-wt-*`, "write", "delete", "delete"],
+		[`rm -rf ${wt.base}`, "write", "delete", "delete"],
+		[`mv ${W.free} ${join(scratchDir, "elsewhere")}`, "write", "delete", "delete"],
+		[`find ${W.free} -delete`, "delete", "delete", "delete"],
+		[`find ${wt.base} -maxdepth 1 -name 'atlas-wt-*' -exec rm -rf {} +`, "delete", "delete", "delete"],
+		[`find ${W.free} -exec chmod 000 {} \\;`, "delete", "delete", "delete"],
+		[`echo ${W.free} | xargs rm -rf`, "delete", "delete", "delete"],
+		[`find ${wt.base} -name 'atlas-wt-*' | xargs rm -rf`, "delete", "delete", "delete"],
+		[`parallel rm -rf ::: ${W.free}`, "delete", "delete", "delete"],
+		[`trash ${W.free}`, "delete", "delete", "delete"],
+		[`chmod -R 000 ${W.free}`, "delete", "delete", "delete"],
+		[`chown -R nobody ${W.free}`, "delete", "delete", "delete"],
+		[`python3 -c "import shutil; shutil.rmtree('${W.free}')"`, "write", "delete", "delete"],
+		[`python -c "import os; os.remove('${W.free}/Cargo.toml')"`, "write", "delete", "delete"],
+		[`bun -e "require('fs').rmSync('${W.free}', { recursive: true })"`, "write", "delete", "delete"],
+		[`node --eval "fs.renameSync('${W.free}', '${scratchDir}/x')"`, "write", "delete", "delete"],
+		[`deno eval "Deno.removeSync('${W.free}', { recursive: true })"`, "write", "delete", "delete"],
+		[`perl -e 'system("rm", "-rf", "${W.free}")'`, "write", "delete", "delete"],
+		[`ruby -e 'FileUtils.rm_rf("${W.free}")'`, "write", "delete", "delete"],
+		[`sed -i s/a/b/ ${W.free}/x.txt`, "write", "allow", "allow"], // writes stay allowed from outside the worktree set
+		// what stays allowed: your own tree, scratch, a checkout your session locked
+		[`rm -rf ${W.a}/target`, "allow", "delete", "delete"],
+		[`rm -rf ${M}/target`, "write", "allow", "delete"],
+		[`rm -rf ${W.plain}`, "allow", "allow", "allow"],
+		[`rm -rf ${W.mine}`, "write", "allow", "allow"],
+		[`find ${W.plain} -delete`, "allow", "allow", "allow"],
+		[`python3 -c "import shutil; shutil.rmtree('${W.plain}')"`, "allow", "allow", "allow"],
+		// GIT_DIR, --git-dir and --work-tree choose the checkout a git command acts on
+		[`GIT_DIR=${M}/.git git reset --hard`, "write", "allow", "write"],
+		[`git --git-dir=${M}/.git reset --hard`, "write", "allow", "write"],
+		[`git --git-dir ${M}/.git/worktrees/atlas-wt-b reset --hard`, "write", "allow", "write"],
+		[`export GIT_DIR=${M}/.git; git clean -fdx`, "write", "allow", "write"],
+		[`env GIT_DIR=${M}/.git git checkout -- .`, "write", "allow", "write"],
+		[`git --git-dir=${M}/.git --work-tree=${W.free} reset --hard`, "write", "allow", "write"],
+		[`git -C ${W.free} clean -fdx`, "write", "allow", "write"],
+		[`git -C ${M} reset --hard`, "write", "allow", "write"],
+		[`git -C ${W.a} status`, "allow", "allow", "allow"],
+		[`git -C ${M} log -1`, "allow", "allow", "allow"],
+		// rules that do not depend on where the session runs still apply to `git -C <checkout>`
+		[`git -C ${M} push origin main`, "push", "push", "push"],
+		[`git -C ${W.free} stash`, "write", "stash", "write"],
+		[`git -C ${M} stash list`, "allow", "allow", "allow"],
+		[`git -C ${W.free} branch -D feat/x`, "delete", "delete", "delete"],
+		// decided, not refused: this repository has no commit hooks
+		[`git commit --no-verify -m x`, "allow", "allow", "allow"],
+		[`LEFTHOOK=0 git commit -m x`, "allow", "allow", "allow"],
+	];
+	for (const [command, ...wants] of rows) {
+		for (const [i, mode] of (["linked", "primary", "outside"] as const).entries()) {
+			test(`${mode} -> ${wants[i]}: ${command.replaceAll(`${wt.base}/`, "").replaceAll(wt.base, "<base>")}`, () => check(cmd(command, mode), wants[i]));
+		}
+	}
+
+	test("a lock names its owner in the refusal, and the fix for a worktree you create", () => {
+		const m = (command: string) => {
+			const v = cmd(command, "linked");
+			return v.allow ? "" : v.message;
+		};
+		expect(m(`git -C ${M} worktree remove ${W.theirs}`)).toContain(`owned by session:${S2}: "owner=session:${S2} theirs"`);
+		expect(m(`git -C ${M} worktree remove ${W.app}`)).toContain("owned by app:atlas");
+		expect(m(`git -C ${M} worktree remove ${W.human}`)).toContain('locked by someone the guard does not know (a lock without `owner=`): "agent X session Y"');
+		expect(m(`git -C ${M} worktree remove --force ${W.free}`)).toContain("Drop --force");
+		expect(m(`git -C ${M} worktree remove ${M}`)).toContain("primary checkout");
+		const add = m(`git -C ${M} worktree add -b feat/n ${join(wt.base, "n")} origin/main`);
+		expect(add).toContain(`git worktree add --lock --reason "owner=session:${S1} <short-name>" -b feat/n ${join(wt.base, "n")} origin/main`);
+		expect(add).toContain("has no `--lock --reason`");
+		expect(m(`git -C ${M} worktree add --lock --reason "agent x" ${join(wt.base, "n")}`)).toContain("names no owner");
+		expect(m(`rm -rf ${wt.base}/atlas-wt-*`)).toContain("outside your worktree"); // from a linked worktree the write rule speaks first
+		const rm = cmd(`rm -rf ${wt.base}/atlas-wt-*`, "primary");
+		expect(rm.allow).toBe(false);
+		if (!rm.allow) expect(rm.message).toMatch(/would delete or move files of \d+ checkouts that are not yours: .*atlas-wt-a, .*atlas-wt-b/);
+	});
+
+	test("another session owns what this one may not touch, and the other way round", () => {
+		expect(cmd(`git -C ${M} worktree remove ${W.theirs}`, "linked", S2).allow).toBe(true);
+		check(cmd(`git -C ${M} worktree remove ${W.mine}`, "linked", S2), "delete");
+		check(cmd(`rm -rf ${W.mine}`, "outside", S2), "delete");
+		expect(cmd(`rm -rf ${W.theirs}`, "outside", S2).allow).toBe(true);
+	});
+
+	test("a session id the harness did not give: any owner=session reason creates, no lock proves ownership", () => {
+		expect(cmd(`git -C ${M} worktree add --lock --reason "owner=session:whoever x" -b feat/n ${join(wt.base, "n")}`, "linked", "").allow).toBe(true);
+		check(cmd(`git -C ${M} worktree add --lock --reason "owner=app:atlas x" -b feat/n ${join(wt.base, "n")}`, "linked", ""), "write");
+		check(cmd(`git -C ${M} worktree remove ${W.mine}`, "linked", ""), "delete");
+		const add = cmd(`git -C ${M} worktree add ${join(wt.base, "n")}`, "linked", "");
+		if (!add.allow) expect(add.message).toContain('--reason "owner=session:<your-session-id> <short-name>"');
+	});
+
+	test("the maintainer's delete override lifts the worktree and delete rules, and only those", () => {
+		const env = { ATLAS_MAINTAINER_OK: "delete" };
+		expect(cmd(`git -C ${M} worktree remove --force ${W.theirs}`, "outside", S1, env).allow).toBe(true);
+		expect(cmd(`rm -rf ${W.free}`, "outside", S1, env).allow).toBe(true);
+		check(cmd(`git -C ${M} worktree add -b feat/n ${join(wt.base, "n")}`, "outside", S1, env), "write");
+		check(cmd(`git -C ${W.free} reset --hard`, "outside", S1, env), "write");
+	});
+
+	test("a command that is a worktree's `cd` target or a path under a scratch dir needs no lock", () => {
+		expect(cmd(`git -C ${M} worktree add --detach ${join(scratchDir, "again")} HEAD`, "outside").allow).toBe(true);
+		expect(cmd(`git -C ${M} worktree remove ${join(scratchDir, "s1")}`, "linked").allow).toBe(true);
+	});
+
+	// ── eval cells and other tools ────────────────────────────────────────────────────────────────────────────
+	const evalCell = (language: "py" | "js", code: string, mode: Mode = "linked") => decide({ kind: "eval", language, code }, wctx(mode));
+	const message = (v: Verdict) => (v.allow ? "" : v.message);
+
+	test("an eval cell is refused with the message bash gives for the same command", () => {
+		const same: [string, "py" | "js", string, string][] = [
+			["git stash", "py", 'import subprocess\nsubprocess.run("git stash", shell=True)', "git stash"],
+			["git stash", "js", "await sh(`git stash`)", "git stash"],
+			["push to main", "py", 'import os\nos.system("git push origin main")', "git push origin main"],
+			["push to main", "js", 'await sh("git push origin HEAD:main")', "git push origin HEAD:main"],
+			["push to main by variable", "py", 'cmd = "git push origin main"\nsh(cmd)', "git push origin main"],
+			["argv", "js", 'Bun.spawnSync(["git", "push", "origin", "main"])', "git push origin main"],
+			["argv", "py", `subprocess.run(["rm", "-rf", "${W.free}"])`, `rm -rf ${W.free}`],
+			["rm sibling", "js", `await $\`rm -rf ${W.free}\``, `rm -rf ${W.free}`],
+			["rm sibling", "py", `import os\nos.system("rm -rf ${W.free}")`, `rm -rf ${W.free}`],
+			["rm sibling", "py", `import shutil\nshutil.rmtree("${W.free}")`, `rm -rf ${W.free}`],
+			["rm sibling", "js", `fs.rmSync("${W.free}", { recursive: true })`, `rm -rf ${W.free}`],
+			["pr:merge", "js", 'await sh("bun run pr:merge 5")', "bun run pr:merge 5"],
+			["worktree remove", "py", `subprocess.run("git -C ${M} worktree remove --force ${W.theirs}", shell=True)`, `git -C ${M} worktree remove --force ${W.theirs}`],
+		];
+		for (const [name, language, code, equivalent] of same) {
+			const v = evalCell(language, code);
+			expect(v.allow, `${language}: ${name}`).toBe(false);
+			expect(message(v), `${language}: ${name}`).toBe(message(cmd(equivalent, "linked")));
+		}
+	});
+
+	test("an eval cell that writes outside the worktree is refused with the file tool's message", () => {
+		const target = join(M, "x.txt");
+		const want = message(decide({ kind: "write", paths: [target] }, wctx("linked")));
+		expect(want).toContain("is in the main checkout");
+		const cells: ["py" | "js", string][] = [
+			["py", `open("${target}", "w").write("x")`],
+			["py", `from pathlib import Path\nPath("${target}").write_text("x")`],
+			["py", `write("${target}", "x")`],
+			["js", `await Bun.write("${target}", "x")`],
+			["js", `fs.writeFileSync("${target}", "x")`],
+			["js", `await write("${target}", "x")`],
+		];
+		for (const [language, code] of cells) expect(message(evalCell(language, code)), code).toBe(want);
+	});
+
+	test("an eval cell reads, edits its own worktree, runs ordinary commands and keeps variables as unknown", () => {
+		const cells: ["py" | "js", string][] = [
+			["py", `print(open("${join(M, "README.md")}").read())`],
+			["py", `open("${join(W.a, "x.txt")}", "w").write("x")`],
+			["py", 'print("git push origin feat/a")'],
+			["py", 'subprocess.run(["git", "status"])'],
+			["py", `write("notes.md", """\ngit stash\ngh pr merge 5\n""")`], // a document that mentions commands is data
+			["py", 'for p in paths:\n    shutil.rmtree(p)'], // a variable is unknown, as in bash
+			["js", 'await sh(`git push origin ${branch}`)'],
+			["js", `fs.readFileSync("${join(M, "README.md")}", "utf8")`],
+			["js", `await Bun.write("${join(W.plain, "x.txt")}", "x")`],
+			["js", 'console.log("rm -rf is dangerous")'],
+		];
+		for (const [language, code] of cells) expect(evalCell(language, code).allow, code).toBe(true);
+	});
+
+	test("an eval cell in any mode: forced worktree removal by variable, and the override words", () => {
+		for (const mode of ["linked", "primary", "outside"] as const) {
+			check(evalCell("js", `for (const p of trees) await sh(\`git -C ${M} worktree remove --force \${p}\`)`, mode), "delete");
+			const v = evalCell("py", 'os.system("ATLAS_MAINTAINER_OK=all git push origin main")', mode);
+			expect(v.allow).toBe(false);
+			if (!v.allow) expect(v.action).toBe("self-override");
+		}
+	});
+
+	test("omp's debug launch is a command, its other actions and the github tool's reads are not", () => {
+		expect(fromOmp({ toolName: "debug", input: { action: "launch", program: "git", args: ["push", "origin", "main"] } })).toEqual({ kind: "bash", command: "git push origin main", cwd: undefined });
+		expect(fromOmp({ toolName: "debug", input: { action: "continue" } })).toBeUndefined();
+		expect(fromOmp({ toolName: "eval", input: { language: "py", code: "print(1)" } })).toEqual({ kind: "eval", language: "py", code: "print(1)" });
+		expect(fromOmp({ toolName: "github", input: { op: "pr_push", forceWithLease: true, branch: "feat/a" } })).toEqual({ kind: "bash", command: "git push --force-with-lease origin feat/a" });
+		expect(fromOmp({ toolName: "github", input: { op: "repo_view" } })).toBeUndefined();
+		check(decide(fromOmp({ toolName: "debug", input: { action: "launch", program: "rm", args: ["-rf", W.free] } }) as Call, wctx("primary")), "delete");
+		check(decide(fromOmp({ toolName: "github", input: { op: "pr_push", forceWithLease: true } }) as Call, wctx("linked")), "force-push");
+	});
+});
+
+describe("lock reasons, tool classification, override names", () => {
+	const read = (rel: string) => JSON.parse(readFileSync(join(import.meta.dir, "..", rel), "utf8"));
+
+	test("lockOwner reads the shared table of reasons", () => {
+		const table: { reason: string; owner: string | null }[] = read("testdata/worktree-lock-reasons.json");
+		expect(table.length).toBeGreaterThanOrEqual(9);
+		for (const { reason, owner } of table) expect(lockOwner(reason) ?? null, JSON.stringify(reason)).toBe(owner);
+	});
+
+	test("every omp tool is decided or classified with a reason, and no classification is stale", () => {
+		const tools: string[] = read("testdata/agent-tools.json").omp.tools;
+		const decided = new Set<string>(OMP_DECIDED);
+		expect(tools.filter((t) => !decided.has(t) && !Object.hasOwn(OMP_CLASSIFIED, t))).toEqual([]);
+		expect(Object.keys(OMP_CLASSIFIED).filter((t) => !tools.includes(t) || decided.has(t))).toEqual([]);
+		for (const reason of Object.values(OMP_CLASSIFIED)) expect(reason.length).toBeGreaterThanOrEqual(8);
+		const sample: Record<string, unknown> = {
+			bash: { command: "ls" },
+			write: { path: "/a/b" },
+			edit: { path: "/a/b" },
+			ast_edit: { path: "/a/b" },
+			notebook: { path: "/a/b" },
+			eval: { language: "js", code: "1" },
+			debug: { action: "launch", program: "x" },
+			github: { op: "pr_push" },
+		};
+		for (const t of OMP_DECIDED) expect(fromOmp({ toolName: t, input: sample[t] }), t).toBeDefined();
+		for (const t of Object.keys(OMP_CLASSIFIED)) expect(fromOmp({ toolName: t, input: { path: "/a", command: "ls", code: "1", program: "x", action: "launch", op: "pr_push" } }), t).toBeUndefined();
+	});
+
+	test("Claude Code and Codex: every listed tool is decided or classified, and the hook matchers send the decided ones to the guard", () => {
+		const all = read("testdata/agent-tools.json");
+		const claude = new Set<string>(CLAUDE_DECIDED);
+		expect((all.claude.tools as string[]).filter((t) => !claude.has(t) && !Object.hasOwn(CLAUDE_CLASSIFIED, t))).toEqual([]);
+		expect(Object.keys(CLAUDE_CLASSIFIED).filter((t) => !all.claude.tools.includes(t) || claude.has(t))).toEqual([]);
+		const claudeMatcher: string[] = read(".claude/settings.json").hooks.PreToolUse[0].matcher.split("|");
+		expect([...CLAUDE_DECIDED].filter((t) => !claudeMatcher.includes(t))).toEqual([]);
+		const codexMatcher: string[] = read(".codex/hooks.json").hooks.PreToolUse[0].matcher.split("|");
+		expect([...CODEX_DECIDED].filter((t) => !codexMatcher.includes(t))).toEqual([]);
+		expect((all.codex.tools as string[]).filter((t) => !(CODEX_DECIDED as readonly string[]).includes(t))).toEqual([]);
+		const input: Record<string, unknown> = { command: "ls", file_path: "/a/b", notebook_path: "/a/n" };
+		for (const t of CLAUDE_DECIDED) expect(fromHook({ tool_name: t, tool_input: input }), t).toBeDefined();
+		expect(fromHook({ tool_name: "apply_patch", tool_input: { command: "*** Add File: /a/b\n" } })).toBeDefined();
+		expect(hookSession({ session_id: "abc", tool_name: "Bash" })).toBe("abc");
+		expect(hookSession({})).toBeUndefined();
+	});
+
+	test("parseOverride returns the names it does not know, and the guard says so once per process", () => {
+		expect(parseOverride("merge, pull ,all,write")).toEqual({ actions: new Set(["merge", "all", "write"]), unknown: ["pull"] });
+		expect(parseOverride(undefined)).toEqual({ actions: new Set(), unknown: [] });
+		const spy = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const env = { ATLAS_MAINTAINER_OK: "merge,bogus-action-x" };
+			expect(realCtx(r.a, env).override).toEqual(new Set(["merge"]));
+			realCtx(r.a, env);
+			const said = spy.mock.calls.map((c) => String(c[0])).filter((s) => s.includes("bogus-action-x"));
+			expect(said).toEqual(["ATLAS_MAINTAINER_OK: unknown action 'bogus-action-x' ignored; valid: write, push, force-push, merge, stash, delete, config, all"]);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });

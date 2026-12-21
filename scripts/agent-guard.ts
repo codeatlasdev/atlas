@@ -7,7 +7,7 @@
 // `--json` prints the verdict as `{"allow":true}` or `{"allow":false,"action":…,"message":…}` on stdout.
 import { isAncestor, realCtx } from "./lib/agent-guard/context";
 import { decide, type Verdict } from "./lib/agent-guard/decide";
-import { fromHook } from "./lib/agent-guard/payload";
+import { fromHook, hookSession } from "./lib/agent-guard/payload";
 import { decidePush, parsePushLines } from "./lib/agent-guard/prepush";
 
 const [mode, ...rest] = process.argv.slice(2);
@@ -24,7 +24,7 @@ function finish(v: Verdict, denyCode: number): never {
 
 async function main(): Promise<never> {
 	if (mode === "hook") {
-		let payload: { cwd?: unknown } | undefined;
+		let payload: { cwd?: unknown; session_id?: unknown } | undefined;
 		try {
 			payload = JSON.parse(await Bun.stdin.text());
 		} catch {
@@ -33,7 +33,7 @@ async function main(): Promise<never> {
 		const call = fromHook(payload);
 		if (!call) return finish({ allow: true }, 2);
 		const cwd = typeof payload?.cwd === "string" && payload.cwd ? payload.cwd : process.cwd();
-		return finish(decide(call, realCtx(cwd)), 2);
+		return finish(decide(call, realCtx(cwd, process.env, hookSession(payload))), 2);
 	}
 	if (mode === "pre-push") {
 		const ctx = realCtx(process.cwd());

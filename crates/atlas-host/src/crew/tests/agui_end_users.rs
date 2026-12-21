@@ -252,6 +252,7 @@ async fn two_end_users_on_one_token_get_two_threads_and_are_strangers_whatever_t
     // A stranger's, read-only, whatever the token says; the team reads who it is.
     let t = rig.task(e1);
     assert!(t.no_auto && t.read_only && t.started_by.is_none(), "{t:?}");
+    assert!(t.untrusted(), "so a merge hold's conditions never lift it (#1383)");
     assert_eq!(
         serde_json::to_value(&t.run.taint).unwrap(),
         json!({"source": "end_user", "reason": "no_auto"})

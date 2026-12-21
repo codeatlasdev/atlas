@@ -80,7 +80,7 @@
 <style>
 	.waiting {
 		color: var(--ca-text-secondary);
-		font-size: var(--ca-text-sm);
+		font-size: 12px;
 	}
 	.actions {
 		display: flex;

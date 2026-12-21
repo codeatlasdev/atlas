@@ -105,6 +105,8 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 "issue_assigned",
                 "pr_review_comment",
                 "issue_comment",
+                "workflow_run",
+                "deployment_status",
             ];
             for e in events {
                 if !VALID.contains(&e.as_str()) {

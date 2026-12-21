@@ -18,24 +18,26 @@ const HOME: &str = "https://atlas.codeatlas.com.br";
 const NAME_MAX: usize = 34;
 
 /// The permissions every app is created with: the minimum the crew uses.
-pub(crate) const PERMISSIONS: [(&str, &str); 7] = [
+pub(crate) const PERMISSIONS: [(&str, &str); 8] = [
     ("contents", "write"),
     ("pull_requests", "write"),
     ("issues", "write"),
     ("checks", "read"),
     ("actions", "read"),
     ("statuses", "read"),
+    ("deployments", "read"),
     ("metadata", "read"),
 ];
 
 /// The events the crew's GitHub triggers care about.
-const EVENTS: [&str; 7] = [
+const EVENTS: [&str; 8] = [
     "issue_comment",
     "issues",
     "pull_request",
     "pull_request_review_comment",
     "check_run",
     "workflow_run",
+    "deployment_status",
     "release",
 ];
 
@@ -137,7 +139,8 @@ mod tests {
             m["default_permissions"],
             json!({
                 "contents": "write", "pull_requests": "write", "issues": "write",
-                "checks": "read", "actions": "read", "statuses": "read", "metadata": "read"
+                "checks": "read", "actions": "read", "statuses": "read", "deployments": "read",
+                "metadata": "read"
             })
         );
         assert_eq!(
@@ -149,6 +152,7 @@ mod tests {
                 "pull_request_review_comment",
                 "check_run",
                 "workflow_run",
+                "deployment_status",
                 "release"
             ])
         );

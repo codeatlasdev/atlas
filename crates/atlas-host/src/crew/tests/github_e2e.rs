@@ -1352,3 +1352,219 @@ async fn the_poll_starts_a_task_for_a_reply_on_an_issue_it_worked_on_and_none_fo
     reset();
     client.call("shutdown", json!({})).await.ok();
 }
+
+// ─── workflow_run and deployment_status by poll (#1326) ──────────────────────────────────────────────────────────────
+
+const RUNS: &str = "actions/runs?status=completed&per_page=30";
+const DEPLOYMENTS: &str = "deployments?per_page=10";
+const DEPLOYED_SHA: &str = "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+
+/// A completed run as `GET actions/runs` lists it (GitHub's shape, trimmed to what the decision reads).
+fn listed_run(id: u64, file: &str, branch: &str, conclusion: &str) -> Value {
+    json!({"id": id, "name": file.trim_end_matches(".yml"), "path": format!(".github/workflows/{file}"),
+           "head_branch": branch, "head_sha": DEPLOYED_SHA, "status": "completed", "conclusion": conclusion,
+           "run_attempt": 1, "html_url": format!("https://github.com/o/r/actions/runs/{id}"),
+           "head_repository": {"full_name": "o/r"}})
+}
+
+fn stage_pr_of_the_commit(api: &FakeGithub) {
+    api.stage(
+        &format!("commits/{DEPLOYED_SHA}/pulls"),
+        json!([{"number": 42, "title": "Fix the label overlap", "body": "Two columns overlap.",
+                "author_association": "MEMBER", "user": {"login": "dev"}}]),
+    );
+}
+
+/// Wait until the trigger's first round of runs and deployments has claimed what existed (the baseline marker).
+async fn baselined(dir: &std::path::Path, id: &str) {
+    until("the runs baseline", async || {
+        seen_of(dir, id)
+            .await
+            .contains("baseline:runs")
+            .then_some(())
+    })
+    .await;
+}
+
+async fn polls_of(api: &FakeGithub, path: &str) -> usize {
+    api.reads().iter().filter(|p| *p == path).count()
+}
+
+async fn more_polls_of(api: &FakeGithub, path: &str, n: usize) {
+    let start = polls_of(api, path).await;
+    until("more polls", async || {
+        (polls_of(api, path).await >= start + n).then_some(())
+    })
+    .await;
+}
+
+// Acceptance of #1326, by poll: a completed `deploy.yml` run on `main` with conclusion `success` starts one task, once per
+// run id however many polls follow, and a deploy that had finished before the trigger was added is history. The runs of
+// another workflow, another branch or another conclusion start nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_one_task_per_successful_deploy_run_on_main_once_per_run_id() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_pr_of_the_commit(&api);
+    // A deploy that finished before the automation existed.
+    api.stage(
+        RUNS,
+        json!({"workflow_runs": [listed_run(100, "deploy.yml", "main", "success")]}),
+    );
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["workflow_run"], "filters": [
+            {"field": "workflow", "op": "is_one_of", "value": ["deploy.yml"]},
+            {"field": "head_branch", "op": "is_one_of", "value": ["main"]}]}),
+    )
+    .await;
+    baselined(&dir, &id).await;
+    assert!(
+        seen_of(&dir, &id).await.contains("workflow_run:o/r:100"),
+        "the old deploy is claimed as history"
+    );
+
+    // Newest first, as GitHub lists them.
+    api.stage(
+        RUNS,
+        json!({"workflow_runs": [
+            listed_run(104, "deploy.yml", "main", "success"),
+            listed_run(103, "deploy.yml", "feat/labels", "success"),
+            listed_run(102, "ci.yml", "main", "success"),
+            listed_run(101, "deploy.yml", "main", "failure"),
+            listed_run(100, "deploy.yml", "main", "success")]}),
+    );
+    let task = until("the deploy's task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "workflow_run", "{task}");
+    assert_eq!(task["no_auto"], true, "text from GitHub runs as ask");
+    let prompt = task["prompt"].as_str().unwrap();
+    for part in [
+        "run 104",
+        "conclusion success",
+        DEPLOYED_SHA,
+        "#42",
+        "Fix the label overlap",
+    ] {
+        assert!(prompt.contains(part), "{part:?} is not in {prompt}");
+    }
+
+    more_polls_of(&api, RUNS, 3).await;
+    assert_eq!(
+        tasks_of(&client, &id).await.len(),
+        1,
+        "run 100 is history, 101 failed, 102 is CI, 103 is another branch, and 104 was told once"
+    );
+    assert!(seen_of(&dir, &id).await.contains("workflow_run:o/r:104"));
+
+    // The same run succeeding again on a re-run (attempt 2) is the same run id: still one. A new run id is a new task.
+    let mut again = listed_run(104, "deploy.yml", "main", "success");
+    again["run_attempt"] = json!(2);
+    api.stage(
+        RUNS,
+        json!({"workflow_runs": [listed_run(105, "deploy.yml", "main", "success"), again]}),
+    );
+    until("the next deploy's task", async || {
+        (tasks_of(&client, &id).await.len() == 2).then_some(())
+    })
+    .await;
+    more_polls_of(&api, RUNS, 3).await;
+    let tasks = tasks_of(&client, &id).await;
+    assert_eq!(tasks.len(), 2, "{tasks:?}");
+    assert!(
+        tasks
+            .iter()
+            .any(|t| t["prompt"].as_str().unwrap().contains("run 105"))
+    );
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The same by poll for a deployment: its newest status decides, once per deployment and state; one that was already
+// successful when the trigger was added is history, and a deployment still running starts nothing until it succeeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_one_task_when_a_deployment_succeeds_and_none_for_one_still_running() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_pr_of_the_commit(&api);
+    let deployment = |id: u64, environment: &str| json!({"id": id, "sha": DEPLOYED_SHA, "ref": "main", "environment": environment, "task": "deploy"});
+    let status = |state: &str, environment: &str| json!([{"id": 1, "state": state, "environment": environment, "description": "Deployed"}]);
+    api.stage(DEPLOYMENTS, json!([deployment(400, "production")]));
+    api.stage(
+        "deployments/400/statuses?per_page=1",
+        status("success", "production"),
+    );
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"events": ["deployment_status"], "filters": [
+            {"field": "environment", "op": "is_one_of", "value": ["production"]}]}),
+    )
+    .await;
+    baselined(&dir, &id).await;
+
+    // 401 is running; 402 went to staging (not asked for).
+    api.stage(
+        DEPLOYMENTS,
+        json!([
+            deployment(402, "staging"),
+            deployment(401, "production"),
+            deployment(400, "production")
+        ]),
+    );
+    api.stage(
+        "deployments/402/statuses?per_page=1",
+        status("success", "staging"),
+    );
+    api.stage(
+        "deployments/401/statuses?per_page=1",
+        status("in_progress", "production"),
+    );
+    more_polls_of(&api, DEPLOYMENTS, 3).await;
+    assert!(
+        tasks_of(&client, &id).await.is_empty(),
+        "running, staging and history start nothing"
+    );
+
+    api.stage(
+        "deployments/401/statuses?per_page=1",
+        status("success", "production"),
+    );
+    let task = until("the deployment's task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "deployment_status", "{task}");
+    let prompt = task["prompt"].as_str().unwrap();
+    for part in [
+        "Deployment 401",
+        "production",
+        "is success",
+        DEPLOYED_SHA,
+        "#42",
+    ] {
+        assert!(prompt.contains(part), "{part:?} is not in {prompt}");
+    }
+    more_polls_of(&api, DEPLOYMENTS, 3).await;
+    assert_eq!(tasks_of(&client, &id).await.len(), 1, "told once");
+    assert!(
+        seen_of(&dir, &id)
+            .await
+            .contains("deployment_status:o/r:401:success")
+    );
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}

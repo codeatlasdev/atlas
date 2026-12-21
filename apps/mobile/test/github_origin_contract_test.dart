@@ -141,5 +141,10 @@ void main() {
       d(['issue_comment']),
       'When someone comments on an issue or PR in o/r',
     );
+    expect(d(['workflow_run']), 'When a workflow finishes in o/r');
+    expect(
+      d(['deployment_status', 'workflow_run']),
+      'When a deploy finishes or a workflow finishes in o/r',
+    );
   });
 }

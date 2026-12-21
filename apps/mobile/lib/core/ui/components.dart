@@ -410,6 +410,7 @@ class AtlasChip extends StatelessWidget {
     this.selected = false,
     this.outlined = false,
     this.mono = false,
+    this.wrap = false,
     this.onTap,
   });
 
@@ -425,6 +426,10 @@ class AtlasChip extends StatelessWidget {
   /// The filter look: a neutral fill and hairline border that turn accent when [selected].
   final bool outlined;
   final bool mono;
+
+  /// The label may take more lines instead of being cut with an ellipsis (a chip that must read in full at the
+  /// largest text size).
+  final bool wrap;
   final VoidCallback? onTap;
 
   @override
@@ -439,8 +444,8 @@ class AtlasChip extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final text = Text(
       label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: wrap ? null : 1,
+      overflow: wrap ? TextOverflow.clip : TextOverflow.ellipsis,
       style: (outlined ? textTheme.bodyMedium! : textTheme.bodySmall!).copyWith(
         color: fg,
         fontWeight: FontWeight.w600,

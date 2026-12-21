@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::approvals::decision;
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, log_task, stop_daemon,
-    use_agent_bin, wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_live_task, log_task,
+    stop_daemon, use_agent_bin, wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::store::run::RunParent;
@@ -374,6 +374,129 @@ async fn an_open_question_is_what_the_task_waits_on_until_it_is_answered() {
     assert_eq!(t["ask"]["answered"]["value"], "the second", "{t}");
     assert!(t.get("run").is_none(), "answered, still waiting: {t}");
     assert!(asked.await.unwrap().contains("the second"));
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// The phases a task's run events say so far, oldest first (`crew_run` is these, pushed; the store holds the same lines).
+fn phases_so_far(dir: &Path, id: &str, task: &str) -> Vec<String> {
+    let (lines, _) = CrewStore::new(dir).read_run_events(id, task);
+    lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["event"]["type"] == "phase")
+        .map(|v| {
+            let on = v["event"]["on"].as_str().map(|o| format!(" on {o}"));
+            format!(
+                "{}{}",
+                v["event"]["phase"].as_str().unwrap(),
+                on.unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+/// Open the question `q1` on `task` the way the agent's `ask_user` does, and wait until the task is seen waiting on it.
+async fn ask_and_wait(
+    dir: &Path,
+    client: &HostClient,
+    id: &str,
+    task: &str,
+) -> tokio::task::JoinHandle<String> {
+    let (d, crewmate, t) = (dir.to_path_buf(), id.to_string(), task.to_string());
+    let asked = tokio::spawn(async move {
+        super::answers::post(
+            &d,
+            &format!("/crew/{crewmate}/ask"),
+            json!({"ask_id": "q1", "question": "Which?", "allow_text": true,
+                   "pane_key": format!("crew:{crewmate}:{t}")}),
+        )
+        .await
+    });
+    run_when(client, id, task, "asked", |r| !r.is_null()).await;
+    asked
+}
+
+// #1340: the runner holds its own copy of a running task, which does not say what a hook route recorded on the stored
+// one (`waiting_on`, the open question). A step stored while the task waits on a question pushed that copy, and a client
+// was told `phase running` (and, with the question missing from it, that nothing was asked) while the agent was held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_stored_while_the_task_waits_on_a_question_does_not_say_it_is_running() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Stepper").await;
+    let task = log_live_task(&dir, &id, "task-step");
+    let asked = ask_and_wait(&dir, &client, &id, &task).await;
+    assert_eq!(
+        phases_so_far(&dir, &id, &task),
+        ["waiting on question"],
+        "the wait is what clients were told"
+    );
+
+    // The runner's copy, as it was before the question: no `waiting_on`, no `ask`.
+    let hub = hub_of(&dir).await;
+    let mut copy = CrewStore::new(&dir).task(&id, &task).unwrap();
+    copy.run.waiting_on = None;
+    copy.ask = None;
+    let step = crate::crew::store::Step {
+        ts: 1_700_000_000,
+        text: "Bash ls".into(),
+        group: None,
+    };
+    copy.steps.push(step.clone());
+    crate::crew::runner::store_step_for_test(&hub, &id, &copy, &step);
+
+    assert_eq!(
+        phases_so_far(&dir, &id, &task),
+        ["waiting on question"],
+        "a step is not a change of what the task waits on"
+    );
+    let shown = task_json(&client, &id, &task).await;
+    assert_eq!(
+        shown["ask"]["id"], "q1",
+        "the question is still on the task: {shown}"
+    );
+    assert_eq!(shown["run"]["waiting_on"]["ref"], "q1", "{shown}");
+
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q1", "text": "this"}),
+        )
+        .await
+        .unwrap();
+    asked.await.unwrap();
+    assert_eq!(
+        phases_so_far(&dir, &id, &task),
+        ["waiting on question", "running"],
+        "answered: it works again"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #1361: the wait is published with the question or not at all. A client that answers the instant it sees the task
+// waiting (a phone, Telegram) used to land between the wait and the question's record and was refused ("ask q1 not
+// found"). The call is held after the task shows the wait, so an answer in that gap is the one a fast owner sends.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_sent_the_instant_the_wait_shows_is_taken() {
+    crate::agents::hook_server::TEST_ASK_DELAY.set(Some(Duration::from_millis(1500)));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Quick").await;
+    let task = log_live_task(&dir, &id, "task-quick");
+    let asked = ask_and_wait(&dir, &client, &id, &task).await;
+    let sent = client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q1", "text": "now"}),
+        )
+        .await;
+    crate::agents::hook_server::TEST_ASK_DELAY.set(None);
+    sent.unwrap();
+    assert!(asked.await.unwrap().contains("now"));
+    let t = task_json(&client, &id, &task).await;
+    assert_eq!(t["ask"]["answered"]["value"], "now", "{t}");
     client.call("shutdown", json!({})).await.ok();
 }
 

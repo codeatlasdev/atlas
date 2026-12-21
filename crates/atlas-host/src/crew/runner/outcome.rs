@@ -80,7 +80,7 @@ pub(super) fn push_step(hub: &Hub, crewmate_id: &str, task: &mut Task, text: &st
 /// Record `step`, the one just pushed on `task.steps`, and tell the clients (`crewmate_task`), so the
 /// working line shows the latest step while it runs. Stored as the step alone: the whole task again for each
 /// of 50 steps was 50 copies of its prompt. A task with no record yet is stored whole.
-pub(super) fn store_step(hub: &Hub, crewmate_id: &str, task: &Task, step: &Step) {
+pub(crate) fn store_step(hub: &Hub, crewmate_id: &str, task: &Task, step: &Step) {
     if hub
         .crew
         .store
@@ -445,6 +445,10 @@ fn cancelled_in_store(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<Tas
 }
 
 pub(super) fn broadcast_task(hub: &Hub, crewmate_id: &str, task: &Task) {
+    // The runner's copy does not carry what the hook routes recorded since (the question the task waits on, what it waits
+    // on): pushed as it is, a step during a wait said `phase running` and no question (#1340).
+    let held = hub.crew.store.with_hook_fields(crewmate_id, task);
+    let task = held.as_ref().unwrap_or(task);
     // The review of a task that ended while its gate ran says so; a gate that ended since is what clients hear.
     let fixed = crate::crew::devenv::gate::reconciled(hub, task);
     hub.broadcast_task(crewmate_id, fixed.as_ref().unwrap_or(task));

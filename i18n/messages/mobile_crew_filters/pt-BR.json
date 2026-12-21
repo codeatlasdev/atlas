@@ -1,7 +1,7 @@
 {
 	"mobile_crew_filters_add": "Adicionar regra",
 	"mobile_crew_filters_ci_poll_hint": "Sem um GitHub App, os eventos de CI vêm de consulta periódica: a cada 2 minutos, o commit mais recente dos 10 pull requests abertos atualizados por último. Uma branch que falha sem pull request aberto não inicia nada.",
-	"mobile_crew_filters_deployment_default": "Sem uma regra de Estado, só um deploy que teve sucesso inicia uma tarefa. Adicione uma regra de Estado, por exemplo failure, para iniciar com outros estados.",
+	"mobile_crew_filters_deployment_default": "Sem uma regra de Estado, só um deploy que teve sucesso inicia uma tarefa. Adicione uma regra de Estado, por exemplo {failure}, para iniciar com outros estados.",
 	"mobile_crew_filters_deployment_hint": "Inicia uma tarefa quando um deploy deste repositório recebe um estado. Um deploy que terminou antes de você salvar é histórico e não inicia nada. Uma regra de Head branch testa a referência que foi publicada.",
 	"mobile_crew_filters_deployment_replaced": "Sua regra de Estado substitui o padrão: só os estados que você listar iniciam uma tarefa.",
 	"mobile_crew_filters_event_deployment_status": "Deploy terminou",
@@ -26,14 +26,14 @@
 	"mobile_crew_filters_op_is_one_of": "é um de",
 	"mobile_crew_filters_op_none_of": "não é nenhum de",
 	"mobile_crew_filters_op_starts_with": "começa com",
-	"mobile_crew_filters_placeholder_conclusion": "success, failure, cancelled",
-	"mobile_crew_filters_placeholder_environment": "production",
-	"mobile_crew_filters_placeholder_state": "success, failure, error",
-	"mobile_crew_filters_placeholder_workflow": "nome ou arquivo, ex.: deploy.yml",
+	"mobile_crew_filters_placeholder_conclusion": "{success}, {failure}, {cancelled}",
+	"mobile_crew_filters_placeholder_environment": "{production}",
+	"mobile_crew_filters_placeholder_state": "{success}, {failure}, {error}",
+	"mobile_crew_filters_placeholder_workflow": "nome ou arquivo, ex.: {file}",
 	"mobile_crew_filters_remove": "Remover regra",
 	"mobile_crew_filters_title": "Somente quando",
 	"mobile_crew_filters_value_hint": "um ou mais, separados por vírgula",
-	"mobile_crew_filters_workflow_default": "Sem uma regra de Resultado, só uma execução que terminou com success inicia uma tarefa. Adicione uma regra de Resultado, por exemplo failure, para iniciar com outros resultados.",
+	"mobile_crew_filters_workflow_default": "Sem uma regra de Resultado, só uma execução que terminou com {success} inicia uma tarefa. Adicione uma regra de Resultado, por exemplo {failure}, para iniciar com outros resultados.",
 	"mobile_crew_filters_workflow_hint": "Inicia uma tarefa quando uma execução de workflow deste repositório termina. Uma execução que terminou antes de você salvar é histórico e não inicia nada, e a execução de um pull request de fork é ignorada.",
 	"mobile_crew_filters_workflow_replaced": "Sua regra de Resultado substitui o padrão: só os resultados que você listar iniciam uma tarefa."
 }

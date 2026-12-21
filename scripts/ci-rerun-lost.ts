@@ -7,7 +7,7 @@
 // GH_REPO, RUN_ID, RUN_ATTEMPT, RUN_CONCLUSION, HEAD_REPO, HEAD_BRANCH, HEAD_SHA. HEAD_BRANCH is a name a fork's
 // author chose: it is validated and only ever passed as one argument to gh, never to a shell. After a rerun of a lost,
 // stalled or mirror job it also says so (ci-stall-report.ts): a comment and a label on the pull request, a line in #520.
-import { AGGREGATE, MAX_ATTEMPTS, decideRerun, failed, fetchJobs, infraKinds } from "./ci-lost-runner";
+import { AGGREGATE, MAX_ATTEMPTS, decideRerun, failed, fetchJobs, infraKinds, macNoRunnerSince } from "./ci-lost-runner";
 import { describeJob, issueLine, publish, pullsOf, renderComment } from "./ci-stall-report";
 import { ghOut } from "./gh";
 
@@ -40,13 +40,34 @@ async function headIsTip(): Promise<boolean> {
   }
 }
 
-const jobs = conclusion === "failure" && attempt < MAX_ATTEMPTS ? await fetchJobs(repo, runId, attempt) : [];
+const jobs = conclusion === "failure" ? await fetchJobs(repo, runId, attempt) : [];
 const verdict = decideRerun({ conclusion, attempt, headIsTip: conclusion === "failure" && attempt < MAX_ATTEMPTS ? await headIsTip() : true, jobs });
 
 console.log(`run ${runId} attempt ${attempt}: ${verdict.rerun ? "rerun" : "no rerun"}: ${verdict.why}`);
 if (verdict.rerun && !dry) {
-  await ghOut("api", "--method", "POST", `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`);
-  console.log(`rerun-failed-jobs requested for run ${runId} (attempt ${attempt + 1} follows)`);
+  try {
+    await ghOut("api", "--method", "POST", `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`);
+    console.log(`rerun-failed-jobs requested for run ${runId} (attempt ${attempt + 1} follows)`);
+  } catch (e) {
+    // GitHub refuses with 403 "This workflow is already running" when someone (the author, a land queue) reran it first: the
+    // run is then past this attempt or running again, which is what this wanted. Anything else is the error (#1424).
+    const now = JSON.parse(await ghOut("api", `repos/${repo}/actions/runs/${runId}`)) as { run_attempt: number; status: string };
+    if (now.run_attempt <= attempt && now.status === "completed") throw e;
+    console.log(`run ${runId} was already rerun by someone else (now attempt ${now.run_attempt}, ${now.status}): nothing to request`);
+  }
+}
+
+// How many macOS jobs found no runner (#1424): in this attempt, and, when there was one, in the last 7 days of CI runs.
+// Counting never fails the step: the rerun is requested already.
+const macs = jobs.filter((j) => j.name !== AGGREGATE && infraKinds(j).includes("unavailable") && /macos/i.test(j.name)).map((j) => j.name);
+console.log(`macOS no-runner cancels: ${macs.length} in this attempt${macs.length ? ` (${macs.join(", ")})` : ""}`);
+if (macs.length) {
+  try {
+    const week = await macNoRunnerSince(repo, new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10));
+    console.log(`macOS no-runner cancels: ${week.cancels} in the last 7 days, in ${week.withCancels} of ${week.runs} failed or rerun CI runs`);
+  } catch (e) {
+    console.error(`ci-rerun-lost: could not count the week: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 // A rerun must not hide a hang (issue #520): say which job, which kind and what was running, on the pull request and in

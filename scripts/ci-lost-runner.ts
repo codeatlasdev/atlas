@@ -113,7 +113,7 @@ export type JobRow = { id: number; name: string; conclusion: string | null; step
 export async function listJobs(repo: string, runId: number, attempt: number): Promise<JobRow[]> {
   const raw = await ghOut(
     "api",
-    `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
+    `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs`,
     "--paginate",
     "--jq",
     ".jobs[] | {id, name, conclusion, steps: (.steps | length)}",

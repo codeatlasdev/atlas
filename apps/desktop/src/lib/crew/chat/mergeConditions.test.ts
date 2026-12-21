@@ -48,9 +48,11 @@ const render = async () => {
 	);
 	done = () => (unmount(app), target.remove());
 	await settle();
-	// The wording loads when a card has failed conditions (lazily, so the startup bundle does not carry it).
-	await import("./mergeConditions.ts");
-	await settle();
+	// The wording loads when a card has failed conditions (lazily, so the startup bundle does not carry it): wait for it.
+	for (let i = 0; i < 100 && !target.querySelector(".approval-condition"); i++) {
+		await new Promise((r) => setTimeout(r, 20));
+		await settle();
+	}
 	return target.textContent;
 };
 

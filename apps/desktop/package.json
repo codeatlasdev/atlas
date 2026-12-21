@@ -12,6 +12,7 @@
     "bundle": "bun ../../scripts/bundle-budget.ts",
     "test": "bun scripts/test.ts",
     "test:one-process": "bun scripts/test-one-process.ts && bun scripts/test-one-process.ts --reverse && bun scripts/test-one-process.ts --cases",
+    "test:one-process-job": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/test-one-process.ts",
     "icons": "bun scripts/gen-icons.ts",
     "i18n:compile": "bun scripts/paraglide.ts"
   },

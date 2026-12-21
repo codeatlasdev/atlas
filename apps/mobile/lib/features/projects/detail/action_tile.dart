@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 
 /// An atlas.yaml action: what it is, whether it asks first, one tap to run. The desktop's keyboard key for it
@@ -22,7 +23,9 @@ class ProjectActionTile extends StatelessWidget {
     return Semantics(
       button: true,
       label: action.label,
-      hint: asks ? 'Asks before running' : null,
+      hint: asks
+          ? context.l10n.mobile_projects_action_tile_asks_before_running
+          : null,
       excludeSemantics: true,
       onTap: onRun,
       child: AtlasCard(
@@ -57,7 +60,9 @@ class ProjectActionTile extends StatelessWidget {
                   ),
                   if (asks)
                     Text(
-                      'Asks before running',
+                      context
+                          .l10n
+                          .mobile_projects_action_tile_asks_before_running,
                       style: Theme.of(context).textTheme.bodySmall!
                           .copyWith(color: c.muted),
                     ),

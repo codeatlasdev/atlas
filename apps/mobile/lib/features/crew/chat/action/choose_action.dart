@@ -34,7 +34,10 @@ class ChooseAction extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ActionTitle(action.question ?? 'Choose an option'),
+        ActionTitle(
+          action.question ??
+              context.l10n.mobile_crew_chat_choose_action_choose_option,
+        ),
         const SizedBox(height: Space.sm),
         for (int i = 0; i < action.options.length; i++) ...[
           OutlinedButton(

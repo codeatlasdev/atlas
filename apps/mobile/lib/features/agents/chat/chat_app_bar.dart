@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// The bar of an agent chat: logo, title and state line (of the main agent, or of the
@@ -28,6 +29,7 @@ PreferredSizeWidget agentChatAppBar(
   final title =
       sub?.split('.').last ??
       agentTitle(
+        context.l10n,
         status,
         historyTitle: history.title,
         firstPrompt: _firstPrompt(history),
@@ -36,9 +38,11 @@ PreferredSizeWidget agentChatAppBar(
       ? elapsed(status.stateStartedAt)
       : '';
   final subtitle = sub != null
-      ? '${agentLabel(status.agent)} · subagent'
+      ? context.l10n.mobile_agents_chat_chat_app_bar_subagent(
+          agentLabel(context.l10n, status.agent),
+        )
       : [
-          agentStateLabel(status.state),
+          agentStateLabel(context.l10n, status.state),
           ?status.model,
           if (inState.isNotEmpty) inState,
         ].join(' · ');
@@ -114,13 +118,13 @@ PreferredSizeWidget agentChatAppBar(
     actions: [
       IconButton(
         icon: const Icon(Icons.hub_outlined),
-        tooltip: 'Agent hub',
+        tooltip: context.l10n.mobile_agents_agent_hub_screen_agent_hub,
         onPressed: onHub,
       ),
       if (onTerminal != null)
         IconButton(
           icon: const Icon(Icons.terminal),
-          tooltip: 'Terminal',
+          tooltip: context.l10n.mobile_app_terminal,
           onPressed: onTerminal,
         ),
     ],

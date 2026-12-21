@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'atlas_theme.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 /// A loading screen drawn as the screen it will become: [Skeleton] runs one light sweep for every
 /// [SkeletonBlock] under it, so the whole layout breathes together instead of a spinner in the middle.
 /// Under Reduce motion the blocks hold still.
@@ -40,7 +42,7 @@ class _SkeletonState extends State<Skeleton>
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Loading',
+    label: context.l10n.common_state_loading,
     child: ExcludeSemantics(
       child: _Sweep(animation: _sweep, child: widget.child),
     ),

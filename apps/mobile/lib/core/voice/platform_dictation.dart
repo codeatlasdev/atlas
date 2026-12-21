@@ -82,6 +82,7 @@ class PlatformDictation implements DictationRecognizer {
     } on MissingPluginException {
       throw const DictationException(
         DictationFailure.failed,
+        // i18n-ignore: the detail of an exception; the screen words the failure itself
         'no recognizer on this platform',
       );
     }

@@ -1,0 +1,19 @@
+{
+	"mobile_pairing_pair_screen_allow_camera": "Permitir acesso à câmera",
+	"mobile_pairing_pair_screen_allow_paste_link_printed": "Permita, ou cole o link impresso abaixo do QR code no seu computador.",
+	"mobile_pairing_pair_screen_atlas_reads_qr_code": "O Atlas lê o QR code no seu computador para parear com ele.",
+	"mobile_pairing_pair_screen_camera_scans_pairing_code": "A câmera lê o código de pareamento",
+	"mobile_pairing_pair_screen_computer_atlas_desktop": "No seu computador: Atlas Desktop → Configurações → Mobile → Parear um celular",
+	"mobile_pairing_pair_screen_copy_atlas_mobile_pair": "Copie primeiro o link atlas-mobile://pair.",
+	"mobile_pairing_pair_screen_copy_error": "Copiar erro",
+	"mobile_pairing_pair_screen_could_not_pair": "Não foi possível parear",
+	"mobile_pairing_pair_screen_error_copied": "Erro copiado",
+	"mobile_pairing_pair_screen_if_chose_don_t": "Se você escolheu Não Permitir para a Rede Local, o pareamento ainda funciona pelo relay. Para conectar direto pelo Wi-Fi, permita nas configurações do celular.",
+	"mobile_pairing_pair_screen_no_computer_at_hand": "Sem computador por perto? Explore uma demo",
+	"mobile_pairing_pair_screen_pair_computer": "Parear um computador",
+	"mobile_pairing_pair_screen_paired": "Pareado",
+	"mobile_pairing_pair_screen_paste_link": "Colar link",
+	"mobile_pairing_pair_screen_phone_can_now_reach": "Este celular agora acessa seu computador de qualquer lugar, enquanto ele estiver ativo.",
+	"mobile_pairing_pair_screen_scan_again": "Ler novamente",
+	"mobile_pairing_pair_screen_unknown_error": "Erro desconhecido"
+}

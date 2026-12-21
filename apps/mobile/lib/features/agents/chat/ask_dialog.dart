@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 /// Asks for one line of text; `null` when dismissed.
 Future<String?> askText(BuildContext context, String label) =>
     showDialog<String>(context: context, builder: (_) => AskDialog(label));
@@ -36,11 +38,11 @@ class _AskDialogState extends State<AskDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.common_action_cancel),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _ctl.text.trim()),
-        child: const Text('Send'),
+        child: Text(context.l10n.mobile_crew_chat_composer_send),
       ),
     ],
   );

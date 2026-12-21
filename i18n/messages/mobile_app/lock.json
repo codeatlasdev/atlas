@@ -1,0 +1,21 @@
+{
+  "pt-BR": {
+    "mobile_app_computer_refused": "a97742949b4b",
+    "mobile_app_connection_closed": "7557fa7809c6",
+    "mobile_app_crew_sent_no_records": "56029b251cd1",
+    "mobile_app_dev_build_suffix": "4baf99025f50",
+    "mobile_app_did_not_answer": "c44d461c383e",
+    "mobile_app_invite_made_no_link": "9dc5e24df1da",
+    "mobile_app_list_and": "a9b9676fce3b",
+    "mobile_app_logs": "85efe64cfc52",
+    "mobile_app_main_2": "1f46c0f59ce8",
+    "mobile_app_memory": "ecbeaaaec5fa",
+    "mobile_app_open_settings": "f19a868cef50",
+    "mobile_app_refresh": "ec0dd7ff6076",
+    "mobile_app_server_refused": "6c37af42337c",
+    "mobile_app_settings": "83909f82446e",
+    "mobile_app_terminal": "ccb3afc48bd9",
+    "mobile_app_unknown_reason": "eb8bf0d80db3",
+    "mobile_app_usage": "820a8c4a86a0"
+  }
+}

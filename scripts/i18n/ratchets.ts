@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Found, type Lang, type RatchetText, type Violation, parseBaseline, ratchet, readBaseline, renamedFiles } from "./baseline.ts";
 import { showAt } from "../lib/base.ts";
+import { DART_DIR, scanDart, scanDartSource } from "./hardcoded/dart.ts";
 import { PLATFORM, SHORTCUT, lineViolations, scanLines } from "./hardcoded/lines.ts";
 import { RUST_DIRS, isTestFile, scanRust, scanRustSource } from "./hardcoded/rust.ts";
 import { scanRustUi, scanRustUiSource } from "./hardcoded/rust_ui.ts";
@@ -64,6 +65,18 @@ export const RUST_UI: RatchetDef = {
 	scanText: (_ctx, file, text) => (file.endsWith(".rs") && !isTestFile(file) ? scanRustUiSource(text) : []),
 };
 
+/** The phone app: a string literal a person reads in `apps/mobile/lib` (`Text('..')`, `label:`, `tooltip:`, prose returned or
+ * tabled). Its baseline section is empty on purpose: the phone has no snapshot of offenders, a new one fails. */
+export const DART: RatchetDef = {
+	lang: "dart",
+	rule: "hardcoded",
+	noun: "hardcoded user-facing text",
+	hint: "use a message key (`context.l10n.mobile_<area>_<name>`, `bun run i18n:add`), or `// i18n-ignore: <reason>` if it is not for users",
+	scopes: [{ surface: "mobile", dirs: [DART_DIR] }],
+	scan: (ctx, dirs) => ({ found: scanDart(ctx.root, dirs) }),
+	scanText: (_ctx, file, text) => (file.endsWith(".dart") && file.startsWith(`${DART_DIR}/`) ? scanDartSource(text) : []),
+};
+
 export const SHORTCUTS: RatchetDef = {
 	lang: "shortcut",
 	rule: "shortcut",
@@ -114,7 +127,7 @@ export const WRITING: RatchetDef = {
 	},
 };
 
-export const RATCHETS: RatchetDef[] = [SVELTE, RUST, RUST_UI, SHORTCUTS, PLATFORM_SNIFFING, WRITING];
+export const RATCHETS: RatchetDef[] = [SVELTE, RUST, RUST_UI, DART, SHORTCUTS, PLATFORM_SNIFFING, WRITING];
 
 /** What `def` finds in the scopes of `surface` (every scope when undefined) that exist in the repo. */
 export function scanRatchet(ctx: Ctx, def: RatchetDef, surface?: string) {

@@ -188,9 +188,15 @@ class _State extends ConsumerState<CrewResourcesScreen> {
                 Text(
                   l.mobile_crew_resources_used(
                     r.cpuUsedSeconds!.round(),
-                    '${(r.memoryPeak ?? 0) ~/ 1048576} MB',
-                    '${(r.ioReadBytes ?? 0) ~/ 1048576} MB',
-                    '${(r.ioWriteBytes ?? 0) ~/ 1048576} MB',
+                    context.l10n.mobile_crew_ops_crew_resources_screen_mb(
+                      (r.memoryPeak ?? 0) ~/ 1048576,
+                    ),
+                    context.l10n.mobile_crew_ops_crew_resources_screen_mb(
+                      (r.ioReadBytes ?? 0) ~/ 1048576,
+                    ),
+                    context.l10n.mobile_crew_ops_crew_resources_screen_mb(
+                      (r.ioWriteBytes ?? 0) ~/ 1048576,
+                    ),
                   ),
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.muted),

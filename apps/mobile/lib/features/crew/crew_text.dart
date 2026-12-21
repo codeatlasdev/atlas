@@ -2,46 +2,51 @@
 /// its job tag (ports of `fmtTime`, `roleTag` in `apps/desktop/src/lib/crew/`).
 library;
 
+import 'package:intl/intl.dart';
+
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 /// How long ago [tsSeconds] was. `crewmate_list`'s `last.ts` is in SECONDS (hostd `now_s()`); read as
 /// milliseconds it was 1970, so every row said "20748d".
-String crewTimeAgo(int tsSeconds, DateTime now) {
+String crewTimeAgo(AppLocalizations l, int tsSeconds, DateTime now) {
   if (tsSeconds <= 0) return '';
   final at = DateTime.fromMillisecondsSinceEpoch(tsSeconds * 1000);
   final d = now.difference(at);
-  if (d.inSeconds < 60) return 'now';
-  if (d.inMinutes < 60) return '${d.inMinutes}m';
-  if (d.inHours < 24) return '${d.inHours}h';
-  if (d.inDays == 1) return 'yesterday';
-  if (d.inDays < 7) return '${d.inDays}d';
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  final day = '${at.day} ${months[at.month - 1]}';
-  return at.year == now.year ? day : '$day ${at.year}';
+  if (d.inSeconds < 60) return l.mobile_crew_misc_crew_text_now;
+  if (d.inMinutes < 60) {
+    return l.mobile_crew_misc_crew_text_minutes_short(d.inMinutes);
+  }
+  if (d.inHours < 24) {
+    return l.mobile_crew_misc_crew_text_hours_short(d.inHours);
+  }
+  if (d.inDays == 1) return l.mobile_crew_misc_crew_text_yesterday_word;
+  if (d.inDays < 7) return l.mobile_crew_misc_crew_text_days_short(d.inDays);
+  return at.year == now.year
+      ? DateFormat.MMMd(l.localeName).format(at)
+      : DateFormat.yMMMd(l.localeName).format(at);
 }
 
 /// Clock time of a task (`ts`, seconds), with the day when it is not today.
-String crewChatTime(int tsSeconds, DateTime now) {
+String crewChatTime(AppLocalizations l, int tsSeconds, DateTime now) {
   if (tsSeconds <= 0) return '';
   final at = DateTime.fromMillisecondsSinceEpoch(tsSeconds * 1000);
-  final hm =
-      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+  final hm = DateFormat.Hm(l.localeName).format(at);
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(at.year, at.month, at.day);
   final days = today.difference(day).inDays;
   if (days == 0) return hm;
-  if (days == 1) return 'Yesterday $hm';
-  final when = crewTimeAgo(tsSeconds, now);
-  return days < 7 ? '${_weekday[at.weekday - 1]} $hm' : '$when, $hm';
+  if (days == 1) return l.mobile_crew_misc_crew_text_yesterday(hm);
+  if (days < 7) {
+    return l.mobile_crew_misc_crew_text_weekday_time(
+      DateFormat.E(l.localeName).format(at),
+      hm,
+    );
+  }
+  return l.mobile_crew_misc_crew_text_date_time(
+    crewTimeAgo(l, tsSeconds, now),
+    hm,
+  );
 }
-
-const _weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-const _monthName = [
-  'January', 'February', 'March', 'April', 'May', 'June', //
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
 
 /// The local day of a task time (seconds), for grouping a thread by day.
 DateTime crewDayOf(int tsSeconds) {
@@ -49,25 +54,25 @@ DateTime crewDayOf(int tsSeconds) {
   return DateTime(at.year, at.month, at.day);
 }
 
-/// The day separator above a day's first message: "Today, 12 November".
-String crewDayLabel(int tsSeconds, DateTime now) {
+/// The day separator above a day's first message: "Today, November 12" / "Hoje, 12 de novembro" (the date is
+/// the language's own format; the year only when it is not this one).
+String crewDayLabel(AppLocalizations l, int tsSeconds, DateTime now) {
   final day = crewDayOf(tsSeconds);
   final today = DateTime(now.year, now.month, now.day);
-  final date =
-      '${day.day} ${_monthName[day.month - 1]}'
-      '${day.year == now.year ? '' : ' ${day.year}'}';
+  final date = day.year == now.year
+      ? DateFormat.MMMMd(l.localeName).format(day)
+      : DateFormat.yMMMMd(l.localeName).format(day);
   return switch (today.difference(day).inDays) {
-    0 => 'Today, $date',
-    1 => 'Yesterday, $date',
+    0 => l.mobile_crew_misc_crew_text_today(date),
+    1 => l.mobile_crew_misc_crew_text_yesterday_2(date),
     _ => date,
   };
 }
 
 /// Clock time inside a bubble (seconds): the day is on the separator above.
-String crewClock(int tsSeconds) {
-  final at = DateTime.fromMillisecondsSinceEpoch(tsSeconds * 1000);
-  return '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-}
+String crewClock(AppLocalizations l, int tsSeconds) =>
+    DateFormat.Hm(l.localeName)
+        .format(DateTime.fromMillisecondsSinceEpoch(tsSeconds * 1000));
 
 /// How long a running task has been at it (`started_at`, seconds).
 String crewElapsed(int startedSeconds, DateTime now) {

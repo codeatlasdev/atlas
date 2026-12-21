@@ -273,7 +273,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
     }
     final got = picked;
     if (!mounted || got == null) return;
-    setState(() => _error = takePicked(_images, got));
+    setState(() => _error = takePicked(context.l10n, _images, got));
   }
 
   Future<void> _send() async {
@@ -312,7 +312,7 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                   bottom: Space.sm,
                 ),
                 child: Text(
-                  queued == 1 ? '1 task queued' : '$queued tasks queued',
+                  context.l10n.mobile_crew_chat_composer_tasks_queued(queued),
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.muted),
                 ),

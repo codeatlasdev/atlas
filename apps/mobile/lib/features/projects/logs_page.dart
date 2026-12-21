@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/latest_only.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Logs, full screen: filter by service, search, and follow live. Lines are split into
 /// service tag, time and text; stderr and error lines stand out.
@@ -108,7 +109,9 @@ class _LogsPageState extends ConsumerState<LogsPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _service == null ? 'Logs' : 'Logs · $_service',
+          _service == null
+              ? context.l10n.mobile_app_logs
+              : context.l10n.mobile_projects_logs_page_logs(_service!),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
@@ -121,7 +124,9 @@ class _LogsPageState extends ConsumerState<LogsPage> {
               size: 6,
             ),
             label: Text(
-              _live ? 'Live' : 'Paused',
+              _live
+                  ? context.l10n.mobile_projects_logs_page_live
+                  : context.l10n.mobile_crew_status_group_paused,
               style: TextStyle(color: _live ? c.success : c.muted),
             ),
           ),
@@ -139,7 +144,9 @@ class _LogsPageState extends ConsumerState<LogsPage> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6, top: 4, bottom: 4),
                     child: ChoiceChip(
-                      label: Text(s ?? 'All'),
+                      label: Text(
+                        s ?? context.l10n.mobile_crew_audit_screen_all,
+                      ),
                       selected: _service == s,
                       showCheckmark: false,
                       onSelected: (_) => _pick(s),
@@ -164,7 +171,8 @@ class _LogsPageState extends ConsumerState<LogsPage> {
               controller: _search,
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'Search (text or /regex/)',
+                hintText:
+                    context.l10n.mobile_projects_logs_page_search_text_regex,
                 prefixIcon: Icon(Icons.search_rounded, color: c.faint),
               ),
               onSubmitted: (_) => _load(),
@@ -174,12 +182,20 @@ class _LogsPageState extends ConsumerState<LogsPage> {
             child: _loading && _lines.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                ? EmptyState(title: 'Could not read logs', message: _error!)
+                ? EmptyState(
+                    title: context
+                        .l10n
+                        .mobile_projects_logs_page_could_not_read_logs,
+                    message: _error!,
+                  )
                 : _lines.isEmpty
                 ? EmptyState(
                     icon: Icon(Icons.subject_rounded, size: 48, color: c.faint),
-                    title: 'No log lines yet',
-                    message: 'Lines show up here as the services write them.',
+                    title:
+                        context.l10n.mobile_projects_logs_page_no_log_lines_yet,
+                    message: context
+                        .l10n
+                        .mobile_projects_logs_page_lines_show_up_here,
                   )
                 : ListView.builder(
                     reverse: true,

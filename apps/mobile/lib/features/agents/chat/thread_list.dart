@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_blocks.dart';
 import 'package:atlas_mobile/features/agents/chat/typing_bubble.dart';
 
@@ -74,7 +75,9 @@ class ThreadList extends StatelessWidget {
                   padding: const EdgeInsets.only(top: Space.md),
                   child: Center(
                     child: Text(
-                      'older messages not shown',
+                      context
+                          .l10n
+                          .mobile_agents_chat_thread_list_older_messages_not_shown,
                       style: Theme.of(context).textTheme.labelSmall!
                           .copyWith(color: c.muted),
                     ),
@@ -85,9 +88,11 @@ class ThreadList extends StatelessWidget {
           ),
         ),
         if (empty)
-          const EmptyState(
-            title: 'Nothing here yet',
-            message: 'What this agent does shows up here.',
+          EmptyState(
+            title: context.l10n.mobile_agents_chat_thread_list_nothing_here_yet,
+            message: context
+                .l10n
+                .mobile_agents_chat_thread_list_what_agent_does_shows,
           ),
         if (reader.hasNew)
           Positioned(

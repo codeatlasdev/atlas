@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/inset_row.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/project_avatar.dart';
 
 /// A project, Telegram-row style like the crew's logbook: avatar with a running dot, the name
@@ -59,10 +60,16 @@ class ProjectTile extends StatelessWidget {
         : !project.running
         ? ('stopped', c.muted)
         : failed > 0
-        ? ('$failed down', c.error)
+        ? (context.l10n.mobile_home_project_tile_down(failed), c.error)
         : project.services.isEmpty
         ? ('running', c.success)
-        : ('$up/${project.services.length} up', c.success);
+        : (
+            context.l10n.mobile_home_project_tile_up(
+              up,
+              project.services.length,
+            ),
+            c.success,
+          );
     final title = project.worktree
         ? project.branch ?? project.name
         : project.name;
@@ -139,7 +146,10 @@ class ProjectTile extends StatelessWidget {
         const SizedBox(height: 3),
         if (lead == null)
           Text(
-            idle ?? (project.running ? 'No agent here' : 'Tap to open'),
+            idle ??
+                (project.running
+                    ? context.l10n.mobile_home_project_tile_no_agent_here
+                    : context.l10n.mobile_home_project_tile_tap_open),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodyLarge!
@@ -174,9 +184,9 @@ class AgentLine extends StatelessWidget {
         Expanded(
           child: Text(
             busy
-                ? 'working… $text'
+                ? context.l10n.mobile_home_project_tile_working(text)
                 : asks
-                ? 'needs you · $text'
+                ? context.l10n.mobile_home_project_tile_needs(text)
                 : text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

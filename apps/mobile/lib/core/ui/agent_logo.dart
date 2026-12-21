@@ -4,14 +4,15 @@ import 'package:path_parsing/path_parsing.dart';
 import 'package:atlas_mobile/core/protocol/agent_registry.dart';
 import 'package:atlas_mobile/core/ui/agent_logo_data.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Registry ids Atlas launches (`crates/atlas-core/data/agents.json`, via the generated
 /// `agent_registry_data.dart`); each has a mark drawn below.
 final knownAgents = [for (final a in builtinAgents) a.id];
 
 /// Display name of a registry id.
-String agentLabel(String id) => switch (id) {
-  '' => 'Agent',
+String agentLabel(AppLocalizations l, String id) => switch (id) {
+  '' => l.mobile_ui_agent_logo_agent,
   _ => builtinAgentOf(id)?.label ?? id,
 };
 
@@ -78,7 +79,7 @@ class AgentLogo extends StatelessWidget {
       );
     }
     return Semantics(
-      label: agentLabel(agent),
+      label: agentLabel(context.l10n, agent),
       image: true,
       child: SizedBox.square(
         dimension: size,

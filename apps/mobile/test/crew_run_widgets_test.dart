@@ -299,6 +299,50 @@ void main() {
     },
   );
 
+  // #1386: with a working crewmate AND something waiting the group and the chip shared one Row, so at scale 3.0
+  // the group got the 83 px the chip left and its dot, label and chevron overflowed by 150 px.
+  for (final scale in [2.0, 3.0]) {
+    testWidgets(
+      'the Working group and the Needs you chip both fit at text scale $scale, opened or folded',
+      (t) async {
+        await t.binding.setSurfaceSize(const Size(393, 852));
+        t.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        await t.pumpWidget(
+          scaffold(
+            CrewRunStrip(
+              entries: [
+                working('Pat'),
+                working('A crewmate with a rather long name'),
+              ],
+              onOpen: (_) {},
+            ),
+            overrides: [
+              crewAttentionAllProvider.overrideWithValue(
+                attention('crew_attention_mixed.json'),
+              ),
+            ],
+          ),
+        );
+        await settle(t);
+        expect(find.text('Working · 2'), findsOneWidget);
+        expect(find.text('Needs you · 2'), findsOneWidget);
+        expect(t.takeException(), isNull, reason: 'a RenderFlex overflow');
+        await t.tap(find.text('Working · 2'));
+        await t.pump();
+        expect(find.text('Pat'), findsOneWidget);
+        expect(t.takeException(), isNull, reason: 'an opened row overflowed');
+        // Nothing is drawn past the phone's width.
+        for (final text in ['Working · 2', 'Needs you · 2']) {
+          final box = t.getRect(find.text(text));
+          expect(box.right, lessThanOrEqualTo(393), reason: text);
+          expect(box.left, greaterThanOrEqualTo(0), reason: text);
+        }
+      },
+    );
+  }
+
   testWidgets('the strip shows nothing while nobody works and nothing waits', (
     t,
   ) async {

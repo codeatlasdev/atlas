@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/links.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 import 'package:atlas_mobile/features/home/onboarding_art.dart';
 
@@ -33,20 +34,18 @@ class _OnboardingState extends ConsumerState<Onboarding> {
 
   late final _content = <_Page>[
     _Page(
-      'Your computer, in your pocket',
-      'Projects, services, agents and terminals from Atlas Desktop, live on your phone.',
+      context.l10n.mobile_home_onboarding_computer_pocket,
+      context.l10n.mobile_home_onboarding_projects_services_agents,
       (_) => const AtlasLogo(size: 148, animated: true),
     ),
     _Page(
-      'No account. Straight to your computer.',
-      'Your phone talks to your computer directly, end-to-end encrypted. When a network blocks that, '
-          'an encrypted relay carries the traffic and cannot read it.',
+      context.l10n.mobile_home_onboarding_no_account_straight_computer,
+      context.l10n.mobile_home_onboarding_phone_talks_computer_directly,
       (_) => const SecureLinkArt(),
     ),
     _Page(
-      'Keep your agents moving',
-      'See what each agent is doing, read the conversation, send the next prompt '
-          'and answer permission requests from anywhere.',
+      context.l10n.mobile_home_onboarding_keep_agents_moving,
+      context.l10n.mobile_home_onboarding_see_what_each_agent,
       (_) => const AgentStoryArt(),
     ),
   ];
@@ -84,7 +83,10 @@ class _OnboardingState extends ConsumerState<Onboarding> {
                         duration: Motion.slow,
                         curve: Motion.ease,
                       ),
-                child: Text('Skip', style: TextStyle(color: c.muted)),
+                child: Text(
+                  context.l10n.mobile_home_onboarding_skip,
+                  style: TextStyle(color: c.muted),
+                ),
               ),
             ),
           ),
@@ -138,9 +140,13 @@ class _OnboardingState extends ConsumerState<Onboarding> {
                       child: Text(
                         _last
                             ? (paired
-                                  ? 'Open my computer'
-                                  : 'Scan pairing code')
-                            : 'Continue',
+                                  ? context
+                                        .l10n
+                                        .mobile_home_onboarding_open_my_computer
+                                  : context
+                                        .l10n
+                                        .mobile_home_onboarding_scan_pairing_code)
+                            : context.l10n.common_action_continue,
                         key: ValueKey(_last),
                       ),
                     ),
@@ -150,7 +156,7 @@ class _OnboardingState extends ConsumerState<Onboarding> {
                 TextButton(
                   onPressed: () => openLink(AtlasLinks.privacy),
                   child: Text(
-                    'Privacy',
+                    context.l10n.mobile_home_onboarding_privacy,
                     style: Theme.of(context).textTheme.bodySmall!
                         .copyWith(color: c.muted),
                   ),
@@ -376,7 +382,7 @@ class _HowToPair extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Pair your computer',
+          context.l10n.mobile_home_onboarding_pair_computer,
           style: Theme.of(context).textTheme.headlineSmall
               ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.4),
         ),
@@ -384,15 +390,19 @@ class _HowToPair extends StatelessWidget {
         _StaggerIn(
           active: active,
           index: 0,
-          child: step(1, 'Open Atlas Desktop on your Mac or Linux PC', null),
+          child: step(
+            1,
+            context.l10n.mobile_home_onboarding_open_atlas_desktop_mac,
+            null,
+          ),
         ),
         _StaggerIn(
           active: active,
           index: 1,
           child: step(
             2,
-            'Settings → Mobile → Pair a phone',
-            'A code appears for two minutes.',
+            context.l10n.mobile_home_onboarding_settings_mobile_pair_phone,
+            context.l10n.mobile_home_onboarding_code_appears_two_minutes,
           ),
         ),
         _StaggerIn(
@@ -400,8 +410,8 @@ class _HowToPair extends StatelessWidget {
           index: 2,
           child: step(
             3,
-            'Scan it with this phone',
-            'Your computer must stay awake to be reachable.',
+            context.l10n.mobile_home_onboarding_scan_phone,
+            context.l10n.mobile_home_onboarding_computer_must_stay_awake,
           ),
         ),
       ],

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/attention_card.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 
 /// Pauses (`true`) or resumes (`false`) a crew server; throws when it refuses.
@@ -29,8 +30,15 @@ mixin _PauseAction<T extends StatefulWidget> on State<T> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              "Couldn't ${paused ? 'pause' : 'resume'} $serverName: "
-              '${e is StateError ? e.message : e}',
+              paused
+                  ? context.l10n.mobile_crew_list_pause_card_couldn_t_pause(
+                      serverName,
+                      '${e is StateError ? e.message : e}',
+                    )
+                  : context.l10n.mobile_crew_list_pause_card_couldn_t_resume(
+                      serverName,
+                      '${e is StateError ? e.message : e}',
+                    ),
             ),
           ),
         );
@@ -60,7 +68,7 @@ class _PauseAllButtonState extends State<PauseAllButton>
     with _PauseAction<PauseAllButton> {
   @override
   Widget build(BuildContext context) => OutlinePillButton(
-    label: 'Pause all',
+    label: context.l10n.mobile_crew_list_pause_card_pause_all,
     onPressed: busy
         ? null
         : () => setPaused(widget.onSet, widget.serverName, true),
@@ -95,13 +103,15 @@ class _PausedBannerState extends State<PausedBanner>
   Widget build(BuildContext context) => AttentionCard(
     margin: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
     icon: Icons.pause_circle_outline,
-    title: 'Crew paused',
+    title: context.l10n.mobile_crew_audit_crew_ops_models_crew_paused,
     body: widget.showServer
-        ? '${widget.serverName}: nothing runs until you resume.'
-        : 'Nothing runs until you resume. Queued tasks wait.',
+        ? context.l10n.mobile_crew_list_pause_card_nothing_runs_until_resume(
+            widget.serverName,
+          )
+        : context.l10n.mobile_crew_list_pause_card_nothing_runs_until_resume_2,
     actions: [
       WarnPillButton(
-        label: 'Resume',
+        label: context.l10n.mobile_crew_status_resume,
         onPressed: busy
             ? null
             : () => setPaused(widget.onSet, widget.serverName, false),

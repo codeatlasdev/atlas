@@ -222,13 +222,17 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                 ? const CrewSkeleton()
                 : allEntries.isEmpty && devicesAsync.hasError
                 ? _CrewError(
-                    title: "Couldn't list your computers",
+                    title: context
+                        .l10n
+                        .mobile_crew_list_crew_screen_couldn_t_list_computers,
                     error: devicesAsync.error!,
                     onRetry: () => ref.invalidate(crewDevicesProvider),
                   )
                 : allEntries.isEmpty && devices.length == 1 && failed.isNotEmpty
                 ? _CrewError(
-                    title: "Couldn't read the crew",
+                    title: context
+                        .l10n
+                        .mobile_crew_list_crew_screen_couldn_t_read_crew,
                     error: failed.single.error,
                     onRetry: () => ref.invalidate(crewProvider(devices.single)),
                   )
@@ -276,20 +280,28 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                               accentColor: c.accent,
                               size: 64,
                             ),
-                            title: 'Set up your crew',
-                            message:
-                                'Atlas Crew runs agents around the clock on a Linux server you own. '
-                                'Install it there once, pair the server, and recruit crewmates from here.',
+                            title: context
+                                .l10n
+                                .mobile_crew_list_crew_screen_set_up_crew,
+                            message: context
+                                .l10n
+                                .mobile_crew_list_crew_screen_atlas_crew_runs_agents,
                             action: FilledButton.icon(
                               onPressed: () => context.push('/pair'),
                               icon: const Icon(
                                 Icons.qr_code_scanner_rounded,
                                 size: 18,
                               ),
-                              label: const Text('Pair a crew server'),
+                              label: Text(
+                                context
+                                    .l10n
+                                    .mobile_crew_list_crew_screen_pair_crew_server,
+                              ),
                             ),
                             guide: (
-                              'How to install a crew server',
+                              context
+                                  .l10n
+                                  .mobile_crew_list_crew_screen_how_install_crew_server,
                               AtlasLinks.crewSetup,
                             ),
                           )
@@ -299,18 +311,26 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                               accentColor: c.accent,
                               size: 64,
                             ),
-                            title: 'Your crew is empty',
-                            message: 'Recruit your first crewmate: a name, a role and the agent it runs.',
+                            title: context
+                                .l10n
+                                .mobile_crew_list_crew_screen_crew_empty,
+                            message: context
+                                .l10n
+                                .mobile_crew_list_crew_screen_recruit_first_crewmate_name,
                             action: FilledButton.icon(
                               onPressed: () => showNewCrewmateSheet(
                                 context,
                                 crewServerDevices,
                               ),
                               icon: const Icon(Icons.add_rounded, size: 18),
-                              label: const Text('Recruit'),
+                              label: Text(
+                                context.l10n.mobile_crew_list_crew_deck_recruit,
+                              ),
                             ),
                             guide: (
-                              'About crewmates',
+                              context
+                                  .l10n
+                                  .mobile_crew_list_crew_screen_about_crewmates,
                               AtlasLinks.docs('crew', 'crewmates'),
                             ),
                           ),
@@ -321,6 +341,7 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                       // named, under the title.
                       SliverToBoxAdapter(
                         child: TabTitle(
+                          // i18n-ignore: product or engine name
                           'Crew',
                           actions: pausable.length == 1
                               ? _serverControls(pausable.single, false)
@@ -394,7 +415,7 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                         ),
                       ),
                       if (needsYou.isNotEmpty) ...[
-                        const SliverToBoxAdapter(
+                        SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
                               Space.lg,
@@ -402,7 +423,11 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                               Space.lg,
                               0,
                             ),
-                            child: SectionHeader("Captain's call"),
+                            child: SectionHeader(
+                              context
+                                  .l10n
+                                  .mobile_crew_list_crew_screen_captain_s_call,
+                            ),
                           ),
                         ),
                         SliverList.list(
@@ -535,7 +560,9 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 0),
               child: Text(
-                'No crewmates in this group yet',
+                context
+                    .l10n
+                    .mobile_crew_list_crew_screen_no_crewmates_group_yet,
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted),
               ),
@@ -545,10 +572,12 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
           rows(g.entries, false),
       ],
       if (split.groups.isEmpty || split.rest.isNotEmpty) ...[
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: Padding(
             padding: headerPadding,
-            child: SectionHeader('Logbook'),
+            child: SectionHeader(
+              context.l10n.mobile_crew_list_crew_screen_logbook,
+            ),
           ),
         ),
         rows(split.rest, multipleServers),
@@ -582,7 +611,7 @@ class _ComputerReaching extends StatelessWidget {
           ),
           const SizedBox(width: Space.sm),
           Text(
-            'Reaching ${device.name}…',
+            context.l10n.mobile_ui_computer_state_reaching(device.name),
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: c.muted),
           ),
@@ -609,8 +638,8 @@ class _ComputerFailed extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (title, body, retry) = switch (error) {
       DeviceOffline() => (
-        "Can't reach ${device.name}",
-        unreachableMessage,
+        context.l10n.mobile_crew_list_crew_screen_can_t_reach(device.name),
+        unreachableMessage(context.l10n),
         () => ref.invalidate(connectionNotifierProvider(device)),
       ),
       DeviceProtocolMismatch(:final mismatch) => (
@@ -618,7 +647,11 @@ class _ComputerFailed extends ConsumerWidget {
         mismatch.message,
         null,
       ),
-      _ => ("Couldn't read ${device.name}'s crew", errorText(error), onRetry),
+      _ => (
+        context.l10n.mobile_crew_list_crew_screen_couldn_t_read_s(device.name),
+        errorText(error),
+        onRetry,
+      ),
     };
     return AttentionCard(
       margin: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.md),
@@ -627,7 +660,10 @@ class _ComputerFailed extends ConsumerWidget {
       body: body,
       actions: [
         if (retry != null)
-          OutlinedButton(onPressed: retry, child: const Text('Try again')),
+          OutlinedButton(
+            onPressed: retry,
+            child: Text(context.l10n.mobile_crew_run_retry),
+          ),
       ],
     );
   }
@@ -673,7 +709,9 @@ class _CrewOpsMenu extends StatelessWidget {
     final c = AtlasColors.of(context);
     return PopupMenuButton<String>(
       key: const Key('crew-ops-menu'),
-      tooltip: showServer ? 'Crew options · $serverName' : 'Crew options',
+      tooltip: showServer
+          ? context.l10n.mobile_crew_list_crew_screen_crew_options(serverName)
+          : context.l10n.mobile_crew_list_crew_screen_crew_options_2,
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
       onSelected: (v) => switch (v) {
         // Groups, teams and who reports to whom (#698).
@@ -687,7 +725,10 @@ class _CrewOpsMenu extends StatelessWidget {
         }),
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
+        PopupMenuItem(
+          value: 'settings',
+          child: Text(context.l10n.mobile_crew_list_crew_screen_crew_settings),
+        ),
         PopupMenuItem(
           value: 'people',
           child: Text(context.l10n.mobile_crew_people_title),
@@ -696,7 +737,10 @@ class _CrewOpsMenu extends StatelessWidget {
           value: 'memory',
           child: Text(context.l10n.mobile_crew_knowledge_title),
         ),
-        const PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+        PopupMenuItem(
+          value: 'audit',
+          child: Text(context.l10n.mobile_crew_list_crew_screen_crew_audit),
+        ),
         PopupMenuItem(
           value: 'org',
           child: Text(context.l10n.mobile_crew_org_title),

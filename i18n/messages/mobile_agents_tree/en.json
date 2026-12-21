@@ -1,0 +1,42 @@
+{
+	"mobile_agents_tree_jobs_waiting": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Waiting on {count} job",
+				"countPlural=*": "Waiting on {count} jobs"
+			}
+		}
+	],
+	"mobile_agents_tree_now_strip_finished": "Finished",
+	"mobile_agents_tree_now_strip_stopped": "Stopped",
+	"mobile_agents_tree_now_strip_waiting_start": "Waiting to start",
+	"mobile_agents_tree_status_done": "done",
+	"mobile_agents_tree_status_failed": "failed",
+	"mobile_agents_tree_status_idle": "idle",
+	"mobile_agents_tree_status_queued": "queued",
+	"mobile_agents_tree_status_running": "running",
+	"mobile_agents_tree_status_stopped": "stopped",
+	"mobile_agents_tree_thinking": "Thinking…",
+	"mobile_agents_tree_tools": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} tool",
+				"countPlural=*": "{count} tools"
+			}
+		}
+	]
+}

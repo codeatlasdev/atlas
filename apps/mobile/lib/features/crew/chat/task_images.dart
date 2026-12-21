@@ -91,7 +91,9 @@ class _TaskImage extends ConsumerWidget {
       error: (e, _) => Semantics(
         container: true,
         button: true,
-        label: '${attachment.name} could not be loaded, tap to retry',
+        label: context.l10n.mobile_crew_chat_task_images_could_not_loaded_tap(
+          attachment.name,
+        ),
         child: GestureDetector(
           onTap: () => ref.invalidate(taskImageProvider(request)),
           child: frame(

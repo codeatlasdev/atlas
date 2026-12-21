@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_filter.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_totals.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
@@ -32,10 +33,18 @@ class HubHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     String label(HubFilter f) => switch (f) {
-      HubFilter.all => 'All ${tree.nodes.length}',
-      HubFilter.running => 'Running ${tree.nodes.where(f.admits).length}',
-      HubFilter.done => 'Done ${tree.nodes.where((n) => n.done).length}',
-      HubFilter.failed => 'Failed ${tree.nodes.where((n) => n.failed).length}',
+      HubFilter.all => context.l10n.mobile_agents_hub_hub_header_all(
+        tree.nodes.length,
+      ),
+      HubFilter.running => context.l10n.mobile_agents_hub_hub_header_running(
+        tree.nodes.where(f.admits).length,
+      ),
+      HubFilter.done => context.l10n.mobile_agents_hub_hub_header_done(
+        tree.nodes.where((n) => n.done).length,
+      ),
+      HubFilter.failed => context.l10n.mobile_agents_hub_hub_header_failed(
+        tree.nodes.where((n) => n.failed).length,
+      ),
     };
     return Container(
       decoration: stripDecoration(c),
@@ -55,7 +64,10 @@ class HubHeader extends StatelessWidget {
             runSpacing: Space.sm,
             children: [
               Text(
-                '$running running · $parked parked',
+                context.l10n.mobile_agents_hub_hub_header_running_parked(
+                  running,
+                  parked,
+                ),
                 key: const ValueKey('hub-counts'),
                 style: Theme.of(context).textTheme.bodyLarge!
                     .copyWith(fontWeight: FontWeight.w700),
@@ -65,11 +77,16 @@ class HubHeader extends StatelessWidget {
                 style: const ButtonStyle(
                   tapTargetSize: MaterialTapTargetSize.padded,
                 ),
-                segments: const [
-                  ButtonSegment(value: HubLayout.flat, label: Text('Flat')),
+                segments: [
+                  ButtonSegment(
+                    value: HubLayout.flat,
+                    label: Text(context.l10n.mobile_agents_hub_hub_header_flat),
+                  ),
                   ButtonSegment(
                     value: HubLayout.byParent,
-                    label: Text('By parent'),
+                    label: Text(
+                      context.l10n.mobile_agents_hub_hub_header_by_parent,
+                    ),
                   ),
                 ],
                 selected: {layout},
@@ -77,10 +94,10 @@ class HubHeader extends StatelessWidget {
               ),
             ],
           ),
-          if (totals.line.isNotEmpty) ...[
+          if (totals.line(context.l10n).isNotEmpty) ...[
             const SizedBox(height: Space.xs),
             Text(
-              totals.line,
+              totals.line(context.l10n),
               key: const ValueKey('hub-totals'),
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.muted),

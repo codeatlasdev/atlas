@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// An installed agent whose hooks are off: its tabs never show here until it is turned on.
 class HomeIntegrationOff extends StatelessWidget {
@@ -23,10 +24,12 @@ class HomeIntegrationOff extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text("${agent.label} integration is off"),
+                Text(
+                  context.l10n.mobile_home_cards_integration_off(agent.label),
+                ),
                 const SizedBox(height: Space.xs),
                 Text(
-                  "Its agents won't show here. Accept Atlas's offer on your Mac, or run `atlas setup ${agent.setup} --apply` there.",
+                  context.l10n.mobile_home_cards_its_agents_won_t(agent.setup),
                   style: TextStyle(color: c.muted),
                 ),
               ],
@@ -47,8 +50,8 @@ class HomeNoProjects extends StatelessWidget {
     final c = AtlasColors.of(context);
     return EmptyState(
       icon: Icon(Icons.folder_outlined, size: 56, color: c.faint),
-      title: 'No projects yet',
-      message: 'Open a folder in Atlas on your Mac and it shows up here.',
+      title: context.l10n.mobile_home_cards_no_projects_yet,
+      message: context.l10n.mobile_home_cards_open_folder_atlas_mac,
       action: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: Space.lg,
@@ -59,7 +62,7 @@ class HomeNoProjects extends StatelessWidget {
           borderRadius: BorderRadius.circular(Space.radius),
         ),
         child: Text(
-          'Atlas Desktop: File → Open Folder\nor run `atlas .` in a project',
+          context.l10n.mobile_home_cards_atlas_desktop_file_open,
           style: Theme.of(context).textTheme.bodySmall!.copyWith(
             color: c.muted,
             fontFamily: monoFamily,

@@ -4,6 +4,8 @@ import 'package:path_parsing/path_parsing.dart';
 
 import 'atlas_theme.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 /// Bottom padding to add to scroll views so content isn't hidden under the bar.
 const double kFloatingBarScrollPad = 96.0;
 
@@ -244,24 +246,25 @@ class FloatingTabBar extends StatelessWidget {
           children: [
             item(
               AtlasTab.computers,
-              'Computers',
+              context.l10n.mobile_ui_floating_tab_bar_computers,
               (color) => CodeXmlIcon(color: color, size: 25),
             ),
             item(
               AtlasTab.crew,
+              // i18n-ignore: product or engine name
               'Atlas Crew',
               (color) =>
                   ShipFlagIcon(color: color, accentColor: color, size: 30),
             ),
             item(
               AtlasTab.inbox,
-              'Inbox',
+              context.l10n.mobile_ui_floating_tab_bar_inbox,
               (color) =>
                   Icon(Icons.notifications_rounded, color: color, size: 27),
             ),
             item(
               AtlasTab.settings,
-              'Settings',
+              context.l10n.mobile_app_settings,
               (color) => Icon(Icons.settings_rounded, color: color, size: 26),
             ),
           ],
@@ -311,7 +314,10 @@ class _TabItemState extends State<_TabItem> {
 
     return Semantics(
       label: widget.count > 0
-          ? '${widget.label}, ${widget.count} waiting'
+          ? context.l10n.mobile_ui_floating_tab_bar_waiting(
+              widget.label,
+              widget.count,
+            )
           : widget.label,
       button: true,
       selected: widget.isActive,

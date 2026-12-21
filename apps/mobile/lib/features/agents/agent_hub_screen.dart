@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/hub/agent_detail.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_filter.dart';
 import 'package:atlas_mobile/features/agents/hub/hub_header.dart';
@@ -69,7 +70,9 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Agent hub')),
+      appBar: AppBar(
+        title: Text(context.l10n.mobile_agents_agent_hub_screen_agent_hub),
+      ),
       body: ValueListenableBuilder<AgentTree>(
         valueListenable: widget.tree,
         builder: (context, t, _) {
@@ -107,11 +110,19 @@ class _AgentHubScreenState extends State<AgentHubScreen> {
                   child: rows.isEmpty
                       ? EmptyState(
                           title: t.nodes.isEmpty
-                              ? 'No agents yet'
-                              : 'No agents match this filter',
+                              ? context
+                                    .l10n
+                                    .mobile_agents_agent_hub_screen_no_agents_yet
+                              : context
+                                    .l10n
+                                    .mobile_agents_agent_hub_screen_no_agents_match_filter,
                           message: t.nodes.isEmpty
-                              ? 'Start one from a project.'
-                              : 'Pick another filter to see the rest.',
+                              ? context
+                                    .l10n
+                                    .mobile_agents_agent_hub_screen_start_one_from_project
+                              : context
+                                    .l10n
+                                    .mobile_agents_agent_hub_screen_pick_another_filter_see,
                         )
                       : ListView.builder(
                           padding: const EdgeInsets.fromLTRB(

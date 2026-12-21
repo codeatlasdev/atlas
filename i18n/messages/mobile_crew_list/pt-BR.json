@@ -1,0 +1,50 @@
+{
+	"mobile_crew_list_crew_deck_aboard": "{length} a bordo",
+	"mobile_crew_list_crew_deck_all_hands_deck": "Todos a postos",
+	"mobile_crew_list_crew_deck_need_you": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Ninguém precisa de você",
+				"countExact=*, countPlural=one": "{count} precisa de você",
+				"countExact=*, countPlural=*": "{count} precisam de você"
+			}
+		}
+	],
+	"mobile_crew_list_crew_deck_recruit": "Recrutar",
+	"mobile_crew_list_crew_deck_recruit_crewmate": "Recrutar um crewmate",
+	"mobile_crew_list_crew_deck_working": "{working} trabalhando",
+	"mobile_crew_list_crew_screen_about_crewmates": "Sobre os crewmates",
+	"mobile_crew_list_crew_screen_atlas_crew_runs_agents": "O Atlas Crew roda agentes o dia todo em um servidor Linux seu. Instale-o lá uma vez, pareie o servidor e recrute crewmates por aqui.",
+	"mobile_crew_list_crew_screen_can_t_reach": "Não foi possível conectar a {name}",
+	"mobile_crew_list_crew_screen_captain_s_call": "Decisão do capitão",
+	"mobile_crew_list_crew_screen_couldn_t_list_computers": "Não foi possível listar seus computadores",
+	"mobile_crew_list_crew_screen_couldn_t_read_crew": "Não foi possível ler o crew",
+	"mobile_crew_list_crew_screen_couldn_t_read_s": "Não foi possível ler o crew de {name}",
+	"mobile_crew_list_crew_screen_crew_audit": "Auditoria do Crew",
+	"mobile_crew_list_crew_screen_crew_empty": "Seu crew está vazio",
+	"mobile_crew_list_crew_screen_crew_options": "Opções do Crew · {serverName}",
+	"mobile_crew_list_crew_screen_crew_options_2": "Opções do Crew",
+	"mobile_crew_list_crew_screen_crew_settings": "Configurações do Crew",
+	"mobile_crew_list_crew_screen_how_install_crew_server": "Como instalar um crew server",
+	"mobile_crew_list_crew_screen_logbook": "Diário de bordo",
+	"mobile_crew_list_crew_screen_no_crewmates_group_yet": "Nenhum crewmate neste grupo ainda",
+	"mobile_crew_list_crew_screen_pair_crew_server": "Parear um crew server",
+	"mobile_crew_list_crew_screen_recruit_first_crewmate_name": "Recrute seu primeiro crewmate: um nome, uma função e o agente que ele roda.",
+	"mobile_crew_list_crew_screen_set_up_crew": "Monte seu crew",
+	"mobile_crew_list_crewmate_row_waiting_approval": "aguardando sua aprovação",
+	"mobile_crew_list_needs_you_card_needs": "{name} precisa de você",
+	"mobile_crew_list_pause_card_couldn_t_pause": "Não foi possível pausar {server}: {error}",
+	"mobile_crew_list_pause_card_couldn_t_resume": "Não foi possível retomar {server}: {error}",
+	"mobile_crew_list_pause_card_nothing_runs_until_resume": "{serverName}: nada roda até você retomar.",
+	"mobile_crew_list_pause_card_nothing_runs_until_resume_2": "Nada roda até você retomar. As tarefas na fila esperam.",
+	"mobile_crew_list_pause_card_pause_all": "Pausar tudo"
+}

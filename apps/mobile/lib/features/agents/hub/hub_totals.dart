@@ -1,4 +1,5 @@
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// What the hub's header adds up over [nodes]: cost, time at work, requests, tool calls,
@@ -37,11 +38,12 @@ class HubTotals {
   }
 
   /// `$0.31 · 4m 2s active · 12 req · 30 tools · 48.2k tok`, the unknown left out.
-  String get line => [
+  String line(AppLocalizations l) => [
     costText(cost),
-    if (activeMs > 0) '${durationText(activeMs)} active',
-    if (requests > 0) '$requests req',
-    if (tools > 0) '$tools tools',
-    if (tokens > 0) '${tokensText(tokens)} tok',
+    if (activeMs > 0)
+      l.mobile_agents_hub_agent_detail_active(durationText(activeMs)),
+    if (requests > 0) l.mobile_agents_hub_agent_detail_req(requests),
+    if (tools > 0) l.mobile_agents_tree_tools(tools),
+    if (tokens > 0) l.mobile_agents_hub_agent_detail_tok(tokensText(tokens)),
   ].where((s) => s.isNotEmpty).join(' · ');
 }

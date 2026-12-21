@@ -165,7 +165,13 @@ class TabTitle extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            // A title wider than the screen (pt-BR "Configurações" at the largest text size) shrinks to the line
+            // instead of breaking inside the word.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            ),
           ),
           if (actions.isNotEmpty)
             Wrap(

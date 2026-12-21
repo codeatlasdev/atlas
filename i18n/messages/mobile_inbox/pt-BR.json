@@ -1,0 +1,19 @@
+{
+	"mobile_inbox_activity_row_failed": "{name} falhou",
+	"mobile_inbox_activity_row_finished": "{name} terminou",
+	"mobile_inbox_activity_row_finished_2": "{agent} terminou · {name}",
+	"mobile_inbox_attention_cards_answer": "Responder",
+	"mobile_inbox_attention_cards_asked_something": "Fez uma pergunta",
+	"mobile_inbox_attention_cards_crew": "Crew · {name}",
+	"mobile_inbox_attention_cards_failed": "{name} falhou · {name2}",
+	"mobile_inbox_attention_cards_needs": "{agent} precisa de você · {name}",
+	"mobile_inbox_attention_cards_needs_crew": "{name} precisa de você · Crew",
+	"mobile_inbox_attention_cards_open_project_see_its": "Abra o projeto para ver os logs e reiniciá-lo.",
+	"mobile_inbox_attention_cards_review": "Revisar",
+	"mobile_inbox_attention_cards_stopped_working": "{name} parou de funcionar",
+	"mobile_inbox_attention_cards_view": "Ver",
+	"mobile_inbox_attention_cards_waiting_approval": "Aguardando sua aprovação",
+	"mobile_inbox_couldn_t_read_inbox": "Não foi possível ler sua caixa de entrada",
+	"mobile_inbox_recent": "Recentes",
+	"mobile_inbox_what_crew_agents_finish": "O que seu crew e seus agentes terminam, e tudo que precisa de você, aparece aqui."
+}

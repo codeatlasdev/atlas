@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_github.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 class GithubCard extends StatelessWidget {
   const GithubCard({
@@ -40,6 +41,7 @@ class GithubCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // i18n-ignore: product or engine name
             Text('GitHub', style: theme.textTheme.titleMedium),
             const SizedBox(height: Space.md),
             if (status == null)
@@ -63,11 +65,14 @@ class GithubCard extends StatelessWidget {
         const SizedBox(width: Space.sm),
         Expanded(
           child: Text(
-            'Connected as @$login',
+            context.l10n.mobile_crew_profile_github_card_connected_as(login),
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
-        TextButton(onPressed: onDisconnect, child: const Text('Disconnect')),
+        TextButton(
+          onPressed: onDisconnect,
+          child: Text(context.l10n.mobile_crew_profile_github_card_disconnect),
+        ),
       ],
     );
   }
@@ -77,7 +82,7 @@ class GithubCard extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            'Not connected',
+            context.l10n.mobile_crew_profile_github_card_not_connected,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -91,7 +96,7 @@ class GithubCard extends StatelessWidget {
                   height: Space.lg,
                   child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                 )
-              : const Text('Connect'),
+              : Text(context.l10n.mobile_crew_chat_action_connect),
         ),
       ],
     );
@@ -103,7 +108,9 @@ class GithubCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Go to ${flow.verificationUri} and enter this code:',
+          context.l10n.mobile_crew_profile_github_card_go_enter_code(
+            flow.verificationUri,
+          ),
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: Space.sm),
@@ -119,7 +126,7 @@ class GithubCard extends StatelessWidget {
             const SizedBox(width: Space.sm),
             IconButton(
               icon: const Icon(Icons.copy),
-              tooltip: 'Copy code',
+              tooltip: context.l10n.mobile_crew_invite_copy_code,
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: flow.userCode));
               },
@@ -130,13 +137,16 @@ class GithubCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: Space.xs),
             child: Text(
-              'Waiting for authorization…',
+              context.l10n.mobile_crew_chat_github_waiting,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
           ),
-        TextButton(onPressed: onCancelFlow, child: const Text('Cancel')),
+        TextButton(
+          onPressed: onCancelFlow,
+          child: Text(context.l10n.common_action_cancel),
+        ),
       ],
     );
   }

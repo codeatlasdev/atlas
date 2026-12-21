@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 class CrewmateUsageScreen extends ConsumerWidget {
@@ -32,10 +33,10 @@ class CrewmateUsageScreen extends ConsumerWidget {
     final limits = ref.watch(engineLimitsProvider(device));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Usage'),
+        title: Text(context.l10n.mobile_app_usage),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.mobile_app_refresh,
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () {
               ref.invalidate(usageProvider(key));
@@ -46,7 +47,9 @@ class CrewmateUsageScreen extends ConsumerWidget {
       ),
       body: AsyncView(
         value: usage,
-        errorTitle: "Couldn't read the usage",
+        errorTitle: context
+            .l10n
+            .mobile_crew_ops_crewmate_usage_screen_couldn_t_read_usage,
         onRetry: () => ref.invalidate(usageProvider(key)),
         data: (records) {
           final now = DateTime.now();
@@ -60,14 +63,20 @@ class CrewmateUsageScreen extends ConsumerWidget {
             ),
             children: [
               Text(
-                '$name: tokens (input + output) its engine reported.',
+                context.l10n
+                    .mobile_crew_ops_crewmate_usage_screen_tokens_input_output_its(
+                      name,
+                    ),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted),
               ),
               const SizedBox(height: Space.lg),
               Row(
                 children: [
-                  _Stat('Today', fmtTokens(totals.today)),
+                  _Stat(
+                    context.l10n.mobile_crew_ops_crewmate_usage_screen_today,
+                    fmtTokens(totals.today),
+                  ),
                   _Stat('7 days', fmtTokens(totals.week)),
                   _Stat('30 days', fmtTokens(totals.month)),
                 ],
@@ -77,7 +86,10 @@ class CrewmateUsageScreen extends ConsumerWidget {
               if (totals.cost > 0) ...[
                 const SizedBox(height: Space.md),
                 Text(
-                  'Reported cost, 30 days: \$${totals.cost.toStringAsFixed(2)}',
+                  context.l10n
+                      .mobile_crew_ops_crewmate_usage_screen_reported_cost_30_days(
+                        totals.cost.toStringAsFixed(2),
+                      ),
                   style: Theme.of(context).textTheme.bodyMedium!
                       .copyWith(color: c.muted),
                 ),
@@ -86,12 +98,18 @@ class CrewmateUsageScreen extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: Space.lg),
                   child: Text(
-                    'No usage recorded yet. Only engines that report tokens show here.',
+                    context
+                        .l10n
+                        .mobile_crew_ops_crewmate_usage_screen_no_usage_recorded_yet,
                     style: Theme.of(context).textTheme.bodyMedium!
                         .copyWith(color: c.muted),
                   ),
                 ),
-              const SectionHeader('Engine limits'),
+              SectionHeader(
+                context
+                    .l10n
+                    .mobile_crew_ops_crewmate_usage_screen_engine_limits,
+              ),
               limits.when(
                 loading: () => const LinearProgressIndicator(),
                 error: (e, _) => Text(
@@ -186,7 +204,9 @@ class _Bars extends StatelessWidget {
     final c = AtlasColors.of(context);
     final top = buckets.fold<int>(0, (m, v) => v > m ? v : m);
     return Semantics(
-      label: 'Tokens per day, last 30 days',
+      label: context
+          .l10n
+          .mobile_crew_ops_crewmate_usage_screen_tokens_per_day_last,
       child: SizedBox(
         height: 64,
         child: Row(

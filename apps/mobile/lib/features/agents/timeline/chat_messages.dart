@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/features/agents/timeline/copy_text.dart';
 
@@ -85,7 +86,7 @@ class _ThinkingRowState extends State<ThinkingRow> {
                 Icon(Icons.psychology_outlined, size: 16, color: c.faint),
                 const SizedBox(width: Space.sm),
                 Text(
-                  'Thought',
+                  context.l10n.mobile_agents_timeline_chat_messages_thought,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.muted, fontStyle: FontStyle.italic),
                 ),

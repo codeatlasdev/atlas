@@ -154,10 +154,16 @@ class PermissionExplainer extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Space.xl),
-        FilledButton(onPressed: onContinue, child: const Text('Continue')),
+        FilledButton(
+          onPressed: onContinue,
+          child: Text(context.l10n.common_action_continue),
+        ),
         if (explanationCanDecline(context)) ...[
           const SizedBox(height: Space.xs),
-          TextButton(onPressed: onNotNow, child: const Text('Not now')),
+          TextButton(
+            onPressed: onNotNow,
+            child: Text(context.l10n.mobile_crew_chat_action_not_now),
+          ),
         ],
       ],
     );
@@ -195,7 +201,7 @@ class PermissionOffCard extends ConsumerWidget {
         const SizedBox(height: Space.lg),
         Text(
           restricted
-              ? 'Restricted on this phone'
+              ? context.l10n.mobile_permissions_permission_ui_restricted_phone
               : unavailable
               ? copy.unavailableTitle
               : copy.offTitle,
@@ -223,7 +229,7 @@ class PermissionOffCard extends ConsumerWidget {
         if (!restricted && !unavailable) ...[
           FilledButton(
             onPressed: ref.read(permissionsProvider).openSettings,
-            child: const Text('Open Settings'),
+            child: Text(context.l10n.mobile_app_open_settings),
           ),
           const SizedBox(height: Space.xs),
         ],
@@ -256,7 +262,7 @@ Future<T?> showPermissionOff<T>(
           ...extra(ctx),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
+            child: Text(context.l10n.common_action_close),
           ),
         ],
       ),

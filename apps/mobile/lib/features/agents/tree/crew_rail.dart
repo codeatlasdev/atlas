@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/tree/node_ring.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
 
@@ -124,8 +125,8 @@ class _CrewChipState extends State<_CrewChip> {
     final onLongPress = widget.onLongPress;
     final name = node.isRoot
         ? (node.agent ?? fallbackAgent).isEmpty
-              ? 'Agent'
-              : agentLabel(node.agent ?? fallbackAgent)
+              ? context.l10n.mobile_ui_agent_logo_agent
+              : agentLabel(context.l10n, node.agent ?? fallbackAgent)
         : node.label;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -136,7 +137,8 @@ class _CrewChipState extends State<_CrewChip> {
         Semantics(
           button: true,
           selected: focused,
-          label: '${node.isRoot ? name : node.id}, ${nodeStatusLabel(node)}',
+          label:
+              '${node.isRoot ? name : node.id}, ${nodeStatusLabel(context.l10n, node)}',
           child: InkWell(
             borderRadius: BorderRadius.circular(Space.radius),
             onTap: () {
@@ -181,7 +183,7 @@ class _CrewChipState extends State<_CrewChip> {
                               ),
                         ),
                         Text(
-                          nodeStatusLabel(node),
+                          nodeStatusLabel(context.l10n, node),
                           style: Theme.of(context).textTheme.labelSmall!
                               .copyWith(color: nodeColor(c, node)),
                         ),

@@ -7,6 +7,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
 
 /// The project's worktrees: each with its branch and whether it has changes, a button to make a new one and
@@ -51,7 +52,11 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
     if (!mounted) return null;
     setState(() => _busy = false);
     if (resp['ok'] != true) {
-      setState(() => _notice = resp['error'] as String? ?? 'Failed');
+      setState(
+        () => _notice =
+            resp['error'] as String? ??
+            context.l10n.mobile_crew_run_tool_failed,
+      );
       return null;
     }
     return (resp['data'] as Map).cast<String, dynamic>();
@@ -72,7 +77,10 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
     final made = CreatedWorktree.fromJson(data);
     setState(
       () => _notice = made.setup != null && !made.setup!.ok
-          ? '${made.worktree.name} created, but its setup command failed:\n${made.setup!.output.trim()}'
+          ? context.l10n.mobile_projects_worktrees_section_setup_failed(
+              made.worktree.name,
+              made.setup!.output.trim(),
+            )
           : null,
     );
     ref.invalidate(worktreesProvider(_key));
@@ -82,19 +90,22 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove ${w.name}?'),
-        content: const Text(
-          'Its folder is deleted. The branch stays, so you can bring it back. '
-          'A worktree with unsaved work is kept.',
+        title: Text(
+          context.l10n.mobile_projects_worktrees_section_remove(w.name),
+        ),
+        content: Text(
+          context
+              .l10n
+              .mobile_projects_worktrees_section_its_folder_deleted_branch,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.common_action_cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
+            child: Text(context.l10n.common_action_remove),
           ),
         ],
       ),
@@ -106,7 +117,10 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
     setState(
       () => _notice = r.removed
           ? null
-          : '${w.name} was kept. ${keptReason(r.kept)}',
+          : context.l10n.mobile_projects_worktrees_section_was_kept(
+              w.name,
+              keptReason(context.l10n, r.kept),
+            ),
     );
     ref.invalidate(worktreesProvider(_key));
   }
@@ -120,12 +134,14 @@ class _WorktreesSectionState extends ConsumerState<WorktreesSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          'Worktrees',
+          context.l10n.mobile_projects_worktrees_section_worktrees,
           count: rows.isEmpty ? null : rows.length,
           trailing: TextButton.icon(
             onPressed: _busy ? null : _create,
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('New worktree'),
+            label: Text(
+              context.l10n.mobile_projects_worktrees_section_new_worktree,
+            ),
           ),
         ),
         if (list.hasError && rows.isEmpty)
@@ -192,6 +208,7 @@ class _WorktreeRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
+                  // i18n-ignore: git branch name
                   w.main ? 'main' : w.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -200,8 +217,14 @@ class _WorktreeRow extends StatelessWidget {
                 Text(
                   [
                     if (w.branch != null) w.branch!,
-                    if (w.main) 'main checkout',
-                    if (!w.exists) 'folder missing',
+                    if (w.main)
+                      context
+                          .l10n
+                          .mobile_projects_worktrees_section_main_checkout,
+                    if (!w.exists)
+                      context
+                          .l10n
+                          .mobile_projects_worktrees_section_folder_missing,
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -215,14 +238,16 @@ class _WorktreeRow extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: Space.sm),
               child: Text(
-                'changes',
+                context.l10n.mobile_projects_worktrees_section_changes,
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: c.warning),
               ),
             ),
           if (!w.main)
             IconButton(
-              tooltip: 'Remove ${w.name}',
+              tooltip: context.l10n.mobile_projects_worktrees_section_remove_2(
+                w.name,
+              ),
               onPressed: onRemove,
               icon: const Icon(Icons.delete_outline_rounded, size: 20),
             ),
@@ -250,25 +275,26 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New worktree'),
+    title: Text(context.l10n.mobile_projects_worktrees_section_new_worktree),
     content: TextField(
       controller: _name,
       autofocus: true,
       textCapitalization: TextCapitalization.none,
-      decoration: const InputDecoration(
-        hintText: 'Name (optional)',
-        helperText: 'Empty picks a name for you.',
+      decoration: InputDecoration(
+        hintText: context.l10n.mobile_crew_invite_name_label,
+        helperText:
+            context.l10n.mobile_projects_worktrees_section_empty_picks_name,
       ),
       onSubmitted: (v) => Navigator.pop(context, v.trim()),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(context.l10n.common_action_cancel),
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _name.text.trim()),
-        child: const Text('Create'),
+        child: Text(context.l10n.mobile_projects_worktrees_section_create),
       ),
     ],
   );

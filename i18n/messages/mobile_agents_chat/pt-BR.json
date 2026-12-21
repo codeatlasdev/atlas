@@ -1,0 +1,22 @@
+{
+	"mobile_agents_chat_chat_app_bar_subagent": "{agent} · subagente",
+	"mobile_agents_chat_chat_composer_agent_asked_something_its": "O agente fez uma pergunta no terminal",
+	"mobile_agents_chat_chat_composer_agent_cannot_take_message": "O agente não pode receber mensagens agora",
+	"mobile_agents_chat_chat_composer_answer_request_above_first": "Responda ao pedido acima primeiro",
+	"mobile_agents_chat_chat_composer_commands": "Comandos",
+	"mobile_agents_chat_chat_composer_message_main_about": "Mensagem ao agente principal sobre {subLabel}",
+	"mobile_agents_chat_chat_composer_send_message": "Enviar mensagem",
+	"mobile_agents_chat_chat_composer_steer": "Orientar",
+	"mobile_agents_chat_chat_composer_steer_agent": "Orientar o agente…",
+	"mobile_agents_chat_chat_composer_steer_main_about": "Orientar o agente principal sobre {subLabel}…",
+	"mobile_agents_chat_chat_composer_working_tap_stop_interrupt": "Trabalhando… toque em parar para interromper",
+	"mobile_agents_chat_command_sheet_compact_context": "Compactar o contexto",
+	"mobile_agents_chat_command_sheet_export_session": "Exportar a sessão",
+	"mobile_agents_chat_command_sheet_set_goal_agent": "Definir uma meta para o agente",
+	"mobile_agents_chat_command_sheet_start_new_session": "Iniciar uma nova sessão",
+	"mobile_agents_chat_open_agent_terminal_agent_has_no_open": "Este agente não tem terminal aberto",
+	"mobile_agents_chat_open_agent_terminal_could_not_list": "Não foi possível listar os terminais",
+	"mobile_agents_chat_thread_list_nothing_here_yet": "Nada por aqui ainda",
+	"mobile_agents_chat_thread_list_older_messages_not_shown": "mensagens antigas ocultas",
+	"mobile_agents_chat_thread_list_what_agent_does_shows": "O que este agente faz aparece aqui."
+}

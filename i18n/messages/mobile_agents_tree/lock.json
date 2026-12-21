@@ -1,0 +1,16 @@
+{
+  "pt-BR": {
+    "mobile_agents_tree_jobs_waiting": "3e5fb40b7b4f",
+    "mobile_agents_tree_now_strip_finished": "1d299617f7c8",
+    "mobile_agents_tree_now_strip_stopped": "f4a4aa0438cc",
+    "mobile_agents_tree_now_strip_waiting_start": "9284c7312f2a",
+    "mobile_agents_tree_status_done": "58bf5b5478e5",
+    "mobile_agents_tree_status_failed": "33d04bd775e7",
+    "mobile_agents_tree_status_idle": "7d124c1a7f40",
+    "mobile_agents_tree_status_queued": "2c0a83f10ab5",
+    "mobile_agents_tree_status_running": "79d116a0c160",
+    "mobile_agents_tree_status_stopped": "15b0fb141b76",
+    "mobile_agents_tree_thinking": "6b3d668827c1",
+    "mobile_agents_tree_tools": "4cc75b52e052"
+  }
+}

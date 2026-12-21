@@ -77,7 +77,10 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
   Future<void> _submit() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = 'Name is required.');
+      setState(
+        () => _error =
+            context.l10n.mobile_crew_new_new_crewmate_sheet_name_required,
+      );
       return;
     }
     final mode = _mode(ref.read(crewSettingsProvider(_device)).value);
@@ -134,7 +137,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Recruit a crewmate',
+            context.l10n.mobile_crew_list_crew_deck_recruit_crewmate,
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: Space.xl),
@@ -142,7 +145,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
           // Device picker (only when more than one device).
           if (widget.devices.length > 1) ...[
             Text(
-              'Computer',
+              context.l10n.mobile_crew_new_computer,
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.muted),
             ),
@@ -165,9 +168,11 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
           // Name field.
           TextField(
             controller: _nameCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              hintText: 'e.g. Release crewmate',
+            decoration: InputDecoration(
+              labelText: context.l10n.mobile_crew_new_new_crewmate_sheet_name,
+              hintText: context
+                  .l10n
+                  .mobile_crew_new_new_crewmate_sheet_e_g_release_crewmate,
             ),
             textCapitalization: TextCapitalization.sentences,
           ),
@@ -176,9 +181,11 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
           // Role field.
           TextField(
             controller: _roleCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Role',
-              hintText: 'Describe what this crewmate does…',
+            decoration: InputDecoration(
+              labelText: context.l10n.mobile_crew_invite_role_label,
+              hintText: context
+                  .l10n
+                  .mobile_crew_new_new_crewmate_sheet_describe_what_crewmate_does,
             ),
             minLines: 2,
             maxLines: 4,
@@ -188,7 +195,7 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
 
           // Agent picker.
           Text(
-            'Agent',
+            context.l10n.mobile_ui_agent_logo_agent,
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: c.muted),
           ),
@@ -239,7 +246,11 @@ class _NewCrewmateSheetState extends ConsumerState<NewCrewmateSheet> {
                     height: Space.lg,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Create crewmate'),
+                : Text(
+                    context
+                        .l10n
+                        .mobile_crew_new_new_crewmate_sheet_create_crewmate,
+                  ),
           ),
         ],
       ),

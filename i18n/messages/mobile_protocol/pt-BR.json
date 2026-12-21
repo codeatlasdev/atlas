@@ -1,0 +1,10 @@
+{
+	"mobile_protocol_agent_tree_failed": "{failed} com falha",
+	"mobile_protocol_pty_open_couldn_t_open_terminal": "Não foi possível abrir um terminal: {why}",
+	"mobile_protocol_pty_open_phone_may_not_open": "Este celular não pode abrir terminais. Permita no computador (Celulares pareados).",
+	"mobile_protocol_version_run_atlas_update_then": "Rode `atlas update` em {deviceName} e tente novamente (ele usa o protocolo {hostProto} e este app precisa do protocolo {kMinHostProto}).",
+	"mobile_protocol_version_update_atlas_device": "Atualizar o Atlas em {deviceName}",
+	"mobile_protocol_version_update_atlas_device_cmd": "Atualizar o Atlas em {deviceName}: `atlas update`",
+	"mobile_protocol_version_update_atlas_mobile": "Atualizar o Atlas Mobile",
+	"mobile_protocol_version_update_atlas_mobile_from": "Atualize o Atlas Mobile pela loja e tente novamente ({deviceName} precisa do protocolo {hostProto} e este app usa o protocolo {appProto})."
+}

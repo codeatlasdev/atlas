@@ -1,0 +1,19 @@
+{
+	"mobile_app_computer_refused": "Said when a computer refuses a request without giving a reason",
+	"mobile_app_connection_closed": "Said when the link to a computer closes while a request is waiting",
+	"mobile_app_crew_sent_no_records": "Said when the crew server's knowledge list has no records field",
+	"mobile_app_dev_build_suffix": "Added after the version in Settings > About on a development build of the app",
+	"mobile_app_did_not_answer": "Said when a computer does not answer a request in time",
+	"mobile_app_invite_made_no_link": "Said when renewing an invite returns no link",
+	"mobile_app_list_and": "Joins names in a sentence: head is the earlier ones separated by commas, last the final one",
+	"mobile_app_logs": "Shared word: text used in several screens (first: service_card)",
+	"mobile_app_main_2": "Shared word: text returned or tabled used in several screens (first: agent_detail)",
+	"mobile_app_memory": "Shared word: label used in several screens (first: crewmate_profile_screen)",
+	"mobile_app_open_settings": "Shared word: text used in several screens (first: permission_ui)",
+	"mobile_app_refresh": "Shared word: tooltip used in several screens (first: crew_audit_screen)",
+	"mobile_app_server_refused": "Said when a crew server refuses a request without giving a reason",
+	"mobile_app_settings": "Shared word: text returned or tabled used in several screens (first: crew_ops_models)",
+	"mobile_app_terminal": "Shared word: text returned or tabled used in several screens (first: pty_open)",
+	"mobile_app_unknown_reason": "Reason shown when a computer refuses without saying why",
+	"mobile_app_usage": "Shared word: text returned or tabled used in several screens (first: agent_detail)"
+}

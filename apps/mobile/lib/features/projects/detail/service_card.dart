@@ -89,7 +89,12 @@ class ServiceCard extends StatelessWidget {
           ),
           const SizedBox(height: Space.xs),
           Text(
-            svc.up ? '${svc.memMb.round()} MB · ${svc.cpu.round()}%' : '—',
+            svc.up
+                ? context.l10n.mobile_projects_service_card_mb(
+                    svc.memMb.round(),
+                    svc.cpu.round(),
+                  )
+                : '—',
             style: Theme.of(context).textTheme.labelSmall!.copyWith(
               color: c.muted,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -160,10 +165,18 @@ class ServiceSheet extends StatelessWidget {
                     mono: true,
                     onTap: () {
                       Clipboard.setData(
+                        // i18n-ignore: protocol, path or URL text, not prose
                         ClipboardData(text: 'http://localhost:${svc.port}'),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('localhost:${svc.port} copied')),
+                        SnackBar(
+                          content: Text(
+                            context.l10n
+                                .mobile_projects_service_card_localhost_copied(
+                                  svc.port!,
+                                ),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -211,8 +224,16 @@ class ServiceSheet extends StatelessWidget {
               ),
               const SizedBox(height: Space.xs),
               Text(
-                '${svc.memMb.round()} MB · ${svc.cpu.round()}% CPU'
-                '${svc.restarts > 0 ? ' · ${svc.restarts} restarts' : ''}',
+                context.l10n.mobile_projects_service_card_usage(
+                      svc.memMb.round(),
+                      svc.cpu.round(),
+                    ) +
+                    (svc.restarts > 0
+                        ? context.l10n
+                              .mobile_projects_service_card_restarts_suffix(
+                                svc.restarts,
+                              )
+                        : ''),
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: c.muted),
               ),
@@ -241,7 +262,9 @@ class ServiceSheet extends StatelessWidget {
             if (svc.dependsOn.isNotEmpty) ...[
               const SizedBox(height: Space.sm),
               Text(
-                'Needs ${svc.dependsOn.join(', ')}',
+                context.l10n.mobile_projects_service_card_needs(
+                  svc.dependsOn.join(', '),
+                ),
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: c.muted),
               ),
@@ -255,18 +278,20 @@ class ServiceSheet extends StatelessWidget {
                   FilledButton.icon(
                     onPressed: () => run('restart'),
                     icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Restart'),
+                    label: Text(
+                      context.l10n.mobile_projects_service_card_restart,
+                    ),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => run('stop'),
                     icon: const Icon(Icons.stop_rounded, size: 18),
-                    label: const Text('Stop'),
+                    label: Text(context.l10n.mobile_projects_stack_stop),
                   ),
                 ] else
                   FilledButton.icon(
                     onPressed: () => run('start'),
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: const Text('Start'),
+                    label: Text(context.l10n.mobile_projects_header_start),
                   ),
                 OutlinedButton.icon(
                   onPressed: () {
@@ -274,7 +299,7 @@ class ServiceSheet extends StatelessWidget {
                     card.onLogs();
                   },
                   icon: const Icon(Icons.subject_rounded, size: 18),
-                  label: const Text('Logs'),
+                  label: Text(context.l10n.mobile_app_logs),
                 ),
               ],
             ),

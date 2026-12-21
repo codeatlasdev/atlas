@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agents_provider.dart';
 
@@ -40,7 +41,7 @@ class AgentStrip extends ConsumerWidget {
             children: [
               StatusDot(color: k, pulse: a.state == 'working', size: 6),
               Text(
-                agentStateLabel(a.state),
+                agentStateLabel(context.l10n, a.state),
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: k, fontWeight: FontWeight.w700),
               ),

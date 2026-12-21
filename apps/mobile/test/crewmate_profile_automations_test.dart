@@ -13,6 +13,8 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
+import 'package:atlas_mobile/features/crew/chat/glass.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 
 // Golden screenshots: CrewmateProfileScreen with 2 automations, and the editor sheet.
@@ -260,4 +262,117 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await _settle(t);
   });
+
+  // At the largest text size the profile's text scrolls up under the floating back button, and the status bar (clock, battery)
+  // sat over the words: the header needs a ground of its own from the top of the screen, like the chat's.
+  testWidgets(
+    'the profile scrolls under a header ground, never under the clock',
+    (t) async {
+      final view = t.view;
+      view.physicalSize = const Size(393, 852);
+      view.devicePixelRatio = 1;
+      view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+      t.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(() {
+        view.resetPhysicalSize();
+        view.resetDevicePixelRatio();
+        view.resetPadding();
+        view.resetViewPadding();
+        t.platformDispatcher.clearAllTestValues();
+      });
+      final transport = _CrewmateTransport(_crewmateListWith2Triggers);
+      await t.pumpWidget(
+        _wrap(
+          CrewmateProfileScreen(device: _device, crewmateId: _crewmateId),
+          transport,
+        ),
+      );
+      await _settle(t);
+
+      final list = find.byType(ListView);
+      await t.drag(list, const Offset(0, -420));
+      await t.pump(const Duration(milliseconds: 300));
+
+      final ground = find.byKey(const ValueKey('chat-header-background'));
+      expect(ground, findsOneWidget);
+      final r = t.getRect(ground);
+      expect(r.top, 0, reason: 'the ground starts at the top of the screen');
+      expect(r.width, 393);
+      // The status bar (59) and the back button row (2 + 48) are inside it.
+      expect(r.bottom, greaterThanOrEqualTo(59 + 50));
+      // Words really are scrolled into that band, so the check means something.
+      final under = [
+        for (final e in find.byType(Text).evaluate())
+          if (t.getRect(find.byWidget(e.widget)).top < r.bottom &&
+              t.getRect(find.byWidget(e.widget)).bottom > 0)
+            e.widget,
+      ];
+      expect(under, isNotEmpty, reason: 'text is under the header');
+      // The ground is painted above the list (a later child of the same stack), nearly opaque and blurred behind.
+      final stack = find.ancestor(of: list, matching: find.byType(Stack)).first;
+      final kids = t.widget<Stack>(stack).children;
+      final listAt = kids.indexWhere((w) => w is ListView);
+      final groundAt = kids.indexWhere(
+        (w) => w is Positioned && w.child is GlassHeaderGround,
+      );
+      expect(groundAt, greaterThan(listAt));
+      final box = t.widget<DecoratedBox>(
+        find.descendant(of: ground, matching: find.byType(DecoratedBox)).first,
+      );
+      expect(
+        (box.decoration as BoxDecoration).color!.a,
+        greaterThanOrEqualTo(.85),
+      );
+      expect(
+        find.descendant(of: ground, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+
+      await t.pumpWidget(const SizedBox());
+      await _settle(t);
+      await transport.close();
+    },
+  );
+
+  // The Permission mode row has the label and the mode badge; at the largest text size the label took half the row and
+  // broke inside its words ("perm" / "issão"). The badge goes under the label when they do not fit.
+  testWidgets(
+    'the permission mode badge goes under its label at the largest text size',
+    (t) async {
+      final view = t.view;
+      view.physicalSize = const Size(393, 852);
+      view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(() {
+        view.resetPhysicalSize();
+        view.resetDevicePixelRatio();
+        t.platformDispatcher.clearAllTestValues();
+      });
+      final transport = _CrewmateTransport(_crewmateListEmpty);
+      await t.pumpWidget(
+        _wrap(
+          CrewmateProfileScreen(device: _device, crewmateId: _crewmateId),
+          transport,
+        ),
+      );
+      await _settle(t);
+      final label = find.text('Permission mode');
+      await t.scrollUntilVisible(
+        label,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final badge = find.byType(ModeBadge);
+      expect(
+        t.getRect(badge).top,
+        greaterThanOrEqualTo(t.getRect(label).bottom),
+        reason: 'the badge is under the label, not squeezing it',
+      );
+
+      await t.pumpWidget(const SizedBox());
+      await _settle(t);
+      await transport.close();
+    },
+  );
 }

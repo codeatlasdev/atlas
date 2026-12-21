@@ -611,6 +611,7 @@ class CrewmatePainter extends CustomPainter {
       final alpha = k < 0.2 ? k / 0.2 * 0.7 : 0.7 * (1 - (k - 0.2) / 0.8);
       final tp = TextPainter(
         text: TextSpan(
+          // i18n-ignore: illustration or code highlighting, not app text
           text: 'z',
           style: TextStyle(
             fontSize: s,

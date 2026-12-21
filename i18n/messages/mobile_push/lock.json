@@ -1,0 +1,22 @@
+{
+  "pt-BR": {
+    "mobile_push_provider_notifications": "05568b64f0be",
+    "mobile_push_provider_notifications_off": "920056ad7832",
+    "mobile_push_registration_computer_could_not_asked": "1d8c02af303a",
+    "mobile_push_registration_computer_did_not_answer": "5a371c82f3ea",
+    "mobile_push_registration_computer_refused_info": "d2c58153a8b1",
+    "mobile_push_registration_computer_refused_registration": "a5fc92969a7f",
+    "mobile_push_registration_computer_too_old_send": "3dba5f3af891",
+    "mobile_push_registration_registering_computer_failed": "bdeae270a8a3",
+    "mobile_push_relay_push_relay_answered_http": "7d4026ca129f",
+    "mobile_push_relay_push_relay_could_not": "1373a8875bc1",
+    "mobile_push_relay_push_relay_could_not_2": "18f22e234f29",
+    "mobile_push_relay_push_relay_did_not": "fc20e06fc905",
+    "mobile_push_relay_push_relay_down_http": "26f8266d13fb",
+    "mobile_push_relay_push_relay_refused_phone": "235bfc74d49b",
+    "mobile_push_relay_push_relay_says_too": "7e9858c55d75",
+    "mobile_push_relay_push_relay_sent_unexpected": "d87fd567f0f6",
+    "mobile_push_tap_agent_has_finished": "6058150171bc",
+    "mobile_push_tap_not_reachable": "484b935e78f6"
+  }
+}

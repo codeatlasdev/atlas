@@ -48,10 +48,10 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
     final audit = ref.watch(auditProvider(scope));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Audit'),
+        title: Text(context.l10n.mobile_crew_audit_screen_audit),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.mobile_app_refresh,
             icon: const Icon(Icons.refresh_rounded),
             onPressed: () => ref.invalidate(auditProvider(scope)),
           ),
@@ -59,7 +59,7 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
       ),
       body: AsyncView(
         value: audit,
-        errorTitle: "Couldn't read the audit",
+        errorTitle: context.l10n.mobile_crew_audit_screen_couldn_t_read_audit,
         onRetry: () => ref.invalidate(auditProvider(scope)),
         data: (entries) {
           final shown = filterAudit(entries, _group);
@@ -76,8 +76,13 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
               _ChainBanner(scope: scope),
               Text(
                 widget.crewmateId == null
-                    ? '${widget.title}: every change to the crew.'
-                    : '${widget.title}: everything it ran or asked to run.',
+                    ? context.l10n.mobile_crew_audit_screen_every_change_crew(
+                        widget.title,
+                      )
+                    : context.l10n
+                          .mobile_crew_audit_screen_everything_ran_asked_run(
+                            widget.title,
+                          ),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted),
               ),
@@ -94,8 +99,13 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
                   padding: const EdgeInsets.symmetric(vertical: Space.xxl),
                   child: Text(
                     _group == null
-                        ? 'Nothing recorded yet.'
-                        : 'Nothing recorded under ${_group!.label}.',
+                        ? context
+                              .l10n
+                              .mobile_crew_audit_screen_nothing_recorded_yet
+                        : context.l10n
+                              .mobile_crew_audit_screen_nothing_recorded_under(
+                                _group!.labelIn(context.l10n),
+                              ),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: c.muted),
                   ),
@@ -133,7 +143,7 @@ class _Filters extends StatelessWidget {
       child: Row(
         children: [
           AtlasChip(
-            'All',
+            context.l10n.mobile_crew_audit_screen_all,
             tone: c.accent,
             outlined: true,
             selected: value == null,
@@ -142,7 +152,7 @@ class _Filters extends StatelessWidget {
           for (final g in AuditGroup.values) ...[
             const SizedBox(width: Space.sm),
             AtlasChip(
-              g.label,
+              g.labelIn(context.l10n),
               tone: c.accent,
               outlined: true,
               selected: value == g,
@@ -235,11 +245,14 @@ class _EntrySheet extends StatelessWidget {
             children: [
               TextButton.icon(
                 icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy'),
+                label: Text(context.l10n.common_action_copy),
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: entry.copyText));
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('Copied')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(context.l10n.mobile_crew_invite_copied),
+                    ),
+                  );
                 },
               ),
             ],

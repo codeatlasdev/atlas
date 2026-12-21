@@ -36,14 +36,18 @@ class CrewmateRow extends StatelessWidget {
     final c = AtlasColors.of(context);
     final crewmate = entry.crewmate;
     final state = CrewState.of(crewmate.state, online: entry.online);
-    final when = crewTimeAgo(crewmate.last?.ts ?? 0, DateTime.now());
+    final when = crewTimeAgo(
+      context.l10n,
+      crewmate.last?.ts ?? 0,
+      DateTime.now(),
+    );
     final (preview, previewColor) = switch (state) {
       CrewState.working => ('working…', c.accent),
       CrewState.needsYou when crewmate.pendingApproval != null => (
-        'waiting for your approval',
+        context.l10n.mobile_crew_list_crewmate_row_waiting_approval,
         c.warning,
       ),
-      CrewState.needsYou => ('needs you', c.warning),
+      CrewState.needsYou => (context.l10n.mobile_crew_run_needs_you, c.warning),
       // A state a newer crew server added reads as idle everywhere else; here it says why it looks so.
       _ when !crewmate.stateKnown => (
         context.l10n.mobile_crew_unknown_update,

@@ -7,6 +7,8 @@ import 'bar_chart.dart';
 import 'markdown_renderer.dart';
 import 'numeric_column.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 class MarkdownTable extends StatefulWidget {
   const MarkdownTable({
     super.key,
@@ -204,7 +206,9 @@ class _ChartToggle extends StatelessWidget {
     return Semantics(
       button: true,
       selected: on,
-      label: on ? 'Hide chart' : 'Show chart',
+      label: on
+          ? context.l10n.mobile_markdown_table_hide_chart
+          : context.l10n.mobile_markdown_table_show_chart,
       child: InkWell(
         key: const ValueKey('atlas-md-chart-toggle'),
         borderRadius: BorderRadius.circular(Space.radiusSm),
@@ -220,7 +224,9 @@ class _ChartToggle extends StatelessWidget {
               Icon(Icons.bar_chart_rounded, size: 16, color: color),
               const SizedBox(width: Space.sm),
               Text(
-                on ? 'Hide chart' : 'Chart',
+                on
+                    ? context.l10n.mobile_markdown_table_hide_chart
+                    : context.l10n.mobile_markdown_table_chart,
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: color),
               ),

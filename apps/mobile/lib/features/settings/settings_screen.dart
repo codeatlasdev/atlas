@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/grouped_list.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart';
 
@@ -30,22 +31,25 @@ class SettingsScreen extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Forget ${friendlyDeviceName(device.name)}?'),
-        content: const Text(
-          'This phone stops connecting to it. Pair again with a new code to undo. '
-          'To cut a phone off for good, use Revoke in Atlas Desktop → Settings → Mobile.',
+        title: Text(
+          context.l10n.mobile_settings_screen_forget(
+            friendlyDeviceName(device.name),
+          ),
+        ),
+        content: Text(
+          context.l10n.mobile_settings_screen_phone_stops_connecting_pair,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(context.l10n.common_action_cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AtlasColors.of(ctx).error,
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Forget'),
+            child: Text(context.l10n.mobile_settings_screen_forget_2),
           ),
         ],
       ),
@@ -74,15 +78,17 @@ class SettingsScreen extends ConsumerWidget {
             bottom: Space.xxl + kFloatingBarScrollPad,
           ),
           children: [
-            const TabTitle('Settings'),
+            TabTitle(context.l10n.mobile_app_settings),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.lg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   RowGroup(
-                    title: 'Computers',
-                    footer: 'This phone talks to each computer directly, end-to-end encrypted.',
+                    title: context.l10n.mobile_ui_floating_tab_bar_computers,
+                    footer: context
+                        .l10n
+                        .mobile_settings_screen_phone_talks_each_computer,
                     children: [
                       if (loading) const _ComputerRowPlaceholder(),
                       for (final d in devices)
@@ -99,9 +105,15 @@ class SettingsScreen extends ConsumerWidget {
                         // While storage answers the room of one computer is held, so this already reads as the row
                         // after it: a title that changed (and could wrap differently) would move what is below.
                         title: devices.isEmpty && !loading
-                            ? 'Pair a computer'
-                            : 'Pair another computer',
-                        subtitle: 'Atlas Desktop → Settings → Mobile',
+                            ? context
+                                  .l10n
+                                  .mobile_pairing_pair_screen_pair_computer
+                            : context
+                                  .l10n
+                                  .mobile_settings_screen_pair_another_computer,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_atlas_desktop_settings_mobile,
                         onTap: () => context.push('/pair'),
                       ),
                     ],
@@ -112,51 +124,69 @@ class SettingsScreen extends ConsumerWidget {
                   // jump (Reduce motion: one step).
                   const _ThisPhone(),
                   RowGroup(
-                    title: 'Help',
+                    title: context.l10n.mobile_settings_screen_help,
                     children: [
                       GroupRow(
                         icon: Icons.menu_book_outlined,
-                        title: 'Atlas Mobile guide',
-                        subtitle: 'Pairing, agents, approvals, the crew',
+                        title: context
+                            .l10n
+                            .mobile_settings_screen_atlas_mobile_guide,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_pairing_agents_approvals_crew,
                         kind: RowKind.external,
                         onTap: () => openLink(AtlasLinks.pairing),
                       ),
                       GroupRow(
                         icon: Icons.vpn_lock_outlined,
-                        title: 'Pairing fails on a VPN',
-                        subtitle: 'WARP, Tailscale and other tunnels',
+                        title: context
+                            .l10n
+                            .mobile_settings_screen_pairing_fails_vpn,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_warp_tailscale_other_tunnels,
                         kind: RowKind.external,
                         onTap: () => openLink(AtlasLinks.pairingBehindVpn),
                       ),
                       GroupRow(
                         icon: Icons.dns_outlined,
-                        title: 'Set up Atlas Crew',
-                        subtitle: 'Agents that run on your own server',
+                        title: context
+                            .l10n
+                            .mobile_settings_screen_set_up_atlas_crew,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_agents_run_own_server,
                         kind: RowKind.external,
                         onTap: () => openLink(AtlasLinks.crewSetup),
                       ),
                     ],
                   ),
                   RowGroup(
-                    title: 'About',
+                    title: context.l10n.mobile_settings_screen_about,
                     children: [
                       GroupRow(
                         icon: Icons.info_outline_rounded,
+                        // i18n-ignore: product or engine name
                         title: 'Atlas Mobile',
                         subtitle: version ?? '…',
                         kind: RowKind.info,
                       ),
                       GroupRow(
                         icon: Icons.privacy_tip_outlined,
-                        title: 'Privacy policy',
-                        subtitle: 'No account, no tracking',
+                        title:
+                            context.l10n.mobile_settings_screen_privacy_policy,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_no_account_no_tracking,
                         kind: RowKind.external,
                         onTap: () => openLink(AtlasLinks.privacy),
                       ),
                       GroupRow(
                         icon: Icons.code_rounded,
-                        title: 'Source code',
-                        subtitle: 'Open source, MIT or Apache-2.0',
+                        title: context.l10n.mobile_settings_screen_source_code,
+                        subtitle: context
+                            .l10n
+                            .mobile_settings_screen_open_source_mit_apache,
                         kind: RowKind.external,
                         onTap: () => openLink(AtlasLinks.source),
                       ),
@@ -201,7 +231,10 @@ class _ThisPhone extends ConsumerWidget {
       child: MotionSize(
         child: rows.isEmpty
             ? const SizedBox(width: double.infinity)
-            : RowGroup(title: 'This phone', children: rows),
+            : RowGroup(
+                title: context.l10n.mobile_settings_screen_phone,
+                children: rows,
+              ),
       ),
     );
   }
@@ -227,49 +260,67 @@ class _PermissionRow extends ConsumerWidget {
         on
             ? Icons.notifications_active_outlined
             : Icons.notifications_off_outlined,
-        'Notifications',
+        context.l10n.mobile_settings_screen_notifications,
       ),
-      AtlasPermission.camera => (Icons.photo_camera_outlined, 'Camera'),
-      _ => (Icons.wifi_rounded, 'Local network'),
+      AtlasPermission.camera => (
+        Icons.photo_camera_outlined,
+        context.l10n.mobile_settings_screen_camera,
+      ),
+      _ => (
+        Icons.wifi_rounded,
+        context.l10n.mobile_settings_screen_local_network,
+      ),
     };
     // Local Network cannot be read on iOS: "granted" only means the person was asked.
     final asked = permission == AtlasPermission.localNetwork && on;
     final subtitle = switch ((permission, state)) {
-      (AtlasPermission.notifications, PermissionState.granted) => push ?? 'On',
-      (AtlasPermission.camera, PermissionState.granted) => 'On',
-      (AtlasPermission.localNetwork, PermissionState.granted) => 'Direct on Wi-Fi, if you allowed it. If you chose Don\'t Allow, Atlas uses the relay.',
-      (AtlasPermission.notifications, PermissionState.notAsked) => 'Not asked yet. Approvals and finished agents reach you when Atlas is closed.',
+      (AtlasPermission.notifications, PermissionState.granted) =>
+        push ?? context.l10n.mobile_crew_profile_profile_rows_on,
+      (AtlasPermission.camera, PermissionState.granted) =>
+        context.l10n.mobile_crew_profile_profile_rows_on,
+      (AtlasPermission.localNetwork, PermissionState.granted) =>
+        context.l10n.mobile_settings_screen_direct_wi_fi_if,
+      (AtlasPermission.notifications, PermissionState.notAsked) =>
+        context.l10n.mobile_settings_screen_not_asked_yet_approvals,
       (AtlasPermission.camera, PermissionState.notAsked) =>
-        'Not asked yet. Used to scan the pairing code and take photos.',
+        context.l10n.mobile_settings_screen_not_asked_yet_used,
       (AtlasPermission.localNetwork, PermissionState.notAsked) =>
-        'Not asked yet. Atlas uses the relay until you allow it.',
-      (AtlasPermission.notifications, PermissionState.blocked) => 'Off. Approvals and finished agents will not reach you while Atlas is closed.',
+        context.l10n.mobile_settings_screen_not_asked_yet_atlas,
+      (AtlasPermission.notifications, PermissionState.blocked) =>
+        context.l10n.mobile_settings_screen_off_approvals_finished_agents,
       (AtlasPermission.camera, PermissionState.blocked) =>
-        'Off. Atlas cannot scan the pairing code or take photos.',
+        context.l10n.mobile_settings_screen_off_atlas_cannot_scan,
       (_, PermissionState.blocked) =>
-        'Off. Atlas uses the relay instead of Wi-Fi.',
-      _ => 'Restricted on this phone',
+        context.l10n.mobile_settings_screen_off_atlas_uses_relay,
+      _ => context.l10n.mobile_permissions_permission_ui_restricted_phone,
     };
     final String? action = switch (state) {
       PermissionState.notAsked =>
-        permission == AtlasPermission.notifications ? 'Turn on' : 'Allow',
-      PermissionState.blocked => 'Open Settings',
-      PermissionState.granted when asked => 'Open Settings',
+        permission == AtlasPermission.notifications
+            ? context.l10n.mobile_settings_screen_turn_on
+            : context.l10n.mobile_crew_delegation_allow,
+      PermissionState.blocked => context.l10n.mobile_app_open_settings,
+      PermissionState.granted when asked =>
+        context.l10n.mobile_app_open_settings,
       _ => null,
     };
+    final button = action == null
+        ? null
+        : TextButton(
+            onPressed: state == PermissionState.notAsked
+                ? () => askPermission(context, ref, permission)
+                : ref.read(permissionsProvider).openSettings,
+            child: Text(action),
+          );
+    // At a large text size the button is wider than the row: it goes under the words, not beside them.
+    final large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.5;
     return GroupRow(
       icon: icon,
       title: title,
       subtitle: subtitle,
       kind: RowKind.info,
-      trailing: action == null
-          ? null
-          : TextButton(
-              onPressed: state == PermissionState.notAsked
-                  ? () => askPermission(context, ref, permission)
-                  : ref.read(permissionsProvider).openSettings,
-              child: Text(action),
-            ),
+      trailing: large ? null : button,
+      below: large ? button : null,
     );
   }
 }
@@ -289,11 +340,13 @@ class _ComputerRow extends ConsumerWidget {
     final online = conn.value != null;
     final info = online ? ref.watch(hostInfoProvider(device)).value : null;
     final (dot, status) = online
-        ? (c.success, 'Connected')
+        ? (c.success, context.l10n.mobile_home_header_connected)
         : conn.isLoading
-        ? (c.warning, 'Connecting…')
-        : (c.faint, 'Offline');
-    final version = info == null ? null : 'Atlas ${info.version}';
+        ? (c.warning, context.l10n.mobile_home_header_connecting)
+        : (c.faint, context.l10n.mobile_settings_screen_offline);
+    final version = info == null
+        ? null
+        : context.l10n.mobile_settings_screen_atlas(info.version);
     return Column(
       children: [
         GroupRow(
@@ -303,14 +356,16 @@ class _ComputerRow extends ConsumerWidget {
           status: dot,
           kind: RowKind.info,
           trailing: PopupMenuButton<String>(
-            tooltip: 'More',
+            tooltip: context.l10n.mobile_settings_screen_more,
             icon: Icon(Icons.more_horiz_rounded, color: c.muted),
             onSelected: (_) => onForget(),
             itemBuilder: (_) => [
               PopupMenuItem(
                 value: 'forget',
                 child: Text(
-                  demo ? 'Leave demo' : 'Forget this computer',
+                  demo
+                      ? context.l10n.mobile_settings_screen_leave_demo
+                      : context.l10n.mobile_settings_screen_forget_computer,
                   style: TextStyle(color: c.error),
                 ),
               ),
@@ -326,8 +381,12 @@ class _ComputerRow extends ConsumerWidget {
           ),
           GroupRow(
             icon: Icons.system_update_alt_rounded,
-            title: 'Atlas ${info.offered} is available',
-            subtitle: 'On ${friendlyDeviceName(device.name)}',
+            title: context.l10n.mobile_settings_screen_atlas_available(
+              info.offered!,
+            ),
+            subtitle: context.l10n.mobile_settings_screen_on(
+              friendlyDeviceName(device.name),
+            ),
             kind: RowKind.info,
           ),
         ],

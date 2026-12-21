@@ -1,0 +1,79 @@
+{
+	"mobile_agents_hub_agent_detail_active": "{value} ativos",
+	"mobile_agents_hub_agent_detail_agent_gone": "Este agente não existe mais",
+	"mobile_agents_hub_agent_detail_back": "Voltar para {label}",
+	"mobile_agents_hub_agent_detail_back_main": "Voltar ao agente principal",
+	"mobile_agents_hub_agent_detail_children": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum subagente",
+				"countExact=*, countPlural=one": "{count} subagente",
+				"countExact=*, countPlural=*": "{count} subagentes"
+			}
+		}
+	],
+	"mobile_agents_hub_agent_detail_current": "Atual",
+	"mobile_agents_hub_agent_detail_lineage": "Hierarquia",
+	"mobile_agents_hub_agent_detail_message_main_about": "Mensagem ao agente principal sobre {label}",
+	"mobile_agents_hub_agent_detail_open_conversation": "Abrir conversa",
+	"mobile_agents_hub_agent_detail_recent_activity": "Atividade recente",
+	"mobile_agents_hub_agent_detail_report": "Relatório",
+	"mobile_agents_hub_agent_detail_req": [
+		{
+			"declarations": [
+				"input requests",
+				"local requestsExact = requests",
+				"local requestsPlural = requests: plural"
+			],
+			"selectors": [
+				"requestsExact",
+				"requestsPlural"
+			],
+			"match": {
+				"requestsExact=0, requestsPlural=*": "Nenhuma requisição",
+				"requestsExact=*, requestsPlural=one": "{requests} requisição",
+				"requestsExact=*, requestsPlural=*": "{requests} requisições"
+			}
+		}
+	],
+	"mobile_agents_hub_agent_detail_spawned_by": "iniciado por",
+	"mobile_agents_hub_agent_detail_task": "Tarefa",
+	"mobile_agents_hub_agent_detail_todos": "Tarefas a fazer",
+	"mobile_agents_hub_agent_detail_todos_done": "{done}/{total} concluídos",
+	"mobile_agents_hub_agent_detail_tok": "{value} tokens",
+	"mobile_agents_hub_agent_detail_tools": [
+		{
+			"declarations": [
+				"input toolCount",
+				"local toolCountExact = toolCount",
+				"local toolCountPlural = toolCount: plural"
+			],
+			"selectors": [
+				"toolCountExact",
+				"toolCountPlural"
+			],
+			"match": {
+				"toolCountExact=0, toolCountPlural=*": "Nenhuma ferramenta",
+				"toolCountExact=*, toolCountPlural=one": "{toolCount} ferramenta",
+				"toolCountExact=*, toolCountPlural=*": "{toolCount} ferramentas"
+			}
+		}
+	],
+	"mobile_agents_hub_context_bar_context": "contexto {value}/{value2} ({pct}%)",
+	"mobile_agents_hub_hub_header_all": "Todos {length}",
+	"mobile_agents_hub_hub_header_by_parent": "Por agente pai",
+	"mobile_agents_hub_hub_header_done": "Concluídos {value}",
+	"mobile_agents_hub_hub_header_failed": "Com falha {value}",
+	"mobile_agents_hub_hub_header_flat": "Lista",
+	"mobile_agents_hub_hub_header_running": "Em execução {value}",
+	"mobile_agents_hub_hub_header_running_parked": "{running} em execução · {parked} em espera"
+}

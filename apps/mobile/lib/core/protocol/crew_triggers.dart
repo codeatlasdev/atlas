@@ -248,6 +248,7 @@ enum MissedPolicy {
   catchUp;
 
   String get wire => switch (this) {
+    // i18n-ignore: the wire value of the policy
     MissedPolicy.skip => 'skip',
     MissedPolicy.runOnce => 'run_once',
     MissedPolicy.catchUp => 'catch_up',

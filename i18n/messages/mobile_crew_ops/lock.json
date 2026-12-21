@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "mobile_crew_ops_crew_resources_screen_mb": "4b236a1993df",
+    "mobile_crew_ops_crewmate_usage_screen_couldn_t_read_usage": "9ff41ee63a9d",
+    "mobile_crew_ops_crewmate_usage_screen_engine_limits": "914f34d80d6b",
+    "mobile_crew_ops_crewmate_usage_screen_no_usage_recorded_yet": "a63850073dfd",
+    "mobile_crew_ops_crewmate_usage_screen_reported_cost_30_days": "62029134c143",
+    "mobile_crew_ops_crewmate_usage_screen_today": "5397d8be1e29",
+    "mobile_crew_ops_crewmate_usage_screen_tokens_input_output_its": "e6932eea9d56",
+    "mobile_crew_ops_crewmate_usage_screen_tokens_per_day_last": "56723f584998",
+    "mobile_crew_ops_engine_signin_couldn_t_open_sign": "90ccc5669761",
+    "mobile_crew_ops_engine_signin_phone_may_not_start": "2f42a6347027",
+    "mobile_crew_ops_engine_signin_terminal_title": "ac8a07dc023c",
+    "mobile_crew_ops_routines_section_add_routine": "1f9e6d4c853e",
+    "mobile_crew_ops_routines_section_cron": "19331e5f81d6",
+    "mobile_crew_ops_routines_section_cron_has_five_fields": "f60b52972bc3",
+    "mobile_crew_ops_routines_section_edit_routine": "dbce847b023b",
+    "mobile_crew_ops_routines_section_new_routine": "b12862d4baa3",
+    "mobile_crew_ops_routines_section_not_running": "5dab549604ff",
+    "mobile_crew_ops_routines_section_remove_routine": "2488d9ba3a27",
+    "mobile_crew_ops_routines_section_routine_gives_prompt_run": "700c5ec829d2",
+    "mobile_crew_ops_routines_section_routines": "4621ee67f722",
+    "mobile_crew_ops_routines_section_what_should_do": "a35c6f306c46",
+    "mobile_crew_ops_routines_section_what_should_do_when": "d95d1e243a62"
+  }
+}

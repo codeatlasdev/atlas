@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/pty_open.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/projects_provider.dart';
 import 'package:atlas_mobile/features/projects/worktree.dart';
 
@@ -63,10 +64,15 @@ Future<({String? worktree, String name})?> _pickCheckout(
   if (list.length < 2 || !context.mounted) {
     return (worktree: null, name: projectName);
   }
-  final picked = await _pick<Worktree>(context, 'Where', [
-    for (final w in list)
-      (label: w.main ? 'main' : w.name, sub: w.branch, value: w),
-  ]);
+  final picked = await _pick<Worktree>(
+    context,
+    context.l10n.mobile_agents_agent_launcher_where,
+    [
+      for (final w in list)
+        // i18n-ignore: git branch name
+        (label: w.main ? 'main' : w.name, sub: w.branch, value: w),
+    ],
+  );
   if (picked == null) return null;
   return (
     worktree: picked.main ? null : picked.id,
@@ -113,13 +119,19 @@ Future<void> newTerminalOnComputer(
   if (!context.mounted) return;
   if (projects.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Add a project in Atlas first.')),
+      SnackBar(
+        content: Text(
+          context.l10n.mobile_terminal_new_terminal_add_project_atlas_first,
+        ),
+      ),
     );
     return;
   }
-  final project = await _pick<ProjectInfo>(context, 'New terminal in', [
-    for (final p in projects) (label: p.name, sub: null, value: p),
-  ]);
+  final project = await _pick<ProjectInfo>(
+    context,
+    context.l10n.mobile_terminal_new_terminal_new_terminal,
+    [for (final p in projects) (label: p.name, sub: null, value: p)],
+  );
   if (project == null || !context.mounted) return;
   await newTerminalInProject(context, ref, device, project);
 }

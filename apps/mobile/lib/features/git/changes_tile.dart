@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/git/changes_screen.dart';
 
@@ -29,9 +30,9 @@ class ChangesTile extends StatelessWidget {
           children: [
             Icon(Icons.difference_outlined, color: c.accent),
             const SizedBox(width: Space.md),
-            const Expanded(
+            Expanded(
               child: Text(
-                'Review changes',
+                context.l10n.mobile_git_changes_tile_review_changes,
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
             ),

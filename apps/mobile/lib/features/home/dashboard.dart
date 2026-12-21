@@ -225,15 +225,19 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                     ? null
                     : attention.isNotEmpty
                     ? (
-                        '${attention.length} ${attention.length == 1 ? 'needs' : 'need'} you',
+                        context.l10n.mobile_crew_list_crew_deck_need_you(
+                          attention.length,
+                        ),
                         c.warning,
                       )
                     : working > 0
                     ? (
-                        '$working ${working == 1 ? 'agent' : 'agents'} working',
+                        context.l10n.mobile_home_dashboard_agents_working(
+                          working,
+                        ),
                         c.accent,
                       )
-                    : ('All clear', c.success),
+                    : (context.l10n.mobile_home_dashboard_all_clear, c.success),
               ),
             ),
             // ── Content slivers ──────────────────────────────────────────
@@ -253,7 +257,7 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
               SliverPadding(
                 padding: const EdgeInsets.only(top: Space.sm),
                 sliver: SliverList.list(
-                  children: const [
+                  children: [
                     Padding(
                       padding: EdgeInsets.fromLTRB(
                         Space.lg,
@@ -261,7 +265,9 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                         Space.lg,
                         Space.xs,
                       ),
-                      child: SectionHeader('Projects'),
+                      child: SectionHeader(
+                        context.l10n.mobile_home_dashboard_projects,
+                      ),
                     ),
                     HomeProjectsSkeleton(),
                   ],
@@ -273,7 +279,7 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                 SliverToBoxAdapter(
                   child: OfflineStrip(
                     device: widget.device,
-                    suffix: ' · projects shown',
+                    suffix: context.l10n.mobile_home_dashboard_projects_shown,
                   ),
                 ),
               // Attention cards + integrations + section header
@@ -289,7 +295,7 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                     for (final a in missing) HomeIntegrationOff(agent: a),
                     if (missing.isNotEmpty) const SizedBox(height: Space.md),
                     SectionHeader(
-                      'Projects',
+                      context.l10n.mobile_home_dashboard_projects,
                       count: home.groups.length,
                       trailing: canOpenTerminal(widget.device)
                           ? TextButton.icon(
@@ -303,7 +309,9 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                                 Icons.terminal_rounded,
                                 size: 18,
                               ),
-                              label: const Text('New terminal'),
+                              label: Text(
+                                context.l10n.mobile_home_dashboard_new_terminal,
+                              ),
                             )
                           : null,
                     ),
@@ -323,7 +331,9 @@ class HomeDashboardState extends ConsumerState<HomeDashboard> {
                 SliverFillRemaining(
                   child: AsyncView<List<ProjectInfo>>(
                     value: projects,
-                    errorTitle: "Couldn't read the projects",
+                    errorTitle: context
+                        .l10n
+                        .mobile_home_dashboard_couldn_t_read_projects,
                     onRetry: () =>
                         ref.invalidate(projectListProvider(widget.device)),
                     data: (_) => const SizedBox.shrink(),

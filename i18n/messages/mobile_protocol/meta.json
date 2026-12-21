@@ -1,0 +1,10 @@
+{
+	"mobile_protocol_agent_tree_failed": "Text returned or tabled in agent_tree",
+	"mobile_protocol_pty_open_couldn_t_open_terminal": "Text returned or tabled in pty_open",
+	"mobile_protocol_pty_open_phone_may_not_open": "Text returned or tabled in pty_open",
+	"mobile_protocol_version_run_atlas_update_then": "Text returned or tabled in protocol_version",
+	"mobile_protocol_version_update_atlas_device": "Title of the problem when the computer's Atlas is older than this app needs",
+	"mobile_protocol_version_update_atlas_device_cmd": "One line of the crew list when the computer's Atlas is older than this app needs",
+	"mobile_protocol_version_update_atlas_mobile": "Text returned or tabled in protocol_version",
+	"mobile_protocol_version_update_atlas_mobile_from": "Text returned or tabled in protocol_version"
+}

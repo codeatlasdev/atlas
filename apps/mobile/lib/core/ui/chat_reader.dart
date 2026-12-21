@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// What happens when something arrives in a chat while the reader is above its end: one behaviour for every chat.
 ///
@@ -86,6 +87,6 @@ class NewActivityButton extends StatelessWidget {
   Widget build(BuildContext context) => FilledButton.tonalIcon(
     onPressed: onPressed,
     icon: const Icon(Icons.arrow_downward, size: 16),
-    label: const Text('New activity'),
+    label: Text(context.l10n.mobile_ui_chat_reader_new_activity),
   );
 }

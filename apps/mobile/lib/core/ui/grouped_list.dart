@@ -105,6 +105,7 @@ class GroupRow extends StatelessWidget {
     this.status,
     this.trailing,
     this.onTap,
+    this.below,
     this.kind = RowKind.navigate,
     this.tint,
     this.destructive = false,
@@ -120,6 +121,10 @@ class GroupRow extends StatelessWidget {
   /// A control at the end (a menu, a switch). It brings its own 48 dp touch area, so the row's end padding
   /// shrinks to keep its icon where a chevron would be.
   final Widget? trailing;
+
+  /// A button under the words, for one too wide to sit beside them at a large text size (a trailing widget that wide
+  /// leaves the words a sliver of width).
+  final Widget? below;
   final VoidCallback? onTap;
   final RowKind kind;
 
@@ -210,6 +215,11 @@ class GroupRow extends StatelessWidget {
                           ],
                         ),
                       ],
+                      if (below != null)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: below!,
+                        ),
                     ],
                   ),
                 ),

@@ -64,7 +64,11 @@ class ApprovalBanner extends StatelessWidget {
                 const SizedBox(width: Space.sm),
                 Expanded(
                   child: Text(
-                    'Wants to run ${approval.toolName ?? 'a tool'}',
+                    approval.toolName == null
+                        ? context.l10n.mobile_crew_approval_wants_to_run_unknown
+                        : context.l10n.mobile_crew_approval_wants_to_run(
+                            approval.toolName!,
+                          ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600),
@@ -114,11 +118,11 @@ class ApprovalBanner extends StatelessWidget {
                     ),
                   OutlinedButton(
                     onPressed: () => onAnswer(false),
-                    child: const Text('Deny'),
+                    child: Text(context.l10n.mobile_crew_approval_deny),
                   ),
                   FilledButton(
                     onPressed: input.canAllow ? () => onAnswer(true) : null,
-                    child: const Text('Allow'),
+                    child: Text(context.l10n.mobile_crew_delegation_allow),
                   ),
                 ],
               ),

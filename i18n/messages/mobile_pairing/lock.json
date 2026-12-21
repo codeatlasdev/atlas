@@ -1,0 +1,21 @@
+{
+  "pt-BR": {
+    "mobile_pairing_pair_screen_allow_camera": "ff5417250c65",
+    "mobile_pairing_pair_screen_allow_paste_link_printed": "0c72501510b0",
+    "mobile_pairing_pair_screen_atlas_reads_qr_code": "81a7c65c7d33",
+    "mobile_pairing_pair_screen_camera_scans_pairing_code": "80a2f02278b5",
+    "mobile_pairing_pair_screen_computer_atlas_desktop": "0db47b0db9c7",
+    "mobile_pairing_pair_screen_copy_atlas_mobile_pair": "b09d108518fb",
+    "mobile_pairing_pair_screen_copy_error": "f55c3f6abdba",
+    "mobile_pairing_pair_screen_could_not_pair": "b8543c72198b",
+    "mobile_pairing_pair_screen_error_copied": "9bb8bf1e1025",
+    "mobile_pairing_pair_screen_if_chose_don_t": "c844dce49fe6",
+    "mobile_pairing_pair_screen_no_computer_at_hand": "19287daa6788",
+    "mobile_pairing_pair_screen_pair_computer": "2d95f8675342",
+    "mobile_pairing_pair_screen_paired": "c151c1eb4d11",
+    "mobile_pairing_pair_screen_paste_link": "711ea83812f4",
+    "mobile_pairing_pair_screen_phone_can_now_reach": "e7c36e49fd2b",
+    "mobile_pairing_pair_screen_scan_again": "68db9bacb1c8",
+    "mobile_pairing_pair_screen_unknown_error": "70e280a3cf0e"
+  }
+}

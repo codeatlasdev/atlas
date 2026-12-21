@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// One agent as a row: logo, session title, state, model, time in state, last message.
@@ -27,7 +28,7 @@ class ProjectAgentLine extends StatelessWidget {
         ? elapsed(status.stateStartedAt)
         : '';
     final meta = [
-      agentStateLabel(status.state),
+      agentStateLabel(context.l10n, status.state),
       ?status.model,
       if (since.isNotEmpty) since,
     ];
@@ -49,7 +50,7 @@ class ProjectAgentLine extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      agentTitle(status),
+                      agentTitle(context.l10n, status),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w600),

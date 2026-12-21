@@ -32,10 +32,12 @@ class CrewSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(crewSettingsProvider(device));
     return Scaffold(
-      appBar: AppBar(title: const Text('Crew settings')),
+      appBar: AppBar(
+        title: Text(context.l10n.mobile_crew_list_crew_screen_crew_settings),
+      ),
       body: AsyncView(
         value: settings,
-        errorTitle: "Couldn't read the crew settings",
+        errorTitle: context.l10n.mobile_crew_settings_screen_couldn_t_read_crew,
         onRetry: () => ref.invalidate(crewSettingsProvider(device)),
         data: (s) => _Form(device: device, initial: s),
       ),
@@ -84,11 +86,18 @@ class _FormState extends ConsumerState<_Form> {
           allowBypass: _allowBypass,
         ),
       );
-      if (mounted) setState(() => _status = 'Saved');
+      if (mounted) {
+        setState(
+          () => _status = context.l10n.mobile_crew_settings_screen_saved,
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(
-          () => _status = "Couldn't save: ${e is StateError ? e.message : e}",
+          () =>
+              _status = context.l10n.mobile_crew_settings_screen_couldn_t_save(
+                e is StateError ? e.message : e,
+              ),
         );
       }
     } finally {
@@ -241,13 +250,14 @@ class _FormState extends ConsumerState<_Form> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Short replies',
+                      context.l10n.mobile_crew_settings_screen_short_replies,
                       style: Theme.of(context).textTheme.bodyLarge!
                           .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
                   Semantics(
-                    label: 'Short replies',
+                    label:
+                        context.l10n.mobile_crew_settings_screen_short_replies,
                     child: Switch(
                       key: const Key('crew-short-replies'),
                       value: _short,
@@ -262,7 +272,9 @@ class _FormState extends ConsumerState<_Form> {
                 ],
               ),
               Text(
-                'Summarize long crewmate replies with a cheap model. A crewmate can override this on its own profile.',
+                context
+                    .l10n
+                    .mobile_crew_settings_screen_summarize_long_crewmate,
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted, height: 1.4),
               ),
@@ -274,7 +286,7 @@ class _FormState extends ConsumerState<_Form> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Summary model',
+                context.l10n.mobile_crew_settings_screen_summary_model,
                 style: Theme.of(context).textTheme.bodyLarge!
                     .copyWith(fontWeight: FontWeight.w600),
               ),
@@ -285,8 +297,10 @@ class _FormState extends ConsumerState<_Form> {
                 enabled: !locked,
                 autocorrect: false,
                 enableSuggestions: false,
-                decoration: const InputDecoration(
-                  hintText: 'Empty uses the server default',
+                decoration: InputDecoration(
+                  hintText: context
+                      .l10n
+                      .mobile_crew_settings_screen_empty_uses_server_default,
                 ),
               ),
             ],
@@ -359,7 +373,10 @@ class _FormState extends ConsumerState<_Form> {
               child: Text(
                 _status ?? '',
                 style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                  color: (_status ?? '').startsWith('Saved')
+                  color:
+                      (_status ?? '').startsWith(
+                        context.l10n.mobile_crew_settings_screen_saved,
+                      )
                       ? c.success
                       : c.error,
                 ),
@@ -367,7 +384,7 @@ class _FormState extends ConsumerState<_Form> {
             ),
             FilledButton(
               onPressed: off ? null : _save,
-              child: const Text('Save'),
+              child: Text(context.l10n.common_action_save),
             ),
           ],
         ),
@@ -474,21 +491,21 @@ class _EngineSignin extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Engine sign-in',
+                  context.l10n.mobile_crew_settings_screen_engine_sign,
                   style: Theme.of(context).textTheme.bodyLarge!
                       .copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               IconButton(
                 key: const Key('engines-refresh'),
-                tooltip: 'Check again',
+                tooltip: context.l10n.mobile_crew_settings_screen_check_again,
                 icon: const Icon(Icons.refresh_rounded, size: 20),
                 onPressed: () => ref.invalidate(engineStatusProvider(device)),
               ),
             ],
           ),
           Text(
-            'The sign-in each crewmate engine uses on this server. When one expires its tasks fail until you sign in again.',
+            context.l10n.mobile_crew_settings_screen_sign_each_crewmate_engine,
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: c.muted, height: 1.4),
           ),
@@ -499,7 +516,9 @@ class _EngineSignin extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             ),
             error: (e, _) => Text(
-              "Couldn't check the engines: ${e is StateError ? e.message : e}",
+              context.l10n.mobile_crew_settings_screen_couldn_t_check_engines(
+                e is StateError ? e.message : e,
+              ),
               style: Theme.of(context).textTheme.bodyMedium!
                   .copyWith(color: c.error),
             ),
@@ -528,7 +547,7 @@ class _EngineSignin extends ConsumerWidget {
       children: [
         Text(s.label, style: Theme.of(context).textTheme.bodyLarge!),
         Text(
-          s.text,
+          s.textIn(context.l10n),
           style: Theme.of(context).textTheme.bodySmall!.copyWith(color: color),
         ),
       ],
@@ -539,7 +558,11 @@ class _EngineSignin extends ConsumerWidget {
         : OutlinedButton(
             key: Key('engine-signin-${s.engine}'),
             onPressed: () => openEngineSignin(context, ref, device, s.engine),
-            child: Text(s.state == 'signed_in' ? 'Sign in again' : 'Sign in'),
+            child: Text(
+              s.state == 'signed_in'
+                  ? context.l10n.mobile_crew_settings_screen_sign_again
+                  : context.l10n.mobile_crew_chat_engine_sign_in_here,
+            ),
           );
     // At a large text size the button no longer fits beside the words: it goes under them.
     final stacked = MediaQuery.textScalerOf(context).scale(16) > 22;

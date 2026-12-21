@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// One line typed with the system keyboard, sent with Enter (the key bar covers Esc,
 /// Tab, Ctrl and arrows).
@@ -52,8 +53,9 @@ class _LineInputState extends State<LineInput> {
                 fontFamily: monoFamily,
                 fontFamilyFallback: monoFallback,
               ),
-              decoration: const InputDecoration(
-                hintText: 'Type, then return',
+              decoration: InputDecoration(
+                hintText:
+                    context.l10n.mobile_terminal_line_input_type_then_return,
                 // Dense is 40 dp; a thumb needs 48.
                 isDense: false,
                 constraints: BoxConstraints(minHeight: 48),
@@ -63,7 +65,7 @@ class _LineInputState extends State<LineInput> {
             ),
           ),
           IconButton(
-            tooltip: 'Send line',
+            tooltip: context.l10n.mobile_terminal_line_input_send_line,
             icon: const Icon(Icons.keyboard_return_rounded),
             onPressed: _send,
           ),

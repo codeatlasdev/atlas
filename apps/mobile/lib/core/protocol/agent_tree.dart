@@ -203,17 +203,6 @@ class AgentTree {
   int get failed => subs.where((n) => n.failed).length;
   bool get anyRunning => nodes.any((n) => n.running);
 
-  /// `3/5 done · 2 running`; empty when there are no subagents.
-  String get summary {
-    final n = subs.length;
-    if (n == 0) return '';
-    return [
-      '$done/$n done',
-      if (running > 0) '$running running',
-      if (failed > 0) '$failed failed',
-    ].join(' · ');
-  }
-
   /// Siblings of [id] in tree order (same parent, itself included).
   List<AgentNode> siblings(String id) {
     final n = node(id);

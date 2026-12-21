@@ -1,0 +1,87 @@
+{
+	"mobile_crew_misc_crew_text_date_time": "{date}, {time}",
+	"mobile_crew_misc_crew_text_days_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "{count} d",
+				"countExact=*, countPlural=one": "{count} d",
+				"countExact=*, countPlural=*": "{count} d"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_hours_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "{count} h",
+				"countExact=*, countPlural=one": "{count} h",
+				"countExact=*, countPlural=*": "{count} h"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_minutes_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "{count} min",
+				"countExact=*, countPlural=one": "{count} min",
+				"countExact=*, countPlural=*": "{count} min"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_now": "agora",
+	"mobile_crew_misc_crew_text_today": "Hoje, {date}",
+	"mobile_crew_misc_crew_text_weekday_time": "{weekday}, {time}",
+	"mobile_crew_misc_crew_text_yesterday": "Ontem {hm}",
+	"mobile_crew_misc_crew_text_yesterday_2": "Ontem, {date}",
+	"mobile_crew_misc_crew_text_yesterday_word": "ontem",
+	"mobile_crew_misc_github_device_login_failed_start_login": "Não foi possível iniciar o login",
+	"mobile_crew_misc_steps_almost_there": "Quase lá",
+	"mobile_crew_misc_steps_building": "Compilando",
+	"mobile_crew_misc_steps_checking_git": "Verificando o git",
+	"mobile_crew_misc_steps_editing": "Editando",
+	"mobile_crew_misc_steps_editing_file": "Editando {name}",
+	"mobile_crew_misc_steps_figuring_out": "Tentando entender",
+	"mobile_crew_misc_steps_installing_dependencies": "Instalando dependências",
+	"mobile_crew_misc_steps_looking_around": "Dando uma olhada",
+	"mobile_crew_misc_steps_looking_files": "Procurando arquivos",
+	"mobile_crew_misc_steps_planning": "Planejando",
+	"mobile_crew_misc_steps_reading": "Lendo",
+	"mobile_crew_misc_steps_reading_file": "Lendo {name}",
+	"mobile_crew_misc_steps_running_command": "Executando um comando",
+	"mobile_crew_misc_steps_running_program": "Executando {program}",
+	"mobile_crew_misc_steps_running_tests": "Rodando os testes",
+	"mobile_crew_misc_steps_searching": "Pesquisando",
+	"mobile_crew_misc_steps_searching_for": "Pesquisando \"{query}\"",
+	"mobile_crew_misc_steps_thinking": "Pensando",
+	"mobile_crew_misc_steps_using": "Usando {name}",
+	"mobile_crew_misc_steps_working_github": "Trabalhando no GitHub",
+	"mobile_crew_misc_steps_working_word": "Trabalhando",
+	"mobile_crew_misc_steps_writing": "Escrevendo",
+	"mobile_crew_misc_steps_writing_file": "Escrevendo {name}"
+}

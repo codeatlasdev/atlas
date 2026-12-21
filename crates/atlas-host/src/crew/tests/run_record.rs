@@ -395,7 +395,9 @@ fn phases_so_far(dir: &Path, id: &str, task: &str) -> Vec<String> {
         .collect()
 }
 
-/// Open the question `q1` on `task` the way the agent's `ask_user` does, and wait until the task is seen waiting on it.
+/// Open the question `q1` on `task` the way the agent's `ask_user` does, and wait until the task is seen waiting on it
+/// and its `phase waiting` event is stored: the store is written first and the event follows in the same call, so a
+/// task seen waiting does not yet mean the event is there to read (#1406).
 async fn ask_and_wait(
     dir: &Path,
     client: &HostClient,
@@ -413,6 +415,14 @@ async fn ask_and_wait(
         .await
     });
     run_when(client, id, task, "asked", |r| !r.is_null()).await;
+    let start = std::time::Instant::now();
+    while phases_so_far(dir, id, task).is_empty() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the wait was never told"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     asked
 }
 

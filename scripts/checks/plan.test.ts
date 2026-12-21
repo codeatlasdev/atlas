@@ -77,9 +77,10 @@ describe("areas (what CI's plan job outputs)", () => {
 		expect(on(["services/push-relay/main.go"])).toEqual(["relay"]);
 	});
 
-	test("the push relay and the mobile app run their own jobs only", () => {
+	test("the push relay runs its own job; the mobile app runs its own and the i18n ratchet", () => {
 		expect(on(["services/push-relay/go.mod"])).toEqual(["relay"]);
-		expect(on(["apps/mobile/lib/main.dart"])).toEqual(["mobile", "dup"]);
+		// The phone's hardcoded-text ratchet runs inside the i18n check.
+		expect(on(["apps/mobile/lib/main.dart"])).toEqual(["i18n", "mobile", "dup"]);
 	});
 
 	// Incident class: the agent list lives in crates/ but the desktop imports it and Atlas Mobile's Dart copy is

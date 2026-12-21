@@ -30,12 +30,21 @@ void main() {
 
     test('a running endpoint has its address and its live tokens', () {
       expect(e.addr, '127.0.0.1:4780');
-      expect(e.tokens, hasLength(1));
-      expect(e.tokens.single.name, 'dash');
-      expect(e.tokens.single.prefix, startsWith('atlas_agui_'));
-      expect(e.tokens.single.canAct, isTrue);
-      expect(e.tokens.single.trusted, isTrue);
-      expect(e.tokens.single.lastUsed, isNull);
+      expect(e.tokens, hasLength(2));
+      final t = e.tokens.first;
+      expect(t.name, 'dash');
+      expect(t.prefix, startsWith('atlas_agui_'));
+      expect(t.canAct, isTrue);
+      expect(t.trusted, isTrue);
+      expect(t.lastUsed, isNull);
+      expect(t.forEndUsers, isFalse);
+    });
+
+    test('an app\'s token for end users says each person\'s limits', () {
+      final t = e.tokens.last;
+      expect(t.name, 'Koatla');
+      expect(t.forEndUsers, isTrue);
+      expect((t.endUserStreams, t.endUserRuns), (2, 10));
     });
 
     test('an endpoint that is off has no address, and revoked tokens are not listed', () {

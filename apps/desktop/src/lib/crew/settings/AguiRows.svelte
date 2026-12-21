@@ -29,6 +29,7 @@
 	let name = $state("");
 	let act = $state(false);
 	let trusted = $state(false);
+	let endUsers = $state(false);
 	/** The secret of the token just made: shown here once, dropped when the page goes. */
 	let fresh = $state("");
 
@@ -70,10 +71,11 @@
 	const create = () =>
 		run(async () => {
 			const scopes: AguiScope[] = act ? ["read", "act"] : ["read"];
-			const r = await createToken(hostKey, { name: name.trim(), scopes, crewmates: ["*"], trusted });
+			const r = await createToken(hostKey, { name: name.trim(), scopes, crewmates: ["*"], trusted: trusted && !endUsers, endUsers });
 			fresh = r.secret;
 			name = "";
 			trusted = false;
+			endUsers = false;
 			take(await loadEndpoint(hostKey));
 		});
 	const revoke = (id: string, tokenName: string) =>
@@ -141,7 +143,15 @@
 						<code>{t.prefix}…</code>
 						<span class="state muted">
 							{t.scopes.includes("act") ? m.crew_agui_token_scope_act() : m.crew_agui_token_scope_read()}
-							{#if t.trusted}· {m.crew_agui_token_trusted()}{/if}
+							{#if t.endUsers}
+								· {m.crew_agui_token_end_users_badge()}
+								· {m.crew_agui_token_end_user_limits({
+									streams: t.endUserStreams ?? 0,
+									runs: t.endUserRuns ?? 0,
+								})}
+							{:else if t.trusted}
+								· {m.crew_agui_token_trusted()}
+							{/if}
 							· {t.lastUsed ? dateTime(t.lastUsed * 1000) : m.crew_agui_token_never_used()}
 						</span>
 						<Button size="sm" variant="ghost" disabled={busy} onclick={() => void revoke(t.id, t.name)}>
@@ -166,9 +176,15 @@
 				<Checkbox bind:checked={act} label={m.crew_agui_token_scope_act()} />
 				<Checkbox
 					bind:checked={trusted}
-					disabled={!act}
+					disabled={!act || endUsers}
 					title={m.crew_agui_token_trusted_hint()}
 					label={m.crew_agui_token_trusted()}
+				/>
+				<Checkbox
+					bind:checked={endUsers}
+					disabled={!act}
+					title={m.crew_agui_token_end_users_hint()}
+					label={m.crew_agui_token_end_users()}
 				/>
 				<Button size="sm" onclick={create} disabled={busy || !name.trim()}>
 					{m.crew_agui_token_create()}

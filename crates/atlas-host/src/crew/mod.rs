@@ -204,15 +204,24 @@ pub(crate) async fn handle_coded(
             scopes,
             crewmates,
             trusted,
+            end_users,
+            end_user_streams,
+            end_user_runs,
             expires_in_days,
         } => {
             approval::owner_only(origin, "create an AG-UI token")?;
+            let grant = agui::tokens::Grant {
+                trusted,
+                end_users,
+                end_user_streams,
+                end_user_runs,
+            };
             handlers::agui::token_create(
                 hub,
                 name,
                 scopes,
                 crewmates,
-                trusted,
+                grant,
                 expires_in_days,
                 origin,
             )

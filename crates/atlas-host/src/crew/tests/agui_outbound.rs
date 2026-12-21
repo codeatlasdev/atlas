@@ -15,15 +15,16 @@ use crate::HostClient;
 use crate::crew::agui::consume::{End, Stream};
 
 /// What one request got: the status line's code, and the SSE frames of the body (id, event) when it was a stream.
-struct Reply {
-    status: u16,
-    headers: String,
-    body: String,
-    frames: Vec<(Option<u64>, Value)>,
+pub(super) struct Reply {
+    pub(super) status: u16,
+    pub(super) headers: String,
+    pub(super) body: String,
+    #[allow(dead_code)]
+    pub(super) frames: Vec<(Option<u64>, Value)>,
 }
 
 /// Send a POST and read the whole answer (the producer closes after the run's end), or until `stop_after` frames.
-async fn post(
+pub(super) async fn post(
     addr: &str,
     path: &str,
     token: Option<&str>,
@@ -98,7 +99,7 @@ async fn post_with(
     }
 }
 
-fn frames_of(text: &str) -> Vec<(Option<u64>, Value)> {
+pub(super) fn frames_of(text: &str) -> Vec<(Option<u64>, Value)> {
     let body = text.split_once("\r\n\r\n").map_or("", |(_, b)| b);
     body.split("\n\n")
         .filter_map(|block| {
@@ -285,13 +286,26 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
             .is_err()
     );
     let (tok, secret) = rig.token(&["act"], &[&rig.id], true).await;
+    // An app's token for end users (#1317) is in the same reply.
+    rig.client
+        .call(
+            "crew_agui_token_create",
+            json!({"name": "Koatla", "scopes": ["act"], "crewmates": [rig.id], "end_users": true}),
+        )
+        .await
+        .unwrap();
     // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`, `apps/desktop/src/lib/crew/agui.test.ts`): ids, instants and the port are
     // random, so the fixture blanks them and pins the shape.
     let mut live = rig.client.call("crew_agui_get", json!({})).await.unwrap();
     live["listener"]["addr"] = json!("127.0.0.1:4780");
     live["listener"]["port"] = json!(4780);
-    for t in live["tokens"].as_array_mut().unwrap() {
-        t["id"] = json!("token-fixture");
+    for (n, t) in live["tokens"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        t["id"] = json!(["token-fixture", "token-fixture-end-users"][n]);
         t["prefix"] = json!("atlas_agui_ab12cd");
         t["created_at"] = json!(1_700_000_000);
         t["crewmates"] = json!(["crewmate-fixture"]);

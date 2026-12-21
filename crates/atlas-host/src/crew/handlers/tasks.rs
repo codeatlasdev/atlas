@@ -376,6 +376,22 @@ pub(crate) fn action_answer(
     command_id: Option<&str>,
     origin: &str,
 ) -> Result<Value, Failure> {
+    action_answer_by(hub, id, task_id, value, images, command_id, origin, None)
+}
+
+/// [`action_answer`] for an answer whose person hostd does not know as a member: `by` is who answered (an end user of an
+/// app, #1317), kept on the task as `answer_by` even on a server with no members.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn action_answer_by(
+    hub: &Hub,
+    id: String,
+    task_id: String,
+    value: String,
+    images: Vec<Sent>,
+    command_id: Option<&str>,
+    origin: &str,
+    by: Option<crate::crew::routing::Answered>,
+) -> Result<Value, Failure> {
     // What this card needs of a member on top of answering (a secret, a budget, a guard's override): decided before
     // anything is stored, delivered or dropped.
     let card = hub.crew.store.task(&id, &task_id).and_then(|t| t.action);
@@ -408,8 +424,8 @@ pub(crate) fn action_answer(
         );
         // What a person picks or types is their message in the chat: say whose and from where. The task log keeps it against
         // the runner's own copy, which never knew (`tasklog::people`).
-        if steers && hub.crew.members.active() {
-            let by = crate::crew::routing::answerer(hub, origin, now_s());
+        if steers && (by.is_some() || hub.crew.members.active()) {
+            let by = by.unwrap_or_else(|| crate::crew::routing::answerer(hub, origin, now_s()));
             let _ = hub.crew.store.update_task(&id, &task_id, |t| {
                 t.answer_by = Some(by.clone());
                 Ok(())

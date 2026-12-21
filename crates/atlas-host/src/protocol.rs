@@ -1794,7 +1794,10 @@ pub enum HostCmd {
     },
     /// Mint a token for the endpoint (cap `agui`, #707): `{token: {...}, secret}`. The secret is shown once and never
     /// stored. `scopes`: `read`, `act`; `crewmates`: ids or `["*"]`; `trusted`: its runs are the owner's own automation
-    /// (else every call of a run it starts is held). The owner's computer only.
+    /// (else every call of a run it starts is held). `end_users` (#1317): the token is an app's, and every request names the
+    /// person it is for (`end_user: {id, name}`), who has a thread, limits (`end_user_streams`, default 2, and
+    /// `end_user_runs` an hour, default 10, inside the token's) and cards of their own; their runs are always a stranger's
+    /// and read-only, whatever `trusted` says. The owner's computer only.
     #[serde(rename = "crew_agui_token_create")]
     CrewAguiTokenCreate {
         name: String,
@@ -1802,6 +1805,12 @@ pub enum HostCmd {
         crewmates: Vec<String>,
         #[serde(default)]
         trusted: bool,
+        #[serde(default)]
+        end_users: bool,
+        #[serde(default)]
+        end_user_streams: Option<usize>,
+        #[serde(default)]
+        end_user_runs: Option<usize>,
         #[serde(default)]
         expires_in_days: Option<u64>,
     },

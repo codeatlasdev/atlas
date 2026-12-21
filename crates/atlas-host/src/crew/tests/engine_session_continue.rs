@@ -23,7 +23,7 @@ const BAD_RESUME: &str = include_str!("../engine/testdata/claude-error-bad-resum
 /// resumed (`resume-<task>`, empty for none) and `fork-<task>` when it was told to fork. `<d>/hold` makes it wait while the file
 /// exists (after it said it started: `started-<task>`), `<d>/dead` makes a `--resume` fail like a conversation that is gone, and
 /// a prompt with `PARKME` ends on a card.
-fn fake_claude(dir: &Path) -> PathBuf {
+pub(super) fn fake_claude(dir: &Path) -> PathBuf {
     std::fs::write(dir.join("bad_resume"), BAD_RESUME).unwrap();
     let script = r#"d='@D@'
 id="${ATLAS_PANE_KEY##*:}"

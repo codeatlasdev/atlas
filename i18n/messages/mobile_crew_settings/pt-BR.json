@@ -5,6 +5,7 @@
 	"mobile_crew_settings_agui_agent_ok": "{host} · última execução ok",
 	"mobile_crew_settings_agui_agent_unset": "Nenhum endereço ainda. Defina no computador.",
 	"mobile_crew_settings_agui_detail": "Clientes que acompanham ou conduzem execuções dos crewmates por AG-UI se conectam aqui com um token. Você liga o endpoint e cria tokens no computador.",
+	"mobile_crew_settings_agui_end_users": "Usuários finais · {streams} streams, {runs} execuções por hora cada",
 	"mobile_crew_settings_agui_listening": "Escutando em {addr}",
 	"mobile_crew_settings_agui_never_used": "Nunca usado",
 	"mobile_crew_settings_agui_no_tokens": "Nenhum token.",

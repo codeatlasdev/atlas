@@ -630,6 +630,8 @@ class AguiToken {
     required this.prefix,
     required this.canAct,
     required this.trusted,
+    this.endUserStreams,
+    this.endUserRuns,
     this.lastUsed,
   });
   final String id;
@@ -640,6 +642,12 @@ class AguiToken {
   final bool canAct;
   final bool trusted;
 
+  /// One person's open streams and runs an hour, when the token is an app's for people outside the crew (`end_users`);
+  /// null for any other token.
+  final int? endUserStreams;
+  final int? endUserRuns;
+  bool get forEndUsers => endUserStreams != null && endUserRuns != null;
+
   /// Seconds since the epoch; null while no client used it.
   final int? lastUsed;
 
@@ -649,6 +657,12 @@ class AguiToken {
     prefix: j['prefix'] as String? ?? '',
     canAct: (j['scopes'] as List?)?.contains('act') ?? false,
     trusted: j['trusted'] == true,
+    endUserStreams: j['end_users'] == true
+        ? (j['end_user_streams'] as num?)?.toInt()
+        : null,
+    endUserRuns: j['end_users'] == true
+        ? (j['end_user_runs'] as num?)?.toInt()
+        : null,
     lastUsed: (j['last_used'] as num?)?.toInt(),
   );
 }

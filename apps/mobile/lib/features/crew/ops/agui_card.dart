@@ -129,6 +129,15 @@ class _TokenRow extends ConsumerWidget {
                   '${token.prefix}… · ${token.canAct ? l.mobile_crew_settings_agui_scope_act : l.mobile_crew_settings_agui_scope_read} · $used',
                   style: text.bodySmall!.copyWith(color: c.muted),
                 ),
+                if (token.forEndUsers)
+                  Text(
+                    key: Key('agui-end-users-${token.id}'),
+                    l.mobile_crew_settings_agui_end_users(
+                      token.endUserStreams!,
+                      token.endUserRuns!,
+                    ),
+                    style: text.bodySmall!.copyWith(color: c.muted),
+                  ),
               ],
             ),
           ),

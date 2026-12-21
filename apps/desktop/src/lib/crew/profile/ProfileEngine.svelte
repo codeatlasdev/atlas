@@ -5,6 +5,7 @@
 	import { errText } from "#lib/api.ts";
 	import type { Crewmate, SessionMode } from "#lib/crew.ts";
 	import InlineField from "#lib/crew/profile/InlineField.svelte";
+	import ProfileAccounts from "#lib/crew/profile/ProfileAccounts.svelte";
 	import {
 		continues,
 		engineKindOf,
@@ -179,6 +180,9 @@
 				save={(level) => settings.saveThinking(crewmate, level)}
 			/>
 		</div>
+	{/if}
+	{#if kind === "claude" || kind === "codex"}
+		<ProfileAccounts {crewmate} {settings} {hostKey} />
 	{/if}
 	{#if sessionCap && continues(crewmate)}
 		<div class="row">

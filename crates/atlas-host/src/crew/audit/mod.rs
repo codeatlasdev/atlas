@@ -225,6 +225,8 @@ impl Audit {
             .collect();
         let mut v = redact::secrets_of(&self.store, crewmate, minted);
         v.extend(redact::agent_env_secrets(&self.base));
+        // The API keys of the engine accounts (`engine_accounts`): no crewmate may see one in what it or the audit holds.
+        v.extend(crate::crew::engine_accounts::key_secrets(&self.base));
         v.sort_by_key(|(_, val)| std::cmp::Reverse(val.len()));
         v
     }
@@ -391,7 +393,11 @@ impl Audit {
         let mut entry = Value::Object(entry);
         let secrets = match crewmate {
             Some(id) => self.secrets(id),
-            None => redact::agent_env_secrets(&self.base),
+            None => {
+                let mut v = redact::agent_env_secrets(&self.base);
+                v.extend(crate::crew::engine_accounts::key_secrets(&self.base));
+                v
+            }
         };
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
         // What decides who may do what is on disk before the decision takes effect.

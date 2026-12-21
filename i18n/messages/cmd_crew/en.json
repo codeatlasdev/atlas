@@ -10,6 +10,7 @@
 	"cmd_crew_ask_export": "Export a copy first? [Y/n]",
 	"cmd_crew_ask_secrets": "Include secrets (API keys, webhook tokens)? [y/N]",
 	"cmd_crew_asset_no_binary": "{asset} has no `atlas` binary inside",
+	"cmd_crew_bad_account": "\"{agent}\" is not an agent that takes accounts, or the account label is empty or has a control character",
 	"cmd_crew_bad_crewmate_id": "\"{id}\" is not a crewmate id (see `atlas crew status`: 36 lowercase characters), or \"{agent}\" is not an agent",
 	"cmd_crew_bad_version": "`{version}` is not a version. Use X.Y.Z, for example {example}.",
 	"cmd_crew_cannot_reach": "Couldn't reach {target}: {reason}",
@@ -123,6 +124,7 @@
 	"cmd_crew_list_failed": "Listing the crewmates failed: {reason}",
 	"cmd_crew_login_install_first": "Install {agent} on the crew server first if needed:",
 	"cmd_crew_login_opening": "Opening sign-in session: {command}",
+	"cmd_crew_login_opening_account": "Opening the engine account \"{account}\": {command}",
 	"cmd_crew_login_opening_crewmate": "Opening sign-in session for crewmate {id}: {command}",
 	"cmd_crew_migration_notice": [
 		{

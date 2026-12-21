@@ -20,6 +20,7 @@
 	"mobile_crew_run_attention_card_connect_github": "Attention list: a task is parked until GitHub is connected.",
 	"mobile_crew_run_attention_card_delegation": "Attention list: a task another crewmate delegated is held until the owner allows or denies it.",
 	"mobile_crew_run_attention_card_dropped": "Attention list: an automation's runs were dropped because the crewmate's queue was full.",
+	"mobile_crew_run_attention_card_engine_limit": "Title of an attention entry: every engine account is at its plan limit and the task goes on by itself.",
 	"mobile_crew_run_attention_card_input": "Attention list: a task is parked until the owner types an answer.",
 	"mobile_crew_run_attention_card_prove_ui": "Attention list: a UI task ended without the two captures that prove it.",
 	"mobile_crew_run_attention_card_provide_secret": "Attention list: a task is parked until the owner provides a secret.",

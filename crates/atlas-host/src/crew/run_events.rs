@@ -144,7 +144,7 @@ pub(crate) fn wait_of(t: &Task) -> Option<&'static str> {
             WaitKind::Approval => "call",
             WaitKind::Input => "question",
             WaitKind::Child => "child",
-            WaitKind::Budget => "card",
+            WaitKind::Budget | WaitKind::Account => "card",
         }),
         _ => None,
     }

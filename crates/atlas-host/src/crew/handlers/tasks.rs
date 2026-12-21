@@ -584,6 +584,17 @@ fn answer_action_card(
             }
             deliver_action(hub, task_id, value)?;
         }
+        // Every account of the engine is at its plan limit (`runner::accounts`): the task tries them again now, or ends.
+        Some(TaskAction::EngineLimit { .. }) => {
+            if value != runner::accounts::RETRY && value != runner::accounts::STOP {
+                return Err(format!(
+                    "this card is answered with \"{}\" or \"{}\"",
+                    runner::accounts::RETRY,
+                    runner::accounts::STOP
+                ));
+            }
+            deliver_action(hub, task_id, value)?;
+        }
         Some(TaskAction::Budget { .. }) => match value.as_str() {
             // The raise wakes this task and every other of the crewmate parked on a budget card (`budget::raise`).
             budget::RAISE => {

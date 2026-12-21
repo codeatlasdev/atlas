@@ -287,6 +287,7 @@ async fn a_read_phone_gets_the_pause_and_the_engine_sign_in_of_the_crew() {
         &hub,
         "nobody",
         "claude",
+        "default",
         "claude: Not logged in · Please run /login",
     );
 
@@ -315,8 +316,8 @@ fn a_relayed_pause_and_engine_sign_in_need_only_read() {
     for line in [
         events::crew_paused(true),
         events::crew_paused(false),
-        events::engine_auth_needs_signin("claude", None),
-        events::engine_auth_needs_signin("codex", Some("jorge")),
+        events::engine_auth_needs_signin("claude", None, "default"),
+        events::engine_auth_needs_signin("codex", Some("jorge"), "default"),
     ] {
         let wrapped = json!({"ev": "crew_event", "server": "s", "event": serde_json::from_str::<Value>(&line).unwrap()});
         assert_eq!(line_scope(&line), Some(Scope::Read), "{line}");

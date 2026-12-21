@@ -32,6 +32,19 @@ pub struct Run {
     /// this, not by what the ancestors' records and files say later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inherited: Option<Inherited>,
+    /// The engine account that carries the task now (`engine_accounts`, #1266). Only on a server with more than one account
+    /// for the engine; it changes when the task fails over, and the audit says each change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<TaskAccount>,
+}
+
+/// The engine account a task runs on, as the task record names it: the id, and the label it had then (an account that is
+/// removed later is still named). The default sign-in has the id `default` and no label.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskAccount {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 /// The restrictions a delegated task inherits.
@@ -79,6 +92,7 @@ impl Run {
             waiting_on: None,
             budget: None,
             inherited: None,
+            account: None,
         }
     }
 }
@@ -142,6 +156,8 @@ pub enum WaitKind {
     /// a restart (`runner::recover`).
     Child,
     Budget,
+    /// Parked on an `engine_limit` card: every account of its engine is at its limit (`engine_accounts`); `ref` is the engine.
+    Account,
 }
 
 impl WaitingOn {
@@ -156,6 +172,14 @@ impl WaitingOn {
         WaitingOn {
             kind: WaitKind::Input,
             reference: ask_id.to_string(),
+        }
+    }
+
+    /// Parked on an `engine_limit` card of `engine`.
+    pub fn account(engine: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Account,
+            reference: engine.to_string(),
         }
     }
 

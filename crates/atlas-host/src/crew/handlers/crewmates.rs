@@ -137,6 +137,9 @@ fn engine_json(hub: &Hub, id: &str, engine: &EngineConfig) -> Value {
     if let Some(n) = engine.settings.compaction_threshold_tokens {
         v["compaction_threshold_tokens"] = json!(n);
     }
+    if let Some(a) = &engine.settings.accounts {
+        v["accounts"] = json!(a);
+    }
     let levels = crate::crew::engine::settings::thinking_levels(&engine.kind);
     if !levels.is_empty() {
         v["thinking_levels"] = json!(levels);
@@ -493,6 +496,7 @@ pub(crate) fn create(
     };
     if let Some(e) = &engine {
         crate::crew::engine::settings::check(e)?;
+        crate::crew::engine_accounts::check_list(hub, e)?;
     }
     let from_default = approval.is_none() && defaults.mode.is_some();
     let approval = approval.or_else(|| defaults.mode.map(|m| m.as_str().to_string()));
@@ -682,8 +686,18 @@ pub(crate) fn update(
         l.validate()?;
         crewmate.look = Some(l);
     }
-    if let Some(e) = engine {
+    if let Some(mut e) = engine {
         crate::crew::engine::settings::check(&e)?;
+        crate::crew::engine_accounts::check_list(hub, &e)?;
+        // A client that does not know `accounts` sends the engine without it: the same engine keeps its list. An empty list
+        // (sent by a client that does) clears it.
+        match (&e.settings.accounts, &crewmate.engine) {
+            (None, Some(old)) if old.kind == e.kind => {
+                e.settings.accounts = old.settings.accounts.clone()
+            }
+            (Some(l), _) if l.is_empty() => e.settings.accounts = None,
+            _ => {}
+        }
         crewmate.engine = Some(e);
     }
     match project {

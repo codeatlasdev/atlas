@@ -59,8 +59,8 @@ const route = (hostKey: string) => (hostKey ? { host: hostKey } : {});
  * The sign-in is the crewmate's own on a server where crewmates run as their own Linux users (a crewmate that
  * is not flagged `hook_task_unbound`), else the crew user's: hostd refuses a per-crewmate sign-in anywhere else.
  */
-function subject(c: Pick<Crewmate, "id" | "hook_task_unbound">): Record<string, unknown> {
-	return c.hook_task_unbound === true ? {} : { crewmate: c.id };
+function subject(c?: Pick<Crewmate, "id" | "hook_task_unbound">): Record<string, unknown> {
+	return !c || c.hook_task_unbound === true ? {} : { crewmate: c.id };
 }
 
 /**
@@ -70,12 +70,14 @@ function subject(c: Pick<Crewmate, "id" | "hook_task_unbound">): Record<string, 
  */
 export async function startLogin(
 	hostKey: string,
-	crewmate: Pick<Crewmate, "id" | "hook_task_unbound">,
+	crewmate: Pick<Crewmate, "id" | "hook_task_unbound"> | undefined,
 	engine: string,
+	account?: string,
 ): Promise<string> {
 	const { pty } = await hostCall<{ pty: string }>("crew_engine_login", {
 		...route(hostKey),
 		engine,
+		...(account && account !== "default" ? { account } : {}),
 		...subject(crewmate),
 	});
 	// Title and exit events only: the output is read from the stream the card opens.
@@ -88,11 +90,13 @@ export async function engineState(
 	hostKey: string,
 	crewmate: Pick<Crewmate, "id" | "hook_task_unbound">,
 	engine: string,
+	account?: string,
 ): Promise<string> {
 	const r = await hostCall<{ engines: { engine: string; state: string }[] }>("crew_engine_status", {
 		...route(hostKey),
 		refresh: true,
 		engine,
+		...(account && account !== "default" ? { account } : {}),
 		...subject(crewmate),
 	});
 	return r.engines.find((e) => e.engine === engine)?.state ?? "unknown";

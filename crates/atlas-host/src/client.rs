@@ -138,6 +138,7 @@ const QUICK: &[&str] = &[
     "crew_attention",
     "crew_agui_engine_get",
     "crew_agui_engine_set",
+    "crew_engine_account_remove",
     "crew_agui_get",
     "crew_agui_set",
     "crew_agui_token_create",
@@ -312,6 +313,8 @@ const LONG: &[&str] = &[
     "crew_github_logout",
     "crew_engine_status",
     "crew_engine_login",
+    // Asks the provider whether an API key works before it keeps it (up to 15 s).
+    "crew_engine_account_add",
     // One model call on the server's engine (up to 45 s, a cold start included).
     "crew_recruit_turn",
     // Reads every task log of the scope, and asks GitHub about the pull requests the tasks opened.

@@ -170,7 +170,7 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     #[cfg(target_os = "linux")]
     let sandbox = match task {
         Some(_) if confined(&req.args[0]) => {
-            super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids)?
+            super::sandbox::prepare(&cfg.cm_root, &dir, &req.cwd, ids, None)?
         }
         _ => None,
     };

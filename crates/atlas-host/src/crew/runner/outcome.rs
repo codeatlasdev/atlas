@@ -63,6 +63,20 @@ pub(super) fn tool_step(
     }
 }
 
+/// Add `text` as the next step of `task` (at most [`MAX_STEPS`]) and store and tell it (`store_step`).
+pub(super) fn push_step(hub: &Hub, crewmate_id: &str, task: &mut Task, text: &str) {
+    if task.steps.len() >= MAX_STEPS {
+        return;
+    }
+    let step = Step {
+        ts: now_s(),
+        text: text.to_string(),
+        group: None,
+    };
+    task.steps.push(step.clone());
+    store_step(hub, crewmate_id, task, &step);
+}
+
 /// Record `step`, the one just pushed on `task.steps`, and tell the clients (`crewmate_task`), so the
 /// working line shows the latest step while it runs. Stored as the step alone: the whole task again for each
 /// of 50 steps was 50 copies of its prompt. A task with no record yet is stored whole.
@@ -328,7 +342,13 @@ pub(crate) fn finish_task(
                         .engine
                         .as_ref()
                         .map_or(crewmate.agent.as_str(), |e| e.kind.as_str());
-                    super::super::engine_login::note_task_failure(hub, &crewmate.id, engine, &e);
+                    super::super::engine_login::note_task_failure(
+                        hub,
+                        &crewmate.id,
+                        engine,
+                        super::accounts::current(task),
+                        &e,
+                    );
                     task.error = Some(e);
                 }
             }

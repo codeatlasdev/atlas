@@ -5,6 +5,7 @@
 	 * Cancel path for every kind; the free-text kinds share ActionTextAnswer.
 	 */
 	import { Button, Spinner } from "@codeatlasdev/ui";
+	import { builtinAgent } from "#lib/agentRegistry.ts";
 	import type { TaskAction } from "#lib/crew.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
@@ -211,6 +212,32 @@
 			</Button>
 			<Button variant="ghost" size="sm" disabled={submitting} onclick={() => answer("stop")}>
 				{m.crew_budget_card_stop()}
+			</Button>
+		</div>
+	{:else if action.kind === "engine_limit"}
+		<div class="action-title">{m.crew_accounts_card_title({ crewmateName })}</div>
+		<div class="action-reason">
+			{m.crew_accounts_card_detail({
+				engine: builtinAgent(action.engine)?.label ?? action.engine,
+				time: dateTime(action.until * 1000, { hour: "2-digit", minute: "2-digit" }),
+			})}
+		</div>
+		<ul class="action-reasons">
+			{#each action.accounts as a (a.id)}
+				<li>
+					{m.crew_accounts_card_account_back({
+						name: a.label || m.crew_accounts_default(),
+						time: dateTime(a.until * 1000, { hour: "2-digit", minute: "2-digit" }),
+					})}
+				</li>
+			{/each}
+		</ul>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("retry")}>
+				{m.crew_accounts_card_retry()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={() => answer("stop")}>
+				{m.crew_accounts_card_stop()}
 			</Button>
 		</div>
 	{:else if action.kind === "delegation"}

@@ -87,10 +87,57 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
         ),
         Body::Card(action) => parked(lang, r, action)?,
         Body::Budget { limit, used, max } => budget(lang, name, limit, *used, *max),
+        Body::Accounts {
+            engine,
+            from,
+            to,
+            until,
+        } => accounts(lang, name, engine, from, to, *until),
         Body::None => r.title.clone(),
         Body::Approval { .. } => return None,
     };
     Some(cut(text))
+}
+
+/// What a crewmate whose engine account is at its plan limit says: it moved to `to`, or (no `to`) waits for the return.
+fn accounts(
+    lang: &'static str,
+    name: &str,
+    engine: &str,
+    from: &str,
+    to: &str,
+    until: u64,
+) -> String {
+    let who = |l: &str| {
+        if l.is_empty() {
+            engine.to_string()
+        } else {
+            format!("{engine} · {l}")
+        }
+    };
+    if to.is_empty() {
+        t_in!(
+            lang,
+            "crew_telegram_accounts_parked",
+            name = name,
+            engine = engine,
+            until = clock(lang, until)
+        )
+    } else {
+        t_in!(
+            lang,
+            "crew_telegram_accounts_moved",
+            name = name,
+            from = who(from),
+            to = who(to)
+        )
+    }
+}
+
+/// `until` (unix seconds) as a time of day in UTC, for a message that has no time zone of its own to say it in.
+fn clock(_lang: &'static str, until: u64) -> String {
+    let s = until % 86_400;
+    format!("{:02}:{:02} UTC", s / 3600, (s % 3600) / 60)
 }
 
 /// What a crewmate at a daily limit says: the limit's own sentence, in its own unit.
@@ -176,6 +223,8 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
         ),
         // Told as a budget report (`Report::budget`), once a day, not as a card.
         TaskAction::Budget { .. } => return None,
+        // Told as an accounts report (`Report::accounts`), once a day.
+        TaskAction::EngineLimit { .. } => return None,
         TaskAction::Delegation {
             from_name,
             objective,

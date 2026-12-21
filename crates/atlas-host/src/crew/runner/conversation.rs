@@ -181,6 +181,9 @@ pub(super) async fn run_one_conversational(
         pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
         tickets: &tickets,
         standing: &standing,
+        ran_tool: Default::default(),
+        limit_resets: Default::default(),
+        switched: Default::default(),
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -212,7 +215,13 @@ pub(super) async fn run_one_conversational(
     } else {
         format!("{full_prompt}{note}")
     };
-    let ran = turn.run(&mut task, &first).await;
+    let ran = turn.run(&mut task, &first, &mut slot).await;
+    // The task waited for an engine account and ended there (stopped, cancelled): it is recorded, nothing more runs.
+    if matches!(&ran, Err(e) if e == super::accounts::ENDED) {
+        drop(slot);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
     // The run ended at a held call that waits for the owner with nothing running: the task is parked on its card.
     match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot).await {
         super::suspend::After::No => {}
@@ -303,6 +312,13 @@ struct Turn<'a> {
     tickets: &'a super::suspend::TicketGuard<'a>,
     /// The standing rules of the task for an engine that takes a system prompt (`TurnCtx::standing`); empty otherwise.
     standing: &'a str,
+    /// Whether the attempt in progress ran a tool call: a turn that did is never repeated on another account.
+    ran_tool: std::sync::atomic::AtomicBool,
+    /// When the engine said the plan resets (unix seconds), from the last attempt's `retrying` event.
+    limit_resets: parking_lot::Mutex<Option<u64>>,
+    /// Whether the account of this attempt is not the one the task was on when `run` began (a move because a plan was used up):
+    /// a conversation that cannot continue on the new account is said as that, not as a lost session.
+    switched: std::sync::atomic::AtomicBool,
 }
 
 impl Turn<'_> {
@@ -330,6 +346,62 @@ impl Turn<'_> {
         &self,
         task: &mut Task,
         prompt: &str,
+        slot: &mut Option<super::slots::Slot>,
+    ) -> Result<(String, BTreeMap<String, String>), String> {
+        use std::sync::atomic::Ordering;
+        let (hub, crewmate) = (self.hub, self.crewmate);
+        // The accounts that failed this turn: a failed turn that ran no tool call goes again on the next one (`accounts`).
+        let mut tried: Vec<String> = vec![];
+        let before = super::accounts::current(task).to_string();
+        loop {
+            // With several accounts for the engine the account is chosen again before every turn: one that came back is
+            // used again, one at its limit is passed over, and a task waits here when none is left.
+            if crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several())
+            {
+                match super::accounts::select(hub, crewmate, task, &tried, Some(&mut *slot)).await {
+                    super::accounts::Selection::Ready => {}
+                    super::accounts::Selection::Refused(code, text) => {
+                        task.error_code = Some(code.to_string());
+                        return Err(text);
+                    }
+                    super::accounts::Selection::Ended => return Err(super::accounts::ENDED.into()),
+                }
+            }
+            self.switched.store(
+                !tried.is_empty() || super::accounts::current(task) != before,
+                Ordering::Relaxed,
+            );
+            self.ran_tool.store(false, Ordering::Relaxed);
+            *self.limit_resets.lock() = None;
+            let ran = self.run_recovering(task, prompt).await;
+            if let Err(e) = &ran
+                && super::accounts::failed(
+                    hub,
+                    crewmate,
+                    task,
+                    e,
+                    self.ran_tool.load(Ordering::Relaxed),
+                    *self.limit_resets.lock(),
+                )
+            {
+                tried.push(super::accounts::current(task).to_string());
+                continue;
+            }
+            return ran.map_err(|e| {
+                let (code, message) = engine::split_code(&e);
+                if let Some(code) = code {
+                    task.error_code = Some(code.to_string());
+                }
+                message.to_string()
+            });
+        }
+    }
+
+    /// [`Self::run_once`] with the recovery of a conversation the engine could not continue: started again once, said in the task.
+    async fn run_recovering(
+        &self,
+        task: &mut Task,
+        prompt: &str,
     ) -> Result<(String, BTreeMap<String, String>), String> {
         let had_session = {
             let s = self
@@ -351,9 +423,24 @@ impl Turn<'_> {
                 serde_json::json!({"task_id": task.id, "why": engine::split_code(e).1.chars().take(160).collect::<String>()}),
             );
             if task.steps.len() < MAX_STEPS {
+                // A session started on the account the task left cannot continue on the new one: it says so by name.
+                let text = match &task.run.account {
+                    Some(a) if self.switched.load(std::sync::atomic::Ordering::Relaxed) => {
+                        atlas_i18n::t_in!(
+                            self.hub.crew.telegram.lang(),
+                            "cmd_hostd_account_new_conversation",
+                            account = if a.label.is_empty() {
+                                self.engine_cfg.kind.clone()
+                            } else {
+                                format!("{} \"{}\"", self.engine_cfg.kind, a.label)
+                            }
+                        )
+                    }
+                    _ => SESSION_RESTARTED_STEP.to_string(),
+                };
                 let step = crate::crew::store::Step {
                     ts: now_s(),
-                    text: SESSION_RESTARTED_STEP.to_string(),
+                    text,
                     group: None,
                 };
                 task.steps.push(step.clone());
@@ -365,13 +452,7 @@ impl Turn<'_> {
             let fresh = format!("{FRESH_SESSION_NOTE}{prompt}");
             ran = self.run_once(task, &fresh, true).await;
         }
-        ran.map_err(|e| {
-            let (code, message) = engine::split_code(&e);
-            if let Some(code) = code {
-                task.error_code = Some(code.to_string());
-            }
-            message.to_string()
-        })
+        ran
     }
 
     /// Run `prompt` as one turn on the task's stored session (`fresh`: on a new one), save the new session and the usage, and
@@ -419,6 +500,24 @@ impl Turn<'_> {
         ));
         // Where hostd is for this crewmate, and its container daemon: hostd's own, they win over a secret.
         env.extend(self.ctx.extra_env(hub, &crewmate.id));
+        // The engine account that carries the task (`engine_accounts`): its directory and key win over a secret of the
+        // crewmate's (the default account is no environment at all, as it always was). Only for the turn: never stored.
+        let account = super::accounts::current(task);
+        if account != crate::crew::engine_accounts::DEFAULT {
+            let (Some(a), Some(support)) = (
+                hub.crew.engine_accounts.get(account),
+                crate::crew::engine_login::find(&self.engine_cfg.kind),
+            ) else {
+                return Err(format!(
+                    "the engine account of this task ({account}) was removed: send the task again"
+                ));
+            };
+            env.extend(
+                hub.crew
+                    .engine_accounts
+                    .env_for(support, &a, self.ctx.isolated())?,
+            );
+        }
         // What the engine's stream says the agent ran, for the guards (`runner::tape`).
         let task_id = self
             .pane_key
@@ -453,6 +552,11 @@ impl Turn<'_> {
             && engine::gate::tripwire_armed();
         let tripped: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
         let finished_calls = std::sync::atomic::AtomicU64::new(0);
+        // A turn that waits out a plan limit while another account could carry it is cut, when it has run no tool call: the
+        // task moves on at once instead of waiting for the reset (`accounts`).
+        let cut_on_limit =
+            crate::crew::engine_accounts::pick::pool(hub, crewmate).is_some_and(|p| p.several());
+        let limit_cut: parking_lot::Mutex<bool> = parking_lot::Mutex::new(false);
         let trip = |why: &str, tool: &str| {
             let mut t = tripped.lock();
             if t.is_some() {
@@ -470,6 +574,14 @@ impl Turn<'_> {
             cancel.fire();
         };
         let tools = |ev: engine::ToolEvent<'_>| {
+            // A call the engine started or ended: this turn is not one that can be repeated on another account.
+            if matches!(
+                ev,
+                engine::ToolEvent::Started { .. } | engine::ToolEvent::Finished { .. }
+            ) {
+                self.ran_tool
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             // A phase the agent names is the group the steps after it fall under, and what the card says it is doing.
             if let engine::ToolEvent::Step(name) = ev {
                 let scrubbed = hub.crew.audit.scrubbed_full(&crewmate.id, name);
@@ -534,6 +646,13 @@ impl Turn<'_> {
                 resets_at,
             } = ev
             {
+                if why == "usage_limit" {
+                    *self.limit_resets.lock() = resets_at;
+                    if cut_on_limit && !self.ran_tool.load(std::sync::atomic::Ordering::Relaxed) {
+                        *limit_cut.lock() = true;
+                        cancel.fire();
+                    }
+                }
                 hub.crew.runs.emit_for_task(
                     hub,
                     &crewmate.id,
@@ -748,6 +867,15 @@ impl Turn<'_> {
                 serde_json::json!({"task_id": task_id, "engine": self.engine_cfg.kind}),
             );
         }
+        if *limit_cut.lock() {
+            return Err(engine::coded(
+                engine::codes::USAGE_LIMIT,
+                format!(
+                    "{}: the plan's usage limit is reached, so the turn was stopped to move on to another account",
+                    self.engine_cfg.kind
+                ),
+            ));
+        }
         let turn = turn.map_err(|e| denied.lock().take().unwrap_or(e))?;
         // This turn's own session, for a suspension to pin (`runner::suspend`): the crewmate's file is shared by its tasks.
         hub.crew
@@ -861,7 +989,10 @@ async fn answer_action_turn(
         if task.state != TaskState::Running {
             running_again(hub, crewmate, task);
         }
-        let ran = turn.run(task, &follow_up).await;
+        let ran = turn.run(task, &follow_up, &mut slot).await;
+        if matches!(&ran, Err(e) if e == super::accounts::ENDED) {
+            return;
+        }
         match super::suspend::after_turn(hub, crewmate, task, &mut slot).await {
             super::suspend::After::No => {}
             super::suspend::After::Parked | super::suspend::After::Ended => return,
@@ -939,7 +1070,10 @@ async fn finish_turn(
             return;
         };
         *slot = Some(s);
-        let ran = turn.run(task, &follow_up).await;
+        let ran = turn.run(task, &follow_up, slot).await;
+        if matches!(&ran, Err(e) if e == super::accounts::ENDED) {
+            return;
+        }
         match super::suspend::after_turn(hub, crewmate, task, slot).await {
             super::suspend::After::No => {}
             super::suspend::After::Parked | super::suspend::After::Ended => return,

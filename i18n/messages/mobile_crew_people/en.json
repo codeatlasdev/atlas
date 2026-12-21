@@ -16,6 +16,7 @@
 	"mobile_crew_people_device_revoked": "Device revoked",
 	"mobile_crew_people_device_seen": "Last seen {time}",
 	"mobile_crew_people_empty_hint": "Only you are on {server}. Add the people you work with: they get a link, a role and their own devices, and what they do carries their name.",
+	"mobile_crew_people_end_user_only": "This card is a question to {who}: only they can answer it",
 	"mobile_crew_people_error_title": "Couldn't read the people",
 	"mobile_crew_people_filter_everyone": "Everyone",
 	"mobile_crew_people_filter_label": "Show",
@@ -78,5 +79,6 @@
 	"mobile_crew_people_typing_two": "{first} and {second} are typing…",
 	"mobile_crew_people_unsupported_hint": "The version of Atlas on {name} does not list people. Update it from the computer.",
 	"mobile_crew_people_unsupported_title": "This server cannot list people yet",
+	"mobile_crew_people_waiting_for": "Waiting for {who}",
 	"mobile_crew_people_you": "You"
 }

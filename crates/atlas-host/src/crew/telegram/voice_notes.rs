@@ -224,8 +224,14 @@ impl TelegramBridge {
         };
         Some(match verdict {
             Ok(v) => verdict_text(lang, &v, transcript),
+            // A refusal with a code (a role that cannot, a card that is an end user's) is worded like every Telegram reply.
+            Err(refusal @ crate::protocol::Failure::Coded(_)) => self.said_of(refusal),
             // Nothing was decided (a stale request, a card that is gone): why, as the apps would say it.
-            Err(why) => t_in!(lang, "cmd_hostd_telegram_voice_answer_failed", why = why),
+            Err(why) => t_in!(
+                lang,
+                "cmd_hostd_telegram_voice_answer_failed",
+                why = String::from(why)
+            ),
         })
     }
 

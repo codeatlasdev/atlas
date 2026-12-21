@@ -176,6 +176,8 @@ pub(crate) struct Agui {
     streams: Arc<tokio::sync::Semaphore>,
     stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
+    /// What the last look for cards nothing can answer any more saw (`end_user::sweep_stranded`).
+    pub(super) stranded_seen: Mutex<Option<(usize, bool)>>,
 }
 
 impl Agui {
@@ -198,6 +200,7 @@ impl Agui {
             streams: Arc::new(tokio::sync::Semaphore::new(MAX_STREAMS_TOTAL)),
             stop: Mutex::default(),
             hub: std::sync::OnceLock::new(),
+            stranded_seen: Mutex::new(None),
         }
     }
 

@@ -78,7 +78,8 @@ pub(crate) fn made(hub: &Hub, task: &mut Task, crewmate_id: &str, origin: &str) 
 
 /// A card or a question of `task_id` was answered by the person behind `origin`: on a server with members the audit says who
 /// (`card_answered`, `ask_answered`), and when the answer is something the agent works from (`steers`: a choice, a text) they
-/// are among the people who steered the task.
+/// are among the people who steered the task. `by` is an end user who answered through an app (#1317): the audit names them, and
+/// they never steer, so nobody is credited on the commits for an answer the person behind the app's token did not give.
 pub(crate) fn answered(
     hub: &Hub,
     crewmate_id: &str,
@@ -86,10 +87,16 @@ pub(crate) fn answered(
     card: &str,
     origin: &str,
     steers: bool,
+    by: Option<&crate::crew::routing::Answered>,
 ) {
     if !hub.crew.members.active() {
         return;
     }
+    let end_user = by.filter(|a| a.is_end_user());
+    let actor = match end_user {
+        Some(a) => Actor::end_user(a, origin),
+        None => Actor::of(hub, origin),
+    };
     hub.crew.audit.record(
         Some(crewmate_id),
         if card == "ask" {
@@ -97,9 +104,9 @@ pub(crate) fn answered(
         } else {
             "card_answered"
         },
-        json!({"task_id": task_id, "card": card, "actor": Actor::of(hub, origin).to_value()}),
+        json!({"task_id": task_id, "card": card, "actor": actor.to_value()}),
     );
-    if steers {
+    if steers && end_user.is_none() {
         steer(hub, crewmate_id, task_id, origin);
     }
 }

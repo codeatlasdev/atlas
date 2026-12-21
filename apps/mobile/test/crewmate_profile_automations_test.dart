@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
 import 'package:atlas_mobile/features/crew/chat/glass.dart';
+import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 
 // Golden screenshots: CrewmateProfileScreen with 2 automations, and the editor sheet.
@@ -326,6 +327,47 @@ void main() {
       expect(
         find.descendant(of: ground, matching: find.byType(BackdropFilter)),
         findsOneWidget,
+      );
+
+      await t.pumpWidget(const SizedBox());
+      await _settle(t);
+      await transport.close();
+    },
+  );
+
+  // The Permission mode row has the label and the mode badge; at the largest text size the label took half the row and
+  // broke inside its words ("perm" / "issão"). The badge goes under the label when they do not fit.
+  testWidgets(
+    'the permission mode badge goes under its label at the largest text size',
+    (t) async {
+      final view = t.view;
+      view.physicalSize = const Size(393, 852);
+      view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(() {
+        view.resetPhysicalSize();
+        view.resetDevicePixelRatio();
+        t.platformDispatcher.clearAllTestValues();
+      });
+      final transport = _CrewmateTransport(_crewmateListEmpty);
+      await t.pumpWidget(
+        _wrap(
+          CrewmateProfileScreen(device: _device, crewmateId: _crewmateId),
+          transport,
+        ),
+      );
+      await _settle(t);
+      final label = find.text('Permission mode');
+      await t.scrollUntilVisible(
+        label,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final badge = find.byType(ModeBadge);
+      expect(
+        t.getRect(badge).top,
+        greaterThanOrEqualTo(t.getRect(label).bottom),
+        reason: 'the badge is under the label, not squeezing it',
       );
 
       await t.pumpWidget(const SizedBox());

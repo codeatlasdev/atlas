@@ -104,7 +104,9 @@ List<String> _rowOrder(WidgetTester t) {
 
 void main() {
   group('hub roster', () {
-    testWidgets('header counts running and waiting, with the totals', (t) async {
+    testWidgets('header counts running and waiting, with the totals', (
+      t,
+    ) async {
       await _hub(t);
       // Root + Scout run; Fixer failed, Deep done.
       expect(find.text('2 running · 2 waiting'), findsOneWidget);
@@ -647,7 +649,10 @@ void main() {
         ),
         AgentNode(id: 'b', status: 'done', cost: .25, requests: 1, tokens: 500),
       ]);
-      expect(t.line(_l), r'$0.75 · 1m 1s active · 3 requests · 3 tools · 2.0k tokens');
+      expect(
+        t.line(_l),
+        r'$0.75 · 1m 1s active · 3 requests · 3 tools · 2.0k tokens',
+      );
     });
   });
 }

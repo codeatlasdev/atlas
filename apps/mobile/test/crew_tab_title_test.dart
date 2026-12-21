@@ -171,4 +171,27 @@ void main() {
     }
     expect(errors, isEmpty);
   });
+
+  // pt-BR "Configurações" is wider than a 390 pt phone at the largest text size: it shrinks to fit rather than break
+  // inside the word ("Configuraçõe" / "s").
+  testWidgets(
+    'a title wider than the screen shrinks and keeps its word whole',
+    (t) async {
+      await withPhone(
+        t,
+        size: const Size(390, 844),
+        scale: 3.1,
+        body: () async {
+          await t.pumpWidget(
+            appAround(const Scaffold(body: TabTitle('Configurações'))),
+          );
+          expect(_roomForWord(t, 'Configurações'), greaterThanOrEqualTo(0));
+          expect(
+            t.getRect(find.text('Configurações')).right,
+            lessThanOrEqualTo(390),
+          );
+        },
+      );
+    },
+  );
 }

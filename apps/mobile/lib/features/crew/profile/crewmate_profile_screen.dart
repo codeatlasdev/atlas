@@ -507,17 +507,20 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             device: widget.device,
                             crewmateId: widget.crewmateId,
                           ),
-                          child: Row(
+                          // Beside each other while they fit; at the largest text size the badge goes under the label
+                          // instead of squeezing it into broken words.
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            runSpacing: Space.sm,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  context.l10n.mobile_crew_mode_label,
-                                  style: Theme.of(context).textTheme.bodyLarge!
-                                      .copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: c.text,
-                                      ),
-                                ),
+                              Text(
+                                context.l10n.mobile_crew_mode_label,
+                                style: Theme.of(context).textTheme.bodyLarge!
+                                    .copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: c.text,
+                                    ),
                               ),
                               ModeBadge(
                                 mode: crewmate.mode,

@@ -304,19 +304,23 @@ class _PermissionRow extends ConsumerWidget {
         context.l10n.mobile_app_open_settings,
       _ => null,
     };
+    final button = action == null
+        ? null
+        : TextButton(
+            onPressed: state == PermissionState.notAsked
+                ? () => askPermission(context, ref, permission)
+                : ref.read(permissionsProvider).openSettings,
+            child: Text(action),
+          );
+    // At a large text size the button is wider than the row: it goes under the words, not beside them.
+    final large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.5;
     return GroupRow(
       icon: icon,
       title: title,
       subtitle: subtitle,
       kind: RowKind.info,
-      trailing: action == null
-          ? null
-          : TextButton(
-              onPressed: state == PermissionState.notAsked
-                  ? () => askPermission(context, ref, permission)
-                  : ref.read(permissionsProvider).openSettings,
-              child: Text(action),
-            ),
+      trailing: large ? null : button,
+      below: large ? button : null,
     );
   }
 }

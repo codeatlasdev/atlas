@@ -48,6 +48,9 @@ const render = async () => {
 	);
 	done = () => (unmount(app), target.remove());
 	await settle();
+	// The wording loads when a card has failed conditions (lazily, so the startup bundle does not carry it).
+	await import("./mergeConditions.ts");
+	await settle();
 	return target.textContent;
 };
 

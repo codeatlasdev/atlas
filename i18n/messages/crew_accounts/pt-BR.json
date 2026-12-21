@@ -10,7 +10,7 @@
 	"crew_accounts_default": "Login padrão",
 	"crew_accounts_failed": "Não deu para ler as contas: {reason}",
 	"crew_accounts_hint": "Adicione um segundo plano ou uma chave de API. Cada crewmate roda nas contas que você der a ele e passa para a próxima quando um plano acaba.",
-	"crew_accounts_hold_about": "Limite do plano atingido, volta por volta de {time}",
+	"crew_accounts_hold_about": "No limite do plano, retorno previsto: {time}",
 	"crew_accounts_hold_until": "Limite do plano atingido até {time}",
 	"crew_accounts_isolated_hint": "Neste servidor cada crewmate roda como seu próprio usuário Linux, então cada um conecta a conta: abra o crewmate e a linha Contas.",
 	"crew_accounts_key": "Chave de API",

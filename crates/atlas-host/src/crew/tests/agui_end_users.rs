@@ -582,6 +582,233 @@ async fn a_card_an_end_user_answers_is_theirs_in_the_audit_in_telegram_and_credi
     rig.finish().await;
 }
 
+// #1394: a `choose` or `input` card of an end user's task is a question TO that end user. A member answering it would put words in
+// their mouth, so only the end user who started the task answers: members read it ("Waiting for Eduardo (via Koatla)", in Needs
+// you, on the task and in Telegram, with no buttons) and a member's answer is refused with `crew.card.end_user_only`. The task
+// and the attention entry carry `waiting_for` (the end user), the fixtures the desktop and the phone draw from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_member_answers() {
+    use super::members::{code, connection_of, run};
+    let rig = Rig::with_people().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let r = rig
+        .post(&app, &rig.start(Some(EDUARDO), "PARKME please"), None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let task = Rig::task_of(&Rig::run_of(&r).0);
+    rig.wait(&task, "waiting_action").await;
+
+    // The card says whom it waits for: on the task and in Needs you.
+    let who = json!({"kind": "end_user", "id": EDUARDO.0, "name": "Eduardo", "via": "Koatla"});
+    let waiting = rig.task(&task).to_client();
+    assert_eq!(waiting["waiting_for"], who, "{waiting}");
+    let attention = rig.client.call("crew_attention", json!({})).await.unwrap();
+    assert_eq!(attention["entries"][0]["waiting_for"], who, "{attention}");
+    let pin = |v: &Value| -> Value {
+        serde_json::from_str(
+            &v.to_string()
+                .replace(&task, "t1")
+                .replace(&rig.id, "crewmate-1"),
+        )
+        .unwrap()
+    };
+    let mut fixture_task = json!({"id": "t1", "state": waiting["state"]});
+    for k in ["prompt", "action", "author", "waiting_for"] {
+        fixture_task[k] = waiting[k].clone();
+    }
+    super::contract::check("crewmate_task_end_user_card.json", &fixture_task);
+    let mut fixture_attention = pin(&attention);
+    for e in fixture_attention["entries"].as_array_mut().unwrap() {
+        e["since"] = json!(1_772_452_800u64);
+        e["age_s"] = json!(60);
+        e["for"] = json!("owner");
+    }
+    super::contract::check("crew_attention_end_user.json", &fixture_attention);
+
+    // Telegram: the owner's chat and the operator's read who it waits for, and there is nothing to tap.
+    for chat in [OWNER_CHAT, ANA_CHAT] {
+        rig.card_in(chat, "Waiting for Eduardo (via Koatla)").await;
+        let calls = rig.calls.lock();
+        let card = calls
+            .iter()
+            .find(|c| {
+                c.method == "sendMessage"
+                    && c.body["chat_id"] == chat
+                    && c.body["text"]
+                        .as_str()
+                        .is_some_and(|t| t.contains("Which?"))
+            })
+            .unwrap();
+        assert!(card.body.get("reply_markup").is_none(), "{card:?}");
+    }
+
+    // A member's answer, from any device, is refused and the card stays.
+    let owner = rig.hub.fresh_conn_id();
+    rig.hub.set_origin(owner, "desktop".into());
+    let ana = connection_of(&rig.hub, "node-a");
+    for conn in [owner, ana] {
+        let r = run(
+            &rig.hub,
+            conn,
+            "crewmate_action_answer",
+            json!({"id": rig.id, "task": task, "value": "A"}),
+        )
+        .await;
+        assert_eq!(code(&r), "crew.card.end_user_only", "{r:?}");
+        let Err(crate::protocol::Failure::Coded(c)) = &r else {
+            unreachable!()
+        };
+        assert_eq!(c.args, json!({"name": "Eduardo", "via": "Koatla"}));
+    }
+    assert_eq!(
+        rig.task(&task).state,
+        crate::crew::store::TaskState::WaitingAction,
+        "the card stayed"
+    );
+    assert!(rig.task(&task).answer_by.is_none());
+
+    // Eduardo's own answer is taken.
+    let r = rig.post(&app, &rig.answer(EDUARDO, &task, "B"), None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    rig.wait(&task, "done").await;
+
+    // A member who comes second is told who was first: Eduardo.
+    let r = run(
+        &rig.hub,
+        owner,
+        "crewmate_action_answer",
+        json!({"id": rig.id, "task": task, "value": "A"}),
+    )
+    .await;
+    assert_eq!(code(&r), "crew.card.answered", "{r:?}");
+    let Err(crate::protocol::Failure::Coded(c)) = &r else {
+        unreachable!()
+    };
+    assert_eq!(c.args["name"], "Eduardo", "{c:?}");
+    assert_eq!(c.args["member"], EDUARDO.0, "{c:?}");
+    rig.finish().await;
+}
+
+/// Eduardo starts a run that parks on a `choose` card: the task, once it waits.
+async fn parked(rig: &Rig, app: &str) -> String {
+    let r = rig
+        .post(app, &rig.start(Some(EDUARDO), "PARKME please"), None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let task = Rig::task_of(&Rig::run_of(&r).0);
+    rig.wait(&task, "waiting_action").await;
+    task
+}
+
+// #1394: a card only its end user answers must not park a crewmate for good. The owner and an operator end the task from the app
+// (Cancel), the card closes, and the end user who comes back to the run reads that the team ended it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_can_cancel_a_task_waiting_on_an_end_user_and_they_read_it() {
+    use super::members::{connection_of, run};
+    let rig = Rig::with_people().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let ana = connection_of(&rig.hub, "node-a");
+    let owner = rig.hub.fresh_conn_id();
+    rig.hub.set_origin(owner, "desktop".into());
+
+    for (who, conn) in [("an operator", ana), ("the owner", owner)] {
+        let task = parked(&rig, &app).await;
+        run(
+            &rig.hub,
+            conn,
+            "crewmate_cancel",
+            json!({"id": rig.id, "task": task}),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{who} cancels it: {e:?}"));
+        rig.wait(&task, "cancelled").await;
+        let attention = rig.client.call("crew_attention", json!({})).await.unwrap();
+        assert!(
+            attention["entries"].as_array().unwrap().is_empty(),
+            "{who}: the card closed: {attention}"
+        );
+
+        // Eduardo comes back to the run: the team ended it, and the stream is well formed.
+        let mut watch = rig.start(None, "");
+        watch["forwardedProps"]["dev.atlas"] =
+            json!({"end_user": {"id": EDUARDO.0, "name": EDUARDO.1}, "attach": task});
+        let r = rig.post(&app, &watch, None).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let frames = frames_of(&format!("\r\n\r\n{}", r.body));
+        let events: Vec<&Value> = frames.iter().map(|(_, e)| e).collect();
+        let said = events
+            .iter()
+            .find(|e| e["type"] == "ACTIVITY_SNAPSHOT" && e["content"]["state"] == "cancelled")
+            .unwrap_or_else(|| panic!("{who}: no cancelled activity in {}", r.body));
+        assert_eq!(said["content"]["by"], "team", "{said}");
+        let last = events.last().unwrap();
+        assert_eq!(last["type"], "RUN_FINISHED", "{}", r.body);
+        assert_eq!(last["outcome"]["type"], "cancelled", "{last}");
+
+        // And answering the card now says it is gone.
+        let r = rig.post(&app, &rig.answer(EDUARDO, &task, "A"), None).await;
+        assert_eq!(r.status, 409, "{}", r.body);
+    }
+    rig.finish().await;
+}
+
+// #1394: nothing waits on a token that can no longer answer. Revoking it closes the cards of its end users, with the reason in the
+// task and in the audit; a token that did not start the task, and a card a member may answer, are left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn revoking_the_token_closes_the_cards_that_waited_for_its_end_users() {
+    let rig = Rig::with_people().await;
+    let (token, app) = rig.token(json!({"end_users": true})).await;
+    let task = parked(&rig, &app).await;
+    rig.client
+        .call(
+            "crew_agui_token_revoke",
+            json!({"id": token["id"].as_str().unwrap()}),
+        )
+        .await
+        .unwrap();
+    let ended = rig.wait(&task, "cancelled").await;
+    assert!(
+        ended["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("token was revoked")),
+        "{ended}"
+    );
+    let closed = rig.audit("agui_end_user_card_closed").await;
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0]["reason"], "token_revoked");
+    assert_eq!(closed[0]["task_id"], task.as_str());
+    assert_eq!(closed[0]["end_user"]["id"], EDUARDO.0);
+    // The revoked token answers nothing, and the crewmate is free for the next task.
+    let r = rig.post(&app, &rig.answer(EDUARDO, &task, "A"), None).await;
+    assert_eq!(r.status, 401, "{}", r.body);
+    let (_, other) = rig.token(json!({"end_users": true})).await;
+    let next = parked(&rig, &other).await;
+    assert_ne!(next, task);
+    rig.finish().await;
+}
+
+// #1394: turning the endpoint off strands the same cards, and hostd's tick finds the ones an earlier hostd left behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_the_endpoint_off_closes_the_cards_that_waited_for_end_users() {
+    let rig = Rig::with_people().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let task = parked(&rig, &app).await;
+    rig.client
+        .call("crew_agui_set", json!({"enabled": false}))
+        .await
+        .unwrap();
+    let ended = rig.wait(&task, "cancelled").await;
+    assert!(
+        ended["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("turned off")),
+        "{ended}"
+    );
+    let closed = rig.audit("agui_end_user_card_closed").await;
+    assert_eq!(closed[0]["reason"], "endpoint_off", "{closed:?}");
+    rig.finish().await;
+}
+
 // Security (#1317): the app's word on who is asking is trusted by its token, and still bounded. A request's own `threadId`, an id
 // shaped like another's thread, a member's id or hidden characters never put a person in another's thread or in a member's place.
 #[tokio::test(flavor = "multi_thread")]

@@ -16,6 +16,7 @@
 	"mobile_crew_people_device_revoked": "Dispositivo revogado",
 	"mobile_crew_people_device_seen": "Visto {time}",
 	"mobile_crew_people_empty_hint": "Só você está em {server}. Adicione as pessoas com quem você trabalha: elas recebem um link, um papel e seus próprios dispositivos, e o que fazem leva o nome delas.",
+	"mobile_crew_people_end_user_only": "Este card é uma pergunta para {name} (via {via}): só essa pessoa pode respondê-lo",
 	"mobile_crew_people_error_title": "Não foi possível ler as pessoas",
 	"mobile_crew_people_filter_everyone": "De todos",
 	"mobile_crew_people_filter_label": "Mostrar",
@@ -78,5 +79,6 @@
 	"mobile_crew_people_typing_two": "{first} e {second} estão digitando…",
 	"mobile_crew_people_unsupported_hint": "A versão do Atlas em {name} não lista pessoas. Atualize no computador.",
 	"mobile_crew_people_unsupported_title": "Este servidor ainda não lista pessoas",
+	"mobile_crew_people_waiting_for": "Aguardando {name} (via {via})",
 	"mobile_crew_people_you": "Você"
 }

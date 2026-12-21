@@ -285,6 +285,46 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
     })
 }
 
+/// The message of a `choose` or `input` card that waits for the end user `who` (#1394): the crew's members read it and cannot
+/// answer it, so it never says "Answer in the Atlas app". `None` for any other card.
+pub(super) fn waiting_for_end_user(
+    lang: &'static str,
+    r: &Report,
+    who: &crate::crew::author::Author,
+) -> Option<String> {
+    let Body::Card(action) = &r.body else {
+        return None;
+    };
+    let name = r.crewmate.as_str();
+    // An end user always comes through an app's token, whose name is `via`.
+    let via = who.via.as_deref().unwrap_or_default();
+    Some(cut(match action {
+        TaskAction::Choose { question, options } => t_in!(
+            lang,
+            "crew_telegram_parked_choose_end_user",
+            person = who.name.as_str(),
+            via = via,
+            name = name,
+            question = question.as_str(),
+            options = options
+                .iter()
+                .map(|o| format!("- {o}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        TaskAction::Input { label, reason, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_input_end_user",
+            person = who.name.as_str(),
+            via = via,
+            name = name,
+            label = label.as_str(),
+            reason = reason.as_str()
+        ),
+        _ => return None,
+    }))
+}
+
 /// One message for `o.count` reports of one key: "Ana: failed 10 times in the last minute" for a burst of failures
 /// (and of finished tasks), the latest report with how many more it stands for for any other, and for reports that
 /// quiet hours held.

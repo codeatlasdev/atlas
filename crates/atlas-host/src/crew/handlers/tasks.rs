@@ -398,6 +398,11 @@ pub(crate) fn action_answer_by(
     members::check_card(hub, origin, card.as_ref(), &value).inspect_err(|_| {
         attachments::discard_uploads(&hub.crew.store, &id, &images);
     })?;
+    crate::crew::routing::check_end_user_only(hub, &id, &task_id, by.as_ref()).inspect_err(
+        |_| {
+            attachments::discard_uploads(&hub.crew.store, &id, &images);
+        },
+    )?;
     let kind = card.as_ref().map(card_kind);
     let steers = matches!(
         card,

@@ -296,6 +296,13 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
                 let mut body = base(kind, c, &t.id);
                 body.insert("action_kind".into(), json!(action_kind));
                 body.insert("answer".into(), answer);
+                // A question to an end user: members read it, they do not answer it (#1394).
+                if let Some(who) = t.end_user_card() {
+                    body.insert(
+                        "waiting_for".into(),
+                        serde_json::to_value(who).unwrap_or_default(),
+                    );
+                }
                 items.push(Item {
                     id: format!("card:{}", t.id),
                     began_ms: None,

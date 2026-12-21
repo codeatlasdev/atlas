@@ -957,7 +957,26 @@ impl Task {
         if matches!(self.action, Some(TaskAction::Approval(_))) {
             hide_resume_state(&mut v["action"]);
         }
+        // Whom the card waits for, so a client draws it read-only (computed, never stored: it is gone with the card).
+        if let Some(who) = self.end_user_card() {
+            v["waiting_for"] = serde_json::to_value(who).unwrap_or_default();
+        }
         v
+    }
+
+    /// The end user this task's card is a question to (#1394): a `choose` or an `input` card of a task an end user started.
+    /// Only they answer it; members read it. `None` for any other card (an approval or a budget stays the owner's).
+    pub fn end_user_card(&self) -> Option<&super::author::Author> {
+        let author = self
+            .author
+            .as_ref()
+            .filter(|a| a.kind == super::author::AuthorKind::EndUser)?;
+        (self.state == TaskState::WaitingAction
+            && matches!(
+                self.action,
+                Some(TaskAction::Choose { .. } | TaskAction::Input { .. })
+            ))
+        .then_some(author)
     }
 
     /// What this task is about, for `session: per_subject`: the subject hostd stamped on it, else the GitHub issue or pull

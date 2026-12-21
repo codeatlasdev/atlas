@@ -38,6 +38,44 @@ use atlas_core::progress::Coded;
 /// `crew.card.answered`: somebody answered first. `args: {member, name, at}`.
 pub const ANSWERED: &str = "crew.card.answered";
 
+/// `crew.card.end_user_only`: the card is a question to an end user of an app, and only they answer it. `args: {name, via}`.
+pub const END_USER_ONLY: &str = "crew.card.end_user_only";
+
+/// The refusal of a member's answer to a card that waits for an end user (#1394).
+pub(crate) fn end_user_only(who: &Author) -> Coded {
+    Coded::new(
+        END_USER_ONLY,
+        json!({"name": who.name, "via": who.via}),
+        format!(
+            "this card is a question to {}: only they can answer it",
+            who.name
+        ),
+    )
+}
+
+/// Refuse an answer to the card of `task_id` that did not come from the end user it waits for (`by` is the end user who
+/// answered through their app's token, else nobody): a member, the owner included, would put words in their mouth.
+pub(crate) fn check_end_user_only(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    by: Option<&Answered>,
+) -> Result<(), crate::protocol::Failure> {
+    if by.is_some_and(Answered::is_end_user) {
+        return Ok(());
+    }
+    match hub
+        .crew
+        .store
+        .task(crewmate_id, task_id)
+        .as_ref()
+        .and_then(|t| t.end_user_card())
+    {
+        Some(who) => Err(end_user_only(who).into()),
+        None => Ok(()),
+    }
+}
+
 /// How long an offer is followed before it is forgotten (seconds): a wait never outlasts a card's own timeout by this much.
 const OFFER_KEPT_S: u64 = 6 * 3600;
 /// How many answers [`card_answered`] remembers.

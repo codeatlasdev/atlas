@@ -166,6 +166,7 @@ pub(crate) fn answer_action(
     }
     super::members::check_origin(hub, origin, super::members::Ability::Answer)
         .map_err(String::from)?;
+    super::routing::check_end_user_only(hub, id, task_id, None).map_err(String::from)?;
     let task = hub
         .crew
         .store

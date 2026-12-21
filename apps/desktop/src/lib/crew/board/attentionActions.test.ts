@@ -1,6 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseAttention } from "../attention.ts";
 import { answerEntry, cancelTask, inPlaceValues, needsReview, taskPane } from "./attentionActions.ts";
 
 const entry = (over) => ({
@@ -118,5 +121,32 @@ describe("the commands an answer sends", () => {
 		const { calls, run } = recorder();
 		await cancelTask("", "c1", "t9", run);
 		expect(calls[0]).toMatchObject({ cmd: "crewmate_cancel", args: { id: "c1", task: "t9" } });
+	});
+});
+
+// A question to an end user of an app (#1394) is theirs to answer: the row says whom it waits for and has no button, not even
+// "Review". The entries are what real hostd listed (`testdata/crew/crew_attention_end_user.json`).
+describe("a card that waits for an end user", () => {
+	const listed = parseAttention(
+		JSON.parse(
+			readFileSync(
+				join(import.meta.dir, "../../../../../../testdata/crew/crew_attention_end_user.json"),
+				"utf8",
+			),
+		),
+	);
+
+	test("hostd's entry names the end user and gives the team nothing to answer with", () => {
+		const [e] = listed;
+		expect(e.actionKind).toBe("choose");
+		expect(e.waitingFor).toMatchObject({ kind: "end_user", name: "Eduardo", via: "Koatla" });
+		expect(inPlaceValues(e)).toEqual([]);
+		expect(needsReview(e)).toBe(false);
+	});
+
+	test("the same card without the end user is Review, as a choice always was", () => {
+		const { waitingFor, ...plain } = listed[0];
+		expect(waitingFor).toBeDefined();
+		expect(needsReview(plain)).toBe(true);
 	});
 });

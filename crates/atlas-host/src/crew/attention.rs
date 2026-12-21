@@ -18,6 +18,8 @@
 //!   for a free answer. A failed task is answered by sending the crewmate another task (`via: crewmate_task`): it is
 //!   listed until the crewmate has a newer task or the owner dismisses it (`crew_attention_dismiss`), for seven days
 //!   at most.
+//! * `waiting_for` (a `card` of kind `choose` or `input`, #1394): the end user of an app (`{kind: "end_user", id, name, via}`) the
+//!   question is to. Only they answer it: a client shows the entry read-only, whoever it is `for`.
 //! * `since` and `age_s` (unix seconds, and seconds so far by hostd's own clock): a held call has waited since it was
 //!   held, a failure since it ended, anything else since hostd first listed it (a restart starts that count again).
 //!   The list is oldest first.

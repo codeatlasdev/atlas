@@ -19,6 +19,8 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
+import 'package:atlas_mobile/features/crew/chat/action/end_user_action.dart';
+import 'package:atlas_mobile/features/crew/chat/author_text.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart'
@@ -225,7 +227,18 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     if (action == null) return const SizedBox.shrink();
 
     final busy = _submitting;
-    final cardContent = switch (action.kind) {
+    // A question to an end user of an app is read-only here (#1394).
+    final waiting = widget.task.waitingFor;
+    final Widget? endUser =
+        waiting != null && (action.kind == 'choose' || action.kind == 'input')
+        ? EndUserAction(
+            action: action,
+            who: authorName(context.l10n, waiting, null),
+            busy: busy,
+            onCancel: _cancel,
+          )
+        : null;
+    final cardContent = endUser ?? switch (action.kind) {
       'connect_github' => ConnectGithubAction(
         action: action,
         flow: _login.flow,

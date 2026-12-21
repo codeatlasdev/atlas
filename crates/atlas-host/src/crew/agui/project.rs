@@ -443,11 +443,11 @@ impl Projector {
                     .map(|e| src.scrub(&e))
                     .map(|e| e.chars().take(MAX_ERROR).collect::<String>())
                     .filter(|e| !e.trim().is_empty());
-                out.push(
-                    self.task_activity(
-                        json!({"state": "cancelled", "by": "team", "reason": reason}),
-                    ),
-                );
+                let mut said = json!({"state": "cancelled", "by": "team"});
+                if let Some(reason) = reason {
+                    said["reason"] = json!(reason);
+                }
+                out.push(self.task_activity(said));
                 out.push(Event::new(Body::RunFinished {
                     thread_id: self.thread_id.clone(),
                     run_id: run_id(&self.task_id, self.runs),

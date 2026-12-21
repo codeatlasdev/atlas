@@ -750,7 +750,8 @@ async fn the_team_can_cancel_a_task_waiting_on_an_end_user_and_they_read_it() {
 
         // And answering the card now says it is gone.
         let r = rig.post(&app, &rig.answer(EDUARDO, &task, "A"), None).await;
-        assert_eq!(r.status, 409, "{}", r.body);
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert!(r.body.contains("resume_not_applicable"), "{}", r.body);
     }
     rig.finish().await;
 }

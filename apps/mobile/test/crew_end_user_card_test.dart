@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show OutlinedButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -89,7 +90,9 @@ void main() {
         expect(find.text(o), findsOneWidget);
       }
       expect(find.text('Waiting for Eduardo (via Koatla)'), findsOneWidget);
-      expect(find.byType(OutlinedButton), findsNothing);
+      // The only button is the one that ends the task: no option is one.
+      expect(find.byType(OutlinedButton), findsOneWidget);
+      expect(find.text('Cancel task'), findsOneWidget);
       // What the team can still do is end the task.
       await t.tap(find.text('Cancel task'));
       await settle(t);

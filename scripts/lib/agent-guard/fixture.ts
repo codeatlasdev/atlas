@@ -1,5 +1,5 @@
 // Test fixture: a real repository with a primary checkout and two linked worktrees, in a temp dir.
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,6 +46,18 @@ export function makeRepo(): Repo {
 	git(main, "worktree", "add", "-q", "-b", "feat/a", a);
 	git(main, "worktree", "add", "-q", "-b", "feat/b", b);
 	return { base, main, a, b };
+}
+
+/**
+ * An omp session file as omp 19.8 writes it (a padded title line, the session header, then entries) and what
+ * `ctx.sessionManager` answers for it.
+ */
+export function ompSession(dir: string, id: string, lineage: { parentSession?: string; forkTrigger?: string } = {}) {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${id}.jsonl`);
+	const header = { type: "session", version: 3, id, timestamp: "2026-12-21T00:00:00.000Z", cwd: dir, ...lineage };
+	writeFileSync(file, `${JSON.stringify({ type: "title", v: 1, title: "", pad: " ".repeat(240) })}\n${JSON.stringify(header)}\n{"type":"custom","data":"${"x".repeat(100_000)}"}\n`);
+	return { file, manager: { getSessionId: () => id, getHeader: () => header } };
 }
 
 /** A directory symlink (a junction on Windows, which needs no privilege). */

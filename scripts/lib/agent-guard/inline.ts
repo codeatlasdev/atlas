@@ -154,7 +154,10 @@ export function inlineVerdict(code: string, lang: Lang, hooks: InlineHooks): Ver
 		const args = argsOf(open, paren);
 		let kind: Kind | undefined = CALLS[name];
 		let paths = args.map((l) => l.text);
-		const viaPath = Object.hasOwn(PATH_METHODS, name) && code[idx - 1] === ".";
+		const method = code[idx - 1] === ".";
+		// `stream.write(text)` and `p.write_text(text)` take content, not a path (`Bun.write(path, data)` does take one).
+		if (method && (name === "write_text" || name === "write_bytes" || (name === "write" && code.slice(idx - 4, idx) !== "Bun."))) kind = undefined;
+		const viaPath = Object.hasOwn(PATH_METHODS, name) && method;
 		if (viaPath) {
 			// `Path("/x").write_text(…)`: the path is in the constructor call earlier on the same line.
 			const from = code.lastIndexOf("Path(", idx);

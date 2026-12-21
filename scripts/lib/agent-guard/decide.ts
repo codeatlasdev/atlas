@@ -222,10 +222,12 @@ function gitVerdict(ctx: Ctx, args: string[], state: State, env: Record<string, 
 		case "update-ref":
 			return rest.includes("-d") ? deny(ctx, "delete", "refused: git update-ref -d deletes a ref; that is a maintainer action.") : undefined;
 		case "config": {
-			const read = rest.some((a) => ["--get", "--get-all", "--get-regexp", "--list", "-l"].includes(a));
-			const key = rest.find((a) => !a.startsWith("-"))?.toLowerCase();
-			if (!read && (key === "core.hookspath" || key === "atlas.agentwrites")) return deny(ctx, "config", `refused: ${key} configures the agent guards; only a maintainer changes it.`);
-			return undefined;
+			const words = rest.filter((a) => !a.startsWith("-")).map((a) => a.toLowerCase());
+			const read = words[0] === "get" || words[0] === "list" || rest.some((a) => ["--get", "--get-all", "--get-regexp", "--list", "-l"].includes(a));
+			if (read) return undefined;
+			const section = rest.some((a) => /^(?:--)?(?:remove|rename)-section$/.test(a));
+			const key = words.find((w) => (section ? w === "atlas" || w === "core" : w === "core.hookspath" || w === "atlas.agentwrites" || w === "atlas.agentguard"));
+			return key ? deny(ctx, "config", `refused: ${key} configures the agent guards; only a maintainer changes it.`) : undefined;
 		}
 		default:
 			return undefined;
@@ -245,7 +247,7 @@ function ghVerdict(ctx: Ctx, args: string[]): Verdict | undefined {
 }
 
 /** Commands whose arguments are files they create, change or delete. `last`: only the destination. */
-const WRITERS: Record<string, "all" | "last"> = { rm: "all", rmdir: "all", unlink: "all", touch: "all", mkdir: "all", tee: "all", truncate: "all", mv: "all", cp: "last", install: "last", ln: "last", rsync: "last" };
+const WRITERS: Record<string, "all" | "last"> = { rm: "all", rmdir: "all", unlink: "all", touch: "all", mkdir: "all", tee: "all", truncate: "all", mv: "all", cp: "last", install: "last", ln: "last" };
 /** Commands that remove or move what their path arguments name (lower case: PowerShell's aliases are case-insensitive). */
 const DELETERS: Record<string, true> = Object.fromEntries(["rm", "rmdir", "unlink", "mv", "trash", "trash-put", "shred", "remove-item", "ri", "del", "erase", "rd", "move-item"].map((c) => [c, true as const]));
 /** `chmod -R 000 <dir>` leaves a checkout unusable; it is treated as a delete. */
@@ -269,8 +271,38 @@ function writerPaths(cmd: string, args: string[]): string[] {
 		} else paths.push(a);
 	}
 	if (target !== undefined) return [target];
-	const local = paths.filter((p) => p && !/^[^/\\]+:[^\\/]/.test(p)); // `host:path` is remote
-	return WRITERS[cmd] === "last" ? local.slice(-1) : local;
+	const named = paths.filter(Boolean);
+	return WRITERS[cmd] === "last" ? named.slice(-1) : named;
+}
+
+/** Long `rsync` options whose value is the next word, so it is not mistaken for a path. */
+const RSYNC_VALUE_FLAGS: Record<string, true> = Object.fromEntries(
+	["rsh", "exclude", "include", "filter", "exclude-from", "include-from", "files-from", "rsync-path", "log-file", "backup-dir", "suffix", "chmod", "chown", "timeout", "link-dest", "compare-dest", "copy-dest", "temp-dir", "partial-dir", "max-size", "min-size", "max-delete", "bwlimit", "port", "password-file", "out-format"].map((f) => [`--${f}`, true as const]),
+);
+
+/** `rsync`: the destination is written; `--delete*` removes what is there, `--remove-source-files` what it copied from. */
+function rsyncVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefined {
+	const paths: string[] = [];
+	let del = false;
+	let moves = false;
+	let dry = false;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === "--dry-run" || /^-[^-efBTM]*n/.test(a)) dry = true;
+		if (/^--(?:del|delete(?:-[a-z-]+)?)$/.test(a)) del = true;
+		else if (a === "--remove-source-files") moves = true;
+		else if (Object.hasOwn(RSYNC_VALUE_FLAGS, a) || /^-[a-zA-Z]*[efBTM]$/.test(a)) i++;
+		else if (a && !a.startsWith("-")) paths.push(a);
+	}
+	if (paths.length < 2) return undefined; // one path only lists it
+	const local = (p: string) => !/^(?:rsync:\/\/|[^/\\]{2,}:)/.test(p); // `host:path` is remote, `C:\x` is not
+	const dest = paths[paths.length - 1];
+	if (local(dest)) {
+		const v = writeVerdict(ctx, dest, state.cwd) ?? (del && !dry ? deleteVerdict(ctx, dest, state.cwd, "rsync --delete into") : undefined);
+		if (v) return v;
+	}
+	if (!moves || dry) return undefined;
+	return firstVerdict(paths.slice(0, -1).filter(local), (p) => deleteVerdict(ctx, p, state.cwd, "rsync --remove-source-files on"));
 }
 
 /** The first of `paths` that `check` refuses. */
@@ -284,17 +316,53 @@ function firstVerdict(paths: string[], check: (p: string) => Verdict | undefined
 
 const isScript = (w: string) => /^(?:python[\d.]*|node|nodejs|bun|deno|perl|ruby)$/.test(w);
 
+const langOf = (cmd: string): Lang => (cmd.startsWith("python") ? "py" : cmd === "perl" ? "perl" : cmd === "ruby" ? "ruby" : "js");
+/** The option that puts the program on the command line. */
+const INLINE_FLAG: Record<Lang, RegExp> = { py: /^-[A-Za-z]*c$/, js: /^(?:-[ep]|--eval|--print)$/, perl: /^-[A-Za-z]*[eE]$/, ruby: /^-[A-Za-z]*[eE]$/ };
+
 /** `python -c`, `node -e`, `perl -e`, `ruby -e`, `deno eval`: the code string and its language. */
 function inlineCode(cmd: string, args: string[]): { code: string; lang: Lang } | undefined {
 	if (!isScript(cmd)) return undefined;
-	const lang: Lang = cmd.startsWith("python") ? "py" : cmd === "perl" ? "perl" : cmd === "ruby" ? "ruby" : "js";
+	const lang = langOf(cmd);
 	if (cmd === "deno") return args[0] === "eval" && args[1] !== undefined ? { code: args.slice(1).filter((a) => !a.startsWith("-")).join("\n"), lang } : undefined;
-	const flag = lang === "py" ? /^-[A-Za-z]*c$/ : lang === "js" ? /^(?:-[ep]|--eval|--print)$/ : /^-[A-Za-z]*[eE]$/;
 	const code: string[] = [];
 	args.forEach((a, k) => {
-		if (flag.test(a) && args[k + 1] !== undefined) code.push(args[k + 1]);
+		if (INLINE_FLAG[lang].test(a) && args[k + 1] !== undefined) code.push(args[k + 1]);
 	});
 	return code.length ? { code: code.join("\n"), lang } : undefined;
+}
+
+/** What the command line feeds a command on stdin: its heredoc or here-string, or what `cat`/`echo`/`printf` pipe to it. */
+function fedInput(segment: Segment, before: Segment | undefined): string | undefined {
+	if (segment.stdin !== undefined) return segment.stdin;
+	if (!before?.piped) return undefined;
+	const [first, ...args] = unwrap(before.words).words;
+	const cmd = cmdName(first);
+	if (cmd === "cat") return args.every((a) => a.startsWith("-")) ? before.stdin : undefined;
+	if (cmd === "echo" || cmd === "printf") return args.filter((a) => !/^-[neE]+$/.test(a)).join(" ").replaceAll("\\n", "\n");
+	return undefined;
+}
+
+/** Does this shell or interpreter read its program from stdin (`bash`, `sh -s`, `python3 -`, `node`, `bun run -`)? */
+function stdinProgram(cmd: string, args: string[]): Lang | "shell" | undefined {
+	if (cmd === "source" || cmd === ".") return args[0] === "/dev/stdin" ? "shell" : undefined;
+	const program = SHELLS.has(cmd) ? "shell" : isScript(cmd) ? langOf(cmd) : undefined;
+	if (!program) return undefined;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === "-" || a === "/dev/stdin") return program;
+		if (!/^[-+]/.test(a)) {
+			if ((cmd === "bun" || cmd === "deno") && a === "run") continue;
+			return undefined; // a script file: stdin is its input
+		}
+		if (program === "shell") {
+			if (/^-[a-z]*c/.test(a)) return undefined;
+			if (/^-[a-zA-Z]*s/.test(a)) return program;
+			if (/^[-+][a-zA-Z]*[oO]$/.test(a)) i++;
+		} else if (INLINE_FLAG[program].test(a) || (program === "py" && a.startsWith("-m"))) return undefined;
+		else if (/^(?:-[WXrI]|--require|--import)$/.test(a)) i++;
+	}
+	return program;
 }
 
 function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined {
@@ -315,10 +383,14 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 		const lc = cmd.toLowerCase();
 		const args = words.slice(1);
 		let v: Verdict | undefined;
+		const input = fedInput(seg, segments[k - 1]);
+		const program = input === undefined ? undefined : stdinProgram(cmd, args);
 		// `bun run pr:merge` runs `gh pr merge` in a subprocess the command text never shows; only its --dry-run is harmless.
 		if (/^(bun|bunx|npm|npx|pnpm|yarn|node|tsx)$/.test(cmd) && /(^|\s)pr:merge(\s|$)|pr-merge\.ts/.test(args.join(" ")) && !args.includes("--dry-run")) {
 			v = deny(ctx, "merge", MERGE_REFUSED);
-		} else if (cmd === "cd" || cmd === "pushd") v = cdVerdict(ctx, args, state);
+		} else if (program === "shell") v = walk(ctx, parseShell(input as string), { cwd: state.cwd, env: { ...env } });
+		else if (program) v = inlineVerdict(input as string, program, inlineHooks(ctx, state));
+		else if (cmd === "cd" || cmd === "pushd") v = cdVerdict(ctx, args, state);
 		else if (cmd === "export") {
 			for (const a of args) {
 				const set = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(a);
@@ -333,6 +405,7 @@ function walk(ctx: Ctx, segments: Segment[], state: State): Verdict | undefined 
 		else if (cmd === "dd") {
 			for (const a of args) if (a.startsWith("of=") && (v = writeVerdict(ctx, a.slice(3), state.cwd))) break;
 		} else if (cmd === "find") v = findVerdict(ctx, args, state);
+		else if (cmd === "rsync") v = rsyncVerdict(ctx, args, state);
 		else if (cmd === "xargs" || cmd === "parallel") v = xargsVerdict(ctx, cmd, args, segments[k - 1], state);
 		else if (PERMISSION.has(lc)) {
 			if (args.some((a) => /^-[A-Za-z]*[Rr]|^--recursive$/.test(a))) v = firstVerdict(args.filter((a) => !a.startsWith("-")).slice(1), (p) => deleteVerdict(ctx, p, state.cwd, `${cmd} -R on`));
@@ -450,7 +523,7 @@ function inlineHooks(ctx: Ctx, state: State): InlineHooks {
 /** Programs `walk` has rules for: a string literal that starts with one is decided as a command. */
 const GUARDED = new Set([
 	"git", "gh", "bun", "bunx", "npm", "npx", "pnpm", "yarn", "node", "tsx", "bash", "sh", "zsh", "dash", "eval", "cd", "pushd", "dd", "find",
-	"xargs", "parallel", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
+	"xargs", "parallel", "chmod", "chown", "chgrp", "sed", "perl", "python", "python3", "ruby", "deno", "rsync", ...Object.keys(WRITERS), ...Object.keys(DELETERS),
 ]);
 
 function cdVerdict(ctx: Ctx, args: string[], state: State): Verdict | undefined {

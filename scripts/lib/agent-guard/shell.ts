@@ -7,9 +7,13 @@ export interface Segment {
 	words: string[];
 	/** Files this command writes with `>`, `>>`, `>|`, `&>`, `N>`. */
 	writes: string[];
+	/** What the command line itself puts on its stdin: a heredoc body or a here-string. */
+	stdin?: string;
+	/** Its stdout is piped into the next command. */
+	piped?: true;
 }
 
-type Redirect = "write" | "skip" | "heredoc" | "dupfd";
+type Redirect = "write" | "skip" | "heredoc" | "herestring" | "dupfd";
 
 const MAX_DEPTH = 4;
 
@@ -37,7 +41,8 @@ export function parseShell(src: string, depth = 0): Segment[] {
 	let has = false;
 	let mode: Redirect | undefined;
 	let strip = false;
-	const heredocs: { tag: string; strip: boolean }[] = [];
+	let stdin: string | undefined;
+	const heredocs: { tag: string; strip: boolean; of?: Segment }[] = [];
 
 	const word = () => {
 		if (!has) return;
@@ -45,16 +50,22 @@ export function parseShell(src: string, depth = 0): Segment[] {
 		else if (mode === "dupfd") {
 			if (!/^(\d+-?|-)$/.test(cur)) writes.push(cur);
 		} else if (mode === "heredoc") heredocs.push({ tag: cur, strip });
+		else if (mode === "herestring") stdin = cur;
 		else if (mode !== "skip") words.push(cur);
 		mode = undefined;
 		cur = "";
 		has = false;
 	};
-	const end = () => {
+	const end = (piped?: boolean) => {
 		word();
-		if (words.length || writes.length) out.push({ words, writes });
+		const segment: Segment = { words, writes };
+		if (stdin !== undefined) segment.stdin = stdin;
+		if (piped) segment.piped = true;
+		for (const h of heredocs) h.of ??= segment;
+		if (words.length || writes.length) out.push(segment);
 		words = [];
 		writes = [];
+		stdin = undefined;
 	};
 	const nested = (inner: string) => {
 		out.push(...parseShell(inner, depth + 1));
@@ -109,7 +120,7 @@ export function parseShell(src: string, depth = 0): Segment[] {
 			} else word();
 			if (c === "<") {
 				if (src.startsWith("<<<", i)) {
-					mode = "skip";
+					mode = "herestring";
 					i += 2;
 				} else if (next === "<") {
 					mode = "heredoc";
@@ -126,19 +137,23 @@ export function parseShell(src: string, depth = 0): Segment[] {
 			}
 		} else if (c === "\n") {
 			end();
-			// Heredoc bodies are data, not commands.
+			// A heredoc body is not part of this command line: it is the stdin of the command that asked for it.
 			for (const h of heredocs.splice(0)) {
+				const body: string[] = [];
 				let pos = i + 1;
 				while (pos < src.length) {
 					const nl = src.indexOf("\n", pos);
-					const line = src.slice(pos, nl < 0 ? src.length : nl);
+					let line = src.slice(pos, nl < 0 ? src.length : nl);
 					pos = nl < 0 ? src.length : nl + 1;
-					if ((h.strip ? line.replace(/^\t+/, "") : line) === h.tag) break;
+					if (h.strip) line = line.replace(/^\t+/, "");
+					if (line === h.tag) break;
+					body.push(line);
 				}
+				if (h.of) h.of.stdin = body.join("\n");
 				i = pos - 1;
 			}
 		} else if (c === ";" || c === "|" || c === "&" || c === "(" || c === ")") {
-			end();
+			end(c === "|" && next !== "|");
 			if ((c === "&" || c === "|") && next === c) i++;
 		} else if (c === " " || c === "\t" || c === "\r") word();
 		else {

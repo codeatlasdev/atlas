@@ -4,8 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Action, type Ctx, parseOverride, realCtx } from "./lib/agent-guard/context";
 import { type Call, decide, type Verdict } from "./lib/agent-guard/decide";
-import { dirLink, git, makeRepo } from "./lib/agent-guard/fixture";
-import { lockOwner } from "./lib/agent-guard/locks";
+import { dirLink, git, makeRepo, ompSession } from "./lib/agent-guard/fixture";
+import { lockOwner, rootSession } from "./lib/agent-guard/locks";
 import { fromHook, fromOmp, hookSession } from "./lib/agent-guard/payload";
 import { decidePush, parsePushLines } from "./lib/agent-guard/prepush";
 import { fromMsys } from "./lib/agent-guard/paths";
@@ -166,6 +166,12 @@ const denied: [string, string][] = [
 	["git config core.hooksPath /dev/null", "config"],
 	["git config --global core.hooksPath ''", "config"],
 	["git config --unset atlas.agentWrites", "config"],
+	// `atlas.agentGuard` and `core.hooksPath` also decide whether the user-level loaders run this repository's guard
+	["git config atlas.agentGuard false", "config"],
+	["git config --unset atlas.agentGuard", "config"],
+	["git config set atlas.agentGuard false", "config"],
+	["git config unset core.hooksPath", "config"],
+	["git config --remove-section atlas", "config"],
 	// writes outside the worktree through the shell
 	[`echo hi > ${join(r.main, "a.txt")}`, "write"],
 	[`echo hi >> ${join(r.main, "a.txt")}`, "write"],
@@ -228,6 +234,8 @@ const allowed = [
 	"git tag -l",
 	"git tag -a v1.0.0 -m x",
 	"git config --get core.hooksPath",
+	"git config get core.hooksPath",
+	"git config --get atlas.agentGuard",
 	"git config user.name",
 	"git log --oneline -3",
 	`git -C ${r.a} status`,
@@ -602,6 +610,41 @@ describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mo
 		[`git -C ${W.free} stash`, "write", "stash", "write"],
 		[`git -C ${M} stash list`, "allow", "allow", "allow"],
 		[`git -C ${W.free} branch -D feat/x`, "delete", "delete", "delete"],
+		// a script fed on stdin to a shell is a command, like `bash -c`
+		[`bash <<'E'\nrm -rf ${W.free}\nE`, "write", "delete", "delete"],
+		[`sh -s <<E\nrm -rf ${W.free}\nE`, "write", "delete", "delete"],
+		[`bash <<< "rm -rf ${W.free}"`, "write", "delete", "delete"],
+		[`cat <<E | bash\nrm -rf ${W.free}\nE`, "write", "delete", "delete"],
+		[`cat <<-E | sudo bash -euo pipefail\n\tgit -C ${M} worktree remove --force ${W.free}\n\tE`, "delete", "delete", "delete"],
+		[`echo "rm -rf ${W.free}" | sh`, "write", "delete", "delete"],
+		[`source /dev/stdin <<E\nrm -rf ${W.free}\nE`, "write", "delete", "delete"],
+		// ...and to an interpreter it is code, like `-c` / `-e`
+		[`python3 - <<'E'\nimport shutil\nshutil.rmtree("${W.free}")\nE`, "write", "delete", "delete"],
+		[`python3 <<E\nimport shutil\nshutil.rmtree("${W.free}")\nE`, "write", "delete", "delete"],
+		[`node <<E\nrequire("fs").rmSync("${W.free}", { recursive: true })\nE`, "write", "delete", "delete"],
+		[`bun - <<'E'\nawait Bun.$\`rm -rf ${W.free}\`\nE`, "write", "delete", "delete"],
+		[`perl <<E\nsystem("rm", "-rf", "${W.free}")\nE`, "write", "delete", "delete"],
+		[`cat <<E | python3\nimport shutil; shutil.rmtree("${W.free}")\nE`, "write", "delete", "delete"],
+		// a heredoc that is only data stays data
+		[`cat > ${scratchDir}/x.md <<E\nrm -rf ${W.free}\ngit -C ${M} worktree remove --force ${W.free}\nE`, "allow", "allow", "allow"],
+		[`gh issue create --title t --body-file - <<E\nrm -rf ${W.free}\ngit stash\nE`, "allow", "allow", "allow"],
+		[`git commit -F - <<E\nfix: x\n\nrm -rf ${W.free}\ngit push origin main\nE`, "allow", "allow", "allow"],
+		[`cat <<E | grep rm\nrm -rf ${W.free}\nE`, "allow", "allow", "allow"],
+		[`bash ${scratchDir}/run.sh <<E\nrm -rf ${W.free}\nE`, "allow", "allow", "allow"],
+		[`python3 ${scratchDir}/x.py <<E\nshutil.rmtree("${W.free}")\nE`, "allow", "allow", "allow"],
+		[`python3 -c "import sys; sys.stdout.write(sys.stdin.read())" <<E\nrm -rf ${W.free}\nE`, "allow", "allow", "allow"],
+		[`python3 - <<E\nimport sys\nsys.stdout.write("${W.free}")\nout.write_text("${W.free}")\nE`, "allow", "allow", "allow"],
+		// rsync deletes: the destination with --delete*, the sources with --remove-source-files
+		[`rsync -a --delete ${scratchDir}/empty/ ${W.free}/`, "write", "delete", "delete"],
+		[`rsync -rt --del ${scratchDir}/empty/ ${W.free}`, "write", "delete", "delete"],
+		[`rsync -a -e ssh --delete-excluded ${scratchDir}/empty/ ${wt.base}/`, "write", "delete", "delete"],
+		[`rsync -t --delete-after ${scratchDir}/empty/ ${W.theirs}/`, "write", "delete", "delete"],
+		[`rsync -a --remove-source-files ${W.free}/ ${scratchDir}/moved/`, "delete", "delete", "delete"],
+		[`rsync -a --delete -n ${scratchDir}/empty/ ${W.free}/`, "write", "allow", "allow"],
+		[`rsync -a --delete ${scratchDir}/empty/ ${scratchDir}/dst/`, "allow", "allow", "allow"],
+		[`rsync -a --delete ${scratchDir}/empty/ host:/srv/x`, "allow", "allow", "allow"],
+		[`rsync -a ${W.free}/ host:/srv/x`, "allow", "allow", "allow"],
+		[`rsync -a ${W.free}/ ${scratchDir}/copy/`, "allow", "allow", "allow"],
 		// decided, not refused: this repository has no commit hooks
 		[`git commit --no-verify -m x`, "allow", "allow", "allow"],
 		[`LEFTHOOK=0 git commit -m x`, "allow", "allow", "allow"],
@@ -637,6 +680,46 @@ describe.skipIf(process.platform === "win32")("worktrees, deletes and outside mo
 		check(cmd(`git -C ${M} worktree remove ${W.mine}`, "linked", S2), "delete");
 		check(cmd(`rm -rf ${W.mine}`, "outside", S2), "delete");
 		expect(cmd(`rm -rf ${W.theirs}`, "outside", S2).allow).toBe(true);
+	});
+
+	test("a `task` subagent owns worktrees as its root session; other sessions and a user's fork do not", () => {
+		const dir = join(wt.base, "sessions");
+		const root = ompSession(dir, S1);
+		const sub = ompSession(dir, "sub-1", { parentSession: root.file, forkTrigger: "task" });
+		const nested = ompSession(dir, "sub-2", { parentSession: sub.file, forkTrigger: "task" });
+		expect(rootSession(root.manager)).toBe(S1);
+		expect(rootSession(sub.manager)).toBe(S1);
+		expect(rootSession(nested.manager)).toBe(S1);
+		const asSub = rootSession(nested.manager);
+		expect(cmd(`git -C ${M} worktree add --lock --reason "owner=session:${S1} x" -b feat/n ${join(wt.base, "n")}`, "linked", asSub).allow).toBe(true);
+		expect(cmd(`git -C ${M} worktree remove ${W.mine}`, "linked", asSub).allow).toBe(true);
+		const own = cmd(`git -C ${M} worktree add -b feat/n ${join(wt.base, "n")}`, "linked", asSub);
+		expect(own.allow ? "" : own.message).toContain(`--reason "owner=session:${S1} <short-name>"`);
+
+		const others = [
+			ompSession(dir, S2),
+			ompSession(dir, "fork-1", { parentSession: root.file, forkTrigger: "fork" }),
+			ompSession(dir, "fork-0", { parentSession: root.file }),
+		];
+		for (const s of others) {
+			const id = s.manager.getSessionId();
+			expect(rootSession(s.manager)).toBe(id);
+			check(cmd(`git -C ${M} worktree remove ${W.mine}`, "linked", rootSession(s.manager)), "delete");
+		}
+		// a fork's own subagent is the fork's, not the original session's
+		expect(rootSession(ompSession(dir, "sub-f", { parentSession: others[1].file, forkTrigger: "task" }).manager)).toBe("fork-1");
+	});
+
+	test("a parent session that cannot be read leaves a subagent with its own id", () => {
+		const dir = join(wt.base, "sessions-broken");
+		const gone = ompSession(dir, "sub-gone", { parentSession: join(dir, "gone.jsonl"), forkTrigger: "task" });
+		expect(rootSession(gone.manager)).toBe("sub-gone");
+		writeFileSync(join(dir, "garbage.jsonl"), "not json\n");
+		expect(rootSession(ompSession(dir, "sub-garbage", { parentSession: join(dir, "garbage.jsonl"), forkTrigger: "task" }).manager)).toBe("sub-garbage");
+		const loop = ompSession(dir, "sub-loop", { parentSession: join(dir, "sub-loop.jsonl"), forkTrigger: "task" });
+		expect(rootSession(loop.manager)).toBe("sub-loop");
+		expect(rootSession({ getSessionId: () => "plain" })).toBe("plain");
+		expect(rootSession(undefined)).toBeUndefined();
 	});
 
 	test("a session id the harness did not give: any owner=session reason creates, no lock proves ownership", () => {

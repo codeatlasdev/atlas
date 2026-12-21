@@ -43,7 +43,12 @@ export function fromHook(payload: unknown): Call | undefined {
 	}
 }
 
-/** The agent session a hook payload belongs to (`session_id`, both Claude Code and Codex). */
+/**
+ * The agent session a hook payload belongs to (`session_id`, both Claude Code and Codex). A subagent's calls carry the
+ * parent's: Codex says so (hooks, `session_id`: "Subagent hooks use the parent session id"), and Claude Code marks a
+ * subagent with a separate `agent_id` and keeps its transcript under `<session_id>/subagents/` (hooks reference, "Common
+ * input fields" and SubagentStop). So a session and its subagents own worktrees together, like omp's `rootSession`.
+ */
 export function hookSession(payload: unknown): string | undefined {
 	return str(obj(payload).session_id);
 }

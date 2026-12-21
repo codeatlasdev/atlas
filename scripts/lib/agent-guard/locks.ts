@@ -1,7 +1,7 @@
 // Worktree locks: who owns a locked worktree, read from git (`git worktree list --porcelain -z`), never from guessed
 // files. The reason grammar is shared with Atlas's own Rust code (`atlas_core::worktree_lock`); both test suites read
 // `testdata/worktree-lock-reasons.json`.
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, lstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { inside } from "./paths";
 
@@ -11,6 +11,51 @@ import { inside } from "./paths";
  */
 export function lockOwner(reason: string): string | undefined {
 	return /^owner=(session:\S+|app:atlas)(?:\s|$)/.exec(reason)?.[1];
+}
+
+/** What omp's `ctx.sessionManager` tells about a session. */
+export interface SessionSource {
+	getSessionId?(): string | undefined;
+	getHeader?(): { id?: string; parentSession?: string; forkTrigger?: string } | null | undefined;
+}
+
+const CHAIN_LIMIT = 8;
+
+/** The header entry of a session file (after the padded title line): only the start of the file is read. */
+function sessionHeader(file: string): { type?: string; id?: string; parentSession?: string; forkTrigger?: string } {
+	const fd = openSync(file, "r");
+	try {
+		const buf = Buffer.alloc(16 * 1024);
+		for (const line of buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0)).split("\n", 3)) {
+			const entry = JSON.parse(line);
+			if (entry.type === "session") return entry;
+		}
+		throw new Error(`no session header in ${file}`);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/**
+ * The session that owns the worktrees an omp agent creates: its own, or for a `task` subagent the root session of the
+ * chain (`parentSession` followed only while `forkTrigger` is `task`), so the session that spawned it can remove what it
+ * left. A user's fork is another session. Anything unreadable leaves the session's own id.
+ */
+export function rootSession(manager: SessionSource | undefined): string | undefined {
+	const own = manager?.getSessionId?.();
+	try {
+		let header = manager?.getHeader?.();
+		let id = own;
+		for (let depth = 0; header?.forkTrigger === "task"; depth++) {
+			if (depth === CHAIN_LIMIT || !header.parentSession) return own;
+			header = sessionHeader(header.parentSession);
+			if (!header.id) return own;
+			id = header.id;
+		}
+		return id;
+	} catch {
+		return own;
+	}
 }
 
 /** The lock reason an agent session gives the worktrees it creates. */

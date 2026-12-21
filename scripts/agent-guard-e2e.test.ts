@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import agentGuard from "../.omp/extensions/agent-guard";
-import { GIT_ENV, git, makeRepo, runChild } from "./lib/agent-guard/fixture";
+import { GIT_ENV, git, makeRepo, ompSession, runChild } from "./lib/agent-guard/fixture";
 
 // End to end: the real entry points, driven the way the harnesses and git drive them.
 const entry = join(import.meta.dir, "agent-guard.ts");
@@ -95,6 +95,17 @@ test("omp extension: eval cells are decided, and the session id comes from sessi
 	expect(await call({ toolName: "eval", input: { language: "js", code: "console.log(1 + 1)" } }, "abc")).toBeUndefined();
 	expect(await call({ toolName: "bash", input: { command: addCmd("abc") } }, "abc")).toBeUndefined();
 	expect(await call({ toolName: "bash", input: { command: addCmd("abc") } }, "xyz")).toMatchObject({ block: true });
+});
+
+test("omp extension: a task subagent acts as its root session, a user's fork does not", async () => {
+	let handler: ((e: unknown, c: unknown) => Promise<unknown>) | undefined;
+	agentGuard({ on: (_event, h) => void (handler = h as typeof handler) });
+	const root = ompSession(join(r.base, "sessions"), "root-id");
+	const call = (sessionManager: unknown) => (handler as NonNullable<typeof handler>)({ toolName: "bash", input: { command: addCmd("root-id") } }, { cwd: r.a, sessionManager });
+	const sub = ompSession(join(r.base, "sessions"), "sub-id", { parentSession: root.file, forkTrigger: "task" });
+	expect(await call(sub.manager)).toBeUndefined();
+	const fork = ompSession(join(r.base, "sessions"), "fork-id", { parentSession: root.file, forkTrigger: "fork" });
+	expect(await call(fork.manager)).toMatchObject({ block: true, reason: expect.stringContaining("owner=session:fork-id") });
 });
 
 // The git-level backstop, with real git and a real remote.

@@ -4,6 +4,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { readBaseline } from "./baseline.ts";
 import { fix } from "./fix.ts";
+import { scanDartSource } from "./hardcoded/dart.ts";
 import { scanRustSource } from "./hardcoded/rust.ts";
 import { scanRustUiSource } from "./hardcoded/rust_ui.ts";
 import { scanSvelteSource } from "./hardcoded/svelte.ts";
@@ -37,6 +38,53 @@ describe("Svelte scanner (svelte/compiler AST)", () => {
 
 	test("reports the line of the violation", () => {
 		expect(scanSvelteSource("<div>\n  <p>ok {x}</p>\n  <p>Hello</p>\n</div>").map((v) => v.line)).toEqual([2, 3]);
+	});
+});
+
+describe("Dart scanner (the phone app)", () => {
+	test.each([
+		["Text with a literal", "Text('Try again')", 1],
+		["a const Text", "const Text('Not now')", 1],
+		["a named label, tooltip, hint and semantics label", "X(label: 'Save', tooltip: 'Copy', hintText: 'Name', semanticsLabel: 'Close')", 4],
+		["text with an interpolation", "Text('${crewmate.name} is working')", 1],
+		["each adjacent literal", "Text('Details '\n'copied')", 2],
+		["a ternary branch", "Text(busy ? 'Starting…' : 'Start agent')", 2],
+		["a literal returned as prose", "String day() { return 'Today, $date'; }", 1],
+		["a switch arm", "final w = switch (k) { A => 'on deck', _ => 'needs you' };", 2],
+		["a text nested in a const widget", "const Row(children: [Text('Allow')])", 1],
+		["a SnackBar content", "SnackBar(content: Text('Details copied'))", 1],
+	])("flags %s", (_n, src, count) => {
+		expect(scanDartSource(src)).toHaveLength(count);
+	});
+
+	test.each([
+		["a message from the catalog", "Text(context.l10n.mobile_problem_try_again)", 0],
+		["text without letters", "Text('·'); Text('$n'); Text('→')", 0],
+		["a debug log", "debugPrint('atlas-mobile: connect failed: $e'); log('Could not open it');", 0],
+		["an error thrown for the developer", "throw StateError('the computer refused'); throw ArgumentError('Expected a link');", 0],
+		["a map key and an index", "final a = {'Reviewer': 1}; m['Reviewer'];", 0],
+		["a comparison with a protocol word", "if (state == 'working' || kind != 'Not now') {}", 0],
+		["a key, a path and a protocol token", "X(kind: 'per_subject', path: '/src', repo: 'owner/repo')", 0],
+		["an import", "import 'package:atlas_mobile/core/ui/Problem.dart';", 0],
+		["a comment and a doc comment", "// Text('Hello world')\n/// Text('Hello world')\n/* Text('Hello world') */", 0],
+		["the line after an i18n-ignore comment", "// i18n-ignore: a font name\nX(label: 'Menlo');", 0],
+		["a unit suffix that is returned", "String a() { return '${n}s'; }", 0],
+		["a nested call that holds no literal", "Text(fmt(x))", 0],
+	])("does not flag %s", (_n, src, count) => {
+		expect(scanDartSource(src)).toHaveLength(count);
+	});
+
+	test("reports the line of the literal and quotes it", () => {
+		expect(scanDartSource("Widget a() {\n  return Text(\n    'Try again',\n  );\n}\n")).toEqual([{ line: 3, text: "Try again" }]);
+	});
+
+	test("a ratchet with no baseline section fails a new offender at its line, in the phone's lib only", async () => {
+		const root = await makeRepo();
+		put(root, "apps/mobile/lib/a.dart", "Widget a() => Text('Hello there');\n");
+		put(root, "apps/mobile/lib/l10n/app_localizations.dart", "String a = 'Hello there';\n");
+		put(root, "apps/mobile/lib/core/demo/demo.dart", "String a = 'Hello there';\n");
+		put(root, "apps/mobile/test/a_test.dart", "void main() { Text('Hello there'); }\n");
+		expect(hardcoded(await check(root)).map((x) => `${x.file}:${x.line}`)).toEqual(["apps/mobile/lib/a.dart:1"]);
 	});
 });
 

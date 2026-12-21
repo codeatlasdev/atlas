@@ -736,7 +736,9 @@ async fn a_voice_note_answering_an_end_users_card_is_refused_in_the_servers_lang
         calls
             .lock()
             .iter()
-            .find(|c| c.method == "sendMessage" && c.body["chat_id"] == OWNER_CHAT && c.message_id > card)
+            .find(|c| {
+                c.method == "sendMessage" && c.body["chat_id"] == OWNER_CHAT && c.message_id > card
+            })
             .and_then(|c| c.body["text"].as_str().map(str::to_string))
     })
     .await;

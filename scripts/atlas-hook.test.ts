@@ -2,9 +2,9 @@
 // session) decides, with a guarded repo's own agent guard, the calls of a session that no project extension covers: the
 // disk cleanup that removed 29 worktrees in use ran in /private/tmp, where `.omp/extensions` of the repo never loads.
 // The fixture repo's guard here is a stub with the contract's signatures; the last test loads the real modules.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import atlasHook from "../crates/atlas-cli/src/commands/setup/atlas_hook.ts";
@@ -72,6 +72,8 @@ function makeRepo(dir: string, guard: Record<string, string> | undefined) {
 		for (const [name, text] of Object.entries(guard)) writeFileSync(join(dir, "scripts/lib/agent-guard", name), text);
 		mkdirSync(join(dir, ".omp/extensions"), { recursive: true });
 		writeFileSync(join(dir, ".omp/extensions/agent-guard.ts"), "export default function () {}\n");
+		// What `scripts/setup.sh` does in a checkout: the trust the loader asks for before it runs the repo's code.
+		sh(dir, "git", "config", "core.hooksPath", "scripts/git-hooks");
 	}
 	sh(dir, "git", "add", ".");
 	sh(dir, "git", "-c", "user.email=a@b", "-c", "user.name=n", "commit", "-qm", "base");
@@ -138,8 +140,106 @@ describe("a session outside any repo (the 29 worktrees incident)", () => {
 	});
 
 	test("the session id reaches the guard", async () => {
-		await toolCall(bash(`git -C ${repo} log`), ctxAt(outside, "01a2490f-aaaa"));
+		await toolCall(bash(`git -C ${repo} stash`), ctxAt(outside, "01a2490f-aaaa"));
 		expect(decisions().at(-1)).toEqual({ cwd: outside, session: "01a2490f-aaaa" });
+	});
+});
+
+describe("the session that owns the locks", () => {
+	// An omp subagent's worktrees are locked under its ROOT session; the guard's `rootSession` says which that is.
+	test("is the one the repo's `rootSession` names for the session manager", async () => {
+		const rooted = join(tmp, "work", "rooted");
+		makeRepo(rooted, {
+			...STUB,
+			"locks.ts": `type Manager = { getSessionId(): string; getHeader(): { parent?: string } };
+export function rootSession(manager: Manager | undefined) {
+	return manager ? (manager.getHeader().parent ?? manager.getSessionId()) : undefined;
+}
+`,
+		});
+		const sessionManager = { getSessionId: () => "sub-1", getHeader: () => ({ parent: "root-1" }) };
+		await toolCall(bash(`git -C ${rooted} stash`), { cwd: outside, sessionManager });
+		expect(decisions().at(-1)).toEqual({ cwd: outside, session: "root-1" });
+	});
+});
+
+// Loading a guard runs the repo's code. The cases are shared with the Claude Code / Codex hook (hook/outside.rs): which
+// commands run it at all, which repos are trusted to, and that a skipped repo is said out loud, never silently.
+describe("which calls run a repo's guard code (testdata/guard-loader-cases.json)", () => {
+	const table = JSON.parse(readFileSync(join(ROOT, "testdata/guard-loader-cases.json"), "utf8")) as {
+		cases: { name: string; command: string; ran: boolean; refused: boolean; warned: boolean }[];
+	};
+	const KINDS = ["trusted", "opted", "untrusted", "global", "included", "elsehooks"] as const;
+	// The stub writes a marker the moment it is imported: each case gets fresh copies, so a cached module hides nothing.
+	const marked = {
+		...STUB,
+		"payload.ts": `import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+writeFileSync(join(import.meta.dir, "../../../ran"), "x");
+${STUB["payload.ts"]}`,
+	};
+	let templates: string;
+	let globalConfig: string | undefined;
+
+	beforeAll(() => {
+		templates = join(tmp, "templates");
+		for (const kind of KINDS) {
+			const dir = join(templates, kind);
+			makeRepo(dir, marked);
+			if (kind !== "trusted") sh(dir, "git", "config", "--unset", "core.hooksPath");
+		}
+		sh(join(templates, "opted"), "git", "config", "atlas.agentGuard", "true");
+		writeFileSync(join(templates, "included", ".git", "extra"), "[core]\n\thooksPath = scripts/git-hooks\n[atlas]\n\tagentGuard = true\n");
+		sh(join(templates, "included"), "git", "config", "include.path", "extra");
+		sh(join(templates, "elsehooks"), "git", "config", "core.hooksPath", "../scripts/git-hooks");
+		writeFileSync(join(templates, "gitconfig"), "[core]\n\thooksPath = scripts/git-hooks\n[atlas]\n\tagentGuard = true\n");
+		globalConfig = process.env.GIT_CONFIG_GLOBAL;
+		process.env.GIT_CONFIG_GLOBAL = join(templates, "gitconfig");
+	});
+	afterAll(() => {
+		if (globalConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+		else process.env.GIT_CONFIG_GLOBAL = globalConfig;
+	});
+
+	test.each(table.cases.map((c, i) => [c.name, i, c] as const))("%s", async (_name, i, c) => {
+		const dir = join(tmp, "case", String(i));
+		const kind = KINDS.find((k) => c.command.includes(`{${k}}`))!;
+		const at = join(dir, kind);
+		cpSync(join(templates, kind), at, { recursive: true });
+		const said = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const run = () => toolCall(bash(c.command.replaceAll(`{${kind}}`, at)), ctxAt(outside, `case-${i}`));
+			const verdict = await run();
+			expect({ ran: existsSync(join(at, "ran")), refused: verdict !== undefined }).toEqual({ ran: c.ran, refused: c.refused });
+			const warnings = () => said.mock.calls.filter(([m]) => String(m).includes(at));
+			expect(warnings().length).toBe(c.warned ? 1 : 0);
+			if (c.warned) {
+				expect(String(warnings()[0]![0])).toContain("git config atlas.agentGuard true");
+				await run();
+				expect(warnings().length).toBe(1); // once per session
+			}
+		} finally {
+			said.mockRestore();
+		}
+	});
+
+	test("an eval cell that only reads runs nothing; one that deletes is decided", async () => {
+		const at = join(tmp, "case", "eval", "trusted");
+		cpSync(join(templates, "trusted"), at, { recursive: true });
+		const cell = (code: string) => toolCall({ toolName: "eval", input: { language: "py", code } }, ctxAt(outside));
+		await cell(`print(open("${at}/f.txt").read().replace("x", "y"))`);
+		expect(existsSync(join(at, "ran"))).toBe(false);
+		await cell(`import shutil\nshutil.rmtree("${at}")`);
+		expect(existsSync(join(at, "ran"))).toBe(true);
+	});
+
+	test("read tools run nothing", async () => {
+		const at = join(tmp, "case", "read", "trusted");
+		cpSync(join(templates, "trusted"), at, { recursive: true });
+		for (const toolName of ["read", "grep", "glob", "lsp"]) {
+			await toolCall({ toolName, input: { path: join(at, "f.txt"), pattern: "rm -rf" } }, ctxAt(outside));
+		}
+		expect(existsSync(join(at, "ran"))).toBe(false);
 	});
 });
 
@@ -199,11 +299,19 @@ describe("the real guard modules", () => {
 		makeRepo(real, {});
 		cpSync(realModules, join(real, "scripts/lib/agent-guard"), { recursive: true });
 		writeFileSync(join(real, ".omp/extensions/agent-guard.ts"), "export default function () {}\n");
+		sh(real, "git", "config", "core.hooksPath", "scripts/git-hooks");
 		const wt = join(tmp, "work", "real-wt-x");
 		sh(real, "git", "worktree", "add", "-q", "--lock", "--reason", "owner=session:other work", "-b", "x", wt);
-		const rm = await toolCall(bash(`git -C ${real} worktree remove --force ${wt}`), ctxAt(outside, "mine"));
-		expect(rm).toMatchObject({ block: true });
-		expect(await toolCall(bash(`rm -rf ${wt}`), ctxAt(outside, "mine"))).toMatchObject({ block: true });
-		appendFileSync(log, "");
+		// The guard lets an agent do anything in the temp dir, where this fixture lives: move its idea of the temp dir away.
+		const temp = process.env.TMPDIR;
+		process.env.TMPDIR = join(tmp, "scratch");
+		try {
+			const rm = await toolCall(bash(`git -C ${real} worktree remove --force ${wt}`), ctxAt(outside, "mine"));
+			expect(rm).toMatchObject({ block: true });
+			expect(await toolCall(bash(`rm -rf ${wt}`), ctxAt(outside, "mine"))).toMatchObject({ block: true });
+		} finally {
+			if (temp === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = temp;
+		}
 	});
 });

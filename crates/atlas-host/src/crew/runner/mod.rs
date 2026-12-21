@@ -88,6 +88,8 @@ pub(crate) use guard::strip_unproven as guard_strip_unproven;
 pub(crate) use guard::{OVERRIDE as REFUSAL_OVERRIDE, RETRY as REFUSAL_RETRY};
 #[cfg(all(test, unix))]
 pub(crate) use outcome::finish_task as finish_task_for_test;
+#[cfg(all(test, unix))]
+pub(crate) use outcome::store_step as store_step_for_test;
 use outcome::{audit_task, update_task};
 // Only the Unix-only `crew::tests::permissions` reaches it from outside; on Windows it would be an unused import.
 #[cfg(all(test, unix))]

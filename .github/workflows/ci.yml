@@ -422,12 +422,19 @@ jobs:
             echo "::warning title=io cap not exercised::${line}"
           fi
 
+  # The parallel suite, svelte-check, prettier and the bundle budget. The three one-process modes of the same suite are the
+  # matrix jobs below, at the same time, not after it (#1422: serially they were 7 of the 19 minutes, and a slow runner
+  # ended the job at its limit). Measured on the last 50 green jobs of the old single job (2026-12-21): checks 54 s p50 /
+  # 71 s p99, parallel suite 478 / 568 s, bundle 34 / 43 s, one-process x3 401 / 461 s; so this job is about 9.6 min p50 and
+  # 11.5 min p99 on a normal runner. A slow runner doubles the suite (1128 s on run 50563703743, 788 s on this change's own
+  # run): the p99 of the jobs that ended is a survivor's p99, so the limit is 1.5 x the slowest suite seen (1128 s) plus the
+  # steps around it, 25 min, with the suite's step at 23. Re-measure on main after a week and tighten (the PR says how).
   frontend:
     name: Desktop frontend + skills
     needs: plan
     if: ${{ needs.plan.outputs.tested != 'true' && (needs.plan.outputs.desktop == 'true' || needs.plan.outputs.skills == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -440,10 +447,62 @@ jobs:
           no-cache: true
 
       - name: Skills
+        timeout-minutes: 2
         run: scripts/check-skills.sh
 
-      - name: svelte-check, prettier, bun test
+      # A step limit below the job's: a slow runner ends THIS step, and the job's annotation names it, instead of a bare
+      # "exceeded the maximum execution time" with the log cut off.
+      - name: svelte-check, prettier, bun test (parallel), bundle budget
+        timeout-minutes: 23
+        env:
+          ATLAS_TEST_ONE_PROCESS: "0" # the `frontend-one-process` jobs run it
         run: bun run desktop:check
+
+  # The desktop suite in ONE bun process, in a fixed order, sorted / reversed / the explicit leak cases (#1186, #1190,
+  # apps/desktop/scripts/test-one-process.ts): the two orders together catch state a file leaves for the next. One job per
+  # mode, so they run beside the parallel suite. What the tests read is generated (icons, paraglide, svelte-kit sync): a
+  # few seconds, so it is redone here rather than carried between jobs. A mode takes 3.5 min of tests on a normal runner
+  # (all three serially 7.9 min at the slowest of 50) and about 5 with setup; doubled for a slow runner and +20 %: 12 min.
+  frontend-one-process:
+    name: Desktop one-process (${{ matrix.mode }})
+    needs: plan
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: sorted
+            flag: ""
+          - mode: reversed
+            flag: "--reverse"
+          - mode: cases
+            flag: "--cases"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Install the desktop dependencies
+        timeout-minutes: 3
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
+
+      - name: One-process suite (${{ matrix.mode }})
+        timeout-minutes: 10
+        working-directory: apps/desktop
+        env:
+          MODE_FLAG: ${{ matrix.flag }}
+        run: |
+          # shellcheck disable=SC2086 # no flag for the sorted mode: an empty word must vanish, not become an argument
+          bun run test:one-process-job $MODE_FLAG
 
   # Catalogs, locks, glossary, translated docs, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline
   # and bun only, so a Rust-only or docs-only change that can break a catalog or add a println! still reaches it. The
@@ -726,7 +785,7 @@ jobs:
   # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: CI
-    needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
+    needs: [plan, rust-macos, rust-linux, desktop-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, frontend-one-process, i18n, scripts, install-ps1, mobile, push-relay, site, duplication, deny, workflows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

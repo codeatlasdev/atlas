@@ -119,18 +119,18 @@ void main() {
       await t.pump();
       expect(d.githubEvents, contains('workflow_run'));
       expect(
-        find.textContaining(l.mobile_crew_filters_workflow_default),
+        find.textContaining('only a run that ended with', findRichText: true),
         findsOneWidget,
       );
       expect(
-        find.textContaining(l.mobile_crew_filters_deployment_default),
+        find.textContaining('only a deploy that succeeded', findRichText: true),
         findsNothing,
       );
 
       await t.tap(find.text(l.mobile_crew_filters_event_deployment_status));
       await t.pump();
       expect(
-        find.textContaining(l.mobile_crew_filters_deployment_default),
+        find.textContaining('only a deploy that succeeded', findRichText: true),
         findsOneWidget,
       );
     });
@@ -140,15 +140,21 @@ void main() {
       (t) async {
         await pump(t, () => AutomationDraft(_trigger('broken-deploy')));
         expect(
-          find.textContaining(l.mobile_crew_filters_workflow_replaced),
+          find.textContaining(
+            l.mobile_crew_filters_workflow_replaced,
+            findRichText: true,
+          ),
           findsOneWidget,
         );
         expect(
-          find.textContaining(l.mobile_crew_filters_deployment_replaced),
+          find.textContaining(
+            l.mobile_crew_filters_deployment_replaced,
+            findRichText: true,
+          ),
           findsOneWidget,
         );
         expect(
-          find.textContaining(l.mobile_crew_filters_workflow_default),
+          find.textContaining('only a run that ended with', findRichText: true),
           findsNothing,
         );
       },
@@ -174,6 +180,86 @@ void main() {
           'value': ['deploy.yml'],
         },
       ]);
+    });
+  });
+
+  group('GitHub\'s literal values in Portuguese', () {
+    // The spans of every RichText on the sheet: (text, drawn in the mono face).
+    List<(String, bool)> spans(WidgetTester t) {
+      final out = <(String, bool)>[];
+      void walk(InlineSpan s) {
+        if (s is TextSpan) {
+          if (s.text != null) {
+            out.add((s.text!, s.style?.fontFamily == monoFamily));
+          }
+          s.children?.forEach(walk);
+        }
+      }
+
+      for (final r in t.widgetList<RichText>(find.byType(RichText))) {
+        walk(r.text);
+      }
+      return out;
+    }
+
+    Future<void> pumpPt(WidgetTester t, AutomationDraft d) async {
+      addTearDown(d.dispose);
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          theme: atlasTheme(),
+          locale: const Locale('pt'),
+          localizationsDelegates: atlasLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => SingleChildScrollView(
+                child: GithubFields(draft: d, onChanged: () => setState(() {})),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets(
+      'the hint names success and failure as code, the rest is Portuguese',
+      (t) async {
+        final d = fresh()
+          ..githubEvents.addAll(['workflow_run', 'deployment_status']);
+        await pumpPt(t, d);
+        final all = spans(t);
+        final mono = all.where((s) => s.$2).map((s) => s.$1).toList();
+        expect(mono, containsAll(['success', 'failure']));
+        final prose = all.where((s) => !s.$2).map((s) => s.$1).join();
+        expect(prose, contains('só uma execução que terminou com '));
+        expect(prose, contains('Sem uma regra de Estado'));
+        // Out of the code spans no English word of GitHub's is left in the sentence.
+        expect(
+          RegExp(r'\b(success|failure)\b').hasMatch(prose),
+          isFalse,
+          reason: prose,
+        );
+      },
+    );
+
+    testWidgets('the value hints are GitHub\'s words in the mono face', (
+      t,
+    ) async {
+      final d = AutomationDraft(_trigger('broken-deploy'));
+      await pumpPt(t, d);
+      for (final hint in [
+        'success, failure, cancelled',
+        'production',
+        'success, failure, error',
+      ]) {
+        final field = t
+            .widgetList<TextField>(find.byType(TextField))
+            .where((f) => f.decoration?.hintText == hint)
+            .single;
+        expect(field.decoration!.hintStyle?.fontFamily, monoFamily);
+      }
     });
   });
 

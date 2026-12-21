@@ -1,5 +1,5 @@
 {
-	"crew_automation_deploy_deployment_default": "Hint: the default of a deploy automation without a State rule",
+	"crew_automation_deploy_deployment_default": "Hint: the default of a deploy automation without a State rule. {failure} is GitHub's literal value, drawn as code, never translated",
 	"crew_automation_deploy_deployment_hint": "Hint under the events when Deploy finished is ticked",
 	"crew_automation_deploy_deployment_replaced": "Hint: a State rule is set",
 	"crew_automation_deploy_describe_deployment_status": "End of the automation's summary sentence: When a deploy finishes in owner/repo",
@@ -10,11 +10,11 @@
 	"crew_automation_deploy_field_environment": "Filter rule field: the environment of a deployment (production...)",
 	"crew_automation_deploy_field_state": "Filter rule field: the state a deployment got (success, failure...)",
 	"crew_automation_deploy_field_workflow": "Filter rule field: the workflow of a run, by name or file",
-	"crew_automation_deploy_placeholder_conclusion": "Value placeholder of the Conclusion rule: conclusions as GitHub names them, never translated",
-	"crew_automation_deploy_placeholder_environment": "Value placeholder of the Environment rule",
-	"crew_automation_deploy_placeholder_state": "Value placeholder of the State rule: states as GitHub names them, never translated",
-	"crew_automation_deploy_placeholder_workflow": "Value placeholder of the Workflow rule",
-	"crew_automation_deploy_workflow_default": "Hint: the default of a workflow automation without a Conclusion rule",
+	"crew_automation_deploy_placeholder_conclusion": "Value placeholder of the Conclusion rule: the three arguments are GitHub's conclusions (success, failure, cancelled), drawn in mono, never translated",
+	"crew_automation_deploy_placeholder_environment": "Value placeholder of the Environment rule: {production} is an environment name as GitHub spells it, drawn in mono, never translated",
+	"crew_automation_deploy_placeholder_state": "Value placeholder of the State rule: the three arguments are GitHub's states (success, failure, error), drawn in mono, never translated",
+	"crew_automation_deploy_placeholder_workflow": "Value placeholder of the Workflow rule: {file} is an example workflow file name (deploy.yml), never translated",
+	"crew_automation_deploy_workflow_default": "Hint: the default of a workflow automation without a Conclusion rule. {success} and {failure} are GitHub's literal values, drawn as code, never translated",
 	"crew_automation_deploy_workflow_hint": "Hint under the events when Workflow finished is ticked",
 	"crew_automation_deploy_workflow_replaced": "Hint: a Conclusion rule is set"
 }

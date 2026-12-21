@@ -7,6 +7,9 @@
 //!   no `approve`: approvals never reach AG-UI as anything but a state.
 //! * `trusted`: a run started with the token is the owner's own automation (`Origin::Automatic`); without it, text
 //!   from outside (`no_auto`: every call held, the same as a stranger's).
+//! * `end_users` (#1317): the token belongs to an app whose people talk to crewmates under their own identity. Every request
+//!   names the person (`forwardedProps["dev.atlas"].end_user`), who has a thread, limits and cards of their own; whatever
+//!   `trusted` says, their runs are a stranger's and read-only.
 //! * Revoking is immediate: the open streams of the token end at their next event or keep-alive.
 
 use std::path::{Path, PathBuf};
@@ -19,6 +22,22 @@ use sha2::{Digest, Sha256};
 use crate::paths;
 
 pub(crate) const PREFIX: &str = "atlas_agui_";
+
+/// What a token allows in all: open streams, and run starts an hour.
+pub(crate) const MAX_STREAMS: usize = 4;
+pub(crate) const STARTS_PER_HOUR: usize = 30;
+/// What one end user of a token may have by default, inside the token's.
+pub(crate) const END_USER_STREAMS: usize = 2;
+pub(crate) const END_USER_RUNS: usize = 10;
+
+/// What a token is made with besides its name, scopes and crewmates.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Grant {
+    pub trusted: bool,
+    pub end_users: bool,
+    pub end_user_streams: Option<usize>,
+    pub end_user_runs: Option<usize>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +59,15 @@ pub(crate) struct Token {
     pub crewmates: Vec<String>,
     #[serde(default)]
     pub trusted: bool,
+    /// The token is an app's, and its requests are made for end users (#1317).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub end_users: bool,
+    /// One end user's open streams, inside the token's (`None`: [`END_USER_STREAMS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_user_streams: Option<usize>,
+    /// One end user's run starts an hour, inside the token's (`None`: [`END_USER_RUNS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_user_runs: Option<usize>,
     pub created_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
@@ -58,11 +86,24 @@ impl Token {
         self.crewmates.iter().any(|c| c == "*" || c == crewmate_id)
     }
 
+    /// Open streams one end user of this token may have.
+    pub(crate) fn user_streams(&self) -> usize {
+        self.end_user_streams.unwrap_or(END_USER_STREAMS)
+    }
+
+    /// Run starts an hour one end user of this token may make.
+    pub(crate) fn user_runs(&self) -> usize {
+        self.end_user_runs.unwrap_or(END_USER_RUNS)
+    }
+
     /// The token as a list shows it: never its hash.
     pub(crate) fn public(&self) -> Value {
         json!({
             "id": self.id, "name": self.name, "prefix": self.prefix, "scopes": self.scopes,
-            "crewmates": self.crewmates, "trusted": self.trusted, "created_at": self.created_at,
+            "crewmates": self.crewmates, "trusted": self.trusted, "end_users": self.end_users,
+            "end_user_streams": self.end_users.then(|| self.user_streams()),
+            "end_user_runs": self.end_users.then(|| self.user_runs()),
+            "created_at": self.created_at,
             "expires_at": self.expires_at, "last_used": self.last_used, "revoked": self.revoked,
         })
     }
@@ -116,7 +157,7 @@ impl Tokens {
         name: &str,
         scopes: Vec<Scope>,
         crewmates: Vec<String>,
-        trusted: bool,
+        grant: Grant,
         expires_at: Option<u64>,
         now: u64,
     ) -> Result<(Token, String), String> {
@@ -130,6 +171,21 @@ impl Tokens {
         if crewmates.is_empty() {
             return Err("a token names the crewmates it reaches, or *".into());
         }
+        if !grant.end_users && (grant.end_user_streams.is_some() || grant.end_user_runs.is_some()) {
+            return Err("end_user_streams and end_user_runs need end_users: true".into());
+        }
+        for (what, v, cap) in [
+            ("end_user_streams", grant.end_user_streams, MAX_STREAMS),
+            ("end_user_runs", grant.end_user_runs, STARTS_PER_HOUR),
+        ] {
+            if let Some(v) = v
+                && !(1..=cap).contains(&v)
+            {
+                return Err(format!(
+                    "{what} is 1 to {cap}: one end user's share of the token's own limit"
+                ));
+            }
+        }
         let secret = format!(
             "{PREFIX}{}",
             paths::random_hex(32).map_err(|e| e.to_string())?
@@ -141,7 +197,10 @@ impl Tokens {
             prefix: secret.chars().take(PREFIX.len() + 6).collect(),
             scopes,
             crewmates,
-            trusted,
+            trusted: grant.trusted,
+            end_users: grant.end_users,
+            end_user_streams: grant.end_user_streams,
+            end_user_runs: grant.end_user_runs,
             created_at: now,
             expires_at,
             last_used: None,
@@ -227,7 +286,7 @@ mod tests {
                 "dash",
                 vec![Scope::Read],
                 vec!["*".into()],
-                false,
+                Grant::default(),
                 None,
                 100,
             )
@@ -263,10 +322,27 @@ mod tests {
     fn revoking_and_expiry_refuse_at_once_and_survive_a_reload() {
         let (d, t) = store();
         let (a, sa) = t
-            .create("a", vec![Scope::Act], vec!["c1".into()], true, None, 0)
+            .create(
+                "a",
+                vec![Scope::Act],
+                vec!["c1".into()],
+                Grant {
+                    trusted: true,
+                    ..Grant::default()
+                },
+                None,
+                0,
+            )
             .unwrap();
         let (_, sb) = t
-            .create("b", vec![Scope::Read], vec!["*".into()], false, Some(50), 0)
+            .create(
+                "b",
+                vec![Scope::Read],
+                vec!["*".into()],
+                Grant::default(),
+                Some(50),
+                0,
+            )
             .unwrap();
         assert!(t.live(&a.id, 10));
         assert!(t.revoke(&a.id).unwrap());
@@ -283,7 +359,14 @@ mod tests {
     fn scopes_and_crewmates_bound_what_a_token_opens() {
         let (_d, t) = store();
         let (act, _) = t
-            .create("x", vec![Scope::Act], vec!["c1".into()], false, None, 0)
+            .create(
+                "x",
+                vec![Scope::Act],
+                vec!["c1".into()],
+                Grant::default(),
+                None,
+                0,
+            )
             .unwrap();
         assert!(
             act.allows(Scope::Read) && act.allows(Scope::Act),
@@ -291,20 +374,34 @@ mod tests {
         );
         assert!(act.reaches("c1") && !act.reaches("c2"));
         let (read, _) = t
-            .create("y", vec![Scope::Read], vec!["*".into()], false, None, 0)
+            .create(
+                "y",
+                vec![Scope::Read],
+                vec!["*".into()],
+                Grant::default(),
+                None,
+                0,
+            )
             .unwrap();
         assert!(read.allows(Scope::Read) && !read.allows(Scope::Act));
         assert!(read.reaches("anything"));
         assert!(
-            t.create("", vec![Scope::Read], vec!["*".into()], false, None, 0)
+            t.create(
+                "",
+                vec![Scope::Read],
+                vec!["*".into()],
+                Grant::default(),
+                None,
+                0
+            )
+            .is_err()
+        );
+        assert!(
+            t.create("z", vec![], vec!["*".into()], Grant::default(), None, 0)
                 .is_err()
         );
         assert!(
-            t.create("z", vec![], vec!["*".into()], false, None, 0)
-                .is_err()
-        );
-        assert!(
-            t.create("z", vec![Scope::Read], vec![], false, None, 0)
+            t.create("z", vec![Scope::Read], vec![], Grant::default(), None, 0)
                 .is_err()
         );
     }

@@ -4,6 +4,7 @@
 
 pub(crate) mod config;
 pub(crate) mod consume;
+pub(crate) mod end_user;
 pub(crate) mod engine;
 pub(crate) mod patch;
 pub(crate) mod project;

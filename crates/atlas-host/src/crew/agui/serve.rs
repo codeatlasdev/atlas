@@ -15,7 +15,8 @@
 //!
 //! Every request needs a token (`tokens`); a refusal before the stream opens is an HTTP status and no stream (401 no
 //! or unknown token, 403 scope, 404 a crewmate the token does not reach, 413, 422 invalid input, 429 limits, 503 the
-//! crew is held). Per token: 4 open streams, 30 run starts an hour, 256 KiB of body.
+//! crew is held). Per token: 4 open streams, 30 run starts an hour, 256 KiB of body. A token for end users (#1317) also
+//! names the person on every request (`end_user`), who has a thread, limits (2 streams, 10 runs an hour) and cards of their own.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -27,11 +28,12 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use super::end_user::EndUser;
 use super::project::{Card, Projector, Settled, Source};
-use super::tokens::{Refused, Scope, Token, Tokens};
+use super::tokens::{MAX_STREAMS, Refused, STARTS_PER_HOUR, Scope, Token, Tokens};
 use super::types::{Body, Event, Message, RunAgentInput};
 use crate::crew::policy::Origin;
-use crate::crew::store::{Task, TaskAction, TaskState};
+use crate::crew::store::{Taint, Task, TaskAction, TaskState};
 use crate::crew::stream::Chunk;
 use crate::paths;
 use crate::server::Hub;
@@ -64,6 +66,7 @@ fn limits() -> (Duration, Duration) {
 }
 /// Authenticated connections served at once, all tokens together (the per-token cap of 4 is below this).
 const MAX_STREAMS_TOTAL: usize = 48;
+const HOUR: Duration = Duration::from_secs(3600);
 /// Connections that have not said who they are: at most this many, and the oldest is let go for a newer one, so callers
 /// with no token cannot keep a real client out by holding places.
 const MAX_UNAUTHENTICATED: usize = 16;
@@ -77,8 +80,6 @@ const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(10)
 };
-const MAX_STREAMS: usize = 4;
-const STARTS_PER_HOUR: usize = 30;
 /// Where the listener is when the owner turns it on and names no port.
 pub(crate) const DEFAULT_PORT: u16 = 4780;
 
@@ -732,10 +733,18 @@ async fn connection(
         .get("last-event-id")
         .and_then(|v| v.trim().parse::<u64>().ok());
 
+    let end_user = match end_user_of(hub, &token, &crewmate_id, &dev) {
+        Ok(e) => e,
+        Err(f) => {
+            f.send(&mut sock, &cors).await;
+            return Ok(());
+        }
+    };
     let ctx = Ctx {
         agui,
         hub,
         token: &token,
+        end_user: end_user.as_ref(),
         crewmate_id: &crewmate_id,
         cors: &cors,
     };
@@ -764,15 +773,21 @@ async fn connection(
         return Ok(());
     }
     // Limits: open streams, and run starts an hour.
-    let slot = match agui.take_slot(&token, plan.needs_act()) {
+    let slot = match agui.take_slot(&token, ctx.end_user, plan.needs_act()) {
         Ok(s) => s,
-        Err((code, retry)) => {
+        Err(over) => {
+            hub.crew.audit.record(
+                Some(&crewmate_id),
+                "agui_request_refused",
+                json!({"token": token.prefix, "token_name": token.name, "reason": over.code,
+                       "end_user": ctx.end_user.map(|e| json!({"id": e.id, "name": e.name}))}),
+            );
             refuse(
                 &mut sock,
                 "429 Too Many Requests",
-                code,
-                "limit reached for this token",
-                &format!("{cors}Retry-After: {retry}\r\n"),
+                over.code,
+                &over.message,
+                &format!("{cors}Retry-After: {}\r\n", over.retry),
             )
             .await;
             return Ok(());
@@ -801,6 +816,8 @@ struct Ctx<'a> {
     agui: &'a Arc<Agui>,
     hub: &'a Arc<Hub>,
     token: &'a Token,
+    /// Who the request is for, when the token is an app's (#1317).
+    end_user: Option<&'a EndUser>,
     crewmate_id: &'a str,
     cors: &'a str,
 }
@@ -823,6 +840,45 @@ impl Fail {
 
     async fn send(self, sock: &mut TcpStream, cors: &str) {
         refuse(sock, self.status, self.code, &self.message, cors).await;
+    }
+}
+
+/// Who the request is for. A token for end users names the person on every request; any other token names nobody (an
+/// `end_user` it sends would promise limits and a thread it does not give, so it is refused with the fix).
+fn end_user_of(
+    hub: &Hub,
+    token: &Token,
+    crewmate_id: &str,
+    dev: &Value,
+) -> Result<Option<EndUser>, Fail> {
+    let refused = |reason: &str, f: Fail| {
+        hub.crew.audit.record(
+            Some(crewmate_id),
+            "agui_request_refused",
+            json!({"token": token.prefix, "token_name": token.name, "reason": reason}),
+        );
+        f
+    };
+    let bad = |m: String| Fail::new("422 Unprocessable Entity", "invalid_end_user", m);
+    let end_user = EndUser::parse(dev).map_err(|m| refused("end_user_invalid", bad(m)))?;
+    match (token.end_users, end_user) {
+        (true, None) => Err(refused(
+            "end_user_missing",
+            Fail::new(
+                "422 Unprocessable Entity",
+                "end_user_required",
+                "this token is for end users: every request carries forwardedProps[\"dev.atlas\"].end_user = {id, name}",
+            ),
+        )),
+        (false, Some(_)) => Err(refused(
+            "end_user_not_allowed",
+            Fail::new(
+                "422 Unprocessable Entity",
+                "end_user_not_allowed",
+                "this token is not for end users: the owner mints one with end_users: true, or the request leaves end_user out",
+            ),
+        )),
+        (_, e) => Ok(e),
     }
 }
 
@@ -855,18 +911,22 @@ fn plan(
 ) -> Result<Plan, Fail> {
     let store = &ctx.hub.crew.store;
     if let Some(attach) = dev["attach"].as_str() {
+        // An end user sees their own tasks and no others: one person's conversation is never another's to watch.
+        let mine = |t: &Task| ctx.end_user.is_none_or(|e| e.wrote(t));
         let task = if attach == "latest" {
-            store
-                .read_tasks(ctx.crewmate_id, 1)
-                .last()
-                .map(|t| t.id.clone())
-                .ok_or_else(|| {
-                    Fail::new("404 Not Found", "not_found", "this crewmate has no task")
-                })?
+            let mut latest: Option<(u64, String)> = None;
+            store.scan_tasks(ctx.crewmate_id, |t| {
+                if mine(t) && latest.as_ref().is_none_or(|(ts, _)| t.ts >= *ts) {
+                    latest = Some((t.ts, t.id.clone()));
+                }
+            });
+            latest.map(|(_, id)| id).ok_or_else(|| {
+                Fail::new("404 Not Found", "not_found", "this crewmate has no task")
+            })?
         } else {
             attach.to_string()
         };
-        if store.task(ctx.crewmate_id, &task).is_none() {
+        if store.task(ctx.crewmate_id, &task).is_none_or(|t| !mine(&t)) {
             return Err(Fail::new("404 Not Found", "not_found", "no such task"));
         }
         return Ok(Plan::Watch { task });
@@ -968,6 +1028,22 @@ fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Pl
             "that interrupt belongs to a task this token did not start",
         ));
     }
+    // And an app's end user answers only the cards of the tasks they started: the app's other people are strangers to them.
+    if let Some(e) = ctx.end_user
+        && !e.wrote(&task)
+    {
+        ctx.hub.crew.audit.record(
+            Some(ctx.crewmate_id),
+            "agui_request_refused",
+            json!({"token": ctx.token.prefix, "token_name": ctx.token.name, "reason": "end_user_card",
+                   "end_user": {"id": e.id, "name": e.name}, "task_id": task_id}),
+        );
+        return Err(Fail::new(
+            "403 Forbidden",
+            "forbidden",
+            "that card belongs to a task another end user started: only they answer it",
+        ));
+    }
     // However the interrupt became a card, if it is, or may be, an approval, the owner alone answers it.
     if let Some(action @ (TaskAction::Choose { .. } | TaskAction::Input { .. })) = &task.action
         && !token_may_answer(ctx.hub, ctx.crewmate_id, task_id, action)
@@ -1018,7 +1094,8 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
         hub.crew.audit.record(
             Some(ctx.crewmate_id),
             "agui_run_started",
-            json!({"token": ctx.token.prefix, "mode": mode, "task_id": task, "trusted": ctx.token.trusted}),
+            json!({"token": ctx.token.prefix, "token_name": ctx.token.name, "mode": mode, "task_id": task, "trusted": ctx.token.trusted,
+                   "end_user": ctx.end_user.map(|e| json!({"id": e.id, "name": e.name}))}),
         );
     };
     match plan {
@@ -1026,7 +1103,8 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
             hub.crew.audit.record(
                 Some(ctx.crewmate_id),
                 "agui_watch",
-                json!({"token": ctx.token.prefix, "task_id": task}),
+                json!({"token": ctx.token.prefix, "token_name": ctx.token.name, "task_id": task,
+                       "end_user": ctx.end_user.map(|e| json!({"id": e.id, "name": e.name}))}),
             );
             Ok((task, 0))
         }
@@ -1051,7 +1129,15 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
                 .load_crewmate(ctx.crewmate_id)
                 .map_err(|_| Fail::new("404 Not Found", "not_found", "no such crewmate"))?;
             let mut task = Task::new(format!("agui:{}", ctx.token.id), prompt);
-            if ctx.token.trusted {
+            if let Some(e) = ctx.end_user {
+                // A person the owner does not know: a stranger whatever the token's `trusted` says, who may only look
+                // (`read_only`), and whose taint follows the task into everything it delegates.
+                task.no_auto = true;
+                task.run.taint = Some(Taint::no_auto("end_user"));
+                task.read_only = true;
+                task.author = Some(e.author(ctx.token));
+                task.subject = Some(e.subject(ctx.token));
+            } else if ctx.token.trusted {
                 task.started_by = Some(Origin::Automatic);
             } else {
                 // Text from outside: every call is held, as for a stranger's.
@@ -1079,7 +1165,15 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
         }
         Plan::Answer { task, value } => {
             let after = last_seq(hub, ctx.crewmate_id, &task);
-            crate::crew::handlers::tasks::action_answer(
+            let by = ctx.end_user.map(|e| crate::crew::routing::Answered {
+                member: e.id.clone(),
+                name: e.name.clone(),
+                at: crate::crew::notify::now(),
+                device: None,
+                kind: crate::crew::author::AuthorKind::EndUser,
+                via: Some(ctx.token.name.clone()),
+            });
+            crate::crew::handlers::tasks::action_answer_by(
                 hub,
                 ctx.crewmate_id.to_string(),
                 task.clone(),
@@ -1087,6 +1181,7 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
                 vec![],
                 None,
                 &format!("agui:{}", ctx.token.prefix),
+                by,
             )
             .map_err(|e| Fail::new("409 Conflict", "conflict", e))?;
             audit("answer", &task);
@@ -1121,34 +1216,126 @@ impl Agui {
         })
     }
 
-    /// Take one of the token's open-stream slots (and, for a run start, one of its hour's starts). The slot is given
-    /// back when the guard drops.
+    /// Take one of the token's open-stream slots (and, for a run start, one of its hour's starts), and one of the end
+    /// user's when the request is for one. The end user's limits come first and are the smaller: the one that is over
+    /// is named, and a person over theirs takes nothing from the token that the others need. Given back when the guard
+    /// drops.
     fn take_slot(
         self: &Arc<Self>,
         token: &Token,
+        user: Option<&EndUser>,
         start: bool,
-    ) -> Result<Slot, (&'static str, u64)> {
+    ) -> Result<Slot, Over> {
         let mut usage = self.usage.lock();
-        let u = usage.entry(token.id.clone()).or_default();
-        if u.streams >= MAX_STREAMS {
-            return Err(("too_many_streams", 5));
+        // Entries of people who are not using anything are dropped when there are many, so the table is as big as the
+        // people in use, not as the people there have ever been.
+        if usage.len() > 256 {
+            usage.retain(|_, u| {
+                u.purge();
+                u.connections > 0 || u.streams > 0 || !u.starts.is_empty()
+            });
         }
+        let ukey = user.map(|u| u.usage_key(token));
+        if let Some(k) = &ukey {
+            let u = usage.entry(k.clone()).or_default();
+            u.purge();
+            if u.streams >= token.user_streams() {
+                return Err(Over::streams(
+                    "end_user_too_many_streams",
+                    format!(
+                        "limit reached for this end user ({} open streams): the token's other end users are not affected",
+                        token.user_streams()
+                    ),
+                ));
+            }
+            if start && u.starts.len() >= token.user_runs() {
+                return Err(Over::runs(
+                    "end_user_too_many_runs",
+                    format!(
+                        "limit reached for this end user ({} runs an hour): the token's other end users are not affected",
+                        token.user_runs()
+                    ),
+                    u.wait(),
+                ));
+            }
+        }
+        let t = usage.entry(token.id.clone()).or_default();
+        t.purge();
+        if t.streams >= MAX_STREAMS {
+            return Err(Over::streams(
+                "too_many_streams",
+                format!(
+                    "limit reached for this token ({MAX_STREAMS} open streams, all its end users together)"
+                ),
+            ));
+        }
+        if start && t.starts.len() >= STARTS_PER_HOUR {
+            return Err(Over::runs(
+                "too_many_runs",
+                format!(
+                    "limit reached for this token ({STARTS_PER_HOUR} runs an hour, all its end users together)"
+                ),
+                t.wait(),
+            ));
+        }
+        // Over nothing: take them.
         if start {
-            let hour = Duration::from_secs(3600);
-            while u.starts.front().is_some_and(|t| t.elapsed() > hour) {
-                u.starts.pop_front();
-            }
-            if u.starts.len() >= STARTS_PER_HOUR {
-                let wait = hour.saturating_sub(u.starts.front().map_or(hour, Instant::elapsed));
-                return Err(("too_many_runs", wait.as_secs().max(1)));
-            }
-            u.starts.push_back(Instant::now());
+            t.starts.push_back(Instant::now());
         }
-        u.streams += 1;
+        t.streams += 1;
+        if let Some(k) = &ukey {
+            let u = usage.entry(k.clone()).or_default();
+            if start {
+                u.starts.push_back(Instant::now());
+            }
+            u.streams += 1;
+        }
         Ok(Slot {
             agui: self.clone(),
             token: token.id.clone(),
+            user: ukey,
         })
+    }
+}
+
+/// Why a slot was not given: which limit, in words for the caller, and when to try again.
+struct Over {
+    code: &'static str,
+    message: String,
+    retry: u64,
+}
+
+impl Over {
+    fn streams(code: &'static str, message: String) -> Self {
+        Self {
+            code,
+            message,
+            retry: 5,
+        }
+    }
+
+    fn runs(code: &'static str, message: String, retry: u64) -> Self {
+        Self {
+            code,
+            message,
+            retry,
+        }
+    }
+}
+
+impl Usage {
+    /// Forget the run starts older than an hour.
+    fn purge(&mut self) {
+        while self.starts.front().is_some_and(|t| t.elapsed() > HOUR) {
+            self.starts.pop_front();
+        }
+    }
+
+    /// Seconds until the oldest start of the hour is out of it.
+    fn wait(&self) -> u64 {
+        HOUR.saturating_sub(self.starts.front().map_or(HOUR, Instant::elapsed))
+            .as_secs()
+            .max(1)
     }
 }
 
@@ -1169,12 +1356,17 @@ impl Drop for Conn {
 struct Slot {
     agui: Arc<Agui>,
     token: String,
+    /// The end user's own usage, when the request was for one.
+    user: Option<String>,
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        if let Some(u) = self.agui.usage.lock().get_mut(&self.token) {
-            u.streams = u.streams.saturating_sub(1);
+        let mut usage = self.agui.usage.lock();
+        for key in std::iter::once(&self.token).chain(self.user.as_ref()) {
+            if let Some(u) = usage.get_mut(key) {
+                u.streams = u.streams.saturating_sub(1);
+            }
         }
     }
 }
@@ -1275,7 +1467,11 @@ async fn stream_task(
         task: task_id,
         token: ctx.token,
     };
+    // An end user's runs carry the thread that is theirs on this crewmate, not the crewmate's (#1317).
     let mut proj = Projector::new(ctx.crewmate_id, task_id);
+    if let Some(e) = ctx.end_user {
+        proj.thread(e.thread(ctx.crewmate_id));
+    }
     let mut batches: Vec<(u64, Vec<Event>)> = vec![];
     let mut seen = 0u64;
     for (seq, ev) in &stored {
@@ -1565,5 +1761,126 @@ mod tests {
         assert!(
             q.iter().any(|(id, _, _)| *id == other.id) && q.iter().any(|(id, _, _)| *id == v4.id)
         );
+    }
+
+    fn user(n: u32) -> EndUser {
+        EndUser {
+            id: format!("u{n}"),
+            name: format!("P{n}"),
+        }
+    }
+
+    fn app(agui: &Agui, name: &str, grant: super::super::tokens::Grant) -> Token {
+        agui.tokens
+            .create(name, vec![Scope::Act], vec!["*".into()], grant, None, 0)
+            .unwrap()
+            .0
+    }
+
+    // The token's own limit binds all its people together and says it is the token's.
+    #[tokio::test]
+    async fn the_tokens_limit_binds_every_end_user_together_and_names_the_token() {
+        use super::super::tokens::Grant;
+        let dir = tempfile::tempdir().unwrap();
+        let agui = Arc::new(Agui::new(dir.path()));
+        let token = app(
+            &agui,
+            "Koatla",
+            Grant {
+                end_users: true,
+                end_user_streams: Some(MAX_STREAMS),
+                ..Grant::default()
+            },
+        );
+        let people: Vec<_> = (0..8).map(user).collect();
+        let held: Vec<_> = people[..MAX_STREAMS]
+            .iter()
+            .map(|p| agui.take_slot(&token, Some(p), true).ok().unwrap())
+            .collect();
+        let over = agui
+            .take_slot(&token, Some(&people[MAX_STREAMS]), true)
+            .err()
+            .unwrap();
+        assert_eq!(over.code, "too_many_streams");
+        assert!(
+            over.message.contains("this token") && over.message.contains("all its end users"),
+            "{}",
+            over.message
+        );
+        // The refusal took nothing from the person it refused.
+        drop(held);
+        assert!(
+            agui.take_slot(&token, Some(&people[MAX_STREAMS]), true)
+                .is_ok()
+        );
+    }
+
+    // A person's own limit is named as theirs, takes nothing from the token, and giving a place back gives it to both.
+    #[tokio::test]
+    async fn an_end_users_limit_is_named_theirs_and_leaves_the_others_their_places() {
+        use super::super::tokens::{END_USER_STREAMS, Grant};
+        let dir = tempfile::tempdir().unwrap();
+        let agui = Arc::new(Agui::new(dir.path()));
+        let token = app(
+            &agui,
+            "Koatla",
+            Grant {
+                end_users: true,
+                ..Grant::default()
+            },
+        );
+        let (eduardo, maria) = (user(1), user(2));
+        let mut mine: Vec<_> = (0..END_USER_STREAMS)
+            .map(|_| agui.take_slot(&token, Some(&eduardo), false).ok().unwrap())
+            .collect();
+        let over = agui.take_slot(&token, Some(&eduardo), false).err().unwrap();
+        assert_eq!(over.code, "end_user_too_many_streams");
+        assert!(over.message.contains("this end user"), "{}", over.message);
+        // The token has places left for the others: the refusal took none.
+        let _hers: Vec<_> = (0..MAX_STREAMS - END_USER_STREAMS)
+            .map(|_| agui.take_slot(&token, Some(&maria), false).ok().unwrap())
+            .collect();
+        // The token is full now (Eduardo's two and Maria's two). Giving one of Eduardo's back gives a place to him and to the
+        // token, and the place is his to take again: the refusal that follows is his own limit's, not the token's.
+        mine.pop();
+        let again = agui.take_slot(&token, Some(&eduardo), false).ok().unwrap();
+        let over = agui.take_slot(&token, Some(&eduardo), false).err().unwrap();
+        assert_eq!(over.code, "end_user_too_many_streams", "{}", over.message);
+        // With the token full, a third person is refused as the token's.
+        let over = agui.take_slot(&token, Some(&user(3)), false).err().unwrap();
+        assert_eq!(over.code, "too_many_streams");
+        drop((again, mine));
+    }
+
+    // Runs an hour: the person's own count is theirs, and a run refused for the person is not counted against the token.
+    #[tokio::test]
+    async fn an_end_users_runs_an_hour_are_counted_apart_from_the_tokens() {
+        use super::super::tokens::Grant;
+        let dir = tempfile::tempdir().unwrap();
+        let agui = Arc::new(Agui::new(dir.path()));
+        let token = app(
+            &agui,
+            "Koatla",
+            Grant {
+                end_users: true,
+                end_user_runs: Some(2),
+                ..Grant::default()
+            },
+        );
+        let (a, b) = (user(1), user(2));
+        for _ in 0..2 {
+            drop(agui.take_slot(&token, Some(&a), true).ok().unwrap());
+        }
+        let over = agui.take_slot(&token, Some(&a), true).err().unwrap();
+        assert_eq!(over.code, "end_user_too_many_runs");
+        assert!(over.retry > 0 && over.retry <= 3600);
+        // Watching is not a run start: it still goes through.
+        assert!(agui.take_slot(&token, Some(&a), false).is_ok());
+        // Maria's two are hers; the token has counted four starts, two refused for Eduardo not among them.
+        for _ in 0..2 {
+            drop(agui.take_slot(&token, Some(&b), true).ok().unwrap());
+        }
+        let u = agui.usage.lock();
+        assert_eq!(u.get(&token.id).unwrap().starts.len(), 4);
     }
 }

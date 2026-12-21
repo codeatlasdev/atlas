@@ -30,6 +30,7 @@
 //! | `summary_health` | the reply summarizer through a real hostd: a failing one shows in `crew_settings_get` (`summarizer`) and a working one clears it (#1060) |
 //! | `engine_usage_real` | the usage of a turn on the real omp (#1059): all four token counts, and `crewmate_usage` returns them (skipped without omp or `node`; `engines-real.yml` runs it) |
 //! | `agui_inbound` | the `agui` engine (R9, #706) against a real hostd and an HTTP producer: a remote AG-UI agent as a crewmate, interrupts as cards and `resume`, the tools hostd runs after `decide`, the lifecycle rules, the credential, the unattended opt-in |
+//! | `agui_end_users` | people outside the crew through an app (#1317): a token with `end_users`, the person on every request, a thread, limits and cards of their own, a stranger's read-only run, the audit |
 //! | `agui_outbound` | the outbound AG-UI endpoint (R10, #707) through a real hostd: its own listener, tokens, scopes, the stream of a run as a verified AG-UI run, interrupts and `resume`, redaction, watch and `Last-Event-ID`, limits |
 //! | `agui_real_agents` | a real LangGraph (`ag-ui-langgraph`) and a real Mastra (`@ag-ui/mastra`) agent as crewmates, ignored by default: the interrupt, the card, the resume, and LangGraph's legacy interrupt failing by name |
 //! | `actions`     | `ATLAS_ACTION` parsing, `waiting_action`, GitHub login                   |
@@ -117,6 +118,8 @@ mod time_contract;
 
 #[cfg(unix)]
 mod actions;
+#[cfg(unix)]
+mod agui_end_users;
 #[cfg(unix)]
 mod agui_inbound;
 #[cfg(unix)]

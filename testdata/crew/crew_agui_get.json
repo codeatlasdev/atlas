@@ -15,6 +15,9 @@
       "crewmates": [
         "crewmate-fixture"
       ],
+      "end_user_runs": null,
+      "end_user_streams": null,
+      "end_users": false,
       "expires_at": null,
       "id": "token-fixture",
       "last_used": null,
@@ -25,6 +28,25 @@
         "act"
       ],
       "trusted": true
+    },
+    {
+      "created_at": 1700000000,
+      "crewmates": [
+        "crewmate-fixture"
+      ],
+      "end_user_runs": 10,
+      "end_user_streams": 2,
+      "end_users": true,
+      "expires_at": null,
+      "id": "token-fixture-end-users",
+      "last_used": null,
+      "name": "Koatla",
+      "prefix": "atlas_agui_ab12cd",
+      "revoked": false,
+      "scopes": [
+        "act"
+      ],
+      "trusted": false
     }
   ]
 }

@@ -115,30 +115,50 @@ class _TokenRow extends ConsumerWidget {
         : MaterialLocalizations.of(context).formatShortDate(
             DateTime.fromMillisecondsSinceEpoch(token.lastUsed! * 1000),
           );
+    // At the largest text sizes the button would leave the name a few letters of width: it goes under the text.
+    final stacked = MediaQuery.textScalerOf(context).scale(14) > 22;
+    final Widget info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(token.name, style: text.bodyLarge),
+        Text(
+          '${token.prefix}… · ${token.canAct ? l.mobile_crew_settings_agui_scope_act : l.mobile_crew_settings_agui_scope_read} · $used',
+          style: text.bodySmall!.copyWith(color: c.muted),
+        ),
+        if (token.forEndUsers)
+          Text(
+            key: Key('agui-end-users-${token.id}'),
+            l.mobile_crew_settings_agui_end_users(
+              token.endUserStreams!,
+              token.endUserRuns!,
+            ),
+            style: text.bodySmall!.copyWith(color: c.muted),
+          ),
+      ],
+    );
+    final Widget button = OutlinedButton(
+      key: Key('agui-revoke-${token.id}'),
+      onPressed: () => _revoke(context, ref),
+      child: Text(l.mobile_crew_settings_agui_revoke),
+    );
     return Padding(
       key: Key('agui-token-${token.id}'),
       padding: const EdgeInsets.only(top: Space.sm),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+      child: stacked
+          ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(token.name, style: text.bodyLarge),
-                Text(
-                  '${token.prefix}… · ${token.canAct ? l.mobile_crew_settings_agui_scope_act : l.mobile_crew_settings_agui_scope_read} · $used',
-                  style: text.bodySmall!.copyWith(color: c.muted),
-                ),
+                info,
+                const SizedBox(height: Space.xs),
+                button,
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: info),
+                button,
               ],
             ),
-          ),
-          OutlinedButton(
-            key: Key('agui-revoke-${token.id}'),
-            onPressed: () => _revoke(context, ref),
-            child: Text(l.mobile_crew_settings_agui_revoke),
-          ),
-        ],
-      ),
     );
   }
 }

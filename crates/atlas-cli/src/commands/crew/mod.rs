@@ -11,6 +11,7 @@
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
+//! - `agui`      the tokens of the AG-UI endpoint, an app's (end users) included
 //! - `members`   the people of a server and their roles (owner, operator, viewer)
 //! - `first-mate` show or choose the crewmate that takes the messages that name no crewmate
 //! - `invite`    invite a person with a link; `invites` lists, renews and revokes the pending ones
@@ -22,6 +23,7 @@
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
 
+mod agui;
 mod apt;
 mod audit;
 mod binary;
@@ -99,6 +101,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
     Resources(Box<resources::ResourcesArgs>),
+    /// The tokens of a crew server's AG-UI endpoint: list, mint (for an app's end users too), revoke
+    Agui(Box<agui::AguiArgs>),
     /// The people of a crew server and their roles: list, add, change, remove, give a paired device to one
     Members(Box<members::MembersArgs>),
     /// Show or choose the first mate of a crew server: the crewmate that takes the messages that name no crewmate
@@ -214,6 +218,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Containers(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Resources(a) => a.run().await,
+            CrewCommands::Agui(a) => a.run().await,
             CrewCommands::Members(a) => a.run().await,
             CrewCommands::FirstMate(a) => a.run().await,
             CrewCommands::Invite(a) => a.run().await,

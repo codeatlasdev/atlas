@@ -51,7 +51,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Button");
+await uiKit.useRealKit("Button", "Avatar");
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: TaskMessage } = await import("./TaskMessage.svelte");
@@ -611,5 +611,39 @@ describe("older tasks read their run when they come into view (AGUI F8)", () => 
 			globalThis.IntersectionObserver = Original;
 			crew.ensureRun = ensure;
 		}
+	});
+});
+
+describe("a person outside the crew (#1317)", () => {
+	// The task as hostd's own serializer writes it for an end user (testdata/crew, written by hostd's tests). The server has
+	// one person, so no chat is "shared": the owner still reads who is asking, and through which app.
+	test("is named on a server with one person: Eduardo (via Koatla)", () => {
+		const t = show(normalizeTask(fixture("crewmate_task_end_user.json")));
+		expect(t.textContent).toContain("Eduardo (via Koatla)");
+		expect(t.textContent).toContain("Line 3 is stopped, what do I do?");
+	});
+
+	// The app names its people; the name is the app's text, not the team's markup (security review of #1317).
+	test("a name with markup is shown as the text it is, and brings no element with it", () => {
+		const name = "<img src=x onerror=alert(1)><b>Eduardo</b>";
+		const t = show(
+			normalizeTask({
+				...fixture("crewmate_task_end_user.json"),
+				author: { kind: "end_user", id: "owner", name, via: "<i>Koatla</i>" },
+			}),
+		);
+		expect(t.textContent).toContain(`${name} (via <i>Koatla</i>)`);
+		expect(t.querySelector("img[src='x'], b, i")).toBeNull();
+		expect(t.textContent).not.toContain("You");
+	});
+
+	test("a task a member wrote is still not named on a server with one person", () => {
+		const t = show(
+			normalizeTask({
+				...fixture("crewmate_task_end_user.json"),
+				author: { kind: "member", id: "owner", name: "Matheus" },
+			}),
+		);
+		expect(t.textContent).not.toContain("Matheus");
 	});
 });

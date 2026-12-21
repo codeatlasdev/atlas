@@ -165,6 +165,9 @@
     },
     "crew_agui_token_create": {
       "optional": [
+        "end_user_runs",
+        "end_user_streams",
+        "end_users",
         "expires_in_days",
         "trusted"
       ],

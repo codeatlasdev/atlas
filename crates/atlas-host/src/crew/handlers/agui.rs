@@ -172,7 +172,7 @@ pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value,
 // ── the outbound endpoint (R10, #707) ────────────────────────────────────────
 
 use crate::crew::agui::serve::ListenerConfig;
-use crate::crew::agui::tokens::Scope;
+use crate::crew::agui::tokens::{Grant, Scope};
 
 /// `CrewAguiGet`
 pub(crate) fn get(hub: &Hub) -> Value {
@@ -230,7 +230,7 @@ pub(crate) fn token_create(
     name: String,
     scopes: Vec<String>,
     crewmates: Vec<String>,
-    trusted: bool,
+    grant: Grant,
     expires_in_days: Option<u64>,
     origin: &str,
 ) -> Result<Value, String> {
@@ -253,12 +253,14 @@ pub(crate) fn token_create(
         .crew
         .agui
         .tokens
-        .create(&name, scopes, crewmates, trusted, expires, now)?;
+        .create(&name, scopes, crewmates, grant, expires, now)?;
     hub.crew.audit.record(
         None,
         "agui_token_created",
         json!({"token": token.prefix, "name": token.name, "scopes": token.scopes,
-               "crewmates": token.crewmates, "trusted": token.trusted, "device": origin}),
+               "crewmates": token.crewmates, "trusted": token.trusted, "end_users": token.end_users,
+               "end_user_streams": token.end_users.then(|| token.user_streams()),
+               "end_user_runs": token.end_users.then(|| token.user_runs()), "device": origin}),
     );
     Ok(json!({"token": token.public(), "secret": secret}))
 }

@@ -40,7 +40,7 @@
 	"mobile_crew_list_crew_screen_pair_crew_server": "Parear um crew server",
 	"mobile_crew_list_crew_screen_recruit_first_crewmate_name": "Recrute seu primeiro crewmate: um nome, uma função e o agente que ele roda.",
 	"mobile_crew_list_crew_screen_set_up_crew": "Monte seu crew",
-	"mobile_crew_list_crewmate_row_waiting_approval": "aguardando sua aprovação",
+	"mobile_crew_list_crewmate_row_working": "Trabalhando…",
 	"mobile_crew_list_needs_you_card_needs": "{name} precisa de você",
 	"mobile_crew_list_pause_card_couldn_t_pause": "Não foi possível pausar {server}: {error}",
 	"mobile_crew_list_pause_card_couldn_t_resume": "Não foi possível retomar {server}: {error}",

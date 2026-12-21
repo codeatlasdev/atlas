@@ -114,6 +114,18 @@ fn strip_ui(text: &str) -> (bool, &str) {
     }
 }
 
+/// A leading `/readonly` marks the message as a task that only looks (`Task.read_only`, #1243): `(true, rest)`; anything else is
+/// `(false, text)`. Read the way `/ui` is, so `/readonly /task Ana which PRs are stuck` works. `/readonlyx` is not `/readonly`.
+fn strip_read_only(text: &str) -> (bool, &str) {
+    if text == "/readonly" {
+        return (true, "");
+    }
+    match text.strip_prefix("/readonly ") {
+        Some(rest) => (true, rest.trim()),
+        None => (false, text),
+    }
+}
+
 /// The agent's images of a task, `(name, bytes)`, up to [`MEDIA_GROUP_MAX`] of them: the newest, the ones
 /// the agent took last being the "after". An image whose file cannot be read is left out and logged.
 fn card_images_of(
@@ -1219,8 +1231,17 @@ impl TelegramBridge {
         }
 
         // `/ui <message>`: the same message, for a task that changes what people see (`Task.ui`).
+        // `/readonly <message>`: the same message, for a task that only looks (`Task.read_only`); either command may come first.
         let (ui, text) = strip_ui(text);
-        // A UI task needs its message: a task with an empty prompt is never useful, so say how and queue nothing.
+        let (read_only, text) = strip_read_only(text);
+        let (ui_after, text) = strip_ui(text);
+        let ui = ui || ui_after;
+        // A UI or a read-only task needs its message: a task with an empty prompt is never useful, so say how and queue nothing.
+        if read_only && text.is_empty() {
+            self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_readonly_usage"))
+                .await;
+            return;
+        }
         if ui && text.is_empty() {
             self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_ui_usage"))
                 .await;
@@ -1272,6 +1293,7 @@ impl TelegramBridge {
                 Marks {
                     ui,
                     dictated: false,
+                    read_only,
                     command_id: telegram_command_id(chat_id, msg),
                 },
             )
@@ -1293,6 +1315,7 @@ impl TelegramBridge {
                 Marks {
                     ui,
                     dictated: false,
+                    read_only,
                     command_id: telegram_command_id(chat_id, msg),
                 },
             )
@@ -1394,7 +1417,7 @@ impl TelegramBridge {
         let Some(hub) = self.hub() else {
             return;
         };
-        let crewmate = match photo_parts(msg).1 {
+        let crewmate = match photo_parts(msg).2 {
             Some(name) => {
                 let found = hub
                     .crew
@@ -1428,7 +1451,7 @@ impl TelegramBridge {
         msg: &Value,
         crewmate: &crate::crew::store::Crewmate,
     ) -> bool {
-        let (ui, _, prompt) = photo_parts(msg);
+        let (ui, read_only, _, prompt) = photo_parts(msg);
         let Some(file_id) = msg["photo"]
             .as_array()
             .and_then(|sizes| {
@@ -1454,6 +1477,7 @@ impl TelegramBridge {
                     Marks {
                         ui,
                         dictated: false,
+                        read_only,
                         command_id: telegram_command_id(chat_id, msg),
                     },
                 )
@@ -1610,6 +1634,7 @@ impl TelegramBridge {
                 task.subject = Some(format!("telegram:{chat_id}"));
                 task.ui = marks.ui;
                 task.dictated = marks.dictated;
+                task.read_only = marks.read_only;
                 // On a server with members the task names the person behind this chat.
                 crate::crew::members::made(&hub, &mut task, &crewmate.id, &origin);
                 crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
@@ -1651,16 +1676,22 @@ impl TelegramBridge {
         let task_id = task.id.clone();
         // "Queued" goes out before the task can run: a task that fails at once (no engine binary) reports its failure
         // to the same chat, and the owner read "failed" before "queued" (seen on CI, #900).
-        self.reply(
-            chat_id,
-            &t_in!(
+        let queued = if task.read_only {
+            t_in!(
+                self.lang(),
+                "crew_telegram_task_queued_read_only",
+                name = crewmate.name.as_str(),
+                id = task_id
+            )
+        } else {
+            t_in!(
                 self.lang(),
                 "crew_telegram_task_queued",
                 name = crewmate.name.as_str(),
                 id = task_id
-            ),
-        )
-        .await;
+            )
+        };
+        self.reply(chat_id, &queued).await;
         crate::crew::runner::enqueue(&hub, &hub.crew.store, crewmate, task);
         hub.broadcast(super::events::task(&crewmate.id, None));
         true
@@ -1685,6 +1716,7 @@ impl TelegramBridge {
 struct Marks {
     ui: bool,
     dictated: bool,
+    read_only: bool,
     command_id: Option<String>,
 }
 
@@ -1708,10 +1740,18 @@ fn telegram_command_id(chat_id: i64, msg: &Value) -> Option<String> {
         .map(|m| format!("telegram:{chat_id}:{m}"))
 }
 
-/// What a photo message says: `(ui, the crewmate its caption names (/task <name>), the prompt)`. No caption, or none after the name:
-/// "Look at the attached image."
-fn photo_parts(msg: &Value) -> (bool, Option<String>, String) {
-    let (ui, caption) = strip_ui(msg["caption"].as_str().unwrap_or("").trim());
+/// A message's leading `/ui` and `/readonly`, in either order: `(ui, read_only, the rest)`.
+fn strip_marks(text: &str) -> (bool, bool, &str) {
+    let (ui, text) = strip_ui(text);
+    let (read_only, text) = strip_read_only(text);
+    let (ui_after, text) = strip_ui(text);
+    (ui || ui_after, read_only, text)
+}
+
+/// What a photo message says: `(ui, read_only, the crewmate its caption names (/task <name>), the prompt)`. No caption, or none
+/// after the name: "Look at the attached image."
+fn photo_parts(msg: &Value) -> (bool, bool, Option<String>, String) {
+    let (ui, read_only, caption) = strip_marks(msg["caption"].as_str().unwrap_or("").trim());
     let (name, prompt) = match caption.strip_prefix("/task ") {
         Some(rest) => match rest.split_once(' ') {
             Some((n, p)) => (Some(n.trim().to_string()), p.trim()),
@@ -1724,7 +1764,7 @@ fn photo_parts(msg: &Value) -> (bool, Option<String>, String) {
     } else {
         prompt
     };
-    (ui, name, prompt.to_string())
+    (ui, read_only, name, prompt.to_string())
 }
 
 /// What the card message becomes after the tap `tap` (`o`, `r` or `u`, see `handle_callback`).
@@ -2428,6 +2468,30 @@ mod tests {
         assert_eq!(strip_ui("/uikit"), (false, "/uikit"));
         assert_eq!(
             strip_ui("/ui"),
+            (true, ""),
+            "bare: the handler replies with usage"
+        );
+    }
+
+    // `/readonly` marks a read-only task and is not part of the prompt; it reads like `/ui` and either may come first.
+    #[test]
+    fn a_leading_readonly_command_marks_the_message_and_is_dropped() {
+        use super::strip_read_only;
+        assert_eq!(
+            strip_read_only("/readonly which PRs are stuck"),
+            (true, "which PRs are stuck")
+        );
+        assert_eq!(
+            strip_read_only("/readonly /task Ana which PRs are stuck"),
+            (true, "/task Ana which PRs are stuck")
+        );
+        assert_eq!(
+            strip_read_only("which /readonly"),
+            (false, "which /readonly")
+        );
+        assert_eq!(strip_read_only("/readonlyx a"), (false, "/readonlyx a"));
+        assert_eq!(
+            strip_read_only("/readonly"),
             (true, ""),
             "bare: the handler replies with usage"
         );

@@ -220,9 +220,58 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   /// Sends the composer's text with its [images]. [dictated]: some of the text was spoken, so hostd tells the agent
   /// to expect homophones. `true` when the crew server took the task (the composer then lets the images go);
   /// `false` keeps text and images for another try, with the server's reason on screen.
-  Future<bool> _send(List<PendingImage> images, bool dictated) async {
+  Future<bool> _send(
+    List<PendingImage> images,
+    bool dictated,
+    bool readOnly,
+  ) async {
     final text = _msg.text.trim();
     if (text.isEmpty) return false;
+    final sent = await _post(text, images, dictated, readOnly);
+    if (sent && mounted) _msg.clear();
+    return sent;
+  }
+
+  /// A read-only task's card: the same request as a new task that may change things, with the images the owner sent. Never the
+  /// old task upgraded: it is a new one, and the owner pressed the button.
+  Future<void> _runAgain(CrewmateTask t) async {
+    final images = <PendingImage>[];
+    try {
+      final mux = await requireMuxOf(ref, widget.device);
+      for (final a in t.ownerImages) {
+        final got = await fetchAttachment(
+          mux.call,
+          crewmateId: widget.crewmateId,
+          taskId: t.id,
+          name: a.name,
+        );
+        images.add(
+          PendingImage(name: a.name, mime: got.mime, bytes: got.bytes),
+        );
+      }
+    } on StateError catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    } on DeviceUnavailable catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    await _post(t.prompt, images, false, false);
+  }
+
+  /// One send of [text] as a task; `true` when the crew server took it.
+  Future<bool> _post(
+    String text,
+    List<PendingImage> images,
+    bool dictated,
+    bool readOnly,
+  ) async {
     final l = context.l10n;
     setState(() => _sending = true);
     String? failure;
@@ -236,12 +285,13 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       );
       // The same words sent again after a failure are the same action: hostd answers with the first task.
       final resp = await withCommandId(
-        'task:${widget.crewmateId}:$dictated:$text',
+        'task:${widget.crewmateId}:$dictated:$readOnly:$text',
         (commandId) => mux.call('crewmate_task', {
           'id': widget.crewmateId,
           'prompt': text,
           'source': 'mobile',
           if (dictated) 'dictated': true,
+          if (readOnly) 'read_only': true,
           if (attachments.isNotEmpty) 'attachments': attachments,
           'command_id': commandId,
         }),
@@ -262,7 +312,6 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
     setState(() {
       _sending = false;
       if (failure == null) {
-        _msg.clear();
         ref.invalidate(
           crewmateTasksProvider((widget.device, widget.crewmateId)),
         );
@@ -721,6 +770,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                         crewmateName: crewmateName,
                         recent: i < 5,
                         crewmates: crewData?.crewmates ?? const [],
+                        onRunAgain: (t) => _runAgain(t),
                         people: people,
                         onAnswer: isApprovalTask
                             ? (d) => _approve(pa, d)

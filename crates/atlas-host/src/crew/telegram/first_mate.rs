@@ -198,7 +198,8 @@ impl TelegramBridge {
         let queued = if w.msg["photo"].is_array() {
             self.deliver_photo(chat_id, &w.msg, &crewmate).await
         } else {
-            let (ui, text) = super::strip_ui(w.msg["text"].as_str().unwrap_or("").trim());
+            let (ui, read_only, text) =
+                super::strip_marks(w.msg["text"].as_str().unwrap_or("").trim());
             self.create_task_for(
                 chat_id,
                 &crewmate,
@@ -207,6 +208,7 @@ impl TelegramBridge {
                 super::Marks {
                     ui,
                     dictated: false,
+                    read_only,
                     command_id: super::telegram_command_id(chat_id, &w.msg),
                 },
             )

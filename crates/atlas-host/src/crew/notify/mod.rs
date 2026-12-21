@@ -103,6 +103,8 @@ pub(crate) enum Body {
     Outcome {
         result: Option<String>,
         error: Option<String>,
+        /// The task was read-only (`crew::read_only`): how many calls hostd refused it. `None` for a task that was not.
+        read_only: Option<u32>,
     },
     /// A tool call that waits for a person (Allow / Deny buttons).
     Approval {
@@ -197,6 +199,7 @@ impl Report {
             body: Body::Outcome {
                 result: task.result.clone(),
                 error: task.error.clone(),
+                read_only: task.read_only.then_some(task.read_only_refused),
             },
             addressed: None,
         })

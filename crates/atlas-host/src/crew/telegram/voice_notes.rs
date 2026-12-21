@@ -378,6 +378,7 @@ impl TelegramBridge {
             super::Marks {
                 ui: false,
                 dictated: true,
+                read_only: false,
                 command_id: None,
             },
         )

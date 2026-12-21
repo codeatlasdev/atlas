@@ -17,6 +17,8 @@
 	"mobile_crew_limits_queued_hint": "A run is skipped while this many of its runs still wait for the crewmate.",
 	"mobile_crew_limits_quiet": "May end quietly",
 	"mobile_crew_limits_quiet_hint": "When a run has nothing to report, nobody is notified.",
+	"mobile_crew_limits_read_only": "Read-only runs",
+	"mobile_crew_limits_read_only_hint": "hostd refuses every call of its runs that changes a file or reaches outside the work tree, in every permission mode.",
 	"mobile_crew_limits_session": "Conversation",
 	"mobile_crew_limits_session_continue": "Carry on",
 	"mobile_crew_limits_session_fresh": "New each time",

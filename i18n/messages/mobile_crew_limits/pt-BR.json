@@ -17,6 +17,8 @@
 	"mobile_crew_limits_queued_hint": "Uma execução é descartada enquanto essa quantidade das suas execuções ainda espera pelo crewmate.",
 	"mobile_crew_limits_quiet": "Pode terminar em silêncio",
 	"mobile_crew_limits_quiet_hint": "Quando uma execução não tem nada a relatar, ninguém é notificado.",
+	"mobile_crew_limits_read_only": "Execuções somente leitura",
+	"mobile_crew_limits_read_only_hint": "O hostd recusa toda chamada dessas execuções que altere um arquivo ou alcance fora da árvore de trabalho, em qualquer modo de permissão.",
 	"mobile_crew_limits_session": "Conversa",
 	"mobile_crew_limits_session_continue": "Continuar",
 	"mobile_crew_limits_session_fresh": "Nova a cada vez",

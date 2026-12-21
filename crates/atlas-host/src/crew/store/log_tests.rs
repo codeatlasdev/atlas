@@ -241,6 +241,25 @@ fn steps_and_hook_owned_fields_do_not_overwrite_each_other() {
     assert_eq!((got.steps.len(), got.title.as_deref()), (2, Some("T")));
 }
 
+// #1243: hostd counts the calls it refused a read-only task while the runner holds its own copy of the task; the runner's
+// next record (its end included) never takes the count back, or "Run again with changes allowed" never shows.
+#[test]
+fn the_runners_records_keep_the_refusals_hostd_counted() {
+    let (_t, s) = store();
+    let mut t = task("p");
+    t.read_only = true;
+    s.append_runner_state("c", &t).unwrap();
+    s.update_task("c", &t.id, |x| {
+        x.read_only_refused += 1;
+        Ok(())
+    })
+    .unwrap();
+    t.state = TaskState::Done;
+    s.append_runner_state("c", &t).unwrap();
+
+    assert_eq!(s.task("c", &t.id).unwrap().read_only_refused, 1);
+}
+
 // #295: `crewmate_list` and the 30 s cancel check read one task over and over: after the index is
 // built a read costs no file bytes, and an append costs only its own line, with 10 000 records stored.
 // The 10 000 records are written to the file in one write: `append_task` flushes every state change

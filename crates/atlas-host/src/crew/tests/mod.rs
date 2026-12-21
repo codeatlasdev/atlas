@@ -290,6 +290,8 @@ mod prove_ui;
 #[cfg(unix)]
 mod push;
 #[cfg(unix)]
+mod read_only;
+#[cfg(unix)]
 mod recruit;
 #[cfg(unix)]
 mod resource_limits;

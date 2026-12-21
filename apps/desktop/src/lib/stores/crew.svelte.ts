@@ -643,6 +643,7 @@ class CrewStore {
 	 * Send a task to `to` (the open crewmate by default). Resolves with the task hostd made, already in the open
 	 * chat's list, so a bubble waiting for it can give way to it at once; the lists are read again behind it.
 	 * `followUpOf`: a finished task of that crewmate this one continues (hostd starts it from that task's work).
+	 * `readOnly`: the task only looks (`crewmate_task {read_only}`).
 	 */
 	async sendTask(
 		prompt: string,
@@ -651,6 +652,7 @@ class CrewStore {
 		dictated = false,
 		to: { hostKey: string; crewmateId: string } | null = this.selected,
 		followUpOf?: string,
+		readOnly = false,
 	): Promise<CrewmateTask | undefined> {
 		if (!to) return;
 		const { hostKey, crewmateId } = to;
@@ -664,7 +666,7 @@ class CrewStore {
 		);
 		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
 		const reply = await withCommandId(
-			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${followUpOf ?? ""}:${prompt}`,
+			`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${readOnly}:${followUpOf ?? ""}:${prompt}`,
 			(command_id) =>
 				hostCall<{ task?: CrewmateTask } | null>("crewmate_task", {
 					...route,
@@ -675,6 +677,8 @@ class CrewStore {
 					...(ui ? { ui } : {}),
 					// Part of the prompt was spoken: hostd tells the agent to expect homophones.
 					...(dictated ? { dictated } : {}),
+					// Only looks: hostd refuses every call that is not a read. An older server ignores the field.
+					...(readOnly ? { read_only: true } : {}),
 					...(followUpOf ? { follow_up_of: followUpOf } : {}),
 					command_id,
 				}),

@@ -511,6 +511,70 @@ async fn a_delegation_from_a_tainted_parent_is_tainted_and_runs_under_the_rail()
     );
 }
 
+// Read-only (#1243): `delegate {read_only: true}` asks for a child that only looks, and the child of a read-only task is read-only
+// whatever it asks, also when the call claims the pane of another running task of the crewmate (they share one token).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_task_of_a_read_only_task_is_read_only_and_the_flag_can_be_asked_for() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    let owners = r.running(&a, |_| {});
+    // Asked for: the child only looks, the parent's own task is untouched.
+    let asked = r
+        .tool(
+            &a,
+            &owners,
+            "delegate",
+            json!({"to": &b, "objective": "look", "read_only": true}),
+        )
+        .await
+        .unwrap();
+    let kid = r.task(&b, asked["task"].as_str().unwrap()).await;
+    assert_eq!(kid["read_only"], true, "{kid}");
+    assert!(r.task(&a, &owners).await.get("read_only").is_none());
+    let audited = r.audit(&a, "delegation").await;
+    assert!(
+        audited.iter().any(|e| e["read_only"] == true),
+        "{audited:?}"
+    );
+    // Not asked for, from a task that is not read-only: an ordinary child.
+    let plain = r
+        .tool(
+            &a,
+            &owners,
+            "delegate",
+            json!({"to": &b, "objective": "change"}),
+        )
+        .await
+        .unwrap();
+    let kid = r.task(&b, plain["task"].as_str().unwrap()).await;
+    assert!(kid.get("read_only").is_none(), "{kid}");
+
+    // A read-only task delegates read-only even when it says nothing, and even when it says false.
+    let ro = r.running(&a, |t| t.read_only = true);
+    for args in [
+        json!({"to": &b, "objective": "x"}),
+        json!({"to": &b, "objective": "y", "read_only": false}),
+    ] {
+        let made = r.tool(&a, &ro, "delegate", args).await.unwrap();
+        let kid = r.task(&b, made["task"].as_str().unwrap()).await;
+        assert_eq!(kid["read_only"], true, "{kid}");
+    }
+    // The pane of another task of the crewmate does not lift it: a read-only task is running beside.
+    let made = r
+        .tool(&a, &owners, "delegate", json!({"to": &b, "objective": "z"}))
+        .await
+        .unwrap();
+    let kid = r.task(&b, made["task"].as_str().unwrap()).await;
+    assert_eq!(kid["read_only"], true, "claiming the other pane: {kid}");
+    // A grandchild: the flag is in the child's record, so it travels on its own.
+    let kid_id = made["task"].as_str().unwrap();
+    assert_eq!(r.task(&b, kid_id).await["read_only"], true);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegation_four_levels_deep_is_refused_and_audited() {
     let r = Rig::new().await;

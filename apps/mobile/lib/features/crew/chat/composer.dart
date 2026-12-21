@@ -52,9 +52,15 @@ class ChatComposer extends ConsumerStatefulWidget {
   final bool voice;
 
   /// Sends the text with the images picked so far; [dictated] is true when any of it was dictated (hostd tells
-  /// the agent to expect homophones). `true`: it went, and the images are let go; `false`: it failed, and they
+  /// the agent to expect homophones); [readOnly] when the "Read-only" chip is on (hostd refuses every call that is not a
+  /// read, in every mode). `true`: it went, and the images are let go; `false`: it failed, and they
   /// stay for the next try.
-  final Future<bool> Function(List<PendingImage> images, bool dictated) onSend;
+  final Future<bool> Function(
+    List<PendingImage> images,
+    bool dictated,
+    bool readOnly,
+  )
+  onSend;
 
   @override
   ConsumerState<ChatComposer> createState() => _ChatComposerState();
@@ -78,6 +84,10 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
 
   /// Any of the message was dictated; hostd gets `dictated: true` with the task.
   bool _dictated = false;
+
+  /// The next message only looks (`crewmate_task {read_only}`); back off after a send, so a task that may change things is
+  /// always the one you meant.
+  bool _readOnly = false;
 
   /// The tap on the mic is being answered (support, permissions, opt-in): a second tap does nothing.
   bool _preparing = false;
@@ -268,12 +278,13 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
 
   Future<void> _send() async {
     final images = List<PendingImage>.of(_images);
-    final ok = await widget.onSend(images, _dictated);
+    final ok = await widget.onSend(images, _dictated, _readOnly);
     if (ok && mounted) {
       setState(() {
         _images.clear();
         _error = null;
         _dictated = false;
+        _readOnly = false;
       });
     }
   }
@@ -316,6 +327,17 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                   _error!,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.error),
+                ),
+              ),
+            if (widget.enabled && !_dictation.active)
+              Padding(
+                padding: const EdgeInsets.only(
+                  left: Space.sm,
+                  bottom: Space.sm,
+                ),
+                child: _ReadOnlySwitch(
+                  on: _readOnly,
+                  onChanged: (v) => setState(() => _readOnly = v),
                 ),
               ),
             if (_images.isNotEmpty)
@@ -490,6 +512,43 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The chip above the field that makes the next message read-only: a switch, announced as one.
+class _ReadOnlySwitch extends StatelessWidget {
+  const _ReadOnlySwitch({required this.on, required this.onChanged});
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    return Semantics(
+      toggled: on,
+      hint: l.mobile_crew_chat_read_only_tip,
+      label: l.mobile_crew_chat_read_only,
+      excludeSemantics: true,
+      child: FilterChip(
+        key: const ValueKey('read-only-switch'),
+        avatar: Icon(
+          Icons.visibility_outlined,
+          size: 16,
+          color: on ? c.onAccent : c.muted,
+        ),
+        label: Text(
+          l.mobile_crew_chat_read_only,
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: on ? c.onAccent : c.muted),
+        ),
+        selected: on,
+        showCheckmark: false,
+        selectedColor: c.accent,
+        onSelected: onChanged,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
       ),
     );
   }

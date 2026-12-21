@@ -218,6 +218,9 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     child.ts = now;
     child.tz = parent.tz.clone();
     child.started_by = Some(crate::crew::policy::Origin::Delegated);
+    // Read-only travels down: the child of a read-only task cannot do what its parent may not, and a parent may ask for it.
+    child.read_only = parent.read_only || req.read_only;
+    let child_read_only = child.read_only;
     // Taint travels with the work: what a stranger's text started stays under the rail that holds every call for a
     // person, however many agents it passes through.
     let tainted = parent.taint().is_some();
@@ -264,6 +267,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         json!({
             "task_id": child_id, "from_task": parent.id, "to_crewmate": to.id, "depth": depth,
             "wait": req.wait, "held": held, "rule": decision.rule, "tainted": tainted,
+            "read_only": child_read_only,
             "budget": carve,
         }),
     );

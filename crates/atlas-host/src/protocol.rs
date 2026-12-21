@@ -2299,6 +2299,7 @@ impl From<Failure> for String {
 /// | `crew.invite.not_found` | `id` | `invite_revoke` or `invite_renew` named no invite |
 /// | `crew.invite.not_pending` | `id`, `state` (`expired`, `redeemed`, `revoked`) | the invite is over: make a new one |
 /// | `crew.invite.github` | `login`, `why` (`unknown`, `unreachable`) | the GitHub login given to `invite_redeem` could not be resolved: nothing was spent, correct it or leave it empty |
+/// | `worktree.locked` | `path`, `reason` (the lock's own text, empty when it has none), `owner?` (`session:<id>`, from the `owner=` grammar of `atlas_core::worktree_lock`) | `worktree_remove` named a worktree locked by anybody but Atlas (an agent session, a person): nothing was removed; its holder unlocks it (`git worktree unlock`). Atlas's own `owner=app:atlas` locks are released by the removal itself |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -2378,6 +2379,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::members::invites::NOT_PENDING,
     crate::crew::members::invites::GITHUB,
     crate::mobile::FORBIDDEN,
+    atlas_core::worktree_lock::LOCKED,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -2768,6 +2770,11 @@ mod tests {
             ),
             crate::crew::members::invites::github_failure("luan-dev", "unknown"),
             crate::crew::members::invites::github_failure("luan-dev", "unreachable"),
+            atlas_core::worktree_lock::locked(
+                "/work/shop-wt/fix-login",
+                "owner=session:01a2490f guard work",
+            ),
+            atlas_core::worktree_lock::locked("/work/shop-wt/fix-login", "do not touch"),
         ];
         let errors: Vec<Value> = samples
             .iter()

@@ -74,7 +74,8 @@
 		"crew.invite.not_found",
 		"crew.invite.not_pending",
 		"crew.invite.github",
-		"device.forbidden"
+		"device.forbidden",
+		"worktree.locked"
 	],
 	"errors": [
 		{
@@ -720,6 +721,23 @@
 			},
 			"code": "crew.invite.github",
 			"message": "cannot reach GitHub to check luan-dev: try again, or leave the account empty and add it later"
+		},
+		{
+			"args": {
+				"owner": "session:01a2490f",
+				"path": "/work/shop-wt/fix-login",
+				"reason": "owner=session:01a2490f guard work"
+			},
+			"code": "worktree.locked",
+			"message": "/work/shop-wt/fix-login is held by session:01a2490f (owner=session:01a2490f guard work). Whoever holds the lock lets it go (git worktree unlock); Atlas never removes a worktree it did not lock."
+		},
+		{
+			"args": {
+				"path": "/work/shop-wt/fix-login",
+				"reason": "do not touch"
+			},
+			"code": "worktree.locked",
+			"message": "/work/shop-wt/fix-login is locked: do not touch. Whoever holds the lock lets it go (git worktree unlock); Atlas never removes a worktree it did not lock."
 		}
 	]
 }

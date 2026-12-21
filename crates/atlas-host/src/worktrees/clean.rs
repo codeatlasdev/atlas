@@ -5,6 +5,9 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use atlas_core::progress::Coded;
+use atlas_core::worktree_lock::{Lock, locked, reason_in};
+
 /// The future of one git invocation. Owned: nothing borrows the caller.
 pub type Fut = Pin<Box<dyn Future<Output = Result<Out, String>> + Send>>;
 /// Runs `git <args>` in a worktree.
@@ -81,6 +84,105 @@ pub async fn keep_reason(
         return Ok(Some("unpushed"));
     }
     Ok(None)
+}
+
+/// Where a new worktree's branch comes from.
+pub enum AddFrom<'a> {
+    /// The local branch exists: check it out.
+    Branch,
+    /// Only `origin/<branch>` exists: a local branch tracking it.
+    Remote(&'a str),
+    /// A new branch (no upstream) from this ref.
+    Base(&'a str),
+}
+
+/// `git worktree add` for a worktree Atlas creates, locked with `reason` (`owner=app:atlas <name>`) from the
+/// start, so there is no moment when somebody else's `git worktree remove --force` would win. `in_root` runs git in
+/// the repository.
+pub async fn add(
+    in_root: Run<'_>,
+    reason: &str,
+    dir: &str,
+    branch: &str,
+    from: AddFrom<'_>,
+) -> Result<(), String> {
+    let mut args = vec!["worktree", "add", "--lock", "--reason", reason];
+    match from {
+        AddFrom::Branch => args.extend([dir, branch]),
+        AddFrom::Remote(r) => args.extend(["--track", "-b", branch, dir, r]),
+        AddFrom::Base(b) => args.extend(["--no-track", "-b", branch, dir, b]),
+    }
+    ok(in_root, &args).await.map(|_| ())
+}
+
+/// Who holds the lock of the worktree `in_wt` runs in (a `git` runner whose cwd is that worktree).
+pub async fn lock_of(in_wt: Run<'_>) -> Result<Lock, String> {
+    let top = ok(in_wt, &["rev-parse", "--show-toplevel"]).await?;
+    let list = ok(in_wt, &["worktree", "list", "--porcelain"]).await?;
+    Ok(Lock::of(reason_in(&list, top.trim()).as_deref()))
+}
+
+/// Why [`remove`] did not remove: another owner's lock (coded, with the reason), or git's own refusal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refused {
+    Locked(Coded),
+    Git(String),
+}
+
+impl From<Refused> for String {
+    fn from(r: Refused) -> Self {
+        match r {
+            Refused::Locked(c) => c.message,
+            Refused::Git(e) => e,
+        }
+    }
+}
+
+/// `git worktree remove [--force] <wt>` for a worktree Atlas manages. `in_wt` runs git inside it, `in_root` in the
+/// repository that owns it. Atlas's own lock (`owner=app:atlas`) is released for the removal and put back when git
+/// refuses it (a dirty tree without `force`); a worktree locked by anyone else is never touched: the refusal is
+/// [`Refused::Locked`] and carries the reason. A worktree created before Atlas locked its trees is simply unlocked.
+pub async fn remove(
+    in_wt: Run<'_>,
+    in_root: Run<'_>,
+    wt: &str,
+    force: bool,
+) -> Result<(), Refused> {
+    let held = match lock_of(in_wt).await.map_err(Refused::Git)? {
+        Lock::Other(reason) => return Err(Refused::Locked(locked(wt, &reason))),
+        Lock::App(reason) => {
+            ok(in_root, &["worktree", "unlock", wt])
+                .await
+                .map_err(Refused::Git)?;
+            Some(reason)
+        }
+        Lock::Free => None,
+    };
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.push(wt);
+    match ok(in_root, &args).await {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            if let Some(reason) = held {
+                let _ = ok(in_root, &["worktree", "lock", "--reason", &reason, wt]).await;
+            }
+            Err(Refused::Git(e))
+        }
+    }
+}
+
+/// A worktree whose directory is gone: release Atlas's own lock on it so `git worktree prune` (which skips locked
+/// entries) can drop git's record. Another owner's lock stays: prune leaves it, and it is theirs.
+pub async fn prune_missing(in_root: Run<'_>, wt: &str) -> Result<(), String> {
+    let list = ok(in_root, &["worktree", "list", "--porcelain"]).await?;
+    if matches!(Lock::of(reason_in(&list, wt).as_deref()), Lock::App(_)) {
+        ok(in_root, &["worktree", "unlock", wt]).await?;
+    }
+    let _ = ok(in_root, &["worktree", "prune"]).await;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -230,6 +332,134 @@ mod tests {
             Ok(Some("unpushed")),
             "unknown tip"
         );
+    }
+
+    /// A real linked worktree of `r`, locked with `reason` (none: unlocked), in a sibling temp dir.
+    fn linked(r: &Repo, name: &str, reason: Option<&str>) -> PathBuf {
+        let wt = r.dir.parent().unwrap().join(name);
+        let wt_s = wt.to_string_lossy().into_owned();
+        let mut args = vec!["worktree", "add", "-q"];
+        if let Some(reason) = reason {
+            args.extend(["--lock", "--reason", reason]);
+        }
+        args.extend(["-b", name, &wt_s]);
+        r.git(&args);
+        wt.canonicalize().unwrap()
+    }
+
+    // Both creators (hostd and the desktop) add through `add`: each way a branch can come is locked from the start.
+    #[test]
+    fn a_worktree_atlas_adds_is_locked_in_each_of_the_three_ways() {
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = tmp.path().join("remote.git");
+        sh(tmp.path(), &["init", "-q", "--bare", "remote.git"]);
+        let r = Repo::new();
+        r.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+        r.git(&["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/up"]);
+        r.git(&["fetch", "-q", "origin"]);
+        r.git(&["branch", "local"]);
+        let root = runner(r.dir.clone());
+        let parent = r.dir.parent().unwrap().to_path_buf();
+        let cases = [
+            ("local", AddFrom::Branch),
+            ("up", AddFrom::Remote("origin/up")),
+            ("fresh", AddFrom::Base("origin/main")),
+        ];
+        for (name, from) in cases {
+            let dir = parent.join(name);
+            let dir_s = dir.to_string_lossy().into_owned();
+            let reason = atlas_core::worktree_lock::reason_for_app(name);
+            block(add(&root, &reason, &dir_s, name, from)).unwrap();
+            let in_wt = runner(dir.clone());
+            assert_eq!(
+                block(lock_of(&in_wt)),
+                Ok(Lock::App(format!("owner=app:atlas {name}"))),
+                "{name}"
+            );
+            let forced = git_in(&r.dir, &["worktree", "remove", "--force", &dir_s]);
+            assert_ne!(forced.code, Some(0), "{name}: git's forced removal is refused");
+            assert!(forced.stderr.contains("locked"), "{}", forced.stderr);
+            assert!(dir.exists(), "{name}");
+            assert_eq!(block(remove(&in_wt, &root, &dir_s, false)), Ok(()), "{name}");
+            assert!(!dir.exists(), "{name}: Atlas's own removal works");
+        }
+    }
+
+    // The lock is what stops `git worktree remove --force` (and an agent's loop of them) on a tree in use; Atlas's own
+    // removal must still work, on its own locks only.
+    #[test]
+    fn atlas_removes_its_own_locked_worktree_and_nobody_elses() {
+        let r = Repo::new();
+        let root = runner(r.dir.clone());
+
+        let mine = linked(&r, "mine", Some("owner=app:atlas mine"));
+        let (mine_s, in_mine) = (mine.to_string_lossy().into_owned(), runner(mine.clone()));
+        assert_eq!(block(lock_of(&in_mine)), Ok(Lock::App("owner=app:atlas mine".into())));
+        assert_ne!(git_in(&r.dir, &["worktree", "remove", "--force", &mine_s]).code, Some(0));
+        assert!(mine.exists(), "git's own forced removal is refused by the lock");
+        assert_eq!(block(remove(&in_mine, &root, &mine_s, false)), Ok(()));
+        assert!(!mine.exists());
+
+        let theirs = linked(&r, "theirs", Some("owner=session:x doing a thing"));
+        let (theirs_s, in_theirs) = (theirs.to_string_lossy().into_owned(), runner(theirs.clone()));
+        let Err(Refused::Locked(c)) = block(remove(&in_theirs, &root, &theirs_s, true)) else {
+            panic!("another owner's lock must refuse, even with force");
+        };
+        assert_eq!((c.code, c.args["owner"].as_str()), ("worktree.locked", Some("session:x")));
+        assert_eq!(c.args["reason"], "owner=session:x doing a thing");
+        assert!(theirs.exists());
+        assert_eq!(
+            block(lock_of(&in_theirs)),
+            Ok(Lock::Other("owner=session:x doing a thing".into())),
+            "still locked by its owner"
+        );
+
+        let human = linked(&r, "human", Some("do not touch"));
+        let in_human = runner(human.clone());
+        assert!(matches!(
+            block(remove(&in_human, &root, &human.to_string_lossy(), false)),
+            Err(Refused::Locked(_))
+        ));
+
+        // A worktree made before Atlas locked its trees has no lock and keeps working.
+        let old = linked(&r, "old", None);
+        let in_old = runner(old.clone());
+        assert_eq!(block(lock_of(&in_old)), Ok(Lock::Free));
+        assert_eq!(block(remove(&in_old, &root, &old.to_string_lossy(), false)), Ok(()));
+        assert!(!old.exists());
+    }
+
+    // Git refuses to remove a dirty tree without --force: the lock Atlas released for the attempt goes back.
+    #[test]
+    fn a_refused_removal_puts_atlas_lock_back() {
+        let r = Repo::new();
+        let root = runner(r.dir.clone());
+        let wt = linked(&r, "dirty", Some("owner=app:atlas dirty"));
+        std::fs::write(wt.join("new.txt"), "work").unwrap();
+        let (wt_s, in_wt) = (wt.to_string_lossy().into_owned(), runner(wt.clone()));
+        assert!(matches!(block(remove(&in_wt, &root, &wt_s, false)), Err(Refused::Git(_))));
+        assert_eq!(block(lock_of(&in_wt)), Ok(Lock::App("owner=app:atlas dirty".into())));
+        assert_eq!(block(remove(&in_wt, &root, &wt_s, true)), Ok(()));
+        assert!(!wt.exists());
+    }
+
+    // A tree deleted from disk keeps git's record while it is locked; Atlas drops its own record, never another's.
+    #[test]
+    fn a_missing_worktree_of_atlas_is_pruned_and_another_owners_stays() {
+        let r = Repo::new();
+        let root = runner(r.dir.clone());
+        let mine = linked(&r, "gone", Some("owner=app:atlas gone"));
+        let theirs = linked(&r, "kept", Some("owner=session:x"));
+        for p in [&mine, &theirs] {
+            std::fs::remove_dir_all(p).unwrap();
+        }
+        let list = |r: &Repo| r.git(&["worktree", "list", "--porcelain"]);
+        assert!(list(&r).contains("/gone"));
+        block(prune_missing(&root, &mine.to_string_lossy())).unwrap();
+        block(prune_missing(&root, &theirs.to_string_lossy())).unwrap();
+        let after = list(&r);
+        assert!(!after.contains("/gone"), "{after}");
+        assert!(after.contains("/kept"), "{after}");
     }
 
     // #58: Rust reads the merged PR itself; the frontend only says "merged mode". Only a MERGED PR with a sha head is

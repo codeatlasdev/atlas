@@ -1551,6 +1551,7 @@ pub(crate) async fn answer(
             stdin,
             timeout_ms,
         } => crate::exec::run(&cwd, &argv, &env, stdin.as_deref(), timeout_ms).await,
+        HostCmd::WorktreeRemove { id } => crate::worktrees::local::remove(hub.data_dir(), &id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
             crate::fs::read(&path, max, offset).map_err(Failure::from)
@@ -1873,7 +1874,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::FsStat { .. }
         | HostCmd::FsMkdir { .. }
         | HostCmd::FsRename { .. }
-        | HostCmd::FsRemove { .. } => Err("handled by answer".into()),
+        | HostCmd::FsRemove { .. }
+        | HostCmd::WorktreeRemove { .. } => Err("handled by answer".into()),
         HostCmd::Info {} => Ok(hub.info()),
         HostCmd::AtlasUpdateCheck {} => crate::update::check(hub).await,
         HostCmd::AtlasUpdate {} => crate::update::start(hub, &hub.origin_of(conn_id)).await,
@@ -1938,9 +1940,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 crate::worktrees::local::CreateReq { name, base },
             )
             .await
-        }
-        HostCmd::WorktreeRemove { id } => {
-            crate::worktrees::local::remove(hub.data_dir(), &id).await
         }
         HostCmd::ProjectList {} => {
             let (panes, status) = agent_panes(hub).await;

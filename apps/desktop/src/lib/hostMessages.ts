@@ -355,6 +355,13 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				? m.hostd_wire_invite_github_unknown({ login })
 				: m.hostd_wire_invite_github_unreachable({ login });
 		}
+		case "worktree.locked": {
+			const path = s("path");
+			const reason = s("reason");
+			if (path === undefined || reason === undefined) return undefined;
+			if (s("owner")) return m.hostd_wire_worktree_locked_owner({ path, owner: s("owner")!, reason });
+			return reason ? m.hostd_wire_worktree_locked({ path, reason }) : m.hostd_wire_worktree_locked_bare({ path });
+		}
 		case "crew.member.not_found":
 			return m.hostd_wire_member_not_found();
 		case "crew.member.owner_fixed":
@@ -404,11 +411,14 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 export class HostError extends Error {
 	readonly code: string;
 	readonly args: Record<string, unknown>;
+	/** The English of the wire, for machine output (`atlas wt rm --json`): `message` is in the app's language. */
+	readonly english: string;
 	constructor(w: Wire) {
 		super((w.code && render(w.code, w.args)) || w.message || "");
 		this.name = "HostError";
 		this.code = w.code ?? "";
 		this.args = w.args ?? {};
+		this.english = w.message ?? "";
 	}
 }
 

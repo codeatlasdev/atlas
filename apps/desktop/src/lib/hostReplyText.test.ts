@@ -8,6 +8,7 @@ import {
 	isHostFailure,
 	isProgramMissing,
 	loadHostMessages,
+	machineText,
 } from "#lib/hostText.ts";
 import { ghAuth } from "#lib/repoState.ts";
 import { HostError, render } from "#lib/hostMessages.ts";
@@ -208,5 +209,39 @@ describe("a busy host is a host failure by its code", () => {
 	test("a refusal that is not about load is not one", async () => {
 		const timeout = client.errors.find((e) => e.code === "hostd.refused");
 		expect(isHostFailure(await ptError(timeout))).toBe(false);
+	});
+});
+
+describe("a worktree somebody else holds (worktree.locked)", () => {
+	const agent = reply.errors.find((e) => e.code === "worktree.locked" && e.args.owner);
+	const person = reply.errors.find((e) => e.code === "worktree.locked" && !e.args.owner);
+
+	test("the sentence names the folder, the holder and the lock's reason, in both languages", async () => {
+		expect(agent && person).toBeTruthy();
+		const en = render(agent.code, agent.args);
+		const ptBr = await pt(agent);
+		for (const text of [en, ptBr]) {
+			expect(text).toContain(agent.args.path);
+			expect(text).toContain("session:01a2490f");
+			expect(text).toContain(agent.args.reason);
+		}
+		expect(ptBr).toContain("Nada foi removido");
+		const human = render(person.code, person.args);
+		expect(human).toContain("do not touch");
+		expect(human).not.toContain("undefined");
+	});
+
+	test("a lock with no reason still reads as a sentence", () => {
+		const text = render("worktree.locked", { path: "/w/a", reason: "" });
+		expect(text).toContain("/w/a");
+		expect(text).not.toContain("()");
+	});
+
+	test("the control socket gets the code and hostd's English, never the app's language", async () => {
+		const err = await ptError(agent);
+		expect(err).toBeInstanceOf(HostError);
+		expect(err.message).toContain("Nada foi removido");
+		expect(machineText(err)).toBe(`worktree.locked: ${agent.message}`);
+		expect(machineText("plain failure")).toBe("plain failure");
 	});
 });

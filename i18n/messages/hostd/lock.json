@@ -144,6 +144,9 @@
     "hostd_wire_voice_forbidden": "b154f8be3fa8",
     "hostd_wire_voice_not_installed": "6cba72462831",
     "hostd_wire_voice_off": "ca7db5a42fd9",
-    "hostd_wire_voice_too_long": "7f5b2d1b3066"
+    "hostd_wire_voice_too_long": "7f5b2d1b3066",
+    "hostd_wire_worktree_locked": "8e613ccc8e5d",
+    "hostd_wire_worktree_locked_bare": "bb130acc2a00",
+    "hostd_wire_worktree_locked_owner": "55b537cbda6a"
   }
 }

@@ -50,7 +50,9 @@ void main() {
     test('an endpoint that is off has no address, and revoked tokens are not listed', () {
       final j = _fixture('crew_agui_get.json');
       (j['listener'] as Map)['running'] = false;
-      (j['tokens'] as List).first['revoked'] = true;
+      for (final t in j['tokens'] as List) {
+        t['revoked'] = true;
+      }
       final off = AguiEndpoint.fromJson(j);
       expect(off.addr, isNull);
       expect(off.tokens, isEmpty);
@@ -108,8 +110,17 @@ void main() {
       ]);
       expect(find.text('Listening on 127.0.0.1:4780'), findsOneWidget);
       expect(find.byKey(const Key('agui-token-token-fixture')), findsOneWidget);
-      expect(find.textContaining('Watch and drive'), findsOneWidget);
-      expect(find.text('Revoke'), findsOneWidget);
+      expect(find.textContaining('Watch and drive'), findsNWidgets(2));
+      expect(find.text('Revoke'), findsNWidgets(2));
+      // The app's token for end users says what each person may do.
+      expect(
+        find.text('End users · 2 streams, 10 runs an hour each'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('agui-end-users-token-fixture-end-users')),
+        findsOneWidget,
+      );
 
       await pump(t, const AguiCard(device: mac), [
         aguiProvider(mac).overrideWith((_) async => null),

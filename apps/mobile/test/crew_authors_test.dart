@@ -353,6 +353,31 @@ void main() {
       },
     );
 
+    testWidgets(
+      'a person outside the crew is named on a server with one person too',
+      (t) async {
+        final solo = CrewPeople(
+          me: 'owner',
+          members: _people.members.take(1).toList(),
+          former: const [],
+          roles: const [],
+        );
+        await t.pumpWidget(
+          goldenFrame(
+            pair(
+              CrewmateTask.fromJson({
+                ..._json('crewmate_task_end_user.json'),
+                'state': 'queued',
+              }),
+              people: solo,
+            ),
+          ),
+        );
+        await t.pump();
+        expect(find.text('Asked by Eduardo (via Koatla)'), findsOneWidget);
+      },
+    );
+
     testWidgets('a two-member chat, as a golden', (t) async {
       await t.binding.setSurfaceSize(const Size(393, 640));
       addTearDown(() => t.binding.setSurfaceSize(null));

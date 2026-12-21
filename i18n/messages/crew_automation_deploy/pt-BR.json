@@ -1,5 +1,5 @@
 {
-	"crew_automation_deploy_deployment_default": "Sem uma regra de Estado, só um deploy que teve sucesso inicia uma tarefa. Adicione uma regra de Estado, por exemplo failure, para iniciar com outros estados.",
+	"crew_automation_deploy_deployment_default": "Sem uma regra de Estado, só um deploy que teve sucesso inicia uma tarefa. Adicione uma regra de Estado, por exemplo {#code}{failure}{/code}, para iniciar com outros estados.",
 	"crew_automation_deploy_deployment_hint": "Inicia uma tarefa quando um deploy deste repositório recebe um estado. Um deploy que terminou antes de você salvar é histórico e não inicia nada. Uma regra de Head branch testa a referência que foi publicada.",
 	"crew_automation_deploy_deployment_replaced": "Sua regra de Estado substitui o padrão: só os estados que você listar iniciam uma tarefa.",
 	"crew_automation_deploy_describe_deployment_status": "um deploy termina",
@@ -10,11 +10,11 @@
 	"crew_automation_deploy_field_environment": "Ambiente",
 	"crew_automation_deploy_field_state": "Estado",
 	"crew_automation_deploy_field_workflow": "Workflow",
-	"crew_automation_deploy_placeholder_conclusion": "success, failure, cancelled",
-	"crew_automation_deploy_placeholder_environment": "production",
-	"crew_automation_deploy_placeholder_state": "success, failure, error",
-	"crew_automation_deploy_placeholder_workflow": "nome ou arquivo, ex.: deploy.yml",
-	"crew_automation_deploy_workflow_default": "Sem uma regra de Resultado, só uma execução que terminou com success inicia uma tarefa. Adicione uma regra de Resultado, por exemplo failure, para iniciar com outros resultados.",
+	"crew_automation_deploy_placeholder_conclusion": "{success}, {failure}, {cancelled}",
+	"crew_automation_deploy_placeholder_environment": "{production}",
+	"crew_automation_deploy_placeholder_state": "{success}, {failure}, {error}",
+	"crew_automation_deploy_placeholder_workflow": "nome ou arquivo, ex.: {file}",
+	"crew_automation_deploy_workflow_default": "Sem uma regra de Resultado, só uma execução que terminou com {#code}{success}{/code} inicia uma tarefa. Adicione uma regra de Resultado, por exemplo {#code}{failure}{/code}, para iniciar com outros resultados.",
 	"crew_automation_deploy_workflow_hint": "Inicia uma tarefa quando uma execução de workflow deste repositório termina. Uma execução que terminou antes de você salvar é histórico e não inicia nada, e a execução de um pull request de fork é ignorada.",
 	"crew_automation_deploy_workflow_replaced": "Sua regra de Resultado substitui o padrão: só os resultados que você listar iniciam uma tarefa."
 }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/code_text.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
@@ -96,18 +97,18 @@ class GithubFields extends StatelessWidget {
         ],
         if (draft.githubEvents.contains('workflow_run')) ...[
           const SizedBox(height: Space.sm),
-          Text(
+          CodeText(
             '${context.l10n.mobile_crew_filters_workflow_hint} '
-            '${draft.hasRule('conclusion') ? context.l10n.mobile_crew_filters_workflow_replaced : context.l10n.mobile_crew_filters_workflow_default}',
+            '${draft.hasRule('conclusion') ? context.l10n.mobile_crew_filters_workflow_replaced : context.l10n.mobile_crew_filters_workflow_default(codeLiteral(_success), codeLiteral(_failure))}',
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
         ],
         if (draft.githubEvents.contains('deployment_status')) ...[
           const SizedBox(height: Space.sm),
-          Text(
+          CodeText(
             '${context.l10n.mobile_crew_filters_deployment_hint} '
-            '${draft.hasRule('state') ? context.l10n.mobile_crew_filters_deployment_replaced : context.l10n.mobile_crew_filters_deployment_default}',
+            '${draft.hasRule('state') ? context.l10n.mobile_crew_filters_deployment_replaced : context.l10n.mobile_crew_filters_deployment_default(codeLiteral(_failure))}',
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(color: c.muted),
           ),
@@ -227,6 +228,12 @@ class _RuleRow extends StatelessWidget {
               controller: rule.value,
               decoration: InputDecoration(
                 hintText: _valueHint(l, rule.field),
+                hintStyle: _valueHintIsLiteral(rule.field)
+                    ? const TextStyle(
+                        fontFamily: monoFamily,
+                        fontFamilyFallback: monoFallback,
+                      )
+                    : null,
                 isDense: true,
               ),
               onChanged: (_) => onChanged(),
@@ -293,13 +300,33 @@ String _fieldLabel(AppLocalizations l, String field) => switch (field) {
   _ => field,
 };
 
+// GitHub's own words: the values a person types into a rule. They are arguments of the messages, never prose.
+const _success = 'success';
+const _failure = 'failure';
+const _cancelled = 'cancelled';
+const _error = 'error';
+const _production = 'production';
+const _workflowFile = 'deploy.yml';
+
 String _valueHint(AppLocalizations l, String field) => switch (field) {
-  'workflow' => l.mobile_crew_filters_placeholder_workflow,
-  'conclusion' => l.mobile_crew_filters_placeholder_conclusion,
-  'environment' => l.mobile_crew_filters_placeholder_environment,
-  'state' => l.mobile_crew_filters_placeholder_state,
+  'workflow' => l.mobile_crew_filters_placeholder_workflow(_workflowFile),
+  'conclusion' => l.mobile_crew_filters_placeholder_conclusion(
+    _success,
+    _failure,
+    _cancelled,
+  ),
+  'environment' => l.mobile_crew_filters_placeholder_environment(_production),
+  'state' => l.mobile_crew_filters_placeholder_state(
+    _success,
+    _failure,
+    _error,
+  ),
   _ => l.mobile_crew_filters_value_hint,
 };
+
+/// A value hint made only of GitHub's values reads in the mono face the value is typed in.
+bool _valueHintIsLiteral(String field) =>
+    field == 'conclusion' || field == 'environment' || field == 'state';
 
 String _opLabel(AppLocalizations l, String op) => switch (op) {
   'any_of' => l.mobile_crew_filters_op_any_of,

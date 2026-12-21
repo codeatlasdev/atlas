@@ -59,6 +59,11 @@ pub struct Answered {
 }
 
 impl Answered {
+    /// Whether an end user of an app answered (#1317): somebody with no seat and no GitHub identity.
+    pub(crate) fn is_end_user(&self) -> bool {
+        self.kind == AuthorKind::EndUser
+    }
+
     /// The refusal of a second answer: `crew.card.answered`.
     pub(crate) fn coded(&self) -> Coded {
         Coded::new(
@@ -418,13 +423,15 @@ pub(crate) fn answerer(hub: &Hub, origin: &str, at: u64) -> Answered {
     }
 }
 
-/// `subject` (a request, a task, an ask) was answered by the person behind `origin`: every chat that was shown it, but the
-/// one that answered, is edited to say who did.
-pub(crate) fn settled(hub: &Hub, subject: &str, origin: &str) {
+/// `subject` (a request, a task, an ask) was answered by the person behind `origin`, or by `by` when that person is not a member
+/// (an end user of an app, #1317): every chat that was shown it, but the one that answered, is edited to say who did.
+pub(crate) fn settled(hub: &Hub, subject: &str, origin: &str, by: Option<&Answered>) {
     if !hub.crew.members.active() {
         return;
     }
-    let a = answerer(hub, origin, super::notify::now());
+    let a = by
+        .cloned()
+        .unwrap_or_else(|| answerer(hub, origin, super::notify::now()));
     let offer = {
         let mut ring = hub.crew.routing.answered.lock();
         if ring.len() >= ANSWERED_KEPT {

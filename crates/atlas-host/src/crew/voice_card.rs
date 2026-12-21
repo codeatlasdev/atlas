@@ -180,7 +180,16 @@ pub(crate) fn answer_action(
         return Ok(json!({"verdict": "unclear"}));
     };
     let choice = options[picked].clone();
-    super::handlers::tasks::answer_card(hub, id, task_id, choice.clone(), vec![], None, origin)?;
+    super::handlers::tasks::answer_card(
+        hub,
+        id,
+        task_id,
+        choice.clone(),
+        vec![],
+        None,
+        origin,
+        None,
+    )?;
     let mut line = json!({"task_id": task_id, "card": "choose", "choice": choice, "via": "voice",
                           "device": origin, "transcript": clip(transcript)});
     // On a server with members the line names the person, and they are among the people who steered the task.

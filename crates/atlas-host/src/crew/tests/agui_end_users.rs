@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::agui_outbound::{frames_of, post};
+use super::attachments::wait_for;
+use super::channels::{Calls, fake_bot, telegram_daemon};
 use super::engine_session_continue::fake_claude;
 use super::fixture::{daemon, hub_of, lock_agent_bin, wait_task_state};
 use crate::HostClient;
@@ -20,10 +22,49 @@ struct Rig {
     hub: std::sync::Arc<crate::server::Hub>,
     addr: String,
     id: String,
+    /// What the fake Bot API got (empty unless the rig has Telegram).
+    calls: Calls,
 }
+
+/// The owner's chat and the operator's, on a rig with Telegram.
+const OWNER_CHAT: i64 = 1;
+const ANA_CHAT: i64 = 11;
 
 impl Rig {
     async fn new() -> Self {
+        Self::build(false).await
+    }
+
+    /// A server with people: the owner (named, GitHub linked) and Ana, an operator with her own Telegram chat, and a fake Bot
+    /// API that keeps every message and edit.
+    async fn with_people() -> Self {
+        let rig = Self::build(true).await;
+        rig.client
+            .call(
+                "member_set",
+                json!({"id": "owner", "name": "Matheus", "github": {"login": "mvilacad", "id": 1}}),
+            )
+            .await
+            .unwrap();
+        let ana =
+            super::members::member(&rig.client, &rig.hub, "Ana", "operator", None, "node-a").await;
+        let code = rig
+            .client
+            .call("crew_telegram_link", json!({"member": ana}))
+            .await
+            .unwrap();
+        rig.hub
+            .crew
+            .telegram
+            .handle_update(
+                &json!({"message": {"message_id": 1, "chat": {"id": ANA_CHAT},
+                "text": format!("/start {}", code["code"].as_str().unwrap())}}),
+            )
+            .await;
+        rig
+    }
+
+    async fn build(telegram: bool) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let fake = tmp.path().join("fake");
@@ -36,7 +77,21 @@ impl Rig {
             claude.to_string_lossy().into_owned(),
         )));
         let dir = tmp.path().join("hostd");
-        let client = daemon(&dir).await;
+        let calls = if telegram {
+            let (api, calls) = fake_bot().await;
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("telegram.json"),
+                json!({"token": "123:abc", "chats": [OWNER_CHAT]}).to_string(),
+            )
+            .unwrap();
+            crate::crew::telegram::speak_in(&dir, "en");
+            let client = telegram_daemon(&dir, &api).await;
+            (client, calls)
+        } else {
+            (daemon(&dir).await, Calls::default())
+        };
+        let (client, calls) = calls;
         let hub = hub_of(&dir).await;
         let id = client
             .call(
@@ -62,6 +117,7 @@ impl Rig {
             hub,
             addr,
             id,
+            calls,
         }
     }
 
@@ -168,6 +224,40 @@ impl Rig {
             .as_array()
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// The first message the fake Bot API was asked to send to `chat` with `needle` in it: its id.
+    async fn card_in(&self, chat: i64, needle: &str) -> i64 {
+        let calls = self.calls.clone();
+        wait_for(&format!("a card in chat {chat}"), move || {
+            calls
+                .lock()
+                .iter()
+                .find(|c| {
+                    c.method == "sendMessage"
+                        && c.body["chat_id"] == chat
+                        && c.body["text"].as_str().is_some_and(|t| t.contains(needle))
+                })
+                .map(|c| c.message_id)
+        })
+        .await
+    }
+
+    /// The text of every edit of message `message` of `chat`, once there is one.
+    async fn edit_of(&self, chat: i64, message: i64) -> String {
+        let calls = self.calls.clone();
+        wait_for(&format!("an edit of {chat}/{message}"), move || {
+            calls
+                .lock()
+                .iter()
+                .find(|c| {
+                    c.method == "editMessageText"
+                        && c.body["chat_id"] == chat
+                        && c.body["message_id"] == message
+                })
+                .and_then(|c| c.body["text"].as_str().map(str::to_string))
+        })
+        .await
     }
 
     async fn finish(self) {
@@ -432,6 +522,62 @@ async fn an_end_user_cannot_answer_or_watch_the_task_of_another() {
     assert_eq!(
         (by.member.as_str(), by.name.as_str(), by.via.as_deref()),
         (EDUARDO.0, "Eduardo", Some("Koatla"))
+    );
+    rig.finish().await;
+}
+
+// #1394: the answer is the end user's wherever it is recorded or shown. The audit names Eduardo (via Koatla), not the owner whose
+// token-less device the origin falls back to; the chats that were offered the card are told "Answered by Eduardo"; and nobody is
+// credited on the task's commits for it: an end user has no GitHub identity, and the owner steered nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_an_end_user_answers_is_theirs_in_the_audit_in_telegram_and_credits_nobody() {
+    let rig = Rig::with_people().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let r = rig
+        .post(&app, &rig.start(Some(EDUARDO), "PARKME please"), None)
+        .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let task = Rig::task_of(&Rig::run_of(&r).0);
+    rig.wait(&task, "waiting_action").await;
+    // The card is offered to everyone who can answer it, as every card is: the same people see it in Needs you.
+    let owners = rig.card_in(OWNER_CHAT, "Which?").await;
+    let anas = rig.card_in(ANA_CHAT, "Which?").await;
+
+    let r = rig.post(&app, &rig.answer(EDUARDO, &task, "B"), None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    rig.wait(&task, "done").await;
+
+    let answered = rig.audit("card_answered").await;
+    assert_eq!(answered.len(), 1, "{answered:?}");
+    let actor = &answered[0]["actor"];
+    assert_eq!(
+        (
+            actor["kind"].as_str(),
+            actor["id"].as_str(),
+            actor["name"].as_str(),
+            actor["via"].as_str()
+        ),
+        (
+            Some("end_user"),
+            Some(EDUARDO.0),
+            Some("Eduardo"),
+            Some("Koatla")
+        ),
+        "the answer is Eduardo's, not the owner's: {answered:?}"
+    );
+
+    let said = format!("Answered by Eduardo · {}", {
+        let at = rig.task(&task).answer_by.unwrap().at;
+        crate::crew::routing::clock(at)
+    });
+    assert_eq!(rig.edit_of(OWNER_CHAT, owners).await, said);
+    assert_eq!(rig.edit_of(ANA_CHAT, anas).await, said);
+
+    let t = rig.task(&task);
+    assert!(
+        t.steered_by.is_empty(),
+        "no end user (no GitHub identity) and not the owner, who did nothing: {:?}",
+        t.steered_by
     );
     rig.finish().await;
 }

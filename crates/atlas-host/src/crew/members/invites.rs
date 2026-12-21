@@ -931,6 +931,8 @@ pub(crate) async fn redeem(hub: &Hub, node: &str, j: Join<'_>) -> Result<Value, 
         kind: Kind::Person,
         id: id.clone(),
         device: Some(format!("phone:{node}")),
+        name: None,
+        via: None,
     }
     .to_value();
     audit(

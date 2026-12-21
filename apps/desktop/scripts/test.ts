@@ -12,6 +12,7 @@
  * - `ATLAS_TEST_WORKERS=N` sets the count by hand.
  *
  * `bun run test` runs `src` in parallel and then `test:one-process` (the two orders that catch leaks between files);
+ * `ATLAS_TEST_ONE_PROCESS=0` leaves that second part out (CI runs its three modes as jobs of their own, in parallel);
  * `bun run test <files or dirs>` runs only those, in parallel. The test environment (TZ, locale, browser conditions) is
  * always the suite's own.
  */
@@ -47,6 +48,6 @@ if (import.meta.main) {
 		["bun", "test", "--conditions", "browser", `--parallel=${n}`, "--timeout", "60000", ...files],
 		env,
 	);
-	if (code === 0 && args.length === 0) code = await run(["bun", "run", "test:one-process"], env);
+	if (code === 0 && args.length === 0 && process.env.ATLAS_TEST_ONE_PROCESS !== "0") code = await run(["bun", "run", "test:one-process"], env);
 	process.exit(code);
 }

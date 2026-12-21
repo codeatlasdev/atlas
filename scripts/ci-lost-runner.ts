@@ -106,19 +106,27 @@ export function decideRerun(f: RerunFacts): { rerun: boolean; why: string } {
   return { rerun: true, why: `${infraWords(c.kinds)}: ${c.infra.join(", ")}` };
 }
 
-/** The jobs of one attempt of a run, with the failure annotations of those that failed or were cancelled. */
-export async function fetchJobs(repo: string, runId: number, attempt: number): Promise<Job[]> {
+/** One job of an attempt as the jobs API lists it: `steps` is how many steps it ran (a job no runner took ran none). */
+export type JobRow = { id: number; name: string; conclusion: string | null; steps: number };
+
+/** The jobs of one attempt of a run, without their annotations (one request). */
+export async function listJobs(repo: string, runId: number, attempt: number): Promise<JobRow[]> {
   const raw = await ghOut(
     "api",
-    `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs`,
+    `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
     "--paginate",
     "--jq",
-    ".jobs[] | {id, name, conclusion}",
+    ".jobs[] | {id, name, conclusion, steps: (.steps | length)}",
   );
-  const jobs: { id: number; name: string; conclusion: string | null }[] = raw
+  return raw
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l));
+}
+
+/** The jobs of one attempt of a run, with the failure annotations of those that failed or were cancelled. */
+export async function fetchJobs(repo: string, runId: number, attempt: number): Promise<Job[]> {
+  const jobs = await listJobs(repo, runId, attempt);
   return Promise.all(
     jobs.map(async (j) => {
       const readable = j.name !== AGGREGATE && (j.conclusion === "cancelled" || failed(j.conclusion));
@@ -135,4 +143,37 @@ export async function fetchJobs(repo: string, runId: number, attempt: number): P
       return { id: j.id, name: j.name, conclusion: j.conclusion, failures };
     }),
   );
+}
+
+/** A macOS job that no runner took: cancelled with no step run (the queue gave up after ~15 min, #547, #1424). */
+export const macNoRunner = (j: { name: string; conclusion: string | null; steps: number }): boolean =>
+  /macos/i.test(j.name) && j.conclusion === "cancelled" && j.steps === 0;
+
+/**
+ * The macOS no-runner cancels of the CI runs created since `since` (an ISO date): every attempt of every run that failed or
+ * was rerun. A run a newer push cancelled is skipped (its queued macOS job ends cancelled with no step too). Attempts are
+ * read in parallel, a handful at a time.
+ */
+export async function macNoRunnerSince(repo: string, since: string): Promise<{ cancels: number; runs: number; withCancels: number }> {
+  const raw = await ghOut(
+    "api",
+    `repos/${repo}/actions/workflows/ci.yml/runs?created=%3E%3D${since}&per_page=100`,
+    "--paginate",
+    "--jq",
+    ".workflow_runs[] | {id, attempt: .run_attempt, conclusion}",
+  );
+  const runs = raw
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { id: number; attempt: number; conclusion: string | null })
+    .filter((r) => r.conclusion !== "cancelled" && (r.conclusion === "failure" || r.attempt > 1));
+  const counts: number[] = new Array(runs.length).fill(0);
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < runs.length; i = next++) {
+      for (let a = 1; a <= runs[i].attempt; a++) counts[i] += (await listJobs(repo, runs[i].id, a)).filter(macNoRunner).length;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, runs.length) }, worker));
+  return { cancels: counts.reduce((a, b) => a + b, 0), runs: runs.length, withCancels: counts.filter((n) => n > 0).length };
 }

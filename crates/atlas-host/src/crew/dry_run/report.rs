@@ -20,6 +20,10 @@ pub struct Decision {
     /// `protected_path` or `no_auto`, for a call a rail holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rail: Option<String>,
+    /// For a merge a conditional hold (`conditions` of a rule) holds: what the pull request must show for the call to run,
+    /// `[{rule, required}]`. A dry run reads no pull request, so the call is reported as held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<Value>,
 }
 
 impl Decision {
@@ -31,6 +35,9 @@ impl Decision {
         }
         if let Some(r) = &self.rail {
             s.push_str(&format!(" {r}"));
+        }
+        if self.conditions.is_some() {
+            s.push_str(" (unless its conditions hold)");
         }
         s
     }

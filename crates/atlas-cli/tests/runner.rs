@@ -263,7 +263,22 @@ fn detach_status_attach_control_detach_down() {
 
     // 3. Attach handshake: snapshot carries config summary, rows and the log tail.
     let api_pid_before = wait_for("api tick process", HANG, || p.pids("api").first().copied());
-    let mut a = Subscriber::connect(&p.sock());
+    // The status file and the live snapshot are written separately: under load the snapshot can still show a service as
+    // starting, or the first tick as not yet read, for a moment after `--status` said running. Attach until it has both.
+    let mut a = wait_for(
+        "a snapshot with both services running and the api tick",
+        HANG,
+        || {
+            let s = Subscriber::connect(&p.sock());
+            let ticked = s.snapshot["logs"].as_array().is_some_and(|l| {
+                l.iter()
+                    .any(|l| l["name"] == "api" && l["line"] == "api-tick")
+            });
+            let up = service_state(&s.snapshot, "api") == "running"
+                && service_state(&s.snapshot, "web") == "running";
+            (up && ticked).then_some(s)
+        },
+    );
     assert_eq!(a.snapshot["project"], "runner-test");
     assert_eq!(a.snapshot["mode"], "runner");
     assert_eq!(a.snapshot["pid"], pid);
@@ -278,8 +293,11 @@ fn detach_status_attach_control_detach_down() {
         "recent log tail is in the snapshot: {}",
         a.snapshot["logs"]
     );
-    let status = p.atlas_ok(&["dev", "--status"]);
-    assert!(status.contains("mode: runner · 1 attached"), "{status}");
+    // The probes above that did not have everything yet were closed; the runner notices that on its next read.
+    wait_for("one attached client", HANG, || {
+        let status = p.atlas_ok(&["dev", "--status"]);
+        status.contains("mode: runner · 1 attached").then_some(())
+    });
 
     // 4. A second client sees the same stream; control requests use their own connection.
     let mut b = Subscriber::connect(&p.sock());

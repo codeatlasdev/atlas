@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "7097e518c62a6e4d6f3f994343af7fb223297870"
+source_sha: "738a27583919122727625a2d1b44cde13698a37b"
 translation: machine
 ---
 
@@ -588,14 +588,53 @@ O Telegram conta como o dono: só o chat vinculado por `crew_telegram_link` cons
 | `match.command_words` | o comando contém todas estas palavras, em qualquer ordem |
 | `match.paths` | globs para um arquivo que a chamada nomeia (ferramentas de edição, destinos de redirecionamento, argumentos que parecem caminhos) |
 | `match.hosts` | globs para um host que o comando alcança (URL, `user@host:path`, argumento do `ssh`) |
-| `match.builtin` | `destructive` (a mesma lógica da barreira de aprovação) ou `protected_push` |
+| `match.builtin` | `destructive` (a mesma lógica da barreira de aprovação), `protected_push` ou `pr_merge` (um merge pelo `gh`, que as `conditions` da regra podem ler) |
 | `applies_to.origin` | um entre `owner`, `automatic`, `delegated`, `stranger`, ou uma lista |
 | `applies_to.engines` | tipos de engine: `claude`, `omp`, `codex`, `opencode` |
 | `class` | `external`: um rótulo para o [diário de chamadas](#o-diário-de-chamadas), não uma decisão (vale qualquer que seja o `effect`): uma chamada que esta regra reconhece age fora da árvore de trabalho, então depois de uma queda a tarefa é avisada para conferi-la antes de repeti-la. Um arquivo com `class` é ilegível para um hostd anterior a este campo (ele falha fechado) |
+| `conditions` | em um `hold` que reconhece `builtin: ["pr_merge"]`: evidências que transformam a retenção em permissão para uma chamada, lidas do pull request ([Um merge que espera evidências](#condições-de-merge)). Um arquivo com `conditions` é ilegível para um hostd anterior a este campo (ele falha fechado) |
 
 Os campos de `match` se combinam com `and` (todo campo informado precisa valer); os valores de cada campo se combinam com `or`. Um `match` vazio vale para toda chamada. Um campo que aceita um valor ou uma lista aceita os dois.
 
 `bun`, `npm`, `pnpm` e `yarn` (`run <script>`, ou só o nome do script) resolvem o corpo do script a partir do `package.json` na árvore de trabalho (ou em `--cwd`), então uma regra que nomeia `ssh` reconhece um script de deploy que o executa.
+
+
+<a id="condições-de-merge"></a>**Um merge que espera evidências.** Um merge fica retido para uma pessoa em todos os perfis. Um crew que corrige pequenos relatos sozinho pode dizer "faça o merge quando o CI estiver verde, a crewmate revisora aprovar e a mudança for de baixo risco; senão, me pergunte": uma regra `hold` que reconhece `builtin: ["pr_merge"]` aceita `conditions`, e quando **todas** são verdadeiras a retenção vira permissão para aquela chamada.
+
+```json
+{
+  "id": "ac.merge-when-proven",
+  "label": "Merge com CI verde, aprovado pela Ana e de baixo risco",
+  "match": { "builtin": ["pr_merge"] },
+  "effect": "hold",
+  "reason": "um merge espera uma pessoa, a menos que o pull request se prove",
+  "conditions": {
+    "checks": "required_green",
+    "review": { "by_crewmate": "ana" },
+    "labels": { "all_of": ["risk:low"] },
+    "paths": { "none_of": ["migrations/**", "**/auth/**", "**/billing/**"] }
+  }
+}
+```
+
+Coloque no arquivo do crew, do projeto, do time ou da crewmate. Uma retenção simples que também reconheça a chamada (o `ac.pr-merge` do perfil `ac`, [Perfis de projeto](#perfis-de-projeto)) ainda venceria, então troque-a por esta regra: ela também retém o merge, até a evidência existir. `crew_policy_set` recusa `conditions` em regra que não é um `hold` em `pr_merge`, uma condição desconhecida e um glob que não é glob.
+
+| Condição | Verdadeira quando |
+|---|---|
+| `checks: "required_green"` | todo check run do commit de topo do pull request terminou com `success`, `neutral` ou `skipped`, o status do commit (se tiver) é `success`, e todo check que a branch base exige (proteção de branch ou ruleset) está presente. O mesmo teste do gatilho `ci_passed` |
+| `review: {by_crewmate: "<id>"}` | a última revisão que o **próprio hostd viu essa crewmate publicar** aprova o commit que vai ser mesclado. Um push depois da revisão a anula. A crewmate que faz o merge nunca é a própria revisora. Detalhes abaixo |
+| `labels: {all_of: [...]}` | o pull request tem todos estes rótulos (nomes sem diferenciar maiúsculas) |
+| `paths: {none_of: [...]}` | nenhum arquivo que o pull request altera, um renomeado conta os dois nomes, casa com estes globs (`*` fica dentro de uma pasta, `**` atravessa pastas, um glob sem `/` é comparado com o nome do arquivo) |
+
+- **A revisão de uma crewmate é registro do hostd, não texto no GitHub.** Todas as crewmates de um servidor escrevem no GitHub com a mesma conta, então nada numa revisão (o autor, o corpo, o marcador `<!-- atlas-crew:reviewer=<id> -->` que a crewmate pode pôr para humanos lerem) diz qual crewmate a escreveu, e qualquer pessoa que possa revisar o repositório digita um marcador. O hostd anota a chamada: quando um `gh pr review <n>` ou `gh api -X POST repos/<o>/<r>/pulls/<n>/reviews` de uma crewmate é liberado, ele anota a crewmate, a tarefa e a revisão mais nova daquele pull request; quando um merge pergunta, as revisões feitas desde então pela conta que o crew usa são dadas à crewmate cuja chamada as cobre (`<dir do crew>/crew/reviews.jsonl`: id e node id da revisão). Revisão de outra conta, feita muito depois da chamada (30 minutos), que duas crewmates poderiam ter feito, ou cujo marcador nomeia outra crewmate não é de ninguém. A aprovação de um estranho, com ou sem marcador, nunca passa. O marcador sozinho nunca basta.
+- **O pull request de uma crewmate nunca passa na condição `review`.** A conta do crew é a autora do pull request, e o GitHub não aceita aprovação da autora, então nenhuma crewmate consegue aprová-lo; o cartão diz isso (código de condição `review_by_author`). A condição serve para pull requests que outra conta escreveu (de uma pessoa, ou de outra identidade) e que uma crewmate deste servidor revisou; para o trabalho da própria crewmate use `checks`, `labels` e `paths`, ou peça a revisão de uma pessoa.
+- **O hostd lê o pull request quando a chamada é feita**, pelo cliente do GitHub do crew (o token do App onde uma instalação cobre o repositório, senão o login do `gh`). **Qualquer leitura que falha retém**: GitHub fora do ar, um 403, um pull request com mais arquivos ou revisões do que o hostd lê (3000), um pull request fechado.
+- **Só passa um merge que o hostd consegue ler.** `gh pr merge <número>` (com `--repo`, ou no projeto GitHub da crewmate), `gh pr merge <url>` e `gh api -X PUT repos/<dono>/<repo>/pulls/<n>/merge`, um pull request por chamada; quando a chamada nomeia um commit (`--match-head-commit`, `-f sha=`), ele precisa ser o topo que o hostd leu. Um merge por nome de branch, sem argumento, com `--auto` (mescla depois, quando ninguém leu a evidência) ou `--admin` (pula o que as condições usam), mais de um merge numa chamada, uma mutation GraphQL e `bun run pr:merge` ficam retidos, e o cartão diz por quê.
+- **Uma tarefa que um desconhecido ou um usuário final iniciou, ou que leu texto deles (`no_auto`, uma contaminação), nunca passa por condições**: a barreira a retém antes de qualquer regra ser lida e o hostd não consulta o GitHub.
+- **As condições só levantam o que nomeiam.** Qualquer outra retenção que reconheça a chamada (uma retenção simples sua em merges, `default.destructive` para um `rm -r` na mesma linha, uma regra do `.atlas/crew.yaml` do repositório, que não pode ter condições) ainda a retém, e um `deny` ainda nega. Uma tarefa que uma crewmate delegou é presa pelas retenções dos ancestrais: as deles precisam das próprias condições verdadeiras também. No Full bypass uma retenção nunca espera, como sempre.
+- **O cartão nomeia a condição que falhou, no seu idioma.** O `reason` da própria regra aparece como você o escreveu. `agent_approval` traz `rule.conditions` (`required`, `passed`, `failed`, `pr`, `head`), e cada item de `failed` é `{condition, code, args, why}`: o Desktop e o celular escrevem a condição a partir do `code` estável e de seus `args` (`label_missing {label}`, `path_changed {path}`, `checks_not_green {failing}`, `review_missing {crewmate}`, `review_on_old_head {crewmate, head}`, `review_by_author {crewmate}`, `pr_unreadable {reason}` e assim por diante) em inglês ou português. `why` é a frase em inglês do hostd para a auditoria, o `--json` e os logs, e nunca é traduzida. Um cliente que não conhece um código mostra `why`. Uma chamada retida não é decidida de novo quando a evidência fica verde depois: a pessoa a responde, ou o agente refaz a chamada.
+- **A auditoria registra quais condições passaram.** O `approval_decision` de uma chamada que as condições liberaram tem `source: "policy"`, o id da regra e `conditions: [{rule, required, passed, failed: [], pr, head}]`; a decisão que uma pessoa tomou sobre uma retida traz o mesmo campo.
+- **Simulação.** `atlas crew dry-run` (e seu `--json`) relata esse merge como `hold`, com as `conditions` que a regra exige e `(unless its conditions hold)` na linha do resultado: uma simulação não lê pull request.
 
 **Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew` (padrão), `project`, `team`, `crewmate`; `id` é a chave do projeto ou o id do crewmate); a resposta traz também `defaults` (as regras enviadas com o hostd) e `files` (os arquivos que existem). `crew_policy_set {scope, id?, rules?, notify?, budget?, delegation?, allow_unattended_engines?, grant_ttl_minutes?, approvals?}` substitui o arquivo atomicamente (`approvals`, só no arquivo do crew, são as [Aprovações duráveis](#aprovacoes-duraveis); `notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `budget`, no arquivo do crew e no de um crewmate, são os [Orçamentos](#orçamentos); `delegation`, só no arquivo do crew (cap `crew_delegation`; `{}` volta a reter toda delegação), é a [Delegação](#delegação) e o `crew_policy_get` a informa como `delegation`; `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo (`hostd.invalid_argument {field: "rules"}`). Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (`scope: read`) mas não escrever (não disponível no mobile). Ambos requerem o cap `crew_policy`. O `crew_policy_set` também aceita `egress` no arquivo de um crewmate ([Egress por crewmate](#egress-por-crewmate), cap `crew_egress`) e `capture_sandbox` no do crew ([Onde a captura roda](#onde-a-captura-roda)). Cada mudança é auditada: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
@@ -803,6 +842,8 @@ O que um crew precisa saber sobre um repositório (o gate, o que significa "pron
 | `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, qualquer coisa que chegue a `api.asaas.com`, `www.asaas.com` ou ao host `wi`, push para `main` | qualquer chamada a `wi.api.br`, um merge |
 
 Os arquivos são `docs/crew/profiles/<nome>.policy.json` no repositório do Atlas (o formato de `crew_policy_set`, compilado dentro do hostd), escritos a partir do `AGENTS.md` de cada repositório. Use um deles como ponto de partida: `crew_policy_get` mostra o arquivo que um projeto tem e `crew_policy_set` o substitui.
+
+**Merge por evidência no `ac`.** O perfil `ac` retém todo merge para uma pessoa (`ac.pr-merge`). Para deixar o crew mesclar o que se prova, troque essa regra no arquivo do projeto por `ac.merge-when-proven` de [Um merge que espera evidências](#condições-de-merge) (`crew_policy_get {scope: "project", id: "github.com/codeatlasdev/ac"}` mostra o arquivo, `crew_policy_set` o grava de volta com a mudança); todas as outras regras do `ac`, as negações de deploy inclusive, continuam.
 
 Limites, porque a política lê o texto de uma chamada e não é um shell ([O que a política não vê](#política)): ela não sabe se `bun install` altera o `bun.lock` (por isso o ac retém todo `bun install`, `add` e `remove`, até com `--frozen-lockfile`, e retém a edição do arquivo), não distingue uma mensagem para um número real de uma leitura da API de produção do wi (por isso toda chamada a `wi.api.br` espera uma pessoa), não distingue uma leitura por SSH de uma escrita (por isso o ac nega os comandos de escrita que conhece e retém o resto) e não distingue `atlas dev --status` de um start (por isso o ac nega `atlas dev`; leia a stack com a ferramenta `atlas_status`). Um arquivo de script executado pelo caminho (`bash deploy.sh`) não é visto; as regras de egress de [Um usuário Linux por crewmate](#um-usuário-linux-por-crewmate) são a segunda linha.
 

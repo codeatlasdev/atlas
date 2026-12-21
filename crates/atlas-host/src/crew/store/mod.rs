@@ -1899,6 +1899,12 @@ impl CrewStore {
         out
     }
 
+    /// `<base>/crew/reviews.jsonl`: the reviews hostd saw each crewmate post (`reviewed`), the evidence of `review:
+    /// {by_crewmate}` of a merge condition.
+    pub(crate) fn review_ledger_path(&self) -> std::path::PathBuf {
+        self.base.join(DIR).join("reviews.jsonl")
+    }
+
     /// `<base>/crew.json`
     pub fn crew_settings_path(&self) -> std::path::PathBuf {
         self.base.join("crew.json")

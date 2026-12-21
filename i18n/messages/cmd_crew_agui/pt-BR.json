@@ -1,0 +1,14 @@
+{
+	"cmd_crew_agui_bad_reply": "O servidor respondeu com algo que não é JSON: {reply}",
+	"cmd_crew_agui_created": "Token {name} criado. Copie agora, ele não aparece de novo:",
+	"cmd_crew_agui_end_users": "para usuários finais ({streams} streams, {runs} execuções por hora cada)",
+	"cmd_crew_agui_failed": "Não consegui falar com o endpoint AG-UI em {target}: {reason}",
+	"cmd_crew_agui_listening": "Ouvindo em {addr}",
+	"cmd_crew_agui_no_tokens": "Nenhum token.",
+	"cmd_crew_agui_not_found": "Nenhum token tem o id {id}.",
+	"cmd_crew_agui_off": "O endpoint está desligado: ligue no Atlas Desktop (configurações do Crew).",
+	"cmd_crew_agui_revoked": "Token {id} revogado: os streams abertos dele terminam em um segundo.",
+	"cmd_crew_agui_scope_act": "inicia execuções e responde cards",
+	"cmd_crew_agui_scope_read": "acompanha execuções",
+	"cmd_crew_agui_trusted": "confiável"
+}

@@ -431,3 +431,184 @@ async fn an_end_user_cannot_answer_or_watch_the_task_of_another() {
     );
     rig.finish().await;
 }
+
+// The official TS client (an app's own code) against the real endpoint: acceptance of #1317. Needs bun and the pinned client
+// (`bun run agui:install`); the Rust (Linux) job of CI installs both and runs it with `--ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs bun and `bun run agui:install`: CI's Rust (Linux) job runs it with --ignored"]
+async fn the_official_client_runs_two_end_users_end_to_end() {
+    let rig = Rig::new().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let seen = rig
+        .official_client(&format!("http://{}{}", rig.addr, rig.path()), &app, &[])
+        .await;
+    rig.check_official(&seen).await;
+    rig.finish().await;
+}
+
+impl Rig {
+    /// `scripts/agui/end_users.ts` against `url`, with `env` for the client; what it printed.
+    async fn official_client(&self, url: &str, token: &str, env: &[(&str, &str)]) -> Value {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        assert!(
+            root.join("scripts/agui/node_modules/@ag-ui/client")
+                .exists(),
+            "run `bun run agui:install` first"
+        );
+        let out = tokio::process::Command::new("bun")
+            .arg(root.join("scripts/agui/end_users.ts"))
+            .arg(url)
+            .arg(token)
+            .envs(env.iter().copied())
+            .stderr(std::process::Stdio::inherit())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("bun runs")
+            .wait_with_output()
+            .await
+            .expect("bun ends");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)))
+    }
+
+    /// What the client saw of the two people: two threads, a card only its owner answers, a refusal for a request with nobody.
+    async fn check_official(&self, seen: &Value) {
+        let thread = |k: &str| {
+            seen[k]["threadIds"][0]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert_eq!(
+            thread("eduardo"),
+            format!("crewmate:{}:end_user:{}", self.id, EDUARDO.0),
+            "{seen}"
+        );
+        assert_eq!(
+            thread("maria"),
+            format!("crewmate:{}:end_user:{}", self.id, MARIA.0),
+            "{seen}"
+        );
+        assert_eq!(seen["eduardo"]["outcome"]["type"], "interrupt", "{seen}");
+        assert_eq!(seen["maria"]["outcome"]["type"], "success", "{seen}");
+        let refused = seen["mariaAnswers"]["error"].as_str().unwrap_or_default();
+        assert!(
+            refused.contains("403") || refused.contains("another end user"),
+            "Maria answered Eduardo's card: {seen}"
+        );
+        assert_eq!(
+            seen["eduardoAnswers"]["outcome"]["type"], "success",
+            "{seen}"
+        );
+        assert_eq!(
+            seen["eduardoAnswers"]["threadIds"][0], seen["eduardo"]["threadIds"][0],
+            "{seen}"
+        );
+        let nobody = seen["nobody"]["error"].as_str().unwrap_or_default();
+        assert!(
+            nobody.contains("422") || nobody.contains("end_user"),
+            "{seen}"
+        );
+        let task = Self::task_of(seen["eduardo"]["runIds"][0].as_str().unwrap());
+        assert_eq!(self.task(&task).author.unwrap().name, "Eduardo");
+    }
+}
+
+// The supported path for an app on another host (#1317): the endpoint stays on this computer, plain HTTP on loopback, and a
+// TLS front (nginx, Caddy, a load balancer) in front of it takes the app's connections. The bind refusal stays: asking hostd to
+// listen on a network address without `allow_remote` is still an error (`a_bind_that_is_not_loopback_needs_allow_remote`).
+// Here the front is `scripts/agui/tls_front.ts` and the app is the official client over https with the front's certificate.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs bun, openssl and `bun run agui:install`: CI's Rust (Linux) job runs it with --ignored"]
+async fn an_app_on_another_host_reaches_its_end_users_through_a_tls_front() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let rig = Rig::new().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    // A bind that is not this computer is refused without `allow_remote`, so the plain port is never what the app reaches.
+    assert!(
+        rig.client
+            .call("crew_agui_set", json!({"bind": "0.0.0.0", "port": 0}))
+            .await
+            .is_err()
+    );
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (cert, key) = (
+        rig.tmp.path().join("front.pem"),
+        rig.tmp.path().join("front.key"),
+    );
+    let made = tokio::process::Command::new("openssl")
+        .args([
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+        ])
+        .args(["-addext", "subjectAltName=DNS:localhost"])
+        .arg("-keyout")
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert)
+        .output()
+        .await
+        .expect("openssl runs");
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let mut front = tokio::process::Command::new("bun")
+        .arg(root.join("scripts/agui/tls_front.ts"))
+        .arg(&rig.addr)
+        .arg(&cert)
+        .arg(&key)
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("bun runs the front");
+    let mut line = String::new();
+    BufReader::new(front.stdout.take().unwrap())
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    let port = line
+        .trim()
+        .strip_prefix("PORT ")
+        .unwrap_or_else(|| panic!("the front said {line:?}"));
+    let url = format!("https://localhost:{port}{}", rig.path());
+    // Plain HTTP to the front's port is not an AG-UI endpoint: the token never crosses the network in the clear.
+    let clear = post(
+        &format!("127.0.0.1:{port}"),
+        &rig.path(),
+        Some(&app),
+        &rig.start(Some(EDUARDO), "hi"),
+        &[],
+        None,
+    )
+    .await;
+    assert_ne!(
+        clear.status, 200,
+        "the front answered a cleartext request: {}",
+        clear.body
+    );
+    let seen = rig
+        .official_client(
+            &url,
+            &app,
+            &[("NODE_EXTRA_CA_CERTS", cert.to_str().unwrap())],
+        )
+        .await;
+    rig.check_official(&seen).await;
+    let _ = front.kill().await;
+    rig.finish().await;
+}

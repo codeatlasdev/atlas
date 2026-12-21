@@ -1,0 +1,14 @@
+{
+	"cmd_crew_agui_bad_reply": "The server answered with something that is not JSON: {reply}",
+	"cmd_crew_agui_created": "Token {name} created. Copy it now, it is not shown again:",
+	"cmd_crew_agui_end_users": "for end users ({streams} streams, {runs} runs an hour each)",
+	"cmd_crew_agui_failed": "Couldn't reach the AG-UI endpoint on {target}: {reason}",
+	"cmd_crew_agui_listening": "Listening on {addr}",
+	"cmd_crew_agui_no_tokens": "No tokens.",
+	"cmd_crew_agui_not_found": "No token has the id {id}.",
+	"cmd_crew_agui_off": "The endpoint is off: turn it on in Atlas Desktop (Crew settings).",
+	"cmd_crew_agui_revoked": "Token {id} revoked: its open streams end within a second.",
+	"cmd_crew_agui_scope_act": "start runs and answer cards",
+	"cmd_crew_agui_scope_read": "watch runs",
+	"cmd_crew_agui_trusted": "trusted"
+}

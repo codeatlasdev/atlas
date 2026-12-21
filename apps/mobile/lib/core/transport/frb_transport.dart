@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/src/rust/api.dart' as native;
 
 import 'transport.dart';
@@ -64,7 +65,7 @@ final class FrbTransport implements Transport {
 
   @override
   Future<void> sendLine(String line) async {
-    if (!_open) throw StateError('connection closed');
+    if (!_open) throw StateError(phoneL10n().mobile_app_connection_closed);
     await native.sendLine(conn: _conn, line: line);
   }
 

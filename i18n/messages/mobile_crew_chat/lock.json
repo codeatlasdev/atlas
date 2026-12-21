@@ -1,6 +1,7 @@
 {
   "pt-BR": {
     "mobile_crew_chat_action_add_screenshot": "a36463d7b231",
+    "mobile_crew_chat_action_card_could_not_open_picker": "11f35c5db93a",
     "mobile_crew_chat_action_connect": "a422d0cba640",
     "mobile_crew_chat_action_input_title": "a1fbb950def3",
     "mobile_crew_chat_action_not_now": "357d49a29677",
@@ -10,6 +11,11 @@
     "mobile_crew_chat_action_secret_hint": "e3a678a6c4ed",
     "mobile_crew_chat_action_secret_title": "de8898de83a5",
     "mobile_crew_chat_action_submit": "fe9973322bb4",
+    "mobile_crew_chat_attachments_image": "affa657b3c3e",
+    "mobile_crew_chat_attachments_not_png_jpeg_webp": "2264f3e0cc0d",
+    "mobile_crew_chat_attachments_over_mib": "3b1dedd38881",
+    "mobile_crew_chat_attachments_task_takes_at_most": "64854d38b130",
+    "mobile_crew_chat_choose_action_choose_option": "61f2ab746360",
     "mobile_crew_chat_composer_attach": "b02afe86e796",
     "mobile_crew_chat_composer_hint": "be1af94c8c00",
     "mobile_crew_chat_composer_hint_offline": "c0aaa8cf934b",
@@ -17,7 +23,11 @@
     "mobile_crew_chat_composer_send": "31d32c960114",
     "mobile_crew_chat_composer_source_camera": "ac0cd8bc1e52",
     "mobile_crew_chat_composer_source_library": "bf78bfed19a8",
+    "mobile_crew_chat_composer_tasks_queued": "570a9d2ae4c6",
     "mobile_crew_chat_composer_too_many": "76f466a14ad0",
+    "mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "e09df41a64d3",
+    "mobile_crew_chat_crewmate_chat_screen_history_shown": "45a81d0a4d27",
+    "mobile_crew_chat_crewmate_chat_screen_server_refused_task": "0fddfcc8d189",
     "mobile_crew_chat_empty_message": "c4fd5ba82926",
     "mobile_crew_chat_empty_title": "28ef29f855f6",
     "mobile_crew_chat_empty_title_new": "11c7bced249f",
@@ -62,17 +72,20 @@
     "mobile_crew_chat_task_cancelled": "5818a573ef66",
     "mobile_crew_chat_task_downloading": "a56baa793018",
     "mobile_crew_chat_task_failed": "e301df9e00c0",
+    "mobile_crew_chat_task_images_could_not_loaded_tap": "406850e41029",
     "mobile_crew_chat_task_queued": "bc904a659b36",
     "mobile_crew_chat_task_queued_waiting": "a804e98fe1cb",
     "mobile_crew_chat_task_see_full_reply": "db0205b28af4",
     "mobile_crew_chat_task_show_summary": "aaf02db6c9d1",
     "mobile_crew_chat_task_waiting_input": "f544d4ebd831",
+    "mobile_crew_chat_trigger_action_wants_add_automation": "c904c4ef27e8",
     "mobile_crew_chat_trigger_crewmate": "c0d5a86d6b5a",
     "mobile_crew_chat_trigger_every": "39162fccdfe7",
     "mobile_crew_chat_trigger_file": "ab0a6f9d63c6",
     "mobile_crew_chat_trigger_github": "444aa06394ba",
     "mobile_crew_chat_trigger_schedule": "5ed35a7a1ca3",
     "mobile_crew_chat_trigger_service": "bd0d560787c0",
-    "mobile_crew_chat_trigger_webhook": "e1d9a3cdf0b8"
+    "mobile_crew_chat_trigger_webhook": "e1d9a3cdf0b8",
+    "mobile_crew_chat_working_row_working": "96d744ede2f3"
   }
 }

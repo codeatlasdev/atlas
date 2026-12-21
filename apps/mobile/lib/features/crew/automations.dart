@@ -3,7 +3,10 @@
 /// No side-effects; safe to import in tests.
 library;
 
+import 'package:intl/intl.dart';
+
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 // ─── Schedule spec ────────────────────────────────────────────────────────────
 
@@ -18,8 +21,6 @@ class ScheduleSpec {
   final int hour;
   final int minute;
 }
-
-const _dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // ─── cron ↔ builder ──────────────────────────────────────────────────────────
 
@@ -92,26 +93,44 @@ String cronFromSchedule(ScheduleSpec spec) {
 
 // ─── human-readable descriptions ─────────────────────────────────────────────
 
-const _githubEventPhrase = <String, String>{
-  'pr_opened': 'a PR is opened',
-  'pr_review_requested': 'your review is requested',
-  'issue_opened': 'an issue is opened',
-  'ci_failed': 'CI fails',
-  'ci_passed': 'CI passes',
-  'pr_synchronize': 'commits are pushed to a PR',
-  'release': 'a release is published',
-  'mention': 'you are mentioned',
-  'issue_assigned': 'an issue is assigned to you',
-  'pr_review_comment': 'a PR gets a review comment',
-  'issue_comment': 'someone comments on an issue or PR',
-  'workflow_run': 'a workflow finishes',
-  'deployment_status': 'a deploy finishes',
+String? _githubEventPhrase(AppLocalizations l, String event) => switch (event) {
+  'pr_opened' => l.mobile_crew_automations_automations_pr_opened,
+  'pr_review_requested' =>
+    l.mobile_crew_automations_automations_review_requested,
+  'issue_opened' => l.mobile_crew_automations_automations_issue_opened,
+  'ci_failed' => l.mobile_crew_automations_automations_ci_fails,
+  'ci_passed' => l.mobile_crew_automations_automations_ci_passes,
+  'pr_synchronize' => l.mobile_crew_automations_automations_commits_pushed_pr,
+  'release' => l.mobile_crew_automations_automations_release_published,
+  'mention' => l.mobile_crew_automations_automations_mentioned,
+  'issue_assigned' => l.mobile_crew_automations_automations_issue_assigned,
+  'pr_review_comment' =>
+    l.mobile_crew_automations_automations_pr_gets_review_comment,
+  'issue_comment' =>
+    l.mobile_crew_automations_automations_someone_comments_issue_pr,
+  'workflow_run' => l.mobile_crew_automations_automations_workflow_finishes,
+  'deployment_status' => l.mobile_crew_automations_automations_deploy_finishes,
+  _ => null,
 };
+
+/// The abbreviated weekday of cron day [d] (0 = Sunday) in [l]'s language: "Mon", "seg.".
+String weekdayAbbreviation(AppLocalizations l, int d) =>
+    // 1 January 2023 was a Sunday.
+    DateFormat.E(l.localeName).format(DateTime(2023, 1, 1 + d));
+
+/// The time of day as the schedule shows it: 24-hour, "09:00".
+String _clock(AppLocalizations l, int hour, int minute) =>
+    DateFormat.Hm(l.localeName).format(DateTime(2023, 1, 1, hour, minute));
 
 /// Produce a human-readable one-liner for a [TriggerKind].
 /// Pass [tz] to append the timezone to schedule descriptions. [unknown] is the catalog's "Update Atlas to see this",
 /// said for a trigger kind or a GitHub event this build does not know.
-String describeTrigger(TriggerKind kind, {String? tz, String unknown = ''}) {
+String describeTrigger(
+  AppLocalizations l,
+  TriggerKind kind, {
+  String? tz,
+  String unknown = '',
+}) {
   return switch (kind) {
     ScheduleTrigger(:final cron) => () {
       final spec = scheduleFromCron(cron);
@@ -119,37 +138,45 @@ String describeTrigger(TriggerKind kind, {String? tz, String unknown = ''}) {
         final sorted = [...spec.days]..sort();
         final String dayLabel;
         if (sorted.length == 7) {
-          dayLabel = 'Every day';
+          dayLabel = l.mobile_crew_automations_schedule_fields_every_day;
         } else if (sorted.length == 5 && sorted.join(',') == '1,2,3,4,5') {
-          dayLabel = 'Weekdays';
+          dayLabel = l.mobile_crew_automations_schedule_fields_weekdays;
         } else if (sorted.length == 2 && sorted.join(',') == '0,6') {
-          dayLabel = 'Weekends';
+          dayLabel = l.mobile_crew_automations_automations_weekends;
         } else {
-          dayLabel = sorted.map((d) => _dayNames[d]).join(', ');
+          dayLabel = sorted.map((d) => weekdayAbbreviation(l, d)).join(', ');
         }
-        final timeLabel =
-            '${spec.hour.toString().padLeft(2, '0')}:${spec.minute.toString().padLeft(2, '0')}';
+        final timeLabel = _clock(l, spec.hour, spec.minute);
         final tzNote = tz != null ? ' ($tz)' : '';
-        return '$dayLabel at $timeLabel$tzNote';
+        return l.mobile_crew_automations_automations_at(
+          dayLabel,
+          timeLabel,
+          tzNote,
+        );
       }
-      return 'Custom: $cron';
+      return l.mobile_crew_automations_automations_custom(cron);
     }(),
     IntervalTrigger(:final everySecs) => () {
-      if (everySecs < 60) return 'Every ${everySecs}s';
+      if (everySecs < 60) {
+        return l.mobile_crew_automations_automations_every_s(everySecs);
+      }
       final m = everySecs ~/ 60;
       if (everySecs < 3600 && everySecs % 60 == 0) {
-        return 'Every $m ${m != 1 ? 'minutes' : 'minute'}';
+        return l.mobile_crew_automations_automations_every_minutes(m);
       }
       final h = everySecs ~/ 3600;
       if (everySecs % 3600 == 0) {
-        return 'Every $h ${h != 1 ? 'hours' : 'hour'}';
+        return l.mobile_crew_automations_automations_every_hours(h);
       }
-      return 'Every ${everySecs ~/ 3600}h ${(everySecs % 3600) ~/ 60}m';
+      return l.mobile_crew_automations_automations_every_h_m(
+        everySecs ~/ 3600,
+        (everySecs % 3600) ~/ 60,
+      );
     }(),
-    WebhookTrigger() => 'Webhook',
+    WebhookTrigger() => l.mobile_crew_chat_trigger_webhook,
     GithubTrigger(:final events, :final repo) => () {
       final phrases = events
-          .map((e) => _githubEventPhrase[e] ?? unknown)
+          .map((e) => _githubEventPhrase(l, e) ?? unknown)
           .toList();
       final String list;
       if (phrases.isEmpty) {
@@ -157,38 +184,47 @@ String describeTrigger(TriggerKind kind, {String? tz, String unknown = ''}) {
       } else if (phrases.length == 1) {
         list = phrases[0];
       } else {
-        list =
-            '${phrases.sublist(0, phrases.length - 1).join(', ')} or ${phrases.last}';
+        list = l.mobile_crew_automations_automations_list_or(
+          phrases.sublist(0, phrases.length - 1).join(', '),
+          phrases.last,
+        );
       }
-      return 'When $list in $repo';
+      return l.mobile_crew_automations_automations_when(list, repo);
     }(),
-    FileTrigger(:final glob, :final path) => 'When ${glob ?? path} changes',
+    FileTrigger(:final glob, :final path) =>
+      l.mobile_crew_automations_automations_when_changes(glob ?? path),
     CrewmateTrigger(:final fromCrewmate, :final on) =>
-      'When $fromCrewmate ${on == 'done' ? 'finishes' : 'fails'}',
+      on == 'done'
+          ? l.mobile_crew_automations_automations_when_finishes(fromCrewmate)
+          : l.mobile_crew_automations_automations_when_fails(fromCrewmate),
     ServiceTrigger(:final service, :final on) =>
-      'When $service ${on == 'failed' ? 'fails' : 'recovers'}',
+      on == 'failed'
+          ? l.mobile_crew_automations_automations_when_service_fails(service)
+          : l.mobile_crew_automations_automations_when_service_recovers(
+              service,
+            ),
     UnknownTrigger() => unknown,
   };
 }
 
 /// Describe when the next fire will occur relative to [now].
 /// [nextFire] is unix seconds; [now] is a [DateTime].
-String describeNext(int nextFire, DateTime now) {
+String describeNext(AppLocalizations l, int nextFire, DateTime now) {
   final fire = DateTime.fromMillisecondsSinceEpoch(nextFire * 1000);
-  final timeStr =
-      '${fire.hour.toString().padLeft(2, '0')}:${fire.minute.toString().padLeft(2, '0')}';
+  final timeStr = _clock(l, fire.hour, fire.minute);
 
   if (fire.year == now.year && fire.month == now.month && fire.day == now.day) {
-    return 'today at $timeStr';
+    return l.mobile_crew_automations_automations_today_at(timeStr);
   }
   final tomorrow = now.add(const Duration(days: 1));
   if (fire.year == tomorrow.year &&
       fire.month == tomorrow.month &&
       fire.day == tomorrow.day) {
-    return 'tomorrow at $timeStr';
+    return l.mobile_crew_automations_automations_tomorrow_at(timeStr);
   }
-  // Further out: weekday abbreviation
-  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  final wd = weekdays[fire.weekday - 1];
-  return '$wd $timeStr';
+  // Further out: the weekday abbreviation, then the time.
+  return l.mobile_crew_automations_automations_weekday_at(
+    DateFormat.E(l.localeName).format(fire),
+    timeStr,
+  );
 }

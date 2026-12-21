@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/turn_recap.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// The summary at the top of a turn: files touched, commands, subagents, time.
@@ -18,23 +19,27 @@ class RecapCard extends StatelessWidget {
       if (files > 0)
         (
           Icons.edit_note_rounded,
-          '$files ${files == 1 ? 'file' : 'files'} changed',
+          context.l10n.mobile_agents_timeline_recap_files_changed(files),
           c.text,
         ),
       if (r.commands > 0)
         (
           Icons.terminal,
-          '${r.commands} ${r.commands == 1 ? 'command' : 'commands'}',
+          context.l10n.mobile_agents_timeline_recap_commands(r.commands),
           c.text,
         ),
       if (r.finished > 0)
         (
           Icons.hub_outlined,
-          '${r.finished} ${r.finished == 1 ? 'subagent' : 'subagents'} done',
+          context.l10n.mobile_agents_timeline_recap_subagents_done(r.finished),
           c.success,
         ),
       if (r.failed > 0)
-        (Icons.error_outline_rounded, '${r.failed} failed', c.error),
+        (
+          Icons.error_outline_rounded,
+          context.l10n.mobile_protocol_agent_tree_failed(r.failed),
+          c.error,
+        ),
       if (r.duration != null && r.duration!.inSeconds > 0)
         (
           Icons.timer_outlined,
@@ -57,7 +62,7 @@ class RecapCard extends StatelessWidget {
               Icon(Icons.auto_awesome, size: 14, color: c.accent),
               const SizedBox(width: Space.sm),
               Text(
-                'Recap',
+                context.l10n.mobile_agents_timeline_recap_card_recap,
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(fontWeight: FontWeight.w700, color: c.accent),
               ),
@@ -98,7 +103,7 @@ class RecapCard extends StatelessWidget {
               ),
             if (files > 4)
               Text(
-                '+${files - 4} more',
+                context.l10n.mobile_agents_timeline_recap_card_more(files - 4),
                 style: Theme.of(context).textTheme.bodySmall!
                     .copyWith(color: c.muted),
               ),

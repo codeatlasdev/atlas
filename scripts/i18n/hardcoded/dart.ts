@@ -23,12 +23,14 @@ const NAMES = new Set([
 	"placeholder", "confirmLabel", "cancelLabel", "actionLabel", "heading", "headline", "summary", "detail", "why", "hintLabel",
 ]);
 
-type Tok = { t: "str"; start: number; end: number; text: string } | { t: "id"; start: number; end: number; text: string } | { t: "p"; start: number; end: number; text: string };
+export type Tok = { t: "str"; start: number; end: number; text: string; inner?: Tok[] } | { t: "id"; start: number; end: number; text: string } | { t: "p"; start: number; end: number; text: string };
 
 const IDENT = /[A-Za-z_$][A-Za-z0-9_$]*/y;
+/** An identifier in `$name` interpolation: Dart ends it at the next `$`. */
+const INTERPOLATED = /[A-Za-z_][A-Za-z0-9_]*/y;
 
 /** End of the string literal that opens at `i` (a quote, or `r` + quote), and its literal text with interpolations cut out. */
-function readString(src: string, i: number): { end: number; text: string } {
+function readString(src: string, i: number): { end: number; text: string; inner: [number, number][] } {
 	let raw = false;
 	if (src[i] === "r") {
 		raw = true;
@@ -39,17 +41,22 @@ function readString(src: string, i: number): { end: number; text: string } {
 	const close = triple ? q.repeat(3) : q;
 	i += close.length;
 	let text = "";
+	const inner: [number, number][] = [];
 	while (i < src.length && !src.startsWith(close, i)) {
 		const c = src[i];
 		if (!raw && c === "\\") {
-			text += src[i + 1] === "n" || src[i + 1] === "t" ? " " : src[i + 1];
-			i += 2;
+			// `\u2212`, `\u{1f600}` and `\x1b` are one character that is not a letter; `\n` and `\t` are spacing.
+			const code = /^(?:u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})/.exec(src.slice(i + 1, i + 12));
+			text += code ? "\u0001" : src[i + 1] === "n" || src[i + 1] === "t" ? " " : src[i + 1];
+			i += 1 + (code ? code[0].length : 1);
 		} else if (!raw && c === "$" && src[i + 1] === "{") {
-			i = skipBraces(src, i + 1);
+			const end = skipBraces(src, i + 1);
+			inner.push([i + 2, end - 1]);
+			i = end;
 			text += "\u0000";
 		} else if (!raw && c === "$" && /[A-Za-z_]/.test(src[i + 1] ?? "")) {
-			IDENT.lastIndex = i + 1;
-			i = IDENT.exec(src) ? IDENT.lastIndex : i + 1;
+			INTERPOLATED.lastIndex = i + 1;
+			i = INTERPOLATED.exec(src) ? INTERPOLATED.lastIndex : i + 1;
 			text += "\u0000";
 		} else if (!triple && c === "\n") {
 			break; // unterminated: stop at the line end rather than swallowing the file
@@ -58,7 +65,7 @@ function readString(src: string, i: number): { end: number; text: string } {
 			i++;
 		}
 	}
-	return { end: Math.min(src.length, i + close.length), text };
+	return { end: Math.min(src.length, i + close.length), text, inner };
 }
 
 /** The index after the `}` that closes the `{` at `i`; strings inside the braces are skipped whole. */
@@ -76,17 +83,18 @@ function skipBraces(src: string, i: number): number {
 	return i;
 }
 
-export function tokenize(src: string): Tok[] {
+export function tokenize(src: string, from = 0, to = src.length): Tok[] {
 	const out: Tok[] = [];
-	let i = 0;
-	while (i < src.length) {
+	let i = from;
+	while (i < to) {
 		const c = src[i];
 		if (/\s/.test(c)) i++;
 		else if (src.startsWith("//", i)) i = src.indexOf("\n", i) < 0 ? src.length : src.indexOf("\n", i);
 		else if (src.startsWith("/*", i)) i = src.indexOf("*/", i) < 0 ? src.length : src.indexOf("*/", i) + 2;
 		else if (c === "'" || c === '"' || ((c === "r") && (src[i + 1] === "'" || src[i + 1] === '"'))) {
 			const s = readString(src, i);
-			out.push({ t: "str", start: i, end: s.end, text: s.text });
+			const inner = s.inner.flatMap(([a, b]) => tokenize(src, a, b));
+			out.push({ t: "str", start: i, end: s.end, text: s.text, ...(inner.length ? { inner } : {}) });
 			i = s.end;
 		} else if (/[A-Za-z_$]/.test(c)) {
 			IDENT.lastIndex = i;
@@ -131,12 +139,12 @@ function argumentLiterals(toks: Tok[], from: number): Tok[] {
 	return out;
 }
 
-/** Calls whose string argument is for a developer or a machine, never a person. */
-const DEV_CALLS = new Set(["debugPrint", "print", "log", "debugPrintStack", "assert", "ArgumentError", "StateError", "FormatException", "UnsupportedError", "Exception", "UnimplementedError", "RangeError", "AssertionError"]);
+/** Calls whose string argument is for a developer or a machine, never a person (a log, an error, a text search or a pattern). */
+const DEV_CALLS = new Set(["ValueKey", "Key", "GlobalKey", "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "split", "replaceAll", "replaceFirst", "hasMatch", "firstMatch", "allMatches", "containsKey", "RegExp", "debugPrint", "print", "log", "debugPrintStack", "assert", "ArgumentError", "StateError", "FormatException", "UnsupportedError", "Exception", "UnimplementedError", "RangeError", "AssertionError"]);
 
 /** Words a person reads: a capitalised word, two words with a space between, or an interpolation followed by a word
  * (`$n tools`). An identifier, a path, a unit suffix (`${n}s`) or a protocol token (`per_subject`, `owner/repo`) is not prose. */
-const PROSE = /^\s*\p{Lu}\p{Ll}|\p{Ll}+ \p{L}+|\u0000 \p{L}{2}/u;
+const PROSE = /^\s*\p{Lu}\p{Ll}|\p{L}+ \p{L}{2}|\u0000 [·\p{L}]|\p{L}{2,} \u0000/u;
 
 /** The `(` that opens the call whose argument list holds token `i`, and the name before it. */
 function enclosingCall(toks: Tok[], i: number): string | undefined {
@@ -153,17 +161,24 @@ function enclosingCall(toks: Tok[], i: number): string | undefined {
 	return undefined;
 }
 
-export function scanDartSource(source: string): Violation[] {
-	const toks = tokenize(source);
+/** The string literals of `source` a person reads (see the file header), in source order. */
+export function flaggedLiterals(source: string, toks: Tok[] = tokenize(source)): Tok[] {
 	const lines = source.split("\n");
-	const out: Violation[] = [];
+	const out: Tok[] = [];
 	const seen = new Set<number>();
+	collect(source, lines, toks, false, out, seen);
+	return out.sort((a, b) => a.start - b.start);
+}
+
+/** `loose`: the tokens are what sits inside a `${..}`, where a literal is the word of a ternary or a fallback
+ * (`${n == 1 ? 'file' : 'files'}`): any word is prose there, not only a capitalised one or a pair. */
+function collect(source: string, lines: string[], toks: Tok[], loose: boolean, out: Tok[], seen: Set<number>) {
 	const flag = (lit: Tok) => {
 		if (seen.has(lit.start) || lit.t !== "str" || !hasLetters(lit.text)) return;
 		const line = lineOf(source, lit.start);
 		if (/i18n-ignore/.test(lines[line - 1] ?? "") || /i18n-ignore/.test(lines[line - 2] ?? "")) return;
 		seen.add(lit.start);
-		out.push({ line, text: lit.text.replaceAll("\u0000", "…").trim().replace(/\s+/g, " ").slice(0, 60) });
+		out.push(lit);
 	};
 	for (let i = 0; i < toks.length; i++) {
 		const k = toks[i];
@@ -177,21 +192,37 @@ export function scanDartSource(source: string): Violation[] {
 		}
 		// Any other literal that reads as prose (`return 'Today, $date'`, a switch arm, a const table), unless a developer
 		// or a machine reads it: a directive, a map key or index, a comparison, an error or log call.
-		if (k.t === "str" && PROSE.test(k.text)) {
+		if (k.t === "str" && (loose ? /\p{L}{2}/u.test(k.text) : PROSE.test(k.text))) {
 			const prev = toks[i - 1];
 			const next = toks[i + 1];
 			if (prev?.t === "id" && ["import", "export", "part", "library", "case"].includes(prev.text)) continue;
-			if (next?.text === ":" && next.t === "p") continue;
-			if (prev?.text === "[" || (next?.text === "]" && next.t === "p")) continue;
+			// A font family is a name for the renderer.
+			if (prev?.text === ":" && ["fontFamily", "package"].includes(toks[i - 2]?.text ?? "")) continue;
+			// A map key (`{'a': 1}`, `, 'b': 2`) is data; the branch of a ternary (`x ? 'a' : 'b'`) is read.
+			if (next?.text === ":" && next.t === "p" && (prev?.text === "{" || prev?.text === ",")) continue;
+			// `m['Reviewer']` and `m["a" "b"]` index a map; `['Review', 'Open']` is a list of words and is read.
+			if (prev?.text === "[" && (toks[i - 2]?.t === "id" && !["const", "return", "in", "yield", "await"].includes(toks[i - 2].text) || [")", "]"].includes(toks[i - 2]?.text ?? ""))) continue;
 			if (prev?.t === "p" && ["=", "!"].includes(prev.text) && toks[i - 2]?.t === "p" && ["=", "!"].includes(toks[i - 2].text)) continue;
 			if (next?.t === "p" && ["=", "!"].includes(next.text) && toks[i + 2]?.text === "=") continue;
+			// A pattern of a switch (`'add' => ..`) is matched, not shown.
+			if (next?.t === "p" && next.text === "=" && toks[i + 1] && toks[i + 2]?.text === ">") continue;
 			const call = enclosingCall(toks, i);
 			if (call && DEV_CALLS.has(call)) continue;
+			// Inside a `${..}` only a word that is a branch of the expression is text; an argument of a call is data.
+			if (loose && call) continue;
 			if (prev?.t === "id" && prev.text === "throw") continue;
 			flag(k);
 		}
+		if (k.t === "str" && k.inner) {
+			const call = enclosingCall(toks, i);
+			const dev = (call !== undefined && DEV_CALLS.has(call)) || (toks[i - 1]?.t === "id" && toks[i - 1].text === "throw");
+			if (!dev) collect(source, lines, k.inner, true, out, seen);
+		}
 	}
-	return out.sort((a, b) => a.line - b.line);
+}
+
+export function scanDartSource(source: string): Violation[] {
+	return flaggedLiterals(source).map((lit) => ({ line: lineOf(source, lit.start), text: lit.text.replaceAll("\u0000", "…").trim().replace(/\s+/g, " ").slice(0, 60) }));
 }
 
 /** Every `.dart` file under `dirs` (repo-relative): its violations, files with none omitted. */

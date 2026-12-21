@@ -1,0 +1,29 @@
+{
+  "pt-BR": {
+    "mobile_problem_app_asked_something_atlas": "00d9892b7499",
+    "mobile_problem_atlas_out_date": "64a383cd0cb4",
+    "mobile_problem_can_t_reach": "87474e2d1c47",
+    "mobile_problem_come_back_here_tap": "5bc92c28c1ea",
+    "mobile_problem_couldn_t": "6ab569afa3d4",
+    "mobile_problem_details_copied": "943a957d9d36",
+    "mobile_problem_do_that": "13ac969742cd",
+    "mobile_problem_give_phone_permission_needs": "584cbf962b4b",
+    "mobile_problem_hide_details": "7eccff321619",
+    "mobile_problem_if_keeps_happening_check": "d182ca735d7c",
+    "mobile_problem_long_press_copy": "839d5600253d",
+    "mobile_problem_open_atlas_desktop_there": "b9c2fc0d7ade",
+    "mobile_problem_phone_could_not_open": "dd5fc8efaff6",
+    "mobile_problem_phone_isn_t_allowed": "85b826e2c42a",
+    "mobile_problem_phone_needs_internet_same": "548e9d3f0d76",
+    "mobile_problem_refused_let_phone": "fb5d3a00f01d",
+    "mobile_problem_request_didn_t_come": "1915ab088f6f",
+    "mobile_problem_something_went_wrong": "86cae352f76e",
+    "mobile_problem_step_check_awake": "cd8a9f0d0c25",
+    "mobile_problem_step_open_settings": "8f5b06e4278b",
+    "mobile_problem_step_slow_connection": "3518c7ea6a58",
+    "mobile_problem_step_try_again": "e5712d836e95",
+    "mobile_problem_step_update_atlas": "4d2c2710a2f8",
+    "mobile_problem_title_prefixes": "0117142e35db",
+    "mobile_problem_took_too_long_answer": "2cdf6227a5b0"
+  }
+}

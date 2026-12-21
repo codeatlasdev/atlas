@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 import 'atlas_theme.dart';
 
@@ -30,19 +31,24 @@ class Problem {
   final ProblemTone tone;
 
   /// The problem behind [error], seen while doing [doing] ("read your inbox"), on [computer] when known.
-  factory Problem.of(Object error, {required String doing, String? computer}) {
-    final where = computer ?? 'your computer';
+  factory Problem.of(
+    AppLocalizations l,
+    Object error, {
+    required String doing,
+    String? computer,
+  }) {
+    final where = computer ?? l.mobile_ui_computer_state_computer;
     final raw = errorText(error);
     if (error is DeviceOffline) {
       return Problem(
         icon: Icons.wifi_off_rounded,
         tone: ProblemTone.warning,
-        title: "Can't reach $where",
-        message: 'The phone could not open a connection to it.',
+        title: l.mobile_problem_can_t_reach(where),
+        message: l.mobile_problem_phone_could_not_open,
         steps: [
-          'Check that $where is on and awake (not asleep with the lid closed).',
-          'Open Atlas Desktop there, or run `atlas hostd` in a terminal.',
-          'The phone needs internet or the same Wi-Fi; a VPN on either side can block it.',
+          l.mobile_problem_step_check_awake(where),
+          l.mobile_problem_open_atlas_desktop_there,
+          l.mobile_problem_phone_needs_internet_same,
         ],
       );
     }
@@ -59,13 +65,11 @@ class Problem {
       return Problem(
         icon: Icons.system_update_alt_rounded,
         tone: ProblemTone.warning,
-        title: 'Atlas on $where is out of date',
-        message:
-            'This app asked for something ("${unknown.group(1)}") that the Atlas installed there '
-            'does not have yet.',
+        title: l.mobile_problem_atlas_out_date(where),
+        message: l.mobile_problem_app_asked_something_atlas(unknown.group(1)!),
         steps: [
-          'On $where, run `atlas update` (or update Atlas Desktop from its menu).',
-          'Come back here and tap Try again.',
+          l.mobile_problem_step_update_atlas(where),
+          l.mobile_problem_come_back_here_tap,
         ],
         details: raw,
       );
@@ -75,11 +79,11 @@ class Problem {
       return Problem(
         icon: Icons.hourglass_bottom_rounded,
         tone: ProblemTone.warning,
-        title: '$where took too long to answer',
-        message: "The request to $doing didn't come back in time.",
+        title: l.mobile_problem_took_too_long_answer(where),
+        message: l.mobile_problem_request_didn_t_come(doing),
         steps: [
-          'A slow or switching connection is the usual cause: try again in a moment.',
-          'If it keeps happening, check that $where is not busy or asleep.',
+          l.mobile_problem_step_slow_connection,
+          l.mobile_problem_if_keeps_happening_check(where),
         ],
         details: raw,
       );
@@ -89,28 +93,26 @@ class Problem {
         lower.contains('scope')) {
       return Problem(
         icon: Icons.lock_outline_rounded,
-        title: "This phone isn't allowed to do that",
-        message: '$where refused to let this phone $doing.',
+        title: l.mobile_problem_phone_isn_t_allowed,
+        message: l.mobile_problem_refused_let_phone(where, doing),
         steps: [
-          'On $where, open Atlas Desktop → Settings → Mobile.',
-          'Give this phone the permission it needs, then try again.',
+          l.mobile_problem_step_open_settings(where),
+          l.mobile_problem_give_phone_permission_needs,
         ],
         details: raw,
       );
     }
     return Problem(
-      title: "Couldn't $doing",
-      message: _firstSentence(raw),
-      steps: const [
-        'Try again. If it keeps failing, the details below say what the computer answered.',
-      ],
+      title: l.mobile_problem_couldn_t(doing),
+      message: _firstSentence(l, raw),
+      steps: [l.mobile_problem_step_try_again],
       details: raw.length > 90 ? raw : null,
     );
   }
 
-  static String _firstSentence(String s) {
+  static String _firstSentence(AppLocalizations l, String s) {
     final t = s.trim();
-    if (t.isEmpty) return 'Something went wrong.';
+    if (t.isEmpty) return l.mobile_problem_something_went_wrong;
     final cut = t.indexOf(RegExp(r'[.:\n]'));
     final first = cut > 12 && cut < 90 ? t.substring(0, cut) : t;
     final one = first.length > 90 ? '${first.substring(0, 87)}…' : first;
@@ -233,12 +235,16 @@ class _ProblemViewState extends State<ProblemView> {
                           : FilledButton.icon(
                               onPressed: widget.onRetry,
                               icon: const Icon(Icons.refresh_rounded, size: 18),
-                              label: const Text('Try again'),
+                              label: Text(context.l10n.mobile_crew_run_retry),
                             )),
                   if (p.details != null)
                     TextButton(
                       onPressed: () => setState(() => _open = !_open),
-                      child: Text(_open ? 'Hide details' : 'Details'),
+                      child: Text(
+                        _open
+                            ? context.l10n.mobile_problem_hide_details
+                            : context.l10n.common_details,
+                      ),
                     ),
                 ],
               ),
@@ -248,7 +254,11 @@ class _ProblemViewState extends State<ProblemView> {
                   onLongPress: () {
                     Clipboard.setData(ClipboardData(text: p.details!));
                     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      const SnackBar(content: Text('Details copied')),
+                      SnackBar(
+                        content: Text(
+                          context.l10n.mobile_problem_details_copied,
+                        ),
+                      ),
                     );
                   },
                   child: Container(
@@ -270,7 +280,10 @@ class _ProblemViewState extends State<ProblemView> {
                   ),
                 ),
                 const SizedBox(height: Space.xs),
-                Text('Long-press to copy', style: t.labelSmall),
+                Text(
+                  context.l10n.mobile_problem_long_press_copy,
+                  style: t.labelSmall,
+                ),
               ],
             ],
           ),

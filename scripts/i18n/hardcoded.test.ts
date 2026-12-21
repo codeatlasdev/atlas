@@ -52,6 +52,10 @@ describe("Dart scanner (the phone app)", () => {
 		["a literal returned as prose", "String day() { return 'Today, $date'; }", 1],
 		["a switch arm", "final w = switch (k) { A => 'on deck', _ => 'needs you' };", 2],
 		["a text nested in a const widget", "const Row(children: [Text('Allow')])", 1],
+		["the word of a ternary inside an interpolation", "Text('${n} ${n == 1 ? 'file' : 'files'}')", 2],
+		["a fallback word inside an interpolation", "X(label: '${m['error'] ?? 'unknown'}')", 1],
+		["a list of words", "final labels = ['Review', 'Answer']; const w = ['Open'];", 3],
+		["a text search argument is not read", "if (raw.contains('not allowed')) {}", 0],
 		["a SnackBar content", "SnackBar(content: Text('Details copied'))", 1],
 	])("flags %s", (_n, src, count) => {
 		expect(scanDartSource(src)).toHaveLength(count);
@@ -69,6 +73,7 @@ describe("Dart scanner (the phone app)", () => {
 		["a comment and a doc comment", "// Text('Hello world')\n/// Text('Hello world')\n/* Text('Hello world') */", 0],
 		["the line after an i18n-ignore comment", "// i18n-ignore: a font name\nX(label: 'Menlo');", 0],
 		["a unit suffix that is returned", "String a() { return '${n}s'; }", 0],
+		["a map key inside an interpolation", "Text('${m['error']}')", 0],
 		["a nested call that holds no literal", "Text(fmt(x))", 0],
 	])("does not flag %s", (_n, src, count) => {
 		expect(scanDartSource(src)).toHaveLength(count);

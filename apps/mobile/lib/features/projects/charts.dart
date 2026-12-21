@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// One small line, scaled to its own max (service cards).
 class Sparkline extends StatelessWidget {
@@ -36,7 +37,10 @@ class LinesChart extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'max ${max.toStringAsFixed(max < 10 ? 1 : 0)} $unit',
+          context.l10n.mobile_projects_charts_max(
+            max.toStringAsFixed(max < 10 ? 1 : 0),
+            unit,
+          ),
           style: Theme.of(context).textTheme.labelSmall!.copyWith(color: muted),
         ),
         const SizedBox(height: Space.xs),

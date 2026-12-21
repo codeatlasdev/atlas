@@ -1,0 +1,9 @@
+{
+  "pt-BR": {
+    "mobile_auth_device_auth_face_id_fingerprint_not": "4ccbcb786a74",
+    "mobile_auth_device_auth_lock_could_not_used": "b4377c4c7d1c",
+    "mobile_auth_device_auth_phone_has_no_lock": "ad55087ebf0d",
+    "mobile_auth_device_auth_too_many_failed_attempts": "fcc9cc24246b",
+    "mobile_auth_device_auth_too_many_failed_attempts_2": "6e656a160b70"
+  }
+}

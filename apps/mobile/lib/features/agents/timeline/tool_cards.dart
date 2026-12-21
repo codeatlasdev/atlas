@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/timeline_blocks.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/timeline/copy_text.dart';
 
 IconData toolIcon(String name) => switch (name) {
@@ -102,7 +103,7 @@ class _ToolGroupCardState extends State<ToolGroupCard> {
                       TextSpan(
                         children: [
                           TextSpan(
-                            text: '$n ${n == 1 ? 'step' : 'steps'}',
+                            text: context.l10n.mobile_agents_timeline_steps(n),
                             style: TextStyle(
                               color: c.text,
                               fontWeight: FontWeight.w600,
@@ -120,7 +121,12 @@ class _ToolGroupCardState extends State<ToolGroupCard> {
                     ),
                   ),
                   if (g.errors > 0) ...[
-                    AtlasChip('${g.errors} failed', tone: c.error),
+                    AtlasChip(
+                      context.l10n.mobile_agents_timeline_tool_cards_failed(
+                        g.errors,
+                      ),
+                      tone: c.error,
+                    ),
                     const SizedBox(width: Space.xs),
                   ],
                   Icon(

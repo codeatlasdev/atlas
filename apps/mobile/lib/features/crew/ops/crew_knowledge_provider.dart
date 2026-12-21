@@ -8,6 +8,8 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_knowledge.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 /// Thrown when the crew server has no organization memory (an older hostd): the screen says so instead of an error.
@@ -24,7 +26,9 @@ final knowledgeProvider = FutureProvider.autoDispose
         'limit': 500,
       });
       final list = KnowledgeList.parse(data);
-      if (list == null) throw StateError('the crew server sent no records');
+      if (list == null) {
+        throw StateError(phoneL10n().mobile_app_crew_sent_no_records);
+      }
       return list;
     });
 
@@ -39,7 +43,7 @@ Future<void> _command(
   final mux = await requireMuxOf(ref, device);
   final resp = await mux.call(cmd, args);
   if (resp['ok'] != true) {
-    throw StateError(resp['error'] as String? ?? 'the server refused');
+    throw StateError(replyError(resp));
   }
   ref.invalidate(knowledgeProvider(device));
 }

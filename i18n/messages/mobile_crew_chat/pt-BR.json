@@ -1,5 +1,6 @@
 {
 	"mobile_crew_chat_action_add_screenshot": "Adicionar captura de tela",
+	"mobile_crew_chat_action_card_could_not_open_picker": "Não foi possível abrir o seletor: {e}",
 	"mobile_crew_chat_action_connect": "Conectar",
 	"mobile_crew_chat_action_input_title": "Resposta necessária",
 	"mobile_crew_chat_action_not_now": "Agora não",
@@ -9,6 +10,11 @@
 	"mobile_crew_chat_action_secret_hint": "Digite um valor",
 	"mobile_crew_chat_action_secret_title": "Segredo necessário",
 	"mobile_crew_chat_action_submit": "Enviar",
+	"mobile_crew_chat_attachments_image": "imagem",
+	"mobile_crew_chat_attachments_not_png_jpeg_webp": "{shown} não é uma imagem png, jpeg, webp ou gif",
+	"mobile_crew_chat_attachments_over_mib": "{shown} passa de {value} MiB",
+	"mobile_crew_chat_attachments_task_takes_at_most": "Uma tarefa aceita no máximo {maxAttachments} imagens: {shown} não foi adicionada",
+	"mobile_crew_chat_choose_action_choose_option": "Escolha uma opção",
 	"mobile_crew_chat_composer_attach": "Anexar imagem",
 	"mobile_crew_chat_composer_hint": "Mensagem",
 	"mobile_crew_chat_composer_hint_offline": "Sem conexão: fica na fila até voltar",
@@ -16,7 +22,28 @@
 	"mobile_crew_chat_composer_send": "Enviar",
 	"mobile_crew_chat_composer_source_camera": "a câmera",
 	"mobile_crew_chat_composer_source_library": "a biblioteca de fotos",
+	"mobile_crew_chat_composer_tasks_queued": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhuma tarefa na fila",
+				"countExact=*, countPlural=one": "{count} tarefa na fila",
+				"countExact=*, countPlural=*": "{count} tarefas na fila"
+			}
+		}
+	],
 	"mobile_crew_chat_composer_too_many": "Uma tarefa aceita no máximo {count} imagens",
+	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Não foi possível ler a conversa",
+	"mobile_crew_chat_crewmate_chat_screen_history_shown": " · histórico exibido",
+	"mobile_crew_chat_crewmate_chat_screen_server_refused_task": "o servidor recusou a tarefa",
 	"mobile_crew_chat_empty_message": "Dê um trabalho a ele. Ele trabalha no próprio computador e avisa quando terminar.",
 	"mobile_crew_chat_empty_title": "Diga oi para {name}",
 	"mobile_crew_chat_empty_title_new": "Novo crewmate",
@@ -89,16 +116,19 @@
 	"mobile_crew_chat_task_cancelled": "Cancelada",
 	"mobile_crew_chat_task_downloading": "Baixando {what}…",
 	"mobile_crew_chat_task_failed": "A tarefa falhou",
+	"mobile_crew_chat_task_images_could_not_loaded_tap": "Não foi possível carregar {name}, toque para tentar de novo",
 	"mobile_crew_chat_task_queued": "Na fila",
 	"mobile_crew_chat_task_queued_waiting": "Na fila · {reason}",
 	"mobile_crew_chat_task_see_full_reply": "Ver resposta completa",
 	"mobile_crew_chat_task_show_summary": "Mostrar resumo",
 	"mobile_crew_chat_task_waiting_input": "Aguardando você…",
+	"mobile_crew_chat_trigger_action_wants_add_automation": "{value} quer adicionar uma automação",
 	"mobile_crew_chat_trigger_crewmate": "Depois de {crewmate} ({on})",
 	"mobile_crew_chat_trigger_every": "A cada {interval}",
 	"mobile_crew_chat_trigger_file": "Arquivo: {path}",
 	"mobile_crew_chat_trigger_github": "GitHub: {repo} ({events})",
 	"mobile_crew_chat_trigger_schedule": "Agenda: {cron}",
 	"mobile_crew_chat_trigger_service": "Serviço {service} ({on})",
-	"mobile_crew_chat_trigger_webhook": "Webhook"
+	"mobile_crew_chat_trigger_webhook": "Webhook",
+	"mobile_crew_chat_working_row_working": "{name} está trabalhando{elapsed}"
 }

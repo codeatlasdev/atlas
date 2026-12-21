@@ -7,6 +7,10 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 // Contract: a task from GitHub keeps its `origin`, and a GitHub automation round-trips every field
 // hostd sends (authors, allow_auto, handle, assignee), from the file hostd's real serializer wrote.
@@ -131,7 +135,7 @@ void main() {
 
   test('the new events read as sentences, not as raw keys', () {
     String d(List<String> e) =>
-        describeTrigger(GithubTrigger(repo: 'o/r', events: e));
+        describeTrigger(_l, GithubTrigger(repo: 'o/r', events: e));
     expect(d(['mention']), 'When you are mentioned in o/r');
     expect(d(['issue_assigned']), 'When an issue is assigned to you in o/r');
     expect(d(['pr_review_comment']), 'When a PR gets a review comment in o/r');

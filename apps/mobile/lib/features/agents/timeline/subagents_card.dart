@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/agent_history.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// A `task` call: the subagents it started, each with its live state and report preview.
 class SubagentsCard extends StatelessWidget {
@@ -44,7 +45,7 @@ class SubagentsCard extends StatelessWidget {
                 Icon(Icons.hub_outlined, size: 16, color: c.muted),
                 const SizedBox(width: Space.sm),
                 Text(
-                  n == 1 ? '1 subagent' : '$n subagents',
+                  context.l10n.mobile_agents_timeline_subagents_count(n),
                   style: Theme.of(context).textTheme.bodyMedium!
                       .copyWith(fontWeight: FontWeight.w600, color: c.text),
                 ),
@@ -126,7 +127,9 @@ class _SubagentRow extends StatelessWidget {
                       ],
                       const SizedBox(width: Space.sm),
                       Text(
-                        running ? 'running' : 'done',
+                        running
+                            ? context.l10n.mobile_agents_timeline_subagent_running
+                            : context.l10n.mobile_agents_timeline_subagent_done,
                         style: Theme.of(context).textTheme.bodySmall!.copyWith(
                           fontWeight: FontWeight.w600,
                           color: running ? c.accent : c.success,

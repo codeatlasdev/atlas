@@ -1,5 +1,6 @@
 {
 	"mobile_crew_chat_action_add_screenshot": "Add a screenshot",
+	"mobile_crew_chat_action_card_could_not_open_picker": "Could not open the picker: {e}",
 	"mobile_crew_chat_action_connect": "Connect",
 	"mobile_crew_chat_action_input_title": "Input required",
 	"mobile_crew_chat_action_not_now": "Not now",
@@ -9,6 +10,11 @@
 	"mobile_crew_chat_action_secret_hint": "Enter value",
 	"mobile_crew_chat_action_secret_title": "Secret required",
 	"mobile_crew_chat_action_submit": "Submit",
+	"mobile_crew_chat_attachments_image": "image",
+	"mobile_crew_chat_attachments_not_png_jpeg_webp": "{shown} is not a png, jpeg, webp or gif image",
+	"mobile_crew_chat_attachments_over_mib": "{shown} is over {value} MiB",
+	"mobile_crew_chat_attachments_task_takes_at_most": "A task takes at most {maxAttachments} images: {shown} was not added",
+	"mobile_crew_chat_choose_action_choose_option": "Choose an option",
 	"mobile_crew_chat_composer_attach": "Attach image",
 	"mobile_crew_chat_composer_hint": "Message",
 	"mobile_crew_chat_composer_hint_offline": "Offline: queued until you are back",
@@ -16,7 +22,25 @@
 	"mobile_crew_chat_composer_send": "Send",
 	"mobile_crew_chat_composer_source_camera": "camera",
 	"mobile_crew_chat_composer_source_library": "photo library",
+	"mobile_crew_chat_composer_tasks_queued": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} task queued",
+				"countPlural=*": "{count} tasks queued"
+			}
+		}
+	],
 	"mobile_crew_chat_composer_too_many": "A task takes at most {count} images",
+	"mobile_crew_chat_crewmate_chat_screen_couldn_t_read_thread": "Couldn't read the thread",
+	"mobile_crew_chat_crewmate_chat_screen_history_shown": " · history shown",
+	"mobile_crew_chat_crewmate_chat_screen_server_refused_task": "the server refused the task",
 	"mobile_crew_chat_empty_message": "Give it a job. It works on its computer and tells you when it is done.",
 	"mobile_crew_chat_empty_title": "Say hi to {name}",
 	"mobile_crew_chat_empty_title_new": "New crewmate",
@@ -89,16 +113,19 @@
 	"mobile_crew_chat_task_cancelled": "Cancelled",
 	"mobile_crew_chat_task_downloading": "Downloading {what}…",
 	"mobile_crew_chat_task_failed": "Task failed",
+	"mobile_crew_chat_task_images_could_not_loaded_tap": "{name} could not be loaded, tap to retry",
 	"mobile_crew_chat_task_queued": "Queued",
 	"mobile_crew_chat_task_queued_waiting": "Queued · {reason}",
 	"mobile_crew_chat_task_see_full_reply": "See full reply",
 	"mobile_crew_chat_task_show_summary": "Show summary",
 	"mobile_crew_chat_task_waiting_input": "Waiting for input…",
+	"mobile_crew_chat_trigger_action_wants_add_automation": "{value} wants to add an automation",
 	"mobile_crew_chat_trigger_crewmate": "After {crewmate} ({on})",
 	"mobile_crew_chat_trigger_every": "Every {interval}",
 	"mobile_crew_chat_trigger_file": "File: {path}",
 	"mobile_crew_chat_trigger_github": "GitHub: {repo} ({events})",
 	"mobile_crew_chat_trigger_schedule": "Schedule: {cron}",
 	"mobile_crew_chat_trigger_service": "Service {service} ({on})",
-	"mobile_crew_chat_trigger_webhook": "Webhook"
+	"mobile_crew_chat_trigger_webhook": "Webhook",
+	"mobile_crew_chat_working_row_working": "{name} is working{elapsed}"
 }

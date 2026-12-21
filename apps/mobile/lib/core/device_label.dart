@@ -18,6 +18,7 @@ Future<String> deviceLabel([DeviceInfoPlugin? plugin]) async {
         final d = await info.androidInfo;
         return phoneLabel(
           model: d.model,
+          // i18n-ignore: the system name a computer lists this phone by, not shown in the app
           system: 'Android ${d.version.release}',
           maker: d.manufacturer,
         );
@@ -30,6 +31,7 @@ Future<String> deviceLabel([DeviceInfoPlugin? plugin]) async {
 }
 
 /// What a phone that cannot tell its model is called.
+// i18n-ignore: product or engine name
 const fallbackDeviceLabel = 'Atlas Mobile';
 
 /// `<model> · <system>`; an Android model that does not start with its maker gets it in front

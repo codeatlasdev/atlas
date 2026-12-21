@@ -4,6 +4,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
 /// Every agent on the computer, the ones that need you first, to jump between them.
@@ -50,7 +51,7 @@ class _Switcher extends StatelessWidget {
                 Space.sm,
               ),
               child: Text(
-                'Agents on this computer',
+                context.l10n.mobile_agents_agent_switcher_agents_computer,
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
@@ -97,7 +98,7 @@ class _Row extends StatelessWidget {
       selectedTileColor: c.hover,
       leading: AgentLogo(status.agent, size: 32),
       title: Text(
-        agentTitle(status),
+        agentTitle(context.l10n, status),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontWeight: FontWeight.w600),
@@ -112,8 +113,8 @@ class _Row extends StatelessWidget {
           Flexible(
             child: Text(
               [
-                agentStateLabel(status.state),
-                agentLabel(status.agent),
+                agentStateLabel(context.l10n, status.state),
+                agentLabel(context.l10n, status.agent),
               ].join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

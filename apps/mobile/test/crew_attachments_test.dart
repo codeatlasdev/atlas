@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:flutter/widgets.dart' show Locale;
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 final _png = Uint8List.fromList([
   0x89,
@@ -84,7 +88,7 @@ void main() {
 
   group('addImages: the composer pending list', () {
     test('keeps good images in order, type from the bytes', () {
-      final r = addImages([], [_pick('a.png', _png), _pick('b.jpg', _jpg)]);
+      final r = addImages(_l, [], [_pick('a.png', _png), _pick('b.jpg', _jpg)]);
       expect(r.errors, isEmpty);
       expect(r.images.map((i) => (i.name, i.mime)), [
         ('a.png', 'image/png'),
@@ -93,7 +97,7 @@ void main() {
     });
 
     test('a file that is not an image is refused by name, the rest kept', () {
-      final r = addImages([], [
+      final r = addImages(_l, [], [
         _pick(
           'shell.png',
           Uint8List.fromList(utf8.encode('#!/bin/sh\nrm -rf ~')),
@@ -105,32 +109,32 @@ void main() {
     });
 
     test('four fit, the fifth is refused counting what is pending', () {
-      final four = addImages([], [
+      final four = addImages(_l, [], [
         for (var i = 1; i <= 4; i++) _pick('$i.png', _png),
       ]);
       expect(four.images, hasLength(maxAttachments));
-      final more = addImages(four.images, [_pick('5.png', _png)]);
+      final more = addImages(_l, four.images, [_pick('5.png', _png)]);
       expect(more.images, hasLength(maxAttachments));
       expect(more.errors.single, contains('at most 4'));
     });
 
     test('5 MiB exactly passes, one byte more is refused', () {
       final at = Uint8List(maxImageBytes)..setAll(0, _png);
-      expect(addImages([], [_pick('at.png', at)]).images, hasLength(1));
+      expect(addImages(_l, [], [_pick('at.png', at)]).images, hasLength(1));
       final over = Uint8List(maxImageBytes + 1)..setAll(0, _png);
-      final r = addImages([], [_pick('over.png', over)]);
+      final r = addImages(_l, [], [_pick('over.png', over)]);
       expect(r.images, isEmpty);
       expect(r.errors.single, contains('over 5 MiB'));
     });
 
     test('an empty file is refused', () {
-      final r = addImages([], [_pick('e.png', Uint8List(0))]);
+      final r = addImages(_l, [], [_pick('e.png', Uint8List(0))]);
       expect(r.images, isEmpty);
       expect(r.errors, hasLength(1));
     });
 
     test('a camera photo with no usable name gets one', () {
-      final r = addImages([], [_pick('', _png)]);
+      final r = addImages(_l, [], [_pick('', _png)]);
       expect(r.images.single.name, matches(RegExp(r'^photo-.*\.png$')));
     });
   });

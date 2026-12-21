@@ -10,6 +10,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:atlas_mobile/core/permissions/permission_copy.dart';
 import 'package:atlas_mobile/core/permissions/permission_ui.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The phone cannot ask right now, and [message] says why and what to do. Nothing was authorised.
 class DeviceAuthUnavailable implements Exception {
@@ -30,31 +31,32 @@ typedef DeviceAuth = Future<bool> Function(String reason);
 
 /// What a failure of the lock plugin means for the person. Null: not a failure (they cancelled).
 @visibleForTesting
-DeviceAuthUnavailable? deviceAuthFailure(
-  LocalAuthException e,
-) => switch (e.code) {
-  LocalAuthExceptionCode.userCanceled ||
-  LocalAuthExceptionCode.systemCanceled ||
-  LocalAuthExceptionCode.timeout ||
-  LocalAuthExceptionCode.authInProgress => null,
-  LocalAuthExceptionCode.noCredentialsSet => const DeviceAuthUnavailable(
-    'This phone has no lock set up. Set a passcode in Settings, then try again.',
-    noLock: true,
-  ),
-  LocalAuthExceptionCode.noBiometricsEnrolled ||
-  LocalAuthExceptionCode.noBiometricHardware => const DeviceAuthUnavailable(
-    'Face ID and fingerprint are not set up on this phone. Use your passcode, or set one up in Settings.',
-  ),
-  LocalAuthExceptionCode.biometricLockout => const DeviceAuthUnavailable(
-    'Too many failed attempts. Enter your passcode to unlock, then try again.',
-  ),
-  LocalAuthExceptionCode.temporaryLockout => const DeviceAuthUnavailable(
-    'Too many failed attempts. Try again in a moment.',
-  ),
-  _ => DeviceAuthUnavailable(
-    'The lock could not be used (${e.description ?? e.code.name}).',
-  ),
-};
+DeviceAuthUnavailable? deviceAuthFailure(LocalAuthException e) =>
+    switch (e.code) {
+      LocalAuthExceptionCode.userCanceled ||
+      LocalAuthExceptionCode.systemCanceled ||
+      LocalAuthExceptionCode.timeout ||
+      LocalAuthExceptionCode.authInProgress => null,
+      LocalAuthExceptionCode.noCredentialsSet => DeviceAuthUnavailable(
+        phoneL10n().mobile_auth_device_auth_phone_has_no_lock,
+        noLock: true,
+      ),
+      LocalAuthExceptionCode.noBiometricsEnrolled ||
+      LocalAuthExceptionCode.noBiometricHardware => DeviceAuthUnavailable(
+        phoneL10n().mobile_auth_device_auth_face_id_fingerprint_not,
+      ),
+      LocalAuthExceptionCode.biometricLockout => DeviceAuthUnavailable(
+        phoneL10n().mobile_auth_device_auth_too_many_failed_attempts,
+      ),
+      LocalAuthExceptionCode.temporaryLockout => DeviceAuthUnavailable(
+        phoneL10n().mobile_auth_device_auth_too_many_failed_attempts_2,
+      ),
+      _ => DeviceAuthUnavailable(
+        phoneL10n().mobile_auth_device_auth_lock_could_not_used(
+          e.description ?? e.code.name,
+        ),
+      ),
+    };
 
 Future<bool> _platformAuth(String reason) async {
   try {
@@ -83,8 +85,8 @@ Future<bool> confirmItsYou(
     PermissionState.blocked ||
     PermissionState.restricted ||
     PermissionState.unavailable => throw DeviceAuthUnavailable(
-      '${permissionCopy(AtlasPermission.faceId).unavailableTitle}. '
-      '${permissionCopy(AtlasPermission.faceId).unavailableHint}',
+      '${permissionCopy(AtlasPermission.faceId, phoneL10n()).unavailableTitle}. '
+      '${permissionCopy(AtlasPermission.faceId, phoneL10n()).unavailableHint}',
       noLock: true,
     ),
   };

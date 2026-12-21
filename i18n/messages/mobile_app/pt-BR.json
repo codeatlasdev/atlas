@@ -1,0 +1,19 @@
+{
+	"mobile_app_computer_refused": "o computador recusou",
+	"mobile_app_connection_closed": "conexão encerrada",
+	"mobile_app_crew_sent_no_records": "o crew server não enviou registros",
+	"mobile_app_dev_build_suffix": " · build de desenvolvimento",
+	"mobile_app_did_not_answer": "Seu computador não respondeu em {seconds} s",
+	"mobile_app_invite_made_no_link": "o servidor não gerou um link para este convite",
+	"mobile_app_list_and": "{head} e {last}",
+	"mobile_app_logs": "Logs",
+	"mobile_app_main_2": "Principal",
+	"mobile_app_memory": "Memória",
+	"mobile_app_open_settings": "Abrir Configurações",
+	"mobile_app_refresh": "Atualizar",
+	"mobile_app_server_refused": "o servidor recusou",
+	"mobile_app_settings": "Configurações",
+	"mobile_app_terminal": "Terminal",
+	"mobile_app_unknown_reason": "desconhecido",
+	"mobile_app_usage": "Uso"
+}

@@ -1,0 +1,87 @@
+{
+	"mobile_agents_timeline_chat_messages_thought": "Thought",
+	"mobile_agents_timeline_recap_card_more": "+{value} more",
+	"mobile_agents_timeline_recap_card_recap": "Recap",
+	"mobile_agents_timeline_recap_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} command",
+				"countPlural=*": "{count} commands"
+			}
+		}
+	],
+	"mobile_agents_timeline_recap_files_changed": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} file changed",
+				"countPlural=*": "{count} files changed"
+			}
+		}
+	],
+	"mobile_agents_timeline_recap_subagents_done": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} subagent done",
+				"countPlural=*": "{count} subagents done"
+			}
+		}
+	],
+	"mobile_agents_timeline_steps": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} step",
+				"countPlural=*": "{count} steps"
+			}
+		}
+	],
+	"mobile_agents_timeline_subagent_done": "done",
+	"mobile_agents_timeline_subagent_running": "running",
+	"mobile_agents_timeline_subagents_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} subagent",
+				"countPlural=*": "{count} subagents"
+			}
+		}
+	],
+	"mobile_agents_timeline_timeline_notices_advisor": "Advisor · {severity}",
+	"mobile_agents_timeline_timeline_notices_context_compacted": "context compacted",
+	"mobile_agents_timeline_timeline_notices_message_from": "Message from {sender}",
+	"mobile_agents_timeline_timeline_notices_message_from_parent": "Message from {sender} (parent)",
+	"mobile_agents_timeline_tool_cards_failed": "{errors} failed"
+}

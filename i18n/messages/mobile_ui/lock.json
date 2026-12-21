@@ -1,0 +1,14 @@
+{
+  "pt-BR": {
+    "mobile_ui_agent_logo_agent": "aa7e6ee1e235",
+    "mobile_ui_chat_reader_new_activity": "8db8d86df712",
+    "mobile_ui_computer_state_check_awake_atlas_installed": "3f06d12818f4",
+    "mobile_ui_computer_state_computer": "a7421315bcb9",
+    "mobile_ui_computer_state_directly_when_possible_through": "1477abe288bf",
+    "mobile_ui_computer_state_reach": "b3800fd6f8ae",
+    "mobile_ui_computer_state_reaching": "ac887b5de572",
+    "mobile_ui_floating_tab_bar_computers": "d95254f92443",
+    "mobile_ui_floating_tab_bar_inbox": "c2c0b354370c",
+    "mobile_ui_floating_tab_bar_waiting": "415290bb4f55"
+  }
+}

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
 
 /// "Waiting on 2 jobs": the main agent's running subagents with a tiny progress bar each
@@ -33,7 +34,7 @@ class JobsStrip extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Waiting on ${jobs.length} ${jobs.length == 1 ? 'job' : 'jobs'}',
+            context.l10n.mobile_agents_tree_jobs_waiting(jobs.length),
             key: const ValueKey('jobs-title'),
             style: Theme.of(context).textTheme.bodySmall!
                 .copyWith(fontWeight: FontWeight.w700, color: c.accent),
@@ -78,7 +79,9 @@ class JobsStrip extends StatelessWidget {
             ),
           if (jobs.length > 5)
             Text(
-              '+${jobs.length - 5} more',
+              context.l10n.mobile_agents_timeline_recap_card_more(
+                jobs.length - 5,
+              ),
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.muted),
             ),

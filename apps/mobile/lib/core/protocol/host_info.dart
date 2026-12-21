@@ -22,6 +22,7 @@ import 'package:atlas_mobile/core/protocol/crew_people.dart'
     show crewInvitesCap, crewPeopleCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
 /// offered (`info.update`, from the computer's own update check; absent on an Atlas that does not report it).
@@ -85,6 +86,7 @@ class HostInfo {
 
   /// This crew server has results, cards and Telegram per person: escalation, a member's quiet hours and follows (#1315).
   bool get hasChannels => caps.contains(channelsCap);
+
   /// This crew server lists its people to every member and lets a member leave and give back their own devices (#1314).
   bool get hasPeople => caps.contains(crewPeopleCap);
 
@@ -111,7 +113,7 @@ final hostInfoProvider = FutureProvider.autoDispose.family<HostInfo, MacDevice>(
     final mux = await requireMux(ref, device);
     final resp = await mux.call('info');
     if (resp['ok'] != true) {
-      throw StateError(resp['error'] as String? ?? 'the computer refused');
+      throw StateError(replyError(resp, computer: true));
     }
     return HostInfo.fromJson((resp['data'] as Map).cast<String, dynamic>());
   },

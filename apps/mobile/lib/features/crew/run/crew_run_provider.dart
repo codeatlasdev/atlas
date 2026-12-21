@@ -10,6 +10,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_run.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 /// The run state of every task of [device] this phone has seen, by task id. Filled by the `crew_run` pushes (the
@@ -111,7 +112,7 @@ final crewAttentionProvider = FutureProvider.autoDispose
             isUnknownCommand(error, 'crew_attention')) {
           return (entries: const <AttentionEntry>[], readAt: DateTime.now());
         }
-        throw StateError(error ?? 'the server refused');
+        throw StateError(error ?? phoneL10n().mobile_app_server_refused);
       }
       final entries = parseAttention(resp['data']);
       if (entries == null) throw StateError('crew_attention: not a list');

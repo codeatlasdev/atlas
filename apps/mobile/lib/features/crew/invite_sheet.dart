@@ -6,6 +6,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/pair/pair_screen.dart';
 
 // ── sheet ─────────────────────────────────────────────────────────────────────
@@ -70,7 +71,9 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
     } else {
       setState(() {
         _pairing = false;
-        _error = pairState.error ?? 'Pairing failed';
+        _error =
+            pairState.error ??
+            context.l10n.mobile_crew_invite_invite_sheet_pairing_failed;
       });
     }
   }
@@ -90,86 +93,99 @@ class _InviteSheetState extends ConsumerState<InviteSheet> {
             Space.xl,
             Space.xl,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── drag handle ─────────────────────────────────────────────
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: Space.xl),
-                decoration: BoxDecoration(
-                  color: c.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-
-              // ── icon ────────────────────────────────────────────────────
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.laptop_mac, size: 36, color: c.accent),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                    child: Icon(Icons.arrow_forward, size: 20, color: c.faint),
+          // Scrolls: a longer text (another language, a larger text size) never overflows the sheet.
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ── drag handle ─────────────────────────────────────────────
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: Space.xl),
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  Icon(Icons.phone_iphone, size: 36, color: c.accent),
-                ],
-              ),
-              const SizedBox(height: Space.xl),
+                ),
 
-              // ── title ────────────────────────────────────────────────────
-              Text(
-                'New crew server',
-                style: Theme.of(context).textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: Space.sm),
+                // ── icon ────────────────────────────────────────────────────
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.laptop_mac, size: 36, color: c.accent),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                      child: Icon(
+                        Icons.arrow_forward,
+                        size: 20,
+                        color: c.faint,
+                      ),
+                    ),
+                    Icon(Icons.phone_iphone, size: 36, color: c.accent),
+                  ],
+                ),
+                const SizedBox(height: Space.xl),
 
-              // ── body ─────────────────────────────────────────────────────
-              Text(
-                '${widget.invite.name} was added on your Mac. '
-                'Add it to your phone? Its crew will work even with your Mac off.',
-                style: TextStyle(color: c.muted, height: 1.5),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: Space.xl),
-
-              // ── error ─────────────────────────────────────────────────────
-              if (_error != null) ...[
+                // ── title ────────────────────────────────────────────────────
                 Text(
-                  _error!,
-                  style: Theme.of(context).textTheme.bodyMedium!
-                      .copyWith(color: c.error),
+                  context.l10n.mobile_crew_invite_invite_sheet_new_crew_server,
+                  style: Theme.of(context).textTheme.titleMedium,
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: Space.sm),
-              ],
 
-              // ── buttons ──────────────────────────────────────────────────
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _pairing ? null : _dismiss,
-                      child: const Text('Not now'),
-                    ),
+                // ── body ─────────────────────────────────────────────────────
+                Text(
+                  context.l10n
+                      .mobile_crew_invite_invite_sheet_was_added_mac_add(
+                        widget.invite.name,
+                      ),
+                  style: TextStyle(color: c.muted, height: 1.5),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: Space.xl),
+
+                // ── error ─────────────────────────────────────────────────────
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: Theme.of(context).textTheme.bodyMedium!
+                        .copyWith(color: c.error),
+                    textAlign: TextAlign.center,
                   ),
-                  const SizedBox(width: Space.md),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _pairing ? null : _add,
-                      child: _pairing
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Add'),
-                    ),
-                  ),
+                  const SizedBox(height: Space.sm),
                 ],
-              ),
-            ],
+
+                // ── buttons ──────────────────────────────────────────────────
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _pairing ? null : _dismiss,
+                        child: Text(
+                          context.l10n.mobile_crew_chat_action_not_now,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _pairing ? null : _add,
+                        child: _pairing
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(context.l10n.common_action_add),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

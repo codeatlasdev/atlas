@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/todo_list.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
 
 /// The main agent's todo list (omp's todo tool): collapsed to the task in progress and a
@@ -48,7 +49,8 @@ class _TodoCardState extends State<TodoCard> {
                   const SizedBox(width: Space.sm),
                   Expanded(
                     child: Text(
-                      current?.content ?? 'Todos',
+                      current?.content ??
+                          context.l10n.mobile_agents_hub_agent_detail_todos,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall!

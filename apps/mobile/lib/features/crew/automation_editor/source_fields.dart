@@ -10,29 +10,28 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 
-const _githubEventOptions = [
-  ('pr_opened', 'PR opened'),
-  ('pr_review_requested', 'Review requested'),
-  ('issue_opened', 'Issue opened'),
-  ('ci_failed', 'CI fails'),
-  ('ci_passed', 'CI passes'),
-  ('pr_synchronize', 'PR updated'),
-  ('release', 'Release published'),
-  ('mention', 'You are mentioned'),
-  ('issue_assigned', 'Issue assigned to you'),
-  ('pr_review_comment', 'Review comment on a PR'),
-  ('issue_comment', 'New comment'),
-  ('workflow_run', 'Workflow finished'),
-  ('deployment_status', 'Deploy finished'),
+/// The GitHub events an automation can listen for: the hostd name and its label.
+List<(String, String)> _githubEventOptions(AppLocalizations l) => [
+  ('pr_opened', l.mobile_crew_automations_automations_pr_opened_label),
+  (
+    'pr_review_requested',
+    l.mobile_crew_automations_source_fields_review_requested,
+  ),
+  ('issue_opened', l.mobile_crew_automations_source_fields_issue_opened),
+  ('ci_failed', l.mobile_crew_automations_automations_ci_fails_label),
+  ('ci_passed', l.mobile_crew_automations_automations_ci_passes_label),
+  ('pr_synchronize', l.mobile_crew_automations_source_fields_pr_updated),
+  ('release', l.mobile_crew_automations_source_fields_release_published),
+  ('mention', l.mobile_crew_automations_source_fields_mentioned),
+  ('issue_assigned', l.mobile_crew_automations_source_fields_issue_assigned),
+  (
+    'pr_review_comment',
+    l.mobile_crew_automations_source_fields_review_comment_pr,
+  ),
+  ('issue_comment', l.mobile_crew_automations_source_fields_new_comment),
+  ('workflow_run', l.mobile_crew_filters_event_workflow_run),
+  ('deployment_status', l.mobile_crew_filters_event_deployment_status),
 ];
-
-/// The words of the two events of #1326, from the catalog (the older ones above are English only).
-String _eventLabel(AppLocalizations l, String key, String english) =>
-    switch (key) {
-      'workflow_run' => l.mobile_crew_filters_event_workflow_run,
-      'deployment_status' => l.mobile_crew_filters_event_deployment_status,
-      _ => english,
-    };
 
 class GithubFields extends StatelessWidget {
   const GithubFields({super.key, required this.draft, required this.onChanged});
@@ -46,27 +45,32 @@ class GithubFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FieldLabel('Repository (owner/repo)'),
+        FieldLabel(
+          context
+              .l10n
+              .mobile_crew_automations_source_fields_repository_owner_repo,
+        ),
         const SizedBox(height: Space.sm),
         TextField(
           controller: draft.githubRepo,
           decoration: const InputDecoration(
+            // i18n-ignore: protocol, path or URL text, not prose
             hintText: 'owner/repo',
             isDense: true,
           ),
           onChanged: (_) => onChanged(),
         ),
         const SizedBox(height: Space.md),
-        const FieldLabel('Events'),
+        FieldLabel(context.l10n.mobile_crew_automations_source_fields_events),
         const SizedBox(height: Space.sm),
         Wrap(
           spacing: 4,
           runSpacing: 4,
           children: [
-            for (final (key, label) in _githubEventOptions)
+            for (final (key, label) in _githubEventOptions(context.l10n))
               FilterChip(
                 label: Text(
-                  _eventLabel(context.l10n, key, label),
+                  label,
                   style: Theme.of(context).textTheme.bodySmall!
                       .copyWith(color: c.text),
                 ),
@@ -317,18 +321,22 @@ class FileFields extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const FieldLabel('Path'),
+      FieldLabel(context.l10n.mobile_crew_automations_source_fields_path),
       const SizedBox(height: Space.sm),
       TextField(
         controller: draft.filePath,
+        // i18n-ignore: protocol, path or URL text, not prose
         decoration: const InputDecoration(hintText: '/src', isDense: true),
         onChanged: (_) => onChanged(),
       ),
       const SizedBox(height: Space.md),
-      const FieldLabel('Glob (optional)'),
+      FieldLabel(
+        context.l10n.mobile_crew_automations_source_fields_glob_optional,
+      ),
       const SizedBox(height: Space.sm),
       TextField(
         controller: draft.fileGlob,
+        // i18n-ignore: protocol, path or URL text, not prose
         decoration: const InputDecoration(hintText: '**/*.ts', isDense: true),
       ),
     ],
@@ -347,13 +355,23 @@ class CrewmateFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _NameAndOutcome(
-    label: 'Crewmate name',
-    hint: 'Reviewer',
+    label: context.l10n.mobile_crew_automations_source_fields_crewmate_name,
+    hint: context.l10n.mobile_crew_automations_source_fields_reviewer,
     controller: draft.fromCrewmate,
     onChanged: onChanged,
-    outcomes: const [
-      ButtonSegment(value: 'done', label: Text('When it finishes')),
-      ButtonSegment(value: 'failed', label: Text('When it fails')),
+    outcomes: [
+      ButtonSegment(
+        value: 'done',
+        label: Text(
+          context.l10n.mobile_crew_automations_source_fields_when_finishes,
+        ),
+      ),
+      ButtonSegment(
+        value: 'failed',
+        label: Text(
+          context.l10n.mobile_crew_automations_source_fields_when_fails,
+        ),
+      ),
     ],
     outcome: draft.crewmateOn,
     onOutcome: (v) => draft.crewmateOn = v,
@@ -372,13 +390,24 @@ class ServiceFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _NameAndOutcome(
-    label: 'Service name',
+    label: context.l10n.mobile_crew_automations_source_fields_service_name,
+    // i18n-ignore: protocol, path or URL text, not prose
     hint: 'api',
     controller: draft.service,
     onChanged: onChanged,
-    outcomes: const [
-      ButtonSegment(value: 'failed', label: Text('When it fails')),
-      ButtonSegment(value: 'recovered', label: Text('When it recovers')),
+    outcomes: [
+      ButtonSegment(
+        value: 'failed',
+        label: Text(
+          context.l10n.mobile_crew_automations_source_fields_when_fails,
+        ),
+      ),
+      ButtonSegment(
+        value: 'recovered',
+        label: Text(
+          context.l10n.mobile_crew_automations_source_fields_when_recovers,
+        ),
+      ),
     ],
     outcome: draft.serviceOn,
     onOutcome: (v) => draft.serviceOn = v,

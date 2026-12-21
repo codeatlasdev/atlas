@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/push/push_result.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Whether the `info` response data says the host takes `push_register`: a crew server (`crew`, its
 /// crewmates push) or a hostd that pushes about its own agents (`push`, every hostd from this change
@@ -22,19 +23,23 @@ Future<PushResult<void>> checkCanPush(Multiplexer mux) async {
     final resp = await mux.call('info').timeout(const Duration(seconds: 5));
     if (resp['ok'] != true) {
       return PushFail(
-        'The computer refused info: ${resp['error'] ?? 'unknown'}',
+        phoneL10n().mobile_push_registration_computer_refused_info(
+          '${resp['error'] ?? phoneL10n().mobile_app_unknown_reason}',
+        ),
       );
     }
     if (hostCanPush(resp['data'] as Map<String, dynamic>?)) {
       return const PushOk(null);
     }
-    return const PushFail(
-      'This computer is too old to send notifications: update Atlas on it',
-    );
+    return PushFail(phoneL10n().mobile_push_registration_computer_too_old_send);
   } on TimeoutException {
-    return const PushFail('The computer did not answer');
+    return PushFail(
+      phoneL10n().mobile_push_registration_computer_did_not_answer,
+    );
   } catch (e) {
-    return PushFail('The computer could not be asked: $e');
+    return PushFail(
+      phoneL10n().mobile_push_registration_computer_could_not_asked(e),
+    );
   }
 }
 
@@ -63,10 +68,14 @@ Future<PushResult<void>> registerPush(
     });
     if (resp['ok'] == true) return const PushOk(null);
     return PushFail(
-      'The computer refused the registration: ${resp['error'] ?? 'unknown'}',
+      phoneL10n().mobile_push_registration_computer_refused_registration(
+        '${resp['error'] ?? phoneL10n().mobile_app_unknown_reason}',
+      ),
     );
   } catch (e) {
     debugPrint('atlas-mobile: push_register failed: $e');
-    return PushFail('Registering with the computer failed: $e');
+    return PushFail(
+      phoneL10n().mobile_push_registration_registering_computer_failed(e),
+    );
   }
 }

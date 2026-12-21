@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/typing_dots.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
@@ -45,7 +46,10 @@ class CrewmateWorkingRow extends StatelessWidget {
           const SizedBox(width: Space.sm),
           Flexible(
             child: Text(
-              '${crewmate.name} is working$elapsed',
+              context.l10n.mobile_crew_chat_working_row_working(
+                crewmate.name,
+                elapsed,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall!

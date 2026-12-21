@@ -63,6 +63,7 @@ class SessionField extends StatelessWidget {
         ),
         const SizedBox(height: Space.sm),
         Text(
+          // i18n-ignore: protocol, path or URL text, not prose
           draft.session == 'per_subject'
               ? l.mobile_crew_limits_session_subject_hint
               : l.mobile_crew_limits_session_hint,

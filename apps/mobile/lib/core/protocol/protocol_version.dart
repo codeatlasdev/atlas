@@ -1,4 +1,5 @@
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The hostd wire protocol this app speaks: `PROTO` in `crates/atlas-host/src/protocol.rs`.
 /// Bump both on any NON-additive wire change (a renamed or removed command or field, a changed
@@ -26,19 +27,26 @@ class ProtocolMismatch {
   /// True: the computer needs `atlas update`. False: this app needs an update.
   final bool hostIsOlder;
 
-  String get title =>
-      hostIsOlder ? 'Update Atlas on $deviceName' : 'Update Atlas Mobile';
+  String get title => hostIsOlder
+      ? phoneL10n().mobile_protocol_version_update_atlas_device(deviceName)
+      : phoneL10n().mobile_protocol_version_update_atlas_mobile;
 
   String get message => hostIsOlder
-      ? 'Run `atlas update` on $deviceName, then try again '
-            '(it speaks protocol $hostProto, this app needs $kMinHostProto).'
-      : 'Update Atlas Mobile from the store, then try again '
-            '($deviceName needs protocol $hostProto, this app speaks $appProto).';
+      ? phoneL10n().mobile_protocol_version_run_atlas_update_then(
+          deviceName,
+          hostProto,
+          kMinHostProto,
+        )
+      : phoneL10n().mobile_protocol_version_update_atlas_mobile_from(
+          deviceName,
+          hostProto,
+          appProto,
+        );
 
   /// The one line the compact lists (crew) show.
   String get line => hostIsOlder
-      ? 'Update Atlas on $deviceName: `atlas update`'
-      : 'Update Atlas Mobile';
+      ? phoneL10n().mobile_protocol_version_update_atlas_device_cmd(deviceName)
+      : phoneL10n().mobile_protocol_version_update_atlas_mobile;
 }
 
 /// Reads the protocol out of the `data` of hostd's `info` reply; null when compatible.

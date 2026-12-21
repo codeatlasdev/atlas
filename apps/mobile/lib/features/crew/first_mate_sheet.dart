@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
@@ -97,9 +98,7 @@ class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
   }
 
   String _failed(Map<String, dynamic> resp) =>
-      context.l10n.mobile_crew_first_mate_failed(
-        resp['error'] as String? ?? 'the server refused',
-      );
+      context.l10n.mobile_crew_first_mate_failed(replyError(resp));
 
   Future<void> _send() => _run(() async {
     final text = _text.text.trim();
@@ -180,7 +179,7 @@ class _FirstMateSheetState extends ConsumerState<FirstMateSheet> {
     setState(
       () => _error = context.l10n.mobile_crew_first_mate_set_failed(
         who.name,
-        resp['error'] as String? ?? 'the server refused',
+        replyError(resp),
       ),
     );
   });

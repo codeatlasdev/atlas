@@ -1,0 +1,19 @@
+{
+	"mobile_inbox_activity_row_failed": "{name} failed",
+	"mobile_inbox_activity_row_finished": "{name} finished",
+	"mobile_inbox_activity_row_finished_2": "{agent} finished · {name}",
+	"mobile_inbox_attention_cards_answer": "Answer",
+	"mobile_inbox_attention_cards_asked_something": "Asked you something",
+	"mobile_inbox_attention_cards_crew": "Crew · {name}",
+	"mobile_inbox_attention_cards_failed": "{name} failed · {name2}",
+	"mobile_inbox_attention_cards_needs": "{agent} needs you · {name}",
+	"mobile_inbox_attention_cards_needs_crew": "{name} needs you · Crew",
+	"mobile_inbox_attention_cards_open_project_see_its": "Open the project to see its logs and restart it.",
+	"mobile_inbox_attention_cards_review": "Review",
+	"mobile_inbox_attention_cards_stopped_working": "{name} stopped working",
+	"mobile_inbox_attention_cards_view": "View",
+	"mobile_inbox_attention_cards_waiting_approval": "Waiting for your approval",
+	"mobile_inbox_couldn_t_read_inbox": "Couldn't read your inbox",
+	"mobile_inbox_recent": "Recent",
+	"mobile_inbox_what_crew_agents_finish": "What your crew and agents finish, and anything that needs you, shows up here."
+}

@@ -12,6 +12,8 @@ import 'package:atlas_mobile/features/crew/board.dart';
 
 import 'support/golden_frame.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 class _BoardFixture extends StatelessWidget {
   const _BoardFixture();
 
@@ -151,7 +153,9 @@ class _BoardFixture extends StatelessWidget {
                       child: Column(
                         children: [
                           Text(
-                            cols[i].label,
+                            cols[i].id.labelIn(
+                              lookupAppLocalizations(const Locale('en')),
+                            ),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -183,7 +187,9 @@ class _BoardFixture extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
                       child: Text(
-                        col.label.toUpperCase(),
+                        col.id
+                            .labelIn(lookupAppLocalizations(const Locale('en')))
+                            .toUpperCase(),
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,

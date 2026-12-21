@@ -152,7 +152,12 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       Navigator.of(context).pop();
       ref.invalidate(crewProvider(widget.device));
     } else {
-      _toast(resp['error'] as String? ?? 'Could not delete crewmate');
+      _toast(
+        resp['error'] as String? ??
+            context
+                .l10n
+                .mobile_crew_profile_crewmate_profile_screen_could_not_delete_crewmate,
+      );
     }
   }
 
@@ -233,6 +238,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
     if (!await confirmRemoveAutomation(
       context,
       describeTrigger(
+        context.l10n,
         trigger.kind,
         unknown: context.l10n.mobile_crew_unknown_update,
       ),
@@ -320,7 +326,12 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
           );
         });
       case GithubPoll.error:
-        _toast(data['error']?.toString() ?? 'GitHub sign-in failed');
+        _toast(
+          data['error']?.toString() ??
+              context
+                  .l10n
+                  .mobile_crew_profile_crewmate_profile_screen_github_sign_failed,
+        );
       case GithubPoll.pending:
     }
   }
@@ -367,11 +378,17 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       body: crewmate == null
           ? AsyncView(
               value: crew,
-              errorTitle: "Couldn't read the crewmate",
+              errorTitle: context
+                  .l10n
+                  .mobile_crew_profile_crewmate_profile_screen_couldn_t_read_crewmate,
               onRetry: () => ref.invalidate(crewProvider(widget.device)),
               isEmpty: (_) => true,
-              emptyTitle: 'Crewmate not found',
-              emptyMessage: 'It may have been removed from its crew server.',
+              emptyTitle: context
+                  .l10n
+                  .mobile_crew_profile_crewmate_profile_screen_crewmate_not_found,
+              emptyMessage: context
+                  .l10n
+                  .mobile_crew_profile_crewmate_profile_screen_may_have_been_removed,
               data: (_) => const SizedBox.shrink(),
             )
           : Stack(
@@ -420,14 +437,18 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                     const SizedBox(height: Space.xl),
 
                     ProfileGroup(
-                      title: 'What it does',
+                      title: context
+                          .l10n
+                          .mobile_crew_profile_crewmate_profile_screen_what_does,
                       children: [
                         ProfileRow(
                           onTap: () => _editRole(crewmate.role),
                           child: Text(
                             crewmate.role.isNotEmpty
                                 ? crewmate.role
-                                : 'Tap to describe its job.',
+                                : context
+                                      .l10n
+                                      .mobile_crew_profile_crewmate_profile_screen_tap_describe_its_job,
                             style: Theme.of(context).textTheme.bodyLarge!
                                 .copyWith(
                                   color: crewmate.role.isNotEmpty
@@ -474,7 +495,9 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                     ),
 
                     ProfileGroup(
-                      title: 'How it works',
+                      title: context
+                          .l10n
+                          .mobile_crew_profile_crewmate_profile_screen_how_works,
                       children: [
                         // The mode is one line here; the sheet (the chat's too) switches it.
                         ProfileRow(
@@ -510,7 +533,9 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             ),
                           ),
                         ProfileRow(
-                          label: 'Short replies',
+                          label: context
+                              .l10n
+                              .mobile_crew_settings_screen_short_replies,
                           child: ShortRepliesRow(
                             value: crewmate.shortReplies,
                             onChanged: (val) async {
@@ -525,7 +550,9 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                           ),
                         ),
                         ProfileRow(
-                          label: 'Containers',
+                          label: context
+                              .l10n
+                              .mobile_crew_profile_crewmate_profile_screen_containers,
                           child: Switch(
                             value: crewmate.containers,
                             onChanged: (on) async {
@@ -547,9 +574,11 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                         ),
                         ProfileRow(
                           icon: Icons.auto_stories_outlined,
-                          label: 'Memory',
+                          label: context.l10n.mobile_app_memory,
                           trailingText: crewmate.memoryBytes == null
-                              ? 'View / Edit'
+                              ? context
+                                    .l10n
+                                    .mobile_crew_profile_crewmate_profile_screen_view_edit
                               : crewmate.memoryOver
                               ? context.l10n
                                     .mobile_crew_settings_memory_notes_over(
@@ -606,11 +635,13 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       ),
 
                     ProfileGroup(
-                      title: 'Activity',
+                      title: context
+                          .l10n
+                          .mobile_crew_profile_crewmate_profile_screen_activity,
                       children: [
                         ProfileRow(
                           icon: Icons.fact_check_outlined,
-                          label: 'Audit',
+                          label: context.l10n.mobile_crew_audit_screen_audit,
                           onTap: () => _open(
                             CrewAuditScreen(
                               device: widget.device,
@@ -621,7 +652,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                         ),
                         ProfileRow(
                           icon: Icons.stacked_bar_chart_rounded,
-                          label: 'Usage',
+                          label: context.l10n.mobile_app_usage,
                           onTap: () => _open(
                             CrewmateUsageScreen(
                               device: widget.device,
@@ -650,7 +681,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                     ),
 
                     ProfileGroup(
-                      title: 'Accounts',
+                      title: context.l10n.mobile_crew_accounts_profile_title,
                       children: [
                         Padding(
                           padding: const EdgeInsets.all(Space.md),
@@ -693,7 +724,9 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       children: [
                         ProfileRow(
                           icon: Icons.delete_outline_rounded,
-                          label: 'Remove from the crew',
+                          label: context
+                              .l10n
+                              .mobile_crew_profile_crewmate_profile_screen_remove_from_crew,
                           danger: true,
                           onTap: _deleteCrewmate,
                         ),
@@ -707,7 +740,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                   left: Space.md - 2,
                   child: Semantics(
                     button: true,
-                    label: 'Back',
+                    label: context.l10n.common_action_back,
                     // The circle is drawn at 44; the hit area around it is the 48 dp a thumb needs.
                     child: Pressable(
                       onTap: () => Navigator.of(context).maybePop(),

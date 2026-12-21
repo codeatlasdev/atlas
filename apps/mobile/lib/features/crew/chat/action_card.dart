@@ -151,12 +151,17 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     try {
       picked = await pickPhotos(context, ref, source);
     } on Object catch (e) {
-      if (mounted) setState(() => _error = 'Could not open the picker: $e');
+      if (mounted) {
+        setState(
+          () => _error = context.l10n
+              .mobile_crew_chat_action_card_could_not_open_picker(e),
+        );
+      }
       return;
     }
     final got = picked;
     if (!mounted || got == null) return;
-    setState(() => _error = takePicked(_images, got));
+    setState(() => _error = takePicked(context.l10n, _images, got));
   }
 
   void _submitText() {

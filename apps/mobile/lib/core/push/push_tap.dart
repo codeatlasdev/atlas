@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/connection/connection_notifier.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/push/push_payload.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/agents/agent_chat_screen.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart'
@@ -138,9 +139,12 @@ class _PushTapHostState extends ConsumerState<PushTapHost> {
     final target = switch (lookup) {
       PushFound(:final target) => target,
       PushNoAgent() => null,
-      PushGone() => _say('That agent has finished'),
+      PushGone() => _say(context.l10n.mobile_push_tap_agent_has_finished),
       PushUnreachable(:final names) => _say(
-        '${names.join(' and ')} ${names.length == 1 ? 'is' : 'are'} not reachable',
+        context.l10n.mobile_push_tap_not_reachable(
+          names.length,
+          listAnd(context.l10n, names),
+        ),
       ),
     };
     if (target == null) return;

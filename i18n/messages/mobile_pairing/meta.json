@@ -1,0 +1,19 @@
+{
+	"mobile_pairing_pair_screen_allow_camera": "Text in pair_screen",
+	"mobile_pairing_pair_screen_allow_paste_link_printed": "Text in pair_screen",
+	"mobile_pairing_pair_screen_atlas_reads_qr_code": "Explanation in pair_screen",
+	"mobile_pairing_pair_screen_camera_scans_pairing_code": "Text in pair_screen",
+	"mobile_pairing_pair_screen_computer_atlas_desktop": "Text in pair_screen",
+	"mobile_pairing_pair_screen_copy_atlas_mobile_pair": "Text in pair_screen",
+	"mobile_pairing_pair_screen_copy_error": "Text in pair_screen",
+	"mobile_pairing_pair_screen_could_not_pair": "Title in pair_screen",
+	"mobile_pairing_pair_screen_error_copied": "Text in pair_screen",
+	"mobile_pairing_pair_screen_if_chose_don_t": "Text in pair_screen",
+	"mobile_pairing_pair_screen_no_computer_at_hand": "Text in pair_screen",
+	"mobile_pairing_pair_screen_pair_computer": "Text in pair_screen",
+	"mobile_pairing_pair_screen_paired": "Title in pair_screen",
+	"mobile_pairing_pair_screen_paste_link": "Text in pair_screen",
+	"mobile_pairing_pair_screen_phone_can_now_reach": "Message in pair_screen",
+	"mobile_pairing_pair_screen_scan_again": "Text in pair_screen",
+	"mobile_pairing_pair_screen_unknown_error": "Text returned or tabled in pair_screen"
+}

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// omp queues a typed message as steering while it works; nothing else takes one.
 bool canSteer(AgentStatus s) => s.agent == 'omp' && s.state == 'working';
@@ -72,7 +73,8 @@ class ChatComposer extends StatelessWidget {
             children: [
               if (status.agent == 'omp' && sub == null)
                 IconButton(
-                  tooltip: 'Commands',
+                  tooltip:
+                      context.l10n.mobile_agents_chat_chat_composer_commands,
                   onPressed: canSendChat(status) && !sending ? onCommand : null,
                   icon: Text(
                     '/',
@@ -97,18 +99,37 @@ class ChatComposer extends StatelessWidget {
                     hintMaxLines: 1,
                     hintText: sub != null && canType
                         ? (steer
-                              ? 'Steer Main about $subLabel…'
-                              : 'Message Main about $subLabel')
+                              ? context.l10n
+                                    .mobile_agents_chat_chat_composer_steer_main_about(
+                                      subLabel!,
+                                    )
+                              : context.l10n
+                                    .mobile_agents_chat_chat_composer_message_main_about(
+                                      subLabel!,
+                                    ))
                         : steer
-                        ? 'Steer the agent…'
+                        ? context
+                              .l10n
+                              .mobile_agents_chat_chat_composer_steer_agent
                         : canType
-                        ? 'Message'
+                        ? context.l10n.mobile_crew_chat_composer_hint
                         : switch (status.state) {
-                            'working' => 'Working… tap stop to interrupt',
-                            'blocked' => 'Answer the request above first',
+                            'working' =>
+                              context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_working_tap_stop_interrupt,
+                            'blocked' =>
+                              context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_answer_request_above_first,
                             'waiting' =>
-                              'The agent asked you something in its terminal',
-                            _ => 'The agent cannot take a message now',
+                              context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_agent_asked_something_its,
+                            _ =>
+                              context
+                                  .l10n
+                                  .mobile_agents_chat_chat_composer_agent_cannot_take_message,
                           },
                     fillColor: c.ground,
                     border: border(),
@@ -121,7 +142,7 @@ class ChatComposer extends StatelessWidget {
               const SizedBox(width: Space.sm),
               if (steer) ...[
                 IconButton.filled(
-                  tooltip: 'Steer',
+                  tooltip: context.l10n.mobile_agents_chat_chat_composer_steer,
                   onPressed: canSend ? onSend : null,
                   icon: sending
                       ? const SizedBox.square(
@@ -134,7 +155,7 @@ class ChatComposer extends StatelessWidget {
               ],
               if (working)
                 IconButton.filled(
-                  tooltip: 'Stop',
+                  tooltip: context.l10n.mobile_projects_stack_stop,
                   style: IconButton.styleFrom(
                     backgroundColor: c.error.withValues(alpha: .2),
                     foregroundColor: c.error,
@@ -149,7 +170,9 @@ class ChatComposer extends StatelessWidget {
                 )
               else
                 IconButton.filled(
-                  tooltip: 'Send message',
+                  tooltip: context
+                      .l10n
+                      .mobile_agents_chat_chat_composer_send_message,
                   onPressed: canSend ? onSend : null,
                   icon: sending
                       ? const SizedBox.square(

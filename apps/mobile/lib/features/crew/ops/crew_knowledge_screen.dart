@@ -254,6 +254,7 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
           Text(knowledgeSourceText(l, r, nameOf), style: small),
           if (r.resetReason != null)
             Text(
+              // i18n-ignore: protocol, path or URL text, not prose
               r.resetReason == 'writer_deleted'
                   ? l.mobile_crew_knowledge_reason_writer_deleted
                   : l.mobile_crew_knowledge_reason_writer_moved,

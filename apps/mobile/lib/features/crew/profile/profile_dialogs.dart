@@ -13,23 +13,27 @@ Future<String?> askRole(BuildContext context, String current) async {
   final result = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('What it does'),
+      title: Text(
+        context.l10n.mobile_crew_profile_crewmate_profile_screen_what_does,
+      ),
       content: TextField(
         controller: controller,
         maxLines: 4,
         autofocus: true,
-        decoration: const InputDecoration(
-          hintText: 'Describe what this crewmate does…',
+        decoration: InputDecoration(
+          hintText: context
+              .l10n
+              .mobile_crew_new_new_crewmate_sheet_describe_what_crewmate_does,
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('Cancel'),
+          child: Text(context.l10n.common_action_cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-          child: const Text('Save'),
+          child: Text(context.l10n.common_action_save),
         ),
       ],
     ),
@@ -46,7 +50,7 @@ Future<String?> editMemory(BuildContext context, String text) async {
     builder: (ctx) => Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Memory'),
+          title: Text(context.l10n.mobile_app_memory),
           leading: IconButton(
             icon: const Icon(Icons.close),
             onPressed: () => Navigator.pop(ctx),
@@ -54,7 +58,7 @@ Future<String?> editMemory(BuildContext context, String text) async {
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('Save'),
+              child: Text(context.l10n.common_action_save),
             ),
             const SizedBox(width: Space.md),
           ],
@@ -65,9 +69,11 @@ Future<String?> editMemory(BuildContext context, String text) async {
             controller: controller,
             maxLines: null,
             expands: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               border: InputBorder.none,
-              hintText: 'Memory contents…',
+              hintText: context
+                  .l10n
+                  .mobile_crew_profile_profile_dialogs_memory_contents,
             ),
           ),
         ),
@@ -80,9 +86,10 @@ Future<String?> editMemory(BuildContext context, String text) async {
 
 Future<bool> confirmDeleteCrewmate(BuildContext context) => _confirm(
   context,
-  title: 'Delete crewmate?',
-  message: 'This will permanently remove the crewmate and its history. This cannot be undone.',
-  action: 'Delete',
+  title: context.l10n.mobile_crew_profile_profile_dialogs_delete_crewmate,
+  message:
+      context.l10n.mobile_crew_profile_profile_dialogs_will_permanently_remove,
+  action: context.l10n.common_keys_delete,
 );
 
 /// Archiving stops a crewmate and refuses its tasks, so it asks first; pause and resume do not.
@@ -99,17 +106,17 @@ Future<bool> confirmArchiveCrewmate(BuildContext context, String name) {
 Future<bool> confirmRemoveAutomation(BuildContext context, String what) =>
     _confirm(
       context,
-      title: 'Remove automation?',
-      message: 'Remove "$what"?',
-      action: 'Remove',
+      title: context.l10n.mobile_crew_profile_profile_dialogs_remove_automation,
+      message: context.l10n.mobile_crew_profile_profile_dialogs_remove(what),
+      action: context.l10n.common_action_remove,
     );
 
 Future<bool> confirmRemoveRoutine(BuildContext context, String what) =>
     _confirm(
       context,
-      title: 'Remove routine?',
-      message: 'Remove "$what"?',
-      action: 'Remove',
+      title: context.l10n.mobile_crew_profile_profile_dialogs_remove_routine,
+      message: context.l10n.mobile_crew_profile_profile_dialogs_remove(what),
+      action: context.l10n.common_action_remove,
     );
 
 Future<bool> _confirm(

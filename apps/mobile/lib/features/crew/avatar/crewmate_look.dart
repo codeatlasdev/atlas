@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 const crewColors = [
   Color(0xFF3D5BFF),
@@ -230,11 +231,11 @@ enum CrewState {
   }
 
   /// How the state reads in a label, lowercase ("on deck" is idle).
-  String get word => switch (this) {
-    CrewState.working => 'working',
-    CrewState.needsYou => 'needs you',
-    CrewState.offline => 'offline',
-    CrewState.idle => 'on deck',
+  String wordIn(AppLocalizations l) => switch (this) {
+    CrewState.working => l.mobile_agents_agent_info_working,
+    CrewState.needsYou => l.mobile_crew_run_needs_you,
+    CrewState.offline => l.mobile_crew_avatar_crewmate_look_offline,
+    CrewState.idle => l.mobile_crew_avatar_crewmate_look_deck,
   };
 
   /// The state's colour in the UI.

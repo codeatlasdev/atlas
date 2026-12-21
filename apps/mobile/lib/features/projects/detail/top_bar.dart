@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Back, and the logs shortcut; the title only while there is no header to carry it.
 class ProjectTopBar extends StatelessWidget {
@@ -47,7 +48,7 @@ class ProjectTopBar extends StatelessWidget {
                   const SizedBox(width: Space.sm),
                   Flexible(
                     child: Text(
-                      'Reconnecting…',
+                      context.l10n.mobile_projects_top_bar_reconnecting,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall!
@@ -62,7 +63,7 @@ class ProjectTopBar extends StatelessWidget {
           TextButton.icon(
             onPressed: onLogs,
             icon: const Icon(Icons.subject_rounded, size: 18),
-            label: const Text('Logs'),
+            label: Text(context.l10n.mobile_app_logs),
           ),
       ],
     ),

@@ -1,0 +1,30 @@
+{
+  "pt-BR": {
+    "mobile_agents_hub_agent_detail_active": "7afd694135f8",
+    "mobile_agents_hub_agent_detail_agent_gone": "d71e6269fb81",
+    "mobile_agents_hub_agent_detail_back": "0414560cfb7d",
+    "mobile_agents_hub_agent_detail_back_main": "76c19694b45f",
+    "mobile_agents_hub_agent_detail_children": "b16bdf9ca605",
+    "mobile_agents_hub_agent_detail_current": "1b30913e64cf",
+    "mobile_agents_hub_agent_detail_lineage": "e82b4b4e3935",
+    "mobile_agents_hub_agent_detail_message_main_about": "01663826fd4e",
+    "mobile_agents_hub_agent_detail_open_conversation": "789309e52886",
+    "mobile_agents_hub_agent_detail_recent_activity": "3abc376b1426",
+    "mobile_agents_hub_agent_detail_report": "85d640066187",
+    "mobile_agents_hub_agent_detail_req": "cd8d713b9296",
+    "mobile_agents_hub_agent_detail_spawned_by": "41a42cfa5b8b",
+    "mobile_agents_hub_agent_detail_task": "ec64931a573f",
+    "mobile_agents_hub_agent_detail_todos": "d44c3c978eef",
+    "mobile_agents_hub_agent_detail_todos_done": "4660fec6246a",
+    "mobile_agents_hub_agent_detail_tok": "8ddc5c7a62c3",
+    "mobile_agents_hub_agent_detail_tools": "52c4dcf484be",
+    "mobile_agents_hub_context_bar_context": "d9cfbf490db3",
+    "mobile_agents_hub_hub_header_all": "a04a5ab7f19e",
+    "mobile_agents_hub_hub_header_by_parent": "4ea56404689e",
+    "mobile_agents_hub_hub_header_done": "2deda4f9b650",
+    "mobile_agents_hub_hub_header_failed": "cbdae40af3e4",
+    "mobile_agents_hub_hub_header_flat": "9cab4d4c95f6",
+    "mobile_agents_hub_hub_header_running": "cc3a7a78e2bf",
+    "mobile_agents_hub_hub_header_running_parked": "5d3d6d43d2b9"
+  }
+}

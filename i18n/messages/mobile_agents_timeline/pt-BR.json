@@ -1,0 +1,102 @@
+{
+	"mobile_agents_timeline_chat_messages_thought": "Pensamento",
+	"mobile_agents_timeline_recap_card_more": "+{value} mais",
+	"mobile_agents_timeline_recap_card_recap": "Resumo",
+	"mobile_agents_timeline_recap_commands": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum comando",
+				"countExact=*, countPlural=one": "{count} comando",
+				"countExact=*, countPlural=*": "{count} comandos"
+			}
+		}
+	],
+	"mobile_agents_timeline_recap_files_changed": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum arquivo alterado",
+				"countExact=*, countPlural=one": "{count} arquivo alterado",
+				"countExact=*, countPlural=*": "{count} arquivos alterados"
+			}
+		}
+	],
+	"mobile_agents_timeline_recap_subagents_done": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum subagente concluído",
+				"countExact=*, countPlural=one": "{count} subagente concluído",
+				"countExact=*, countPlural=*": "{count} subagentes concluídos"
+			}
+		}
+	],
+	"mobile_agents_timeline_steps": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum passo",
+				"countExact=*, countPlural=one": "{count} passo",
+				"countExact=*, countPlural=*": "{count} passos"
+			}
+		}
+	],
+	"mobile_agents_timeline_subagent_done": "concluído",
+	"mobile_agents_timeline_subagent_running": "em execução",
+	"mobile_agents_timeline_subagents_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum subagente",
+				"countExact=*, countPlural=one": "{count} subagente",
+				"countExact=*, countPlural=*": "{count} subagentes"
+			}
+		}
+	],
+	"mobile_agents_timeline_timeline_notices_advisor": "Consultor · {severity}",
+	"mobile_agents_timeline_timeline_notices_context_compacted": "contexto compactado",
+	"mobile_agents_timeline_timeline_notices_message_from": "Mensagem de {sender}",
+	"mobile_agents_timeline_timeline_notices_message_from_parent": "Mensagem de {sender} (origem)",
+	"mobile_agents_timeline_tool_cards_failed": "{errors} com falha"
+}

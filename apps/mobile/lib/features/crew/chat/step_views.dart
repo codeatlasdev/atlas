@@ -222,12 +222,14 @@ class _StepList extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: Text(
-              '· ${stepPhrase(step.text)}',
+              '· ${stepPhrase(context.l10n, step.text)}',
               style: Theme.of(context).textTheme.bodySmall!.copyWith(
                 color: c.muted,
                 fontFamily: 'Menlo',
                 fontFamilyFallback: const [
+                  // i18n-ignore: a font family name
                   'SF Mono',
+                  // i18n-ignore: font family name
                   'RobotoMono',
                   'monospace',
                 ],

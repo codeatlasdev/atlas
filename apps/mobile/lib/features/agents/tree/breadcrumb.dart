@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/tree/strip_decoration.dart';
 
 /// `Main › Scout › Deep`, always on screen while a subagent is focused: every crumb but the
@@ -28,7 +29,9 @@ class Breadcrumb extends StatelessWidget {
               if (i > 0) Icon(Icons.chevron_right, size: 16, color: c.faint),
               _Crumb(
                 key: ValueKey('crumb-${path[i].id}'),
-                label: path[i].isRoot ? 'Main' : path[i].label,
+                label: path[i].isRoot
+                    ? context.l10n.mobile_app_main_2
+                    : path[i].label,
                 current: i == path.length - 1,
                 home: path[i].isRoot,
                 onTap: i == path.length - 1 ? null : () => onTap(path[i].id),

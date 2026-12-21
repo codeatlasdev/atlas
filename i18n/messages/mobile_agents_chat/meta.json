@@ -1,0 +1,22 @@
+{
+	"mobile_agents_chat_chat_app_bar_subagent": "Subtitle of a subagent's chat: its agent's name, then that it is a subagent",
+	"mobile_agents_chat_chat_composer_agent_asked_something_its": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_agent_cannot_take_message": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_answer_request_above_first": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_commands": "Tooltip in chat_composer",
+	"mobile_agents_chat_chat_composer_message_main_about": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_send_message": "Tooltip in chat_composer",
+	"mobile_agents_chat_chat_composer_steer": "Tooltip in chat_composer",
+	"mobile_agents_chat_chat_composer_steer_agent": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_steer_main_about": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_chat_composer_working_tap_stop_interrupt": "Text returned or tabled in chat_composer",
+	"mobile_agents_chat_command_sheet_compact_context": "Text returned or tabled in command_sheet",
+	"mobile_agents_chat_command_sheet_export_session": "Text returned or tabled in command_sheet",
+	"mobile_agents_chat_command_sheet_set_goal_agent": "Text returned or tabled in command_sheet",
+	"mobile_agents_chat_command_sheet_start_new_session": "Text returned or tabled in command_sheet",
+	"mobile_agents_chat_open_agent_terminal_agent_has_no_open": "Text returned or tabled in open_agent_terminal",
+	"mobile_agents_chat_open_agent_terminal_could_not_list": "Shown when the computer cannot list its terminals",
+	"mobile_agents_chat_thread_list_nothing_here_yet": "Title in thread_list",
+	"mobile_agents_chat_thread_list_older_messages_not_shown": "Text in thread_list",
+	"mobile_agents_chat_thread_list_what_agent_does_shows": "Message in thread_list"
+}

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/inbox/inbox_providers.dart';
 
 /// The most urgent thing, front and centre, with one obvious action.
@@ -19,28 +20,32 @@ class AttentionHero extends StatelessWidget {
         Icons.front_hand_rounded,
         '${status.agent} · ${project.name}',
         status.state == 'blocked'
-            ? 'Waiting for your approval'
-            : 'Asked you something',
+            ? context.l10n.mobile_inbox_attention_cards_waiting_approval
+            : context.l10n.mobile_inbox_attention_cards_asked_something,
         status.lastMessage ?? status.prompt,
-        status.state == 'blocked' ? 'Review' : 'Answer',
+        status.state == 'blocked'
+            ? context.l10n.mobile_inbox_attention_cards_review
+            : context.l10n.mobile_inbox_attention_cards_answer,
       ),
       ServiceAttention(:final project, :final service) => (
         c.error,
         Icons.error_outline_rounded,
         project.name,
-        '${service.name} stopped working',
-        'Open the project to see its logs and restart it.',
-        'View',
+        context.l10n.mobile_inbox_attention_cards_stopped_working(service.name),
+        context.l10n.mobile_inbox_attention_cards_open_project_see_its,
+        context.l10n.mobile_inbox_attention_cards_view,
       ),
       CrewmateAttention(:final crewmate) => (
         c.warning,
         Icons.front_hand_rounded,
-        'Crew · ${crewmate.name}',
+        context.l10n.mobile_inbox_attention_cards_crew(crewmate.name),
         crewmate.pendingApproval != null
-            ? 'Waiting for your approval'
-            : 'Needs you',
+            ? context.l10n.mobile_inbox_attention_cards_waiting_approval
+            : context.l10n.mobile_crew_run_needs_you,
         crewmate.last?.text,
-        crewmate.pendingApproval != null ? 'Review' : 'Open',
+        crewmate.pendingApproval != null
+            ? context.l10n.mobile_inbox_attention_cards_review
+            : context.l10n.common_action_open,
       ),
     };
     return Semantics(
@@ -120,15 +125,21 @@ class AttentionMore extends StatelessWidget {
     final (color, text) = switch (item) {
       AgentAttention(:final project, :final status) => (
         c.warning,
-        '${status.agent} needs you · ${project.name}',
+        context.l10n.mobile_inbox_attention_cards_needs(
+          status.agent,
+          project.name,
+        ),
       ),
       CrewmateAttention(:final crewmate) => (
         c.warning,
-        '${crewmate.name} needs you · Crew',
+        context.l10n.mobile_inbox_attention_cards_needs_crew(crewmate.name),
       ),
       ServiceAttention(:final project, :final service) => (
         c.error,
-        '${service.name} failed · ${project.name}',
+        context.l10n.mobile_inbox_attention_cards_failed(
+          service.name,
+          project.name,
+        ),
       ),
     };
     return Padding(

@@ -8,18 +8,27 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 
 enum AutomationKind {
-  schedule('Schedule'),
-  interval('Interval'),
-  github('GitHub'),
-  file('File'),
-  crewmate('After another crewmate'),
-  service('Service');
+  schedule,
+  interval,
+  github,
+  file,
+  crewmate,
+  service;
 
-  const AutomationKind(this.label);
-  final String label;
+  String labelIn(AppLocalizations l) => switch (this) {
+    schedule => l.mobile_crew_automations_automation_draft_schedule,
+    interval => l.mobile_crew_automations_automation_draft_interval,
+    // i18n-ignore: a product name
+    github => 'GitHub',
+    file => l.mobile_crew_automations_automation_draft_file,
+    crewmate =>
+      l.mobile_crew_automations_automation_draft_after_another_crewmate,
+    service => l.mobile_crew_automations_automation_draft_service,
+  };
 
   static AutomationKind of(TriggerKind k) => switch (k) {
     ScheduleTrigger() => AutomationKind.schedule,

@@ -1,0 +1,19 @@
+{
+  "pt-BR": {
+    "mobile_agents_timeline_chat_messages_thought": "02bf582eb1a7",
+    "mobile_agents_timeline_recap_card_more": "f04d1b64dbf8",
+    "mobile_agents_timeline_recap_card_recap": "0024a6b29c62",
+    "mobile_agents_timeline_recap_commands": "f365c04de5c9",
+    "mobile_agents_timeline_recap_files_changed": "488f7ab19ce9",
+    "mobile_agents_timeline_recap_subagents_done": "3fb576c85b00",
+    "mobile_agents_timeline_steps": "c6f73bfa27ab",
+    "mobile_agents_timeline_subagent_done": "58bf5b5478e5",
+    "mobile_agents_timeline_subagent_running": "79d116a0c160",
+    "mobile_agents_timeline_subagents_count": "206ca7ff5334",
+    "mobile_agents_timeline_timeline_notices_advisor": "91dd6b216d91",
+    "mobile_agents_timeline_timeline_notices_context_compacted": "b5a512f1b086",
+    "mobile_agents_timeline_timeline_notices_message_from": "33135dd7be8f",
+    "mobile_agents_timeline_timeline_notices_message_from_parent": "a3b1a13e39b2",
+    "mobile_agents_timeline_tool_cards_failed": "3cf08361300a"
+  }
+}

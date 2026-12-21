@@ -341,6 +341,7 @@ class _AtlasMobileAppState extends ConsumerState<AtlasMobileApp> {
     // Registers the FCM token (and its relay grant) with the connected computers.
     ref.watch(pushRegistrationProvider);
     return MaterialApp.router(
+      // i18n-ignore: product or engine name
       title: 'Atlas',
       debugShowCheckedModeBanner: false,
       theme: atlasTheme(),

@@ -20,6 +20,9 @@ import 'package:atlas_mobile/features/agents/timeline/timeline_block.dart';
 import 'package:atlas_mobile/features/agents/timeline/timeline_notices.dart';
 import 'package:atlas_mobile/features/agents/tree/jobs_strip.dart';
 import 'package:atlas_mobile/features/agents/tree/todo_card.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 /// The real hostd output: an omp session with Scout (running, spawned Deep), Fixer (failed).
 AgentTree _tree() => AgentTree.fromJson(
@@ -586,16 +589,16 @@ void main() {
       'history title, status title, first prompt, hook prompt, agent name',
       () {
         expect(
-          agentTitle(st(title: 'Status'), historyTitle: 'From hostd'),
+          agentTitle(_l, st(title: 'Status'), historyTitle: 'From hostd'),
           'From hostd',
         );
-        expect(agentTitle(st(title: 'Status')), 'Status');
+        expect(agentTitle(_l, st(title: 'Status')), 'Status');
         expect(
-          agentTitle(st(), firstPrompt: 'Corrige o sheet\nmais'),
+          agentTitle(_l, st(), firstPrompt: 'Corrige o sheet\nmais'),
           'Corrige o sheet mais',
         );
-        expect(agentTitle(st(prompt: 'from the hook')), 'from the hook');
-        expect(agentTitle(st()), 'omp');
+        expect(agentTitle(_l, st(prompt: 'from the hook')), 'from the hook');
+        expect(agentTitle(_l, st()), 'omp');
       },
     );
 
@@ -618,11 +621,11 @@ void main() {
       expect(windowText(1000000), '1M');
       expect(windowText(1500000), '1.5M');
       expect(windowText(812), '812');
-      expect(agoText(0), '');
-      expect(agoText(10000, nowMs: 12000), 'just now');
-      expect(agoText(10000, nowMs: 40000), '30s ago');
-      expect(agoText(0 + 1, nowMs: 5 * 60 * 1000 + 1), '5m ago');
-      expect(agoText(100, nowMs: 50), '', reason: 'never in the future');
+      expect(agoText(_l, 0), '');
+      expect(agoText(_l, 10000, nowMs: 12000), 'just now');
+      expect(agoText(_l, 10000, nowMs: 40000), '30s ago');
+      expect(agoText(_l, 0 + 1, nowMs: 5 * 60 * 1000 + 1), '5m ago');
+      expect(agoText(_l, 100, nowMs: 50), '', reason: 'never in the future');
       expect(clockText(0), '');
       expect(
         clockText(DateTime(2026, 1, 2, 3, 4, 5).millisecondsSinceEpoch),
@@ -631,7 +634,7 @@ void main() {
     });
 
     test('totals add the figures that exist and skip the rest', () {
-      expect(HubTotals.of(const []).line, '');
+      expect(HubTotals.of(const []).line(_l), '');
       final t = HubTotals.of(const [
         AgentNode(
           id: 'a',
@@ -644,7 +647,7 @@ void main() {
         ),
         AgentNode(id: 'b', status: 'done', cost: .25, requests: 1, tokens: 500),
       ]);
-      expect(t.line, r'$0.75 · 1m 1s active · 3 req · 3 tools · 2.0k tok');
+      expect(t.line(_l), r'$0.75 · 1m 1s active · 3 req · 3 tools · 2.0k tok');
     });
   });
 }

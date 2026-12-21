@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/storage/mac_storage.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// State for the pairing flow.
 enum PairStatus { idle, connecting, success, error }
@@ -169,8 +170,10 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     if (!mounted || _scanned) return;
     if (text == null || !text.startsWith('atlas-mobile://pair')) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Copy the atlas-mobile://pair link first.'),
+        SnackBar(
+          content: Text(
+            context.l10n.mobile_pairing_pair_screen_copy_atlas_mobile_pair,
+          ),
         ),
       );
       return;
@@ -202,7 +205,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
         backgroundColor: live ? Colors.black : null,
         extendBodyBehindAppBar: live,
         appBar: AppBar(
-          title: const Text('Pair a computer'),
+          title: Text(context.l10n.mobile_pairing_pair_screen_pair_computer),
           backgroundColor: live ? Colors.transparent : null,
           foregroundColor: live ? Colors.white : null,
           actions: [
@@ -214,7 +217,7 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                     ? TextButton.styleFrom(foregroundColor: Colors.white)
                     : null,
                 icon: const Icon(Icons.content_paste_rounded, size: 18),
-                label: const Text('Paste link'),
+                label: Text(context.l10n.mobile_pairing_pair_screen_paste_link),
                 onPressed: _paste,
               ),
           ],
@@ -245,7 +248,9 @@ class _PairScreenState extends ConsumerState<PairScreen> {
                       key: const ValueKey('camera-explain'),
                       child: PermissionExplainer(
                         permission: AtlasPermission.camera,
-                        why: 'Atlas reads the QR code on your computer to pair with it.',
+                        why: context
+                            .l10n
+                            .mobile_pairing_pair_screen_atlas_reads_qr_code,
                         onContinue: _allowCamera,
                         onNotNow: () => setState(() => _declined = true),
                       ),
@@ -261,28 +266,44 @@ class _PairScreenState extends ConsumerState<PairScreen> {
             PairStatus.success => EmptyState(
               key: const ValueKey('ok'),
               icon: _Burst(color: c.success),
-              title: 'Paired',
-              message: 'This phone can now reach your computer from anywhere, while it is awake.',
-              action: FilledButton(onPressed: _done, child: const Text('Open')),
+              title: context.l10n.mobile_pairing_pair_screen_paired,
+              message:
+                  context.l10n.mobile_pairing_pair_screen_phone_can_now_reach,
+              action: FilledButton(
+                onPressed: _done,
+                child: Text(context.l10n.common_action_open),
+              ),
             ),
             PairStatus.error => EmptyState(
               key: const ValueKey('err'),
               icon: Icon(Icons.link_off_rounded, size: 56, color: c.error),
-              title: 'Could not pair',
-              message: st.error ?? 'Unknown error',
+              title: context.l10n.mobile_pairing_pair_screen_could_not_pair,
+              message:
+                  st.error ??
+                  context.l10n.mobile_pairing_pair_screen_unknown_error,
               action: Column(
                 children: [
                   FilledButton(
                     onPressed: _retry,
-                    child: const Text('Scan again'),
+                    child: Text(
+                      context.l10n.mobile_pairing_pair_screen_scan_again,
+                    ),
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copy error'),
+                    label: Text(
+                      context.l10n.mobile_pairing_pair_screen_copy_error,
+                    ),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: st.error ?? ''));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Error copied')),
+                        SnackBar(
+                          content: Text(
+                            context
+                                .l10n
+                                .mobile_pairing_pair_screen_error_copied,
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -337,12 +358,14 @@ class _CameraOff extends StatelessWidget {
         extra: [
           OutlinedButton.icon(
             icon: const Icon(Icons.content_paste_rounded, size: 18),
-            label: const Text('Paste link'),
+            label: Text(context.l10n.mobile_pairing_pair_screen_paste_link),
             onPressed: onPaste,
           ),
           TextButton(
             onPressed: onDemo,
-            child: const Text('No computer at hand? Explore a demo'),
+            child: Text(
+              context.l10n.mobile_pairing_pair_screen_no_computer_at_hand,
+            ),
           ),
         ],
       ),
@@ -372,27 +395,32 @@ class _CameraNeeded extends StatelessWidget {
         Icon(Icons.qr_code_scanner_rounded, size: 48, color: c.muted),
         const SizedBox(height: Space.lg),
         Text(
-          'The camera scans the pairing code',
+          context.l10n.mobile_pairing_pair_screen_camera_scans_pairing_code,
           style: t.titleMedium,
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: Space.sm),
         Text(
-          'Allow it, or paste the link printed under the QR code on your computer.',
+          context.l10n.mobile_pairing_pair_screen_allow_paste_link_printed,
           style: t.bodyLarge!.copyWith(color: c.muted, height: 1.4),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: Space.xl),
-        FilledButton(onPressed: onAllow, child: const Text('Allow camera')),
+        FilledButton(
+          onPressed: onAllow,
+          child: Text(context.l10n.mobile_pairing_pair_screen_allow_camera),
+        ),
         const SizedBox(height: Space.xs),
         OutlinedButton.icon(
           icon: const Icon(Icons.content_paste_rounded, size: 18),
-          label: const Text('Paste link'),
+          label: Text(context.l10n.mobile_pairing_pair_screen_paste_link),
           onPressed: onPaste,
         ),
         TextButton(
           onPressed: onDemo,
-          child: const Text('No computer at hand? Explore a demo'),
+          child: Text(
+            context.l10n.mobile_pairing_pair_screen_no_computer_at_hand,
+          ),
         ),
       ],
     );
@@ -418,15 +446,14 @@ class _LocalNetworkHint extends ConsumerWidget {
       child: Column(
         children: [
           Text(
-            'If you chose Don\'t Allow for Local Network, pairing still works through the relay. '
-            'To connect straight over Wi-Fi, allow it in Settings.',
+            context.l10n.mobile_pairing_pair_screen_if_chose_don_t,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: c.muted, height: 1.4),
           ),
           TextButton(
             onPressed: ref.read(permissionsProvider).openSettings,
-            child: const Text('Open Settings'),
+            child: Text(context.l10n.mobile_app_open_settings),
           ),
         ],
       ),
@@ -497,7 +524,9 @@ class _ScannerState extends ConsumerState<_Scanner> {
                   borderRadius: BorderRadius.circular(Space.radius),
                 ),
                 child: Text(
-                  'On your computer: Atlas Desktop → Settings → Mobile → Pair a phone',
+                  context
+                      .l10n
+                      .mobile_pairing_pair_screen_computer_atlas_desktop,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyLarge!
                       .copyWith(color: Colors.white, height: 1.4),
@@ -509,7 +538,9 @@ class _ScannerState extends ConsumerState<_Scanner> {
               TextButton(
                 style: TextButton.styleFrom(foregroundColor: Colors.white70),
                 onPressed: widget.onDemo,
-                child: const Text('No computer at hand? Explore a demo'),
+                child: Text(
+                  context.l10n.mobile_pairing_pair_screen_no_computer_at_hand,
+                ),
               ),
             ],
           ),

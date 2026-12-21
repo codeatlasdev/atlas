@@ -6,6 +6,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/home/home_screen.dart'
     show friendlyDeviceName;
 
@@ -35,12 +36,12 @@ class HomeHeader extends ConsumerWidget {
     final (label, color) =
         status ??
         (conn.value != null
-            ? ('Connected', c.success)
+            ? (context.l10n.mobile_home_header_connected, c.success)
             : conn.isLoading
-            ? ('Connecting…', c.warning)
+            ? (context.l10n.mobile_home_header_connecting, c.warning)
             : mismatch != null
-            ? ('Needs an update', c.warning)
-            : ('Unreachable', c.muted));
+            ? (context.l10n.mobile_home_header_needs_update, c.warning)
+            : (context.l10n.mobile_home_header_unreachable, c.muted));
     final name = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -75,7 +76,7 @@ class HomeHeader extends ConsumerWidget {
                 else
                   PopupMenuButton<MacDevice>(
                     onSelected: onSwitch,
-                    tooltip: 'Switch computer',
+                    tooltip: context.l10n.mobile_home_header_switch_computer,
                     constraints: const BoxConstraints(minHeight: 48),
                     itemBuilder: (_) => [
                       for (final d in others)

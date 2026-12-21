@@ -16,6 +16,8 @@ import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
+final _l = lookupAppLocalizations(const Locale('en'));
+
 Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
@@ -324,7 +326,7 @@ void main() {
   group('the audit of a decision and of a switch — real entries', () {
     test('a decision names the tool, who answered and how', () {
       final e = AuditEntry.fromJson(_modes('audit_approval_decision'));
-      expect(e.summary, 'Allowed Write (by the owner (desktop))');
+      expect(e.summaryIn(_l), 'Allowed Write (by the owner (desktop))');
       expect(e.summaryIn(_pt), 'Permitido: Write (pelo dono (desktop))');
     });
 
@@ -338,19 +340,19 @@ void main() {
         ...extra,
       });
       expect(
-        decision({'source': 'mode'}).summary,
+        decision({'source': 'mode'}).summaryIn(_l),
         'Allowed Bash (by the mode)',
       );
       expect(
-        decision({'source': 'grant'}).summary,
+        decision({'source': 'grant'}).summaryIn(_l),
         'Allowed Bash (by a task grant)',
       );
       expect(
-        decision({'source': 'rail', 'decision': 'deny'}).summary,
+        decision({'source': 'rail', 'decision': 'deny'}).summaryIn(_l),
         'Denied Bash (held, nobody could answer)',
       );
       expect(
-        decision({'source': 'timeout', 'decision': 'deny'}).summary,
+        decision({'source': 'timeout', 'decision': 'deny'}).summaryIn(_l),
         'Timed out Bash (nobody answered)',
       );
     });
@@ -358,7 +360,7 @@ void main() {
     test('a mode change names both modes and who switched', () {
       final e = AuditEntry.fromJson(_modes('audit_approval_mode_changed'));
       expect(
-        e.summary,
+        e.summaryIn(_l),
         'Mode changed from Accept edits to Bypass (answered by desktop)',
       );
       expect(

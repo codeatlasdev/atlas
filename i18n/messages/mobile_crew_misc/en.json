@@ -1,0 +1,78 @@
+{
+	"mobile_crew_misc_crew_text_date_time": "{date}, {time}",
+	"mobile_crew_misc_crew_text_days_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count}d",
+				"countPlural=*": "{count}d"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_hours_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count}h",
+				"countPlural=*": "{count}h"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_minutes_short": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count}m",
+				"countPlural=*": "{count}m"
+			}
+		}
+	],
+	"mobile_crew_misc_crew_text_now": "now",
+	"mobile_crew_misc_crew_text_today": "Today, {date}",
+	"mobile_crew_misc_crew_text_weekday_time": "{weekday} {time}",
+	"mobile_crew_misc_crew_text_yesterday": "Yesterday {hm}",
+	"mobile_crew_misc_crew_text_yesterday_2": "Yesterday, {date}",
+	"mobile_crew_misc_crew_text_yesterday_word": "yesterday",
+	"mobile_crew_misc_github_device_login_failed_start_login": "Failed to start login",
+	"mobile_crew_misc_steps_almost_there": "Almost there",
+	"mobile_crew_misc_steps_building": "Building",
+	"mobile_crew_misc_steps_checking_git": "Checking git",
+	"mobile_crew_misc_steps_editing": "Editing",
+	"mobile_crew_misc_steps_editing_file": "Editing {name}",
+	"mobile_crew_misc_steps_figuring_out": "Figuring it out",
+	"mobile_crew_misc_steps_installing_dependencies": "Installing dependencies",
+	"mobile_crew_misc_steps_looking_around": "Looking around",
+	"mobile_crew_misc_steps_looking_files": "Looking for files",
+	"mobile_crew_misc_steps_planning": "Planning",
+	"mobile_crew_misc_steps_reading": "Reading",
+	"mobile_crew_misc_steps_reading_file": "Reading {name}",
+	"mobile_crew_misc_steps_running_command": "Running a command",
+	"mobile_crew_misc_steps_running_program": "Running {program}",
+	"mobile_crew_misc_steps_running_tests": "Running the tests",
+	"mobile_crew_misc_steps_searching": "Searching",
+	"mobile_crew_misc_steps_searching_for": "Searching for \"{query}\"",
+	"mobile_crew_misc_steps_thinking": "Thinking",
+	"mobile_crew_misc_steps_using": "Using {name}",
+	"mobile_crew_misc_steps_working_github": "Working on GitHub",
+	"mobile_crew_misc_steps_working_word": "Working",
+	"mobile_crew_misc_steps_writing": "Writing",
+	"mobile_crew_misc_steps_writing_file": "Writing {name}"
+}

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_loop.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/tree/node_ring.dart';
@@ -61,16 +62,17 @@ class _NowStripState extends State<NowStrip>
     final n = widget.node;
     final running = n.running;
     final text = running
-        ? (n.now ?? 'Thinking…')
+        ? (n.now ?? context.l10n.mobile_agents_tree_thinking)
         : switch (n.status) {
-            'completed' => 'Finished',
-            'failed' => 'Failed',
-            'aborted' => 'Stopped',
-            'pending' => 'Waiting to start',
-            _ => 'Idle',
+            'completed' => context.l10n.mobile_agents_tree_now_strip_finished,
+            'failed' => context.l10n.mobile_crew_run_tool_failed,
+            'aborted' => context.l10n.mobile_agents_tree_now_strip_stopped,
+            'pending' =>
+              context.l10n.mobile_agents_tree_now_strip_waiting_start,
+            _ => context.l10n.mobile_crew_org_state_idle,
           };
     final dur = running ? elapsed(widget.since) : durationText(n.durationMs);
-    final stats = statsLine(n);
+    final stats = statsLine(context.l10n, n);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(

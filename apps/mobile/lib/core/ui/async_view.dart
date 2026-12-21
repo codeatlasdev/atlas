@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/computer_state.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// Renders [value] in the app's one set of states:
@@ -32,7 +33,7 @@ class AsyncView<T> extends ConsumerWidget {
     this.loading,
     this.onRetry,
     this.isEmpty,
-    this.emptyTitle = 'Nothing here',
+    this.emptyTitle,
     this.emptyMessage = '',
     this.emptyIcon,
     this.emptyAction,
@@ -53,7 +54,9 @@ class AsyncView<T> extends ConsumerWidget {
 
   /// Whether the loaded data is "nothing": shows the empty state instead of [data].
   final bool Function(T data)? isEmpty;
-  final String emptyTitle;
+
+  /// Null says "Nothing here".
+  final String? emptyTitle;
   final String emptyMessage;
   final Widget? emptyIcon;
   final Widget? emptyAction;
@@ -71,8 +74,9 @@ class AsyncView<T> extends ConsumerWidget {
         ),
         _ => ProblemView(
           problem: Problem.of(
+            context.l10n,
             e,
-            doing: _doing(errorTitle),
+            doing: _doing(context.l10n, errorTitle),
             computer: switch (e) {
               DeviceUnavailable(:final device) => device.name,
               _ => null,
@@ -84,7 +88,7 @@ class AsyncView<T> extends ConsumerWidget {
       data: (d) => isEmpty?.call(d) == true
           ? EmptyState(
               icon: emptyIcon,
-              title: emptyTitle,
+              title: emptyTitle ?? context.l10n.common_state_empty,
               message: emptyMessage,
               action: emptyAction,
             )
@@ -93,11 +97,17 @@ class AsyncView<T> extends ConsumerWidget {
   }
 }
 
-/// "Couldn't read your inbox" → "read your inbox".
-String _doing(String title) {
-  final t = title.replaceFirst(
-    RegExp(r"^Couldn'?t\s+", caseSensitive: false),
-    '',
-  );
-  return t.isEmpty ? 'do that' : t[0].toLowerCase() + t.substring(1);
+/// "Couldn't read your inbox" → "read your inbox" (what the language's error titles open with is a catalog
+/// message, so the verb phrase comes out in every language).
+String _doing(AppLocalizations l, String title) {
+  var t = title;
+  for (final open in l.mobile_problem_title_prefixes.split('|')) {
+    if (t.toLowerCase().startsWith(open.toLowerCase())) {
+      t = t.substring(open.length);
+      break;
+    }
+  }
+  return t.isEmpty
+      ? l.mobile_problem_do_that
+      : t[0].toLowerCase() + t.substring(1);
 }

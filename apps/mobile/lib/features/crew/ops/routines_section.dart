@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
 
 class RoutinesSection extends StatelessWidget {
@@ -33,7 +34,7 @@ class RoutinesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     return ProfileSection(
-      title: 'Routines',
+      title: context.l10n.mobile_crew_ops_routines_section_routines,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -41,7 +42,10 @@ class RoutinesSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Space.md),
               child: Text(
-                'A routine gives $crewmateName a prompt to run on a cron schedule.',
+                context.l10n
+                    .mobile_crew_ops_routines_section_routine_gives_prompt_run(
+                      crewmateName,
+                    ),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted, height: 1.4),
               ),
@@ -59,7 +63,9 @@ class RoutinesSection extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onAdd,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add routine'),
+            label: Text(
+              context.l10n.mobile_crew_ops_routines_section_add_routine,
+            ),
           ),
         ],
       ),
@@ -114,7 +120,10 @@ class _RoutineRow extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        'Not running: ${routine.invalid}',
+                        context.l10n
+                            .mobile_crew_ops_routines_section_not_running(
+                              routine.invalid!,
+                            ),
                         key: Key('routine-invalid-$index'),
                         style: Theme.of(context).textTheme.bodySmall!
                             .copyWith(color: c.error),
@@ -130,7 +139,8 @@ class _RoutineRow extends StatelessWidget {
             ),
             IconButton(
               key: Key('routine-delete-$index'),
-              tooltip: 'Remove routine',
+              tooltip:
+                  context.l10n.mobile_crew_ops_routines_section_remove_routine,
               icon: Icon(Icons.delete_outline_rounded, color: c.faint),
               onPressed: onDelete,
             ),
@@ -190,12 +200,16 @@ class _RoutineSheetState extends State<_RoutineSheet> {
     final prompt = _prompt.text.trim();
     if (!looksLikeCron(cron)) {
       setState(
-        () => _error = 'A cron has five fields: minute hour day month weekday, like 30 2 * * *.',
+        () => _error =
+            context.l10n.mobile_crew_ops_routines_section_cron_has_five_fields,
       );
       return;
     }
     if (prompt.isEmpty) {
-      setState(() => _error = 'What should it do when the routine fires?');
+      setState(
+        () => _error =
+            context.l10n.mobile_crew_ops_routines_section_what_should_do_when,
+      );
       return;
     }
     setState(() {
@@ -232,7 +246,9 @@ class _RoutineSheetState extends State<_RoutineSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.existing == null ? 'New routine' : 'Edit routine',
+            widget.existing == null
+                ? context.l10n.mobile_crew_ops_routines_section_new_routine
+                : context.l10n.mobile_crew_ops_routines_section_edit_routine,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: Space.md),
@@ -245,8 +261,8 @@ class _RoutineSheetState extends State<_RoutineSheet> {
               fontFamily: monoFamily,
               fontFamilyFallback: monoFallback,
             ),
-            decoration: const InputDecoration(
-              labelText: 'Cron',
+            decoration: InputDecoration(
+              labelText: context.l10n.mobile_crew_ops_routines_section_cron,
               hintText: '30 2 * * *',
             ),
           ),
@@ -256,9 +272,12 @@ class _RoutineSheetState extends State<_RoutineSheet> {
             controller: _prompt,
             maxLines: 3,
             minLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Prompt',
-              hintText: 'What it should do',
+            decoration: InputDecoration(
+              labelText: context
+                  .l10n
+                  .mobile_crew_automations_automation_editor_sheet_prompt,
+              hintText:
+                  context.l10n.mobile_crew_ops_routines_section_what_should_do,
             ),
           ),
           if (_error != null) ...[
@@ -275,12 +294,12 @@ class _RoutineSheetState extends State<_RoutineSheet> {
             children: [
               TextButton(
                 onPressed: _busy ? null : () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
+                child: Text(context.l10n.common_action_cancel),
               ),
               const SizedBox(width: Space.sm),
               FilledButton(
                 onPressed: _busy ? null : _submit,
-                child: const Text('Save'),
+                child: Text(context.l10n.common_action_save),
               ),
             ],
           ),

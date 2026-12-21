@@ -1,0 +1,79 @@
+{
+	"mobile_git_branch_bar_not_pushed": "sem push",
+	"mobile_git_changes_screen_changes": "Alterações",
+	"mobile_git_changes_screen_commit_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nada para fazer commit",
+				"countExact=*, countPlural=one": "Fazer commit de {count} arquivo",
+				"countExact=*, countPlural=*": "Fazer commit de {count} arquivos"
+			}
+		}
+	],
+	"mobile_git_changes_screen_committed": "Commit feito: {sha}",
+	"mobile_git_changes_screen_could_not_read_changes": "Não foi possível ler as alterações",
+	"mobile_git_changes_screen_nothing_commit": "Nada para fazer commit",
+	"mobile_git_changes_screen_open_pull_request": "Abrir um pull request",
+	"mobile_git_changes_screen_push": "Fazer push de {branch}",
+	"mobile_git_changes_screen_push_commits": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nada para fazer push",
+				"countExact=*, countPlural=one": "Fazer push de {count} commit",
+				"countExact=*, countPlural=*": "Fazer push de {count} commits"
+			}
+		}
+	],
+	"mobile_git_changes_screen_pushed": "Push feito: {branch}",
+	"mobile_git_changes_screen_stage": "Fazer stage",
+	"mobile_git_changes_screen_stage_all": "Fazer stage de tudo",
+	"mobile_git_changes_screen_stage_files_commit": "Faça stage de arquivos para o commit",
+	"mobile_git_changes_screen_staged": "Em stage",
+	"mobile_git_changes_screen_unstage": "Desfazer stage",
+	"mobile_git_changes_screen_working_tree_clean": "A árvore de trabalho está limpa.",
+	"mobile_git_changes_tile_review_changes": "Revisar alterações",
+	"mobile_git_commit_sheet_commit": "Fazer commit",
+	"mobile_git_commit_sheet_subject_blank_line_then": "Assunto, linha em branco e depois o porquê",
+	"mobile_git_commit_sheet_write_ai": "Escrever com IA",
+	"mobile_git_commit_sheet_writing": "Escrevendo…",
+	"mobile_git_diff_panel_no_text_changes_show": "Nenhuma alteração de texto para mostrar (binário ou vazio).",
+	"mobile_git_pr_sheet_description": "Descrição",
+	"mobile_git_pr_sheet_open_pull_request": "Abrir pull request",
+	"mobile_git_pr_sheet_pull_request_from": "Pull request de {branch}",
+	"mobile_git_sheets_commit_sheet_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum arquivo em stage",
+				"countExact=*, countPlural=one": "Fazer commit de {count} arquivo em stage",
+				"countExact=*, countPlural=*": "Fazer commit de {count} arquivos em stage"
+			}
+		}
+	]
+}

@@ -1,0 +1,22 @@
+{
+	"mobile_terminal_feed_block_copied": "Bloco copiado",
+	"mobile_terminal_feed_copy_block": "Copiar bloco",
+	"mobile_terminal_feed_full_screen_app_live": "App em tela cheia · visão ao vivo",
+	"mobile_terminal_feed_nothing_terminal_yet": "Nada neste terminal ainda",
+	"mobile_terminal_feed_output": "Saída",
+	"mobile_terminal_feed_show_more_lines": "Mostrar mais {value} linhas",
+	"mobile_terminal_line_input_send_line": "Enviar linha",
+	"mobile_terminal_line_input_type_then_return": "Digite e pressione return",
+	"mobile_terminal_new_terminal_add_project_atlas_first": "Adicione um projeto no Atlas primeiro.",
+	"mobile_terminal_new_terminal_new_terminal": "Novo terminal em",
+	"mobile_terminal_screen_could_not_attach": "não foi possível conectar",
+	"mobile_terminal_screen_could_not_check": "Não foi possível confirmar que é você: {e}",
+	"mobile_terminal_screen_error": "erro",
+	"mobile_terminal_screen_may_not_type": "Este celular não pode digitar em terminais. Permita no seu computador (Dispositivos).",
+	"mobile_terminal_screen_process_exited": "O processo terminou",
+	"mobile_terminal_screen_readable_view": "Visão legível",
+	"mobile_terminal_screen_stop_typing": "Parar de digitar",
+	"mobile_terminal_screen_tap_type": "Toque para digitar",
+	"mobile_terminal_screen_type_into_terminal_mac": "Digite neste terminal no seu computador",
+	"mobile_terminal_screen_whole_screen": "Tela inteira"
+}

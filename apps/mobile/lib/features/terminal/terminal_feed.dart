@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// One styled run of text inside a line.
 typedef FeedRun = ({String text, Color? color, bool bold, bool faint});
@@ -177,7 +178,7 @@ class _TerminalFeedState extends State<TerminalFeed> {
     if (_blocks.isEmpty) {
       return Center(
         child: Text(
-          'Nothing on this terminal yet',
+          context.l10n.mobile_terminal_feed_nothing_terminal_yet,
           style: TextStyle(color: AtlasColors.of(context).muted),
         ),
       );
@@ -264,7 +265,11 @@ class _BlockCardState extends State<_BlockCard> {
         : b.lines.sublist(0, _fold);
     final more = TextButton(
       onPressed: () => setState(() => _open = true),
-      child: Text('Show ${b.lines.length - _fold} more lines'),
+      child: Text(
+        context.l10n.mobile_terminal_feed_show_more_lines(
+          b.lines.length - _fold,
+        ),
+      ),
     );
     void copy() {
       Clipboard.setData(
@@ -276,15 +281,16 @@ class _BlockCardState extends State<_BlockCard> {
         ),
       );
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Block copied')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.mobile_terminal_feed_block_copied)),
+      );
     }
 
     // Long-press belongs to text selection (SelectableText), so copying the
     // whole block is a visible button instead.
     final copyBtn = IconButton(
       icon: const Icon(Icons.copy_rounded, size: 16),
-      tooltip: 'Copy block',
+      tooltip: context.l10n.mobile_terminal_feed_copy_block,
       color: c.faint,
       onPressed: copy,
     );
@@ -313,7 +319,11 @@ class _BlockCardState extends State<_BlockCard> {
                     child: b.command != null
                         ? Text.rich(_span(b.command!, size: 14))
                         : Text(
-                            b.screen ? 'Full-screen app · live view' : 'Output',
+                            b.screen
+                                ? context
+                                      .l10n
+                                      .mobile_terminal_feed_full_screen_app_live
+                                : context.l10n.mobile_terminal_feed_output,
                             style: Theme.of(context).textTheme.labelSmall!
                                 .copyWith(color: c.muted),
                           ),

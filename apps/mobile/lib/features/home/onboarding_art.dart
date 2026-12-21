@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 
 /// A looping clock for an illustration; still (at [still]) under reduced motion.
@@ -98,6 +99,7 @@ class _SecureLinkArtState extends State<SecureLinkArt>
                     children: [
                       Icon(Icons.cloud_outlined, color: c.muted, size: 26),
                       Text(
+                        // i18n-ignore: illustration of an English terminal session
                         'relay',
                         style: Theme.of(context).textTheme.labelSmall!
                             .copyWith(color: c.muted),
@@ -265,7 +267,7 @@ class _AgentStoryArtState extends State<AgentStoryArt>
             : 3; // done
         final press = _seg(t, .44, .5) * (1 - _seg(t, .5, .55));
         final (label, color) = switch (stage) {
-          1 => ('needs you', c.warning),
+          1 => (context.l10n.mobile_crew_run_needs_you, c.warning),
           3 => ('done', c.success),
           _ => ('working', c.accent),
         };
@@ -291,11 +293,13 @@ class _AgentStoryArtState extends State<AgentStoryArt>
                     _Pulse(color: color, on: stage != 3, t: t),
                     const SizedBox(width: Space.sm),
                     const Text(
+                      // i18n-ignore: illustration of an English terminal session
                       'claude',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                     Expanded(
                       child: Text(
+                        // i18n-ignore: illustration of an English terminal session
                         '  · orbit-shop',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -337,12 +341,14 @@ class _AgentStoryArtState extends State<AgentStoryArt>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
+                            // i18n-ignore: illustration of an English terminal session
                             'Wants to run',
                             style: Theme.of(context).textTheme.bodySmall!
                                 .copyWith(color: c.muted),
                           ),
                           const SizedBox(height: Space.xs),
                           Text(
+                            // i18n-ignore: illustration of an English terminal session
                             'bun run db:migrate',
                             style: Theme.of(context).textTheme.bodyMedium!
                                 .copyWith(
@@ -355,11 +361,19 @@ class _AgentStoryArtState extends State<AgentStoryArt>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              _FakeButton('Deny', filled: false, c: c),
+                              _FakeButton(
+                                context.l10n.mobile_crew_approval_deny,
+                                filled: false,
+                                c: c,
+                              ),
                               const SizedBox(width: Space.sm),
                               Transform.scale(
                                 scale: 1 - .08 * press,
-                                child: _FakeButton('Allow', filled: true, c: c),
+                                child: _FakeButton(
+                                  context.l10n.mobile_crew_delegation_allow,
+                                  filled: true,
+                                  c: c,
+                                ),
                               ),
                             ],
                           ),
@@ -376,6 +390,7 @@ class _AgentStoryArtState extends State<AgentStoryArt>
                           const SizedBox(width: Space.sm),
                           Expanded(
                             child: Text(
+                              // i18n-ignore: illustration of an English terminal session
                               'Migration applied. 840 ms → 9 ms.',
                               style: Theme.of(context).textTheme.bodyMedium!
                                   .copyWith(color: c.muted),

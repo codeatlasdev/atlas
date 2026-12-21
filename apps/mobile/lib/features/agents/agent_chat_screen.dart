@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/timeline_blocks.dart';
 import 'package:atlas_mobile/core/protocol/timeline_items.dart';
 import 'package:atlas_mobile/core/ui/chat_reader.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/agents/agent_hub_screen.dart';
@@ -232,7 +233,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
   /// What goes to the main agent for [text] typed on the focused agent: its own text on
   /// the main agent, else a line that names the subagent (hostd only reaches the main
   /// agent's terminal, and omp relays it).
-  String _outgoing(String text) => _sub == null ? text : 'Tell $_sub: $text';
+  String _outgoing(String text) => _sub == null
+      ? text
+      : context.l10n.mobile_agents_agent_chat_screen_tell(_sub!, text);
 
   Future<bool> _sendText(String text) async {
     if (text.isEmpty) return false;
@@ -296,7 +299,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     setState(() {
       _stopping = false;
       if (resp['ok'] != true) {
-        _error = resp['error'] as String? ?? 'Could not stop the agent';
+        _error =
+            resp['error'] as String? ??
+            context.l10n.mobile_agents_agent_chat_screen_could_not_stop_agent;
       }
     });
   }
@@ -309,7 +314,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
       await _sendText(cmd);
       return;
     }
-    final text = await askText(context, 'Goal');
+    final text = await askText(
+      context,
+      context.l10n.mobile_agents_agent_chat_screen_goal,
+    );
     if (text == null || text.isEmpty) return;
     await _sendText('$cmd $text');
   }
@@ -340,6 +348,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
     );
     if (resp['ok'] != true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
+        // i18n-ignore: protocol, path or URL text, not prose
         SnackBar(content: Text(resp['error'] as String? ?? 'error')),
       );
     }
@@ -379,7 +388,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
           device: widget.device,
           paneKey: pane,
           initial: all[pane]!,
-          title: agentTitle(all[pane]!),
+          title: agentTitle(context.l10n, all[pane]!),
         ),
       ),
     );

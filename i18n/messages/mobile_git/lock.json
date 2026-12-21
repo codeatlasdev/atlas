@@ -1,0 +1,30 @@
+{
+  "pt-BR": {
+    "mobile_git_branch_bar_not_pushed": "1f7c4f74ea0a",
+    "mobile_git_changes_screen_changes": "16c39df3e6a2",
+    "mobile_git_changes_screen_commit_files": "01aeadd9f046",
+    "mobile_git_changes_screen_committed": "1b43de09237f",
+    "mobile_git_changes_screen_could_not_read_changes": "1adb44a7948d",
+    "mobile_git_changes_screen_nothing_commit": "933dc14ed6a2",
+    "mobile_git_changes_screen_open_pull_request": "459f814564ac",
+    "mobile_git_changes_screen_push": "6db2f2988db2",
+    "mobile_git_changes_screen_push_commits": "26afc271010d",
+    "mobile_git_changes_screen_pushed": "d6b65a6f3af2",
+    "mobile_git_changes_screen_stage": "9ae22a94ad08",
+    "mobile_git_changes_screen_stage_all": "4349bd369e06",
+    "mobile_git_changes_screen_stage_files_commit": "8aca900616d4",
+    "mobile_git_changes_screen_staged": "fef62fe4488a",
+    "mobile_git_changes_screen_unstage": "40e1ce7c7c12",
+    "mobile_git_changes_screen_working_tree_clean": "e04193b8f5b8",
+    "mobile_git_changes_tile_review_changes": "7ec159bc2140",
+    "mobile_git_commit_sheet_commit": "c3e2063798a7",
+    "mobile_git_commit_sheet_subject_blank_line_then": "c12952825a06",
+    "mobile_git_commit_sheet_write_ai": "9d65df32335d",
+    "mobile_git_commit_sheet_writing": "0f846823e30e",
+    "mobile_git_diff_panel_no_text_changes_show": "713a8a1028d3",
+    "mobile_git_pr_sheet_description": "6e0d190c847e",
+    "mobile_git_pr_sheet_open_pull_request": "c629b842f02d",
+    "mobile_git_pr_sheet_pull_request_from": "d8d87a65d26d",
+    "mobile_git_sheets_commit_sheet_title": "1e6dae79944c"
+  }
+}

@@ -3,6 +3,8 @@
 /// hostd's (`crew/approval.rs`); `test/permission_modes_contract_test.dart` reads its real payloads.
 library;
 
+import 'package:atlas_mobile/core/protocol/reply_error.dart';
+
 /// What a crewmate may run without asking. Wire values are hostd's: `ask`, `edits`, `bypass`, `full`.
 enum PermissionMode {
   /// Nothing runs without an answer.
@@ -106,7 +108,7 @@ class HostRefusal implements Exception {
 
   /// The refusal in a failed reply (`{ok: false, error, code?, args?}`).
   factory HostRefusal.fromReply(Map<String, dynamic> reply) => HostRefusal(
-    reply['error'] as String? ?? 'the server refused',
+    replyError(reply),
     code: reply['code'] as String?,
     args: (reply['args'] as Map?)?.cast<String, dynamic>() ?? const {},
   );

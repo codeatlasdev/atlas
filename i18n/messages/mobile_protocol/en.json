@@ -1,0 +1,10 @@
+{
+	"mobile_protocol_agent_tree_failed": "{failed} failed",
+	"mobile_protocol_pty_open_couldn_t_open_terminal": "Couldn't open a terminal: {why}",
+	"mobile_protocol_pty_open_phone_may_not_open": "This phone may not open terminals. Allow it on the computer (Paired phones).",
+	"mobile_protocol_version_run_atlas_update_then": "Run `atlas update` on {deviceName}, then try again (it speaks protocol {hostProto}, this app needs {kMinHostProto}).",
+	"mobile_protocol_version_update_atlas_device": "Update Atlas on {deviceName}",
+	"mobile_protocol_version_update_atlas_device_cmd": "Update Atlas on {deviceName}: `atlas update`",
+	"mobile_protocol_version_update_atlas_mobile": "Update Atlas Mobile",
+	"mobile_protocol_version_update_atlas_mobile_from": "Update Atlas Mobile from the store, then try again ({deviceName} needs protocol {hostProto}, this app speaks {appProto})."
+}

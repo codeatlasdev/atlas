@@ -1,0 +1,33 @@
+{
+	"mobile_agents_agent_chat_screen_could_not_stop_agent": "Text returned or tabled in agent_chat_screen",
+	"mobile_agents_agent_chat_screen_goal": "Text returned or tabled in agent_chat_screen",
+	"mobile_agents_agent_chat_screen_tell": "Text in agent_chat_screen",
+	"mobile_agents_agent_hub_screen_agent_hub": "Text in agent_hub_screen",
+	"mobile_agents_agent_hub_screen_no_agents_match_filter": "Text returned or tabled in agent_hub_screen",
+	"mobile_agents_agent_hub_screen_no_agents_yet": "Text returned or tabled in agent_hub_screen",
+	"mobile_agents_agent_hub_screen_pick_another_filter_see": "Text returned or tabled in agent_hub_screen",
+	"mobile_agents_agent_hub_screen_start_one_from_project": "Text returned or tabled in agent_hub_screen",
+	"mobile_agents_agent_info_asked": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_d_ago": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_done": {
+		"description": "State word of an agent that finished",
+		"distinct": "a state word under an agent's name, not the Done button"
+	},
+	"mobile_agents_agent_info_h_ago": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_idle": "State word of an agent that is idle",
+	"mobile_agents_agent_info_just_now": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_m_ago": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_needs_you": "State word of an agent that is waiting for the person, lowercase under its name",
+	"mobile_agents_agent_info_s_ago": "Text returned or tabled in agent_info",
+	"mobile_agents_agent_info_working": "State word of an agent that is working",
+	"mobile_agents_agent_launcher_could_not_launch_agent": "Text returned or tabled in agent_launcher",
+	"mobile_agents_agent_launcher_could_not_read_agents": "Text returned or tabled in agent_launcher",
+	"mobile_agents_agent_launcher_first_prompt_optional": "Hint of a field in agent_launcher",
+	"mobile_agents_agent_launcher_hooks_off": "Text in agent_launcher",
+	"mobile_agents_agent_launcher_new_agent": "Text in agent_launcher",
+	"mobile_agents_agent_launcher_no_agent_found_computer": "Text in agent_launcher",
+	"mobile_agents_agent_launcher_start_agent": "Text returned or tabled in agent_launcher",
+	"mobile_agents_agent_launcher_starting": "Text returned or tabled in agent_launcher",
+	"mobile_agents_agent_launcher_where": "Text in agent_launcher",
+	"mobile_agents_agent_switcher_agents_computer": "Text in agent_switcher"
+}

@@ -32,7 +32,7 @@ class AutomationsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
     return ProfileSection(
-      title: 'Automations',
+      title: context.l10n.mobile_crew_profile_automations_section_automations,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -40,7 +40,10 @@ class AutomationsSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Space.md),
               child: Text(
-                'Or just ask ${crewmate.name}: "every weekday at 9, review the open PRs".',
+                context.l10n
+                    .mobile_crew_profile_automations_section_just_ask_every_weekday(
+                      crewmate.name,
+                    ),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: c.muted, height: 1.4),
               ),
@@ -58,7 +61,11 @@ class AutomationsSection extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onAdd,
             icon: const Icon(Icons.add, size: 16),
-            label: const Text('Add automation'),
+            label: Text(
+              context
+                  .l10n
+                  .mobile_crew_automations_automation_editor_sheet_add_automation,
+            ),
           ),
         ],
       ),
@@ -88,12 +95,13 @@ class TriggerRow extends StatelessWidget {
     // A kind this build does not know has no editor: it is described, toggled and deleted, never edited.
     final editable = trigger.kind is! UnknownTrigger;
     final desc = describeTrigger(
+      context.l10n,
       trigger.kind,
       tz: trigger.tz,
       unknown: context.l10n.mobile_crew_unknown_update,
     );
     final nextStr = trigger.nextFire != null
-        ? describeNext(trigger.nextFire!, now)
+        ? describeNext(context.l10n, trigger.nextFire!, now)
         : null;
 
     return Dismissible(
@@ -130,7 +138,10 @@ class TriggerRow extends StatelessWidget {
                       if (trigger.invalid != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          'Not running: ${trigger.invalid}',
+                          context.l10n
+                              .mobile_crew_ops_routines_section_not_running(
+                                trigger.invalid!,
+                              ),
                           key: Key('automation-invalid-${trigger.id}'),
                           style: Theme.of(context).textTheme.bodySmall!
                               .copyWith(color: c.error),
@@ -138,7 +149,10 @@ class TriggerRow extends StatelessWidget {
                       ] else if (nextStr != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          'Next: $nextStr',
+                          context.l10n
+                              .mobile_crew_profile_automations_section_next(
+                                nextStr,
+                              ),
                           style: Theme.of(context).textTheme.bodySmall!
                               .copyWith(color: c.muted),
                         ),
@@ -157,7 +171,7 @@ class TriggerRow extends StatelessWidget {
               IconButton(
                 icon: Icon(Icons.edit_outlined, size: 16, color: c.faint),
                 onPressed: onEdit,
-                tooltip: 'Edit',
+                tooltip: context.l10n.common_action_edit,
               ),
           ],
         ),

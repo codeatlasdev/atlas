@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/tree/node_ring.dart';
 
@@ -35,8 +36,8 @@ class HubRow extends StatelessWidget {
     final n = node;
     final parent = n.isRoot ? null : tree.node(n.parent ?? '');
     final meta = hubMeta(n, fallbackAgent);
-    final stats = hubStats(n);
-    final last = hubLastActivity(n);
+    final stats = hubStats(context.l10n, n);
+    final last = hubLastActivity(context.l10n, n);
     return Padding(
       padding: EdgeInsets.only(left: depth * Space.lg, top: Space.sm),
       child: Material(
@@ -62,7 +63,7 @@ class HubRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        n.isRoot ? 'Main' : n.id,
+                        n.isRoot ? context.l10n.mobile_app_main_2 : n.id,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyLarge!
@@ -70,7 +71,7 @@ class HubRow extends StatelessWidget {
                       ),
                       if (showParent && parent != null)
                         Text(
-                          '↳ ${parent.isRoot ? 'Main' : parent.id}',
+                          '↳ ${parent.isRoot ? context.l10n.mobile_app_main_2 : parent.id}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall!
@@ -137,20 +138,20 @@ String hubTask(AgentNode n) {
 }
 
 /// `$0.31 · 4m 2s · 3 req · 12 tools · 48.2k tok`.
-String hubStats(AgentNode n) => [
+String hubStats(AppLocalizations l, AgentNode n) => [
   costText(n.cost),
   if (n.activeMs > 0) durationText(n.activeMs),
-  if (n.requests > 0) '${n.requests} req',
-  if (n.toolCount > 0) '${n.toolCount} tools',
-  if (n.tokens > 0) '${tokensText(n.tokens)} tok',
+  if (n.requests > 0) l.mobile_agents_hub_agent_detail_req(n.requests),
+  if (n.toolCount > 0) l.mobile_agents_tree_tools(n.toolCount),
+  if (n.tokens > 0) l.mobile_agents_hub_agent_detail_tok(tokensText(n.tokens)),
 ].where((s) => s.isNotEmpty).join(' · ');
 
 /// What it did last: the running tool now, else its newest call and how long ago.
-String hubLastActivity(AgentNode n) {
+String hubLastActivity(AppLocalizations l, AgentNode n) {
   if (n.running && n.now != null && n.now!.isNotEmpty) return n.now!;
   if (n.recent.isEmpty) return '';
   final r = n.recent.last;
-  final ago = agoText(r.at);
+  final ago = agoText(l, r.at);
   return [
     if (r.intent.isNotEmpty) r.intent else r.tool,
     if (ago.isNotEmpty) ago,

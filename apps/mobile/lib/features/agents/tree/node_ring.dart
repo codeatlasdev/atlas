@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/agent_tree.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/motion_loop.dart';
 import 'package:atlas_mobile/features/agents/agent_info.dart';
 
@@ -15,20 +16,20 @@ Color nodeColor(AtlasColors c, AgentNode n) => switch (n.status) {
   _ => c.muted,
 };
 
-String nodeStatusLabel(AgentNode n) => switch (n.status) {
-  'running' => 'running',
-  'completed' => 'done',
-  'failed' => 'failed',
-  'aborted' => 'stopped',
-  'idle' => 'idle',
-  _ => 'queued',
+String nodeStatusLabel(AppLocalizations l, AgentNode n) => switch (n.status) {
+  'running' => l.mobile_agents_tree_status_running,
+  'completed' => l.mobile_agents_tree_status_done,
+  'failed' => l.mobile_agents_tree_status_failed,
+  'aborted' => l.mobile_agents_tree_status_stopped,
+  'idle' => l.mobile_agents_tree_status_idle,
+  _ => l.mobile_agents_tree_status_queued,
 };
 
 /// One line of numbers: `48.2k tok · $0.31 · 12 tools`.
-String statsLine(AgentNode n) => [
-  if (n.tokens > 0) '${tokensText(n.tokens)} tok',
+String statsLine(AppLocalizations l, AgentNode n) => [
+  if (n.tokens > 0) l.mobile_agents_hub_agent_detail_tok(tokensText(n.tokens)),
   if (costText(n.cost).isNotEmpty) costText(n.cost),
-  if (n.toolCount > 0) '${n.toolCount} ${n.toolCount == 1 ? 'tool' : 'tools'}',
+  if (n.toolCount > 0) l.mobile_agents_tree_tools(n.toolCount),
 ].join(' · ');
 
 /// A node's avatar with its status ring: an arc that turns while it runs, a full ring

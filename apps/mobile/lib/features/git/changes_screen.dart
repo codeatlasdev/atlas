@@ -7,6 +7,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/git/branch_bar.dart';
 import 'package:atlas_mobile/features/git/diff_panel.dart';
 import 'package:atlas_mobile/features/git/git_models.dart';
@@ -64,7 +65,7 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
     final r = await mux.call(cmd, {'root': _root, ...args});
     if (!mounted) return null;
     if (r['ok'] != true) {
-      _toast(r['error'] as String? ?? 'Failed');
+      _toast(r['error'] as String? ?? context.l10n.mobile_crew_run_tool_failed);
       return null;
     }
     return (r['data'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -157,7 +158,13 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
     final d = await _call('git_commit', {'message': msg});
     if (!mounted) return;
     setState(() => _busy.remove('commit'));
-    if (d != null) _toast('Committed ${d['sha'] ?? ''}'.trim());
+    if (d != null) {
+      _toast(
+        context.l10n
+            .mobile_git_changes_screen_committed('${d['sha'] ?? ''}')
+            .trim(),
+      );
+    }
     await _refresh();
   }
 
@@ -166,7 +173,13 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
     final d = await _call('git_push');
     if (!mounted) return;
     setState(() => _busy.remove('push'));
-    if (d != null) _toast('Pushed ${d['branch'] ?? ''}'.trim());
+    if (d != null) {
+      _toast(
+        context.l10n
+            .mobile_git_changes_screen_pushed('${d['branch'] ?? ''}')
+            .trim(),
+      );
+    }
     await _refresh();
   }
 
@@ -199,7 +212,7 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
         title: Text(widget.project.name),
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.l10n.mobile_app_refresh,
             onPressed: _refresh,
             icon: const Icon(Icons.refresh),
           ),
@@ -208,11 +221,13 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
       body: s == null
           ? (_error != null
                 ? EmptyState(
-                    title: 'Could not read the changes',
+                    title: context
+                        .l10n
+                        .mobile_git_changes_screen_could_not_read_changes,
                     message: _error!,
                     action: OutlinedButton(
                       onPressed: _refresh,
-                      child: const Text('Try again'),
+                      child: Text(context.l10n.mobile_crew_run_retry),
                     ),
                   )
                 : const Center(child: CircularProgressIndicator()))
@@ -229,29 +244,38 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
                 children: [
                   BranchBar(status: s),
                   if (s.staged.isNotEmpty) ...[
-                    SectionHeader('Staged', count: s.staged.length),
+                    SectionHeader(
+                      context.l10n.mobile_git_changes_screen_staged,
+                      count: s.staged.length,
+                    ),
                     for (final e in s.staged) _row(e, staged: true),
                   ],
                   if (s.unstaged.isNotEmpty) ...[
                     SectionHeader(
-                      'Changes',
+                      context.l10n.mobile_git_changes_screen_changes,
                       count: s.unstaged.length,
                       trailing: TextButton(
                         key: const ValueKey('stage-all'),
                         onPressed: _busy.contains('*')
                             ? null
                             : () => _stageAll(s.unstaged),
-                        child: const Text('Stage all'),
+                        child: Text(
+                          context.l10n.mobile_git_changes_screen_stage_all,
+                        ),
                       ),
                     ),
                     for (final e in s.unstaged) _row(e, staged: false),
                   ],
                   if (s.entries.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: Space.xxl),
                       child: EmptyState(
-                        title: 'Nothing to commit',
-                        message: 'The working tree is clean.',
+                        title: context
+                            .l10n
+                            .mobile_git_changes_screen_nothing_commit,
+                        message: context
+                            .l10n
+                            .mobile_git_changes_screen_working_tree_clean,
                       ),
                     ),
                   const SizedBox(height: Space.lg),
@@ -305,7 +329,9 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
               ),
               IconButton(
                 key: ValueKey('${staged ? 'unstage' : 'stage'}-${e.path}'),
-                tooltip: staged ? 'Unstage' : 'Stage',
+                tooltip: staged
+                    ? context.l10n.mobile_git_changes_screen_unstage
+                    : context.l10n.mobile_git_changes_screen_stage,
                 onPressed: _busy.contains(e.path)
                     ? null
                     : () => _stage(e.path, staged: staged),
@@ -335,8 +361,10 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
           icon: const Icon(Icons.check),
           label: Text(
             s.staged.isEmpty
-                ? 'Stage files to commit'
-                : 'Commit ${s.staged.length} file${s.staged.length == 1 ? '' : 's'}',
+                ? context.l10n.mobile_git_changes_screen_stage_files_commit
+                : context.l10n.mobile_git_changes_screen_commit_files(
+                    s.staged.length,
+                  ),
           ),
         ),
         if (s.needsPush && s.entries.every((e) => !e.hasStaged)) ...[
@@ -347,8 +375,10 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
             icon: const Icon(Icons.north_east),
             label: Text(
               s.upstream == null
-                  ? 'Push ${s.branch}'
-                  : 'Push ${s.ahead} commit${s.ahead == 1 ? '' : 's'}',
+                  ? context.l10n.mobile_git_changes_screen_push(s.branch)
+                  : context.l10n.mobile_git_changes_screen_push_commits(
+                      s.ahead,
+                    ),
             ),
           ),
         ],
@@ -361,7 +391,9 @@ class _ChangesScreenState extends ConsumerState<ChangesScreen> {
               key: const ValueKey('pr-button'),
               onPressed: _busy.contains('pr') ? null : _openPr,
               icon: const Icon(Icons.call_merge),
-              label: const Text('Open a pull request'),
+              label: Text(
+                context.l10n.mobile_git_changes_screen_open_pull_request,
+              ),
             ),
         ],
       ],

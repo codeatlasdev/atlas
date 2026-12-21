@@ -1,0 +1,37 @@
+{
+	"mobile_push_provider_notifications": "Notificações ativadas",
+	"mobile_push_provider_notifications_off": "Notificações desativadas: {why}",
+	"mobile_push_registration_computer_could_not_asked": "Não foi possível consultar o computador: {e}",
+	"mobile_push_registration_computer_did_not_answer": "O computador não respondeu",
+	"mobile_push_registration_computer_refused_info": "O computador recusou a consulta: {reason}",
+	"mobile_push_registration_computer_refused_registration": "O computador recusou o registro: {reason}",
+	"mobile_push_registration_computer_too_old_send": "Este computador é antigo demais para enviar notificações: atualize o Atlas nele",
+	"mobile_push_registration_registering_computer_failed": "Falha ao registrar no computador: {e}",
+	"mobile_push_relay_push_relay_answered_http": "O relay de push respondeu HTTP {status}",
+	"mobile_push_relay_push_relay_could_not": "Não foi possível alcançar o relay de push (verifique a conexão)",
+	"mobile_push_relay_push_relay_could_not_2": "Não foi possível alcançar o relay de push ({e})",
+	"mobile_push_relay_push_relay_did_not": "O relay de push não respondeu a tempo",
+	"mobile_push_relay_push_relay_down_http": "O relay de push está fora do ar (HTTP {status})",
+	"mobile_push_relay_push_relay_refused_phone": "O relay de push recusou este celular (HTTP {status})",
+	"mobile_push_relay_push_relay_says_too": "O relay de push recebeu requisições demais (HTTP 429); ele tenta de novo na próxima conexão",
+	"mobile_push_relay_push_relay_sent_unexpected": "O relay de push enviou uma resposta inesperada (é uma versão antiga?)",
+	"mobile_push_tap_agent_has_finished": "Esse agente já terminou",
+	"mobile_push_tap_not_reachable": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Ninguém está acessível",
+				"countExact=*, countPlural=one": "{names} não está acessível",
+				"countExact=*, countPlural=*": "{names} não estão acessíveis"
+			}
+		}
+	]
+}

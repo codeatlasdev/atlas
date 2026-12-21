@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:atlas_mobile/core/push/push_result.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// The push relay the phone gets its grant from: the one crew servers notify through. Override
 /// with `--dart-define=ATLAS_PUSH_RELAY=<url>` for a self-hosted relay (the crew servers need the
@@ -40,25 +41,23 @@ Future<PushResult<String>> fetchPushGrant(
     } catch (_) {
       // Falls through to the same answer as a body without a grant.
     }
-    return const PushFail(
-      'The push relay sent an unexpected answer (is it an older version?)',
-    );
+    return PushFail(phoneL10n().mobile_push_relay_push_relay_sent_unexpected);
   } on TimeoutException {
-    return const PushFail('The push relay did not answer in time');
+    return PushFail(phoneL10n().mobile_push_relay_push_relay_did_not);
   } on SocketException {
-    return const PushFail(
-      'The push relay could not be reached (check the connection)',
-    );
+    return PushFail(phoneL10n().mobile_push_relay_push_relay_could_not);
   } catch (e) {
-    return PushFail('The push relay could not be reached ($e)');
+    return PushFail(phoneL10n().mobile_push_relay_push_relay_could_not_2(e));
   } finally {
     http.close(force: true);
   }
 }
 
 String _relayRefusal(int status) => switch (status) {
-  429 => 'The push relay says too many requests (HTTP 429); it retries on the next connect',
-  400 || 401 || 403 => 'The push relay refused this phone (HTTP $status)',
-  >= 500 => 'The push relay is down (HTTP $status)',
-  _ => 'The push relay answered HTTP $status',
+  429 => phoneL10n().mobile_push_relay_push_relay_says_too,
+  400 ||
+  401 ||
+  403 => phoneL10n().mobile_push_relay_push_relay_refused_phone(status),
+  >= 500 => phoneL10n().mobile_push_relay_push_relay_down_http(status),
+  _ => phoneL10n().mobile_push_relay_push_relay_answered_http(status),
 };

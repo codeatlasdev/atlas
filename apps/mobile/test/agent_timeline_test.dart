@@ -21,6 +21,9 @@ import 'package:atlas_mobile/features/agents/agent_info.dart';
 import 'package:atlas_mobile/features/agents/agent_launcher.dart';
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
 import 'package:atlas_mobile/features/projects/project_detail_screen.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
+final _l = lookupAppLocalizations(const Locale('en'));
 
 class _Storage extends MacStorage {
   _Storage() : super(storage: null);
@@ -645,13 +648,19 @@ void main() {
         AgentStatus s({String? title, String? prompt}) => AgentStatus.fromJson(
           _status('claude', 'idle', title: title, prompt: prompt),
         );
-        expect(agentTitle(s(title: 'Named', prompt: 'p')), 'Named');
-        expect(agentTitle(s(prompt: '  Fix\n  the   thing ')), 'Fix the thing');
-        expect(agentTitle(s(prompt: 'x' * 90)), '${'x' * 60}…');
-        expect(agentTitle(s()), 'Claude Code');
+        expect(agentTitle(_l, s(title: 'Named', prompt: 'p')), 'Named');
+        expect(
+          agentTitle(_l, s(prompt: '  Fix\n  the   thing ')),
+          'Fix the thing',
+        );
+        expect(agentTitle(_l, s(prompt: 'x' * 90)), '${'x' * 60}…');
+        expect(agentTitle(_l, s()), 'Claude Code');
         // The history's own title beats the pushed one (it is newer).
-        expect(agentTitle(s(title: 'old'), historyTitle: 'new'), 'new');
-        expect(agentTitle(s(), firstPrompt: 'from history'), 'from history');
+        expect(agentTitle(_l, s(title: 'old'), historyTitle: 'new'), 'new');
+        expect(
+          agentTitle(_l, s(), firstPrompt: 'from history'),
+          'from history',
+        );
       },
     );
 
@@ -662,7 +671,7 @@ void main() {
       expect(elapsed(now - (2 * 3600 + 5 * 60) * 1000, nowMs: now), '2h 5m');
       expect(elapsed(now - 3 * 3600 * 1000, nowMs: now), '3h');
       expect(elapsed(0, nowMs: now), '');
-      expect(agentLabel('mystery'), 'mystery');
+      expect(agentLabel(_l, 'mystery'), 'mystery');
     });
   });
 

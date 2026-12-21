@@ -43,7 +43,9 @@ Future<void> openEngineSignin(
         'device': device,
         'pty': login.pty,
         'title': account == null
-            ? 'Sign in: ${engineLabels[engine] ?? engine}'
+            ? l.mobile_crew_ops_engine_signin_terminal_title(
+                engineLabels[engine] ?? engine,
+              )
             : l.mobile_crew_accounts_signin_title(
                 engineLabels[engine] ?? engine,
                 accountName(l, account),
@@ -58,8 +60,8 @@ Future<void> openEngineSignin(
       SnackBar(
         content: Text(
           why.startsWith('forbidden')
-              ? 'This phone may not start a sign-in. Allow it on the crew server (Devices).'
-              : "Couldn't open the sign-in: $why",
+              ? l.mobile_crew_ops_engine_signin_phone_may_not_start
+              : l.mobile_crew_ops_engine_signin_couldn_t_open_sign(why),
         ),
       ),
     );

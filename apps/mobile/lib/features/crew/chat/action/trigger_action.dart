@@ -38,7 +38,10 @@ class AddTriggerAction extends StatelessWidget {
             const SizedBox(width: Space.sm),
             Flexible(
               child: Text(
-                '${action.name ?? crewmateId} wants to add an automation',
+                context.l10n
+                    .mobile_crew_chat_trigger_action_wants_add_automation(
+                      action.name ?? crewmateId,
+                    ),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(fontWeight: FontWeight.w600, color: c.warning),
                 overflow: TextOverflow.ellipsis,

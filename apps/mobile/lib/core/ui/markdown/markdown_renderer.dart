@@ -8,6 +8,8 @@ import '../atlas_theme.dart';
 import 'code_block.dart';
 import 'markdown_table.dart';
 
+import 'package:atlas_mobile/core/ui/l10n.dart';
+
 class MarkdownRenderer {
   const MarkdownRenderer({
     required this.context,
@@ -319,17 +321,20 @@ class MarkdownRenderer {
     final uri = Uri.tryParse(href);
     if (uri == null || !uri.hasScheme) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
     String? why;
     try {
       if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        why = 'no app can open it';
+        why = l.mobile_markdown_renderer_no_app_can_open;
       }
     } catch (e) {
       why = e is PlatformException && e.message != null ? e.message! : '$e';
     }
     if (why == null || !context.mounted) return;
     messenger?.showSnackBar(
-      SnackBar(content: Text("Couldn't open $href: $why")),
+      SnackBar(
+        content: Text(l.mobile_markdown_renderer_couldn_t_open(href, why)),
+      ),
     );
   }
 }

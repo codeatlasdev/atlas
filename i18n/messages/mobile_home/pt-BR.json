@@ -1,0 +1,59 @@
+{
+	"mobile_home_cards_atlas_desktop_file_open": "Atlas Desktop: Arquivo → Abrir pasta\nou rode `atlas .` em um projeto",
+	"mobile_home_cards_integration_off": "A integração com {label} está desativada",
+	"mobile_home_cards_its_agents_won_t": "Os agentes dele não aparecem aqui. Aceite a oferta do Atlas no seu computador ou rode `atlas setup {setup} --apply` lá.",
+	"mobile_home_cards_no_projects_yet": "Nenhum projeto ainda",
+	"mobile_home_cards_open_folder_atlas_mac": "Abra uma pasta no Atlas no seu computador e ela aparece aqui.",
+	"mobile_home_dashboard_agents_working": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "Nenhum agente trabalhando",
+				"countExact=*, countPlural=one": "{count} agente trabalhando",
+				"countExact=*, countPlural=*": "{count} agentes trabalhando"
+			}
+		}
+	],
+	"mobile_home_dashboard_all_clear": "Tudo em dia",
+	"mobile_home_dashboard_couldn_t_read_projects": "Não foi possível ler os projetos",
+	"mobile_home_dashboard_new_terminal": "Novo terminal",
+	"mobile_home_dashboard_projects": "Projetos",
+	"mobile_home_dashboard_projects_shown": " · projetos exibidos",
+	"mobile_home_header_connected": "Conectado",
+	"mobile_home_header_connecting": "Conectando…",
+	"mobile_home_header_needs_update": "Precisa de atualização",
+	"mobile_home_header_switch_computer": "Trocar de computador",
+	"mobile_home_header_unreachable": "Inacessível",
+	"mobile_home_onboarding_code_appears_two_minutes": "Um código aparece por dois minutos.",
+	"mobile_home_onboarding_computer_must_stay_awake": "Seu computador precisa ficar ativo para ser alcançado.",
+	"mobile_home_onboarding_computer_pocket": "Seu computador, no seu bolso",
+	"mobile_home_onboarding_keep_agents_moving": "Mantenha seus agentes em andamento",
+	"mobile_home_onboarding_no_account_straight_computer": "Sem conta. Direto ao seu computador.",
+	"mobile_home_onboarding_open_atlas_desktop_mac": "Abra o Atlas Desktop no seu computador",
+	"mobile_home_onboarding_open_my_computer": "Abrir meu computador",
+	"mobile_home_onboarding_pair_computer": "Pareie seu computador",
+	"mobile_home_onboarding_phone_talks_computer_directly": "Seu celular fala direto com o computador, totalmente criptografado. Quando uma rede bloqueia isso, um relay criptografado leva o tráfego e não consegue lê-lo.",
+	"mobile_home_onboarding_privacy": "Privacidade",
+	"mobile_home_onboarding_projects_services_agents": "Projetos, serviços, agentes e terminais do Atlas Desktop, ao vivo no seu celular.",
+	"mobile_home_onboarding_scan_pairing_code": "Ler código de pareamento",
+	"mobile_home_onboarding_scan_phone": "Leia com este celular",
+	"mobile_home_onboarding_see_what_each_agent": "Veja o que cada agente está fazendo, leia a conversa, envie o próximo prompt e responda a pedidos de permissão de qualquer lugar.",
+	"mobile_home_onboarding_settings_mobile_pair_phone": "Configurações → Mobile → Parear um celular",
+	"mobile_home_onboarding_skip": "Pular",
+	"mobile_home_project_tile_down": "{failed} fora do ar",
+	"mobile_home_project_tile_needs": "precisa de você · {text}",
+	"mobile_home_project_tile_no_agent_here": "Nenhum agente aqui",
+	"mobile_home_project_tile_tap_open": "Toque para abrir",
+	"mobile_home_project_tile_up": "{up}/{length} no ar",
+	"mobile_home_project_tile_working": "trabalhando… {text}",
+	"mobile_home_screen_could_not_read_paired": "Não foi possível ler os computadores pareados",
+	"mobile_home_screen_loading_projects": "Carregando projetos…"
+}

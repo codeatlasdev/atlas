@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/inset_row.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
@@ -42,7 +43,9 @@ class ActivityRow extends StatelessWidget {
           size: 46,
           animate: false,
         ),
-        failed ? '${crewmate.name} failed' : '${crewmate.name} finished',
+        failed
+            ? context.l10n.mobile_inbox_activity_row_failed(crewmate.name)
+            : context.l10n.mobile_inbox_activity_row_finished(crewmate.name),
         crewPreview(text),
         failed ? c.error : c.success,
       ),
@@ -51,7 +54,10 @@ class ActivityRow extends StatelessWidget {
           dimension: 46,
           child: Center(child: AgentLogo(status.agent, size: 30)),
         ),
-        '${status.agent} finished · ${project.name}',
+        context.l10n.mobile_inbox_activity_row_finished_2(
+          status.agent,
+          project.name,
+        ),
         crewPreview(status.lastMessage ?? status.prompt ?? ''),
         c.success,
       ),
@@ -84,6 +90,7 @@ class ActivityRow extends StatelessWidget {
             ),
             Text(
               crewTimeAgo(
+                context.l10n,
                 item.at.millisecondsSinceEpoch ~/ 1000,
                 DateTime.now(),
               ),

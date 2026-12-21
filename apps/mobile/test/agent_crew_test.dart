@@ -197,11 +197,10 @@ void main() {
       expect(t.siblings('').map((n) => n.id), ['']);
     });
 
-    test('summary counts the subagents, not the root', () {
+    test('the counts cover the subagents, not the root', () {
       final t = AgentTree.fromJson(_treeFixture());
       expect((t.done, t.running, t.failed), (1, 1, 1));
-      expect(t.summary, '1/3 done · 1 running · 1 failed');
-      expect(AgentTree.fromJson({'nodes': []}).summary, '');
+      expect(t.subs, hasLength(3));
     });
 
     test('a node whose parent is missing hangs off the root', () {

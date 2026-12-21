@@ -1,0 +1,24 @@
+{
+  "pt-BR": {
+    "mobile_agents_chat_chat_app_bar_subagent": "6f7341752473",
+    "mobile_agents_chat_chat_composer_agent_asked_something_its": "d522f27522b4",
+    "mobile_agents_chat_chat_composer_agent_cannot_take_message": "c085a54d6f5a",
+    "mobile_agents_chat_chat_composer_answer_request_above_first": "93b6afa34686",
+    "mobile_agents_chat_chat_composer_commands": "a771b9660dc8",
+    "mobile_agents_chat_chat_composer_message_main_about": "4473fb58ffe5",
+    "mobile_agents_chat_chat_composer_send_message": "30764db69360",
+    "mobile_agents_chat_chat_composer_steer": "b8fb8e299dd4",
+    "mobile_agents_chat_chat_composer_steer_agent": "4ef148cd5f6f",
+    "mobile_agents_chat_chat_composer_steer_main_about": "73cff9e50bd4",
+    "mobile_agents_chat_chat_composer_working_tap_stop_interrupt": "263ec40db4d7",
+    "mobile_agents_chat_command_sheet_compact_context": "4f19cdec7da7",
+    "mobile_agents_chat_command_sheet_export_session": "c02cf94c29e2",
+    "mobile_agents_chat_command_sheet_set_goal_agent": "cedeb9a75c41",
+    "mobile_agents_chat_command_sheet_start_new_session": "4fc234cdef0a",
+    "mobile_agents_chat_open_agent_terminal_agent_has_no_open": "4a061d06e5bd",
+    "mobile_agents_chat_open_agent_terminal_could_not_list": "03df4315bf8a",
+    "mobile_agents_chat_thread_list_nothing_here_yet": "7d0bbf695202",
+    "mobile_agents_chat_thread_list_older_messages_not_shown": "b6f834ef87d5",
+    "mobile_agents_chat_thread_list_what_agent_does_shows": "d99a32f51a29"
+  }
+}

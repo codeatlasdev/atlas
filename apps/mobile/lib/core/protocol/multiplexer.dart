@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atlas_mobile/core/transport/transport.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// NDJSON request/response multiplexer over a [Transport].
 ///
@@ -93,7 +94,9 @@ class Multiplexer {
       _dropped(
         line,
         () =>
+            // i18n-ignore: log text for a developer, never shown
             'reply too large: ${(line.length / (1024 * 1024)).toStringAsFixed(1)} MB '
+            // i18n-ignore: log text for a developer, never shown
             '(the limit is ${maxLineBytes ~/ (1024 * 1024)} MB)',
       );
       return;
@@ -102,6 +105,7 @@ class Multiplexer {
     try {
       msg = jsonDecode(line) as Map<String, dynamic>;
     } catch (_) {
+      // i18n-ignore: log text for a developer, never shown
       _dropped(line, () => 'malformed reply from the computer');
       return;
     }
@@ -130,7 +134,7 @@ class Multiplexer {
       entry.value.complete({
         'id': entry.key,
         'ok': false,
-        'error': 'connection closed',
+        'error': phoneL10n().mobile_app_connection_closed,
       });
     }
     _pending.clear();
@@ -176,7 +180,7 @@ class Multiplexer {
       _pending.remove(id)?.complete({
         'id': id,
         'ok': false,
-        'error': 'Your Mac did not answer in ${timeout.inSeconds}s',
+        'error': phoneL10n().mobile_app_did_not_answer(timeout.inSeconds),
       });
     });
     try {
@@ -190,7 +194,11 @@ class Multiplexer {
     if (_closed) {
       _deadlines.remove(id)?.cancel();
       _pending.remove(id);
-      return {'id': id, 'ok': false, 'error': 'connection closed'};
+      return {
+        'id': id,
+        'ok': false,
+        'error': phoneL10n().mobile_app_connection_closed,
+      };
     }
     return completer.future;
   }

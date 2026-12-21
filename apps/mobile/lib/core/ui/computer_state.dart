@@ -11,15 +11,16 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
 
 /// What the "reaching" state says under its title.
-const reachingMessage =
-    'Directly when possible, through an encrypted relay otherwise.';
+String reachingMessage(AppLocalizations l) =>
+    l.mobile_ui_computer_state_directly_when_possible_through;
 
 /// What "can't reach" says under its title.
-const unreachableMessage =
-    'Check that it is on and awake, and that Atlas is installed there.';
+String unreachableMessage(AppLocalizations l) =>
+    l.mobile_ui_computer_state_check_awake_atlas_installed;
 
 /// The full-screen state of a computer that is not connected. [device] null is the pairing flow, where
 /// there is no computer yet ("your computer").
@@ -35,7 +36,7 @@ class ReachingView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final d = device;
-    final name = d?.name ?? 'your computer';
+    final name = d?.name ?? context.l10n.mobile_ui_computer_state_computer;
     // The computer answered but speaks another protocol: one state with its fix, not "can't reach".
     final mismatch = connecting || d == null
         ? null
@@ -43,22 +44,29 @@ class ReachingView extends ConsumerWidget {
     if (connecting) {
       return EmptyState(
         icon: AtlasLogo(size: d == null ? 96 : 80, animated: true),
-        title: 'Reaching $name…',
-        message: reachingMessage,
+        title: context.l10n.mobile_ui_computer_state_reaching(name),
+        message: reachingMessage(context.l10n),
       );
     }
     // Not reachable, or reachable but on another protocol: what happened and how to fix it.
     return ProblemView(
       problem: d == null
           ? Problem.of(
-              DeviceOffline(const MacDevice(nodeId: '', name: 'your computer')),
-              doing: 'reach it',
+              context.l10n,
+              DeviceOffline(
+                MacDevice(
+                  nodeId: '',
+                  name: context.l10n.mobile_ui_computer_state_computer,
+                ),
+              ),
+              doing: context.l10n.mobile_ui_computer_state_reach,
             )
           : Problem.of(
+              context.l10n,
               mismatch == null
                   ? DeviceOffline(d)
                   : DeviceProtocolMismatch(d, mismatch),
-              doing: 'reach it',
+              doing: context.l10n.mobile_ui_computer_state_reach,
               computer: d.name,
             ),
       onRetry: d == null || mismatch != null

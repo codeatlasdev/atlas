@@ -1,0 +1,19 @@
+{
+	"mobile_inbox_activity_row_failed": "Title of an inbox row for a crewmate that failed",
+	"mobile_inbox_activity_row_finished": "Text returned or tabled in activity_row",
+	"mobile_inbox_activity_row_finished_2": "Text returned or tabled in activity_row",
+	"mobile_inbox_attention_cards_answer": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_asked_something": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_crew": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_failed": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_needs": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_needs_crew": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_open_project_see_its": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_review": "Button of an attention card that opens an approval",
+	"mobile_inbox_attention_cards_stopped_working": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_view": "Text returned or tabled in attention_cards",
+	"mobile_inbox_attention_cards_waiting_approval": "Title of an attention card for something that needs approval",
+	"mobile_inbox_couldn_t_read_inbox": "Text returned or tabled in inbox",
+	"mobile_inbox_recent": "Text returned or tabled in inbox",
+	"mobile_inbox_what_crew_agents_finish": "Message in inbox"
+}

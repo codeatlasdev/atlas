@@ -1248,3 +1248,199 @@ async fn a_delivered_reply_on_an_issue_the_crewmate_worked_on_starts_a_task_and_
         "issue 9 has no task of this crewmate"
     );
 }
+
+// ─── workflow_run and deployment_status (#1326) ──────────────────────────────────────────────────────────────────────
+
+fn deploy_rule_extra(events: Value) -> Value {
+    json!({"events": events, "filters": [
+        {"field": "workflow", "op": "is_one_of", "value": ["deploy.yml"]},
+        {"field": "head_branch", "op": "is_one_of", "value": ["main"]}]})
+}
+
+fn stage_pr_of_the_deployed_commit(api: &FakeGithub) {
+    api.stage(
+        "commits/9a1b2c3d4e5f60718293a4b5c6d7e8f901234567/pulls",
+        json!([{"number": 42, "title": "Fix the label overlap on the second page", "body": "Two columns overlap.",
+                "author_association": "MEMBER", "user": {"login": "dev"}}]),
+    );
+}
+
+// Acceptance of #1326, by webhook: GitHub's `workflow_run` delivery of a completed `deploy.yml` run on `main` starts one
+// task whose prompt names the run, the commit and its PR; the redelivery of the same event, and a re-run of the same run
+// id, start no second one; the next run id starts one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivered_deploy_run_starts_one_task_once_per_run_id() {
+    let (rig, id) = rig(
+        Some(URL),
+        &["o/r"],
+        deploy_rule_extra(json!(["workflow_run"])),
+    )
+    .await;
+    stage_pr_of_the_deployed_commit(&rig.api);
+
+    let (code, body) = rig
+        .deliver("workflow_run", "g-run-1", "workflow_run_completed", |_| {})
+        .await;
+    assert_eq!(code, 202, "{body}");
+    let task = until("the deploy's task", async || {
+        rig.tasks(&id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "workflow_run", "{task}");
+    assert_eq!(task["origin"]["requester"]["login"], "dev");
+    assert_eq!(task["no_auto"], true, "text from GitHub runs as ask");
+    let prompt = task["prompt"].as_str().unwrap();
+    for part in [
+        "30433642",
+        "conclusion success",
+        "#42",
+        "Fix the label overlap on the second page",
+    ] {
+        assert!(prompt.contains(part), "{part:?} is not in {prompt}");
+    }
+
+    // GitHub redelivers (a new delivery id), and the run is re-run (attempt 2, the same run id).
+    for (guid, attempt) in [("g-run-2", 1), ("g-run-3", 2)] {
+        let (code, _) = rig
+            .deliver("workflow_run", guid, "workflow_run_completed", |p| {
+                p["workflow_run"]["run_attempt"] = json!(attempt)
+            })
+            .await;
+        assert_eq!(code, 202);
+    }
+    // A run of another workflow, and one that failed.
+    rig.deliver("workflow_run", "g-run-4", "workflow_run_completed", |p| {
+        p["workflow_run"]["id"] = json!(2);
+        p["workflow_run"]["name"] = json!("CI");
+        p["workflow_run"]["path"] = json!(".github/workflows/ci.yml");
+    })
+    .await;
+    rig.deliver("workflow_run", "g-run-5", "workflow_run_completed", |p| {
+        p["workflow_run"]["id"] = json!(3);
+        p["workflow_run"]["conclusion"] = json!("failure");
+    })
+    .await;
+    settle().await;
+    assert_eq!(rig.tasks(&id).await.len(), 1, "{:?}", rig.tasks(&id).await);
+
+    rig.deliver("workflow_run", "g-run-6", "workflow_run_completed", |p| {
+        p["workflow_run"]["id"] = json!(30433700);
+    })
+    .await;
+    until("the next run's task", async || {
+        (rig.tasks(&id).await.len() == 2).then_some(())
+    })
+    .await;
+}
+
+// A deployment's status by webhook, and an event the automation did not ask for starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivered_successful_deployment_starts_one_task_and_an_event_not_asked_for_none() {
+    let (rig, id) = rig(
+        Some(URL),
+        &["o/r"],
+        json!({"events": ["deployment_status"], "filters": [
+            {"field": "environment", "op": "is_one_of", "value": ["production"]}]}),
+    )
+    .await;
+    stage_pr_of_the_deployed_commit(&rig.api);
+    rig.deliver("workflow_run", "g-wr", "workflow_run_completed", |_| {})
+        .await;
+    let (code, _) = rig
+        .deliver(
+            "deployment_status",
+            "g-ds-1",
+            "deployment_status_created",
+            |_| {},
+        )
+        .await;
+    assert_eq!(code, 202);
+    let task = until("the deployment's task", async || {
+        rig.tasks(&id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "deployment_status", "{task}");
+    assert!(
+        task["prompt"].as_str().unwrap().contains("Deployment 401"),
+        "{task}"
+    );
+    let (code, _) = rig
+        .deliver(
+            "deployment_status",
+            "g-ds-2",
+            "deployment_status_created",
+            |_| {},
+        )
+        .await;
+    assert_eq!(code, 202);
+    settle().await;
+    assert_eq!(
+        rig.tasks(&id).await.len(),
+        1,
+        "told once, and the run delivery was not asked for"
+    );
+}
+
+// Webhook and poll make one task between them: a repo the webhook covers is still read for runs (an app made before
+// `deployment_status` was asked for is not subscribed to it), and a run the webhook already told is claimed, so the poll
+// starts only the ones the webhook never saw.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_webhook_and_the_poll_start_one_task_per_run_id_between_them() {
+    let (rig, id) = rig_polling(
+        Some(URL),
+        &["acme/web"],
+        deploy_rule_extra(json!(["workflow_run"])),
+        Some(Duration::from_millis(50)),
+    )
+    .await;
+    stage_pr_of_the_deployed_commit(&rig.api);
+    let seen = rig.dir.join("crew").join(&id).join("gh0_seen.jsonl");
+    until("the baseline", async || {
+        std::fs::read_to_string(&seen)
+            .is_ok_and(|s| s.contains("baseline:runs"))
+            .then_some(())
+    })
+    .await;
+    // The installation delivers: the repo is covered, so its events are not polled any more.
+    rig.deliver("installation", "g-i", "installation_created", |_| {})
+        .await;
+    let (code, _) = rig
+        .deliver("workflow_run", "g-run", "workflow_run_completed", |p| {
+            p["repository"]["full_name"] = json!("acme/web");
+            p["workflow_run"]["head_repository"]["full_name"] = json!("acme/web");
+        })
+        .await;
+    assert_eq!(code, 202);
+    until("the webhook's task", async || {
+        (rig.tasks(&id).await.len() == 1).then_some(())
+    })
+    .await;
+
+    // GitHub lists that run and another one the webhook never saw: only the other starts a task.
+    let listed = |id: u64| {
+        json!({"id": id, "name": "Deploy", "path": ".github/workflows/deploy.yml", "head_branch": "main",
+               "head_sha": "9a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "status": "completed",
+               "conclusion": "success", "run_attempt": 1, "head_repository": {"full_name": "acme/web"},
+               "html_url": format!("https://github.com/acme/web/actions/runs/{id}")})
+    };
+    rig.api.stage(
+        "actions/runs?status=completed&per_page=30",
+        json!({"workflow_runs": [listed(30433777), listed(30433642)]}),
+    );
+    let tasks = until(
+        "the poll's task for the run the webhook missed",
+        async || {
+            let t = rig.tasks(&id).await;
+            (t.len() == 2).then_some(t)
+        },
+    )
+    .await;
+    assert!(
+        tasks
+            .iter()
+            .any(|t| t["prompt"].as_str().unwrap().contains("30433777")),
+        "{tasks:?}"
+    );
+    settle().await;
+    assert_eq!(rig.tasks(&id).await.len(), 2, "run 30433642 was told twice");
+}

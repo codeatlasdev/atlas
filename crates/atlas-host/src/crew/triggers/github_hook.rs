@@ -188,6 +188,8 @@ fn feed_type(event: &str, payload: &Value) -> Option<&'static str> {
         "pull_request_review_comment" => "PullRequestReviewCommentEvent",
         "check_run" if action == "completed" => "CheckRunEvent",
         "release" if action == "published" => "ReleaseEvent",
+        "workflow_run" if action == "completed" => "WorkflowRunEvent",
+        "deployment_status" if action == "created" => "DeploymentStatusEvent",
         _ => return None,
     })
 }

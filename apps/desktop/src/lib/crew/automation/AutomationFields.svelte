@@ -3,7 +3,7 @@
   GitHub, file, after-crewmate, service, webhook). State is the AutomationForm the dialog owns.
 -->
 <script lang="ts">
-	import { Button, Checkbox, NumberField, Select, Time, TimeField, toast } from "@codeatlasdev/ui";
+	import { Button, Checkbox, NumberField, Select, TextField, Time, TimeField, toast } from "@codeatlasdev/ui";
 	import { Check, Copy } from "@lucide/svelte";
 	import type { Trigger } from "#lib/crew.ts";
 	import { webhookUrl } from "#lib/crew/automations.ts";
@@ -64,6 +64,18 @@
 		draft: m.crew_automation_filters_field_draft(),
 		head_branch: m.crew_automation_filters_field_head_branch(),
 		base_branch: m.crew_automation_filters_field_base_branch(),
+		workflow: m.crew_automation_deploy_field_workflow(),
+		conclusion: m.crew_automation_deploy_field_conclusion(),
+		environment: m.crew_automation_deploy_field_environment(),
+		state: m.crew_automation_deploy_field_state(),
+	});
+	/** What a rule's value looks like, for the fields that have an example; the others say the generic one. */
+	const VALUE_PLACEHOLDERS = $derived<Record<string, string>>({
+		draft: "false",
+		workflow: m.crew_automation_deploy_placeholder_workflow(),
+		conclusion: m.crew_automation_deploy_placeholder_conclusion(),
+		environment: m.crew_automation_deploy_placeholder_environment(),
+		state: m.crew_automation_deploy_placeholder_state(),
 	});
 	const OP_LABELS = $derived<Record<string, string>>({
 		any_of: m.crew_automation_filters_op_any_of(),
@@ -92,6 +104,8 @@
 		{ ev: "issue_assigned", label: m.crew_automation_fields_github_issue_assigned() },
 		{ ev: "pr_review_comment", label: m.crew_automation_fields_github_review_comment() },
 		{ ev: "issue_comment", label: m.crew_automation_fields_github_issue_comment() },
+		{ ev: "workflow_run", label: m.crew_automation_deploy_event_workflow_run() },
+		{ ev: "deployment_status", label: m.crew_automation_deploy_event_deployment_status() },
 	]);
 
 	// Sunday-first, like `scheduleDays`; 2024-01-07 is a Sunday. Weekday names come from Intl, never typed.
@@ -243,6 +257,22 @@
 		{#if form.githubEvents.has("ci_failed") || form.githubEvents.has("ci_passed")}
 			<p class="hint">{m.crew_automation_fields_ci_poll_hint()}</p>
 		{/if}
+		{#if form.githubEvents.has("workflow_run")}
+			<p class="hint">
+				{m.crew_automation_deploy_workflow_hint()}
+				{form.hasFilter("conclusion")
+					? m.crew_automation_deploy_workflow_replaced()
+					: m.crew_automation_deploy_workflow_default()}
+			</p>
+		{/if}
+		{#if form.githubEvents.has("deployment_status")}
+			<p class="hint">
+				{m.crew_automation_deploy_deployment_hint()}
+				{form.hasFilter("state")
+					? m.crew_automation_deploy_deployment_replaced()
+					: m.crew_automation_deploy_deployment_default()}
+			</p>
+		{/if}
 		{#if form.githubEvents.has("issue_comment")}
 			<div class="field-row">
 				<span class="field-label wide" aria-hidden="true">{m.crew_automation_fields_follow_days()}</span>
@@ -287,7 +317,7 @@
 							hideLabel
 							label={m.crew_automation_fields_filters()}
 							value={row.field}
-							options={Object.keys(FILTER_FIELDS).map((f) => ({ value: f, label: FILTER_LABELS[f] }))}
+							options={form.filterFieldsFor(row.field).map((f) => ({ value: f, label: FILTER_LABELS[f] }))}
 							onchange={(f) => form.setFilterField(i, f)}
 						/>
 						<Select
@@ -301,14 +331,18 @@
 								label: OP_LABELS[op] ?? op,
 							}))}
 						/>
-						<input
-							class="text-input"
-							bind:value={row.value}
-							placeholder={row.field === "draft" ? "false" : m.crew_automation_filters_value_placeholder()}
-							autocomplete="off"
-							aria-label={m.crew_automation_fields_filters()}
-							aria-invalid={form.problem === "filters" && !row.value.trim()}
-						/>
+						<div class="rule-value">
+							<TextField
+								size="sm"
+								width="100%"
+								hideLabel
+								bind:value={row.value}
+								placeholder={VALUE_PLACEHOLDERS[row.field] ?? m.crew_automation_filters_value_placeholder()}
+								autocomplete="off"
+								label={m.crew_automation_fields_filters()}
+								aria-invalid={form.problem === "filters" && !row.value.trim()}
+							/>
+						</div>
 						<button
 							class="preset-btn"
 							aria-label={m.crew_automation_filters_remove()}
@@ -719,11 +753,18 @@
 		min-width: 0;
 	}
 
+	/* The value drops under the two selects when the dialog is too narrow to give it room to type in. */
 	.filter-row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
 		width: 100%;
+	}
+
+	.rule-value {
+		flex: 1 1 160px;
+		min-width: 0;
 	}
 
 	.session-select {

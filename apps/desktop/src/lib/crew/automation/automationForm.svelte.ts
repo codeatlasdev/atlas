@@ -38,6 +38,18 @@ export const FILTER_FIELDS: Record<string, string[]> = {
 	draft: ["is"],
 	head_branch: ["starts_with", "is_one_of"],
 	base_branch: ["is_one_of", "starts_with"],
+	workflow: ["is_one_of", "none_of"],
+	conclusion: ["is_one_of", "none_of"],
+	environment: ["is_one_of", "none_of"],
+	state: ["is_one_of", "none_of"],
+};
+
+/** The rules only one event has a subject for: the editor offers them while that event is ticked (or a rule already uses them). */
+export const EVENT_FILTER_FIELDS: Record<string, string> = {
+	workflow: "workflow_run",
+	conclusion: "workflow_run",
+	environment: "deployment_status",
+	state: "deployment_status",
 };
 
 /** A rule as typed: `value` is one text, the alternatives separated by commas. */
@@ -171,8 +183,28 @@ export class AutomationForm {
 		return this.kind === "schedule" || this.kind === "interval";
 	}
 
+	/** The fields a rule can test now: the ones of an event that is not ticked are left out, unless a rule already has one. */
+	filterFieldsFor(current?: string): string[] {
+		return Object.keys(FILTER_FIELDS).filter((f) => {
+			const ev = EVENT_FILTER_FIELDS[f];
+			return (
+				!ev || f === current || this.githubEvents.has(ev) || this.githubFilters.some((r) => r.field === f)
+			);
+		});
+	}
+
+	/** Whether a rule of `field` is typed (the default of `conclusion` and `state` holds while none is). */
+	hasFilter(field: string): boolean {
+		return this.githubFilters.some((r) => r.field === field);
+	}
+
+	/** A new rule starts on what the ticked events are about: the workflow of a run, the environment of a deploy. */
 	addFilter() {
-		this.githubFilters = [...this.githubFilters, { field: "labels", op: "any_of", value: "" }];
+		const field =
+			(this.githubEvents.has("workflow_run") && !this.hasFilter("workflow") && "workflow") ||
+			(this.githubEvents.has("deployment_status") && !this.hasFilter("environment") && "environment") ||
+			"labels";
+		this.githubFilters = [...this.githubFilters, { field, op: FILTER_FIELDS[field][0], value: "" }];
 	}
 
 	removeFilter(i: number) {

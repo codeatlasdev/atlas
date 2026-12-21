@@ -43,6 +43,19 @@ const githubRuleFields = <String, List<String>>{
   'draft': ['is'],
   'head_branch': ['starts_with', 'is_one_of'],
   'base_branch': ['is_one_of', 'starts_with'],
+  'workflow': ['is_one_of', 'none_of'],
+  'conclusion': ['is_one_of', 'none_of'],
+  'environment': ['is_one_of', 'none_of'],
+  'state': ['is_one_of', 'none_of'],
+};
+
+/// The rules only one event has a subject for: the sheet offers them while that event is ticked (or a rule already
+/// uses them).
+const githubRuleEvents = <String, String>{
+  'workflow': 'workflow_run',
+  'conclusion': 'workflow_run',
+  'environment': 'deployment_status',
+  'state': 'deployment_status',
 };
 
 /// One rule as typed: the alternatives of its value are separated by commas.
@@ -336,6 +349,29 @@ class AutomationDraft {
         on: serviceOn,
       ),
     };
+  }
+
+  /// The fields a rule can test now: those of an event that is not ticked are left out, unless a rule has one.
+  List<String> ruleFieldsFor(String current) => [
+    for (final f in githubRuleFields.keys)
+      if (githubRuleEvents[f] == null ||
+          f == current ||
+          githubEvents.contains(githubRuleEvents[f]) ||
+          githubRules.any((r) => r.field == f))
+        f,
+  ];
+
+  /// Whether a rule of [field] is typed (the default of `conclusion` and `state` holds while none is).
+  bool hasRule(String field) => githubRules.any((r) => r.field == field);
+
+  /// A new rule starts on what the ticked events are about: the workflow of a run, the environment of a deploy.
+  GithubRuleDraft newRule() {
+    final field = githubEvents.contains('workflow_run') && !hasRule('workflow')
+        ? 'workflow'
+        : githubEvents.contains('deployment_status') && !hasRule('environment')
+        ? 'environment'
+        : 'labels';
+    return GithubRuleDraft(field: field, op: githubRuleFields[field]!.first);
   }
 
   /// The reply window is empty or a whole number of days up to a year (hostd refuses more).

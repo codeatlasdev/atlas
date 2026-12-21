@@ -53,7 +53,9 @@
 
 {#if entry.forEndUser}
 	<!-- A question to an end user of an app: the team reads whom it waits for and cannot answer it (#1394). -->
-	<div class="waiting" role="status">{m.crew_chat_people_waiting_for({ who: authorName(entry.forEndUser) })}</div>
+	<div class="waiting" role="status">
+		{m.crew_chat_people_waiting_for({ who: authorName(entry.forEndUser) })}
+	</div>
 {:else if values.length > 0 || review}
 	<div class="actions" role="group" aria-label={m.crew_run_attention_actions({ name: entry.crewmateName })}>
 		{#each values as v, i (v)}

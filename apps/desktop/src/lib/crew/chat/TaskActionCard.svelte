@@ -37,7 +37,16 @@
 		forEndUser?: Author;
 	}
 
-	let { action, taskId, crewmateId, crewmateName, hostKey, attachments = [], chat, forEndUser }: Props = $props();
+	let {
+		action,
+		taskId,
+		crewmateId,
+		crewmateName,
+		hostKey,
+		attachments = [],
+		chat,
+		forEndUser,
+	}: Props = $props();
 
 	/** What the card is about: the agent's own captures (a user's image is under their prompt, not here). */
 	const agentImages = $derived(attachments.filter((a) => a.source === "agent"));

@@ -23,6 +23,7 @@ describe("editing an automation that has limits", () => {
 				max_queued = null,
 				missed = null,
 				quiet_ok = false,
+				read_only = false,
 				actions = null,
 				card_timeout_minutes = null,
 			} = trigger;
@@ -32,10 +33,23 @@ describe("editing an automation that has limits", () => {
 				max_queued,
 				missed,
 				quiet_ok,
+				read_only,
 				actions: actions === false ? false : null,
 				card_timeout_minutes,
 			});
 		}
+	});
+
+	test("a read-only automation is shown as one and hands the flag back, and the box turns it off with false, not by leaving it out", () => {
+		const daily = fixture.triggers.find((t) => t.id === "daily");
+		expect(daily.read_only).toBe(true);
+		const form = new AutomationForm();
+		form.load(daily);
+		expect(form.readOnly).toBe(true);
+		expect(form.toLimits().read_only).toBe(true);
+		form.readOnly = false;
+		// hostd keeps what an editor does not name, so a cleared flag is sent as an explicit false.
+		expect(form.toLimits().read_only).toBe(false);
 	});
 
 	test("a new automation has none, and says so", () => {
@@ -51,6 +65,7 @@ describe("editing an automation that has limits", () => {
 			max_queued: null,
 			missed: null,
 			quiet_ok: false,
+			read_only: false,
 			actions: null,
 			card_timeout_minutes: null,
 		});

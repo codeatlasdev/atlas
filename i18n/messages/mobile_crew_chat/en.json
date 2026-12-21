@@ -39,6 +39,24 @@
 	"mobile_crew_chat_photo_library_instead": "Choose from the library instead",
 	"mobile_crew_chat_photo_take": "Take photo",
 	"mobile_crew_chat_photo_why": "Atlas can photograph a screen or an error to send to your crewmate.",
+	"mobile_crew_chat_read_only": "Read-only",
+	"mobile_crew_chat_read_only_refused": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "This run was read-only and hostd refused it {count} call. If the job needs it, run it again with changes allowed.",
+				"countPlural=*": "This run was read-only and hostd refused it {count} calls. If the job needs them, run it again with changes allowed."
+			}
+		}
+	],
+	"mobile_crew_chat_read_only_run_again": "Run again with changes allowed",
+	"mobile_crew_chat_read_only_tip": "Read-only: hostd refuses every call that changes a file, runs a program that is not a plain read or reaches outside the work tree.",
 	"mobile_crew_chat_remove_image": "Remove {name}",
 	"mobile_crew_chat_secret_confirm_reason": "Send {name} to your crew server",
 	"mobile_crew_chat_secret_face_id_unavailable": "Face ID is unavailable ({error}): the secret was not sent",

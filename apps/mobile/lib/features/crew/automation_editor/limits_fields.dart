@@ -122,6 +122,17 @@ class LimitsFields extends StatelessWidget {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,
+          title: Text(l.mobile_crew_limits_read_only),
+          subtitle: Text(l.mobile_crew_limits_read_only_hint),
+          value: draft.readOnly,
+          onChanged: (v) {
+            draft.readOnly = v;
+            onChanged();
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
           title: Text(l.mobile_crew_limits_may_ask),
           subtitle: Text(l.mobile_crew_limits_may_ask_hint),
           value: draft.actionsOn,

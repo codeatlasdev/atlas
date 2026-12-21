@@ -24,7 +24,7 @@ use crate::crew::approval::{self, Call};
 use crate::crew::pane;
 use crate::crew::run_events::{self, RunEvent};
 use crate::crew::run_plan;
-use crate::crew::store::Crewmate;
+use crate::crew::store::{Crewmate, Task};
 use crate::server::Hub;
 
 /// A hook the agent posted: `path` is the route (`/hook/<agent>`), `v` the body (`pane_key`, `payload`).
@@ -133,6 +133,24 @@ pub(crate) fn gated_call(hub: &Hub, pane: &str, tool: &str, input: &Value) {
     }
 }
 
+/// What `call` of a task of `crewmate` is: the built-in list first, then an external MCP server's tool, then the policy labels
+/// (read only when the list did not say). **The one answer** the journal records and `crew::read_only` enforces.
+pub(crate) fn kind_of(hub: &Hub, crewmate: &Crewmate, task: Option<&Task>, call: &Call) -> Kind {
+    let reading = classify::commands(call);
+    let mut kind = classify::classify_reading(call, &reading, None);
+    if let Some(mcp) = crate::crew::capability::kind_of(hub, crewmate, call.tool) {
+        kind = mcp;
+    }
+    if kind.class != Class::External {
+        let project = approval::project_key_of(crewmate);
+        let who = approval::who_of(crewmate, task, project.as_deref());
+        if let Some(label) = hub.crew.policy.label(&who, call) {
+            kind = classify::classify_reading(call, &reading, Some(label));
+        }
+    }
+    kind
+}
+
 struct Feed<'a> {
     hub: &'a Hub,
     crewmate: Crewmate,
@@ -168,7 +186,7 @@ impl<'a> Feed<'a> {
         }
     }
 
-    /// What the call is: the built-in list first, then the policy labels (read only when the list did not say).
+    /// What the call is, scrubbed of the crewmate's secrets (what a person reads later).
     fn kind(&self, tool: &str, input: &Value) -> Kind {
         let task = self.hub.crew.store.task(&self.crewmate.id, self.task_id);
         let call = Call {
@@ -177,18 +195,7 @@ impl<'a> Feed<'a> {
             work_dir: Some(&self.work),
             no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
         };
-        let reading = classify::commands(&call);
-        let mut kind = classify::classify_reading(&call, &reading, None);
-        if let Some(mcp) = crate::crew::capability::kind_of(self.hub, &self.crewmate, tool) {
-            kind = mcp;
-        }
-        if kind.class != Class::External {
-            let project = approval::project_key_of(&self.crewmate);
-            let who = approval::who_of(&self.crewmate, task.as_ref(), project.as_deref());
-            if let Some(label) = self.hub.crew.policy.label(&who, &call) {
-                kind = classify::classify_reading(&call, &reading, Some(label));
-            }
-        }
+        let mut kind = kind_of(self.hub, &self.crewmate, task.as_ref(), &call);
         // What a person reads later (the card) never carries a secret of the crewmate.
         kind.summary = kind
             .summary

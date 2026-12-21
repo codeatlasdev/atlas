@@ -17,6 +17,8 @@
 	"mobile_crew_limits_queued_hint": "Hint under the queued-runs field",
 	"mobile_crew_limits_quiet": "Label of the switch that lets the agent of an automation end with nothing to report and notify nobody",
 	"mobile_crew_limits_quiet_hint": "Hint under the quiet switch in the mobile automation editor",
+	"mobile_crew_limits_read_only": "Switch in the automation limits: every task it starts only looks.",
+	"mobile_crew_limits_read_only_hint": "Hint under the read-only switch of an automation. hostd is the crew server process.",
 	"mobile_crew_limits_session": "Label of the session choice of an automation on the phone",
 	"mobile_crew_limits_session_continue": "Session choice of an automation on the phone: a task resumes the conversation of the automation's last task",
 	"mobile_crew_limits_session_fresh": "Session choice of an automation on the phone: every task starts a conversation of its own",

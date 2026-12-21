@@ -264,6 +264,7 @@
         "origin",
         "policy",
         "prompt",
+        "read_only",
         "replay",
         "replay_ref",
         "triggers"
@@ -808,6 +809,7 @@
         "command_id",
         "dictated",
         "follow_up_of",
+        "read_only",
         "tz",
         "ui"
       ],

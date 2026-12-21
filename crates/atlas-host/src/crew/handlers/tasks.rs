@@ -17,7 +17,7 @@ use crate::server::Hub;
 /// The longest prompt a task takes (docs/crew.md): characters, not bytes.
 pub(crate) const MAX_PROMPT_CHARS: usize = 20_000;
 
-/// What marks a task as more than its words: `crewmate_task`'s `ui` and `dictated`, and the `command_id` that makes a
+/// What marks a task as more than its words: `crewmate_task`'s `ui`, `dictated` and `read_only`, and the `command_id` that makes a
 /// repeat of it harmless.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Marks<'a> {
@@ -25,6 +25,8 @@ pub(crate) struct Marks<'a> {
     pub ui: bool,
     /// The prompt was (partly) dictated: the agent is told to expect homophones (`voice::NOTE`).
     pub dictated: bool,
+    /// The task only looks (`crew::read_only`).
+    pub read_only: bool,
     /// The finished task this one follows up (`Task::follow_up_of`).
     pub follow_up_of: Option<&'a str>,
     pub command_id: Option<&'a str>,
@@ -100,6 +102,7 @@ fn queue_task(
     task.tz = tz;
     task.ui = marks.ui;
     task.dictated = marks.dictated;
+    task.read_only = marks.read_only;
     if let Some(earlier) = marks.follow_up_of {
         match follow_up_target(store, id, earlier) {
             Ok(()) => task.follow_up_of = Some(earlier.to_string()),

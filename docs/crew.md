@@ -635,6 +635,29 @@ A `git -c alias.x=...` given on the command line is read as what it runs.
 
 Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 
+<a id="read-only-runs"></a>
+### Read-only runs
+
+A task can be started **read-only**: it looks and reports, and touches nothing. hostd refuses, before the approval step and in every permission mode (Full bypass included), any call whose [journal](#the-tool-call-journal) class is `write` or `external`, and the engine is told so in one line of its prompt. This is code, not a request in the prompt: a rule file cannot lower it (an `allow` rule, a grant or "allow for this task" decide nothing for a read-only task's `write` or `external` call), and `class` labels of your own rules (`class: external`) make a call refused too.
+
+**Where it is set** (a task never gets it from anything the task says, and nothing lowers it afterwards):
+
+| Where | How |
+|---|---|
+| a task | `crewmate_task {read_only: true}`: Atlas Desktop's **Read-only** chip under the message box (or `/readonly <message>`), Atlas Mobile's **Read-only** chip above the field, Telegram `/readonly <message>` (also at the start of a photo's caption, and with `/ui` in either order) |
+| an automation | `read_only: true` on the automation, next to `quiet_ok` (see [One gate in front of every start](#one-gate-in-front-of-every-start)); each task it starts carries the flag as it was when the task was made, so editing the automation changes the next task and no task already queued |
+| a delegation | `delegate {read_only: true}`; the child of a read-only task is read-only whatever it asks (the flag is part of what a delegated task inherits, also from the other running tasks of the crewmate), so a read-only task cannot hand work to a child that may change things |
+| a task made for somebody hostd does not trust | whoever makes it (an end user of an app, [#1317](https://github.com/codeatlasdev/atlas/issues/1317)) sets `read_only: true` on the task, and its external taint (`no_auto: true` and `run.taint`) |
+| a rehearsal | `crew_dry_run {read_only: true}` (`atlas crew dry-run --read-only`, `atlas_crew_dry_run {read_only}`): the report lists the calls hostd refuses the recorded task, as `deny` by the rule `read_only` with the journal class of each |
+
+**What is refused, and what is not.** The class of a call is the journal's, in one function (`journal::feed::kind_of`: the built-in list, a registered MCP server's tool class, then your rules' `class` labels), so the list grows with the journal and a new external action is refused with no policy edit. Refused: an edit tool, any command that is not a plain read (`rm`, a redirect, `bun run build`, `curl -o`, a program hostd does not know), a push, a pull request or a comment, an HTTP write, a deploy, `ssh`, a delegation, a call of an MCP tool of a server you did not mark `read`, and the tools of hostd's own server that run programs or drive a browser (`gate`, `capture`, `locate`, `set_ui`, `atlas_start_service`). Allowed: the read tools, `git log`/`diff`/`show`/`grep`, `gh pr list`/`view`/`checks`, `gh api` without a write method, a `curl` that saves nothing, `grep`, `jq`, `ask_user`, the tools of hostd's own server that only look (`my_tasks`, `task_status`, `atlas_status`, `atlas_logs`...), a read of a secret, an edit of the crewmate's own `memory.md`, and the task's own reply and cards. Whatever the mode would have done with a read it still does (`ask` still asks).
+
+**What the owner sees.** A **Read-only** chip on the task (Desktop's thread and board card, Mobile's thread, Telegram's messages: "done (read-only)"). A refused call is audited as `read_only_refused {task_id, tool, class, summary}` (`summary` is the first 100 characters of the call, secrets scrubbed) next to its `approval_decision` (`decision: deny`, `source: policy`, `rule: read_only`), counted on the task as `read_only_refused`, and the agent reads "this run is read-only: <class> calls are not allowed". A task that ends having been refused something shows its owner a card, **Run again with changes allowed** (Desktop, Mobile; on Telegram the result says to send the request again without `/readonly`): it sends the same request as a **new** task that may change things, and only when the owner presses it. Never a silent upgrade.
+
+**An engine hostd cannot stand behind** (a terminal agent, a codex or opencode home the agent can rewrite: see [Engines behind the gate](#engines-behind-the-gate)) cannot be held read-only, so a read-only task does not start on it: it fails at once saying so.
+
+**For the next features.** The flag is `Task.read_only` (a boolean, absent when false) and the count `Task.read_only_refused`; a client that does not know them shows the task as any other. Nothing else is needed to make a task read-only: set the field where the task is made.
+
 ### Egress per crewmate
 
 Every crewmate used to have TCP 22, 80 and 443 to any public address, the same for all. A rule like "never touch the production host" needs a network line, not a command matcher: a script can open a socket. A crewmate's own policy file takes an `egress` section, applied to its firewall chain ([One Linux user per crewmate](#one-linux-user-per-crewmate)):
@@ -715,7 +738,7 @@ A crewmate hands work to another through hostd, never around it. The `atlas` MCP
 
 | Tool | Use |
 |---|---|
-| `delegate {to, objective, context?, paths?, wait?, budget?}` | make a task of crewmate `to`: address it by its **id**. A name works only while exactly one crewmate has it and it has not changed in the last day (an agent can rename itself to a name another had: the refusal says to use the id). Answers `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}` at once; asking again for the same work from the same task (same recipient, objective, context and paths) returns the child that exists with `duplicate: true`, and records the wait if the first call never got to it. `wait: true` ends the caller's turn: hostd resumes it with a second turn that says how the child ended (`done`, `failed`, `cancelled` or `refused`) and quotes its reply. One waited delegation per turn, and `wait` needs an engine (a terminal agent has no MCP tools and cannot wait; it can still be the recipient). Backed by `POST /crew/<id>/delegate` |
+| `delegate {to, objective, context?, paths?, wait?, read_only?, budget?}` | make a task of crewmate `to`: address it by its **id**. A name works only while exactly one crewmate has it and it has not changed in the last day (an agent can rename itself to a name another had: the refusal says to use the id). Answers `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}` at once; asking again for the same work from the same task (same recipient, objective, context and paths) returns the child that exists with `duplicate: true`, and records the wait if the first call never got to it. `wait: true` ends the caller's turn: hostd resumes it with a second turn that says how the child ended (`done`, `failed`, `cancelled` or `refused`) and quotes its reply. One waited delegation per turn, and `wait` needs an engine (a terminal agent has no MCP tools and cannot wait; it can still be the recipient). Backed by `POST /crew/<id>/delegate` |
 | `task_status {task}` | the state, `held`, `outcome` and, once over, the reply of a task the caller delegated or its own. Anything else is answered as not found |
 | `my_tasks {limit?}` | the caller's delegations, newest first. After a restart the [journal](#the-tool-call-journal) tells the agent to call it (or `task_status`) before it delegates the same thing again: `delegate` is an external action |
 
@@ -1025,7 +1048,7 @@ Every skip is one audit line, `trigger_skipped {trigger_id, reason}` with `reaso
 
 **Optional fields of an automation** (new, all absent until set, sent and returned as fields of the automation; hostd keeps them in `crew/<id>/trigger-gates.json`, not in `crewmate.json`):
 
-`crewmate_triggers_set` leaves the stored limits of an automation alone when the sent automation mentions none of the seven fields (a client from before them drops what it does not know); a client that means to clear one sends it as `null` (`quiet_ok: false` clears that one). `max_queued` is kept even when the other four are sent, unless it is named too: the editors that send the other four every time do not know it.
+`crewmate_triggers_set` leaves the stored limits of an automation alone when the sent automation mentions none of the eight fields (a client from before them drops what it does not know); a client that means to clear one sends it as `null` (`quiet_ok: false` clears that one). `max_queued` is kept even when the other four are sent, unless it is named too: the editors that send the other four every time do not know it.
 
 | Field | Meaning |
 |---|---|
@@ -1034,6 +1057,7 @@ Every skip is one audit line, `trigger_skipped {trigger_id, reason}` with `reaso
 | `max_queued` | At most this many tasks of this automation waiting in the queue at once (at least 1). A start that finds that many waiting is skipped with `trigger_skipped {reason: "already_queued", queued, max_queued}`, and a clock's occurrence counts as handled. Absent: **1** for a schedule, an interval and an after-crewmate automation (a crewmate busy for hours no longer collects dozens of identical rounds, each one answering "nothing changed"), and none for a webhook, GitHub, file or service automation, whose every event is its own, and for a schedule or interval with `missed: catch_up`, which asks for every occurrence. The crewmate's own queue cap (below) still holds. It counts waiting tasks, not the one that runs: the next round queues as soon as the last one has started. |
 | `missed` | `schedule` and `interval` only (another kind refuses it). What happens to runs that came due while hostd was off or the crewmate was held: `run_once` (the default, what every schedule did before) runs once now, however many were missed; `skip` runs nothing for a run more than 2 minutes late and lets it go (`trigger_skipped {reason: "missed", missed: <how many>}`), while a run on time still runs; `catch_up` runs each missed occurrence, the newest 10 at most (cooldown, rate and the queue cap still count each run). |
 | `quiet_ok` | The agent may end a run with nothing to report and notify nobody (below). |
+| `read_only` | Every task this automation starts is [read-only](#read-only-runs): hostd refuses each call that writes or reaches outside, in every mode. Absent: not. Kept, like `max_queued`, when an editor that does not know it sends the other limits without it; `false` clears it. |
 | `actions` | `false`: nobody answers the tasks of this automation, so the agent is not offered a card or a question ([Cards nobody answers](#cards-nobody-answers)). `true` is stored as absent. Absent: the agent may ask. |
 | `card_timeout_minutes` | Minutes a card of a task of this automation waits before it expires (0 to 10080). Absent: 30. `0`: no limit of its own. Kept, like `max_queued`, when an editor that sends only the first four does not name it. |
 
@@ -1220,6 +1244,7 @@ Linked chats receive task results (truncated to 4000 characters) and approval pr
 | `/mode` | list every crewmate's [permission mode](#permission-modes); `/mode [<crewmate name>] <ask\|edits\|bypass>` switches one (the only crewmate when none is named). Only linked chats get answers, and the switch is audited with `telegram:<chat id>` as the device |
 | `/task <crewmate name> <text>` | queue a task |
 | `/ui <message>` | the same message for a [UI task](#ui-tasks-and-proof): `/ui /task <name> <text>`, or `/ui <text>` for a single crewmate; also at the start of a photo's caption |
+| `/readonly <message>` | the same message for a task that only looks ([read-only runs](#read-only-runs)): `/readonly /task <name> <text>`, or `/readonly <text>` for a single crewmate; also at the start of a photo's caption, and with `/ui` in either order |
 | plain text | goes to the only crewmate when exactly one exists |
 | a photo | becomes a task with the image: the caption is the prompt (`/task <name> <text>` picks the crewmate, otherwise the only crewmate takes it; no caption: "Look at the attached image."). Telegram's largest size is downloaded through the Bot API (`getFile`), a file over 5 MiB is refused without being fetched, and the chat is told why when it is refused. See [Images on tasks](#images-on-tasks) |
 | a voice note | from a linked chat only: transcribed on the crew server and echoed with **Send as task**, **Edit** and **Cancel**; nothing is queued until Send. See [Dictation](#dictation). While a permission prompt or a choice card of that crewmate waits, the note answers it instead, by the [voice answer rules](#voice-answers-to-cards) |
@@ -1923,6 +1948,7 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `approval_suspended` | a held call ended the run | `task_id`, `req`, `tool`, `action_hash`, `rule`, `engine`, `after_ms`, `why` (`timeout_live` or `nobody_can_answer`) |
 | `approval_resumed` | the task continued after its call was answered | `task_id`, `req`, `tool`, `decision`, `source`, `waited_ms`, `engine` |
 | `approval_reasked` | a suspended call the owner allowed is held by another rule now | `task_id`, `req`, `new_req`, `tool`, `why`, `rule`, `rail` |
+| `read_only_refused` | hostd refused a call of a [read-only task](#read-only-runs) (the `approval_decision` of the same call says `rule: read_only`) | `task_id`, `tool`, `class` (`write` or `external`), `summary` (the first 100 characters of the call, secrets scrubbed) |
 | `approval_ticket_used`, `approval_ticket_unused` | the resumed turn made the allowed call again, or ended without making it | `task_id`, `req`, `tool`, `action_hash` |
 | `full_bypass_decision` | a task in Full bypass came to a place where it would wait for a person ([table](#full-bypass)) and did not | `task_id`, `source: full_bypass`, `what` (`ask_user`, `card`, `card_limit`, `guard`, `prove_ui`, `profile`, `omp_mcp`, `unattended_engine`, `uncertain_call`, `connect_github`, `delegation`, `budget_stop`), and the place's own fields |
 | `approval_mode_changed` | a crewmate's mode was switched (or Bypass or Full bypass taken off the crew) | `from`, `to`, `device`, `actor` |
@@ -2375,4 +2401,5 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 - `attachments` (absent without images): the images sent with the prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` is one safe file name unique within the task, `mime` comes from the file's own bytes, `path` is where the agent finds it in its work dir (`.atlas/attachments/<task id>/<name>`). The bytes are never part of a task: fetch them with `crewmate_attachment`. See [Images on tasks](#images-on-tasks). `source` is `"agent"` for a capture the crewmate took and absent for what you sent.
 - `spoken` (string, always present, `""` until the task finishes or when there is nothing to read): what a client reads aloud ([Spoken replies](#spoken-replies)).
 - `ui` (absent unless true): the task is a [UI task](#ui-tasks-and-proof).
+- `read_only` and `read_only_refused` (absent unless set): the task only looks, and how many calls hostd refused it ([Read-only runs](#read-only-runs)).
 - `run` (absent while empty): the run record, see [What a task record holds](#what-a-task-record-holds).

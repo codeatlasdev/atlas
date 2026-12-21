@@ -11,6 +11,7 @@
       "missed": "catch_up",
       "next_fire": 1700100000,
       "prompt": "Review the open PRs.",
+      "read_only": true,
       "tz": "America/Sao_Paulo"
     },
     {

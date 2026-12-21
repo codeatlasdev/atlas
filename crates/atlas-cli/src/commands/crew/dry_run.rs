@@ -40,6 +40,9 @@ pub struct DryRunArgs {
     /// The task's prompt when there are no events
     #[arg(long)]
     pub prompt: Option<String>,
+    /// The one task is read-only: the report lists the calls hostd refuses it (the rule `read_only`)
+    #[arg(long)]
+    pub read_only: bool,
     /// The hostd directory to read (default: this computer's)
     #[arg(long)]
     pub dir: Option<PathBuf>,
@@ -113,6 +116,7 @@ impl AtlasCommand for DryRunArgs {
             events,
             origin: self.origin,
             prompt: self.prompt,
+            read_only: self.read_only,
             keep: self.keep,
         };
         let report = match dry_run::run(&dir, &req).await {

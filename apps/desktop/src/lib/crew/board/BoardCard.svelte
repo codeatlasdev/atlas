@@ -9,6 +9,7 @@
 	import type { AttentionEntry } from "#lib/crew/attention.ts";
 	import AttentionActions from "#lib/crew/board/AttentionActions.svelte";
 	import { cancelTask } from "#lib/crew/board/attentionActions.ts";
+	import ReadOnlyChip from "#lib/crew/chat/ReadOnlyChip.svelte";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { faceOf } from "#lib/crew/crewmateFace.ts";
 	import { crewPresence } from "#lib/crew/status/crewPresence.ts";
@@ -67,10 +68,15 @@
 	const cancel = () => run("cancel", () => cancelTask(card.hostKey, card.crewmate.id, card.task.id));
 	const retry = () =>
 		run("retry", async () => {
-			await crew.sendTask(card.task.prompt, [], !!card.task.ui, false, {
-				hostKey: card.hostKey,
-				crewmateId: card.crewmate.id,
-			});
+			await crew.sendTask(
+				card.task.prompt,
+				[],
+				!!card.task.ui,
+				false,
+				{ hostKey: card.hostKey, crewmateId: card.crewmate.id },
+				undefined,
+				!!card.task.read_only,
+			);
 			toast.success(m.crew_run_board_retry_sent({ name: card.crewmate.name }));
 		});
 
@@ -98,6 +104,7 @@
 				</span>
 			</span>
 			<span class="card-name">{card.crewmate.name}</span>
+			{#if card.task.read_only}<ReadOnlyChip compact />{/if}
 
 			{#if column === "working"}
 				<span class="card-elapsed">{elapsed(card.task.started_at, now)}</span>

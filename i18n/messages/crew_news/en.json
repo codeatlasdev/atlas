@@ -23,6 +23,8 @@
 	"crew_news_one_conversation_per_issue_pull_request_or_chat_try": "Open a crewmate's settings, set Conversation to One conversation per issue or chat, then ask it about two different issues: each keeps its own conversation.",
 	"crew_news_people_with_a_role_on_one_server_title": "People with a role on one server",
 	"crew_news_people_with_a_role_on_one_server_try": "Open the settings of a crew server, choose People and read what each role can do.",
+	"crew_news_read_only_runs_enforced_by_hostd_title": "Read-only runs, enforced by hostd",
+	"crew_news_read_only_runs_enforced_by_hostd_try": "In a crewmate's chat press the Read-only chip under the message box and ask it to push a branch: it reads, says what it would have changed, and the card offers Run again with changes allowed.",
 	"crew_news_several_claude_and_codex_accounts_on_one_crew_title": "Several Claude and Codex accounts on one crew server, chosen per crewmate, with failover",
 	"crew_news_several_claude_and_codex_accounts_on_one_crew_try": "Open the settings of a crew server, choose Agents and models, and press Add account under Claude Code.",
 	"crew_news_the_crew_footer_menu_works_with_several_servers_title": "The crew footer menu works with several servers",

@@ -23,6 +23,7 @@ import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
 import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
+import 'package:atlas_mobile/features/crew/widgets/read_only_chip.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
@@ -57,10 +58,15 @@ class CrewmateTaskPair extends StatelessWidget {
     this.crewmateName = '',
     this.recent = false,
     this.crewmates = const [],
+    this.onRunAgain,
     this.people,
   });
 
   final CrewmateTask task;
+
+  /// Sends the task again as a new one that may change things (the card under a read-only task that was refused calls).
+  /// Null: the card is not offered (a view that cannot send).
+  final void Function(CrewmateTask task)? onRunAgain;
 
   /// The people of the server: with more than one of them the thread names who wrote each message (#1316).
   final CrewPeople? people;
@@ -119,6 +125,14 @@ class CrewmateTaskPair extends StatelessWidget {
           crewmates: crewmates,
           people: people,
         ),
+        if (task.readOnly)
+          const Padding(
+            padding: EdgeInsets.only(top: Space.xs),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: ReadOnlyChip(),
+            ),
+          ),
         TaskImageRow(
           images: task.ownerImages,
           taskId: task.id,
@@ -144,6 +158,15 @@ class CrewmateTaskPair extends StatelessWidget {
             device: device,
             crewmateId: crewmateId,
             alignEnd: false,
+          ),
+        // A read-only task that was refused calls: what hostd did, and the way to run it again with changes allowed.
+        if (task.readOnly &&
+            task.readOnlyRefused > 0 &&
+            onRunAgain != null &&
+            const {'done', 'failed'}.contains(task.state))
+          ReadOnlyRefusedCard(
+            refused: task.readOnlyRefused,
+            onRunAgain: () => onRunAgain!(task),
           ),
         // What the finished task changed and proved: branch, pull request, gate, files.
         if (task.review != null &&

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "f0dde3227710fd57d43c9b91399ab9a88692ddf8"
+source_sha: "7e3b499c61cacf0faa73e97b7cd8d090f5c337da"
 translation: machine
 ---
 
@@ -635,6 +635,29 @@ Um `git -c alias.x=...` dado na linha de comando é lido como o que ele executa.
 
 Defina com `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 
+<a id="execucoes-somente-leitura"></a>
+### Execuções somente leitura
+
+Uma tarefa pode ser iniciada **somente leitura**: ela olha e relata, e não toca em nada. O hostd recusa, antes da etapa de aprovação e em todo modo de permissão (inclusive Full bypass), qualquer chamada cuja classe no [diário](#o-diário-de-chamadas) seja `write` ou `external`, e a engine é avisada em uma linha do prompt. Isso é código, não um pedido no prompt: um arquivo de regras não consegue baixá-lo (uma regra `allow`, uma permissão ou "permitir para esta tarefa" não decidem nada sobre uma chamada `write` ou `external` de uma tarefa somente leitura), e os rótulos `class` das suas regras (`class: external`) também fazem a chamada ser recusada.
+
+**Onde se define** (uma tarefa nunca recebe isso de algo que a própria tarefa diz, e nada o baixa depois):
+
+| Onde | Como |
+|---|---|
+| uma tarefa | `crewmate_task {read_only: true}`: o chip **Somente leitura** do Atlas Desktop sob a caixa de mensagem (ou `/readonly <mensagem>`), o chip **Somente leitura** do Atlas Mobile acima do campo, `/readonly <mensagem>` no Telegram (também no início da legenda de uma foto, e com `/ui` em qualquer ordem) |
+| uma automação | `read_only: true` na automação, ao lado de `quiet_ok` (veja [Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)); cada tarefa que ela inicia leva o flag como estava quando a tarefa foi criada, então editar a automação muda a próxima tarefa e nenhuma já na fila |
+| uma delegação | `delegate {read_only: true}`; o filho de uma tarefa somente leitura é somente leitura seja o que ele pedir (o flag faz parte do que uma tarefa delegada herda, também das outras tarefas em execução do crewmate), então uma tarefa somente leitura não consegue passar trabalho a um filho que pode alterar coisas |
+| uma tarefa criada para alguém em quem o hostd não confia | quem a cria (um usuário final de um app, [#1317](https://github.com/codeatlasdev/atlas/issues/1317)) define `read_only: true` na tarefa e a sua contaminação externa (`no_auto: true` e `run.taint`) |
+| um ensaio | `crew_dry_run {read_only: true}` (`atlas crew dry-run --read-only`, `atlas_crew_dry_run {read_only}`): o relatório lista as chamadas que o hostd recusa à tarefa gravada, como `deny` pela regra `read_only` com a classe de cada uma no diário |
+
+**O que é recusado e o que não é.** A classe de uma chamada é a do diário, em uma só função (`journal::feed::kind_of`: a lista embutida, a classe de uma ferramenta de servidor MCP registrado, depois os rótulos `class` das suas regras), então a lista cresce com o diário e uma nova ação externa é recusada sem editar política. Recusado: uma ferramenta de edição, qualquer comando que não seja uma leitura simples (`rm`, um redirecionamento, `bun run build`, `curl -o`, um programa que o hostd não conhece), um push, um pull request ou um comentário, uma escrita HTTP, um deploy, `ssh`, uma delegação, uma chamada a uma ferramenta de um servidor MCP que você não marcou como `read`, e as ferramentas do servidor do próprio hostd que executam programas ou controlam um navegador (`gate`, `capture`, `locate`, `set_ui`, `atlas_start_service`). Permitido: as ferramentas de leitura, `git log`/`diff`/`show`/`grep`, `gh pr list`/`view`/`checks`, `gh api` sem método de escrita, um `curl` que não salva nada, `grep`, `jq`, `ask_user`, as ferramentas do servidor do próprio hostd que só olham (`my_tasks`, `task_status`, `atlas_status`, `atlas_logs`...), a leitura de um segredo, a edição do próprio `memory.md` do crewmate, e a resposta e os cartões da própria tarefa. O que o modo faria com uma leitura ele ainda faz (`ask` ainda pergunta).
+
+**O que o dono vê.** Um chip **Somente leitura** na tarefa (a conversa e o cartão do quadro no Desktop, a conversa no Mobile, as mensagens do Telegram: "concluída (somente leitura)"). Uma chamada recusada é registrada na auditoria como `read_only_refused {task_id, tool, class, summary}` (`summary` são os primeiros 100 caracteres da chamada, segredos removidos) ao lado do seu `approval_decision` (`decision: deny`, `source: policy`, `rule: read_only`), contada na tarefa como `read_only_refused`, e o agente lê "this run is read-only: <class> calls are not allowed". Uma tarefa que termina tendo tido algo recusado mostra ao dono um cartão, **Executar de novo com alterações permitidas** (Desktop, Mobile; no Telegram o resultado diz para enviar o pedido de novo sem `/readonly`): ele envia o mesmo pedido como uma tarefa **nova** que pode alterar coisas, e só quando o dono toca. Nunca uma promoção silenciosa.
+
+**Uma engine que o hostd não consegue garantir** (um agente de terminal, uma home do codex ou do opencode que o agente pode reescrever: veja [Engines atrás do portão](#engines-atrás-do-portão)) não pode ser mantida somente leitura, então uma tarefa somente leitura não inicia nela: falha na hora dizendo isso.
+
+**Para os próximos recursos.** O flag é `Task.read_only` (um booleano, ausente quando falso) e a contagem é `Task.read_only_refused`; um cliente que não os conhece mostra a tarefa como qualquer outra. Mais nada é preciso para tornar uma tarefa somente leitura: defina o campo onde a tarefa é criada.
+
 ### Egress por crewmate
 
 Todo crewmate tinha TCP 22, 80 e 443 para qualquer endereço público, igual para todos. Uma regra como "nunca tocar no host de produção" precisa de uma linha na rede, não de um comparador de comando: um script abre um socket. O arquivo de política do próprio crewmate aceita uma seção `egress`, aplicada à chain de firewall dele ([Um usuário Linux por crewmate](#um-usuário-linux-por-crewmate)):
@@ -715,7 +738,7 @@ Um crewmate entrega trabalho a outro pelo hostd, nunca por fora dele. O servidor
 
 | Ferramenta | Uso |
 |---|---|
-| `delegate {to, objective, context?, paths?, wait?, budget?}` | cria uma tarefa do crewmate `to`: endereçe-o pelo **id**. Um nome só vale enquanto exatamente um crewmate o tem e ele não mudou nas últimas 24 horas (um agente pode se renomear para um nome que outro tinha: a recusa manda usar o id). Responde na hora `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}`; pedir de novo o mesmo trabalho pela mesma tarefa (mesmo destinatário, objetivo, contexto e caminhos) devolve a filha que já existe com `duplicate: true` e registra a espera se a primeira chamada não chegou a isso. `wait: true` encerra o turno de quem chamou: o hostd o retoma com um segundo turno que diz como a filha terminou (`done`, `failed`, `cancelled` ou `refused`) e cita a resposta dela. Só uma delegação com espera por turno, e `wait` exige engine (um agente de terminal não tem ferramentas MCP e não pode esperar; ainda pode ser o destinatário). Atendida por `POST /crew/<id>/delegate` |
+| `delegate {to, objective, context?, paths?, wait?, read_only?, budget?}` | cria uma tarefa do crewmate `to`: endereçe-o pelo **id**. Um nome só vale enquanto exatamente um crewmate o tem e ele não mudou nas últimas 24 horas (um agente pode se renomear para um nome que outro tinha: a recusa manda usar o id). Responde na hora `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}`; pedir de novo o mesmo trabalho pela mesma tarefa (mesmo destinatário, objetivo, contexto e caminhos) devolve a filha que já existe com `duplicate: true` e registra a espera se a primeira chamada não chegou a isso. `wait: true` encerra o turno de quem chamou: o hostd o retoma com um segundo turno que diz como a filha terminou (`done`, `failed`, `cancelled` ou `refused`) e cita a resposta dela. Só uma delegação com espera por turno, e `wait` exige engine (um agente de terminal não tem ferramentas MCP e não pode esperar; ainda pode ser o destinatário). Atendida por `POST /crew/<id>/delegate` |
 | `task_status {task}` | o estado, `held`, `outcome` e, depois do fim, a resposta de uma tarefa que quem chamou delegou ou da própria. Qualquer outra é respondida como não encontrada |
 | `my_tasks {limit?}` | as delegações de quem chamou, das mais novas às mais antigas. Depois de um reinício o [diário](#o-diário-de-chamadas) manda o agente chamá-la (ou `task_status`) antes de delegar a mesma coisa de novo: `delegate` é uma ação externa |
 
@@ -1025,7 +1048,7 @@ Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` 
 
 **Campos opcionais de uma automação** (novos, todos ausentes até serem definidos, enviados e devolvidos como campos da automação; o hostd os guarda em `crew/<id>/trigger-gates.json`, não em `crewmate.json`):
 
-`crewmate_triggers_set` deixa em paz os limites guardados de uma automação quando a automação enviada não menciona nenhum dos sete campos (um cliente anterior a eles descarta o que não conhece); um cliente que quer limpar um envia `null` (`quiet_ok: false` limpa esse). `max_queued` é mantido mesmo quando os outros quatro são enviados, a menos que ele também seja citado: os editores que enviam os outros quatro sempre não o conhecem.
+`crewmate_triggers_set` deixa em paz os limites guardados de uma automação quando a automação enviada não menciona nenhum dos oito campos (um cliente anterior a eles descarta o que não conhece); um cliente que quer limpar um envia `null` (`quiet_ok: false` limpa esse). `max_queued` é mantido mesmo quando os outros quatro são enviados, a menos que ele também seja citado: os editores que enviam os outros quatro sempre não o conhecem.
 
 | Campo | Significado |
 |---|---|
@@ -1034,6 +1057,7 @@ Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` 
 | `max_queued` | No máximo este número de tarefas desta automação esperando na fila ao mesmo tempo (pelo menos 1). Um início que encontra essa quantidade esperando é descartado com `trigger_skipped {reason: "already_queued", queued, max_queued}`, e a ocorrência de um relógio conta como tratada. Ausente: **1** para um agendamento, um intervalo e uma automação de após-crewmate (um crewmate ocupado por horas deixa de juntar dezenas de rodadas idênticas, cada uma respondendo "nada mudou"), e nenhum para uma automação de webhook, GitHub, arquivo ou serviço, em que cada evento é só dele, e para um agendamento ou intervalo com `missed: catch_up`, que pede todas as ocorrências. O limite da fila do próprio crewmate (abaixo) continua valendo. Conta tarefas esperando, não a que roda: a próxima rodada entra na fila assim que a última começou. |
 | `missed` | Só `schedule` e `interval` (outro tipo o recusa). O que acontece com execuções que venceram enquanto o hostd estava desligado ou o crewmate retido: `run_once` (o padrão, o que todo agendamento fazia antes) executa uma vez agora, não importa quantas foram perdidas; `skip` não executa nada para uma execução com mais de 2 minutos de atraso e a deixa passar (`trigger_skipped {reason: "missed", missed: <quantas>}`), enquanto uma execução no horário continua rodando; `catch_up` executa cada ocorrência perdida, no máximo as 10 mais novas (cooldown, taxa e limite da fila ainda contam cada execução). |
 | `quiet_ok` | O agente pode terminar uma execução sem nada a relatar e não notificar ninguém (abaixo). |
+| `read_only` | Toda tarefa que esta automação inicia é [somente leitura](#execucoes-somente-leitura): o hostd recusa cada chamada que escreve ou alcança fora, em todo modo. Ausente: não. Mantido, como `max_queued`, quando um editor que não o conhece envia os outros limites sem ele; `false` o remove. |
 | `actions` | `false`: ninguém responde às tarefas desta automação, então o agente não recebe cartão nem pergunta ([Cartões que ninguém responde](#cartões-que-ninguém-responde)). `true` é gravado como ausente. Ausente: o agente pode perguntar. |
 | `card_timeout_minutes` | Minutos que um cartão de uma tarefa desta automação espera antes de expirar (0 a 10080). Ausente: 30. `0`: sem limite próprio. Mantido, como `max_queued`, quando um editor que envia só os quatro primeiros não o nomeia. |
 
@@ -1211,6 +1235,7 @@ Os chats vinculados recebem os resultados das tarefas (truncados em 4000 caracte
 | `/mode` | lista o [modo de permissão](#modos-de-permissão) de cada crewmate; `/mode [<nome do crewmate>] <ask\|edits\|bypass>` troca o de um (o único crewmate, quando nenhum é nomeado). Só chats vinculados recebem resposta, e a troca é auditada com `telegram:<chat id>` como dispositivo |
 | `/task <crewmate name> <text>` | enfileira uma tarefa |
 | `/ui <message>` | a mesma mensagem para uma [tarefa de UI](#tarefas-de-ui-e-prova): `/ui /task <name> <text>`, ou `/ui <text>` para um único crewmate; também vale no início da legenda de uma foto |
+| `/readonly <mensagem>` | a mesma mensagem para uma tarefa que só olha ([execuções somente leitura](#execucoes-somente-leitura)): `/readonly /task <nome> <texto>`, ou `/readonly <texto>` para um único crewmate; também no início da legenda de uma foto, e com `/ui` em qualquer ordem |
 | texto simples | vai para o único crewmate quando existe exatamente um |
 | uma foto | vira uma tarefa com a imagem: a legenda é o prompt (`/task <name> <text>` escolhe o crewmate; sem isso, o único crewmate assume a tarefa; sem legenda: "Look at the attached image."). O maior tamanho da foto no Telegram é baixado pela Bot API (`getFile`), um arquivo acima de 5 MiB é recusado sem ser baixado, e o chat recebe o motivo da recusa. Veja [Imagens nas tarefas](#imagens-nas-tarefas) |
 | uma mensagem de voz | só de um chat vinculado: transcrita no crew server e devolvida com os botões **Send as task**, **Edit** e **Cancel**; nada entra na fila antes de Send. Veja [Ditado](#ditado). Enquanto um pedido de permissão ou um card de escolha desse crewmate espera, a mensagem o responde, pelas [regras de resposta por voz](#respostas-por-voz-aos-cards) |
@@ -1913,6 +1938,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `approval_suspended` | uma chamada retida encerrou a execução | `task_id`, `req`, `tool`, `action_hash`, `rule`, `engine`, `after_ms`, `why` (`timeout_live` ou `nobody_can_answer`) |
 | `approval_resumed` | a tarefa continuou depois de a chamada ser respondida | `task_id`, `req`, `tool`, `decision`, `source`, `waited_ms`, `engine` |
 | `approval_reasked` | uma chamada suspensa que o dono permitiu é retida por outra regra agora | `task_id`, `req`, `new_req`, `tool`, `why`, `rule`, `rail` |
+| `read_only_refused` | o hostd recusou uma chamada de uma [tarefa somente leitura](#execucoes-somente-leitura) (o `approval_decision` da mesma chamada diz `rule: read_only`) | `task_id`, `tool`, `class` (`write` ou `external`), `summary` (os primeiros 100 caracteres da chamada, segredos removidos) |
 | `approval_ticket_used`, `approval_ticket_unused` | o turno retomado fez de novo a chamada permitida, ou terminou sem fazê-la | `task_id`, `req`, `tool`, `action_hash` |
 | `full_bypass_decision` | uma tarefa no Bypass total chegou a um lugar onde esperaria por uma pessoa ([tabela](#bypass-total)) e não esperou | `task_id`, `source: full_bypass`, `what` (`ask_user`, `card`, `card_limit`, `guard`, `prove_ui`, `profile`, `omp_mcp`, `unattended_engine`, `uncertain_call`, `connect_github`, `delegation`, `budget_stop`) e os campos do próprio lugar |
 | `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass ou o Bypass total foi retirado do crew) | `from`, `to`, `device`, `actor` |
@@ -2364,4 +2390,5 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 - `attachments` (ausente sem imagens): as imagens enviadas com o prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` é um nome de arquivo seguro e único dentro da tarefa, `mime` vem dos bytes do próprio arquivo, `path` é onde o agente a encontra na pasta de trabalho dele (`.atlas/attachments/<task id>/<name>`). Os bytes nunca fazem parte de uma tarefa: busque-os com `crewmate_attachment`. Veja [Imagens nas tarefas](#imagens-nas-tarefas). `source` é `"agent"` para uma captura que o crewmate fez e fica ausente para o que você enviou.
 - `spoken` (string, sempre presente, `""` até a tarefa terminar ou quando não há nada a ler): o que um cliente lê em voz alta ([Respostas faladas](#respostas-faladas)).
 - `ui` (ausente, a menos que seja true): a tarefa é uma [tarefa de UI](#tarefas-de-ui-e-prova).
+- `read_only` e `read_only_refused` (ausentes se não definidos): a tarefa só olha, e quantas chamadas o hostd recusou a ela ([Execuções somente leitura](#execucoes-somente-leitura)).
 - `run` (ausente enquanto vazio): o registro da execução, veja [O que o registro de uma tarefa guarda](#o-que-o-registro-de-uma-tarefa-guarda).

@@ -45,6 +45,13 @@
 	let { approval: pa, answered, name, onanswer, chat, hostKey = "" }: Props = $props();
 
 	let note = $state("");
+	/** The wording of a held merge's failed conditions (#1325): a card that has none never loads it. */
+	let conditionWords = $state<typeof import("./mergeConditions.ts")>();
+	$effect(() => {
+		if (pa.rule?.conditions?.some((c) => c.failed?.length) && !conditionWords) {
+			void import("./mergeConditions.ts").then((words) => (conditionWords = words));
+		}
+	});
 	/**
 	 * A call whose input did not fit in the event (`tool_input_omitted`, hostd's own field) has its whole input read from hostd
 	 * here, and Allow stays off until it is on screen: nobody allows what they have not been shown. Deny never waits.
@@ -206,6 +213,9 @@
 			{#if pa.rule.reason}
 				<div class="approval-rail approval-rule-reason">{pa.rule.reason}</div>
 			{/if}
+			{#each conditionWords?.failedConditionLines(pa.rule.conditions) ?? [] as line}
+				<div class="approval-rail approval-condition">{line}</div>
+			{/each}
 		{/if}
 		{#if pa.reasked_after_restart}
 			<div class="approval-rail">{m.crew_permission_reasked()}</div>

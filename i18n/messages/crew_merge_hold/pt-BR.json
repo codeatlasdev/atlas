@@ -1,0 +1,36 @@
+{
+	"crew_merge_hold_checks_not_green": "Estas verificações falharam: {failing}.",
+	"crew_merge_hold_checks_pending": "As verificações do commit de cabeça ainda não passaram todas.",
+	"crew_merge_hold_condition_failed": "Condição não atendida: {condition}. {detail}",
+	"crew_merge_hold_label_missing": "O pull request não tem o rótulo {label}.",
+	"crew_merge_hold_merge_admin": "O merge usa --admin, que ignora as regras em que estas condições se apoiam: uma pessoa decide.",
+	"crew_merge_hold_merge_auto": "O merge usa --auto, que faz o merge depois, quando ninguém leu as evidências: uma pessoa decide.",
+	"crew_merge_hold_merge_graphql": "Um merge por GraphQL não pode ser lido: uma pessoa decide.",
+	"crew_merge_hold_merge_unreadable": "O hostd não consegue saber de qual pull request é este merge: indique um único pull request pelo número ou pela URL.",
+	"crew_merge_hold_path_changed": "O pull request altera {path}, que esta regra não permite.",
+	"crew_merge_hold_path_changed_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "E mais {count} arquivo alterado que esta regra não permite.",
+				"countPlural=*": "E mais {count} arquivos alterados que esta regra não permite."
+			}
+		}
+	],
+	"crew_merge_hold_pr_head_moved": "A chamada faz o merge de {said}, mas a cabeça do pull request é {head}.",
+	"crew_merge_hold_pr_no_head": "A resposta do GitHub para o pull request não tem commit de cabeça nem branch base.",
+	"crew_merge_hold_pr_not_open": "O pull request não está aberto (estado: {state}).",
+	"crew_merge_hold_pr_unreadable": "O GitHub não respondeu sobre o pull request: {reason}",
+	"crew_merge_hold_review_by_author": "{crewmate} não pode aprovar: o pull request é da conta com que todo crewmate escreve, e o GitHub não aceita aprovação do autor do pull request.",
+	"crew_merge_hold_review_missing": "O hostd não viu {crewmate} revisar este pull request.",
+	"crew_merge_hold_review_not_approved": "A última revisão de {crewmate} não aprova o pull request.",
+	"crew_merge_hold_review_on_old_head": "{crewmate} aprovou um commit anterior à cabeça ({head}): o pull request mudou depois da revisão.",
+	"crew_merge_hold_review_self": "{crewmate} é o crewmate que está fazendo o merge, então não pode ser o próprio revisor.",
+	"crew_merge_hold_task_untrusted": "Esta tarefa começou de, ou leu, um texto que um desconhecido ou um usuário final pode escrever, então nunca passa por condições."
+}

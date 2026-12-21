@@ -285,6 +285,7 @@ fn rule(id: &str, matcher: Match, class: Option<Class>) -> Rule {
         applies_to: Default::default(),
         reason: String::new(),
         class,
+        conditions: Default::default(),
     }
 }
 

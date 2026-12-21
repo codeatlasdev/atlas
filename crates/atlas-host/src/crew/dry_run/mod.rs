@@ -251,6 +251,7 @@ fn decision_of(auto: &Auto) -> Decision {
             rule: None,
             scope: None,
             rail: None,
+            conditions: None,
         },
         Auto::Hold(rail) => Decision {
             decision: "hold",
@@ -258,6 +259,7 @@ fn decision_of(auto: &Auto) -> Decision {
             rule: None,
             scope: None,
             rail: rail.map(str::to_string),
+            conditions: None,
         },
         Auto::Rule(hit) => Decision {
             decision: match hit.effect {
@@ -274,6 +276,7 @@ fn decision_of(auto: &Auto) -> Decision {
             rule: Some(hit.id.clone()),
             scope: Some(hit.scope.to_string()),
             rail: None,
+            conditions: hit.conditions_value(),
         },
         // Full bypass runs what another mode would have held; the audit names what it stood in front of.
         Auto::Full { rail, rule } => Decision {
@@ -282,6 +285,7 @@ fn decision_of(auto: &Auto) -> Decision {
             rule: rule.as_ref().map(|h| h.id.clone()),
             scope: rule.as_ref().map(|h| h.scope.to_string()),
             rail: rail.map(str::to_string),
+            conditions: None,
         },
         Auto::FullAnswered => Decision {
             decision: "deny",
@@ -289,6 +293,7 @@ fn decision_of(auto: &Auto) -> Decision {
             rule: None,
             scope: None,
             rail: None,
+            conditions: None,
         },
     }
 }

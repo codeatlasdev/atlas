@@ -98,6 +98,59 @@ fn a_policy_change_is_rehearsed_from_a_file_and_fail_on_change_exits_3() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+const MERGE_REPLAY: &str = concat!(
+    r#"{"atlas_replay":1,"body":"neutral"}"#,
+    "\n",
+    r#"{"tool":"Bash","input":{"command":"gh pr merge 7 --repo acme/app --squash"},"output":"ok"}"#,
+    "\n",
+    r#"{"reply":"merged"}"#,
+    "\n",
+);
+const MERGE_WHEN_PROVEN: &str = r#"{"scope":"crew","rules":[{"id":"org.merge-when-proven","match":{"builtin":["pr_merge"]},"effect":"hold","conditions":{"checks":"required_green","labels":{"all_of":["risk:low"]}}}]}"#;
+
+// A dry run reads no pull request: a merge a conditional hold names is reported as held, with what the rule requires.
+#[test]
+fn a_conditional_merge_hold_shows_its_conditions_in_the_dry_run() {
+    let dir = hostd_dir("conditions");
+    let (replay, policy) = (dir.join("merge.replay.jsonl"), dir.join("merge.json"));
+    std::fs::write(&replay, MERGE_REPLAY).unwrap();
+    std::fs::write(&policy, MERGE_WHEN_PROVEN).unwrap();
+    let out = atlas(&[
+        "crew",
+        "dry-run",
+        "pat-1",
+        "--json",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--replay",
+        replay.to_str().unwrap(),
+        "--policy",
+        policy.to_str().unwrap(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let merge = report["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["tool"] == "Bash")
+        .unwrap();
+    let d = &merge["decision"];
+    assert_eq!(
+        (d["decision"].as_str(), d["rule"].as_str()),
+        (Some("hold"), Some("org.merge-when-proven"))
+    );
+    assert_eq!(
+        d["conditions"][0]["required"],
+        serde_json::json!({"checks": "required_green", "labels": {"all_of": ["risk:low"]}})
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_unknown_crewmate_or_a_newer_replay_is_an_error_that_says_which() {
     let dir = hostd_dir("errors");

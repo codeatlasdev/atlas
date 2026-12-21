@@ -6,6 +6,40 @@
 	"mobile_crew_approval_card_title": "Esperando sua aprovação para executar {tool}",
 	"mobile_crew_approval_comment_hint": "Por quê, ou o que fazer no lugar",
 	"mobile_crew_approval_comment_label": "Comentário para o agente (opcional)",
+	"mobile_crew_approval_condition_checks_not_green": "Estas verificações falharam: {failing}.",
+	"mobile_crew_approval_condition_checks_pending": "As verificações do commit de cabeça ainda não passaram todas.",
+	"mobile_crew_approval_condition_failed": "Condição não atendida: {condition}. {detail}",
+	"mobile_crew_approval_condition_label_missing": "O pull request não tem o rótulo {label}.",
+	"mobile_crew_approval_condition_merge_admin": "O merge usa --admin, que ignora as regras em que estas condições se apoiam: uma pessoa decide.",
+	"mobile_crew_approval_condition_merge_auto": "O merge usa --auto, que faz o merge depois, quando ninguém leu as evidências: uma pessoa decide.",
+	"mobile_crew_approval_condition_merge_graphql": "Um merge por GraphQL não pode ser lido: uma pessoa decide.",
+	"mobile_crew_approval_condition_merge_unreadable": "O hostd não consegue saber de qual pull request é este merge: indique um único pull request pelo número ou pela URL.",
+	"mobile_crew_approval_condition_path_changed": "O pull request altera {path}, que esta regra não permite.",
+	"mobile_crew_approval_condition_path_changed_more": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "E mais {count} arquivo alterado que esta regra não permite.",
+				"countPlural=*": "E mais {count} arquivos alterados que esta regra não permite."
+			}
+		}
+	],
+	"mobile_crew_approval_condition_pr_head_moved": "A chamada faz o merge de {said}, mas a cabeça do pull request é {head}.",
+	"mobile_crew_approval_condition_pr_no_head": "A resposta do GitHub para o pull request não tem commit de cabeça nem branch base.",
+	"mobile_crew_approval_condition_pr_not_open": "O pull request não está aberto (estado: {state}).",
+	"mobile_crew_approval_condition_pr_unreadable": "O GitHub não respondeu sobre o pull request: {reason}",
+	"mobile_crew_approval_condition_review_by_author": "{crewmate} não pode aprovar: o pull request é da conta com que todo crewmate escreve, e o GitHub não aceita aprovação do autor do pull request.",
+	"mobile_crew_approval_condition_review_missing": "O hostd não viu {crewmate} revisar este pull request.",
+	"mobile_crew_approval_condition_review_not_approved": "A última revisão de {crewmate} não aprova o pull request.",
+	"mobile_crew_approval_condition_review_on_old_head": "{crewmate} aprovou um commit anterior à cabeça ({head}): o pull request mudou depois da revisão.",
+	"mobile_crew_approval_condition_review_self": "{crewmate} é o crewmate que está fazendo o merge, então não pode ser o próprio revisor.",
+	"mobile_crew_approval_condition_task_untrusted": "Esta tarefa começou de, ou leu, um texto que um desconhecido ou um usuário final pode escrever, então nunca passa por condições.",
 	"mobile_crew_approval_deny": "Negar",
 	"mobile_crew_approval_failed": "Não foi possível enviar a resposta: {reason}",
 	"mobile_crew_approval_held_by_rule": "Retida pela regra de política {rule}.",

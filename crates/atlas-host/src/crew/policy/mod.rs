@@ -67,6 +67,7 @@
 //!   a held call answered by a person keeps `source: "person"` and the `rule` that held it.
 
 pub(crate) mod command;
+pub(crate) mod conditions;
 pub(crate) mod defaults;
 pub(crate) mod delegation;
 pub(crate) mod egress;
@@ -159,6 +160,9 @@ pub(crate) struct Hit {
     /// own rule about an unreadable file, `parent`: a rule of a crewmate that delegated the task (`crew::delegation`), or `task`: a
     /// read-only task's own flag (`crew::read_only`).
     pub scope: &'static str,
+    /// The conditional holds (`conditions`, [`conditions`]) that stand between this call and an allow: set by the verdict,
+    /// settled by [`conditions::evaluate`] when the call is made. Empty for every other hit.
+    pub conditions: Vec<conditions::Lift>,
 }
 
 /// The rule of `rules` that decides `call` for a task of `origin` on `engine`, as a hit of the parent (a delegation's
@@ -171,7 +175,7 @@ pub(crate) fn verdict_over(
 ) -> Option<Hit> {
     let ctx = matching::Context { origin, engine };
     match matching::best(rules.iter().map(|r| ("parent", r)), &ctx, call) {
-        Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+        Ok(found) => found.map(Hit::found),
         Err(e) => Some(Hit::unreadable(&[e])),
     }
 }
@@ -188,7 +192,67 @@ impl Hit {
             },
             effect: r.effect,
             scope,
+            conditions: vec![],
         }
+    }
+
+    /// The hit for what [`matching::best`] found: a conditional hold carries the conditions of every rule that holds the call.
+    fn found(f: matching::Found<'_>) -> Self {
+        let mut hit = Self::of(f.scope, f.rule);
+        hit.conditions = f.lifts.iter().map(|r| conditions::Lift::new(r)).collect();
+        hit
+    }
+
+    /// Whether conditions still stand between this hold and an allow (their evidence has not been read).
+    pub(crate) fn pending_conditions(&self) -> bool {
+        self.effect == Effect::Hold && self.conditions.iter().any(|l| l.evidence.is_none())
+    }
+
+    /// After [`conditions::evaluate`] read the evidence of every conditional rule: an allow when none failed (the rule that
+    /// lifted the hold is the one the audit names), else the hold: the rule's own reason is untouched, and each condition
+    /// that did not hold is in the evidence of [`Self::event`] with a `code` and `args` a client words in the user's language.
+    pub(crate) fn settle(mut self) -> Self {
+        if self.failed_conditions().next().is_none() {
+            self.effect = Effect::Allow;
+        }
+        self
+    }
+
+    /// Every condition that did not hold, with the rule it belongs to.
+    fn failed_conditions(
+        &self,
+    ) -> impl Iterator<Item = (&str, &'static str, &conditions::Failure)> {
+        self.conditions.iter().flat_map(|l| {
+            l.evidence
+                .iter()
+                .flat_map(move |e| e.failed.iter().map(move |(c, f)| (l.rule.as_str(), *c, f)))
+        })
+    }
+
+    /// The reason in English for what reads text, not fields (the agent, a log): the rule's reason, then each condition that
+    /// did not hold. A card never shows this: it words the conditions from their codes.
+    pub(crate) fn reason_in_english(&self) -> String {
+        let many = self.conditions.len() > 1;
+        let failed: Vec<String> = self
+            .failed_conditions()
+            .map(|(rule, c, f)| {
+                if many {
+                    format!("{c} of {rule} ({})", f.why)
+                } else {
+                    format!("{c} ({})", f.why)
+                }
+            })
+            .collect();
+        if failed.is_empty() {
+            return self.reason.clone();
+        }
+        let reason = self.reason.trim_end();
+        let stop = if reason.ends_with(['.', '!', '?']) {
+            ""
+        } else {
+            "."
+        };
+        format!("{reason}{stop} Conditions not met: {}.", failed.join("; "))
     }
 
     pub(crate) fn unreadable(why: &[String]) -> Self {
@@ -201,12 +265,33 @@ impl Hit {
             ),
             effect: Effect::Hold,
             scope: "policy",
+            conditions: vec![],
         }
     }
 
     /// `{id, label, reason, scope}`: what a client and the audit read of the rule.
+    ///
+    /// A conditional hold adds `conditions`: for each rule what it requires and, once the pull request was read, what passed
+    /// and what failed, so the card names the condition that did not hold.
     pub(crate) fn event(&self) -> Value {
-        json!({"id": self.id, "label": self.label, "reason": self.reason, "scope": self.scope})
+        let mut event =
+            json!({"id": self.id, "label": self.label, "reason": self.reason, "scope": self.scope});
+        if let Some(c) = self.conditions_value() {
+            event["conditions"] = c;
+        }
+        event
+    }
+
+    /// `[{rule, required, passed?, failed?, pr?, head?}]` for the conditional holds of the call, `None` for any other hit.
+    pub(crate) fn conditions_value(&self) -> Option<Value> {
+        (!self.conditions.is_empty()).then(|| {
+            Value::Array(
+                self.conditions
+                    .iter()
+                    .map(conditions::Lift::value)
+                    .collect(),
+            )
+        })
     }
 
     /// What the agent reads when the rule denies its call.
@@ -223,7 +308,7 @@ impl Hit {
         };
         format!(
             "blocked by the server's policy (rule {name}): {}.{inherited} This is a rule, not a glitch: do not retry the same call; find another way or ask the user.",
-            self.reason.trim_end_matches('.')
+            self.reason_in_english().trim_end_matches('.')
         )
     }
 }
@@ -629,7 +714,7 @@ impl PolicyStore {
             engine: who.engine,
         };
         let hit = match matching::best(rules, &ctx, call) {
-            Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+            Ok(found) => found.map(Hit::found),
             Err(e) => {
                 broken.push(e);
                 None

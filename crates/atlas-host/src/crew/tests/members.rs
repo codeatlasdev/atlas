@@ -449,12 +449,16 @@ async fn a_role_changed_applies_to_the_next_request_and_a_removed_member_is_cut_
         .await
         .unwrap();
     assert_eq!(r["args"]["ability"], "secrets", "{r}");
-    // The people are the owner's: a phone cannot even ask to change them.
+    // The people are the owner's: an operator's phone is told its role (`a_members_phone_is_refused_by_its_role_before_the_phone_allow_list`).
     let r = phone
         .call("member_add", json!({"name": "Z", "role": "viewer"}))
         .await
         .unwrap();
-    assert_eq!(r["error"], "not available on mobile", "{r}");
+    assert_eq!(
+        (r["code"].as_str(), r["args"]["ability"].as_str()),
+        (Some(members::FORBIDDEN), Some("members")),
+        "{r}"
+    );
 
     // Removed: her connection ends, her push token goes, and the record keeps her id on the device.
     let gone = client

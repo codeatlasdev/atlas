@@ -195,6 +195,8 @@ export interface Trigger {
 	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
 	quiet_ok?: boolean;
+	/** Every task this automation starts is read-only: hostd refuses each call that writes or reaches outside, in every mode. */
+	read_only?: boolean;
 	/** `continue`: a task of this automation resumes the conversation of the automation's last task; `fresh`: a new one each time. Absent: as its crewmate. */
 	session?: SessionMode | null;
 	/** `false`: nobody answers this automation's tasks, so its agent is told not to ask (no card, no question). Absent: it may. */
@@ -539,6 +541,10 @@ export interface CrewmateTask {
 	attachments?: Attachment[];
 	/** The task changes what people see: it is only done with two captures the agent took (`prove_ui` otherwise). */
 	ui?: boolean;
+	/** The task only looks: hostd refuses every call that writes or reaches outside, whatever the mode (an older server never sets it). */
+	read_only?: boolean;
+	/** How many calls hostd refused this read-only task; some means the "Run again with changes allowed" card. */
+	read_only_refused?: number;
 	/** The finished task of this crewmate this one follows up: it started from that task's work and was told its request and reply. */
 	follow_up_of?: string;
 	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */

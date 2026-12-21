@@ -19,6 +19,7 @@ pub(crate) struct Args {
     pub events: Vec<Value>,
     pub origin: Option<String>,
     pub prompt: Option<String>,
+    pub read_only: bool,
 }
 
 fn refuse_crewmate(origin: &str) -> Result<(), Failure> {
@@ -68,6 +69,7 @@ pub(crate) async fn run(hub: &Hub, a: Args, origin: &str) -> Result<Value, Failu
         events: list_of::<SimEvent>("events", a.events)?,
         origin: a.origin,
         prompt: a.prompt,
+        read_only: a.read_only,
         keep: false,
     };
     let report = dry_run::run(&hub.dir, &req).await?;

@@ -1163,6 +1163,10 @@ pub(crate) fn prelude(hub: &Hub, crewmate_id: &str, pane: &str) -> String {
         != Some(mode)
     {
         out = fragment(mode, task.as_ref().is_some_and(|t| t.untrusted()));
+        if task.as_ref().is_some_and(|t| t.read_only) {
+            out.push('\n');
+            out.push_str(super::read_only::PROMPT_LINE);
+        }
     }
     for note in hub.crew.approvals.take_notes(crewmate_id) {
         if !out.is_empty() {
@@ -1357,6 +1361,14 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             _ => task.as_ref().is_some_and(|t| t.untrusted()),
         },
     };
+    // A read-only task (`crew::read_only`, #1243) may not write or reach outside: that is a deny in every mode, Full bypass
+    // included, before anything below can allow, grant or hold the call.
+    if let Some(refusal) = crewmate
+        .as_ref()
+        .and_then(|c| super::read_only::refusal(hub, c, task.as_ref(), &call))
+    {
+        return Auto::Rule(refusal.hit());
+    }
     // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
     // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
     // from a card). One that acts outside the work tree waits for a person when the task is not the owner's: that hold
@@ -1409,9 +1421,12 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
 /// Whether `call` only reads the memory file of `c` (`CrewStore::memory_path`): the `read` tool, every path it names that file as
 /// written, `..` applied. A link in its place is not the file: it could point anywhere the crewmate can read.
 fn reads_own_memory(hub: &Hub, c: &Crewmate, call: &Call) -> bool {
-    if !call.tool.eq_ignore_ascii_case("read") {
-        return false;
-    }
+    call.tool.eq_ignore_ascii_case("read") && names_only(hub, c, call)
+}
+
+/// Whether every path `call` names is the memory file of `c`, written as an absolute path with `..` applied, and the call
+/// names at least one. A link in its place is not the file.
+pub(crate) fn names_only(hub: &Hub, c: &Crewmate, call: &Call) -> bool {
     let memory = hub.crew.store.memory_path(&c.id);
     let memory = lexical(&memory.to_string_lossy());
     let paths = paths_of(call.input);
@@ -1699,6 +1714,9 @@ async fn decide_call(
                 Some(&hit.id),
                 None,
             );
+            if hit.id == super::read_only::RULE && hit.scope == super::read_only::SCOPE {
+                super::read_only::refused(hub, &crewmate_id, &task_id, &tool, payload);
+            }
             reply = Reply::deny(hit.feedback());
         }
         held => {

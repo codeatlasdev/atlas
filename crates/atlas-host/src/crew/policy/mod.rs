@@ -157,7 +157,8 @@ pub(crate) struct Hit {
     pub reason: String,
     pub effect: Effect,
     /// `default`, `crew`, `project`, `team`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
-    /// own rule about an unreadable file, or `parent`: a rule of a crewmate that delegated the task (`crew::delegation`).
+    /// own rule about an unreadable file, `parent`: a rule of a crewmate that delegated the task (`crew::delegation`), or `task`: a
+    /// read-only task's own flag (`crew::read_only`).
     pub scope: &'static str,
     /// The conditional holds (`conditions`, [`conditions`]) that stand between this call and an allow: set by the verdict,
     /// settled by [`conditions::evaluate`] when the call is made. Empty for every other hit.

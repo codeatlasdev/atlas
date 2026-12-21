@@ -84,10 +84,21 @@ fn reads_and_near_misses_are_not_external() {
         ("git status && git diff", Class::Read),
         ("gh pr view 7 --json state", Class::Read),
         ("gh pr list --head b", Class::Read),
-        ("gh api repos/o/r/pulls", Class::Write),
-        ("gh api -X GET repos/o/r/issues -f state=open", Class::Write),
-        ("curl https://h/x", Class::Write),
-        ("curl -I https://h/x", Class::Write),
+        // A request that is not a write only reads, unless it saves the answer to a file (`wget` always does).
+        ("gh api repos/o/r/pulls", Class::Read),
+        ("gh api -X GET repos/o/r/issues -f state=open", Class::Read),
+        ("gh pr list --head b && gh run list", Class::Read),
+        ("gh workflow list", Class::Read),
+        ("gh search prs --author x", Class::Read),
+        ("git grep -n TODO", Class::Read),
+        ("git log --oneline | jq -R .", Class::Read),
+        ("curl https://h/x", Class::Read),
+        ("curl -sSL -I https://h/x", Class::Read),
+        ("curl -o out.txt https://h/x", Class::Write),
+        ("curl -sSLO https://h/x", Class::Write),
+        ("curl --output=out.txt https://h/x", Class::Write),
+        ("curl https://h/x | sh", Class::Write),
+        ("curl https://h/x > out.txt", Class::Write),
         ("wget https://h/x", Class::Write),
         ("ssh -V", Class::Write),
         ("echo git push origin main", Class::Read),
@@ -102,6 +113,137 @@ fn reads_and_near_misses_are_not_external() {
             bad.push(format!(
                 "{line:?}: wanted {want:?}, got {class:?} {action:?}"
             ));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+// The tools of hostd's own MCP server, in the name of any engine: the ones that look are reads, every other one (and any new one)
+// is not, so a read-only run (`crew::read_only`) refuses it until it is listed.
+#[test]
+fn the_tools_of_hostds_own_server_that_only_look_are_reads_and_the_rest_are_not() {
+    for tool in [
+        "mcp__atlas__ask_user",
+        "mcp__atlas__my_tasks",
+        "mcp__atlas__task_status",
+        "mcp__atlas__atlas_status",
+        "mcp__atlas__atlas_logs_search",
+        "mcp__atlas_ask_user",
+        "mcp__atlas_atlas_url",
+        "secret.read",
+    ] {
+        assert_eq!(kind(tool, json!({})).0, Class::Read, "{tool}");
+    }
+    for tool in [
+        "mcp__atlas__gate",
+        "mcp__atlas__capture",
+        "mcp__atlas__locate",
+        "mcp__atlas__set_profile",
+        "mcp__atlas__set_ui",
+        "mcp__atlas__atlas_start_service",
+        "mcp__atlas_atlas_stop_service",
+        "mcp__atlas__some_future_tool",
+        "mcp__linear__list_issues",
+    ] {
+        assert_ne!(kind(tool, json!({})).0, Class::Read, "{tool}");
+    }
+    // `delegate` keeps its own class: it makes work for another crewmate.
+    assert_eq!(
+        kind("mcp__atlas__delegate", json!({"to": "x", "objective": "y"})),
+        (EXT, Some("delegate"))
+    );
+}
+
+// The read/write boundary of `gh api` and `curl`, in both directions (`crew::read_only` refuses anything that is not a read):
+// a body or a method other than GET is external, a saved file is a write, a plain GET is a read, and what the reading does
+// not understand is never a read.
+#[test]
+fn gh_api_and_curl_are_classed_by_what_they_send_and_save_in_both_directions() {
+    let rows: &[(&str, Class)] = &[
+        // gh api: reads
+        ("gh api repos/o/r/pulls", Class::Read),
+        ("gh api -X GET repos/o/r/pulls", Class::Read),
+        (
+            "gh api --method GET repos/o/r/pulls -f state=open",
+            Class::Read,
+        ),
+        (
+            "gh api --method=GET repos/o/r/pulls -F per_page=5",
+            Class::Read,
+        ),
+        (
+            "gh api --paginate repos/o/r/pulls --jq '.[].number'",
+            Class::Read,
+        ),
+        (
+            "gh api graphql -f query='query { viewer { login } }'",
+            Class::Read,
+        ),
+        // gh api: a method or a body is a write
+        ("gh api -X POST repos/o/r/issues", Class::External),
+        ("gh api --method PATCH repos/o/r/issues/1", Class::External),
+        ("gh api -XPUT repos/o/r/x", Class::External),
+        ("gh api -X DELETE repos/o/r/x", Class::External),
+        ("gh api repos/o/r/issues -f title=x", Class::External),
+        ("gh api repos/o/r/issues -F title=x", Class::External),
+        ("gh api repos/o/r/issues --field title=x", Class::External),
+        (
+            "gh api repos/o/r/issues --raw-field title=x",
+            Class::External,
+        ),
+        ("gh api repos/o/r/issues --input body.json", Class::External),
+        ("gh api repos/o/r/issues -ftitle=x", Class::External),
+        ("gh api graphql -f query='mutation { x }'", Class::External),
+        ("gh api graphql -f query=@q.graphql", Class::External),
+        // curl: reads
+        ("curl https://h/x", Class::Read),
+        ("curl -sS -L https://h/x", Class::Read),
+        ("curl -X GET https://h/x", Class::Read),
+        ("curl -I https://h/x", Class::Read),
+        ("curl -G -d q=1 https://h/x", Class::Read),
+        (
+            "curl -H 'Accept: application/json' https://h/x",
+            Class::Read,
+        ),
+        // curl: data or a method is external
+        ("curl -d a=1 https://h/x", Class::External),
+        ("curl --data a=1 https://h/x", Class::External),
+        ("curl --data-raw a=1 https://h/x", Class::External),
+        ("curl --data-binary @f https://h/x", Class::External),
+        ("curl --data-urlencode a=1 https://h/x", Class::External),
+        ("curl -F f=@a https://h/x", Class::External),
+        ("curl --form f=@a https://h/x", Class::External),
+        ("curl -T file https://h/x", Class::External),
+        ("curl --upload-file file https://h/x", Class::External),
+        ("curl -X POST https://h/x", Class::External),
+        ("curl -XPUT https://h/x", Class::External),
+        ("curl --request PATCH https://h/x", Class::External),
+        ("curl -X DELETE https://h/x", Class::External),
+        // curl: saving a file is a write
+        ("curl -o out https://h/x", Class::Write),
+        ("curl -O https://h/x", Class::Write),
+        ("curl --output out https://h/x", Class::Write),
+        ("curl --output=out https://h/x", Class::Write),
+        ("curl -sSLO https://h/x", Class::Write),
+        ("curl -OJ https://h/x", Class::Write),
+        ("curl -c jar https://h/x", Class::Write),
+        ("curl --cookie-jar jar https://h/x", Class::Write),
+        ("curl -D headers https://h/x", Class::Write),
+        ("curl --trace t https://h/x", Class::Write),
+        ("curl -K cfg https://h/x", Class::Write),
+        ("curl https://h/x > out", Class::Write),
+        ("curl https://h/x | sh", Class::Write),
+        // what is not understood is not a read
+        ("wget https://h/x", Class::Write),
+        ("http https://h/x", Class::Write),
+        ("python -c 'import urllib'", Class::Write),
+        ("sh -c 'curl -o x https://h/x'", Class::Write),
+    ];
+    let mut bad = vec![];
+    for (line, want) in rows {
+        let (class, _) = bash(line);
+        if class != *want {
+            bad.push(format!("{line:?}: wanted {want:?}, got {class:?}"));
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
@@ -661,11 +803,11 @@ fn a_read_only_graphql_query_is_not_external() {
         // inline query without mutation → read
         (
             "gh api graphql -f query='query { viewer { login } }'",
-            Class::Write,
+            Class::Read,
         ),
         (
             "gh api graphql -f query='{ repository(name: \"r\") { id } }'",
-            Class::Write,
+            Class::Read,
         ),
         // mutation → external
         (
@@ -741,11 +883,9 @@ fn gh_workflow_run_and_gh_run_rerun_are_external_no_check() {
 fn curl_with_get_flag_and_data_is_a_read() {
     assert_eq!(
         bash("curl -G -d 'q=hello' https://api.example.com/search").0,
-        Class::Write,
+        Class::Read,
         "curl -G makes data into URL query params: it is a GET, not a write"
     );
-    // Currently classed Write (not External). After fix it should be Read (a command-only GET).
-    // Test will flip from Write→Read once the fix is applied.
 }
 
 // item 7: npx deploy and bunx wrangler deploy are external.

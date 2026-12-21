@@ -39,6 +39,24 @@
 	"mobile_crew_chat_photo_library_instead": "Escolher da biblioteca",
 	"mobile_crew_chat_photo_take": "Tirar foto",
 	"mobile_crew_chat_photo_why": "O Atlas pode fotografar uma tela ou um erro para enviar ao seu crewmate.",
+	"mobile_crew_chat_read_only": "Somente leitura",
+	"mobile_crew_chat_read_only_refused": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Esta execução era somente leitura e o hostd recusou {count} chamada. Se o trabalho precisar dela, execute de novo com alterações permitidas.",
+				"countPlural=*": "Esta execução era somente leitura e o hostd recusou {count} chamadas. Se o trabalho precisar delas, execute de novo com alterações permitidas."
+			}
+		}
+	],
+	"mobile_crew_chat_read_only_run_again": "Executar de novo com alterações permitidas",
+	"mobile_crew_chat_read_only_tip": "Somente leitura: o hostd recusa toda chamada que altera um arquivo, executa um programa que não é só leitura ou alcança fora da árvore de trabalho.",
 	"mobile_crew_chat_remove_image": "Remover {name}",
 	"mobile_crew_chat_secret_confirm_reason": "Enviar {name} para o seu crew server",
 	"mobile_crew_chat_secret_face_id_unavailable": "O Face ID não está disponível ({error}): o segredo não foi enviado",

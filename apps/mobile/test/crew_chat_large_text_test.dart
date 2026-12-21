@@ -90,7 +90,7 @@ void main() {
                   sending: false,
                   online: online,
                   queued: 0,
-                  onSend: (_, _) async => true,
+                  onSend: (_, _, _) async => true,
                 ),
               ),
             ),

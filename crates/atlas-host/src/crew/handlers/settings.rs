@@ -144,19 +144,20 @@ pub(crate) fn run_trigger(hub: &Hub, id: String, trigger: String) -> Result<Valu
 }
 
 /// The fields of a trigger that are its limits (`store::Gate`).
-const GATE_KEYS: [&str; 7] = [
+const GATE_KEYS: [&str; 8] = [
     "cooldown_s",
     "max_per_hour",
     "max_queued",
     "missed",
     "quiet_ok",
+    "read_only",
     "actions",
     "card_timeout_minutes",
 ];
 
 /// The limits that came after the editors which send the first five every time (`null` for one that is not set): kept
 /// as stored unless the sent automation names them.
-const LATER_GATE_KEYS: [&str; 3] = ["max_queued", "actions", "card_timeout_minutes"];
+const LATER_GATE_KEYS: [&str; 4] = ["max_queued", "read_only", "actions", "card_timeout_minutes"];
 
 /// `CrewmateTriggersSet`
 pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, Failure> {
@@ -181,7 +182,7 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             // A client from before the limits drops the fields it does not know, so an edit that mentions none of them
             // leaves the stored ones alone; a client that means to clear one sends it as `null`.
             let mentions_limits = GATE_KEYS.iter().any(|k| v.get(k).is_some());
-            // `max_queued`, `actions` and `card_timeout_minutes` came after the editors that send the first four every
+            // `max_queued`, `read_only`, `actions` and `card_timeout_minutes` came after the editors that send the first four every
             // time (null for one that is not set), so each is kept unless it is named, even when they are.
             let named: Vec<&str> = LATER_GATE_KEYS
                 .into_iter()
@@ -204,6 +205,9 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
                 } else {
                     if !named.contains(&"max_queued") {
                         t.gate.max_queued = ot.gate.max_queued;
+                    }
+                    if !named.contains(&"read_only") {
+                        t.gate.read_only = ot.gate.read_only;
                     }
                     if !named.contains(&"actions") {
                         t.gate.actions = ot.gate.actions;

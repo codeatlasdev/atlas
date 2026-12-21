@@ -139,6 +139,8 @@
 	"crew_automation_limits_queued_hint": "Hint under the queued-runs limit",
 	"crew_automation_limits_quiet": "Label of the checkbox that lets the agent of an automation end with nothing to report and notify nobody",
 	"crew_automation_limits_quiet_hint": "Hint under the quiet checkbox of an automation",
+	"crew_automation_limits_read_only": "Checkbox in the automation limits: every task it starts only looks.",
+	"crew_automation_limits_read_only_hint": "Hint under the read-only checkbox of an automation. hostd is the crew server process.",
 	"crew_automation_limits_title": "Heading of the optional limits of an automation in the add / edit automation dialog (apps/desktop/src/lib/crew/automation/AutomationFields.svelte)",
 	"crew_automation_problem_assignee": "Inline reason under the assignee field of a GitHub issue assigned automation",
 	"crew_automation_problem_crewmate": "Inline reason under the crewmate field of an after-crewmate automation",

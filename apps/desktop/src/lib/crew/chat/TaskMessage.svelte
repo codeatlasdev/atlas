@@ -28,6 +28,8 @@
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
+	import ReadOnlyChip from "./ReadOnlyChip.svelte";
+	import ReadOnlyRefused from "./ReadOnlyRefused.svelte";
 	import AskCard from "./AskCard.svelte";
 	import AuthorLine from "./AuthorLine.svelte";
 	import { answererAsAuthor, isShared } from "./authors.ts";
@@ -279,6 +281,9 @@
 		{:else if source}
 			<div class="msg-meta">· {source}</div>
 		{/if}
+		{#if t.read_only}
+			<div class="msg-meta"><ReadOnlyChip /></div>
+		{/if}
 		{#if t.preparing}
 			<!-- A first task on a big repo waited over a minute as a bare "Queued". -->
 			<div class="msg-meta muted preparing">
@@ -430,6 +435,7 @@
 				{/if}
 				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
+				{#if t.read_only && t.read_only_refused}<ReadOnlyRefused task={t} {chat} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "failed"}
@@ -437,6 +443,7 @@
 			{@render avatar(true)}
 			<div class="msg-in-body">
 				<TaskOutcome task={t} {crewmate} {hostKey} {chat} {now} />
+				{#if t.read_only && t.read_only_refused}<ReadOnlyRefused task={t} {chat} />{/if}
 				{#if review}<TaskReview {review} taskId={t.id} crewmateId={crewmate.id} {hostKey} />{/if}
 			</div>
 		</div>

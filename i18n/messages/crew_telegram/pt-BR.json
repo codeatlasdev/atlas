@@ -124,6 +124,22 @@
 	"crew_telegram_parked_uncertain": "{name} foi interrompido no meio de chamadas que saem da árvore de trabalho: {calls}\n\nDiga no app do Atlas se elas aconteceram.",
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
+	"crew_telegram_read_only_refused": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "O hostd recusou {count} chamada desta execução por ser somente leitura. Para permitir alterações, envie o pedido de novo sem /readonly.",
+				"countPlural=*": "O hostd recusou {count} chamadas desta execução por ser somente leitura. Para permitir alterações, envie o pedido de novo sem /readonly."
+			}
+		}
+	],
+	"crew_telegram_readonly_usage": "Uso: /readonly <mensagem> ou /readonly /task <nome-do-crewmate> <mensagem>",
 	"crew_telegram_refusal_gone": "Esta tarefa não está mais esperando.",
 	"crew_telegram_refusal_overridden": "Trabalho aceito mesmo assim.",
 	"crew_telegram_refusal_retrying": "Nova tentativa com os motivos.",
@@ -131,9 +147,12 @@
 	"crew_telegram_role_refused": "Seu papel nesta crew ({role}) não permite isso. Peça ao dono.",
 	"crew_telegram_role_viewer": "visualizador",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
+	"crew_telegram_task_done_read_only": "{name}: concluída (somente leitura)\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",
 	"crew_telegram_task_failed": "{name}: tarefa com falha: {error}",
+	"crew_telegram_task_failed_read_only": "{name}: falhou (somente leitura): {error}",
 	"crew_telegram_task_queued": "Tarefa {id} na fila.",
+	"crew_telegram_task_queued_read_only": "Tarefa {id} na fila (somente leitura).",
 	"crew_telegram_task_usage": "Uso: /task <nome-do-crewmate> <prompt>",
 	"crew_telegram_ui_usage": "Uso: /ui <mensagem> ou /ui /task <nome-do-crewmate> <mensagem>",
 	"crew_telegram_unattended_retrying": "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",

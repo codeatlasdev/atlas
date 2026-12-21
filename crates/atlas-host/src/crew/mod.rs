@@ -73,6 +73,7 @@ pub(crate) mod knowledge;
 pub(crate) mod leftovers;
 pub(crate) mod members;
 pub(crate) mod rails;
+pub(crate) mod read_only;
 pub use audit::tool as audit_tool;
 pub(crate) use handlers::audit_chain;
 pub(crate) use handlers::groups;
@@ -258,6 +259,7 @@ pub(crate) async fn handle_coded(
             attachments,
             ui,
             dictated,
+            read_only,
             follow_up_of,
             command_id,
         } => {
@@ -276,6 +278,7 @@ pub(crate) async fn handle_coded(
                 t::Marks {
                     ui,
                     dictated,
+                    read_only,
                     follow_up_of: follow_up_of.as_deref(),
                     command_id: command_id.as_deref(),
                     by: Some(origin),
@@ -318,6 +321,7 @@ pub(crate) async fn handle_coded(
             events,
             origin: task_origin,
             prompt,
+            read_only,
         } => {
             handlers::dry_run::run(
                 hub,
@@ -330,6 +334,7 @@ pub(crate) async fn handle_coded(
                     events,
                     origin: task_origin,
                     prompt,
+                    read_only,
                 },
                 origin,
             )

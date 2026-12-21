@@ -515,6 +515,8 @@ fn start(
         None => super::render_prompt(&trigger.prompt, &text),
     };
     task.trigger_id = Some(trigger_id.to_string());
+    // The automation's flag, as it is now: the task keeps it whatever the automation becomes.
+    task.read_only = trigger.gate.read_only;
     task.origin = event.origin.clone();
     task.started_by = Some(match (&event.parent, event.trust) {
         // The prompt carries what another crewmate answered.

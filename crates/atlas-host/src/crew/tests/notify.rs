@@ -542,6 +542,7 @@ async fn a_push_carries_its_kind_and_nothing_else_for_every_category() {
     let outcome = Body::Outcome {
         result: Some(secret.into()),
         error: Some(secret.into()),
+        read_only: None,
     };
     let cards = [
         (Category::Done, "task_done", outcome.clone()),

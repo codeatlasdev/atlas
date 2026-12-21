@@ -1,4 +1,4 @@
-//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `max_queued`, `missed`, `quiet_ok`, and what its
+//! The limits of an automation (#690): `cooldown_s`, `max_per_hour`, `max_queued`, `missed`, `quiet_ok`, `read_only`, and what its
 //! tasks may ask a person (#1065): `actions`, `card_timeout_minutes`.
 //!
 //! On the wire they are fields of the [`Trigger`](super::Trigger), next to its prompt. On disk they are not in
@@ -52,6 +52,10 @@ pub struct Gate {
     /// The agent may end a run with `ATLAS_ACTION {"kind":"quiet"}` and notify nobody.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet_ok: bool,
+    /// Every task this automation starts is read-only (`Task::read_only`, #1243): it is copied onto the task when the task
+    /// is made, so editing the automation never changes a task already queued.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
     /// `false`: nobody answers the tasks of this automation (#1065). hostd leaves the `ATLAS_ACTION` instruction out of
     /// their prompt, says so to the agent, refuses its `ask_user` and drops any card it raises anyway. Absent (or `true`):
     /// the agent may ask, as it always could.
@@ -172,7 +176,7 @@ mod tests {
                 {"id": "t1", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p",
                  "cooldown_s": gate.cooldown_s, "max_per_hour": gate.max_per_hour,
                  "max_queued": gate.max_queued, "missed": gate.missed, "quiet_ok": gate.quiet_ok,
-                 "actions": gate.actions, "card_timeout_minutes": gate.card_timeout_minutes},
+                 "read_only": gate.read_only, "actions": gate.actions, "card_timeout_minutes": gate.card_timeout_minutes},
                 {"id": "t2", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p"}
             ]
         }))
@@ -191,6 +195,7 @@ mod tests {
             max_queued: Some(3),
             missed: Some(Missed::Skip),
             quiet_ok: true,
+            read_only: true,
             actions: Some(false),
             card_timeout_minutes: Some(10),
         };
@@ -204,6 +209,7 @@ mod tests {
             "max_queued",
             "missed",
             "quiet_ok",
+            "read_only",
             "actions",
             "card_timeout_minutes",
         ] {
@@ -258,6 +264,7 @@ mod tests {
             max_queued: Some(2),
             missed: Some(Missed::CatchUp),
             quiet_ok: true,
+            read_only: true,
             actions: Some(false),
             card_timeout_minutes: Some(0),
         })
@@ -265,7 +272,7 @@ mod tests {
         assert_eq!(
             v,
             serde_json::json!({"cooldown_s": 60, "max_per_hour": 3, "max_queued": 2, "missed": "catch_up", "quiet_ok": true,
-                "actions": false, "card_timeout_minutes": 0})
+                "read_only": true, "actions": false, "card_timeout_minutes": 0})
         );
         assert_eq!(
             serde_json::to_value(Gate::default()).unwrap(),

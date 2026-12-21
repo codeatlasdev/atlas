@@ -159,6 +159,15 @@ export function splitUi(prompt: string): { ui: boolean; prompt: string } {
 }
 
 /**
+ * A leading `/readonly` marks the message as a task that only looks (hostd `Task.read_only`). Same prefix as Telegram's; it
+ * may come before or after `/ui`. A bare `/readonly` is no task: the composer says how to use it.
+ */
+export function splitReadOnly(prompt: string): { readOnly: boolean; prompt: string } {
+	const m = /^\/readonly(?:\s+([\s\S]*))?$/.exec(prompt);
+	return m ? { readOnly: true, prompt: (m[1] ?? "").trim() } : { readOnly: false, prompt };
+}
+
+/**
  * What the thread shows of a task's card. The server's word is the task's state: a card is live only while the task
  * is `waiting_action`. `answeredHere` is what this view already sent for it (taskId -> value): an older hostd
  * leaves the task `waiting_action` for the whole follow-up turn after an answer, so that card must not stay

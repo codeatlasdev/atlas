@@ -786,6 +786,16 @@ pub struct Task {
     /// `allow_auto`: the agent never runs with its bypass flags for it (`triggers::yolo_for`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_auto: bool,
+    /// The task only looks (`crew::read_only`, #1243): hostd refuses every call whose journal class is `write` or `external`,
+    /// before any mode, rule, grant or person, and a task it delegates starts read-only too. Set where the task is made
+    /// (`crewmate_task {read_only}`, an automation's `read_only`, `delegate {read_only}`, Telegram's `/readonly`), never
+    /// from anything the task says, and never lowered afterwards. An older client that does not know the field shows the task.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// How many calls hostd refused this read-only task (`crew::read_only`): a finished task with some shows the owner the
+    /// "Run again with changes allowed" card. Counted by hostd, never set by a client.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read_only_refused: u32,
     /// Who stands behind this task's prompt, when it was not the owner (`policy::Origin`): set where the task is made
     /// (a trigger, a schedule, a crewmate's `crewmate_task`), never from anything the task says. Absent: the owner.
     /// Read through [`Task::origin`].
@@ -905,11 +915,12 @@ fn hide_resume_state(card: &mut serde_json::Value) {
 
 impl Task {
     /// Take what the hook routes record on the stored task while the runner holds its own copy: the `ui` mark (it only
-    /// ever turns on), the captures, the open question, a taint (it only ever turns on) and what the task waits on (the
+    /// ever turns on), the count of calls hostd refused a read-only task, the captures, the open question, a taint (it only ever turns on) and what the task waits on (the
     /// routes that hold it write it, `crew::run::Held`; a task that has ended waits on nothing, a cancel ends it while its
     /// prompt is still held). The runner's next title or step never takes them back.
     pub(crate) fn adopt_hook_fields(&mut self, stored: &Task) {
         self.ui |= stored.ui;
+        self.read_only_refused = self.read_only_refused.max(stored.read_only_refused);
         self.attachments = stored.attachments.clone();
         self.ask = stored.ask.clone();
         if self.run.taint.is_none() {
@@ -981,6 +992,8 @@ impl Task {
             tz: None,
             acknowledged: false,
             no_auto: false,
+            read_only: false,
+            read_only_refused: 0,
             started_by: None,
             origin: None,
             restarts: 0,

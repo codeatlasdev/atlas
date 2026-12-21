@@ -22,6 +22,7 @@ import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/follow_menu.dart';
+import 'package:atlas_mobile/features/crew/chat/glass.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
@@ -733,6 +734,15 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       ],
                     ),
                   ],
+                ),
+                // The header's own ground, from the top of the screen (the status bar included) down to the back button: the
+                // page scrolls under it and never shows through as words under the clock, as the chat's does.
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: MediaQuery.paddingOf(context).top + 52,
+                  child: const GlassHeaderGround(),
                 ),
                 // Floating back button, like the chat's.
                 Positioned(

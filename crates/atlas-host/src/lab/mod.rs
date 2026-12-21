@@ -159,6 +159,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateArchive { .. }
         | C::CrewmateSetApproval { .. }
         | C::CrewmateSetGroup { .. }
+        | C::CrewmateSetFirstMate { .. }
+        | C::CrewSend { .. }
         | C::CrewmateLimitsSet { .. }
         | C::GroupList {}
         | C::GroupCreate { .. }

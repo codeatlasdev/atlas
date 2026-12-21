@@ -1,0 +1,12 @@
+{
+	"cmd_crew_first_mate_ambiguous": "Error of atlas crew first-mate when two crewmates share the name typed",
+	"cmd_crew_first_mate_bad_reply": "Error of atlas crew first-mate when the reply is not JSON",
+	"cmd_crew_first_mate_cleared": "atlas crew first-mate --none succeeded",
+	"cmd_crew_first_mate_failed": "Error of atlas crew first-mate when the server refused or ssh failed",
+	"cmd_crew_first_mate_line": "One first mate in atlas crew first-mate; {scope} is the group or the crewmates in no group",
+	"cmd_crew_first_mate_made": "atlas crew first-mate <crewmate> succeeded; {name} is the crewmate",
+	"cmd_crew_first_mate_nobody": "atlas crew first-mate: nobody is the first mate",
+	"cmd_crew_first_mate_not_found": "Error of atlas crew first-mate when the crewmate named matches nobody; {name} is what was typed",
+	"cmd_crew_first_mate_scope_group": "Scope of a first mate in atlas crew first-mate; {group} is the group id",
+	"cmd_crew_first_mate_scope_server": "Scope of a first mate in atlas crew first-mate: the server's crewmates that are in no group"
+}

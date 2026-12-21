@@ -88,12 +88,15 @@
 	"crew_telegram_digest_title": "Digest {name}: {from} to {until}",
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_error_unknown": "unknown",
+	"crew_telegram_first_mate_made": "{name} is the first mate now. Messages that name no crewmate go to {name}.",
 	"crew_telegram_input_allow_refused": "This call's input is too large to read in this chat, so it cannot be allowed here. Open Atlas Desktop or the phone.",
 	"crew_telegram_input_too_large": "Input too large to show here ({bytes} bytes, sha256 {digest}). Open Atlas Desktop or the phone to read it; here you can only deny.",
 	"crew_telegram_link_code_invalid": "Code not accepted: it is wrong or has expired.",
 	"crew_telegram_link_code_missing": "Send your link code: /start <code>",
 	"crew_telegram_linked": "Linked to {hostname}.",
 	"crew_telegram_linked_as": "Linked to {hostname} as {name}.",
+	"crew_telegram_make_first_mate": "Make {name} the first mate",
+	"crew_telegram_make_first_mate_offer": "Make {name} the first mate? Messages that name no crewmate will go to {name}.",
 	"crew_telegram_member_joined": "{name} joined {server} as {role}",
 	"crew_telegram_more_held": "{text}\n\n+{others} more of the same were held for the quiet hours.",
 	"crew_telegram_more_in_window": [
@@ -125,6 +128,8 @@
 	"crew_telegram_parked_sign_in": "{name} needs you to sign in to {engine}.\n\nDo it in the Atlas app.",
 	"crew_telegram_parked_uncertain": "{name} was interrupted in the middle of calls that reach outside its work tree: {calls}\n\nSay in the Atlas app whether they happened.",
 	"crew_telegram_photo_fetch_failed": "Not queued: the photo could not be fetched ({reason})",
+	"crew_telegram_pick_gone": "That message is not waiting any more. Send it again.",
+	"crew_telegram_picked": "Sent to {name}.",
 	"crew_telegram_prompt_too_long": "The prompt is over {max} characters.",
 	"crew_telegram_read_only_refused": [
 		{
@@ -148,16 +153,18 @@
 	"crew_telegram_role_operator": "operator",
 	"crew_telegram_role_refused": "Your role on this crew ({role}) cannot do this. Ask the owner.",
 	"crew_telegram_role_viewer": "viewer",
+	"crew_telegram_send_to": "Send to {name}",
 	"crew_telegram_task_done": "{name}: done\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: done (read-only)\n\n{result}",
 	"crew_telegram_task_error": "Error: {error}",
 	"crew_telegram_task_failed": "{name}: failed: {error}",
 	"crew_telegram_task_failed_read_only": "{name}: failed (read-only): {error}",
-	"crew_telegram_task_queued": "Task {id} queued.",
-	"crew_telegram_task_queued_read_only": "Task {id} queued (read-only).",
+	"crew_telegram_task_queued": "{name} has it. Task {id} queued.",
+	"crew_telegram_task_queued_read_only": "{name} has it. Task {id} queued (read-only).",
 	"crew_telegram_task_usage": "Usage: /task <crewmate-name> <prompt>",
 	"crew_telegram_ui_usage": "Usage: /ui <message>, or /ui /task <crewmate-name> <message>",
 	"crew_telegram_unattended_retrying": "Retrying: the task runs if the crew policy allows unattended engines now.",
-	"crew_telegram_which_crewmate": "Which crewmate? Use /task <name> <text>",
-	"crew_telegram_which_crewmate_photo": "Which crewmate? Send the photo with the caption /task <name> <text>"
+	"crew_telegram_which_crewmate": "Which crewmate takes this? Pick one, or use /task <name> <text>",
+	"crew_telegram_which_crewmate_archived": "{name}, the first mate, is archived. Which crewmate takes this? Pick one, or use /task <name> <text>",
+	"crew_telegram_which_crewmate_grouped": "Every crewmate is in a group and a chat has none, so I ask every time. To stop it, take a crewmate out of its group and make it the first mate of the crewmates in no group, or write /task <name> <text>."
 }

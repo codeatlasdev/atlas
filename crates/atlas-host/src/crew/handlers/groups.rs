@@ -378,6 +378,10 @@ fn set_group(hub: &Hub, id: &str, group: Option<&str>, origin: &str) -> Result<V
         super::super::knowledge::writer_removed(hub, id, super::super::knowledge::WRITER_MOVED);
     }
     let before = store.assign_group(id, group).map_err(failure)?;
+    // The mark is of the group it was made in: moving out of it takes the mark off.
+    if before.as_deref() != group {
+        store.clear_first_mate_of(id, None);
+    }
     let crewmate = store
         .load_crewmate(id)
         .map_err(|_| format!("crewmate {id} not found"))?;

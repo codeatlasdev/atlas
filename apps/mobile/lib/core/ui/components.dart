@@ -149,20 +149,29 @@ class TabTitle extends StatelessWidget {
   /// Small controls at the end of the line (a pill button, an options menu).
   final List<Widget> actions;
 
+  // A line while the controls fit beside the title; when they would leave it too little room (the largest text
+  // size) the whole controls move under it, so the title never breaks inside a word ("Cr" / "ew").
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.md),
     child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
-      child: Row(
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: kMinInteractiveDimension,
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-            ),
+          Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
-          ...actions,
+          if (actions.isNotEmpty)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: actions,
+            ),
         ],
       ),
     ),

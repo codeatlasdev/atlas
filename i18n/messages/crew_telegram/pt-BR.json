@@ -88,12 +88,15 @@
 	"crew_telegram_digest_title": "Resumo {name}: {from} a {until}",
 	"crew_telegram_digest_tokens": "Tokens: {tokens}",
 	"crew_telegram_error_unknown": "desconhecido",
+	"crew_telegram_first_mate_made": "{name} é o imediato agora. As mensagens que não citam um crewmate vão para {name}.",
 	"crew_telegram_input_allow_refused": "A entrada desta chamada é grande demais para ler neste chat, então ela não pode ser permitida aqui. Abra o Atlas Desktop ou o celular.",
 	"crew_telegram_input_too_large": "Entrada grande demais para mostrar aqui ({bytes} bytes, sha256 {digest}). Abra o Atlas Desktop ou o celular para lê-la; aqui só dá para negar.",
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",
 	"crew_telegram_linked_as": "Vinculado a {hostname} como {name}.",
+	"crew_telegram_make_first_mate": "Tornar {name} o imediato",
+	"crew_telegram_make_first_mate_offer": "Tornar {name} o imediato? As mensagens que não citam um crewmate vão para {name}.",
 	"crew_telegram_member_joined": "{name} entrou em {server} como {role}",
 	"crew_telegram_more_held": "{text}\n\nE mais {others} do mesmo tipo, retidas pelo horário silencioso.",
 	"crew_telegram_more_in_window": [
@@ -125,6 +128,8 @@
 	"crew_telegram_parked_sign_in": "{name} precisa que você entre no {engine}.\n\nFaça isso no app do Atlas.",
 	"crew_telegram_parked_uncertain": "{name} foi interrompido no meio de chamadas que saem da árvore de trabalho: {calls}\n\nDiga no app do Atlas se elas aconteceram.",
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
+	"crew_telegram_pick_gone": "Essa mensagem não está mais esperando. Envie de novo.",
+	"crew_telegram_picked": "Enviado para {name}.",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
 	"crew_telegram_read_only_refused": [
 		{
@@ -148,16 +153,18 @@
 	"crew_telegram_role_operator": "operador",
 	"crew_telegram_role_refused": "Seu papel nesta crew ({role}) não permite isso. Peça ao dono.",
 	"crew_telegram_role_viewer": "visualizador",
+	"crew_telegram_send_to": "Enviar para {name}",
 	"crew_telegram_task_done": "{name}: tarefa concluída\n\n{result}",
 	"crew_telegram_task_done_read_only": "{name}: concluída (somente leitura)\n\n{result}",
 	"crew_telegram_task_error": "Erro: {error}",
 	"crew_telegram_task_failed": "{name}: tarefa com falha: {error}",
 	"crew_telegram_task_failed_read_only": "{name}: falhou (somente leitura): {error}",
-	"crew_telegram_task_queued": "Tarefa {id} na fila.",
-	"crew_telegram_task_queued_read_only": "Tarefa {id} na fila (somente leitura).",
+	"crew_telegram_task_queued": "{name} cuida disso. Tarefa {id} na fila.",
+	"crew_telegram_task_queued_read_only": "{name} cuida disso. Tarefa {id} na fila (somente leitura).",
 	"crew_telegram_task_usage": "Uso: /task <nome-do-crewmate> <prompt>",
 	"crew_telegram_ui_usage": "Uso: /ui <mensagem> ou /ui /task <nome-do-crewmate> <mensagem>",
 	"crew_telegram_unattended_retrying": "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",
-	"crew_telegram_which_crewmate": "Qual crewmate? Use /task <nome> <texto>",
-	"crew_telegram_which_crewmate_photo": "Qual crewmate? Envie a foto com a legenda /task <nome> <texto>"
+	"crew_telegram_which_crewmate": "Qual crewmate cuida disso? Escolha um, ou use /task <nome> <texto>",
+	"crew_telegram_which_crewmate_archived": "{name}, o imediato, foi arquivado. Qual crewmate cuida disso? Escolha um, ou use /task <nome> <texto>",
+	"crew_telegram_which_crewmate_grouped": "Todo crewmate está em um grupo e um chat não tem grupo, então pergunto sempre. Para parar, tire um crewmate do grupo e faça dele o imediato dos crewmates sem grupo, ou escreva /task <nome> <texto>."
 }

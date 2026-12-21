@@ -325,6 +325,10 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         if let Some(group) = hub.crew.store.group_of(&b.id) {
             v["group"] = json!(group);
         }
+        // The one that takes what names no crewmate in its group (#1259): present on that one crewmate only.
+        if hub.crew.store.is_first_mate(&b.id) {
+            v["first_mate"] = json!(true);
+        }
         // Where it sits (#698): its team, its manager and its charter; absent while it has none of them.
         let place = org.map_or_else(|| hub.crew.store.org_of(&b.id), |o| o.org(&b.id));
         if !place.is_empty() {
@@ -823,6 +827,8 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         Ok::<(), String>(())
     })?;
     hub.crew.secrets.end_crewmate(&id);
+    // A deleted crewmate is nobody's first mate: no mark waits for whoever comes with the same id.
+    hub.crew.store.clear_first_mate_of(&id, None);
     // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
     hub.crew
         .knowledge

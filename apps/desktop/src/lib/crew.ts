@@ -366,6 +366,8 @@ export interface Crewmate {
 	waiting_task?: { id: string; action: TaskAction; result?: string };
 	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */
 	group?: string;
+	/** It takes what names no crewmate in its group (#1259): present on one crewmate per group, and one of the crewmates in no group. */
+	first_mate?: boolean;
 	/** Its team, manager and charter (#698); absent while it has none, and on a crew server that predates them. */
 	org?: Org;
 	/** Unvalidated wire value; render through `normalizeLook`. */

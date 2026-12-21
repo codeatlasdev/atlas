@@ -75,7 +75,7 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 			crewNav.openProfile(hostKey, crewmateId, "look");
 			return;
 		case "first_mate":
-			firstMate.toggle(hostKey, crewmateId);
+			await firstMate.toggle(hostKey, crewmateId).catch((e) => toast.error(errText(e)));
 			return;
 		case "delete": {
 			const ask = isWorking(hostKey, crewmateId)

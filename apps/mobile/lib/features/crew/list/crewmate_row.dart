@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
+import 'package:atlas_mobile/features/crew/first_mate_sheet.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/inset_row.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -66,32 +67,44 @@ class CrewmateRow extends StatelessWidget {
           animate: state == CrewState.working || state == CrewState.needsYou,
         ),
         lines: [
+          // The name and its badges wrap onto more lines at the largest text size, never off the row; the time
+          // keeps the end of the line and gives way (ellipsis) before the name does.
           Row(
             children: [
               Expanded(
-                child: Text(
-                  crewmate.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: entry.online ? c.text : c.muted,
-                  ),
+                flex: 2,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: Space.sm,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      crewmate.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: entry.online ? c.text : c.muted,
+                      ),
+                    ),
+                    if (crewmate.firstMate) const FirstMateBadge(),
+                    if (crewmate.overBudget) const OverBudgetBadge(),
+                    if (crewmate.statusLabel(context.l10n) != null)
+                      CrewmateStatusBadge(crewmate: crewmate),
+                  ],
                 ),
               ),
-              if (crewmate.overBudget) ...[
+              if (when.isNotEmpty) ...[
                 const SizedBox(width: Space.sm),
-                const OverBudgetBadge(),
-              ],
-              if (crewmate.statusLabel(context.l10n) != null) ...[
-                const SizedBox(width: Space.sm),
-                CrewmateStatusBadge(crewmate: crewmate),
-              ],
-              if (when.isNotEmpty)
-                Text(
-                  when,
-                  style: Theme.of(context).textTheme.bodyMedium!
-                      .copyWith(color: c.muted),
+                Flexible(
+                  child: Text(
+                    when,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium!
+                        .copyWith(color: c.muted),
+                  ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 3),

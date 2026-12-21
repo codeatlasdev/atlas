@@ -1,0 +1,12 @@
+{
+	"cmd_crew_first_mate_ambiguous": "Mais de um crewmate se chama {name}: use o id.",
+	"cmd_crew_first_mate_bad_reply": "O servidor respondeu algo que não é JSON: {reply}",
+	"cmd_crew_first_mate_cleared": "O imediato foi removido.",
+	"cmd_crew_first_mate_failed": "Não foi possível ler ou mudar o imediato em {target}: {reason}",
+	"cmd_crew_first_mate_line": "{name} ({id}): {scope}",
+	"cmd_crew_first_mate_made": "{name} é o imediato agora.",
+	"cmd_crew_first_mate_nobody": "Nenhum imediato definido.",
+	"cmd_crew_first_mate_not_found": "Nenhum crewmate chamado {name} neste servidor (use o id; veja `atlas crew first-mate`).",
+	"cmd_crew_first_mate_scope_group": "grupo {group}",
+	"cmd_crew_first_mate_scope_server": "os crewmates sem grupo"
+}

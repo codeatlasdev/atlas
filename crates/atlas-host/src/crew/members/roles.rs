@@ -237,6 +237,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
 
         // Work.
         C::CrewmateTask { .. }
+        | C::CrewSend { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateCancel { .. }
         | C::CrewAttentionDismiss { .. }
@@ -349,6 +350,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateSetGroup { .. }
+        | C::CrewmateSetFirstMate { .. }
         | C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }

@@ -34,7 +34,7 @@
 
 pub(crate) mod policy;
 mod state;
-mod text;
+pub(crate) mod text;
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -479,6 +479,7 @@ pub(crate) fn sweep(hub: &Hub) {
         deliver(hub, &mine, &who, out, now);
     }
     routing::sweep(hub, &server, now);
+    crate::crew::agui::end_user::sweep_stranded(hub);
 }
 
 /// Run [`sweep`] until hostd stops.
@@ -522,6 +523,17 @@ fn telegram(hub: &Hub, settings: &policy::Settings, who: &str, o: &Out) {
             To::chats(&chats),
             &text::counted(tg.lang(), o, settings.window_min()),
         );
+        return;
+    }
+    // A question to an end user of an app: members read it, there is nothing for them to tap (#1394).
+    if let Some(who) = hub
+        .crew
+        .store
+        .task(&r.crewmate_id, &r.task_id)
+        .and_then(|t| t.end_user_card().cloned())
+        && let Some(t) = text::waiting_for_end_user(tg.lang(), r, &who)
+    {
+        tg.send_message(to, &t);
         return;
     }
     match &r.body {

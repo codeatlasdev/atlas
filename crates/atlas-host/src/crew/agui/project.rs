@@ -430,8 +430,24 @@ impl Projector {
                 }));
             }
             "cancelled" => {
+                // A task cancelled while it waited on a card has no run open (the interrupt ended it): the cancel is a run of its
+                // own, so the end user who comes back reads that the team ended it (#1394).
+                if !self.open {
+                    out.push(self.start(src));
+                }
                 self.close_open(out);
                 self.open = false;
+                let reason = src
+                    .settled()
+                    .error
+                    .map(|e| src.scrub(&e))
+                    .map(|e| e.chars().take(MAX_ERROR).collect::<String>())
+                    .filter(|e| !e.trim().is_empty());
+                let mut said = json!({"state": "cancelled", "by": "team"});
+                if let Some(reason) = reason {
+                    said["reason"] = json!(reason);
+                }
+                out.push(self.task_activity(said));
                 out.push(Event::new(Body::RunFinished {
                     thread_id: self.thread_id.clone(),
                     run_id: run_id(&self.task_id, self.runs),

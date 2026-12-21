@@ -107,7 +107,7 @@ async fn enable(client: &HostClient) -> Value {
 
 /// A `whisper-cli` that records what it was run with (under `voice/log/`) and answers `text`, or fails with
 /// `fail`. A model file is put next to it, so the engine is "installed".
-fn install_whisper(dir: &Path, text: &str, fail: Option<&str>) {
+pub(super) fn install_whisper(dir: &Path, text: &str, fail: Option<&str>) {
     let voice = dir.join("voice");
     std::fs::create_dir_all(voice.join("models")).unwrap();
     std::fs::write(voice.join("models/ggml-small.bin"), b"model").unwrap();
@@ -1067,7 +1067,7 @@ async fn fake_telegram_live(file: Vec<u8>) -> (String, Arc<Mutex<Vec<Value>>>, C
 }
 
 /// A `ffmpeg` that records its arguments and "decodes" any note to two seconds of silence, or fails.
-fn install_ffmpeg(dir: &Path, fail: bool) {
+pub(super) fn install_ffmpeg(dir: &Path, fail: bool) {
     let bin_dir = dir.join("voice/bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let body = if fail {

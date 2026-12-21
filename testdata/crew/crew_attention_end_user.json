@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "action_kind": "choose",
+      "age_s": 60,
+      "answer": {
+        "values": [
+          "A",
+          "B"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "asked_by": {
+        "id": "koatla:u-42",
+        "kind": "end_user",
+        "name": "Eduardo",
+        "via": "Koatla"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Dash",
+      "for": "owner",
+      "for_end_user": {
+        "id": "koatla:u-42",
+        "kind": "end_user",
+        "name": "Eduardo",
+        "via": "Koatla"
+      },
+      "id": "card:t1",
+      "kind": "card",
+      "since": 1772452800,
+      "task_id": "t1"
+    }
+  ]
+}

@@ -13,6 +13,7 @@
 //! | `system`  | what decided: `mode`, `grant`, `rail`, `full_bypass` | the channel of the person who set it, when known  |
 //! | `timeout` | `timeout`                              | none                                              |
 //! | `agent`   | the crewmate's id (its own action)     | none                                              |
+//! | `end_user`| the app's id for the person (`koatla:u-42`), with `name` and `via` (the app) | the token that carried them (`agui:<prefix>`) |
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,6 +28,8 @@ pub enum Kind {
     System,
     Timeout,
     Agent,
+    /// A person outside the crew who answered through an app (#1317): never the owner, never a member.
+    EndUser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,12 @@ pub struct Actor {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// How the app names an `end_user`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The app an `end_user` came through (the token's name).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 impl Actor {
@@ -44,6 +53,20 @@ impl Actor {
             kind: Kind::Person,
             id: "owner".into(),
             device: Some(device).filter(|d| !d.is_empty()).map(str::to_string),
+            name: None,
+            via: None,
+        }
+    }
+
+    /// The end user who answered (`by`, an [`Answered`](crate::crew::routing::Answered) of kind `end_user`), through the
+    /// connection `origin` of the app's token.
+    pub(crate) fn end_user(by: &crate::crew::routing::Answered, origin: &str) -> Self {
+        Self {
+            kind: Kind::EndUser,
+            id: by.member.clone(),
+            device: Some(origin).filter(|d| !d.is_empty()).map(str::to_string),
+            name: Some(by.name.clone()),
+            via: by.via.clone(),
         }
     }
 
@@ -53,6 +76,8 @@ impl Actor {
             kind: Kind::Policy,
             id: id.into(),
             device: None,
+            name: None,
+            via: None,
         }
     }
 
@@ -62,6 +87,8 @@ impl Actor {
             kind: Kind::Timeout,
             id: "timeout".into(),
             device: None,
+            name: None,
+            via: None,
         }
     }
 
@@ -71,6 +98,8 @@ impl Actor {
             kind: Kind::Agent,
             id: crewmate_id.into(),
             device: None,
+            name: None,
+            via: None,
         }
     }
 
@@ -80,6 +109,8 @@ impl Actor {
             kind: Kind::System,
             id: what.into(),
             device: device.filter(|d| !d.is_empty()).map(str::to_string),
+            name: None,
+            via: None,
         }
     }
 

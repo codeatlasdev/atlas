@@ -222,6 +222,13 @@ export const CHECKS: Check[] = [
 	{ id: "skills", area: "skills", cmd: "bun scripts/sh.ts scripts/check-skills.sh", ci: ["frontend"], ciRun: "scripts/check-skills.sh" },
 	{ id: "workflows", area: "workflows", cmd: "bun scripts/sh.ts scripts/lint-workflows.sh", ci: ["workflows"], ciRun: "scripts/lint-workflows.sh" },
 	{ id: "desktop", area: "desktop", cmd: "bun run desktop:check", ci: ["frontend"], heavy: true },
+	{
+		id: "desktop-one-process",
+		area: "desktop",
+		ci: ["frontend-one-process"],
+		ciRun: "bun run test:one-process-job",
+		why: "the three one-process modes of the desktop suite run as matrix jobs in CI; a dev machine runs them inside desktop:check (bun run test)",
+	},
 	{ id: "i18n", area: "i18n", cmd: "bun run i18n:check", ci: ["i18n"] },
 	{ id: "mobile", area: "mobile", cmd: "bun scripts/sh.ts scripts/mobile-check.sh", ci: ["mobile"], ciRun: "scripts/mobile-check.sh", heavy: true },
 	{ id: "relay", area: "relay", cmd: "bun scripts/sh.ts scripts/push-relay-check.sh", ci: ["push-relay"], ciRun: "scripts/push-relay-check.sh" },

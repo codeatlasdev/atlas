@@ -265,7 +265,7 @@ class AttentionTile extends StatelessWidget {
                       Expanded(
                         child: Text(
                           e.crewmateName,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: t.titleSmall!.copyWith(
                             color: c.text,
@@ -273,9 +273,16 @@ class AttentionTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                      Text(
-                        waiting,
-                        style: t.bodySmall!.copyWith(color: c.muted),
+                      // At the largest text size the age took the whole row and left the name no room: it wraps inside
+                      // 40% of the card instead, and the name keeps the rest.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+                        ),
+                        child: Text(
+                          waiting,
+                          style: t.bodySmall!.copyWith(color: c.muted),
+                        ),
                       ),
                       Icon(
                         Icons.chevron_right_rounded,

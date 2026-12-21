@@ -545,6 +545,8 @@ export interface CrewmateTask {
 	answer_by?: AnsweredBy;
 	/** Who wrote the prompt, on a server with members (`crew::author`, #1316). Absent on a server with none. */
 	author?: Author;
+	/** The end user a `choose` or `input` card is a question to (#1394): only they answer it; members read it, with no controls. */
+	for_end_user?: Author;
 	/** What the agent says it is working on (omp's session title), shown on the live card while it runs. */
 	title?: string;
 	/** IANA timezone sent with the task; hostd uses it for cron evaluation and agent context. */

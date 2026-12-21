@@ -989,6 +989,17 @@ impl TelegramBridge {
                     .map(|a| self.answered_text(&a))
                     .unwrap_or_else(|| c.message.clone())
             }
+            crate::protocol::Failure::Coded(c) if c.code == crate::crew::routing::END_USER_ONLY => {
+                t_in!(
+                    self.lang(),
+                    "crew_telegram_end_user_only",
+                    who = crate::crew::notify::text::end_user_who(
+                        self.lang(),
+                        c.args.get("name").and_then(Value::as_str).unwrap_or("?"),
+                        c.args.get("via").and_then(Value::as_str)
+                    )
+                )
+            }
             crate::protocol::Failure::Coded(c) if c.code == crate::crew::members::FORBIDDEN => {
                 t_in!(
                     self.lang(),

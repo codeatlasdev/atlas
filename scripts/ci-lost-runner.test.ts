@@ -89,7 +89,7 @@ import { join } from "node:path";
 const w = JSON.parse(readFileSync(join(import.meta.dir, "world.json"), "utf8"));
 const a = process.argv.slice(2);
 const out = (s) => { console.log(typeof s === "string" ? s : JSON.stringify(s)); process.exit(0); };
-if (a[0] === "api" && a.includes("--method")) { appendFileSync(join(import.meta.dir, "calls.log"), JSON.stringify(a) + "\\n"); if (w.postFails && a[3].endsWith(w.postFails)) { console.error("HTTP 403"); process.exit(1); } out("{}"); }
+if (a[0] === "api" && a.includes("--method")) { appendFileSync(join(import.meta.dir, "calls.log"), JSON.stringify(a) + "\\n"); if (w.postFails && a[3].endsWith(w.postFails)) { console.error(w.postError ?? "HTTP 403"); process.exit(1); } out("{}"); }
 const path = a[1];
 // What ci-stall-report.ts reads for a rerun: the pull requests of the commit, a job, the watchdog's check runs, a job's log.
 if (path.endsWith("/pulls")) out((w.pulls ?? []).join("\\n"));
@@ -98,7 +98,12 @@ const d = path.match(/actions\\/jobs\\/(\\d+)(\\/logs)?$/);
 if (d && d[2]) { const l = (w.logs ?? {})[d[1]]; if (l === undefined) { console.error("HTTP 404"); process.exit(1); } out(l); }
 if (d) out((w.details ?? {})[d[1]] ?? { html_url: "https://github.com/x/y/actions/runs/1/job/" + d[1], started_at: "2026-01-01T00:00:00Z", completed_at: "2026-01-01T01:00:00Z", steps: [] });
 if (path.includes("/git/ref/heads/")) out(w.tip);
-if (path.endsWith("/jobs")) out(w.jobs.map((j) => JSON.stringify({ id: j.id, name: j.name, conclusion: j.conclusion })).join("\\n"));
+// The run itself (what is its attempt and state now), the week's CI runs and their attempts' jobs (the macOS no-runner count).
+if (/actions\\/runs\\/4242$/.test(path)) out(w.run ?? { run_attempt: 1, status: "completed" });
+if (path.includes("/workflows/ci.yml/runs")) out((w.week ?? []).map((r) => JSON.stringify(r)).join("\\n"));
+const wj = path.match(/runs\\/(\\d+)\\/attempts\\/(\\d+)\\/jobs/);
+if (wj && (w.weekJobs ?? {})[wj[1] + "/" + wj[2]]) out(w.weekJobs[wj[1] + "/" + wj[2]].map((j) => JSON.stringify(j)).join("\\n"));
+if (path.includes("/runs/4242/") && /\\/jobs(\\?|$)/.test(path)) out(w.jobs.map((j) => JSON.stringify({ id: j.id, name: j.name, conclusion: j.conclusion, steps: j.steps ?? 0 })).join("\\n"));
 const m = path.match(/check-runs\\/(\\d+)\\/annotations/);
 if (m) out(w.jobs.find((j) => String(j.id) === m[1]).failures);
 console.error("unexpected gh " + a.join(" ")); process.exit(1);
@@ -114,7 +119,7 @@ const jobs = (...ids: number[]) =>
     { id: 15, ...mac({ name: "Rust (macOS arm64)" }) },
   ].filter((j) => ids.includes(j.id));
 
-function cli(w: { tip?: string; jobs: object[]; pulls?: number[]; checkRuns?: object[]; logs?: Record<string, string>; details?: Record<string, object>; postFails?: string }, env: Record<string, string> = {}, args: string[] = []) {
+function cli(w: { tip?: string; jobs: object[]; pulls?: number[]; checkRuns?: object[]; logs?: Record<string, string>; details?: Record<string, object>; postFails?: string; postError?: string; run?: object; week?: object[]; weekJobs?: Record<string, object[]> }, env: Record<string, string> = {}, args: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "rerun-lost-"));
   writeFileSync(join(dir, "gh.mjs"), FAKE_GH);
   writeFileSync(join(dir, "world.json"), JSON.stringify({ ...w, tip: w.tip ?? HEAD }));
@@ -173,7 +178,7 @@ describe("ci-rerun-lost.ts", () => {
     expect(r.calls).toEqual([]);
   });
 
-  test("attempt 3: no POST, and gh is not even asked for the jobs", () => {
+  test("attempt 3: no POST", () => {
     const r = cli({ jobs: jobs(11, 12, 13) }, { RUN_ATTEMPT: "3" });
     expect(r.out).toMatch(/attempt 3 of 3/);
     expect(r.calls).toEqual([]);
@@ -197,11 +202,71 @@ describe("ci-rerun-lost.ts", () => {
     expect(r.calls).toEqual([]);
   });
 
+  // Run 50832249309 (main, 2026-12-21): attempt 1 failed at 15:36:15 and attempt 2 started at 15:36:26, from someone else, before this
+  // workflow's POST at 15:36:32, which GitHub refused with 403 "This workflow is already running": 5 reds of this workflow.
+  test("a rerun someone else already started (HTTP 403 'already running', the run is on attempt 2): not a failure", () => {
+    const r = cli({ jobs: jobs(15, 12, 13), postFails: "/rerun-failed-jobs", postError: "gh: This workflow is already running (HTTP 403)", run: { run_attempt: 2, status: "in_progress" } });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/already rerun by someone else \(now attempt 2, in_progress\)/);
+    expect(r.err).not.toContain("already running");
+  });
+
+  test("a 403 while the run is still on the attempt that failed and is completed is a real error: the exit code says it", () => {
+    const r = cli({ jobs: jobs(15, 12, 13), postFails: "/rerun-failed-jobs", postError: "gh: Resource not accessible by integration (HTTP 403)", run: { run_attempt: 1, status: "completed" } });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("Resource not accessible by integration");
+  });
+
+  test("a stall report still goes out when someone else started the rerun", () => {
+    const r = cli({ jobs: jobs(11, 12, 13), postFails: "/rerun-failed-jobs", run: { run_attempt: 2, status: "in_progress" } });
+    expect(r.code).toBe(0);
+    expect(r.posts.map((p) => p[3])).toContain("repos/codeatlasdev/atlas/issues/520/comments");
+  });
+
   test("a malformed run id is a usage error (exit 2), nothing runs", () => {
     const r = cli({ jobs: jobs(11) }, { RUN_ID: "1; echo hi" });
     expect(r.code).toBe(2);
     expect(r.err).toMatch(/RUN_ID is missing or malformed/);
     expect(r.calls).toEqual([]);
+  });
+});
+
+// #1424: how many macOS jobs lost their runner, in this attempt and in the last 7 days, printed on every run of the workflow.
+describe("ci-rerun-lost.ts counts the macOS jobs that got no runner", () => {
+  const macCancel = { name: "Rust (macOS)", conclusion: "cancelled", steps: 0 };
+  const week = [
+    { id: 900, attempt: 2, conclusion: "success" }, // attempt 1 lost its macOS runner, attempt 2 passed
+    { id: 901, attempt: 1, conclusion: "failure" }, // a real failure, macOS ran
+    { id: 902, attempt: 1, conclusion: "cancelled" }, // superseded by a push: its queued macOS job ends cancelled with zero steps too
+    { id: 903, attempt: 3, conclusion: "failure" }, // two attempts lost, the last one failed for real
+  ];
+  const weekJobs = {
+    "900/1": [macCancel, { name: "Rust (Linux)", conclusion: "success", steps: 9 }],
+    "900/2": [{ name: "Rust (macOS)", conclusion: "success", steps: 8 }],
+    "901/1": [{ name: "Rust (macOS)", conclusion: "failure", steps: 8 }],
+    "903/1": [macCancel],
+    "903/2": [macCancel, { name: "Rust (Windows, full workspace)", conclusion: "cancelled", steps: 0 }],
+    "903/3": [{ name: "Rust (macOS)", conclusion: "failure", steps: 8 }],
+  };
+
+  test("this attempt's count and the week's, from zero-step cancelled macOS jobs of failed or rerun runs", () => {
+    const r = cli({ jobs: [{ id: 15, ...mac(), steps: 0 }, { id: 13, ...aggregate }], week, weekJobs });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("macOS no-runner cancels: 1 in this attempt (Rust (macOS))");
+    expect(r.out).toContain("macOS no-runner cancels: 3 in the last 7 days, in 2 of 3 failed or rerun CI runs");
+  });
+
+  test("a run with none says 0 and reads no other run", () => {
+    const r = cli({ jobs: jobs(11, 12, 13), week: [{ id: 999, attempt: 1, conclusion: "failure" }], weekJobs: {} });
+    expect(r.out).toContain("macOS no-runner cancels: 0 in this attempt");
+    expect(r.out).not.toContain("in the last 7 days");
+  });
+
+  test("a week that cannot be read is said on stderr and never fails the step or undoes the rerun", () => {
+    const r = cli({ jobs: [{ id: 15, ...mac(), steps: 0 }, { id: 13, ...aggregate }], week: [{ id: 900, attempt: 1, conclusion: "failure" }], weekJobs: {} });
+    expect(r.posts.map((p) => p[3])).toEqual(["repos/codeatlasdev/atlas/actions/runs/4242/rerun-failed-jobs"]);
+    expect(r.err).toContain("could not count the week");
+    expect(r.code).toBe(0);
   });
 });
 

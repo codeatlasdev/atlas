@@ -13,6 +13,16 @@ use crate::crew::author::{Author, AuthorKind};
 const MAX_ID: usize = 128;
 const MAX_NAME: usize = 80;
 
+/// A character that shows as nothing or reorders what is around it: with one, "Eduardo" and a name that reads "Eduardo" are two
+/// people, and a team could not tell a stranger from a member. Controls, zero-width and format characters, the line and
+/// paragraph separators, bidirectional overrides and isolates, and the tag block.
+fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c as u32,
+            0x00AD | 0x061C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFEFF
+            | 0xFFF9..=0xFFFB | 0xE0000..=0xE007F)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EndUser {
     pub id: String,
@@ -29,9 +39,14 @@ impl EndUser {
         }
         let field = |key: &str, max: usize| -> Result<String, String> {
             let s = v[key].as_str().map(str::trim).unwrap_or_default();
-            if s.is_empty() || s.chars().count() > max || s.chars().any(char::is_control) {
+            if s.is_empty()
+                || s.chars().count() > max
+                || s.chars().any(invisible)
+                || (key == "id" && s.chars().any(char::is_whitespace))
+            {
                 return Err(format!(
-                    "end_user.{key} is 1 to {max} characters of text, with no control characters"
+                    "end_user.{key} is 1 to {max} characters of visible text (no control, zero-width or direction characters{})",
+                    if key == "id" { ", no spaces" } else { "" }
                 ));
             }
             Ok(s.to_string())
@@ -84,6 +99,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn token(name: &str) -> Token {
+        serde_json::from_value(json!({"id": "t1", "name": name, "hash": "h", "prefix": "p", "scopes": ["act"],
+            "crewmates": ["*"], "end_users": true, "created_at": 0}))
+        .unwrap()
+    }
+
     #[test]
     fn an_end_user_is_an_id_and_a_name_and_nothing_else_is_taken_for_one() {
         let ok = EndUser::parse(&json!({"end_user": {"id": " u-42 ", "name": "Eduardo"}}));
@@ -94,6 +115,18 @@ mod tests {
                 name: "Eduardo".into()
             }))
         );
+        // What apps really send: namespaced ids, e-mails, other scripts. A name is shown as text, so markup in it is only text.
+        for (id, name) in [
+            ("koatla:u-42", "Eduardo"),
+            ("ana@example.com", "José 李"),
+            ("auth0|5f", "<img src=x onerror=alert(1)>"),
+        ] {
+            assert!(
+                EndUser::parse(&json!({"end_user": {"id": id, "name": name}}))
+                    .is_ok_and(|u| u.is_some_and(|u| u.id == id && u.name == name)),
+                "{id}"
+            );
+        }
         assert_eq!(EndUser::parse(&json!({})), Ok(None));
         assert_eq!(EndUser::parse(&Value::Null), Ok(None));
         for bad in [
@@ -105,6 +138,13 @@ mod tests {
             json!({"id": 42, "name": "E"}),
             json!({"id": "u\nx", "name": "E"}),
             json!({"id": "u", "name": "E\u{7}"}),
+            json!({"id": "u 1", "name": "E"}),
+            json!({"id": "u\u{202e}1", "name": "E"}),
+            json!({"id": "u\u{200b}", "name": "E"}),
+            json!({"id": "u", "name": "Edu\u{202e}ardo"}),
+            json!({"id": "u", "name": "E\u{2066}x"}),
+            json!({"id": "u", "name": "E\u{e0041}"}),
+            json!({"id": "u", "name": "E\u{feff}"}),
             json!({"id": "x".repeat(129), "name": "E"}),
             json!({"id": "u", "name": "x".repeat(81)}),
         ] {
@@ -113,5 +153,52 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    // A member and an end user may carry the same id ("owner", "m1"): the kind keeps them two people, so an end user never
+    // owns, answers or watches what a member wrote (and the owner's task never reads as theirs).
+    #[test]
+    fn an_end_user_with_a_members_id_is_not_that_member() {
+        let user = EndUser {
+            id: "owner".into(),
+            name: "Owner".into(),
+        };
+        let mut task = crate::crew::store::Task::new("agui:t", "hi");
+        task.author = Some(Author {
+            kind: AuthorKind::Member,
+            id: "owner".into(),
+            name: "Matheus".into(),
+            via: None,
+        });
+        assert!(!user.wrote(&task), "a member's task is not an end user's");
+        task.author = Some(user.author(&token("Koatla")));
+        assert!(user.wrote(&task));
+        assert_eq!(task.author.as_ref().unwrap().kind, AuthorKind::EndUser);
+    }
+
+    // The subject and the thread are the person's id after a fixed prefix, so an id that looks like another's thread, task or
+    // token ("u-1:end_user:u-2") is only a longer id: no two (token, id) pairs, and no two (crewmate, id) pairs, share one.
+    #[test]
+    fn an_id_that_looks_like_a_thread_or_a_subject_is_only_a_longer_id() {
+        let t = token("Koatla");
+        let at = |id: &str| EndUser {
+            id: id.into(),
+            name: "x".into(),
+        };
+        let ids = [
+            "u-1",
+            "u-2",
+            "u-1:end_user:u-2",
+            "end_user:u-2",
+            "u-1:",
+            ":u-1",
+            "crewmate:c1:end_user:u-1",
+        ];
+        let threads: std::collections::HashSet<_> = ids.iter().map(|i| at(i).thread("c1")).collect();
+        let subjects: std::collections::HashSet<_> = ids.iter().map(|i| at(i).subject(&t)).collect();
+        let keys: std::collections::HashSet<_> = ids.iter().map(|i| at(i).usage_key(&t)).collect();
+        assert_eq!((threads.len(), subjects.len(), keys.len()), (7, 7, 7));
+        assert_eq!(at("u-2").thread("c1"), "crewmate:c1:end_user:u-2");
+        assert_ne!(at("u-1:end_user:u-2").thread("c1"), at("u-2").thread("c1"));
     }
 }

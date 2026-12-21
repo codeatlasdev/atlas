@@ -623,6 +623,20 @@ describe("a person outside the crew (#1317)", () => {
 		expect(t.textContent).toContain("Line 3 is stopped, what do I do?");
 	});
 
+	// The app names its people; the name is the app's text, not the team's markup (security review of #1317).
+	test("a name with markup is shown as the text it is, and brings no element with it", () => {
+		const name = "<img src=x onerror=alert(1)><b>Eduardo</b>";
+		const t = show(
+			normalizeTask({
+				...fixture("crewmate_task_end_user.json"),
+				author: { kind: "end_user", id: "owner", name, via: "<i>Koatla</i>" },
+			}),
+		);
+		expect(t.textContent).toContain(`${name} (via <i>Koatla</i>)`);
+		expect(t.querySelector("img[src='x'], b, i")).toBeNull();
+		expect(t.textContent).not.toContain("You");
+	});
+
 	test("a task a member wrote is still not named on a server with one person", () => {
 		const t = show(
 			normalizeTask({

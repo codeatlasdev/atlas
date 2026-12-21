@@ -256,8 +256,11 @@ class _UserBubble extends StatelessWidget {
                       task.author!.kind == AuthorKind.endUser))
                 AuthorLine(
                   text: askedLine(context.l10n, task.author!, people),
+                  // The person's own name: "(via Koatla)" is not a word of it.
                   initials: initialsOf(
-                    authorNamed(context.l10n, task.author!, people),
+                    task.author!.kind == AuthorKind.endUser
+                        ? task.author!.name
+                        : authorNamed(context.l10n, task.author!, people),
                   ),
                 ),
               _Bubble(

@@ -129,6 +129,40 @@ void main() {
     },
   );
 
+  // At the largest text the button would leave a token's name a few letters of width ("dashbo|ard"): it goes under the text.
+  for (final scale in [1.0, 2.0, 3.1]) {
+    testWidgets('a token row keeps its name whole at text scale $scale', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      await pump(t, const AguiCard(device: mac), [
+        aguiProvider(mac).overrideWith(
+          (_) async => AguiEndpoint.fromJson(_fixture('crew_agui_get.json')),
+        ),
+      ]);
+      final name = find.descendant(
+        of: find.byKey(const Key('agui-token-token-fixture-end-users')),
+        matching: find.text('Koatla'),
+      );
+      final box = t.getSize(name);
+      final line = (TextPainter(
+        text: TextSpan(
+          text: 'Koatla',
+          style: Theme.of(t.element(name)).textTheme.bodyLarge,
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.linear(scale),
+      )..layout()).size;
+      expect(
+        box.height,
+        lessThanOrEqualTo(line.height + 1),
+        reason: 'the name is on one line, not broken letter by letter',
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('revoking asks first, and Cancel revokes nothing', (t) async {
     await pump(t, const AguiCard(device: mac), [
       aguiProvider(mac).overrideWith(

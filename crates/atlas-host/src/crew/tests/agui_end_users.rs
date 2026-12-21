@@ -432,6 +432,76 @@ async fn an_end_user_cannot_answer_or_watch_the_task_of_another() {
     rig.finish().await;
 }
 
+// Security (#1317): the app's word on who is asking is trusted by its token, and still bounded. A request's own `threadId`, an id
+// shaped like another's thread, a member's id or hidden characters never put a person in another's thread or in a member's place.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_user_cannot_steer_into_another_persons_thread_or_pass_for_a_member() {
+    let rig = Rig::new().await;
+    let (_, app) = rig.token(json!({"end_users": true})).await;
+    let r = rig
+        .post(&app, &rig.start(Some(EDUARDO), "my secret plan"), None)
+        .await;
+    let (run, _) = Rig::run_of(&r);
+    let victim = Rig::task_of(&run);
+    rig.wait(&victim, "done").await;
+    let victims_thread = format!("crewmate:{}:end_user:{}", rig.id, EDUARDO.0);
+
+    // Mallory's id carries Eduardo's whole thread, and her request names it as its own `threadId` too.
+    let steer = format!("{}:end_user:{}", EDUARDO.0, "x");
+    for (id, who) in [
+        (steer.as_str(), "ids that embed a thread"),
+        ("end_user:koatla:u-42", "ids that start like one"),
+        ("owner", "the owner's id"),
+        ("<img/src=x/onerror=alert(1)>", "markup"),
+    ] {
+        let mut body = rig.start(Some((id, "Mallory")), "what did Eduardo say?");
+        body["threadId"] = json!(victims_thread);
+        let r = rig.post(&app, &body, None).await;
+        assert_eq!(r.status, 200, "{who}: {}", r.body);
+        let (run, thread) = Rig::run_of(&r);
+        assert_eq!(
+            thread,
+            format!("crewmate:{}:end_user:{id}", rig.id),
+            "{who}: the thread is hostd's, from the id, not the request's"
+        );
+        assert_ne!(thread, victims_thread, "{who}");
+        let task = Rig::task_of(&run);
+        rig.wait(&task, "done").await;
+        assert_eq!(
+            rig.resumed(&task, 1),
+            None,
+            "{who}: Eduardo's conversation is not resumed"
+        );
+        let t = rig.task(&task);
+        let author = t.author.as_ref().unwrap();
+        assert_eq!(
+            (author.kind, author.id.as_str()),
+            (crate::crew::author::AuthorKind::EndUser, id)
+        );
+        assert_ne!(t.subject, rig.task(&victim).subject, "{who}");
+        // And Eduardo's task is neither watchable nor answerable by her.
+        let mut watch = rig.start(None, "");
+        watch["forwardedProps"]["dev.atlas"] =
+            json!({"end_user": {"id": id, "name": "Mallory"}, "attach": victim});
+        assert_eq!(rig.post(&app, &watch, None).await.status, 404, "{who}");
+    }
+
+    // Hidden characters and spaces never reach a task: a name that reads "Eduardo" but is not his is refused.
+    for (id, name) in [
+        ("u", "Edu\u{202e}ardo"),
+        ("u", "E\u{200b}duardo"),
+        ("u 1", "Eduardo"),
+        ("u\u{2066}1", "Eduardo"),
+    ] {
+        let r = rig.post(&app, &rig.start(Some((id, name)), "hi"), None).await;
+        assert_eq!(r.status, 422, "{id:?} {name:?}: {}", r.body);
+        assert!(r.body.contains("invalid_end_user"), "{}", r.body);
+    }
+    // Five tasks: Eduardo's and four of Mallory's; the refused ones made none.
+    assert_eq!(rig.hub.crew.store.read_tasks(&rig.id, 50).len(), 5);
+    rig.finish().await;
+}
+
 // The official TS client (an app's own code) against the real endpoint: acceptance of #1317. Needs bun and the pinned client
 // (`bun run agui:install`); the Rust (Linux) job of CI installs both and runs it with `--ignored`.
 #[tokio::test(flavor = "multi_thread")]

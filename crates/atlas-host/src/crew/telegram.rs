@@ -2449,6 +2449,29 @@ mod tests {
         }
     }
 
+    // A person's name is a chat's text, never its markup: the edit that says who answered goes out with no `parse_mode`, so a
+    // name an app gave for an end user (#1317) ("*Eduardo*", "[x](http://evil)") stays the characters it is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_name_in_the_answered_edit_is_plain_text() {
+        let (b, api, _tmp) = bridge_speaking("en").await;
+        let name = "*Eduardo* [x](http://evil.example) `rm`";
+        let said = b.answered_edit_text(&crate::crew::routing::Answered {
+            member: "u-1".into(),
+            name: name.into(),
+            at: 0,
+            device: None,
+            kind: crate::crew::author::AuthorKind::EndUser,
+            via: Some("Koatla".into()),
+        });
+        let (_, call) = tokio::join!(
+            async { b.edit_message(42, 7, said.clone()) },
+            telegram_call(&api)
+        );
+        assert_eq!(call.0, "POST /bot123:abc/editMessageText HTTP/1.1");
+        assert!(call.1["text"].as_str().unwrap().contains(name), "{}", call.1);
+        assert!(call.1.get("parse_mode").is_none(), "{}", call.1);
+    }
+
     // `/ui` marks a UI task and is not part of the prompt; only a leading `/ui ` counts.
     #[test]
     fn a_leading_ui_command_marks_the_message_and_is_dropped() {

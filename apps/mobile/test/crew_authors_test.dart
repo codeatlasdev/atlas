@@ -347,6 +347,9 @@ void main() {
         expect(find.text('You'), findsOneWidget);
         expect(find.textContaining('Asked by Vi'), findsOneWidget);
         expect(find.text('Asked by Eduardo (via Koatla)'), findsOneWidget);
+        // The face is the person's own initial, not a letter of "(via Koatla)".
+        expect(find.text('E'), findsOneWidget);
+        expect(find.text('EV'), findsNothing);
         // The chat of one person, and a task no author is on, read as they did.
         expect(find.text('alone'), findsOneWidget);
         expect(find.textContaining('Asked by'), findsNWidgets(2));

@@ -172,7 +172,13 @@ pub(super) async fn run(hub: Arc<Hub>, conn: Connection) {
         let scope = match required_scope(&req.cmd) {
             Ok(s) => s,
             Err(e) => {
-                let _ = tx.force(protocol::reply(id, Err(e.into())));
+                // A call the member's role refuses says so, naming the role, whatever the device: "not available on
+                // mobile" is only for what the role allows and a phone cannot make (and for the owner's phone, whose
+                // role refuses nothing).
+                let refusal = crate::crew::members::authorize(&hub, conn_id, &req.cmd)
+                    .err()
+                    .unwrap_or_else(|| e.to_string().into());
+                let _ = tx.force(protocol::reply_failure(id, Err(refusal)));
                 continue;
             }
         };

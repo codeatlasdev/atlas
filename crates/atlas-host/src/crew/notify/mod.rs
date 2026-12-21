@@ -34,7 +34,7 @@
 
 pub(crate) mod policy;
 mod state;
-mod text;
+pub(crate) mod text;
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;

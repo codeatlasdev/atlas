@@ -993,8 +993,11 @@ impl TelegramBridge {
                 t_in!(
                     self.lang(),
                     "crew_telegram_end_user_only",
-                    person = c.args.get("name").and_then(Value::as_str).unwrap_or("?"),
-                    via = c.args.get("via").and_then(Value::as_str).unwrap_or("?")
+                    who = crate::crew::notify::text::end_user_who(
+                        self.lang(),
+                        c.args.get("name").and_then(Value::as_str).unwrap_or("?"),
+                        c.args.get("via").and_then(Value::as_str)
+                    )
                 )
             }
             crate::protocol::Failure::Coded(c) if c.code == crate::crew::members::FORBIDDEN => {

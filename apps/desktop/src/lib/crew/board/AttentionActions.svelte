@@ -14,6 +14,7 @@
 		needsReview,
 		valueLabel,
 	} from "#lib/crew/board/attentionActions.ts";
+	import { authorName } from "#lib/crew/chat/authors.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 
@@ -50,7 +51,10 @@
 	}
 </script>
 
-{#if values.length > 0 || review}
+{#if entry.waitingFor}
+	<!-- A question to an end user of an app: the team reads whom it waits for and cannot answer it (#1394). -->
+	<div class="waiting" role="status">{m.crew_chat_people_waiting_for({ who: authorName(entry.waitingFor) })}</div>
+{:else if values.length > 0 || review}
 	<div class="actions" role="group" aria-label={m.crew_run_attention_actions({ name: entry.crewmateName })}>
 		{#each values as v, i (v)}
 			<Button
@@ -72,6 +76,10 @@
 {/if}
 
 <style>
+	.waiting {
+		color: var(--ca-text-secondary);
+		font-size: var(--ca-text-sm);
+	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;

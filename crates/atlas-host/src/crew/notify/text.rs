@@ -285,6 +285,14 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
     })
 }
 
+/// "Eduardo (via Koatla)": a person outside the crew with the app they came through.
+pub(crate) fn end_user_who(lang: &'static str, name: &str, via: Option<&str>) -> String {
+    match via {
+        Some(via) => t_in!(lang, "crew_telegram_end_user_who", name = name, via = via),
+        None => name.to_string(),
+    }
+}
+
 /// The message of a `choose` or `input` card that waits for the end user `who` (#1394): the crew's members read it and cannot
 /// answer it, so it never says "Answer in the Atlas app". `None` for any other card.
 pub(super) fn waiting_for_end_user(
@@ -296,14 +304,12 @@ pub(super) fn waiting_for_end_user(
         return None;
     };
     let name = r.crewmate.as_str();
-    // An end user always comes through an app's token, whose name is `via`.
-    let via = who.via.as_deref().unwrap_or_default();
+    let who = end_user_who(lang, &who.name, who.via.as_deref());
     Some(cut(match action {
         TaskAction::Choose { question, options } => t_in!(
             lang,
             "crew_telegram_parked_choose_end_user",
-            person = who.name.as_str(),
-            via = via,
+            who = who.as_str(),
             name = name,
             question = question.as_str(),
             options = options
@@ -315,8 +321,7 @@ pub(super) fn waiting_for_end_user(
         TaskAction::Input { label, reason, .. } => t_in!(
             lang,
             "crew_telegram_parked_input_end_user",
-            person = who.name.as_str(),
-            via = via,
+            who = who.as_str(),
             name = name,
             label = label.as_str(),
             reason = reason.as_str()

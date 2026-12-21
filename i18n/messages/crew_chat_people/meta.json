@@ -19,5 +19,5 @@
 	"crew_chat_people_typing_many": "Several members are typing in this crewmate's chat; {count} is 2 or more",
 	"crew_chat_people_typing_one": "A member is typing in this crewmate's chat",
 	"crew_chat_people_typing_two": "Two members are typing in this crewmate's chat",
-	"crew_chat_people_waiting_for": "A card (a choice or a typed answer) that waits for an end user of an app, shown read-only to the crew's members: {name} is how the app names the person, {via} the app"
+	"crew_chat_people_waiting_for": "A card (a choice or a typed answer) that waits for an end user of an app, shown read-only to the crew's members: {who} is how the app names the person with the app, like \"Eduardo (via Koatla)\""
 }

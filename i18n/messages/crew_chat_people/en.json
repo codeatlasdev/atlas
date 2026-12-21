@@ -19,5 +19,5 @@
 	"crew_chat_people_typing_many": "{first} and {count} others are typing…",
 	"crew_chat_people_typing_one": "{name} is typing…",
 	"crew_chat_people_typing_two": "{first} and {second} are typing…",
-	"crew_chat_people_waiting_for": "Waiting for {name} (via {via})"
+	"crew_chat_people_waiting_for": "Waiting for {who}"
 }

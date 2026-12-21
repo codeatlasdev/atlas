@@ -22,6 +22,7 @@
 	import TaskImages from "./TaskImages.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { authorName, type Author } from "#lib/crew/chat/authors.ts";
 
 	interface Props {
 		/** The task's images (`Task.attachments`); the card shows the agent's. */
@@ -32,9 +33,11 @@
 		crewmateName: string;
 		hostKey: string;
 		chat: ChatState;
+		/** The end user this card is a question to (#1394): the card is read-only for the team, only they answer it. */
+		waitingFor?: Author;
 	}
 
-	let { action, taskId, crewmateId, crewmateName, hostKey, attachments = [], chat }: Props = $props();
+	let { action, taskId, crewmateId, crewmateName, hostKey, attachments = [], chat, waitingFor }: Props = $props();
 
 	/** What the card is about: the agent's own captures (a user's image is under their prompt, not here). */
 	const agentImages = $derived(attachments.filter((a) => a.source === "agent"));
@@ -77,7 +80,27 @@
 </script>
 
 <div class="action-card" role="alert">
-	{#if action.kind === "connect_github"}
+	{#if waitingFor && (action.kind === "choose" || action.kind === "input")}
+		<!-- A question to an end user of an app (#1394): the team reads it and whom it waits for, and can end the task. -->
+		<div class="action-title">{action.kind === "choose" ? action.question : action.label}</div>
+		{#if action.kind === "input" && action.reason}
+			<div class="action-reason">{action.reason}</div>
+		{:else if action.kind === "choose"}
+			<ul class="action-reasons">
+				{#each action.options as opt (opt)}
+					<li>{opt}</li>
+				{/each}
+			</ul>
+		{/if}
+		<div class="action-reason" role="status">
+			{m.crew_chat_people_waiting_for({ who: authorName(waitingFor) })}
+		</div>
+		<div class="action-btns">
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={cancel}>
+				{m.crew_chat_task_action_card_cancel_task()}
+			</Button>
+		</div>
+	{:else if action.kind === "connect_github"}
 		<div class="action-title">{m.crew_chat_task_action_card_connect_github_to_continue()}</div>
 		<div class="action-reason">{action.reason}</div>
 		{#if status?.login}

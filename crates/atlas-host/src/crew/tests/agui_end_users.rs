@@ -658,7 +658,10 @@ async fn a_card_for_an_end_user_is_read_only_for_members_and_refused_when_a_memb
         let Err(crate::protocol::Failure::Coded(c)) = &r else {
             unreachable!()
         };
-        assert_eq!(c.args, json!({"name": "Eduardo", "via": "Koatla"}));
+        assert_eq!(
+            Value::Object(c.args.clone()),
+            json!({"name": "Eduardo", "via": "Koatla"})
+        );
     }
     assert_eq!(
         rig.task(&task).state,

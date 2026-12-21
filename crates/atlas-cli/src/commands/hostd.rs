@@ -18,8 +18,10 @@ use super::hostd_reconcile::{
 };
 
 /// The commands `--crew-call` runs: the limits of a crew server (`atlas crew resources`), its people (`atlas crew members`,
-/// `atlas crew invites`) and who has a chat open.
-pub const CREW_CALLS: [&str; 17] = [
+/// `atlas crew invites`), who has a chat open and its first mate (`atlas crew first-mate`).
+pub const CREW_CALLS: [&str; 19] = [
+    "crewmate_list",
+    "crewmate_set_first_mate",
     "crew_resources_get",
     "crew_resources_set",
     "crewmate_resources",

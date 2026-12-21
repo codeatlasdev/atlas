@@ -248,6 +248,40 @@ pub(crate) async fn handle_coded(
             )
             .map_err(Into::into)
         }
+        HostCmd::CrewmateSetFirstMate { id, group } => {
+            handlers::first_mate::set(hub, id, group, origin)
+        }
+        HostCmd::CrewSend {
+            prompt,
+            source,
+            group,
+            tz,
+            attachments,
+            ui,
+            dictated,
+            command_id,
+        } => {
+            // Like `crewmate_task`: an agent's own `atlas` run hands work to another through `delegate`, with its checks.
+            if origin.starts_with("crewmate:") {
+                return Err(delegation::NOT_FROM_A_CREWMATE.into());
+            }
+            handlers::first_mate::send(
+                hub,
+                prompt,
+                group,
+                source,
+                tz,
+                attachments,
+                t::Marks {
+                    ui,
+                    dictated,
+                    read_only: false,
+                    follow_up_of: None,
+                    command_id: command_id.as_deref(),
+                    by: Some(origin),
+                },
+            )
+        }
         HostCmd::CrewmatePause { id } => st::change(hub, &id, st::Change::Pause, origin),
         HostCmd::CrewmateResume { id } => st::change(hub, &id, st::Change::Resume, origin),
         HostCmd::CrewmateArchive { id } => st::change(hub, &id, st::Change::Archive, origin),

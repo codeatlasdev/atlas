@@ -9,6 +9,7 @@ pub(crate) mod audit_chain;
 pub(crate) mod capability;
 pub(crate) mod crewmates;
 pub(super) mod dry_run;
+pub(crate) mod first_mate;
 pub(super) mod group_config;
 pub(crate) mod groups;
 pub(crate) mod org;

@@ -1,0 +1,12 @@
+{
+	"cmd_crew_first_mate_ambiguous": "More than one crewmate is named {name}: use its id.",
+	"cmd_crew_first_mate_bad_reply": "The server answered with something that is not JSON: {reply}",
+	"cmd_crew_first_mate_cleared": "The first mate was taken off.",
+	"cmd_crew_first_mate_failed": "Couldn't read or change the first mate on {target}: {reason}",
+	"cmd_crew_first_mate_line": "{name} ({id}): {scope}",
+	"cmd_crew_first_mate_made": "{name} is the first mate now.",
+	"cmd_crew_first_mate_nobody": "No first mate is set.",
+	"cmd_crew_first_mate_not_found": "No crewmate named {name} on this server (use its id; see `atlas crew first-mate`).",
+	"cmd_crew_first_mate_scope_group": "group {group}",
+	"cmd_crew_first_mate_scope_server": "the crewmates in no group"
+}

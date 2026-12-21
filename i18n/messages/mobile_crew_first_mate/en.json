@@ -1,0 +1,15 @@
+{
+	"mobile_crew_first_mate_ask": "Nobody is the first mate yet. Who takes this?",
+	"mobile_crew_first_mate_ask_archived": "{name}, the first mate, is archived. Who takes this?",
+	"mobile_crew_first_mate_badge": "First mate",
+	"mobile_crew_first_mate_failed": "Couldn't send the task: {reason}",
+	"mobile_crew_first_mate_has_it": "{name} has it.",
+	"mobile_crew_first_mate_hint": "What should the crew do?",
+	"mobile_crew_first_mate_made": "{name} is the first mate now.",
+	"mobile_crew_first_mate_make": "Make {name} the first mate",
+	"mobile_crew_first_mate_new_task": "New task",
+	"mobile_crew_first_mate_nobody": "There is no crewmate to take this. Recruit one first.",
+	"mobile_crew_first_mate_send": "Send",
+	"mobile_crew_first_mate_send_to": "Send to {name}",
+	"mobile_crew_first_mate_set_failed": "Couldn't make {name} the first mate: {reason}"
+}

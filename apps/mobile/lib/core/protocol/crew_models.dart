@@ -298,6 +298,7 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.firstMate = false,
     this.containers = false,
     this.memoryBytes,
     this.memoryOver = false,
@@ -321,6 +322,10 @@ class CrewmateEntry {
 
   /// The crew group it is in (#804); null for the default group and on a crew server before groups.
   final String? group;
+
+  /// It takes what names no crewmate in its group (#1259, `first_mate` in crewmate_list): true on one crewmate per group
+  /// and on one of those in no group; false from a server before the first mate.
+  final bool firstMate;
 
   /// Its team, manager and charter (#698); null while it has none, and on a crew server before teams.
   final CrewmateOrg? org;
@@ -448,6 +453,7 @@ class CrewmateEntry {
     spokenReplies: j['spoken_replies'] == true,
     look: (j['look'] as Map?)?.cast<String, dynamic>(),
     group: j['group'] as String?,
+    firstMate: j['first_mate'] == true,
     org: CrewmateOrg.tryParse(j['org']),
   );
 }

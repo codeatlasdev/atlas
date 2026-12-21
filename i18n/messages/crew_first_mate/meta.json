@@ -1,0 +1,10 @@
+{
+	"crew_first_mate_new_task_choose": "Placeholder of the crewmate choice of the New task dialog when no crewmate is the first mate",
+	"crew_first_mate_new_task_placeholder": "Placeholder of the text box of the New task dialog",
+	"crew_first_mate_new_task_prompt": "Label of the text box of the New task dialog",
+	"crew_first_mate_new_task_send": "Button of the New task dialog",
+	"crew_first_mate_new_task_sent": "Toast after a task of the New task dialog was queued; {name} is the crewmate that took it",
+	"crew_first_mate_new_task_title": "Title of the dialog opened by the palette's New task, and the palette entry",
+	"crew_first_mate_new_task_to": "Label of the choice of the crewmate that gets a new task",
+	"crew_first_mate_option_first": "A crewmate in the choice of the New task dialog when it is the first mate; {name} is the crewmate"
+}

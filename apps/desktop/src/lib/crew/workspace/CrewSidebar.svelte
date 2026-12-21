@@ -3,6 +3,7 @@
 	 * CrewSidebar — the Crew workspace's left column: header, the first mate (hero), the crewmate list grouped by crew
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
+	import { untrack } from "svelte";
 	import { flip } from "svelte/animate";
 	import { ChevronRight, Ellipsis, Pause, Play, Plus, Settings2, Users } from "@lucide/svelte";
 	import { DropdownMenu, DropdownMenuItem } from "@codeatlasdev/ui";
@@ -66,6 +67,12 @@
 	const sections = $derived(laidOut.sections);
 	const listed = $derived(visibleSections(sections, nonFavCrewmates));
 	const listedGroups = $derived(visibleGroups(laidOut.groups, nonFavCrewmates));
+
+	// A server that keeps the first mate takes over the pin this computer had for it.
+	$effect(() => {
+		for (const h of crew.servers) void [h.ok, h.firstMateCap, h.crewmates];
+		untrack(() => void firstMate.adopt());
+	});
 
 	// ⌘1…⌘9 follow what is on screen: the first mate, then the list (commands.svelte.ts reads it from the store).
 	$effect(() => {

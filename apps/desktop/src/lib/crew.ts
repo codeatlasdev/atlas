@@ -415,7 +415,9 @@ export interface GithubOrigin {
 		| "issue_opened"
 		| "ci_passed"
 		| "pr_synchronize"
-		| "issue_comment";
+		| "issue_comment"
+		| "workflow_run"
+		| "deployment_status";
 	number?: number;
 	comment_id?: number;
 	branch?: string;

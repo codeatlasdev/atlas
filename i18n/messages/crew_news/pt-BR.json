@@ -11,6 +11,8 @@
 	"crew_news_a_people_section_on_the_server_page_and_the_same_try": "Abra as configurações de um crew server e escolha Pessoas para ver o papel e os dispositivos de cada pessoa.",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_title": "Uma resposta numa issue em que seu crewmate trabalhou inicia uma tarefa, sem menção",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_try": "Adicione a um crewmate uma automação com o evento Novo comentário do GitHub e comente numa issue em que ele trabalhou: ele inicia uma tarefa sozinho.",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_title": "Uma tarefa pode começar quando um deploy ou um workflow termina",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_try": "Adicione uma automação a um crewmate com o evento do GitHub Workflow terminou, adicione a regra Workflow é um de deploy.yml e deixe esse workflow terminar com sucesso: o crewmate começa uma tarefa sozinho.",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Cada pessoa recebe seus próprios resultados, cards e Telegram",
 	"crew_news_each_person_gets_their_own_results_cards_and_try": "Com uma segunda pessoa no servidor, peça uma tarefa pequena a um crewmate pelo celular: o resultado vem para você e não para a outra pessoa.",
 	"crew_news_every_select_number_time_checkbox_radio_and_title": "Todo campo de seleção, número, hora, caixa de seleção, opção e cor do Atlas Desktop é do kit",

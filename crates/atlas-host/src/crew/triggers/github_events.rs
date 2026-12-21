@@ -478,6 +478,14 @@ pub(crate) async fn decide(
             )
             .await
         }
+        // A workflow run that ended (webhook: `workflow_run` `completed`; the poll reads the runs and calls this directly).
+        ("WorkflowRunEvent", "completed") if wants("workflow_run") => {
+            workflow_run(api, repo, &p["workflow_run"], cfg).await
+        }
+        // A deployment's new status (webhook: `deployment_status` `created`).
+        ("DeploymentStatusEvent", "created") if wants("deployment_status") => {
+            deployed(api, repo, &p["deployment"], &p["deployment_status"], cfg).await
+        }
         ("ReleaseEvent", _) if wants("release") => {
             let name = p["release"]["name"]
                 .as_str()
@@ -492,6 +500,170 @@ pub(crate) async fn decide(
         }
         _ => Ok(None),
     }
+}
+
+/// The claim key of a workflow run: once per run id, whatever its attempt, however it is told (delivery or poll).
+pub(crate) fn run_claim_key(repo: &str, run_id: u64) -> String {
+    format!("workflow_run:{}:{run_id}", repo.to_ascii_lowercase())
+}
+
+/// The claim key of a deployment's status: once per deployment and state.
+pub(crate) fn deployment_claim_key(repo: &str, deployment_id: u64, state: &str) -> String {
+    format!(
+        "deployment_status:{}:{deployment_id}:{state}",
+        repo.to_ascii_lowercase()
+    )
+}
+
+/// `workflow_run`: a run of `repo`'s own workflows has ended. Only a run of the repository's own code (a fork's pull request
+/// runs the fork's workflow file), and by default only one that succeeded (a `conclusion` rule in `filters` says otherwise);
+/// the other rules of `filters` (`workflow`: the name or the file, `head_branch`) apply to it. The task carries the run, its
+/// commit and the pull requests that hold the commit.
+pub(crate) async fn workflow_run(
+    api: &dyn GithubApi,
+    repo: &str,
+    run: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let id = run["id"].as_u64().ok_or("workflow run without an id")?;
+    // Not finished yet.
+    let Some(conclusion) = run["conclusion"].as_str() else {
+        return Ok(None);
+    };
+    if run["head_repository"]["full_name"]
+        .as_str()
+        .is_some_and(|r| !r.eq_ignore_ascii_case(repo))
+    {
+        return Ok(None);
+    }
+    let sha = run["head_sha"]
+        .as_str()
+        .ok_or("workflow run without a commit")?;
+    let name = run["name"].as_str().unwrap_or("");
+    // `.github/workflows/deploy.yml` (a reusable one is listed as `path@ref`).
+    let file = run["path"]
+        .as_str()
+        .and_then(|p| p.split('@').next())
+        .and_then(|p| p.rsplit('/').next())
+        .unwrap_or("");
+    let branch = run["head_branch"].as_str();
+    if !has_rule(cfg, "conclusion") && conclusion != "success" {
+        return Ok(None);
+    }
+    let names: Vec<String> = [name, file]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    if !github_filter::passes(
+        &cfg.filters,
+        &Subject::workflow_run(names, conclusion, branch),
+    ) {
+        return Ok(None);
+    }
+    let prs = pull_requests_of(api, repo, sha, cfg).await?;
+    let text = format!(
+        "Workflow \"{}\" ({file}) run {id}, attempt {}, ended with conclusion {conclusion} on branch {}, commit {sha}: {}\n{prs}",
+        if name.is_empty() { file } else { name },
+        run["run_attempt"].as_u64().unwrap_or(1),
+        branch.unwrap_or("?"),
+        run["html_url"].as_str().unwrap_or("(no link)"),
+    );
+    let mut f = fired(text, repo, GithubOriginKind::WorkflowRun, None, None, None);
+    f.claim = Some(run_claim_key(repo, id));
+    Ok(Some(f))
+}
+
+/// `deployment_status`: a deployment of `repo` reached a state (`status`: the delivery's `deployment_status`, or the newest
+/// of `deployments/<id>/statuses`). By default only `success` (a `state` rule in `filters` says otherwise); the other rules
+/// are `environment` and `head_branch` (the ref that was deployed). The task carries the deployment, its commit and the pull
+/// requests that hold the commit.
+pub(crate) async fn deployed(
+    api: &dyn GithubApi,
+    repo: &str,
+    deployment: &Value,
+    status: &Value,
+    cfg: &Cfg,
+) -> Result<Option<Fired>, String> {
+    let id = deployment["id"]
+        .as_u64()
+        .ok_or("deployment without an id")?;
+    let state = status["state"]
+        .as_str()
+        .ok_or("deployment status without a state")?;
+    let sha = deployment["sha"]
+        .as_str()
+        .ok_or("deployment without a commit")?;
+    let environment = status["environment"]
+        .as_str()
+        .or(deployment["environment"].as_str());
+    let git_ref = deployment["ref"].as_str();
+    if !has_rule(cfg, "state") && state != "success" {
+        return Ok(None);
+    }
+    if !github_filter::passes(
+        &cfg.filters,
+        &Subject::deployment(environment, state, git_ref),
+    ) {
+        return Ok(None);
+    }
+    let prs = pull_requests_of(api, repo, sha, cfg).await?;
+    let text = format!(
+        "Deployment {id} to environment \"{}\" is {state}: ref {}, commit {sha}.\n{prs}",
+        environment.unwrap_or("?"),
+        git_ref.unwrap_or("?"),
+    );
+    let mut f = fired(
+        text,
+        repo,
+        GithubOriginKind::DeploymentStatus,
+        None,
+        None,
+        None,
+    );
+    f.claim = Some(deployment_claim_key(repo, id, state));
+    Ok(Some(f))
+}
+
+/// Whether `filters` has a rule on `field`: it then says what the automation wants of it, and the default does not apply.
+fn has_rule(cfg: &Cfg, field: &str) -> bool {
+    cfg.filters.iter().any(|f| f.field == field)
+}
+
+/// The most pull requests a run's or a deployment's text lists.
+const MAX_PRS: usize = 10;
+/// How much of a pull request's body reaches the prompt.
+const PR_BODY_BYTES: usize = 2000;
+
+/// The pull requests that hold `sha`, as lines of a prompt: number, title and the start of the body of each one an
+/// accepted author opened; the others by number alone (a stranger's words never reach the prompt, as everywhere here). A
+/// failed lookup is an error: the event is asked again, not told without them.
+async fn pull_requests_of(
+    api: &dyn GithubApi,
+    repo: &str,
+    sha: &str,
+    cfg: &Cfg,
+) -> Result<String, String> {
+    let prs = api.rest_get(repo, &format!("commits/{sha}/pulls")).await?;
+    let mut lines = Vec::new();
+    for pr in prs.as_array().into_iter().flatten().take(MAX_PRS) {
+        let Some(number) = pr["number"].as_u64() else {
+            continue;
+        };
+        if trusted(cfg, &[pr]) {
+            let body = cut_to(body_of(pr), PR_BODY_BYTES);
+            lines.push(format!("- #{number} \"{}\"\n{body}", title_of(pr)));
+        } else {
+            lines.push(format!(
+                "- #{number} (opened by an author this automation does not read)"
+            ));
+        }
+    }
+    Ok(if lines.is_empty() {
+        "No pull request holds this commit.".to_string()
+    } else {
+        format!("Pull requests that hold this commit:\n{}", lines.join("\n"))
+    })
 }
 
 /// `issue_comment`: a new comment, with no mention, on an issue or PR that has a task of this crewmate (`cfg.followed`),
@@ -933,10 +1105,14 @@ fn title_of(o: &Value) -> &str {
 }
 
 fn cut(s: &str) -> &str {
-    if s.len() <= TEXT_BYTES {
+    cut_to(s, TEXT_BYTES)
+}
+
+fn cut_to(s: &str, max: usize) -> &str {
+    if s.len() <= max {
         return s;
     }
-    let mut end = TEXT_BYTES;
+    let mut end = max;
     while !s.is_char_boundary(end) {
         end -= 1;
     }

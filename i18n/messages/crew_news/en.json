@@ -11,6 +11,8 @@
 	"crew_news_a_people_section_on_the_server_page_and_the_same_try": "Open the settings of a crew server and choose People to see each person's role and devices.",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_title": "A reply on an issue your crewmate worked on starts a task, with no mention",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_try": "Add an automation to a crewmate with the GitHub event New comment, then comment on an issue the crewmate worked on: it starts a task by itself.",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_title": "A task can start when a deploy or a workflow finishes",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_try": "Add an automation to a crewmate with the GitHub event Workflow finished, add the rule Workflow is one of deploy.yml, then let that workflow succeed: the crewmate starts a task by itself.",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Each person gets their own results, cards and Telegram",
 	"crew_news_each_person_gets_their_own_results_cards_and_try": "With a second person on the server, ask a crewmate for a small task from your phone: the result comes to you and not to the other person.",
 	"crew_news_every_select_number_time_checkbox_radio_and_title": "Every select, number, time, checkbox, radio and colour field in Atlas Desktop is the kit's own",

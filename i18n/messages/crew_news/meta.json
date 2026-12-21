@@ -11,6 +11,8 @@
 	"crew_news_a_people_section_on_the_server_page_and_the_same_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_a_reply_on_an_issue_your_crewmate_worked_on_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_title": "Headline of a Crew headline on the \"What's new in the Crew\" page",
+	"crew_news_a_task_can_start_when_a_deploy_or_a_workflow_try": "Try line of a Crew headline on the \"What's new in the Crew\" page",
 	"crew_news_each_person_gets_their_own_results_cards_and_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_each_person_gets_their_own_results_cards_and_try": "Try line of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",
 	"crew_news_every_select_number_time_checkbox_radio_and_title": "Headline of a Crew headline on the \"What's new in the Crew\" page, from CHANGELOG.md. Not edited by hand: scripts/crew-news.ts checks it equals the CHANGELOG line",

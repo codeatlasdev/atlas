@@ -12,6 +12,8 @@
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { appLocale } from "#lib/i18n/locale.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import Rich from "#lib/i18n/Rich.svelte";
+	import type { Snippet } from "svelte";
 
 	let {
 		form,
@@ -69,14 +71,28 @@
 		environment: m.crew_automation_deploy_field_environment(),
 		state: m.crew_automation_deploy_field_state(),
 	});
+	/**
+	 * GitHub's own words, the values a person types into a rule. They reach the messages as arguments, so a translator
+	 * never sees them as prose, and they are drawn as code wherever a sentence names them.
+	 */
+	const GITHUB = {
+		success: "success",
+		failure: "failure",
+		cancelled: "cancelled",
+		error: "error",
+		production: "production",
+		file: "deploy.yml",
+	};
 	/** What a rule's value looks like, for the fields that have an example; the others say the generic one. */
 	const VALUE_PLACEHOLDERS = $derived<Record<string, string>>({
 		draft: "false",
-		workflow: m.crew_automation_deploy_placeholder_workflow(),
-		conclusion: m.crew_automation_deploy_placeholder_conclusion(),
-		environment: m.crew_automation_deploy_placeholder_environment(),
-		state: m.crew_automation_deploy_placeholder_state(),
+		workflow: m.crew_automation_deploy_placeholder_workflow(GITHUB),
+		conclusion: m.crew_automation_deploy_placeholder_conclusion(GITHUB),
+		environment: m.crew_automation_deploy_placeholder_environment(GITHUB),
+		state: m.crew_automation_deploy_placeholder_state(GITHUB),
 	});
+	/** The placeholders that are only GitHub's values: the field draws them in the mono face the value is typed in. */
+	const LITERAL_PLACEHOLDER = new Set(["conclusion", "environment", "state"]);
 	const OP_LABELS = $derived<Record<string, string>>({
 		any_of: m.crew_automation_filters_op_any_of(),
 		none_of: m.crew_automation_filters_op_none_of(),
@@ -260,17 +276,21 @@
 		{#if form.githubEvents.has("workflow_run")}
 			<p class="hint">
 				{m.crew_automation_deploy_workflow_hint()}
-				{form.hasFilter("conclusion")
-					? m.crew_automation_deploy_workflow_replaced()
-					: m.crew_automation_deploy_workflow_default()}
+				{#if form.hasFilter("conclusion")}
+					{m.crew_automation_deploy_workflow_replaced()}
+				{:else}
+					<Rich parts={m.crew_automation_deploy_workflow_default.parts(GITHUB)} tags={{ code }} />
+				{/if}
 			</p>
 		{/if}
 		{#if form.githubEvents.has("deployment_status")}
 			<p class="hint">
 				{m.crew_automation_deploy_deployment_hint()}
-				{form.hasFilter("state")
-					? m.crew_automation_deploy_deployment_replaced()
-					: m.crew_automation_deploy_deployment_default()}
+				{#if form.hasFilter("state")}
+					{m.crew_automation_deploy_deployment_replaced()}
+				{:else}
+					<Rich parts={m.crew_automation_deploy_deployment_default.parts(GITHUB)} tags={{ code }} />
+				{/if}
 			</p>
 		{/if}
 		{#if form.githubEvents.has("issue_comment")}
@@ -331,7 +351,7 @@
 								label: OP_LABELS[op] ?? op,
 							}))}
 						/>
-						<div class="rule-value">
+						<div class="rule-value" class:literal={LITERAL_PLACEHOLDER.has(row.field)}>
 							<TextField
 								size="sm"
 								width="100%"
@@ -597,6 +617,8 @@
 	{/if}
 </div>
 
+{#snippet code(content: Snippet)}<code>{@render content()}</code>{/snippet}
+
 <style>
 	/* ── Fields ─────────────────────────────────────────────────────────────── */
 	.fields {
@@ -766,6 +788,11 @@
 		flex: 1 1 160px;
 		min-width: 0;
 	}
+	/* A placeholder made of GitHub's values reads as the values it stands for. */
+	.rule-value.literal :global(input::placeholder) {
+		font-family: var(--ca-font-mono, monospace);
+		font-size: 12px;
+	}
 
 	.session-select {
 		flex: 1;
@@ -800,6 +827,12 @@
 		color: var(--ca-text-secondary);
 		margin: 0;
 		line-height: 1.5;
+	}
+
+	.hint code {
+		font-family: var(--ca-font-mono, monospace);
+		font-size: 11.5px;
+		color: var(--ca-text-primary);
 	}
 
 	.problem {

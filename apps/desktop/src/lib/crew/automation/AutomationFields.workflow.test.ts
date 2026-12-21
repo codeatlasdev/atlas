@@ -10,6 +10,7 @@ await (
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { AutomationForm } = await import("./automationForm.svelte.ts");
 const { default: AutomationFields } = await import("./AutomationFields.svelte");
+const { inLocale } = await import("../../../../test/locale.ts");
 
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/automations.rs).
 const fixture = JSON.parse(
@@ -103,4 +104,53 @@ test("the new rule of a workflow automation is a Workflow rule, typed in a kit f
 	input.value = "deploy.yml";
 	flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true })));
 	expect(form.toKind().filters).toEqual([{ field: "workflow", op: "is_one_of", value: ["deploy.yml"] }]);
+});
+
+// GitHub's own words are values a person types, so they are drawn as code and never become the translator's.
+const codes = (target, which) =>
+	[...target.querySelectorAll(".hint")]
+		.filter((h) => h.textContent.includes(which))
+		.flatMap((h) => [...h.querySelectorAll("code")].map((c) => c.textContent));
+const prose = (target, which) =>
+	[...target.querySelectorAll(".hint")]
+		.filter((h) => h.textContent.includes(which))
+		.map((h) => {
+			const copy = h.cloneNode(true);
+			for (const c of copy.querySelectorAll("code")) c.remove();
+			return copy.textContent.replace(/\s+/g, " ").trim();
+		})
+		.join(" ");
+
+test("in pt-BR the sentence is Portuguese and GitHub's values stay as code, not as words in it", async () => {
+	await inLocale("pt-BR", async () => {
+		const { target } = await render(null);
+		box(target, "Workflow terminou").click();
+		box(target, "Deploy terminou").click();
+		await settle();
+		expect(codes(target, "execução")).toEqual(["success", "failure"]);
+		expect(codes(target, "deploy que teve sucesso")).toEqual(["failure"]);
+		// What is left once the code is taken out is Portuguese; the value is in the code element only.
+		expect(prose(target, "execução")).toContain("só uma execução que terminou com inicia uma tarefa");
+		expect(prose(target, "execução")).not.toMatch(/success|failure/);
+		expect(prose(target, "deploy que teve sucesso")).not.toMatch(/failure/);
+	});
+});
+
+test("in English the defaults name the same values as code", async () => {
+	const { target } = await render(null);
+	box(target, "Workflow finished").click();
+	box(target, "Deploy finished").click();
+	await settle();
+	expect(codes(target, "workflow run of this repository")).toEqual(["success", "failure"]);
+	expect(codes(target, "deployment of this repository")).toEqual(["failure"]);
+});
+
+test("the value placeholders are GitHub's values, in pt-BR too", async () => {
+	await inLocale("pt-BR", async () => {
+		const { target } = await render("broken-deploy");
+		const placeholders = [...target.querySelectorAll(".filter-row input")].map((i) => i.placeholder);
+		expect(placeholders).toContain("success, failure, cancelled");
+		expect(placeholders).toContain("production");
+		expect(placeholders).toContain("success, failure, error");
+	});
 });

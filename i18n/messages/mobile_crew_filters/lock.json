@@ -2,7 +2,7 @@
   "pt-BR": {
     "mobile_crew_filters_add": "0eae804ec828",
     "mobile_crew_filters_ci_poll_hint": "6f6911570952",
-    "mobile_crew_filters_deployment_default": "ac74ed70d65b",
+    "mobile_crew_filters_deployment_default": "624a0c657779",
     "mobile_crew_filters_deployment_hint": "9b3609118570",
     "mobile_crew_filters_deployment_replaced": "5f0c94f30b38",
     "mobile_crew_filters_event_deployment_status": "cb4d3db11788",
@@ -27,14 +27,14 @@
     "mobile_crew_filters_op_is_one_of": "47f3f56c6996",
     "mobile_crew_filters_op_none_of": "f6f4867f95f9",
     "mobile_crew_filters_op_starts_with": "2cdc03f0c799",
-    "mobile_crew_filters_placeholder_conclusion": "b4162629d225",
-    "mobile_crew_filters_placeholder_environment": "80be2eb0944c",
-    "mobile_crew_filters_placeholder_state": "3162a8ccb1cf",
-    "mobile_crew_filters_placeholder_workflow": "1e5ad80fb873",
+    "mobile_crew_filters_placeholder_conclusion": "dce6c2364e6a",
+    "mobile_crew_filters_placeholder_environment": "af7b94119a62",
+    "mobile_crew_filters_placeholder_state": "66ec26d57385",
+    "mobile_crew_filters_placeholder_workflow": "8f6ef614d0af",
     "mobile_crew_filters_remove": "7558e5052972",
     "mobile_crew_filters_title": "2f82efc216d7",
     "mobile_crew_filters_value_hint": "cf008224bc29",
-    "mobile_crew_filters_workflow_default": "cd58ca46883c",
+    "mobile_crew_filters_workflow_default": "0b8274f42a60",
     "mobile_crew_filters_workflow_hint": "312ac9a80b5a",
     "mobile_crew_filters_workflow_replaced": "5b95177e7705"
   }

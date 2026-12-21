@@ -1,7 +1,7 @@
 {
 	"mobile_crew_filters_add": "Phone editor: button that adds one filter rule to a GitHub automation",
 	"mobile_crew_filters_ci_poll_hint": "Phone editor: hint shown when CI fails or CI passes is chosen in a GitHub automation",
-	"mobile_crew_filters_deployment_default": "Hint: the default of a deploy automation without a State rule",
+	"mobile_crew_filters_deployment_default": "Hint: the default of a deploy automation without a State rule. {failure} is GitHub's literal value, drawn in mono, never translated",
 	"mobile_crew_filters_deployment_hint": "Hint under the events when Deploy finished is picked",
 	"mobile_crew_filters_deployment_replaced": "Hint: a State rule is set",
 	"mobile_crew_filters_event_deployment_status": "Event chip of the GitHub automation: a deployment got a status",
@@ -26,14 +26,14 @@
 	"mobile_crew_filters_op_is_one_of": "Phone editor, filter rule operator: equals one of the values",
 	"mobile_crew_filters_op_none_of": "Phone editor, filter rule operator: none of the values matches",
 	"mobile_crew_filters_op_starts_with": "Phone editor, filter rule operator: the text starts with one of the values",
-	"mobile_crew_filters_placeholder_conclusion": "Value hint of the Conclusion rule: conclusions as GitHub names them, never translated",
-	"mobile_crew_filters_placeholder_environment": "Value hint of the Environment rule",
-	"mobile_crew_filters_placeholder_state": "Value hint of the State rule: states as GitHub names them, never translated",
-	"mobile_crew_filters_placeholder_workflow": "Value hint of the Workflow rule",
+	"mobile_crew_filters_placeholder_conclusion": "Value hint of the Conclusion rule: the three arguments are GitHub's conclusions (success, failure, cancelled), drawn in mono, never translated",
+	"mobile_crew_filters_placeholder_environment": "Value hint of the Environment rule: {production} is an environment name as GitHub spells it, drawn in mono, never translated",
+	"mobile_crew_filters_placeholder_state": "Value hint of the State rule: the three arguments are GitHub's states (success, failure, error), drawn in mono, never translated",
+	"mobile_crew_filters_placeholder_workflow": "Value hint of the Workflow rule: {file} is an example workflow file name (deploy.yml), never translated",
 	"mobile_crew_filters_remove": "Phone editor: tooltip of the button that removes one filter rule",
 	"mobile_crew_filters_title": "Label of the filter rules of a GitHub automation in the phone's automation editor",
 	"mobile_crew_filters_value_hint": "Phone editor: placeholder of the value of a filter rule",
-	"mobile_crew_filters_workflow_default": "Hint: the default of a workflow automation without a Conclusion rule",
+	"mobile_crew_filters_workflow_default": "Hint: the default of a workflow automation without a Conclusion rule. {success} and {failure} are GitHub's literal values, drawn in mono, never translated",
 	"mobile_crew_filters_workflow_hint": "Hint under the events when Workflow finished is picked",
 	"mobile_crew_filters_workflow_replaced": "Hint: a Conclusion rule is set"
 }

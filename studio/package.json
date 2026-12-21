@@ -10,7 +10,7 @@
     "check": "bun src/cli.ts check"
   },
   "dependencies": {
-    "hyperframes": "0.10.19",
+    "hyperframes": "0.10.43",
     "shiki": "^4.6.1"
   },
   "devDependencies": {

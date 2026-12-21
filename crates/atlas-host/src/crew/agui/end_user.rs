@@ -100,8 +100,10 @@ mod tests {
     use serde_json::json;
 
     fn token(name: &str) -> Token {
-        serde_json::from_value(json!({"id": "t1", "name": name, "hash": "h", "prefix": "p", "scopes": ["act"],
-            "crewmates": ["*"], "end_users": true, "created_at": 0}))
+        serde_json::from_value(
+            json!({"id": "t1", "name": name, "hash": "h", "prefix": "p", "scopes": ["act"],
+            "crewmates": ["*"], "end_users": true, "created_at": 0}),
+        )
         .unwrap()
     }
 
@@ -194,8 +196,10 @@ mod tests {
             ":u-1",
             "crewmate:c1:end_user:u-1",
         ];
-        let threads: std::collections::HashSet<_> = ids.iter().map(|i| at(i).thread("c1")).collect();
-        let subjects: std::collections::HashSet<_> = ids.iter().map(|i| at(i).subject(&t)).collect();
+        let threads: std::collections::HashSet<_> =
+            ids.iter().map(|i| at(i).thread("c1")).collect();
+        let subjects: std::collections::HashSet<_> =
+            ids.iter().map(|i| at(i).subject(&t)).collect();
         let keys: std::collections::HashSet<_> = ids.iter().map(|i| at(i).usage_key(&t)).collect();
         assert_eq!((threads.len(), subjects.len(), keys.len()), (7, 7, 7));
         assert_eq!(at("u-2").thread("c1"), "crewmate:c1:end_user:u-2");

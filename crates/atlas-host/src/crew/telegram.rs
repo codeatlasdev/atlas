@@ -2468,7 +2468,11 @@ mod tests {
             telegram_call(&api)
         );
         assert_eq!(call.0, "POST /bot123:abc/editMessageText HTTP/1.1");
-        assert!(call.1["text"].as_str().unwrap().contains(name), "{}", call.1);
+        assert!(
+            call.1["text"].as_str().unwrap().contains(name),
+            "{}",
+            call.1
+        );
         assert!(call.1.get("parse_mode").is_none(), "{}", call.1);
     }
 
